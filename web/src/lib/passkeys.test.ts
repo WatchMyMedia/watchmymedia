@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import { CONFIRM_PASSWORD_TYPE } from '../api/withConfirm'
 import {
-  b64urlToBytes, bytesToB64url, forgetAfterSignIn, isAddressByNumber, optionsFresh, passkeyCount, passkeyFailure, passkeyMessage, PasskeyCeremonyError, passkeySupport,
+  b64urlToBytes, bytesToB64url, forgetAfterAdd, forgetAfterSignIn, isAddressByNumber, optionsFresh, passkeyCount, passkeyFailure, passkeyMessage, PasskeyCeremonyError, passkeySupport,
   readIdList, SIGN_IN_OPTIONS_MS, suggestPasskey, unreachableMessage, waitWords,
 } from './passkeys'
 
@@ -100,18 +100,65 @@ describe('failures', () => {
     const unknown = new PasskeyCeremonyError('finish', refusal(401, 'that passkey didn\'t work here'), 'cred')
     expect(passkeyMessage(unknown, 'sign-in')).toMatchObject({ tone: 'err', title: 'This server doesn’t know that passkey.', body: 'It was removed here, or made at another address. Sign in with your password.' })
     expect(passkeyMessage(unknown, 'confirm')?.body).toBe('It was removed here, or made at another address. Use your password.')
-    expect(passkeyMessage(unknown, 'add', 'media.example.com')?.body).toContain('a new one for media.example.com, delete it there')
+    expect(passkeyMessage(unknown, 'add', 'media.example.com')?.body).toBe('The server didn’t accept it, so nothing was added to your account. If your password manager now shows a new one for media.example.com, delete it there.')
   })
   it('asks for a fingerprint, face or PIN where the step needs one', () => {
     const e = new PasskeyCeremonyError('finish', refusal(422, 'that passkey didn\'t ask for your fingerprint, face or PIN'))
     expect(passkeyMessage(e, 'confirm')).toMatchObject({ tone: 'warn', body: 'This step needs one. Use another passkey, or your password.' })
     expect(passkeyMessage(e, 'password')?.body).toBe('Changing your password needs one. Use another passkey, or your current password.')
   })
-  it('says a lost answer while saving may have left a copy, and a refusal before the window didn’t', () => {
+  it('says a lost answer while saving may have saved it, and a refusal before the window left nothing', () => {
     const lost = new PasskeyCeremonyError('finish', new TypeError('Failed to fetch'), 'cred')
-    expect(passkeyMessage(lost, 'add', 'media.example.com')?.body).toContain('If your password manager now shows a new one for media.example.com')
+    expect(passkeyMessage(lost, 'add', 'media.example.com')).toMatchObject({
+      title: 'Couldn’t tell if the passkey was saved',
+      body: 'The server didn’t answer. Account & devices lists your passkeys: if it isn’t there and your password manager now shows a new one for media.example.com, delete it there, then try again.',
+    })
+    expect(passkeyMessage(lost, 'add', 'media.example.com', true)?.body).not.toContain('was told')
     const early = new PasskeyCeremonyError('start', new TypeError('Failed to fetch'))
     expect(passkeyMessage(early, 'add')?.body).not.toContain('password manager')
+  })
+  it('tells the browser to forget a new passkey whenever the server refused its reply for certain', () => {
+    const at = (e: unknown) => forgetAfterAdd(new PasskeyCeremonyError('finish', e, 'cred'))
+    for (const [status, name] of [
+      [401, 'passkey-refused'], [409, 'passkey-ceremony-gone'], [404, 'passkeys-off'], [409, 'passkey-limit'], [422, 'passkey-not-verified'],
+      [422, 'passkey-address'], [403, 'passkey-browser-only'], [403, 'confirm-password'],
+    ] as const) expect(at(refusal(status, 'x', { type: problem(name) })), name).toBe('cred')
+    // A server without types: by status, and by words for a passkey already on an account.
+    expect(at(refusal(401, 'that passkey didn\'t work here'))).toBe('cred')
+    expect(at(refusal(401, 'sign in required'))).toBe('cred')
+    expect(at(refusal(403, 'confirm it\'s you first', { type: CONFIRM_PASSWORD_TYPE }))).toBe('cred')
+    expect(at(refusal(403, 'passkeys are added and removed in a browser'))).toBe('cred')
+    expect(at(refusal(409, 'that took too long; try again'))).toBe('cred')
+    expect(at(refusal(409, 'an account can hold 10 passkeys; remove one to add another'))).toBe('cred')
+    expect(at(refusal(422, 'that passkey didn\'t ask for your fingerprint, face or PIN'))).toBe('cred')
+  })
+  it('leaves a new passkey that is on an account already, or may have been saved', () => {
+    const at = (e: unknown) => forgetAfterAdd(new PasskeyCeremonyError('finish', e, 'cred'))
+    expect(at(refusal(409, 'x', { type: problem('passkey-taken') }))).toBeUndefined()
+    expect(at(refusal(409, 'this passkey is already on an account here'))).toBeUndefined()
+    expect(at(refusal(429, 'too many', { retryAfter: 60 }))).toBeUndefined()
+    expect(at(refusal(500, 'internal'))).toBeUndefined()
+    expect(at(refusal(502, 'bad gateway'))).toBeUndefined()
+    expect(at(new TypeError('Failed to fetch'))).toBeUndefined()
+    // Nothing was made before the browser's window.
+    expect(forgetAfterAdd(new PasskeyCeremonyError('start', refusal(403, 'x', { type: CONFIRM_PASSWORD_TYPE })))).toBeUndefined()
+    expect(forgetAfterAdd(new PasskeyCeremonyError('browser', dom('NotAllowedError')))).toBeUndefined()
+  })
+  it('says what happens to the copy the browser made when Add a passkey is refused', () => {
+    const limit = new PasskeyCeremonyError('finish', refusal(409, 'x', { type: problem('passkey-limit') }), 'cred')
+    expect(passkeyMessage(limit, 'add', 'media.example.com', true)?.body).toBe('Remove one to add another. Nothing was added to your account. Your browser was told, so your password manager can remove the one it just made.')
+    // Firefox can't be told.
+    expect(passkeyMessage(limit, 'add', 'media.example.com', false)?.body).toBe('Remove one to add another. Nothing was added to your account. If your password manager now shows a new one for media.example.com, delete it there.')
+    const gone = new PasskeyCeremonyError('finish', refusal(409, 'that took too long; try again'), 'cred')
+    expect(passkeyMessage(gone, 'add', 'media.example.com', true)?.body).toBe('Nothing was changed. Try again. Your browser was told, so your password manager can remove the one it just made.')
+    const unverified = new PasskeyCeremonyError('finish', refusal(422, 'x', { type: problem('passkey-not-verified') }), 'cred')
+    expect(passkeyMessage(unverified, 'add', 'media.example.com', true)?.body).toMatch(/^A passkey here needs one\. Nothing was added to your account\./)
+    // Too many tries leaves the copy for the person to delete.
+    const throttled = new PasskeyCeremonyError('finish', refusal(429, 'too many', { retryAfter: 60 }), 'cred')
+    expect(passkeyMessage(throttled, 'add', 'media.example.com')?.body).toBe('Nothing was added to your account. If your password manager now shows a new one for media.example.com, delete it there.')
+    // A passkey on an account already works: nothing to delete.
+    const taken = new PasskeyCeremonyError('finish', refusal(409, 'x', { type: problem('passkey-taken') }), 'cred')
+    expect(passkeyMessage(taken, 'add', 'media.example.com')?.body).not.toContain('password manager')
   })
   it('sends Add a passkey back to Check it’s you after ten minutes, and counts down a throttle', () => {
     expect(passkeyMessage(new PasskeyCeremonyError('start', refusal(403, 'x', { type: CONFIRM_PASSWORD_TYPE })), 'add')?.title).toBe('That took more than 10 minutes')

@@ -184,7 +184,10 @@ the user asks in this conversation; see Authority in the root file.
   without that call (Firefox) gets words to delete it in the password
   manager. Sign-in tells it only when the server's refusal is the
   `passkey-unknown` problem type: a known passkey whose reply didn't sign
-  in still works, and older servers send no type. Refusals are read by
+  in still works, and older servers send no type. Add a passkey tells it
+  about the one it just made whenever the server refused the reply for
+  certain, and never for one already on an account, too many tries, a
+  server error or a lost answer (`forgetAfterAdd`). Refusals are read by
   their problem type first (`src/api/problems.ts`), then by status and
   words for servers without one. Say "passkey", lower case; never WebAuthn,
   FIDO or biometric.

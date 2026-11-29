@@ -165,11 +165,11 @@ function CreateStep() {
       void auth.refresh()
       go(stepHref('name'))
     } catch (e) {
-      if (signedOut(e)) return
-      // Refused for certain: the password manager can drop what it just made.
+      // Refused for certain, signed out included: the password manager can drop what it just made.
       const made = forgetAfterAdd(e)
-      if (made) void loadCeremony().then((m) => m.forgetPasskey(made))
-      setProblem(passkeyMessage(e, 'add', site))
+      const told = made ? await loadCeremony().then((m) => m.forgetPasskey(made), () => false) : false
+      if (signedOut(e)) return
+      setProblem(passkeyMessage(e, 'add', site, told))
       setBusy(false)
     }
   }
