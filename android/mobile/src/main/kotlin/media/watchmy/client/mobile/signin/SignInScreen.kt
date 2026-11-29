@@ -31,7 +31,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +46,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
@@ -78,6 +76,7 @@ import media.watchmy.client.mobile.components.comeForward
 import media.watchmy.client.mobile.components.fieldColors
 import media.watchmy.client.mobile.components.openServerPage
 import media.watchmy.client.mobile.components.panel
+import media.watchmy.client.mobile.settings.deviceWord
 import media.watchmy.client.model.DeepLink
 import media.watchmy.client.model.MIN_SERVER_VERSION
 import media.watchmy.client.model.PairingState
@@ -129,6 +128,11 @@ fun SignInScreen(onSwitchServer: () -> Unit, linkTv: DeepLink.LinkTv? = null, on
         if (state.setupRequired) vm.checkSetup(quiet = true)
         onPauseOrDispose {}
     }
+    // Shown, and back in the app: what the server says of itself now, a passkey added since for one.
+    LifecycleResumeEffect(vm) {
+        vm.checkServer()
+        onPauseOrDispose {}
+    }
     // The server's sign-in or link page, over the app; a device with no browser at all says so.
     val context = LocalContext.current
     var noBrowser by remember { mutableStateOf(false) }
@@ -138,7 +142,7 @@ fun SignInScreen(onSwitchServer: () -> Unit, linkTv: DeepLink.LinkTv? = null, on
     }
     // Sign in with a passkey opens the page by itself, once its code is in.
     val waiting = state.pairing as? PairingState.Waiting
-    LaunchedEffect(state.openPage, waiting) { if (state.openPage && waiting != null) openPage(waiting.code.linkUrl) }
+    LaunchedEffect(state.openPage, waiting) { if (state.openPage && waiting != null) openPage(waiting.code.ownLinkUrl) }
     // The page is in front, so the app is stopped when the code is approved there, and nothing that follows the
     // lifecycle hears of it: this waits on the model itself, and brings the app back over the page.
     val activity = LocalActivity.current
@@ -201,6 +205,7 @@ fun SignInScreen(onSwitchServer: () -> Unit, linkTv: DeepLink.LinkTv? = null, on
                             ServerCard(server, onSwitchServer.takeIf { showServerChange })
                             CodePanel(
                                 state.pairing,
+                                minutes = state.codeMinutes,
                                 onNewCode = vm::newCode,
                                 onOpen = openPage,
                                 noBrowser = noBrowser,
@@ -348,11 +353,6 @@ private fun PasskeyButton(onClick: () -> Unit, enabled: Boolean) {
     }
 }
 
-/** "phone", or "tablet" from 600 dp. */
-@Composable
-@ReadOnlyComposable
-private fun deviceWord(): String = if (LocalConfiguration.current.smallestScreenWidthDp >= 600) "tablet" else "phone"
-
 /**
  * Sign-in by code: the code, and the server's page to approve it from a
  * browser that is signed in (over the app, or anywhere else); the device
@@ -365,6 +365,7 @@ private fun deviceWord(): String = if (LocalConfiguration.current.smallestScreen
 @Composable
 private fun CodePanel(
     pairing: PairingState?,
+    minutes: Long,
     onNewCode: () -> Unit,
     onOpen: (String) -> Unit,
     noBrowser: Boolean,
@@ -380,36 +381,32 @@ private fun CodePanel(
             Text(PasskeyWords.PAGE_TITLE, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = WmmColors.Text))
             Text(PasskeyWords.pageBody(device), style = body.copy(color = WmmColors.TextSoft))
         } else {
-            Text("This server checks for a browser before a password sign-in, which the app can't show. Approve this $device with a code instead.", style = body)
+            Text(PasskeyWords.codeBody(device), style = body)
         }
         when (pairing) {
-            null, PairingState.Starting -> Text("Getting a code…", style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.TextMuted))
+            null, PairingState.Starting -> Text(PasskeyWords.GETTING_CODE, style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.TextMuted))
             is PairingState.Waiting -> {
                 Text(
                     pairing.code.code.chunked(3).joinToString(" "),
                     style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 36.sp, letterSpacing = 4.sp, color = WmmColors.Accent),
                     modifier = Modifier.semantics { contentDescription = "Code ${pairing.code.code.toList().joinToString(" ")}" },
                 )
-                if (!onServerPage) {
-                    Text(
-                        "Open ${displayAddress(pairing.code.linkUrl.substringBefore('?'))} where you're signed in and enter the code. This $device signs in by itself.",
-                        style = body.copy(color = WmmColors.Text),
-                    )
-                }
-                FilledButton(if (onServerPage) PasskeyWords.OPEN_PAGE else "Open the link page", onClick = { onOpen(pairing.code.linkUrl) }, modifier = Modifier.fillMaxWidth())
-                if (noBrowser) {
-                    Text("No browser here opens it. Open ${displayAddress(pairing.code.linkUrl.substringBefore('?'))} where you're signed in.", style = small.copy(color = WmmColors.Error))
-                }
-                if (onServerPage) WaitLine(pairing)
+                // The page's address as people read it: displayAddress leaves its query (the code) out.
+                val address = displayAddress(pairing.code.linkUrl)
+                if (!onServerPage) Text(PasskeyWords.openWhere(address, device), style = body.copy(color = WmmColors.Text))
+                // This phone opens the page for its own sign-in: the page signs the browser out again after approving.
+                FilledButton(if (onServerPage) PasskeyWords.OPEN_PAGE else PasskeyWords.OPEN_LINK_PAGE, onClick = { onOpen(pairing.code.ownLinkUrl) }, modifier = Modifier.fillMaxWidth())
+                if (noBrowser) Text(PasskeyWords.noBrowser(address), style = small.copy(color = WmmColors.Error))
+                if (onServerPage) WaitLine(minutes)
             }
-            is PairingState.Approved -> Text("Code accepted. Signing in…", style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.Accent))
+            is PairingState.Approved -> Text(PasskeyWords.CODE_ACCEPTED, style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.Accent))
             PairingState.Expired -> {
-                Text("The code ran out.", style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.Text))
+                Text(PasskeyWords.CODE_RAN_OUT, style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.Text))
                 FilledButton(PasskeyWords.NEW_CODE, onClick = onNewCode, modifier = Modifier.fillMaxWidth())
             }
             is PairingState.Failed -> {
-                Text(pairing.message.ifBlank { "Couldn't get a code." }, style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.Error))
-                FilledButton("Try again", onClick = onNewCode, modifier = Modifier.fillMaxWidth())
+                Text(pairing.message.ifBlank { PasskeyWords.NO_CODE }, style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.Error))
+                FilledButton(PasskeyWords.TRY_AGAIN, onClick = onNewCode, modifier = Modifier.fillMaxWidth())
             }
         }
         if (onServerPage && pairing !is PairingState.Approved) {
@@ -424,11 +421,9 @@ private fun CodePanel(
     }
 }
 
-/** "Waiting for approval · the code lasts 10 minutes", after a spinner: the page is out, and the poll is on. */
+/** "Waiting for approval · the code lasts 10 minutes", after a spinner: the page is out, and the poll is on. [minutes] is the model's, read when the code came. */
 @Composable
-private fun WaitLine(waiting: PairingState.Waiting) {
-    // The code's whole life, read when it came: the server says when it runs out.
-    val minutes = remember(waiting.code) { ((waiting.code.expiresAtMs - System.currentTimeMillis() + 30_000L) / 60_000L).coerceAtLeast(1L) }
+private fun WaitLine(minutes: Long) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics(mergeDescendants = true) {}) {
         CircularProgressIndicator(Modifier.size(14.dp), color = WmmColors.Accent, trackColor = WmmColors.Line3, strokeWidth = 2.dp)
         Text(PasskeyWords.waiting(minutes), style = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 18.sp, color = WmmColors.TextMuted))

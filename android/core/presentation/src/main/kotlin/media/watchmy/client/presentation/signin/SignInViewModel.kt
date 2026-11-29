@@ -18,11 +18,10 @@ import media.watchmy.client.model.AuthRepository
 import media.watchmy.client.model.PairingCode
 import media.watchmy.client.model.PairingState
 import media.watchmy.client.model.SavedServer
-import media.watchmy.client.model.Server
-import media.watchmy.client.model.ServerFeatures
 import media.watchmy.client.model.ServerRepository
 import media.watchmy.client.model.attempt
 import media.watchmy.client.model.errorMessage
+import media.watchmy.client.model.offersPasskeys
 
 /**
  * Sign-in on the phone, the tablet and the TV: a name and password, or a
@@ -36,7 +35,10 @@ import media.watchmy.client.model.errorMessage
  *   Where the server has passkeys at this address ([offersPasskeys]), the
  *   form offers Sign in with a passkey ([signInWithPasskey]): the same code
  *   sign-in, on the server's own page, which a passkey works on and the app
- *   can't ask for one itself. The page opens once the code is in.
+ *   can't ask for one itself. The page opens once the code is in. The code
+ *   says how many minutes it lasts ([State.codeMinutes]) and doesn't count
+ *   down. A device signed out learns of passkeys added since it signed in
+ *   when the screen shows ([checkServer]).
  *
  * A server with no accounts yet sends the person to its web page to make the
  * first one. Success needs no event: [AuthRepository.user] changes and the
@@ -59,8 +61,10 @@ class SignInViewModel(
         val codeSignIn: Boolean = false,
         /** The code sign-in under way, while [codeSignIn]. */
         val pairing: PairingState? = null,
-        /** Until the code shown runs out. */
+        /** Until the code shown runs out, counted down only with [codeFirst] (the TV), which shows it. */
         val codeRemainingMs: Long = 0,
+        /** How many minutes the code shown lasts, read when it came: "the code lasts 10 minutes". */
+        val codeMinutes: Long = 0,
         /** The server has no accounts yet: its first one is made on its web page, not here. */
         val setupRequired: Boolean = false,
         /** Asking the server again whether it is set up. */
@@ -95,6 +99,7 @@ class SignInViewModel(
     val deviceName: StateFlow<String> = auth.deviceName
 
     private var pairing: Job? = null
+    private var checkingServer: Job? = null
 
     init {
         viewModelScope.launch {
@@ -162,6 +167,27 @@ class SignInViewModel(
         }
     }
 
+    /**
+     * Asks the server again what it says of itself (GET /api/server), once
+     * when the sign-in screen shows and again each time the app comes back
+     * to it: a device signed out hears nothing else from the server, so a
+     * passkey added since (or the browser check turned on) would never show.
+     * Taken only from the server in use, at the address it was asked at, and
+     * while nobody is signed in; it says nothing when the server doesn't
+     * answer. A change of passkeys alone keeps what was typed.
+     */
+    fun checkServer() {
+        val current = servers.current.value?.server ?: return
+        // A server with no accounts yet is asked by checkSetup, on the same return to the app.
+        if (auth.user.value != null || _state.value.setupRequired || checkingServer?.isActive == true) return
+        checkingServer = viewModelScope.launch {
+            attempt { servers.probe(current.baseUrl) }.onSuccess { fresh ->
+                val now = servers.current.value?.server
+                if (auth.user.value == null && fresh.id == current.id && now == current && fresh.baseUrl == current.baseUrl && fresh != current) servers.select(fresh)
+            }
+        }
+    }
+
     /** Starts over with a fresh code (after one ran out or failed). */
     fun newCode() {
         if (_state.value.codeSignIn) startPairing()
@@ -193,8 +219,9 @@ class SignInViewModel(
                             expired = true
                             return@collect
                         }
-                        _state.update { it.copy(pairing = p) }
-                        if (p is PairingState.Waiting) ticker = launch { countDown(p.code) }
+                        _state.update { it.copy(pairing = p, codeMinutes = if (p is PairingState.Waiting) minutesLeft(p.code) else it.codeMinutes) }
+                        // Only the TV shows the countdown, so only the TV ticks it.
+                        if (p is PairingState.Waiting && codeFirst) ticker = launch { countDown(p.code) }
                     }
                     ticker?.cancel()
                     if (!expired) break
@@ -211,6 +238,9 @@ class SignInViewModel(
             }
         }
     }
+
+    /** The code's whole life, to the nearest minute and at least one: the server says when it runs out. */
+    private fun minutesLeft(code: PairingCode): Long = ((code.expiresAtMs - now() + 30_000L) / 60_000L).coerceAtLeast(1L)
 
     private suspend fun countDown(code: PairingCode) {
         while (true) {
@@ -248,13 +278,6 @@ class SignInViewModel(
         }
     }
 }
-
-/**
- * Whether sign-in offers the server's page for a passkey: the server says
- * someone has one for this address, which only servers at the passkeys level
- * can say, and it has accounts to sign in to.
- */
-fun offersPasskeys(server: Server?): Boolean = server != null && ServerFeatures(server.apiLevel).passkeys && server.passkeys && !server.setupRequired
 
 /** A wrong password (401) and throttling (429) get their own words; anything else shows the server's message. */
 fun signInMessage(e: Throwable): String = when ((e as? ApiException)?.status) {

@@ -184,6 +184,16 @@ class SettingsScreenTest {
         compose.onNodeWithText(PasskeyWords.ROW_LINE).assertDoesNotExist()
     }
 
+    @Test fun `a server with passkeys turned off has no Passkeys row`() {
+        val services = Services()
+        services.fake.auth.passkeysEnabled = false
+        on(services, MediaServer)
+        show(services, open = SettingsGroup.Account)
+        compose.onNodeWithText("Change password").assertExists()
+        compose.onNodeWithText(PasskeyWords.ROW).assertDoesNotExist()
+        compose.onNodeWithText(PasskeyWords.ROW_UNUSABLE).assertDoesNotExist()
+    }
+
     @Test fun `a server from before passkeys has no Passkeys row`() {
         val services = Services()
         on(services, OldNas)

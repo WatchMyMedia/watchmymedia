@@ -233,7 +233,11 @@ internal fun ApiHomeHero.toModel(): Hero? = Hero(
     hdr = hdr == true,
 )
 
-/** [arranged]: asked for with arranged=true, so [HomeData.rows] is the person's rows (an empty list when every row is hidden). */
+/**
+ * [arranged]: asked for with arranged=true, so [HomeData.rows] is the person's
+ * rows (an empty list when every row is hidden), empty ones included, for the
+ * other servers' titles to fill.
+ */
 internal fun ApiHomeData.toModel(arranged: Boolean = false) = HomeData(
     hero = hero?.toModel(),
     continueWatching = continueWatching.mapNotNull { it.toModel() },
@@ -245,7 +249,7 @@ internal fun ApiHomeData.toModel(arranged: Boolean = false) = HomeData(
     lastScannedAtMs = epochMs(lastScannedAt),
     movieLibraryId = movieLibraryId,
     tvLibraryId = tvLibraryId,
-    rows = if (arranged) rows.toRows() else null,
+    rows = if (arranged) rows.toRows(keepEmpty = true) else null,
 )
 
 internal fun ApiItemTotals.toModel() = LibrarySummary(

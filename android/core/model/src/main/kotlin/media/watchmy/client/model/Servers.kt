@@ -124,9 +124,16 @@ fun isOnServer(baseUrl: String, url: String): Boolean {
         target.path.startsWith(base.path.trimEnd('/') + "/")
 }
 
-private class Origin(val scheme: String, val host: String, val port: Int, val path: String)
+/** A URL's scheme, host (an IPv6 address without its brackets), port and path, lowercased where case doesn't count. */
+internal class Origin(val scheme: String, val host: String, val port: Int, val path: String)
 
-private fun origin(url: String): Origin? {
+/**
+ * [url] read as [isOnServer] reads it: http or https only, and null for one
+ * with anything unusual where its host is (a user name, a backslash, a space
+ * or a control character), since URL parsers disagree about where such a host
+ * ends. The one reader of addresses' hosts for what a server's address allows.
+ */
+internal fun origin(url: String): Origin? {
     if ("://" !in url) return null
     val scheme = url.substringBefore("://").lowercase(Locale.ROOT)
     val defaultPort = when (scheme) {

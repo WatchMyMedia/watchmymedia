@@ -65,9 +65,24 @@ val ScreenRow.cardCount: Int
         RowStyle.Live -> 0
     }
 
+/**
+ * The card at [index] within its row, told from the row's others whichever
+ * server it is on (two servers' ids can be the same number): a file partway
+ * through, an episode, or a title. It is the card's focus key on the TV, its
+ * key in the row's list and in More to watch. Continue watching's are those
+ * Home has always used. Null past the row's end, and for Live TV, whose
+ * cards are its channels.
+ */
+fun ScreenRow.cardKey(index: Int = 0): String? = when (style) {
+    RowStyle.Continue -> continueItems.getOrNull(index)?.let { c -> c.where.serverId?.let { "cw:$it:${c.fileId}" } ?: "cw:${c.fileId}" }
+    RowStyle.Episode -> episodes.getOrNull(index)?.let { "$id:e:${it.where.serverId.orEmpty()}:${it.episodeId}" }
+    RowStyle.Poster, RowStyle.Wide -> items.getOrNull(index)?.let { "$id:${it.kind}:${it.where.serverId.orEmpty()}:${it.id}" }
+    RowStyle.Live -> null
+}
+
 /** "Recently added · TV Shows": the row's name along the bottom edge of the screen before it. */
 fun ScreenRow.headingLine(liveListings: Boolean): String {
-    if (style == RowStyle.Live) return if (liveListings) "Live TV · On now" else "Live TV"
+    if (style == RowStyle.Live) return if (liveListings) "$LIVE_TV · $ON_NOW" else LIVE_TV
     val (title, small) = heading()
     return if (small != null) "$title · $small" else title
 }

@@ -10,8 +10,15 @@ import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 
-/** The platform every module compiles against. */
+/** The platform every module compiles against: Android 17, at [COMPILE_SDK_MINOR]. */
 internal const val COMPILE_SDK = 37
+
+/**
+ * Android 17's minor release the modules compile against, 37.1: Compose
+ * 1.13's libraries ask for it in their AAR metadata, and the build stops
+ * below it. The target stays 37, so nothing changes at run time.
+ */
+internal const val COMPILE_SDK_MINOR = 1
 
 /** The oldest Android the app installs on (Android 8.0). */
 internal const val MIN_SDK = 26
@@ -44,6 +51,7 @@ internal fun Project.configureAndroid(android: CommonExtension) {
 /** The SDK levels, the instrumented-test runner, and Java 17 bytecode for Java and Kotlin. */
 internal fun Project.configureSdkAndJvm(android: CommonExtension) {
     android.compileSdk = COMPILE_SDK
+    android.compileSdkMinor = COMPILE_SDK_MINOR
     android.defaultConfig.minSdk = MIN_SDK
     android.defaultConfig.testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     android.compileOptions.sourceCompatibility = JavaVersion.VERSION_17

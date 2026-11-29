@@ -36,6 +36,7 @@ import media.watchmy.client.core.api.models.ConfirmPasswordInputBody
 import media.watchmy.client.core.api.models.CredentialsInputBody
 import media.watchmy.client.core.api.models.ErrorModel
 import media.watchmy.client.core.api.models.MediaToken
+import media.watchmy.client.core.api.models.PairingApproval
 import media.watchmy.client.core.api.models.PairingClaim
 import media.watchmy.client.core.api.models.PairingInfo
 import media.watchmy.client.core.api.models.PairingStart
@@ -159,8 +160,9 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/auth/pair/{code}/approve
      * Sign the device behind a code in as yourself
-     * The device receives its token on its next poll. Wrong codes count like failed sign-ins.
+     * The device receives its token on its next poll. Wrong codes count like failed sign-ins. With endSession, this browser is signed out once the device is.
      * @param code 
+     * @param pairingApproval  (optional)
      * @return PairingInfo
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -170,8 +172,8 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun approvePairing(code: kotlin.String) : PairingInfo = withContext(Dispatchers.IO) {
-        val localVarResponse = approvePairingWithHttpInfo(code = code)
+    suspend fun approvePairing(code: kotlin.String, pairingApproval: PairingApproval? = null) : PairingInfo = withContext(Dispatchers.IO) {
+        val localVarResponse = approvePairingWithHttpInfo(code = code, pairingApproval = pairingApproval)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as PairingInfo
@@ -191,18 +193,19 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/auth/pair/{code}/approve
      * Sign the device behind a code in as yourself
-     * The device receives its token on its next poll. Wrong codes count like failed sign-ins.
+     * The device receives its token on its next poll. Wrong codes count like failed sign-ins. With endSession, this browser is signed out once the device is.
      * @param code 
+     * @param pairingApproval  (optional)
      * @return ApiResponse<PairingInfo?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun approvePairingWithHttpInfo(code: kotlin.String) : ApiResponse<PairingInfo?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = approvePairingRequestConfig(code = code)
+    suspend fun approvePairingWithHttpInfo(code: kotlin.String, pairingApproval: PairingApproval?) : ApiResponse<PairingInfo?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = approvePairingRequestConfig(code = code, pairingApproval = pairingApproval)
 
-        return@withContext request<Unit, PairingInfo>(
+        return@withContext request<PairingApproval, PairingInfo>(
             localVariableConfig
         )
     }
@@ -211,12 +214,14 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
      * To obtain the request config of the operation approvePairing
      *
      * @param code 
+     * @param pairingApproval  (optional)
      * @return RequestConfig
      */
-    fun approvePairingRequestConfig(code: kotlin.String) : RequestConfig<Unit> {
-        val localVariableBody = null
+    fun approvePairingRequestConfig(code: kotlin.String, pairingApproval: PairingApproval?) : RequestConfig<PairingApproval> {
+        val localVariableBody = pairingApproval
         val localVariableQuery: MultiValueMap = mutableMapOf()
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
         localVariableHeaders["Accept"] = "application/json, application/problem+json"
 
         return RequestConfig(

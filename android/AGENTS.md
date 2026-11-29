@@ -116,7 +116,11 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   a reply begun before a press would undo it (`known` takes a `since`).
 - **Live TV polling.** The channel list is polled only while a screen that
   shows channels is on screen: such a screen or row calls
-  `ShowsLiveChannels()` (core:ui) once. Nothing else polls it.
+  `ShowsLiveChannels()` (core:ui) once. Nothing else polls it. On the TV's
+  Home the Live TV row's screen calls it only while it is the screen
+  showing (the pager composes the screens beside it too), and More to
+  watch's Live TV card doesn't: the list is asked again when a programme
+  ends, which is when that card changes.
 - **Work that outlives its screen.** A change can close the screen that
   made it: Sign out clears the sign-in and Settings gives way to sign-in at
   once, which cancels its ViewModel's scope. What must finish once started

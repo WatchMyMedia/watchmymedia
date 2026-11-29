@@ -383,7 +383,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=${sdk:-$RUNNER_TOOL_CACHE/android-sdk}" >> "$GITHUB_ENV"
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          packages: platform-tools platforms;android-37.0 build-tools;36.0.0
+          packages: platform-tools platforms;android-37.1 build-tools;36.0.0
           log-accepted-android-sdk-licenses: false
       # The keystore lives in RUNNER_TEMP and is removed at the end even when
       # the job fails or is cancelled.

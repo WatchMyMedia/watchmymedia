@@ -98,10 +98,15 @@ internal class RealLibraryRepository(
 
     override suspend fun home(): HomeData = signed { base, client -> browse(base, client).getHome() }.toModel()
 
-    /** arranged=true only from [ROWS_API_LEVEL]: an older server sends its fixed rows. */
+    /**
+     * arranged=true only from [ROWS_API_LEVEL]: an older server sends its fixed rows.
+     * emptyRows asks for the built-in rows this server has nothing for right
+     * now as well, which Home fills from the other servers' titles; a server
+     * before it ignores the ask and leaves them out, as before.
+     */
     override suspend fun arrangedHome(): HomeData {
         if (!features().rows) return home()
-        return signed { base, client -> browse(base, client).getHome(arranged = true) }.toModel(arranged = true)
+        return signed { base, client -> browse(base, client).getHome(arranged = true, emptyRows = true) }.toModel(arranged = true)
     }
 
     override suspend fun libraryRows(libraryId: Long): List<ScreenRow> {

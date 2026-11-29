@@ -80,14 +80,15 @@ class SignInPasskeyTest {
         compose.onNodeWithText(PasskeyWords.PAGE_TITLE).assertExists()
         compose.onNodeWithContentDescription("Code K Q 7 F 2 W").assertExists()
         compose.onNodeWithText(PasskeyWords.waiting(10)).assertExists()
-        // No browser with Custom Tabs here, so the page opens as a link does, once, with the code in it.
+        // No browser with Custom Tabs here, so the page opens as a link does, once, with the code in it, and saying
+        // the app opened it for itself: the page signs the browser out again once it approves.
         val opened = shadowOf(compose.activity).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, opened.action)
-        assertEquals("https://media.example.com/link?code=KQ7F2W", opened.dataString)
+        assertEquals("https://media.example.com/link?code=KQ7F2W&from=app", opened.dataString)
         assertNull("opened once", shadowOf(compose.activity).nextStartedActivity)
 
         compose.onNodeWithText(PasskeyWords.OPEN_PAGE).performClick()
-        assertEquals("and again from its button", "https://media.example.com/link?code=KQ7F2W", shadowOf(compose.activity).nextStartedActivity.dataString)
+        assertEquals("and again from its button", "https://media.example.com/link?code=KQ7F2W&from=app", shadowOf(compose.activity).nextStartedActivity.dataString)
 
         compose.onNodeWithText(PasskeyWords.USE_PASSWORD).performScrollTo().performClick()
         compose.waitForIdle()
@@ -98,9 +99,20 @@ class SignInPasskeyTest {
 
     @Test fun `a server that checks for a browser keeps its own words, and says a passkey works on its page`() {
         show(RemoteHome)
-        compose.onNodeWithText("Approve this phone with a code instead", substring = true).assertExists()
+        compose.onNodeWithText(PasskeyWords.codeBody("phone")).assertExists()
         compose.onNodeWithText(PasskeyWords.PROTECTED_NOTE).assertExists()
         compose.onNodeWithTag(TestTags.SIGN_IN_PASSKEY).assertDoesNotExist()
         compose.onNodeWithText(PasskeyWords.USE_PASSWORD).assertDoesNotExist()
+        // Where to approve it, as people read the address, without the code's query; the phone's own page says it's the app's.
+        compose.onNodeWithText(PasskeyWords.openWhere("home.watchmy.media/link", "phone")).assertExists()
+        compose.onNodeWithText(PasskeyWords.OPEN_LINK_PAGE).performScrollTo().performClick()
+        assertEquals("https://home.watchmy.media/link?code=KQ7F2W&from=app", shadowOf(compose.activity).nextStartedActivity.dataString)
+    }
+
+    @Test fun `a passkey added since this phone signed out shows when the screen comes up`() {
+        // Saved before anyone had a passkey for it; the server says it has one now.
+        show(MediaServer.copy(passkeys = false))
+        compose.waitForIdle()
+        compose.onNodeWithTag(TestTags.SIGN_IN_PASSKEY).assertExists()
     }
 }

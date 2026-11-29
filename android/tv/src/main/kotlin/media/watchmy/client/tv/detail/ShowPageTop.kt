@@ -52,7 +52,7 @@ import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.bringWholeIntoView
-import media.watchmy.client.tv.components.endsAt
+import media.watchmy.client.model.endsAt
 import media.watchmy.client.tv.components.focusMemory
 import media.watchmy.client.tv.components.overflowHeight
 import media.watchmy.client.tv.components.rememberNow

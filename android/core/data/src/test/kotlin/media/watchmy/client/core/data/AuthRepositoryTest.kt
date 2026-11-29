@@ -205,6 +205,8 @@ class AuthRepositoryTest {
             val waiting = awaitItem() as PairingState.Waiting
             assertEquals("BPEULY", waiting.code.code)
             assertEquals("${server.baseUrl}/link?code=BPEULY", waiting.code.linkUrl)
+            // What the TV shows another device to open carries no from=app; what a phone opens for itself does.
+            assertEquals("${server.baseUrl}/link?code=BPEULY&from=app", waiting.code.ownLinkUrl)
             assertEquals(250L, waiting.code.pollIntervalMs)
             assertEquals(epochMs("2026-10-29T17:20:20Z"), waiting.code.expiresAtMs)
             assertEquals(PairingState.Approved(User(2, "viewer", false)), awaitItem())
@@ -232,6 +234,17 @@ class AuthRepositoryTest {
         for (path in listOf("http://evil.example/link?code=BPEULY", "\\\\evil.example/link", "https://192.168.1.20:27587/link", "../../link")) {
             assertEquals(path, "https://example.net/watch/link?code=BPEULY", link("https://example.net/watch", path))
         }
+    }
+
+    @Test
+    fun `the phone's own sign-in page says the app opened it, on the server only`() {
+        fun own(base: String, path: String) = RealAuthRepository.pairingLink(base, path, "BPEULY", fromApp = true)
+        assertEquals("http://192.168.1.20:27587/link?code=BPEULY&from=app", own("http://192.168.1.20:27587", "/link?code=BPEULY"))
+        assertEquals("said once, whatever the server's path says", "https://example.net/watch/link?code=BPEULY&from=app", own("https://example.net/watch", "/link?code=BPEULY&from=tv"))
+        // A path that leaves the server still falls back to its own page, which says it too.
+        assertEquals("https://example.net/watch/link?code=BPEULY&from=app", own("https://example.net/watch", "http://evil.example/link?code=BPEULY"))
+        assertEquals("http://192.168.1.20:27587/@evil.example/?from=app", own("http://192.168.1.20:27587", "@evil.example/"))
+        assertEquals("the TV's is as it was", "http://192.168.1.20:27587/link?code=BPEULY", RealAuthRepository.pairingLink("http://192.168.1.20:27587", "/link?code=BPEULY", "BPEULY"))
     }
 
     @Test

@@ -43,7 +43,6 @@ import media.watchmy.client.model.DeviceSession
 import media.watchmy.client.model.PasskeyWords
 import media.watchmy.client.model.PasskeysRow
 import media.watchmy.client.model.accountSettingsUrl
-import media.watchmy.client.model.passkeysRow
 import media.watchmy.client.model.REVOKE_BODY
 import media.watchmy.client.model.SERVERS
 import media.watchmy.client.model.formatAgo
@@ -67,8 +66,9 @@ import media.watchmy.client.ui.components.skeletonLine
 
 /**
  * Settings › Account & devices, in the web's order: who and
- * where, Change password, Passkeys (from their level: the server's own page,
- * opened with [onOpenServerPage], where they are added and removed), this
+ * where, Change password, Passkeys (from their level, while the server has
+ * them on: the server's own page, opened with [onOpenServerPage], where they
+ * are added and removed), this
  * device's name, the signed-in devices, Link a
  * TV, the servers this device is signed in to, and signing out apart at the
  * bottom. Signing a device or
@@ -97,7 +97,11 @@ internal fun AccountPage(
     var revokeId by rememberSaveable { mutableStateOf<String?>(null) }
     var revokeName by rememberSaveable { mutableStateOf("") }
     // The list again each time the page is opened: a TV linked, a password changed.
-    LaunchedEffect(Unit) { vm.loadSessions() }
+    // And whether the server has passkeys on, which an admin can change.
+    LaunchedEffect(Unit) {
+        vm.loadSessions()
+        vm.loadPasskeys()
+    }
     // Leaving the page puts the card away; turning the screen doesn't.
     val activity = LocalActivity.current
     DisposableEffect(vm) { onDispose { if (activity?.isChangingConfigurations != true) vm.noticeShown() } }
@@ -129,7 +133,7 @@ internal fun AccountPage(
                 leading = { IconTile(PhoneIcons.Lock, background = WmmColors.Surface2, tint = WmmColors.TextSoft) },
                 trailing = { Chevron() },
             )
-            PasskeysListRow(passkeysRow(server), onOpen = { server?.let { onOpenServerPage(accountSettingsUrl(it.baseUrl)) } })
+            PasskeysListRow(state.passkeys, onOpen = { server?.let { onOpenServerPage(accountSettingsUrl(it.baseUrl)) } })
         }
 
         PageHeading("This $device", tablet)

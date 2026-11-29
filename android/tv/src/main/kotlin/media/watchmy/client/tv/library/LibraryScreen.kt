@@ -90,7 +90,7 @@ import media.watchmy.client.tv.navigation.TvRoutes
 import media.watchmy.client.tv.rows.TvArrangedRow
 import media.watchmy.client.tv.rows.TvRowActions
 import media.watchmy.client.tv.rows.bleed
-import media.watchmy.client.tv.rows.cardKey
+import media.watchmy.client.model.cardKey
 import media.watchmy.client.tv.rows.tvLibrarySeeAll
 import media.watchmy.client.ui.ReportShown
 import androidx.compose.runtime.derivedStateOf

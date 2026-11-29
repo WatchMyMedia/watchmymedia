@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.TransformOrigin
@@ -49,6 +50,7 @@ import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.LibraryType
 import media.watchmy.client.model.LiveChannel
 import media.watchmy.client.model.MoreToWatch
+import media.watchmy.client.model.MoreToWatchPick
 import media.watchmy.client.model.moreToWatch
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
@@ -64,7 +66,7 @@ import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.rows.OnFocusItem
 import media.watchmy.client.tv.rows.TvArrangedRow
 import media.watchmy.client.tv.rows.TvRowActions
-import media.watchmy.client.tv.rows.cardKey
+import media.watchmy.client.model.cardKey
 import media.watchmy.client.tv.rows.tvHomeSeeAll
 import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.totalsLine
@@ -74,6 +76,7 @@ import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.focusMemory
 import media.watchmy.client.tv.components.stopBringIntoView
 import media.watchmy.client.ui.LocalAppServices
+import media.watchmy.client.ui.ShowsLiveChannels
 import media.watchmy.client.ui.TestTags
 import media.watchmy.client.ui.open
 import media.watchmy.client.ui.WmmColors
@@ -119,15 +122,27 @@ internal fun ArrangedHomeContent(
     onOpenLibrary: (LibraryType) -> Unit = {},
     /** Every merged row's end while another server is out or didn't answer: each row is a screen of its own, so each ends with it. */
     elsewhere: media.watchmy.client.tv.rows.ElsewhereEnd? = null,
+    /** Hears the shape of Home's first screen as it draws, for the skeleton the next load shows. */
+    onFirstScreen: (HomeShape) -> Unit = {},
 ) {
     val live = liveChannels.any { it.available }
     val requests = LocalAppServices.current.browseRequests
     // The lead leaves Continue watching, which keeps the rest.
     val (lead, rows) = remember(home, live) { homeLead(home.hero, home.rows.orEmpty().drawn(live)) }
-    // More to watch, from the rows Home has. What it showed last is kept while Home is on screen, so a row that
-    // arrives later (another server's, Live TV once its channels are in) joins at the end and no card moves.
-    val stripShown = remember { arrayOf(emptyList<MoreToWatch>()) }
-    val strip = remember(lead, rows) { if (lead == null) emptyList() else moreToWatch(lead.title, rows, stripShown[0]).also { stripShown[0] = it } }
+    // More to watch, from every row Home has, in the person's order (the lead's title is passed over in its own row).
+    // What it gave last is kept while Home is on screen, so a row that answers later (another server's, Live TV once
+    // its channels are in) joins at the end and no card moves; rows moved or hidden in Edit rows start it again.
+    val stripShown = remember { arrayOf<MoreToWatchPick?>(null) }
+    val strip = remember(lead, home, live) {
+        if (lead == null) emptyList() else moreToWatch(lead.title, home.rows.orEmpty(), live, stripShown[0]).also { stripShown[0] = it }.cards
+    }
+    val firstScreen = when {
+        lead == null -> HomeShape.Rows
+        strip.isEmpty() -> HomeShape.Lead
+        else -> HomeShape.LeadAndMore
+    }
+    val reportShape by rememberUpdatedState(onFirstScreen)
+    LaunchedEffect(firstScreen) { reportShape(firstScreen) }
     // The strip's card that had focus last, and the lead's button ▼ left from, for the way back each way.
     var stripFocus by rememberSaveable { mutableStateOf<String?>(null) }
     var leadButton by rememberSaveable { mutableStateOf<String?>(null) }
@@ -210,6 +225,23 @@ internal fun ArrangedHomeContent(
         pages.getOrNull(pager.currentPage)?.let(::ask)
     }
 
+    // The strip can change under focus: Mark watched or Remove from Continue watching on its card, or a quiet reload
+    // that makes the card's title the lead. The focused card leaves with it, and nothing would take focus: the card
+    // now in its row's place takes it, else the first (else the lead's button), a frame later, once it is composed.
+    // Where focus was is read as the strip changes, before the card it was on has gone.
+    val stripBefore = remember { arrayOf<List<MoreToWatch>>(emptyList()) }
+    val focusWas = remember(strip) { Snapshot.withoutReadObservation { stripFocus.takeIf { inStrip } } }
+    LaunchedEffect(strip) {
+        val before = stripBefore[0]
+        stripBefore[0] = strip
+        val was = focusWas
+        if (was == null || strip.any { it.focusKey == was }) return@LaunchedEffect
+        val row = before.firstOrNull { it.focusKey == was }?.row?.id
+        withFrameNanos { }
+        val now = strip.firstOrNull { it.row.id == row } ?: strip.firstOrNull()
+        if (now == null || !focus(now.focusKey)) focus(leadKey)
+    }
+
     // After Remove from Continue watching, the next title takes the lead and Remove keeps the focus; with none left,
     // the first screen (the server's pick, or the first row) takes it.
     var afterRemove by remember { mutableStateOf(false) }
@@ -235,7 +267,8 @@ internal fun ArrangedHomeContent(
             lastFocus[row.id] = key
             onFocusIndex(i)
         }
-        if (row.style == RowStyle.Live) LiveRow(liveChannels, liveListings, memory, onWatchLive, onLiveGuide, modifier, counter, onFocusItem)
+        // Its page polls the channels while it is the one showing, below; composed beside the one showing, it doesn't.
+        if (row.style == RowStyle.Live) LiveRow(liveChannels, liveListings, memory, onWatchLive, onLiveGuide, modifier, counter, onFocusItem, polls = false)
         else {
             // Kept across focus moves, which redraw the page, so the card's click stays the same one.
             val seeAll = remember(row, home, actions, onOpenLibrary) { tvHomeSeeAll(row, home, requests, actions, onOpenLibrary) }
@@ -284,6 +317,8 @@ internal fun ArrangedHomeContent(
                 }
                 is HomePage.Row -> {
                     val row = page.row
+                    // Live TV's channels are asked again every half minute while its screen shows, not from the screen above.
+                    if (row.style == RowStyle.Live && pager.currentPage == index) ShowsLiveChannels()
                     var focused by rememberSaveable(row.id) { mutableIntStateOf(0) }
                     val focus = remember(row, focused, available, now) { row.homeFocusAt(focused, available, now, format, home.seeAllType(row)) }
                     val place = RowPlace.of(row.style)

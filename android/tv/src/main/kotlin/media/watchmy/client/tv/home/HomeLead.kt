@@ -33,25 +33,21 @@ import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.HomeTitle
 import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.LiveChannel
-import media.watchmy.client.model.LiveClockFormat
 import media.watchmy.client.model.MORE_TO_WATCH
 import media.watchmy.client.model.MoreToWatch
 import media.watchmy.client.model.REMOVE_FROM_CONTINUE
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
-import media.watchmy.client.model.cardLine
 import media.watchmy.client.model.episodeCards
 import media.watchmy.client.model.homeTitle
-import media.watchmy.client.model.moreToWatchLine
+import media.watchmy.client.model.line
 import media.watchmy.client.model.playRequest
-import media.watchmy.client.model.remainingLine
 import media.watchmy.client.tv.components.CardRow
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.FocusMemory
 import media.watchmy.client.tv.components.SafeY
 import media.watchmy.client.tv.components.SectionHeader
 import media.watchmy.client.tv.components.WideCardWidth
-import media.watchmy.client.tv.components.endsAt
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvPalette
@@ -65,7 +61,6 @@ import media.watchmy.client.tv.rows.StripCard
 import media.watchmy.client.tv.rows.TvRowActions
 import media.watchmy.client.tv.rows.rowCard
 import media.watchmy.client.ui.InPlace
-import media.watchmy.client.ui.ShowsLiveChannels
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.imageFor
 import media.watchmy.client.ui.components.WmmIcons
@@ -122,19 +117,23 @@ internal fun homeLead(hero: Hero?, rows: List<ScreenRow>): LeadAndRows {
 /** The lead for Home from servers without rows: Continue watching's first title, else the server's pick. */
 internal fun HomeData.fixedLead(): HomeLead? = continueWatching.firstOrNull()?.let(HomeLead::Resume) ?: hero?.let(HomeLead::Pick)
 
-/** Where the lead's words start from the top: under the clock. */
+/** Where the lead's words start from the top over More to watch: under the clock. */
 private val LeadColumnTop = SafeY + 36.dp
+
+/** Where they start on their own, with no More to watch: in the middle of the screen, the next row's name below. */
+internal val LeadTop = 286.dp
 
 /** Where More to watch starts from the top, under the lead's buttons. */
 private val MoreTop = 560.dp
 
 /**
  * Home's first screen: the lead's picture filling the screen, faded from the
- * left and the bottom, and over it what the lead is ([LeadPanel]), under the
- * clock. [more] is More to watch under it, over plain ground: the picture
- * fades into it by the middle of the screen, and the lead says one line
- * about itself so the cards keep their place. The caller draws the next
- * row's name along the foot.
+ * left and the bottom, and over it what the lead is ([LeadPanel]). [more] is
+ * More to watch under it, over plain ground: the lead sits under the clock,
+ * the picture fades into the cards by the middle of the screen, and the lead
+ * says one line about itself so the cards keep their place. Without it the
+ * lead stands alone in the middle of the screen, as it did before More to
+ * watch. The caller draws the next row's name along the foot.
  */
 @Composable
 internal fun LeadScreen(
@@ -159,7 +158,7 @@ internal fun LeadScreen(
     Box(modifier.fillMaxSize()) {
         RowBackdrop(picture, seed)
         if (more != null) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.26f to Color.Transparent, 0.46f to WmmColors.Ground.copy(alpha = 0.86f), 0.58f to WmmColors.Ground)))
-        LeadPanel(lead, home, memory, actions, Modifier.padding(start = ContentStart, top = LeadColumnTop).width(1100.dp), buttons, onRemoved, short = more != null)
+        LeadPanel(lead, home, memory, actions, Modifier.padding(start = ContentStart, top = if (more != null) LeadColumnTop else LeadTop).width(1100.dp), buttons, onRemoved, short = more != null)
         if (more != null) Box(Modifier.padding(top = MoreTop)) { more() }
     }
 }
@@ -172,7 +171,9 @@ internal val MoreToWatch.focusKey: String get() = "strip:${row.id}:$key"
  * its row draws it and doing what it does there, OK and Hold OK alike, with
  * its row's name on its picture and its own line under its title, since the
  * lead above stays as it is. Live TV's card is its first [channels] (those
- * available). [onFocusCard] hears the focus key of the card that takes focus.
+ * available). It doesn't poll the channels (`ShowsLiveChannels`): the list
+ * is asked again when a programme ends, which is when the card would change.
+ * [onFocusCard] hears the focus key of the card that takes focus.
  */
 @Composable
 internal fun MoreToWatchStrip(
@@ -188,7 +189,6 @@ internal fun MoreToWatchStrip(
 ) {
     val now = rememberLiveNow()
     val format = rememberLiveClockFormat()
-    if (cards.any { it.row.style == RowStyle.Live }) ShowsLiveChannels()
     val onFocusItem: OnFocusItem = remember(onFocusCard) { { _, key -> onFocusCard(key) } }
     Column(modifier) {
         SectionHeader(MORE_TO_WATCH, modifier = Modifier.semantics(mergeDescendants = true) { heading() })
@@ -197,22 +197,14 @@ internal fun MoreToWatchStrip(
                 val focus = Modifier.rowCard(memory, card.focusKey, i, onFocusItem)
                 if (card.row.style == RowStyle.Live) {
                     channels.firstOrNull()?.let { channel ->
-                        TvOnNowCard(channel, now, { onWatchLive(channel) }, focus.width(WideCardWidth), strip = StripCard(if (liveListings) "On now" else "Live TV", live = true))
+                        TvOnNowCard(channel, now, { onWatchLive(channel) }, focus.width(WideCardWidth), strip = StripCard(card.label(liveListings), live = true))
                     }
                 } else {
-                    RowCard(card.row, card.index, library, actions, focus, strip = StripCard(card.label, card.line(now, format)))
+                    RowCard(card.row, card.index, library, actions, focus, strip = StripCard(card.label(liveListings), card.line(now, format)))
                 }
             }
         }
     }
-}
-
-/** What a card says under its title in More to watch. */
-private fun MoreToWatch.line(now: Long, format: LiveClockFormat): String? = when (row.style) {
-    RowStyle.Continue -> row.continueItems[index].let { c -> listOfNotNull(c.remainingLine, endsAt(c.remainingMs, now, format), c.where.cardLine(resumes = true)).joinToString(" · ") }
-    RowStyle.Episode -> row.episodes[index].moreToWatchLine()
-    RowStyle.Poster, RowStyle.Wide -> row.items[index].moreToWatchLine(row)
-    RowStyle.Live -> null
 }
 
 /**

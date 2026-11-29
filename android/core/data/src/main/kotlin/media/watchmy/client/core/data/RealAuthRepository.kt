@@ -85,7 +85,10 @@ internal class RealAuthRepository(
         }
         val expiresAtMs = epochMs(start.expiresAt) ?: (clock() + 10 * 60_000L)
         val interval = start.intervalMs.coerceIn(MIN_POLL_MS, MAX_POLL_MS)
-        emit(PairingState.Waiting(PairingCode(start.code, expiresAtMs, pairingLink(server.baseUrl, start.linkPath, start.code), interval)))
+        val link = pairingLink(server.baseUrl, start.linkPath, start.code)
+        // The TV shows the link for another device; a phone opens it for itself, and its browser is signed out after.
+        val own = pairingLink(server.baseUrl, start.linkPath, start.code, fromApp = true)
+        emit(PairingState.Waiting(PairingCode(start.code, expiresAtMs, link, interval, ownLinkUrl = own)))
         while (true) {
             pause(interval)
             val claim = try {
@@ -173,6 +176,9 @@ internal class RealAuthRepository(
         }
     }
 
+    override suspend fun passkeysOn(): Boolean =
+        http.signedIn { base, client -> AuthApi(base, client).getAuthStatus() }.passkeysOn == true
+
     /**
      * Refreshes the signed-in user from GET /api/auth/me (a renamed account, a
      * change of admin rights). A revoked session clears the sign-in through the
@@ -224,13 +230,22 @@ internal class RealAuthRepository(
          * ([Http.owns]); otherwise the server's own /link page with [code].
          * Joined as text, a linkPath such as "@evil.example/" would have
          * sent the phone that scans the code to another host.
+         *
+         * [fromApp] for the page this device opens for its own sign-in: it
+         * carries `from=app`, and the page signs the browser out again once
+         * it approves, when it signed in on that visit, so the app signing
+         * out later doesn't leave the browser signed in for the next one.
          */
-        fun pairingLink(baseUrl: String, linkPath: String, code: String): String {
+        fun pairingLink(baseUrl: String, linkPath: String, code: String, fromApp: Boolean = false): String {
             val base = "${baseUrl.trimEnd('/')}/".toHttpUrlOrNull() ?: return "${baseUrl.trimEnd('/')}/link"
-            val given = base.resolve(linkPath.trimStart('/'))
-            if (given != null && Http.owns(baseUrl, given)) return given.toString()
-            return base.newBuilder().addPathSegment("link").addQueryParameter("code", code).build().toString()
+            val given = base.resolve(linkPath.trimStart('/'))?.takeIf { Http.owns(baseUrl, it) }
+                ?: base.newBuilder().addPathSegment("link").addQueryParameter("code", code).build()
+            return (if (fromApp) given.newBuilder().setQueryParameter(FROM, APP).build() else given).toString()
         }
+
+        /** The query parameter, and its value, that says the app opened the page for its own sign-in. */
+        private const val FROM = "from"
+        private const val APP = "app"
 
         /** "abc-234" → "ABC234"; the server is as forgiving, this keeps the path tidy. */
         fun normaliseCode(code: String): String {

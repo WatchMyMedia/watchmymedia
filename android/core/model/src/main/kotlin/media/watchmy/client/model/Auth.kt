@@ -25,9 +25,17 @@ data class PairingCode(
     /** Six characters, A–Z and 2–9 without O or I. */
     val code: String,
     val expiresAtMs: Long,
-    /** The approval page with the code filled in, for the QR code. */
+    /** The approval page with the code filled in, for the QR code and for another device to open. */
     val linkUrl: String,
     val pollIntervalMs: Long,
+    /**
+     * The same page for this device to open for its own sign-in (a phone's
+     * Sign in with a passkey, or its code on a server that checks for a
+     * browser): [linkUrl] with `from=app`, so the page signs the browser out
+     * again once it approves, when it signed in on that visit. Never shown to
+     * another device, which would be signed out of its own browser.
+     */
+    val ownLinkUrl: String = linkUrl,
 )
 
 sealed interface PairingState {
@@ -117,6 +125,13 @@ interface AuthRepository {
      * password outside [PASSWORD_LENGTH].
      */
     suspend fun changePassword(current: String, new: String)
+
+    /**
+     * Whether passkeys are on on the server in use (GET /api/auth/status's
+     * `passkeysOn`), which an admin can turn off: Settings offers its
+     * Passkeys row only while they are. False from servers that don't say.
+     */
+    suspend fun passkeysOn(): Boolean
 }
 
 /** The lengths a new password may have, as the server takes them. */

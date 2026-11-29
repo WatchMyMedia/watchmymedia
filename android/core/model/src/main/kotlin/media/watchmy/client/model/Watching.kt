@@ -119,6 +119,9 @@ fun MovieDetail.playRequest(startMs: Long? = null, version: MediaVersion? = vers
 fun ShowDetail.nextUpRequest(): PlayRequest? =
     nextUp?.let { PlayRequest(it.fileId, title = title, subtitle = "${episodeCode(it.season, it.episode)} · ${it.title}", backdropPath = backdropPath) }
 
+/** "ends 8:41 PM": when something [remainingMs] long ends if it plays from [nowMs], in [format]'s zone. */
+fun endsAt(remainingMs: Long, nowMs: Long, format: LiveClockFormat): String = "ends ${format.time(nowMs + remainingMs.coerceAtLeast(0L))}"
+
 /** "S02 E04 · 23 min left", or "1 h 12 min left" for a movie. */
 val ContinueItem.remainingLine: String
     get() {

@@ -4,6 +4,7 @@ import media.watchmy.client.core.api.models.AudioTrack
 import media.watchmy.client.core.api.models.BrowseItem as ApiBrowseItem
 import media.watchmy.client.core.api.models.MovieTrailer as ApiMovieTrailer
 import media.watchmy.client.core.api.models.OnlineSubtitle
+import media.watchmy.client.core.api.models.ScreenRow as ApiScreenRow
 import media.watchmy.client.core.api.models.SubtitleQuota
 import media.watchmy.client.core.api.models.SubtitleSearch
 import media.watchmy.client.core.api.models.SubtitleTrack
@@ -21,6 +22,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MappingTest {
+    @Test
+    fun `Home keeps a row empty on this server, for the other servers' titles to fill, and other screens drop it`() {
+        val rows = listOf(ApiScreenRow("continue", "continue", "Continue watching", `continue` = emptyList()), ApiScreenRow("sparkles", "sparkles", "A style from later"))
+        assertEquals("Home's: the empty row stays, a style this app can't draw doesn't", listOf("continue"), rows.toRows(keepEmpty = true).map { it.id })
+        assertEquals("a library's or a title's rows: only rows with something in them", emptyList<String>(), rows.toRows().map { it.id })
+    }
+
     @Test
     fun `a Recently added card for one episode keeps it, and others and older servers have none`() {
         val card = ApiBrowseItem(

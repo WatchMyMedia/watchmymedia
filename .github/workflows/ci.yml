@@ -766,7 +766,7 @@ jobs:
       # anything else it needs; these are what the build uses today.
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          packages: platform-tools platforms;android-37.0 build-tools;36.0.0
+          packages: platform-tools platforms;android-37.1 build-tools;36.0.0
           log-accepted-android-sdk-licenses: false
       # lintVitalRelease is left out: lintDebug has just run the same checks
       # on the same sources. Release builds on a tag and locally keep it.
