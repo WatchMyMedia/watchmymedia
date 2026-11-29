@@ -17,6 +17,7 @@ import (
 
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/passkey/passkeytest"
 )
 
@@ -509,4 +510,53 @@ func TestPasskeyStartsThrottled(t *testing.T) {
 		}
 	}
 	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusTooManyRequests)
+}
+
+// A passkey belongs to its host name, so the browser offers it on every
+// port there; it answers only for the address it was made at. One made at
+// https://media.example.com signed in, confirmed and changed the password
+// from a page at :8443 (the review of 2026-11-29).
+func TestPasskeyAnswersOnlyForItsOrigin(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	admin := e.browser(t, "admin")
+	a := newAuthenticator()
+	e.confirm(t, admin)
+	e.add(t, admin, a, "")
+
+	const other = "https://media.example.com:8443"
+	a.Origin = other // the browser is on the other port; the host name is the same
+	c := e.browser(t, "")
+	e.want(t, e.signIn(t, c, a), http.StatusUnauthorized)
+
+	// Signed in with the password there, the passkey doesn't stand in for
+	// it: there is none to confirm with at that address.
+	signedIn := e.browser(t, "admin")
+	e.want(t, e.call(t, signedIn, http.MethodPost, "/api/auth/confirm/passkey/options", nil, other), http.StatusNotFound)
+	e.want(t, e.call(t, signedIn, http.MethodPut, "/api/auth/password", map[string]any{"new": "a-new-password-1"}, other), http.StatusUnauthorized)
+
+	// Options for its own address, answered from the other port, don't
+	// confirm either.
+	opts := e.want(t, e.call(t, signedIn, http.MethodPost, "/api/auth/confirm/passkey/options", nil, pkOrigin), http.StatusOK)
+	cred, err := a.Get(opts["publicKey"].(map[string]any))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.want(t, e.call(t, signedIn, http.MethodPost, "/api/auth/confirm/passkey", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, other), http.StatusConflict)
+
+	// At its own address it still works.
+	a.Origin = pkOrigin
+	e.want(t, e.signIn(t, e.browser(t, ""), a), http.StatusOK)
+}
+
+// http://localhost names whichever machine the browser is on, so passkeys
+// there work only from the server's own machine.
+func TestPasskeyLocalhostFromAnotherMachine(t *testing.T) {
+	e := newPasskeyServer(t, func(d *Deps) {
+		trusted, _ := netguard.Parse([]string{"127.0.0.1", "::1"})
+		admin, _ := netguard.Parse([]string{"local"})
+		d.Net = netguard.New(trusted, admin)
+	})
+	c := e.browser(t, "")
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, "http://localhost:27587"), http.StatusOK)
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, "http://localhost:27587", "X-Forwarded-For", "192.168.1.5"), http.StatusUnprocessableEntity)
 }

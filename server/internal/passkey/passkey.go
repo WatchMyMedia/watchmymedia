@@ -90,6 +90,10 @@ func HostName(hostport string) string {
 	return h
 }
 
+// Localhost reports whether the site is localhost, which names whichever
+// machine the browser is on.
+func (s Site) Localhost() bool { return isLocalhost(s.ID) }
+
 func isLocalhost(host string) bool {
 	return host == "localhost" || strings.HasSuffix(host, ".localhost")
 }

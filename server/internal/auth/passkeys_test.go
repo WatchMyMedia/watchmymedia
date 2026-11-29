@@ -1,10 +1,13 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
 	"time"
+
+	"watchmymedia/server/internal/passkey"
 )
 
 // Options are answered once, within five minutes, at the site they were
@@ -13,7 +16,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 	s, _ := setup(t)
 	ctx := t.Context()
 	const origin = "https://media.example.com"
-	site, err := s.site(origin)
+	site, err := s.site(ctx, origin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +24,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, _ := s.site("https://old.example.net")
+	other, _ := s.site(ctx, "https://old.example.net")
 	if _, err := s.takeCeremony(id, ceremonySignIn, other, nil); !errors.Is(err, ErrCeremonyGone) {
 		t.Fatalf("another site took the ceremony: %v", err)
 	}
@@ -66,5 +69,31 @@ func TestPasskeysOffRefuses(t *testing.T) {
 	}
 	if s.SiteHasPasskeys(t.Context(), "media.example.com") {
 		t.Fatal("has passkeys while off")
+	}
+}
+
+// A localhost site is the server's own machine: browsers let any page at
+// http://localhost use passkeys for it, so only a client on this machine
+// may start or answer a ceremony there.
+func TestPasskeyLocalhostOnlyFromThisMachine(t *testing.T) {
+	s, _ := setup(t)
+	for _, c := range []struct {
+		ctx  context.Context
+		want error
+	}{
+		{from("127.0.0.1"), nil},
+		{from("::1"), nil},
+		{from("192.168.1.5"), passkey.ErrSite},
+		{viaProxy("127.0.0.1"), passkey.ErrSite},
+		{context.Background(), passkey.ErrSite},
+	} {
+		for _, origin := range []string{"http://localhost:27587", "https://media.localhost"} {
+			if _, err := s.site(c.ctx, origin); !errors.Is(err, c.want) && (c.want != nil || err != nil) {
+				t.Errorf("%s from %v -> %v, want %v", origin, c.ctx, err, c.want)
+			}
+		}
+	}
+	if _, err := s.site(from("192.168.1.5"), "https://media.example.com"); err != nil {
+		t.Errorf("a site by name from the LAN -> %v", err)
 	}
 }

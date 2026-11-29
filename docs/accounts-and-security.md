@@ -50,12 +50,14 @@ one more way in: every account keeps its password.
 
 - **Where they work.** Only in a browser at an `https://` address with a name and a
   certificate the browser trusts, such as `https://media.example.com` or a Tailscale Serve
-  address ([remote access](remote-access.md)), and at `http://localhost`. Browsers allow no
-  passkey at an address by number such as `http://192.168.1.20:27587`; sign in there with
-  your password.
-- **One address each.** A passkey works at the address it was made at. If you open the server
-  at two names, add one at each. If the server's address changes, its passkeys stop working
-  and passwords carry on: add new ones at the new address.
+  address ([remote access](remote-access.md)), and at `http://localhost` in a browser on the
+  server's own machine (one the server sees as its own: not through Docker's port
+  forwarding). Browsers allow no passkey at an address by number such as
+  `http://192.168.1.20:27587`; sign in there with your password.
+- **One address each.** A passkey works at the address it was made at, port included:
+  one made at `https://media.example.com` doesn't sign in at `https://media.example.com:8443`.
+  If you open the server at two addresses, add one at each. If the server's address changes,
+  its passkeys stop working and passwords carry on: add new ones at the new address.
 - **Adding one.** **Settings › Account & devices › Passkeys › Add a passkey**. It asks for
   your password first (or an existing passkey), at home too, because a passkey outlives the
   sign-in that made it. Up to 10 per account. Each is named after the browser it was made in;

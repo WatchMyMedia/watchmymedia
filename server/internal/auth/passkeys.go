@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/passkey"
 )
 
@@ -170,12 +172,22 @@ func (s *Service) Passkeys(ctx context.Context, userID int64) ([]db.Passkey, err
 	return s.q.ListUserPasskeys(ctx, userID)
 }
 
-// site is the site of a ceremony from the browser's Origin.
-func (s *Service) site(origin string) (passkey.Site, error) {
+// site is the site of a ceremony from the browser's Origin. A localhost
+// site is the server's own machine only: browsers let any page at
+// http://localhost use passkeys for it, so a request from elsewhere naming
+// it is not one a browser on this machine made.
+func (s *Service) site(ctx context.Context, origin string) (passkey.Site, error) {
 	if s.pk.off {
 		return passkey.Site{}, ErrPasskeysOff
 	}
-	return passkey.SiteFromOrigin(origin)
+	site, err := passkey.SiteFromOrigin(origin)
+	if err != nil {
+		return passkey.Site{}, err
+	}
+	if info, _ := netguard.From(ctx); site.Localhost() && !info.Loopback() {
+		return passkey.Site{}, passkey.ErrSite
+	}
+	return site, nil
 }
 
 // startAllowed counts a ceremony against the client (limitKeys), and
@@ -237,8 +249,10 @@ func (s *Service) takeCeremony(id string, kind ceremonyKind, site passkey.Site, 
 }
 
 // account is the person as the library needs them, with their passkeys at
-// site. Their handle is made the first time they need one.
-func (s *Service) account(ctx context.Context, userID int64, site passkey.Site) (passkey.Account, error) {
+// site's host name, or, with sameOrigin, only those made at site's own
+// origin (scheme, host and port), the ones that may answer for it. Their
+// handle is made the first time they need one.
+func (s *Service) account(ctx context.Context, userID int64, site passkey.Site, sameOrigin bool) (passkey.Account, error) {
 	row, err := s.q.GetUser(ctx, userID)
 	if err != nil {
 		return passkey.Account{}, err
@@ -262,13 +276,16 @@ func (s *Service) account(ctx context.Context, userID int64, site passkey.Site) 
 	if err != nil {
 		return passkey.Account{}, err
 	}
+	if sameOrigin {
+		keys = slices.DeleteFunc(keys, func(p db.Passkey) bool { return p.Origin != site.Origin })
+	}
 	return passkey.Account{Handle: handle, Name: row.Name, Passkeys: keys}, nil
 }
 
 // StartPasskeySignIn gives a browser the options for signing in with a
 // passkey made at the site it is on. They are the same for every visitor.
 func (s *Service) StartPasskeySignIn(ctx context.Context, origin string) (string, json.RawMessage, error) {
-	site, err := s.site(origin)
+	site, err := s.site(ctx, origin)
 	if err != nil {
 		return "", nil, err
 	}
@@ -288,7 +305,7 @@ func (s *Service) StartPasskeySignIn(ctx context.Context, origin string) (string
 // ErrInvalidCredentials, whatever the reason, and counts against the
 // client's address.
 func (s *Service) FinishPasskeySignIn(ctx context.Context, origin, id string, reply []byte, c Client) (User, Grant, PasskeyUse, error) {
-	site, err := s.site(origin)
+	site, err := s.site(ctx, origin)
 	if err != nil {
 		return User{}, Grant{}, PasskeyUse{}, err
 	}
@@ -303,6 +320,14 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, origin, id string, re
 	_, used, err := s.pk.rp.FinishSignIn(site, cer.data, reply, func(credID, handle []byte) (passkey.Account, error) {
 		p, err := s.q.GetPasskeyByCredential(ctx, credID)
 		if err != nil || p.RpID != site.ID {
+			return passkey.Account{}, ErrInvalidCredentials
+		}
+		// A passkey belongs to the host name, so the browser offers it on
+		// every port there; it answers only for the address it was made at,
+		// port included. One made at https://media.example.com signed in,
+		// confirmed and changed the password from a page at :8443 (the
+		// review of 2026-11-29).
+		if p.Origin != site.Origin {
 			return passkey.Account{}, ErrInvalidCredentials
 		}
 		u, err := s.q.GetUser(ctx, p.UserID)
@@ -358,7 +383,7 @@ func (s *Service) usePasskey(ctx context.Context, key db.Passkey, used passkey.U
 // the site the browser is on. Only a browser's sign-in that confirmed who
 // it is in the last ten minutes may: a passkey outlives the session.
 func (s *Service) StartPasskeyAdd(ctx context.Context, u User, origin string) (string, json.RawMessage, error) {
-	site, err := s.site(origin)
+	site, err := s.site(ctx, origin)
 	if err != nil {
 		return "", nil, err
 	}
@@ -376,7 +401,7 @@ func (s *Service) StartPasskeyAdd(ctx context.Context, u User, origin string) (s
 	if err := s.startAllowed(ctx); err != nil {
 		return "", nil, err
 	}
-	acc, err := s.account(ctx, u.ID, site)
+	acc, err := s.account(ctx, u.ID, site, false)
 	if err != nil {
 		return "", nil, err
 	}
@@ -391,7 +416,7 @@ func (s *Service) StartPasskeyAdd(ctx context.Context, u User, origin string) (s
 // FinishPasskeyAdd checks the browser's reply and keeps the passkey under
 // name, clipped to 64 characters.
 func (s *Service) FinishPasskeyAdd(ctx context.Context, u User, origin, id string, reply []byte, name string) (db.Passkey, error) {
-	site, err := s.site(origin)
+	site, err := s.site(ctx, origin)
 	if err != nil {
 		return db.Passkey{}, err
 	}
@@ -399,7 +424,7 @@ func (s *Service) FinishPasskeyAdd(ctx context.Context, u User, origin, id strin
 	if err != nil {
 		return db.Passkey{}, err
 	}
-	acc, err := s.account(ctx, u.ID, site)
+	acc, err := s.account(ctx, u.ID, site, false)
 	if err != nil {
 		return db.Passkey{}, err
 	}
@@ -457,14 +482,14 @@ func (s *Service) FinishPasskeyAdd(ctx context.Context, u User, origin, id strin
 // StartPasskeyConfirm gives the options for confirming who u is with one of
 // their passkeys at the site the browser is on, in place of the password.
 func (s *Service) StartPasskeyConfirm(ctx context.Context, u User, origin string) (string, json.RawMessage, error) {
-	site, err := s.site(origin)
+	site, err := s.site(ctx, origin)
 	if err != nil {
 		return "", nil, err
 	}
 	if err := s.startAllowed(ctx); err != nil {
 		return "", nil, err
 	}
-	acc, err := s.account(ctx, u.ID, site)
+	acc, err := s.account(ctx, u.ID, site, true)
 	if err != nil {
 		return "", nil, err
 	}
@@ -483,7 +508,7 @@ func (s *Service) StartPasskeyConfirm(ctx context.Context, u User, origin string
 // for ConfirmationTTL, as ConfirmPassword does, marked as made by passkey.
 // The passkey must have asked for a fingerprint, face or PIN.
 func (s *Service) FinishPasskeyConfirm(ctx context.Context, u User, origin, id string, reply []byte) (PasskeyUse, error) {
-	site, err := s.site(origin)
+	site, err := s.site(ctx, origin)
 	if err != nil {
 		return PasskeyUse{}, err
 	}
@@ -491,7 +516,7 @@ func (s *Service) FinishPasskeyConfirm(ctx context.Context, u User, origin, id s
 	if err != nil {
 		return PasskeyUse{}, err
 	}
-	acc, err := s.account(ctx, u.ID, site)
+	acc, err := s.account(ctx, u.ID, site, true)
 	if err != nil {
 		return PasskeyUse{}, err
 	}
