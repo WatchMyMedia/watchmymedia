@@ -159,6 +159,23 @@ the user asks in this conversation; see Authority in the root file.
   drafts with the save bar. A button whose request asks for the password away
   from home is `guarded`, so it carries a lock there, and its call goes
   through `withConfirm`. Removes use `ConfirmDialog`, never `window.confirm`.
+- **Passkeys** work only on a secure page at a name: https, or
+  http on `localhost` (127.0.0.1 is a secure page, but no passkey can belong
+  to a number). The rules (where they work and why not, base64url, the
+  words for each failure, the suggestion card) are `src/lib/passkeys.ts`;
+  what Account & devices and Users say, and Add a passkey's steps, are with
+  those pages' rules in `youSettings.ts` and `usersSettings.ts`. The
+  browser's side of every ceremony (sign-in, Add a passkey, the password
+  dialog, Change password) is `runCeremony` in `src/lib/passkeyCeremony.ts`,
+  loaded with `loadCeremony()` from `src/components/passkeys.ts`, never
+  statically, so it stays out of the first bundle; so is the sign-in card's
+  `src/lib/passkeySignIn.ts`, which fetches options once, keeps them in the
+  name field's list and reuses them for the button, so a visit starts one
+  ceremony (the server allows 30 starts an address in ten minutes). The
+  server's calls are `src/api/passkeys.ts`. Say "passkey", lower case; never
+  WebAuthn, FIDO or biometric. The server's list carries no browser ids, so
+  Remove can tell the password manager only about a passkey made in this
+  browser, whose id is kept in `localStorage`.
 - **Wording by install**: how the server was installed
   changes what Settings says. `UpdateStatus.install` (admins) picks the
   update steps (`src/lib/updates.ts`) and the restore steps

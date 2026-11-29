@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { revokeSession, sessionsQuery, type Session } from '../../api/account'
+import { passkeysQuery } from '../../api/queries'
 import { useAuth } from '../../authContext'
 import { Button, Card, HubPage, ItemRow, LoadingRows, Message, Pill, Section } from '../../components/settings/Frame'
 import { ConfirmDialog } from '../../components/settings/Dialogs'
@@ -8,20 +9,25 @@ import { useGo, useSettingsPage } from '../../components/settings/hooks'
 import { relativeTime } from '../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../lib/settingsRoutes'
 import { accountLede, deviceName, linkHref, sessionLine, signOutError, signOutTitle } from '../../lib/youSettings'
+import { AddPasskeyFlow } from './you/AddPasskey'
 import { ChangePasswordFlow } from './you/ChangePassword'
 import { LinkTVFlow } from './you/LinkTV'
 import { useFlash, without } from './you/hooks'
+import { clearAddPasskey } from './you/passkeyStore'
+import { PasskeysSection } from './you/Passkeys'
 
 /**
  * Settings › You › Account & devices: who you
- * are, your password as a one-step task, and where you are signed in. Link a
- * TV is a flow at /settings/account/link; /link, which a TV's QR code opens,
- * goes to its second step.
+ * are, your password as a one-step task, your passkeys, and where you are
+ * signed in. Link a TV is a flow at /settings/account/link; /link, which a
+ * TV's QR code opens, goes to its second step. Add a passkey is a flow at
+ * /settings/account/passkeys/add.
  */
 export function AccountSettings() {
   const page = useSettingsPage()
   if (page?.task === 'password') return <ChangePasswordFlow />
   if (page?.task === 'link') return <LinkTVFlow params={page.params} />
+  if (page?.task === 'add-passkey') return <AddPasskeyFlow step={page.params.step} />
   return <AccountHub />
 }
 
@@ -34,7 +40,10 @@ function AccountHub() {
   const [all, setAll] = useState(false)
   const everyone = all && canSeeAll
   const sessions = useQuery(sessionsQuery(everyone))
+  const passkeys = useQuery(passkeysQuery).data?.items.length ?? 0
   const [flash] = useFlash('account')
+  // A passkey added is done with: Add a passkey starts again at its first step.
+  useEffect(() => { clearAddPasskey() }, [])
   const [asking, setAsking] = useState<Session | null>(null)
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
   const [gone, setGone] = useState(false)
@@ -64,7 +73,7 @@ function AccountHub() {
     <HubPage
       crumbs={settingsCrumbs('account')}
       title="Account & devices"
-      lede={accountLede(auth.user?.name ?? '', isAdmin, items?.length, everyone)}
+      lede={accountLede(auth.user?.name ?? '', isAdmin, items?.length, everyone, passkeys)}
       banner={
         <>
           {flash && <Message tone="ok" title={flash.title}>{flash.body}</Message>}
@@ -76,11 +85,12 @@ function AccountHub() {
         <Card>
           <ItemRow
             title="Your password"
-            detail={flash ? 'Changed just now.' : 'Changing it signs out every device except this browser.'}
+            detail={flash ? 'Changed just now.' : `Changing it signs out every device except this browser.${passkeys ? ' Your passkeys stay.' : ''}`}
             control={<Button small onClick={() => go(settingsHref('account', 'password'))}>Change password</Button>}
           />
         </Card>
       </Section>
+      <PasskeysSection />
       <Section
         title="Signed-in devices"
         aside={

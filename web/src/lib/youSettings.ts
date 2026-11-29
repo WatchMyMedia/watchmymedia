@@ -7,10 +7,13 @@ import { ApiError } from '../api/client'
 import type { components } from '../api/schema'
 import { automaticAvailable, type LanguageDraft } from './languagePreferences'
 import { languageName } from './format'
+import { resolveStep, type FlowStep } from './flowSteps'
+import { passkeyCount, type PasskeySupport } from './passkeys'
 
 type MediaRequest = components['schemas']['MediaRequest']
 type RequestOptions = components['schemas']['RequestOptions']
 type Session = components['schemas']['Session']
+type Passkey = components['schemas']['Passkey']
 type SubtitleStatus = components['schemas']['SubtitleStatus']
 
 const status = (error: unknown) => (error instanceof ApiError ? error.status : undefined)
@@ -215,9 +218,9 @@ export function fallbackTags(codes: readonly string[]): string[] {
 
 // ─── Account & devices ─────────────────────────────────────────────────────
 
-/** "Signed in as Robin · admin. Signed in on 4 devices." */
-export function accountLede(name: string, admin: boolean, count: number | undefined, everyone: boolean): string {
-  const who = `Signed in as ${name}${admin ? ' · admin' : ''}.`
+/** "Signed in as Robin · admin. 3 passkeys. Signed in on 4 devices." */
+export function accountLede(name: string, admin: boolean, count: number | undefined, everyone: boolean, passkeys = 0): string {
+  const who = `Signed in as ${name}${admin ? ' · admin' : ''}.${passkeys ? ` ${passkeyCount(passkeys)}.` : ''}`
   if (count === undefined) return who
   if (everyone) return `${who} Everyone on this server is signed in on ${count === 1 ? '1 device' : `${count} devices`}.`
   return `${who} ${count <= 1 ? 'Signed in on this browser only.' : `Signed in on ${count} devices.`}`
@@ -253,23 +256,29 @@ export function changePasswordLabel(others: number): string {
   return `Change password and sign out ${others === 1 ? '1 device' : `${others} devices`}`
 }
 
-export type PasswordProblem = { field: 'current' | 'new'; text: string } | { field: null; title: string; body: string }
+export type PasswordProblem = { field: 'current' | 'new'; text: string } | { field: null; title: string; body: string; tone?: 'warn'; lapsed?: boolean }
 
-/** Mistakes the page can see before asking the server. */
-export function passwordFieldErrors(current: string, next: string): { current?: string; new?: string } {
+/** Mistakes the page can see before asking the server. A passkey confirmation stands in for the current password. */
+export function passwordFieldErrors(current: string, next: string, viaPasskey = false): { current?: string; new?: string } {
   const out: { current?: string; new?: string } = {}
-  if (!current) out.current = 'Enter your current password.'
+  if (!current && !viaPasskey) out.current = 'Enter your current password.'
   if (next.length < 8) out.new = 'Use 8 or more characters.'
   else if (next.length > 256) out.new = 'Use 256 characters or fewer.'
   return out
 }
 
-/** The server's refusals. Each says nothing was changed. */
-export function passwordChangeError(error: unknown, words: string): PasswordProblem {
+/**
+ * The server's refusals. Each says nothing was changed. `viaPasskey` is a
+ * change sent without the current password, on a passkey's confirmation:
+ * a 401 then means the confirmation ran out. `passkeyHere` changes where
+ * Too many tries sends someone who forgot their password.
+ */
+export function passwordChangeError(error: unknown, words: string, viaPasskey = false, passkeyHere = false): PasswordProblem {
   const code = status(error)
+  if (code === 401 && viaPasskey) return { field: null, tone: 'warn', lapsed: true, title: 'That was more than 10 minutes ago', body: 'Nothing was changed. Use your passkey again, or enter your current password.' }
   if (code === 401) return { field: 'current', text: 'That isn’t your current password. Nothing was changed.' }
   if (code === 422 || code === 400) return { field: 'new', text: `${words} Nothing was changed.` }
-  if (code === 429) return { field: null, title: 'Too many tries', body: 'Nothing was changed. Wait a few minutes, then try again. If you’ve forgotten your password, sign out and ask an admin to reset it.' }
+  if (code === 429) return { field: null, title: 'Too many tries', body: passkeyHere ? 'Nothing was changed. Wait a few minutes, then try again. If you’ve forgotten your password, use a passkey instead.' : 'Nothing was changed. Wait a few minutes, then try again. If you’ve forgotten your password, sign out and ask an admin to reset it.' }
   if (unreachable(error)) return { field: null, title: 'Couldn’t reach the server, so your password wasn’t changed', body: 'Your devices are still signed in. Check your connection and try again.' }
   return { field: null, title: 'Your password wasn’t changed', body: words }
 }
@@ -280,6 +289,84 @@ export function passwordChangedBanner(others: number | undefined): Notice {
   if (others === 0) return { title: 'Password changed', body: 'No other device was signed in. Use the new password next time you sign in.' }
   const devices = others === 1 ? '1 other device was' : `${others} other devices were`
   return { title: 'Password changed', body: `${devices} signed out and will ask for the new password. Link a TV signs a TV back in without typing.` }
+}
+
+// ─── Account & devices › Passkeys ──────────────────────────────────────────
+
+export const ADD_PASSKEY_STEPS: readonly FlowStep[] = [
+  { key: 'check', label: 'Check it’s you' },
+  { key: 'create', label: 'Create it' },
+  { key: 'name', label: 'Name it' },
+  { key: 'added', label: 'Added' },
+]
+
+/**
+ * The step an Add a passkey address opens. Someone who confirmed it's them
+ * in the last ten minutes starts at Create it. Once the passkey is saved,
+ * Check it's you and Create it can't open again (a second one would be
+ * made): the flow is at Name it until a name is kept, then at Added.
+ */
+export function resolveAddPasskeyStep(requested: string | undefined, s: { confirmed: boolean; made: boolean; named: boolean }): FlowStep {
+  const done = (key: string) => (key === 'check' ? s.confirmed || s.made : key === 'create' ? s.made : key === 'name' ? s.named : false)
+  const ask = s.made && (requested === 'check' || requested === 'create') ? undefined : requested
+  return resolveStep(ADD_PASSKEY_STEPS, ask, done)
+}
+
+/** The row's mark: where it is kept, or that it belongs to another address. */
+export function passkeyPill(p: Pick<Passkey, 'here' | 'synced'>, usable: boolean): { tone: 'warn' | 'off'; label: string } {
+  if (usable && !p.here) return { tone: 'warn', label: 'Another address' }
+  return { tone: 'off', label: p.synced ? 'Synced' : 'On one device' }
+}
+
+/**
+ * The row's line. One made here: when it was made and last used. One made
+ * at another address: that it can't be used here. On a page that can't use
+ * passkeys at all, every row names where it was made.
+ */
+export function passkeyLine(p: Pick<Passkey, 'here' | 'site' | 'createdAt' | 'lastUsedAt'>, usable: boolean, ago: (iso: string) => string): string {
+  const used = p.lastUsedAt ? `last used ${ago(p.lastUsedAt)}` : 'not used yet'
+  if (!usable) return `Made for ${p.site} · made ${ago(p.createdAt)} · ${used}`
+  if (!p.here) return `Made for ${p.site}. It can’t be used at this address.`
+  return `Made ${ago(p.createdAt)} · ${used}`
+}
+
+/** Renaming is offered for passkeys that work on this page. */
+export function canRename(p: Pick<Passkey, 'here'>, usable: boolean): boolean {
+  return usable && p.here
+}
+
+/** Why the Passkeys section can't add or use one here, or null when it can. */
+export function cantUseHere(support: PasskeySupport, origin: string, any: boolean): { title: string; body: string; guide: boolean } | null {
+  if (support.ok) return null
+  if (support.why === 'browser') {
+    return { title: 'This browser can’t use passkeys', body: any ? 'Your passkeys are listed so you can remove one. To add or use one, open this page in a current browser.' : 'To add one, open this page in a current browser.', guide: false }
+  }
+  return {
+    title: 'Passkeys can’t be used at this address',
+    body: `They work when this server is opened at an https:// address by name, such as https://media.example.com. This page is at ${origin}.`,
+    guide: true,
+  }
+}
+
+/** Why Add a passkey is off, or null when it can be used. */
+export function addOff(support: PasskeySupport, count: number, max: number): 'address' | 'limit' | null {
+  if (!support.ok) return 'address'
+  return count >= max ? 'limit' : null
+}
+
+/** The Remove dialog's words: what stays, and whether the browser is told. */
+export function removeWords(p: Pick<Passkey, 'name' | 'site'>, total: number, told: boolean) {
+  const others = total - 1
+  return {
+    title: `Remove the passkey ${p.name}?`,
+    stops: `Signing in with it at ${p.site}, at once.`,
+    stays: others <= 0
+      ? 'Your password, which you’ll sign in with from now on, and every device that is signed in.'
+      : `Your password, ${others === 1 ? 'your other passkey' : `your other ${others} passkeys`}, and every device that is signed in.`,
+    browser: told
+      ? 'Your browser is told, so your password manager can remove its copy too.'
+      : 'Delete it from your password manager too. Otherwise it will still be offered, and this server will refuse it.',
+  }
 }
 
 // ─── Link a TV ─────────────────────────────────────────────────────────────

@@ -17,9 +17,12 @@ export async function revokeSession(id: string) {
   return unwrap(await api.DELETE('/api/auth/sessions/{id}', { params: { path: { id } } }))
 }
 
-/** Changes your own password; the server signs every other device out. */
-export async function changePassword(current: string, next: string) {
-  return unwrap(await api.PUT('/api/auth/password', { body: { current, new: next } }))
+/**
+ * Changes your own password; the server signs every other device out.
+ * Without `current`, a passkey confirmation in the last ten minutes stands in.
+ */
+export async function changePassword(current: string | undefined, next: string) {
+  return unwrap(await api.PUT('/api/auth/password', { body: { current: current || undefined, new: next } }))
 }
 
 /** The device waiting behind a pairing code. Wrong codes count like failed sign-ins. */

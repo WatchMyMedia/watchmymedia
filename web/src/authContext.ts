@@ -12,12 +12,20 @@ export type AuthState = {
   onAdminNetwork?: boolean
   /** Set while sign-in and setup need Cloudflare Turnstile. */
   turnstileSiteKey?: string
+  /** Someone has a passkey at this address, so sign-in offers passkeys. */
+  passkeys?: boolean
+  /** How many of the signed-in person's passkeys work at this address. */
+  passkeysHere?: number
+  /** How this browser signed in, while the page that did it is open. */
+  signedInWith?: 'password' | 'passkey' | 'setup'
 }
 
 export type AuthContextValue = AuthState & {
   refresh: () => Promise<void>
   login: (name: string, password: string, turnstileToken?: string) => Promise<void>
   setup: (name: string, password: string, turnstileToken?: string) => Promise<void>
+  /** After a passkey sign-in, which the server answers as a password sign-in. */
+  signedIn: (user: User) => Promise<void>
   logout: () => Promise<void>
 }
 
