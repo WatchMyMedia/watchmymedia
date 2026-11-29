@@ -136,17 +136,30 @@ public struct MoreToWatchCard: Hashable, Sendable, Identifiable {
     /// The row's name, on the card: "Continue watching", "On now", "Recently added", a list's name.
     public let label: String
     public let title: Title
-    /// The row is a list's, whose cards say the year first.
-    private let fromList: Bool
-    /// The row is of films by when they came out, whose cards say when.
-    private let fromReleases: Bool
+    /// What the card's row is of, which says what its line says.
+    private let row: RowKind
+
+    /// A row whose cards say "added …" (Recently added, or one that sorts
+    /// its library by date added), "Out …" (Recently released, or by
+    /// release date), the year first (a list's), or none of these.
+    private enum RowKind: Hashable, Sendable {
+        case additions, releases, list, other
+    }
 
     public init(row: ScreenRow, label: String, title: Title) {
         rowID = row.id
         self.label = label
         self.title = title
-        fromList = row.isList
-        fromReleases = if case .library(_, .released?, _, _, _) = row.seeAll { true } else { row.id == "recentlyReleased" }
+        let sort: ItemSort? = if case .library(_, let sort, _, _, _) = row.seeAll { sort } else { nil }
+        self.row = if row.isList {
+            .list
+        } else if ["recentlyAddedShows", "recentlyAddedMovies", "recentlyAdded"].contains(row.id) || sort == .added {
+            .additions
+        } else if row.id == "recentlyReleased" || sort == .released {
+            .releases
+        } else {
+            .other
+        }
     }
 
     /// One card a row, so the row and the title name it.
@@ -167,15 +180,16 @@ public struct MoreToWatchCard: Hashable, Sendable, Identifiable {
 
     /// What it is, in a line under the title, as the other TV apps word it:
     /// "S02 E04 · 12 min left · ends 8:24 PM", "S04 E01 · aired yesterday ·
-    /// 48 min", "2 new episodes · added today", "1 h 58 min · added
-    /// Tuesday", "Out Nov 21 · 1 h 48 min", "2024 · 1 h 41 min" and "2019 ·
-    /// 3 seasons" from a list, "7.1 KBAY · 18 min left". A title on another
-    /// server says so after it (``HomeModel/line(of:now:)``).
+    /// 48 min", "2 new episodes · added today", "S03 E07 · added Nov 12",
+    /// "1 h 58 min · added Tuesday", "Out Nov 21 · 1 h 48 min", "2024 · 1 h
+    /// 41 min" and "2019 · 3 seasons" from a list, "7.1 KBAY · 18 min left".
+    /// A title on another server says so after it (``HomeModel/line(of:now:)``).
     public func line(now: Date = .now, clock: LiveClock = .device) -> String {
         let parts: [String?]
         switch title {
         case .continuing(let item):
-            parts = [item.remainingLine, endsLine(remainingMs: item.remainingMs, now: now, clock: clock)]
+            let code = item.kind == .episode ? item.season.flatMap { season in item.episode.map { episodeCode(season: season, episode: $0) } } : nil
+            parts = [code, leftAndEndsLine(remainingMs: item.remainingMs, now: now, clock: clock)]
         case .episode(let episode):
             parts = [episodeCode(season: episode.season, episode: episode.episode),
                      formatDay(episode.airDate, today: now, calendar: clock.calendar).map { "aired \($0)" }, runtime(episode.runtimeMin)]
@@ -189,23 +203,29 @@ public struct MoreToWatchCard: Hashable, Sendable, Identifiable {
     }
 
     private func itemLine(_ item: BrowseItem, now: Date, clock: LiveClock) -> [String?] {
-        let rowLine = item.subtitle.flatMap { $0.isEmpty ? nil : $0 }
+        let added = row == .additions ? item.addedAt.map { "added \(formatAddedDay($0, today: now, calendar: clock.calendar, locale: clock.locale))" } : nil
         switch item.kind {
         case .show:
-            if fromList { return [item.year.map(String.init), item.seasonCount.map { plural($0, "season") }] }
-            let count = item.newEpisodeCount.flatMap { $0 > 0 ? plural($0, "new episode") : nil }
-                ?? item.episodesLeftLine(today: now, calendar: clock.calendar)
-            if count == nil && rowLine == nil { return [item.year.map(String.init), item.episodeCount.map { plural($0, "episode") }] }
-            return [count, rowLine]
+            if row == .list { return [item.year.map(String.init), item.seasonCount.map { plural($0, "season") }] }
+            // New episodes, else the card's own line ("S03E07", "Season 1", "6 episodes"), the code spaced.
+            let what = item.newEpisodeCount.flatMap { $0 > 0 ? plural($0, "new episode") : nil }
+                ?? item.subtitle.flatMap { $0.isEmpty ? nil : Self.spacedCode($0) }
+            if what == nil && added == nil { return [item.year.map(String.init), item.episodeCount.map { plural($0, "episode") }] }
+            return [what, added]
         case .movie:
-            if fromList { return [item.year.map(String.init), runtime(item.runtimeMin)] }
-            if fromReleases, let day = formatMonthDay(item.releaseDate, calendar: clock.calendar, locale: clock.locale) {
+            if row == .list { return [item.year.map(String.init), runtime(item.runtimeMin)] }
+            if row == .releases, let day = formatMonthDay(item.releaseDate, calendar: clock.calendar, locale: clock.locale) {
                 return ["Out \(day)", runtime(item.runtimeMin)]
             }
-            return [runtime(item.runtimeMin), rowLine ?? item.year.map(String.init)]
+            return [runtime(item.runtimeMin), added ?? item.year.map(String.init)]
         case .unmatched:
             return [item.fileName ?? item.gridSubtitle]
         }
+    }
+
+    /// "S03E07" as the apps write a code, "S03 E07"; any other line as it is.
+    private static func spacedCode(_ line: String) -> String {
+        line.replacingOccurrences(of: #"^(S\d+)(E\d+)$"#, with: "$1 $2", options: .regularExpression)
     }
 
     private func runtime(_ minutes: Int?) -> String? {

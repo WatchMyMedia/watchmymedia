@@ -6,7 +6,7 @@
     "rows are every row Home passes to the pick, in the person's order, empty ones included. live says whether this TV draws Live TV's row (it has a channel to show).",
     "before is the strip last time: every row id it was given, in order, and its cards. While the row ids are the same, in the same order, its cards come first, in their order, each keeping its title while its row still has that title and it isn't on screen already; the other rows follow in the person's order (a row that answered late joins at the end). When the row ids or their order changed (Edit rows moved, hid or added one; Continue watching came back), the strip starts again in the person's order.",
     "A row gives its first title that isn't on screen already (the lead, or an earlier card) and can be watched: an episode with a file, not watched; a movie or show not finished (watched with nothing in progress; one being watched again counts); never an unmatched file. Eight cards at most.",
-    "lines are what a card says under its title, with today and now in timeZone. A title on another server adds the same server words its row's own card uses; that isn't in these cases."
+    "lines are what a card says under its title, with today and now in timeZone. A title in Recently added says when it was added from its addedAt: today, yesterday, the weekday from two to six days ago, else the date (Nov 12, with the year when it isn't this year). A show with no new episodes says its subtitle, the episode code spaced (S03E07 is S03 E07). A title on another server adds the same server words its row's own card uses; that isn't in these cases."
   ],
   "server": "lakeside",
   "cases": [
@@ -366,13 +366,25 @@
       {
         "name": "a show in Recently added",
         "row": { "id": "recentlyAddedShows", "style": "poster" },
-        "item": { "type": "show", "id": 3, "newEpisodeCount": 2, "subtitle": "added today" },
+        "item": { "type": "show", "id": 3, "newEpisodeCount": 2, "subtitle": "S03E07", "addedAt": "2026-11-29T09:00:00Z" },
         "line": "2 new episodes · added today"
+      },
+      {
+        "name": "a show in Recently added whose new episodes are watched",
+        "row": { "id": "recentlyAddedShows", "style": "poster" },
+        "item": { "type": "show", "id": 4, "newEpisodeCount": 0, "subtitle": "S03E07", "addedAt": "2026-11-12T15:00:00Z" },
+        "line": "S03 E07 · added Nov 12"
+      },
+      {
+        "name": "a movie added yesterday",
+        "row": { "id": "recentlyAddedMovies", "style": "poster" },
+        "item": { "type": "movie", "id": 12, "runtimeMin": 95, "addedAt": "2026-11-28T23:30:00Z" },
+        "line": "1 h 35 min · added yesterday"
       },
       {
         "name": "a movie in Recently added",
         "row": { "id": "recentlyAddedMovies", "style": "poster" },
-        "item": { "type": "movie", "id": 5, "runtimeMin": 118, "subtitle": "added Tuesday" },
+        "item": { "type": "movie", "id": 5, "runtimeMin": 118, "addedAt": "2026-11-24T18:00:00Z" },
         "line": "1 h 58 min · added Tuesday"
       },
       {

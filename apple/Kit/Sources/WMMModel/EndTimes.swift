@@ -9,9 +9,13 @@ public func endsAtLine(remainingMs: Int, now: Date, clock: LiveClock = .device) 
     "Ends at \(clock.time(endTime(remainingMs: remainingMs, now: now)))"
 }
 
-/// "ends 9:41 PM", at the end of a card's line: "12 min left · ends 9:41 PM".
-public func endsLine(remainingMs: Int, now: Date, clock: LiveClock = .device) -> String {
-    "ends \(clock.time(endTime(remainingMs: remainingMs, now: now)))"
+/// "12 min left · ends 9:41 PM", the end of a card's line on the TVs, as
+/// the web's and Android TV's word it: what is left rounded up to the
+/// minute ("1 min" for less), and the clock at `now` plus what is left.
+public func leftAndEndsLine(remainingMs: Int, now: Date, clock: LiveClock = .device) -> String {
+    let left = max(remainingMs, 0)
+    let minutes = max(1, Int((Double(left) / 60_000).rounded(.up)))
+    return "\(formatDuration(ms: minutes * 60_000)) left · ends \(clock.time(now.addingTimeInterval(Double(left) / 1000)))"
 }
 
 /// "Start now and it ends at 10:20 PM": a film or episode not begun, `durationMs` long.

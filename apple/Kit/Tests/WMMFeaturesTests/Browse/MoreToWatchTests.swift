@@ -26,10 +26,26 @@ import WMMModel
         #expect(line == shared.line, "\(shared.name)")
     }
 
+    /// Beside the cases: what is left rounds up to the minute and the end is
+    /// now plus what is left, as the web words it; a day added long ago has
+    /// its year.
+    @Test func timeLeftRoundsUpAndAnOldAdditionHasItsYear() throws {
+        let lines = SharedCases.shared.lines
+        let now = try lines.instant(), clock = try lines.clock()
+        let plain = { (line: String) in line.replacingOccurrences(of: "\u{202F}", with: " ") }
+        #expect(plain(leftAndEndsLine(remainingMs: 680_000, now: now, clock: clock)) == "12 min left · ends 8:23 PM")
+        #expect(plain(leftAndEndsLine(remainingMs: 20_000, now: now, clock: clock)) == "1 min left · ends 8:12 PM")
+        let lastYear = try #require(ISO8601DateFormatter().date(from: "2025-12-30T12:00:00Z"))
+        #expect(formatAddedDay(lastYear, today: now, calendar: clock.calendar, locale: clock.locale) == "Dec 30, 2025")
+        // An instant just after midnight in the line's time zone is that day, wherever the test runs.
+        let early = try #require(ISO8601DateFormatter().date(from: "2026-11-29T00:05:00Z"))
+        #expect(formatAddedDay(early, today: now, calendar: clock.calendar, locale: clock.locale) == "today")
+    }
+
     @Test func theSharedCasesAreThere() throws {
         let file = try SharedCases.read()
         #expect(file.cases.count >= 16, "the cases file was found and read")
-        #expect(file.lines.cases.count >= 8)
+        #expect(file.lines.cases.count >= 10)
         #expect(Set(file.cases.map(\.name)).count == file.cases.count)
         #expect(try file.lines.instant().formatted(.iso8601.year().month().day()) == file.lines.today, "now is on the day the cases call today")
     }
@@ -239,6 +255,7 @@ enum SharedCases {
         var airDate: String?
         var durationMs: Int?
         var positionMs: Int?
+        var addedAt: Date?
     }
 
     struct Before: Decodable, Sendable {
@@ -258,7 +275,9 @@ enum SharedCases {
         while folder.pathComponents.count > 1 {
             let file = folder.appending(path: "web/src/lib/moreToWatch.cases.json")
             if FileManager.default.fileExists(atPath: file.path()) {
-                return try JSONDecoder().decode(File.self, from: Data(contentsOf: file))
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .iso8601
+                return try decoder.decode(File.self, from: Data(contentsOf: file))
             }
             folder.deleteLastPathComponent()
         }
@@ -334,7 +353,7 @@ enum SharedCases {
         let kind: ItemKind = switch item.type ?? "" { case "movie": .movie; case "show": .show; default: .unmatched }
         var card = BrowseItem(kind: kind, id: item.id ?? 0, libraryID: 1, title: "Title", year: item.year, subtitle: item.subtitle, watched: item.watched ?? false,
                               progress: item.progress, runtimeMin: item.runtimeMin, releaseDate: item.releaseDate, tmdbID: item.tmdbId,
-                              newEpisodeCount: item.newEpisodeCount, seasonCount: item.seasonCount)
+                              newEpisodeCount: item.newEpisodeCount, seasonCount: item.seasonCount, addedAt: item.addedAt)
         card.server = server(item.server)
         return card
     }

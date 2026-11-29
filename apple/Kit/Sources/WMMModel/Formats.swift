@@ -107,6 +107,25 @@ public func formatMonthDay(_ iso: String?, calendar: Calendar = .current, locale
     return date.formatted(style)
 }
 
+/// When a title was added, after "added": "today", "yesterday", the
+/// weekday from two to six days ago ("Tuesday"), else the date ("Nov 12",
+/// with the year when it isn't this year). `date` is an instant, so the day
+/// is `calendar`'s, in its time zone.
+public func formatAddedDay(_ date: Date, today: Date = .now, calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String {
+    let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: today)).day ?? 0
+    var style: Date.FormatStyle
+    switch days {
+    case 0: return "today"
+    case 1: return "yesterday"
+    case 2...6: style = Date.FormatStyle.dateTime.weekday(.wide)
+    default:
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: today)
+        style = sameYear ? Date.FormatStyle.dateTime.month(.abbreviated).day() : Date.FormatStyle.dateTime.month(.abbreviated).day().year()
+    }
+    style.timeZone = calendar.timeZone
+    return date.formatted(style.locale(locale))
+}
+
 /// A day relative to `today`: "today", "yesterday", "3 days ago" in the last
 /// week, otherwise "Oct 21" (with the year when it is not this year). Future
 /// days read the same way: "Nov 4". The day is `calendar`'s, in its time zone.
