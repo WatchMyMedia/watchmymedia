@@ -5,10 +5,12 @@
 // leave that browser signed in for 30 days: on a shared tablet the next
 // person would be offered "Sign in as" them. The page carries from=app to
 // Check it's yours and remembers whether it signed in on that visit, for
-// that code. It never signs itself out on approving: the app's claim of its
-// code is refused once the session that approved it has ended, and the app
-// claims it a moment after approval. A browser that was signed in when it
-// arrived, and any link without from=app, change nothing.
+// that code; then its approval asks the server to end this browser's
+// session once the app has claimed the code (endSession). It never signs
+// itself out on approving: the app's claim of its code is refused once the
+// session that approved it has ended, and the app claims it a moment after
+// approval. A browser that was signed in when it arrived, and any link
+// without from=app, change nothing.
 
 import { isCode, normalizeCode } from './pairing'
 

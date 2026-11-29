@@ -33,7 +33,11 @@ export const pairingQuery = (code: string) =>
     queryFn: async () => unwrap(await api.GET('/api/auth/pair/{code}', { params: { path: { code } } })),
   })
 
-/** Signs the device behind a code in as yourself. */
-export async function approvePairing(code: string) {
-  return unwrap(await api.POST('/api/auth/pair/{code}/approve', { params: { path: { code } } }))
+/**
+ * Signs the device behind a code in as yourself. With endSession, the server
+ * signs this browser out once the device has its sign-in (or the code runs
+ * out unclaimed): for the page an app opened to sign itself in.
+ */
+export async function approvePairing(code: string, endSession = false) {
+  return unwrap(await api.POST('/api/auth/pair/{code}/approve', { params: { path: { code } }, ...(endSession ? { body: { endSession: true } } : {}) }))
 }

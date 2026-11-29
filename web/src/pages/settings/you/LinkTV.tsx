@@ -8,7 +8,7 @@ import { Button, Card, Field, LoadingRows, Message, Outcome, fieldInput } from '
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { errorText, useGo } from '../../../components/settings/hooks'
 import type { FlowStep } from '../../../lib/flowSteps'
-import { linkSearch } from '../../../lib/appLink'
+import { forgetSignedInForApp, linkSearch, signedInForApp, signsOutAfterApproval } from '../../../lib/appLink'
 import { APP_LINK, isCode, normalizeCode, onAppPlatform, pairingKind } from '../../../lib/pairing'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { approveError, codeHint, linkHref, linkStep, lookupError, type LinkProblem, type LinkStep } from '../../../lib/youSettings'
@@ -23,6 +23,9 @@ const STEPS: readonly FlowStep[] = [
 // address changes (the server forgets an approved code once the device has
 // collected its token).
 const approved = new Map<string, PairingInfo>()
+// The codes whose approval asked the server to sign this browser out once
+// the app on this device has its sign-in, so Linked can say so.
+const signingOut = new Set<string>()
 
 /**
  * Link a TV: Enter the code → Check it's
@@ -41,7 +44,7 @@ export function LinkTVFlow({ params }: { params: Record<string, string> }) {
     if (want !== path) go(linkHref(step, code, from), { replace: true })
   }, [want, path, go, step, code, from])
   if (step === 'code' || !code) return <CodeStep />
-  return <CodeFlow key={code} code={code} step={step} />
+  return <CodeFlow key={code} code={code} step={step} fromApp={from === 'app'} />
 }
 
 function stepHref(code?: string) {
@@ -101,16 +104,24 @@ function CodeStep({ initial = '', problem, onSame }: { initial?: string; problem
   )
 }
 
-function CodeFlow({ code, step }: { code: string; step: 'check' | 'done' }) {
+function CodeFlow({ code, step, fromApp }: { code: string; step: 'check' | 'done'; fromApp: boolean }) {
   const auth = useAuth()
   const qc = useQueryClient()
   const go = useGo()
   const pairing = useQuery({ ...pairingQuery(code), enabled: step === 'check' || !approved.has(code) })
   const [problem, setProblem] = useState<LinkProblem | null>(null)
   const approve = useMutation({
-    mutationFn: () => approvePairing(code),
-    onSuccess: (device) => {
+    mutationFn: async () => {
+      const endSession = signsOutAfterApproval({ fromApp, code, signedInFor: signedInForApp() })
+      const device = await approvePairing(code, endSession)
+      return { device, endSession }
+    },
+    onSuccess: ({ device, endSession }) => {
       approved.set(code, device)
+      if (endSession) {
+        signingOut.add(code)
+        forgetSignedInForApp()
+      }
       void qc.invalidateQueries({ queryKey: ['sessions'] })
       go(linkHref('done', code))
     },
@@ -180,6 +191,7 @@ function Linked({ device }: { device: PairingInfo }) {
   const here = kind === 'app' && onAppPlatform(device.platform, navigator.userAgent, navigator.maxTouchPoints)
   const nextItems: ReactNode[] = kind === 'app'
     ? [
+        ...(signingOut.has(device.code) ? ['This browser signs out once the app is signed in, so it doesn’t stay signed in as you.'] : []),
         here ? (
           <>Go back to the WatchMyMedia app to carry on. This page is the web version, in your browser. <a href={APP_LINK} className="ml-1 inline-flex min-h-[36px] items-center rounded-md btn-primary px-3 font-semibold">Back to the app</a></>
         ) : `Carry on in the WatchMyMedia app on ${device.name || 'that device'}.`,
