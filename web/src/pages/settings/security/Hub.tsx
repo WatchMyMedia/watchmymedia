@@ -6,7 +6,7 @@ import { Button, Card, HubPage, ItemRow, LoadingRows, Message, Pill, SaveNote, S
 import { errorText, useAway, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { checksUsed, protectionHref, remoteAdminRefusal, whereYouAre } from '../../../lib/securitySettings'
 import { settingsCrumbs } from '../../../lib/settingsRoutes'
-import { CHECKS, checkProvider, otherCheck, type CheckProvider } from '../../../lib/signInCheck'
+import { CHECKS, checkProvider, otherCheck, type CheckProvider } from '../../../lib/checkProviders'
 import { noteTurnedOff, setLeavingFlow, useTurnedOffNotice } from './store'
 import { TurnOffProtectionDialog, TurnOffRemoteAdminDialog } from './TurnOffDialogs'
 

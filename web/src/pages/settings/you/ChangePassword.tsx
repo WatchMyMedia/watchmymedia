@@ -10,7 +10,7 @@ import { FlowFrame } from '../../../components/settings/Flow'
 import { errorText } from '../../../components/settings/hooks'
 import { forgetGrant, grantBy, grantUntil } from '../../../lib/passwordGrant'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
-import { changePasswordLabel, deviceName, passwordChangeError, passwordChangedBanner, passwordFieldErrors, type Notice } from '../../../lib/youSettings'
+import { changePasswordLabel, changeViaPasskey, deviceName, passwordChangeError, passwordChangedBanner, passwordFieldErrors, type Notice } from '../../../lib/youSettings'
 import { setFlash, useLeaveAfterSave } from './hooks'
 
 /**
@@ -33,7 +33,7 @@ export function ChangePasswordFlow() {
   const anyPasskeys = hasOne || !!qc.getQueryData(passkeysQuery.queryKey)?.items.length
   const passkey = usePasskeyConfirm('password')
   // A passkey confirmation still running from the dialog counts here too.
-  const [viaPasskey, setViaPasskey] = useState(() => hasOne && grantBy() === 'passkey' && grantUntil() > Date.now())
+  const [viaPasskey, setViaPasskey] = useState(() => changeViaPasskey({ passkeyHere: hasOne, by: grantBy(), grantEnds: grantUntil(), now: Date.now() }))
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [fields, setFields] = useState<{ current?: string; new?: string }>({})

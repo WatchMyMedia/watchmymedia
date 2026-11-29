@@ -4,7 +4,7 @@ import { api, UNAUTHORIZED_EVENT, unwrap } from './api/client'
 import { AuthContext, type AuthState, type User } from './authContext'
 import { PasswordConfirmationHost } from './components/ConfirmPasswordDialog'
 import { changeAuthScope } from './lib/authScope'
-import { checkProvider } from './lib/signInCheck'
+import { enter as enterAs, stateFromStatus } from './lib/authState'
 import { forgetOnSignOut, noteSignedIn } from './lib/newEpisodes'
 import { forgetGrant, grantUntil, parseGrant, setGrantUntil } from './lib/passwordGrant'
 
@@ -18,18 +18,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Another tab may have confirmed; take the later end.
       const until = parseGrant(s.confirmedUntil ?? s.adminConfirmedUntil)
       if (until > grantUntil()) setGrantUntil(until, s.confirmedWith ?? 'password')
-      const provider = checkProvider(s.challenge?.provider)
-      const challenge = provider && s.challenge ? { provider, siteKey: s.challenge.siteKey } : undefined
-      const common = {
-        adminAllowed: s.adminAllowed, adminLimit: s.adminLimit, onAdminNetwork: s.onAdminNetwork, challenge,
-        passkeysOn: s.passkeysOn ?? false, passkeys: s.passkeys ?? false, passkeysHere: s.passkeysHere ?? 0,
-      }
       // Who this browser is signed in as now, for the other tabs' new-episode checks.
       noteSignedIn(s.user?.id)
-      if (s.setupRequired) setState({ status: 'setup', user: null, ...common })
-      // How this page signed in stays with the same person.
-      else if (s.user) setState((prev) => ({ status: 'ready', user: s.user!, ...common, signedInWith: prev.user?.id === s.user!.id ? prev.signedInWith : undefined }))
-      else setState({ status: 'login', user: null, ...common })
+      setState((prev) => stateFromStatus(prev, s))
     } catch {
       setState((prev) => ({ ...prev, status: 'login', user: null, signedInWith: undefined }))
     }
@@ -56,13 +47,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Every way in ends the same: a new auth scope, no confirmation carried
   // over from whoever was here before, and nothing of theirs in the cache.
   const enter = useCallback(
-    async (user: User, how: NonNullable<AuthState['signedInWith']>) => {
-      changeAuthScope()
-      forgetGrant()
-      qc.clear()
-      setState((s) => ({ ...s, status: 'ready', user, signedInWith: how }))
-      await refresh()
-    },
+    (user: User, how: NonNullable<AuthState['signedInWith']>) =>
+      enterAs({ newScope: changeAuthScope, forgetGrant, clearCache: () => qc.clear(), setState, refresh }, user, how),
     [qc, refresh],
   )
   const login = useCallback(

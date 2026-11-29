@@ -11,6 +11,7 @@ import { validateHistorySearch, validateStatsSearch } from './pages/activity/sha
 import { episodeRedirect, validateBrowseSearch, validateEditSearch, validateGuideSearch, validateListSearch, validateNewListSearch, validatePlaySearch, validateSeasonSearch, type BrowseSearch } from './lib/routeSearch'
 import { validateSetupSearch } from './lib/setupRules'
 import { settingsRedirect } from './lib/settingsRoutes'
+import { linkSearch } from './lib/appLink'
 
 // Pages most visits never open load on first use, keeping the player's
 // hls.js, settings and activity out of the first download. The router
@@ -344,14 +345,15 @@ const playRoute = createRoute({
   }, Player),
 })
 
-// Approving a pairing code; a TV's QR code and the phone apps open /link?code=...
+// Approving a pairing code; a TV's QR code and the phone apps open
+// /link?code=..., and the apps add &from=app for their own sign-in.
 const linkRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/link',
-  validateSearch: (s: Record<string, unknown>): { code?: string } => ({ code: typeof s.code === 'string' && s.code ? s.code : undefined }),
+  validateSearch: linkSearch,
   component: rendering(function LinkRoute() {
-    const { code } = linkRoute.useSearch()
-    return <LinkDevice key={code ?? ''} code={code} />
+    const { code, from } = linkRoute.useSearch()
+    return <LinkDevice key={code ?? ''} code={code} from={from} />
   }, LinkDevice),
 })
 

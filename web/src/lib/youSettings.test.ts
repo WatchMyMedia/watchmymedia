@@ -6,7 +6,7 @@ import {
   downloadsLine, fallbackCodes, fallbackRefusal, fallbackTags, languageLede, languageSaveError, linkHref, linkRedirect, linkStep, lookupError,
   openSubtitlesError, passwordChangeError, passwordChangedBanner, passwordFieldErrors, playbackLede, requestsOff, requestsSummary, serviceLede,
   serviceState, sessionLine, signOutError, signOutTitle, skipModeOf, skipSavedLine, versionChanged, addOff, canRename, cantUseHere,
-  passkeyLine, passkeyPill, removeWords, resolveAddPasskeyStep,
+  passkeyLine, passkeyPill, removeWords, resolveAddPasskeyStep, addConfirmed, createAgain, removeTellsBrowser, changeViaPasskey,
 } from './youSettings'
 
 type Session = components['schemas']['Session']
@@ -175,6 +175,13 @@ describe('Link a TV', () => {
     expect(linkRedirect(undefined)).toBe('/settings/account/link')
     expect(linkRedirect('ABC')).toBe('/settings/account/link')
   })
+  it('carries an app’s from=app to Check it’s yours, and nowhere else', () => {
+    expect(linkRedirect('abc-234', 'app')).toBe('/settings/account/link/ABC234?from=app')
+    expect(linkHref('check', 'ABC234', 'app')).toBe('/settings/account/link/ABC234?from=app')
+    expect(linkHref('done', 'ABC234', 'app')).toBe('/settings/account/link/ABC234/done')
+    expect(linkHref('code', undefined, 'app')).toBe('/settings/account/link')
+    expect(linkRedirect('ABC', 'app')).toBe('/settings/account/link')
+  })
   it('counts what is left to type', () => {
     expect(codeHint('ABC2')).toBe('Six characters. Two more to go.')
     expect(codeHint('ABC23')).toBe('Six characters. One more to go.')
@@ -222,6 +229,36 @@ describe('About', () => {
   })
   it('joins names for a line', () => {
     expect(andList(['English', 'Spanish', 'Urdu'])).toBe('English, Spanish and Urdu')
+  })
+})
+
+describe('Add a passkey’s rules', () => {
+  it('counts a confirmation that still ran when the flow opened, or was made since', () => {
+    expect(addConfirmed(10_000, 9_000)).toBe(true)
+    expect(addConfirmed(10_000, 10_000)).toBe(false)
+    // None at all.
+    expect(addConfirmed(0, 9_000)).toBe(false)
+  })
+  it('offers Try again on Create it where trying again can work', () => {
+    for (const f of ['closed', 'exists', 'unknown', 'refused', 'taken', 'unreachable', 'expired', 'browser', 'other', 'throttled'] as const) expect(createAgain(f), f).toBe(true)
+    // These have their own way on: Check it's you, removing one, or another address.
+    for (const f of ['confirm', 'limit', 'address', 'off', 'not-verified', 'signed-out'] as const) expect(createAgain(f), f).toBe(false)
+  })
+})
+
+describe('Remove and Change password', () => {
+  it('tells the browser a removed passkey is gone only for one made here, in a browser that can be told', () => {
+    expect(removeTellsBrowser({ here: true, credentialId: 'AQID' }, true)).toBe(true)
+    expect(removeTellsBrowser({ here: true, credentialId: 'AQID' }, false)).toBe(false)
+    expect(removeTellsBrowser({ here: false, credentialId: 'AQID' }, true)).toBe(false)
+    expect(removeTellsBrowser({ here: true, credentialId: '' }, true)).toBe(false)
+  })
+  it('opens Change password confirmed by a passkey only while a passkey’s confirmation runs', () => {
+    const base = { passkeyHere: true, by: 'passkey' as const, grantEnds: 2_000, now: 1_000 }
+    expect(changeViaPasskey(base)).toBe(true)
+    expect(changeViaPasskey({ ...base, by: 'password' })).toBe(false)
+    expect(changeViaPasskey({ ...base, now: 2_000 })).toBe(false)
+    expect(changeViaPasskey({ ...base, passkeyHere: false })).toBe(false)
   })
 })
 

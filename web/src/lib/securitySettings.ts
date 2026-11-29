@@ -3,10 +3,11 @@
 // the words for every refusal the server can give.
 
 import { ApiError } from '../api/client'
+import { problemOf } from '../api/problems'
 import { errorText } from '../components/settings/hooks'
 import { resolveStep, type FlowStep } from './flowSteps'
 import { settingsHref } from './settingsRoutes'
-import { CHECKS, checkProvider, otherCheck, type CheckProvider } from './signInCheck'
+import { CHECKS, checkProvider, otherCheck, type CheckProvider } from './checkProviders'
 
 /** Choose a check comes first; the rest follow for the check chosen. */
 export const PROTECTION_STEPS: readonly FlowStep[] = [
@@ -85,6 +86,10 @@ const KEYS_FROM: Record<CheckProvider, { keys: string; secret: string; start: st
 export function keysRefusal(error: unknown, check: CheckProvider): KeysRefusal {
   const { company, product, title } = CHECKS[check]
   const from = KEYS_FROM[check]
+  // The server's problem type first; without one (older servers), its status and words.
+  const problem = problemOf(error)
+  if (problem === 'sign-in-check-unavailable') return { title: `Couldn’t reach ${company} to check the keys`, text: 'Nothing was saved. Check the server’s internet connection and try again.' }
+  if (problem === 'sign-in-check-over-quota') return { title: `${company}’s free checks for this month are used up`, text: 'Nothing was saved, and sign-in works as before.' }
   if (error instanceof ApiError) {
     const m = error.message
     const other = /look like (turnstile|recaptcha) keys/i.exec(m)

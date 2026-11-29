@@ -9,7 +9,7 @@ import { errorText, useGo } from '../../../components/settings/hooks'
 import { SignInCheck } from '../../../components/SignInCheck'
 import { PROTECTION_STEPS, keysRefusal, protectionAddress, protectionHref, resolveProtection, type KeysRefusal } from '../../../lib/securitySettings'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
-import { CHECKS, CHECK_PROVIDERS, checkProvider, type CheckProvider } from '../../../lib/signInCheck'
+import { CHECKS, CHECK_PROVIDERS, checkProvider, type CheckProvider } from '../../../lib/checkProviders'
 import { leavingFlow, noteTurnedOff, setFlowFlags, setLeavingFlow, useFlowFlags } from './store'
 import { TurnOffProtectionDialog } from './TurnOffDialogs'
 

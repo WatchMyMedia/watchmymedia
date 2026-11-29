@@ -8,7 +8,8 @@ import type { components } from '../api/schema'
 import { automaticAvailable, type LanguageDraft } from './languagePreferences'
 import { languageName } from './format'
 import { resolveStep, type FlowStep } from './flowSteps'
-import { passkeyCount, type PasskeySupport } from './passkeys'
+import { CODE_LENGTH, isCode, normalizeCode } from './pairing'
+import { passkeyCount, type PasskeyFailure, type PasskeySupport } from './passkeys'
 
 type MediaRequest = components['schemas']['MediaRequest']
 type RequestOptions = components['schemas']['RequestOptions']
@@ -258,6 +259,16 @@ export function changePasswordLabel(others: number): string {
 
 export type PasswordProblem = { field: 'current' | 'new'; text: string } | { field: null; title: string; body: string; tone?: 'warn'; lapsed?: boolean }
 
+/**
+ * Whether Change password opens already confirmed with a passkey, so it
+ * needs no current password: a passkey's confirmation, made in the
+ * password dialog or another tab, still running, for someone with a passkey
+ * here.
+ */
+export function changeViaPasskey(s: { passkeyHere: boolean; by: 'password' | 'passkey'; grantEnds: number; now: number }): boolean {
+  return s.passkeyHere && s.by === 'passkey' && s.grantEnds > s.now
+}
+
 /** Mistakes the page can see before asking the server. A passkey confirmation stands in for the current password. */
 export function passwordFieldErrors(current: string, next: string, viaPasskey = false): { current?: string; new?: string } {
   const out: { current?: string; new?: string } = {}
@@ -312,6 +323,33 @@ export function resolveAddPasskeyStep(requested: string | undefined, s: { confir
   return resolveStep(ADD_PASSKEY_STEPS, ask, done)
 }
 
+/**
+ * Whether Add a passkey counts as confirmed: when the confirmation (password
+ * or passkey) still ran when the flow opened, or was made since. Its end
+ * passing while the flow is open doesn't move the person back to Check it's
+ * you; Create it is refused then, and says so.
+ */
+export function addConfirmed(grantEnds: number, openedAt: number): boolean {
+  return grantEnds > openedAt
+}
+
+/** Create it's failures that get Try again; the rest have their own way on (Check it's you, Remove one) or none. */
+const CREATE_AGAIN: ReadonlySet<PasskeyFailure> = new Set<PasskeyFailure>(['closed', 'exists', 'unknown', 'refused', 'taken', 'unreachable', 'expired', 'browser', 'other', 'throttled'])
+
+export function createAgain(failure: PasskeyFailure): boolean {
+  return CREATE_AGAIN.has(failure)
+}
+
+/**
+ * Whether Remove tells the browser the passkey is gone, so the password
+ * manager can drop its copy: where the browser can be told (not Firefox),
+ * for one made at this address, whose id the list gave. One made elsewhere
+ * belongs to another site, which this page can't speak for.
+ */
+export function removeTellsBrowser(p: Pick<Passkey, 'here' | 'credentialId'>, canTell: boolean): boolean {
+  return canTell && p.here && !!p.credentialId
+}
+
 /** The row's mark: where it is kept, or that it belongs to another address. */
 export function passkeyPill(p: Pick<Passkey, 'here' | 'synced'>, usable: boolean): { tone: 'warn' | 'off'; label: string } {
   if (usable && !p.here) return { tone: 'warn', label: 'Another address' }
@@ -334,6 +372,9 @@ export function passkeyLine(p: Pick<Passkey, 'here' | 'site' | 'createdAt' | 'la
 export function canRename(p: Pick<Passkey, 'here'>, usable: boolean): boolean {
   return usable && p.here
 }
+
+/** The guide to giving the server an https:// address by name, where passkeys work, for `guide` below. */
+export const HTTPS_GUIDE = 'https://watchmy.media/guide/own-domain'
 
 /** Why the Passkeys section can't add or use one here, or null when it can. */
 export function cantUseHere(support: PasskeySupport, origin: string, any: boolean): { title: string; body: string; guide: boolean } | null {
@@ -371,16 +412,6 @@ export function removeWords(p: Pick<Passkey, 'name' | 'site'>, total: number, to
 
 // ─── Link a TV ─────────────────────────────────────────────────────────────
 
-export const CODE_LENGTH = 6
-
-/** Codes are shown in capitals and may be typed with spaces or dashes. */
-export function normalizeCode(code: string): string {
-  return code.toUpperCase().replace(/[\s-]/g, '')
-}
-
-export function isCode(code: string | undefined): code is string {
-  return !!code && /^[A-Z0-9]{6}$/.test(code)
-}
 
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six']
 
@@ -407,16 +438,21 @@ export function linkStep(params: { step?: string; rest?: string }): { step: Link
   return { step: 'check', code }
 }
 
-/** The address a step of Link a TV lives at. */
-export function linkHref(step: LinkStep, code?: string): string {
+/**
+ * The address a step of Link a TV lives at. Check it's yours keeps
+ * `from=app`, which a phone or tablet app's own link carries
+ * (lib/appLink.ts); the other steps have no use for it.
+ */
+export function linkHref(step: LinkStep, code?: string, from?: 'app'): string {
   if (step === 'code' || !isCode(code)) return '/settings/account/link'
-  return step === 'done' ? `/settings/account/link/${code}/done` : `/settings/account/link/${code}`
+  if (step === 'done') return `/settings/account/link/${code}/done`
+  return `/settings/account/link/${code}${from === 'app' ? '?from=app' : ''}`
 }
 
-/** Where /link, which a TV's QR code opens with ?code=, goes now: the second step. */
-export function linkRedirect(code: string | undefined): string {
+/** Where /link, which a TV's QR code and the apps open with ?code=, goes now: the second step, still saying whether an app opened it. */
+export function linkRedirect(code: string | undefined, from?: 'app'): string {
   const c = code ? normalizeCode(code) : ''
-  return isCode(c) ? linkHref('check', c) : linkHref('code')
+  return isCode(c) ? linkHref('check', c, from) : linkHref('code')
 }
 
 export type LinkProblem = Notice & { kind: 'missing' | 'expired' | 'approved' | 'other' }

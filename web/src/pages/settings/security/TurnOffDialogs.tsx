@@ -3,7 +3,7 @@ import { visibleConfirmationError } from '../../../api/withConfirm'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { errorText } from '../../../components/settings/hooks'
 import { turnOffRefusal } from '../../../lib/securitySettings'
-import { CHECKS, type CheckProvider } from '../../../lib/signInCheck'
+import { CHECKS, type CheckProvider } from '../../../lib/checkProviders'
 
 /**
  * Turn sign-in protection off, whichever check is on. Asks for the password

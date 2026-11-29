@@ -89,6 +89,16 @@ export function addRefusal(error: unknown, name: string, existing: readonly stri
   return { step: { title: `${name.trim() || 'They'} wasn’t added`, text: errorText(error, 'Something went wrong, and no one was added. Try again.') } }
 }
 
+/**
+ * Reset password's request. The tick box to remove their passkeys too is
+ * ticked unless the admin unticked it, and it goes as it stands whatever
+ * count the page holds: that count can be out of date (they may have added
+ * one since the list was fetched), and the box isn't shown at all for 0.
+ */
+export function resetPasswordBody(password: string, removePasskeys: boolean): { password: string; removePasskeys: boolean } {
+  return { password, removePasskeys }
+}
+
 /** Resetting someone's password was refused. */
 export function resetRefusal(error: unknown, name: string): string {
   if (error instanceof ApiError) {

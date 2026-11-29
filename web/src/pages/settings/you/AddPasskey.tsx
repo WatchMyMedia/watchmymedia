@@ -1,21 +1,22 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { addPasskey, renamePasskey, startPasskey } from '../../../api/passkeys'
-import { UNAUTHORIZED_EVENT } from '../../../api/client'
+import { passkeysQuery } from '../../../api/queries'
 import { useAuth } from '../../../authContext'
-import { loadCeremony, usePasskeyConfirm, usePasskeySupport, usePasswordConfirm } from '../../../components/passkeys'
-import { Button, Card, Field, Message, Outcome, Spinner, fieldInput } from '../../../components/settings/Frame'
+import { BrowserWaiting } from '../../../components/PasskeyParts'
+import { loadCeremony, passkeyWords, signedOutBy, useCheckItsYou, usePasskeySupport } from '../../../components/passkeys'
+import { Button, Card, Field, Message, Outcome, fieldInput } from '../../../components/settings/Frame'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { useGo } from '../../../components/settings/hooks'
-import { passkeyFailure, passkeyMessage, shouldForget, type PasskeyCeremonyError, type PasskeyMessage } from '../../../lib/passkeys'
+import { forgetAfterAdd, type PasskeyMessage } from '../../../lib/passkeys'
 import { grantUntil, subscribeGrant } from '../../../lib/passwordGrant'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
-import { ADD_PASSKEY_STEPS, cantUseHere, resolveAddPasskeyStep } from '../../../lib/youSettings'
+import { ADD_PASSKEY_STEPS, addConfirmed, cantUseHere, createAgain, resolveAddPasskeyStep } from '../../../lib/youSettings'
+import { CantUseHere } from './CantUseHere'
 import { clearAddPasskey, noteMade, noteNamed, useAddPasskey } from './passkeyStore'
 
 const crumbs = settingsCrumbs('account', { label: 'Add a passkey' })
 const stepHref = (key?: string) => settingsHref('account', 'passkeys', 'add', key)
-const GUIDE = 'https://watchmy.media/guide/own-domain'
 
 /**
  * Add a passkey: Check it's you → Create it → Name it → Added. A passkey
@@ -33,7 +34,7 @@ export function AddPasskeyFlow({ step: requested }: { step?: string }) {
   // Confirmed when the flow opened, or since: the step doesn't move under
   // the person when the ten minutes run out; Create it says so instead.
   const [opened] = useState(() => Date.now())
-  const step = resolveAddPasskeyStep(requested, { confirmed: until > opened, made: !!flow.made, named: flow.named })
+  const step = resolveAddPasskeyStep(requested, { confirmed: addConfirmed(until, opened), made: !!flow.made, named: flow.named })
   // Only while the server has passkeys on: older servers and config's switch hide them.
   const on = !!auth.passkeysOn
   useEffect(() => {
@@ -54,12 +55,6 @@ function Frame({ current, ...rest }: { current: string; title: ReactNode; lede?:
 
 const cancel: FooterAction = { label: 'Cancel', href: settingsHref('account') }
 
-function signedOut(e: unknown) {
-  if (passkeyFailure(e) !== 'signed-out') return false
-  window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
-  return true
-}
-
 /** Opened at an address or in a browser where no passkey can be made. */
 function CantAddHere() {
   const { support } = usePasskeySupport()
@@ -67,7 +62,7 @@ function CantAddHere() {
   return (
     <FlowFrame tab="account" crumbs={crumbs} title="A passkey can’t be added here" next={{ label: 'Back to Account & devices', href: settingsHref('account') }}>
       <Message title={why.title} className="max-w-xl">
-        {why.body}{why.guide && <> <a href={GUIDE} target="_blank" rel="noreferrer">How to give the server an https address<span className="sr-only"> (opens in a new tab)</span></a></>}
+        <CantUseHere why={why} />
       </Message>
     </FlowFrame>
   )
@@ -84,14 +79,9 @@ const whatItIs = (
 function CheckStep() {
   const auth = useAuth()
   const go = useGo()
-  const { support } = usePasskeySupport()
-  const hasOne = support.ok && (auth.passkeysHere ?? 0) > 0
-  const [mode, setMode] = useState<'passkey' | 'password'>(hasOne ? 'passkey' : 'password')
-  const pw = usePasswordConfirm()
-  const pk = usePasskeyConfirm('confirm')
+  const { way: mode, switchTo, passkeyFirst: hasOne, password: pw, passkey: pk } = useCheckItsYou(auth.passkeysHere)
   const onwards = () => go(stepHref('create'))
   const name = auth.user?.name ?? ''
-  const switchTo = (to: 'passkey' | 'password') => { pk.clear(); setMode(to) }
   return (
     <Frame
       current="check"
@@ -129,20 +119,11 @@ function CheckStep() {
               <Button disabled={pk.busy} onClick={() => switchTo('password')}>Use your password instead</Button>
             </div>
           </Card>
-          {pk.busy && <Waiting>Follow its window to choose your passkey.</Waiting>}
+          {pk.busy && <BrowserWaiting>Follow its window to choose your passkey.</BrowserWaiting>}
           {pk.problem && <Message tone={pk.problem.tone} title={pk.problem.title} focus>{pk.problem.body}</Message>}
         </div>
       )}
     </Frame>
-  )
-}
-
-/** While the browser's own window is open, which the page can't draw. */
-function Waiting({ children }: { children: ReactNode }) {
-  return (
-    <Message title={<span className="inline-flex items-center gap-2"><Spinner className="text-accent" />Waiting for your browser</span>}>
-      {children}
-    </Message>
   )
 }
 
@@ -165,14 +146,16 @@ function CreateStep() {
       void auth.refresh()
       go(stepHref('name'))
     } catch (e) {
-      if (signedOut(e)) return
-      // Refused for certain: the password manager can drop what it just made.
-      if (shouldForget(e)) void loadCeremony().then((m) => m.forgetPasskey((e as PasskeyCeremonyError).credentialId!))
-      setProblem(passkeyMessage(e, 'add', site))
+      // Refused for certain, signed out included: the password manager can drop what it just made.
+      const made = forgetAfterAdd(e)
+      const told = made ? await loadCeremony().then((m) => m.forgetPasskey(made), () => false) : false
+      if (signedOutBy(e)) return
+      // The list says how many an account can hold, when the page has it.
+      setProblem(await passkeyWords(e, 'add', { told, max: qc.getQueryData(passkeysQuery.queryKey)?.max }))
       setBusy(false)
     }
   }
-  const again = problem && ['closed', 'exists', 'unknown', 'unreachable', 'expired', 'browser', 'other', 'throttled'].includes(problem.failure)
+  const again = problem && createAgain(problem.failure)
   return (
     <Frame
       current="create"
@@ -196,7 +179,7 @@ function CreateStep() {
             <dd className="break-words [overflow-wrap:anywhere]">{site}</dd>
           </dl>
         </Card>
-        {busy && <Waiting>Follow its window. This page moves on when you finish.</Waiting>}
+        {busy && <BrowserWaiting>Follow its window. This page moves on when you finish.</BrowserWaiting>}
         {problem && (
           <Message tone={problem.tone} title={problem.title} focus
             actions={problem.failure === 'confirm'

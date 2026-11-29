@@ -6,6 +6,10 @@
 
 import { b64urlToBytes, bytesToB64url, PasskeyCeremonyError } from './passkeys'
 
+// The words for a failure come with this code, so pages that load it for a
+// ceremony have them, and the first bundle doesn't.
+export { passkeyMessage } from './passkeyMessages'
+
 /** What the server gives for a ceremony, and what goes back. */
 export type CeremonyOptions = { ceremony: string; publicKey: Record<string, unknown> }
 export type CeremonyReply = { ceremony: string; credential: Record<string, unknown> }

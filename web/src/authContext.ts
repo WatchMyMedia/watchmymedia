@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { components } from './api/schema'
-import type { CheckProvider } from './lib/signInCheck'
+import type { CheckProvider } from './lib/checkProviders'
 
 export type User = components['schemas']['User']
 

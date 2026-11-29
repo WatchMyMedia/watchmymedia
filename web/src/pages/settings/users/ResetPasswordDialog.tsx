@@ -4,7 +4,7 @@ import { api, unwrap } from '../../../api/client'
 import { visibleConfirmationError, withConfirm } from '../../../api/withConfirm'
 import { Button, Choice, GuardedCaption, Message, fieldInput } from '../../../components/settings/Frame'
 import { passkeyCount } from '../../../lib/passkeys'
-import { MIN_PASSWORD, possessive, passwordProblem, resetRefusal } from '../../../lib/usersSettings'
+import { MIN_PASSWORD, possessive, passwordProblem, resetPasswordBody, resetRefusal } from '../../../lib/usersSettings'
 
 /**
  * The approved Reset password dialog. A native modal, so the password
@@ -12,7 +12,8 @@ import { MIN_PASSWORD, possessive, passwordProblem, resetRefusal } from '../../.
  * one as it was. Focus returns to Reset password when it closes. For a
  * person with passkeys, a ticked box removes them too: Reset is the tool
  * for an account someone else may have got into, and a passkey they added
- * would otherwise keep working.
+ * would otherwise keep working. The box's answer is sent even when the
+ * count here is 0, which can be out of date.
  */
 export function ResetPasswordDialog({ user, passkeys = 0, onClose, onSuccess }: { user: { id: number; name: string }; passkeys?: number; onClose: () => void; onSuccess: (removedPasskeys: boolean) => void }) {
   const qc = useQueryClient()
@@ -23,14 +24,14 @@ export function ResetPasswordDialog({ user, passkeys = 0, onClose, onSuccess }: 
   const [confirmation, setConfirmation] = useState('')
   const [problem, setProblem] = useState<{ field: 'password' | 'again'; text: string } | null>(null)
   const [removePasskeys, setRemovePasskeys] = useState(true)
-  const alsoPasskeys = passkeys > 0 && removePasskeys
   const reset = useMutation({
     mutationFn: async () =>
-      withConfirm(async () => unwrap(await api.PUT('/api/users/{id}/password', { params: { path: { id: user.id } }, body: { password, removePasskeys: alsoPasskeys || undefined } })), 'reset this account’s password'),
+      withConfirm(async () => unwrap(await api.PUT('/api/users/{id}/password', { params: { path: { id: user.id } }, body: resetPasswordBody(password, removePasskeys) })), 'reset this account’s password'),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['sessions'] })
-      if (alsoPasskeys) void qc.invalidateQueries({ queryKey: ['users'] })
-      onSuccess(alsoPasskeys)
+      // The count shown may have been out of date: fetch what is left.
+      if (removePasskeys) void qc.invalidateQueries({ queryKey: ['users'] })
+      onSuccess(passkeys > 0 && removePasskeys)
     },
   })
   useEffect(() => {

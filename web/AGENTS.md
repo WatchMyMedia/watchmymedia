@@ -171,24 +171,60 @@ the user asks in this conversation; see Authority in the root file.
   through `withConfirm`. Removes use `ConfirmDialog`, never `window.confirm`.
 - **Passkeys** work only on a secure page at a name: https, or
   http on `localhost` (127.0.0.1 is a secure page, but no passkey can belong
-  to a number). The rules (where they work and why not, base64url, the
-  words for each failure, the suggestion card) are `src/lib/passkeys.ts`;
+  to a number). The rules (where they work and why not, base64url, which
+  failure an error is, the suggestion card) are `src/lib/passkeys.ts`;
   what Account & devices and Users say, and Add a passkey's steps, are with
-  those pages' rules in `youSettings.ts` and `usersSettings.ts`. The
+  those pages' rules in `youSettings.ts` and `usersSettings.ts`. Checking
+  it's you, in the password dialog and Add a passkey's first step, is one
+  piece: its rules and the dialog's one open confirmation are
+  `src/lib/confirmItsYou.ts`, its hook `useCheckItsYou`, and the waiting
+  message `BrowserWaiting` in `src/components/PasskeyParts.tsx`. The
   browser's side of every ceremony (sign-in, Add a passkey, the password
   dialog, Change password) is `runCeremony` in `src/lib/passkeyCeremony.ts`,
   loaded with `loadCeremony()` from `src/components/passkeys.ts`, never
-  statically, so it stays out of the first bundle; so is the sign-in card's
+  statically, so it stays out of the first bundle, and with it the words
+  for each failure (`src/lib/passkeyMessages.ts`, which pages get through
+  `passkeyWords()`; only the words for code that didn't load,
+  `unreachableMessage`, are in the first bundle); so is the sign-in card's
   `src/lib/passkeySignIn.ts`, which fetches options once, keeps them in the
   name field's list and reuses them for the button, so a visit starts one
-  ceremony (the server allows 60 starts an address in ten minutes). The
+  ceremony (the server allows 60 starts an address in ten minutes). It
+  fetches new ones only when the page is shown again after being hidden, or
+  after the server refused stale ones, never on a timer: a timer would close
+  the browser's window under the person, and once a passkey is chosen its
+  reply is left to answer. The
   server's calls are `src/api/passkeys.ts`. Settings offers passkeys (the
   Passkeys section, Add a passkey, the suggestion card) only while
   `AuthStatus.passkeysOn` is true, which older servers and config's switch
   leave out. Remove tells the browser (`signalUnknownCredential`, with the
   list's `credentialId`) about a passkey made at this address; a browser
   without that call (Firefox) gets words to delete it in the password
-  manager. Say "passkey", lower case; never WebAuthn, FIDO or biometric.
+  manager. Sign-in tells it only when the server's refusal is the
+  `passkey-unknown` problem type: a known passkey whose reply didn't sign
+  in still works, and older servers send no type. Add a passkey tells it
+  about the one it just made whenever the server refused the reply for
+  certain, and never for one already on an account, too many tries, a
+  server error or a lost answer (`forgetAfterAdd`). Refusals are read by
+  their problem type first (`src/api/problems.ts`), then by status and
+  words for servers without one. Say "passkey", lower case; never WebAuthn,
+  FIDO or biometric.
+- **The link page** (`/link?code=…`, which goes on to Link a TV's Check
+  it's yours): a TV's QR code and the apps open it, and an app's link for
+  its own sign-in adds `from=app`, which goes along. The page remembers,
+  in memory only, whether it signed in on that visit for that code; the
+  rule is `signsOutAfterApproval` in `src/lib/appLink.ts`. Approving never
+  signs this page out itself: the server refuses an app's claim of its code
+  once the session that approved it has ended, and the app claims it a
+  moment after approval, so the server is the one to end that session once
+  the app has claimed the code.
+- **Sign-in protection's checks** (Cloudflare Turnstile, Google
+  reCAPTCHA): their names and widget sizes are `src/lib/checkProviders.ts`;
+  the code that loads the companies' scripts and draws a widget is
+  `src/lib/signInCheck.ts`, which `SignInCheck` loads only when it draws
+  one, so neither script loader is in the first bundle. A token goes only
+  with the check that gave it (`src/lib/checkToken.ts`), and a failed
+  sign-in asks for the status again, so a page left open while the check is
+  switched or given new keys keeps working.
 - **Wording by install**: how the server was installed
   changes what Settings says. `UpdateStatus.install` (admins) picks the
   update steps (`src/lib/updates.ts`) and the restore steps
