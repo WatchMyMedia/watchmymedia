@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/passkey"
 )
 
@@ -95,5 +96,74 @@ func TestPasskeyLocalhostOnlyFromThisMachine(t *testing.T) {
 	}
 	if _, err := s.site(from("192.168.1.5"), "https://media.example.com"); err != nil {
 		t.Errorf("a site by name from the LAN -> %v", err)
+	}
+}
+
+// 2,000 sign-in starts from as many /64s, or from one peer naming a new
+// client each time, refused every passkey ceremony on the server for five
+// minutes, the household's sign-ins and confirmations included (the review
+// of 2026-11-29). One peer is now stopped by its own limit; many addresses
+// fill only the sign-in pool, which drops its oldest.
+func TestPasskeyCeremoniesCannotBeFilled(t *testing.T) {
+	s, q := setup(t)
+	const origin = "https://media.example.com"
+	ctx := t.Context()
+
+	var te *ThrottledError
+	for i := range startPolicy.free + 1 {
+		if _, _, err := s.StartPasskeySignIn(peer("203.0.113.9", fmt.Sprintf("198.51.%d.%d", i/250, i%250+1)), origin); err != nil {
+			t.Fatalf("start %d -> %v", i+1, err)
+		}
+	}
+	if _, _, err := s.StartPasskeySignIn(peer("203.0.113.9", "198.51.200.1"), origin); !errors.As(err, &te) {
+		t.Fatalf("one peer naming a new client each time, past its limit -> %v", err)
+	}
+
+	first := ""
+	for i := range maxCeremonies {
+		id, _, err := s.StartPasskeySignIn(from(fmt.Sprintf("2001:db8:%x::1", i)), origin)
+		if err != nil {
+			t.Fatalf("start from /64 %d -> %v", i, err)
+		}
+		if first == "" {
+			first = id
+		}
+	}
+	if _, _, err := s.StartPasskeySignIn(from("192.168.1.20"), origin); err != nil {
+		t.Errorf("the household's start with the pool full -> %v", err)
+	}
+	site, _ := s.site(ctx, origin)
+	if _, err := s.takeCeremony(first, ceremonySignIn, site, nil); !errors.Is(err, ErrCeremonyGone) {
+		t.Errorf("the oldest start was kept: %v", err)
+	}
+
+	// Someone signed in confirms with their own budget, one ceremony of a
+	// kind per sign-in, the newer replacing the older.
+	u, err := q.CreateUser(ctx, db.CreateUserParams{Name: "owner", PasswordHash: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.CreatePasskey(ctx, db.CreatePasskeyParams{PublicID: "0123456789abcdef", UserID: u.ID, CredentialID: []byte("credential"), PublicKey: []byte{1}, RpID: "media.example.com", Origin: origin, Name: "Phone"}); err != nil {
+		t.Fatal(err)
+	}
+	owner := User{ID: u.ID, Name: u.Name, SignInID: "aaaaaaaaaaaaaaaa", Kind: KindBrowser}
+	older, _, err := s.StartPasskeyConfirm(from("192.168.1.20"), owner, origin)
+	if err != nil {
+		t.Fatalf("confirm with the sign-in pool full -> %v", err)
+	}
+	newer, _, err := s.StartPasskeyConfirm(from("192.168.1.20"), owner, origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.takeCeremony(older, ceremonyConfirm, site, &owner); !errors.Is(err, ErrCeremonyGone) {
+		t.Errorf("the older confirmation was kept: %v", err)
+	}
+	if _, err := s.takeCeremony(newer, ceremonyConfirm, site, &owner); err != nil {
+		t.Errorf("the newer confirmation -> %v", err)
+	}
+	s.pk.mu.Lock()
+	defer s.pk.mu.Unlock()
+	if n := len(s.pk.pending); n != maxCeremonies || len(s.pk.bySignIn) != 0 {
+		t.Errorf("%d ceremonies kept, %d by sign-in", n, len(s.pk.bySignIn))
 	}
 }

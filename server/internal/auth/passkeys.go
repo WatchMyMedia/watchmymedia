@@ -23,8 +23,13 @@ import (
 const MaxPasskeys = 10
 
 const (
-	maxCeremonies = 2000 // passkey ceremonies waiting for a reply at once
-	maxSiteCache  = 64   // sites whose "has passkeys" answer is kept
+	// maxCeremonies is how many passkey ceremonies wait for a reply at
+	// once in each pool: sign-ins, which anyone may start, and those of
+	// people signed in (adding a passkey, confirming it's you), one of each
+	// kind per sign-in. A full pool drops its oldest rather than refusing,
+	// so filling it delays others' passkeys by a retry at most.
+	maxCeremonies = 2000
+	maxSiteCache  = 64 // sites whose "has passkeys" answer is kept
 )
 
 var (
@@ -67,19 +72,30 @@ type ceremony struct {
 	signInID string
 	data     passkey.Ceremony
 	expires  time.Time
+	seq      uint64 // order of putting, as the clock can't tell on Windows
 }
 
 type passkeys struct {
-	off     bool
-	rp      passkey.RP
-	starts  clientLimit
-	mu      sync.Mutex
-	pending map[string]ceremony
-	sites   map[string]bool
+	off    bool
+	rp     passkey.RP
+	starts clientLimit
+	mu     sync.Mutex
+	// pending holds every ceremony by its id; bySignIn names the one each
+	// sign-in has waiting of each kind.
+	pending  map[string]ceremony
+	bySignIn map[signInCeremony]string
+	seq      uint64
+	sites    map[string]bool
+}
+
+// signInCeremony is one sign-in's ceremony of one kind.
+type signInCeremony struct {
+	signInID string
+	kind     ceremonyKind
 }
 
 func newPasskeys() passkeys {
-	return passkeys{starts: newClientLimit(startPolicy), pending: map[string]ceremony{}, sites: map[string]bool{}}
+	return passkeys{starts: newClientLimit(startPolicy), pending: map[string]ceremony{}, bySignIn: map[signInCeremony]string{}, sites: map[string]bool{}}
 }
 
 // SetPasskeysOff turns passkeys off (config's auth.passkeys.disabled):
@@ -211,6 +227,13 @@ func (s *Service) failed(ctx context.Context) {
 	s.addrLimit.fail(limitKeys(ctx))
 }
 
+// putCeremony keeps c until its reply comes or it runs out, and returns
+// its id. A sign-in's ceremony replaces that sign-in's older one of the same
+// kind. Sign-ins anyone may start fill one pool and those of people
+// signed in another, so strangers starting sign-ins can't stop the owner
+// confirming or adding a passkey; a full pool drops its oldest. Before,
+// 2,000 starts from anywhere refused every passkey ceremony on the server
+// for their five minutes (the review of 2026-11-29).
 func (s *Service) putCeremony(c ceremony) (string, error) {
 	id, err := newToken()
 	if err != nil {
@@ -221,15 +244,53 @@ func (s *Service) putCeremony(c ceremony) (string, error) {
 	defer s.pk.mu.Unlock()
 	for k, x := range s.pk.pending {
 		if !now.Before(x.expires) {
-			delete(s.pk.pending, k)
+			s.dropCeremonyLocked(k, x)
 		}
 	}
-	if len(s.pk.pending) >= maxCeremonies {
-		return "", &ThrottledError{RetryAfter: time.Minute, What: "passkey sign-ins at once"}
+	signedIn := c.signInID != ""
+	key := signInCeremony{c.signInID, c.kind}
+	if old, ok := s.pk.bySignIn[key]; signedIn && ok {
+		s.dropCeremonyLocked(old, s.pk.pending[old])
 	}
-	c.expires = now.Add(passkey.Timeout)
+	inPool := len(s.pk.bySignIn)
+	if !signedIn {
+		inPool = len(s.pk.pending) - inPool
+	}
+	if inPool >= maxCeremonies {
+		s.dropOldestLocked(signedIn)
+	}
+	s.pk.seq++
+	c.expires, c.seq = now.Add(passkey.Timeout), s.pk.seq
 	s.pk.pending[id] = c
+	if signedIn {
+		s.pk.bySignIn[key] = id
+	}
 	return id, nil
+}
+
+// dropOldestLocked forgets the oldest ceremony in one pool. Called with
+// pk.mu held.
+func (s *Service) dropOldestLocked(signedIn bool) {
+	var oldest string
+	for k, x := range s.pk.pending {
+		if (x.signInID != "") != signedIn {
+			continue
+		}
+		if oldest == "" || x.seq < s.pk.pending[oldest].seq {
+			oldest = k
+		}
+	}
+	if oldest != "" {
+		s.dropCeremonyLocked(oldest, s.pk.pending[oldest])
+	}
+}
+
+// dropCeremonyLocked forgets the ceremony id, c. Called with pk.mu held.
+func (s *Service) dropCeremonyLocked(id string, c ceremony) {
+	delete(s.pk.pending, id)
+	if key := (signInCeremony{c.signInID, c.kind}); c.signInID != "" && s.pk.bySignIn[key] == id {
+		delete(s.pk.bySignIn, key)
+	}
 }
 
 // takeCeremony returns the ceremony id names and forgets it, whatever the
@@ -237,7 +298,7 @@ func (s *Service) putCeremony(c ceremony) (string, error) {
 func (s *Service) takeCeremony(id string, kind ceremonyKind, site passkey.Site, u *User) (ceremony, error) {
 	s.pk.mu.Lock()
 	c, ok := s.pk.pending[id]
-	delete(s.pk.pending, id)
+	s.dropCeremonyLocked(id, c)
 	s.pk.mu.Unlock()
 	if !ok || !time.Now().Before(c.expires) || c.kind != kind || c.site != site {
 		return ceremony{}, ErrCeremonyGone
@@ -593,7 +654,7 @@ func (s *Service) forgetPasskeyUse(userID int64) {
 	defer s.pk.mu.Unlock()
 	for id, c := range s.pk.pending {
 		if c.userID == userID {
-			delete(s.pk.pending, id)
+			s.dropCeremonyLocked(id, c)
 		}
 	}
 }

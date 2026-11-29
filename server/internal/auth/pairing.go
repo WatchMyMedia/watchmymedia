@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"watchmymedia/server/internal/netguard"
 )
 
 // Pairing signs a TV in without typing a password with a remote. The TV
@@ -26,9 +28,12 @@ const (
 	pairCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	pairCodeLen      = 6
 	// Starts allowed per client address within PairingTTL, and pairings
-	// pending at once across the server.
-	pairStartsPerIP = 10
-	maxPairings     = 500
+	// pending at once across the server, of which the last
+	// pairingsKeptForHome are for devices at home (netguard's Info.Home):
+	// strangers filling the table can't stop the household's own TV.
+	pairStartsPerIP     = 10
+	maxPairings         = 500
+	pairingsKeptForHome = 100
 )
 
 var (
@@ -141,7 +146,11 @@ func (s *Service) StartPairing(ctx context.Context, c Client) (code, secret stri
 			return "", "", time.Time{}, &ThrottledError{RetryAfter: PairingTTL - now.Sub(ts[len(ts)-lim.max]), What: "pairing attempts from this address"}
 		}
 	}
-	if len(p.byCode) >= maxPairings {
+	room := maxPairings
+	if info, _ := netguard.From(ctx); !info.Home {
+		room -= pairingsKeptForHome
+	}
+	if len(p.byCode) >= room {
 		return "", "", time.Time{}, ErrPairingBusy
 	}
 	for {

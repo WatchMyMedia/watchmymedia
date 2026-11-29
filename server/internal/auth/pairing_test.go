@@ -3,9 +3,13 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
+
+	"watchmymedia/server/internal/netguard"
 )
 
 func TestPairing(t *testing.T) {
@@ -121,5 +125,24 @@ func TestPairingLimits(t *testing.T) {
 	s.pair.mu.Unlock()
 	if _, err := s.ClaimPairing(ctx, secret); !errors.Is(err, ErrPairingNotFound) {
 		t.Errorf("expired claim -> %v", err)
+	}
+}
+
+// Strangers filling the table of waiting pairings refused the household's
+// own TV a code (the review of 2026-11-29). A share is kept for devices at
+// home.
+func TestPairingTableKeepsRoomForHome(t *testing.T) {
+	s, _ := setup(t)
+	for i := range maxPairings - pairingsKeptForHome {
+		if _, _, _, err := s.StartPairing(from(fmt.Sprintf("2001:db8:%x::1", i)), Client{Name: "tv"}); err != nil {
+			t.Fatalf("start %d -> %v", i+1, err)
+		}
+	}
+	if _, _, _, err := s.StartPairing(from("2001:db8:ffff::1"), Client{Name: "tv"}); !errors.Is(err, ErrPairingBusy) {
+		t.Errorf("a stranger with the table full -> %v", err)
+	}
+	home := netguard.NewContext(t.Context(), netguard.Info{IP: netip.MustParseAddr("192.168.1.30"), Trusted: true, Home: true})
+	if _, _, _, err := s.StartPairing(home, Client{Name: "Living room TV"}); err != nil {
+		t.Errorf("the household's TV -> %v", err)
 	}
 }
