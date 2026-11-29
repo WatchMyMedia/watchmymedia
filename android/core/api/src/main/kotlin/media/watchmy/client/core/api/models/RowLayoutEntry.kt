@@ -37,7 +37,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param hidden The person hid it, or it is a list made for another screen and not placed here yet. Add a row offers the hidden rows.
  * @param id
  * @param kind builtin or list. A plain string.
- * @param shown It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something.
+ * @param shown It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something, unless getHome is asked for emptyRows.
  * @param style As ScreenRow.style.
  * @param title
  * @param listId
@@ -59,7 +59,7 @@ data class RowLayoutEntry (
     @SerialName(value = "kind")
     val kind: kotlin.String,
 
-    /* It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something. */
+    /* It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something, unless getHome is asked for emptyRows. */
     @SerialName(value = "shown")
     val shown: kotlin.Boolean,
 
