@@ -5,6 +5,83 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 2.4.0
+
+Sign in with a passkey, on the web and from the phone and tablet apps, and choose Google
+reCAPTCHA beside Cloudflare Turnstile for sign-in protection. The TV apps' Home shows More to
+watch under the title you were watching. Sign-in protection's limits are harder to get around.
+
+- This release changes the server's database. Back up before updating: Settings › Backups ›
+  Back up now, or `watchmymedia backup`. Going back to 2.3.0 afterwards needs that backup.
+
+**Passkeys**
+
+- Sign in with a passkey on the web: the sign-in page offers the passkeys your browser or
+  password manager has for the server, in the name field's list and with Sign in with a
+  passkey. Passkeys work when the server is opened at an `https://` address by name, or at
+  `localhost` on the server's own machine; not at an IP address or over plain `http`.
+- Add, rename and remove your passkeys in Settings › Account & devices, up to 10 each. Adding
+  one asks for your password or an existing passkey first. A passkey works only at the address
+  it was made at, port included.
+- A passkey can stand in for the password when it's asked again away from home, and in Change
+  password, for a password you've forgotten.
+- Admins see how many passkeys each person has and can remove them. Reset password removes them
+  too, unless the box is unticked.
+- On Android phones and tablets, iPhone and iPad, Sign in with a passkey opens the server's own
+  sign-in page, where your passkey works: approve the device there and the app signs itself in.
+  If you signed in on that page to do it, it signs out again once the app is signed in, so a
+  shared tablet doesn't stay signed in as you. The TVs keep signing in with their code.
+- Owners can turn passkeys off with `auth.passkeys.disabled` in the config. Signing in, adding
+  and confirming with one are then refused; saved passkeys are kept for when they're back on.
+
+**Sign-in protection**
+
+- Choose Cloudflare Turnstile or Google reCAPTCHA's "I'm not a robot" checkbox in Settings ›
+  Security, one at a time. Settings counts reCAPTCHA's free 10,000 checks a month. Past them,
+  password sign-in is refused until the month turns, while passkeys and devices already signed
+  in keep working.
+- A client can no longer get around the limits on failed sign-ins by naming another address in
+  its own forwarding headers, and tokens that aren't real tokens no longer reach the check's
+  company. Each client gets 20 failed checks a day. Once the month's reCAPTCHA checks pass
+  8,000, at most 10 failed ones an hour go to Google, after which people signing in from away
+  wait for the hour to end. People at home are never held.
+- The lock on an account after 50 wrong passwords in an hour no longer refuses its owner at
+  home.
+- A web page on another site can no longer use up the pairing codes your TVs ask for.
+- The server no longer starts with sign-in protection off when it can't read the check's saved
+  keys: it tries for 30 seconds, then stops and says why. It also warns at start-up about keys
+  in the config file that don't look like that check's.
+
+**More to watch on the TVs**
+
+- Android TV, Apple TV and the Samsung and LG TV app show More to watch under Home's large card:
+  one title from each of Home's rows, up to eight, each with its row's name and a line about it
+  ("2 new episodes · added today", "S02 E04 · 12 min left · ends 8:24 PM"). The three pick the
+  same titles from the same Home, and a card stays where it is while you look.
+- With several servers, a row this server has nothing in, such as Continue watching when
+  nothing is in progress here, now fills with the other servers' titles on Android, iPhone,
+  iPad and the TVs. That needs the 2.4.0 server.
+
+**Fixes**
+
+- On iPhone and iPad, signing out now also clears the in-app browser's sign-in to the server's
+  page. A server with sign-in protection already signed these apps in through that page.
+- On iPad, resizing the window during sign-in with a code, and on iPhone Duo folding it, no
+  longer closes the server's page and starts a new code.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app, the Windows
+  app and the Android app are 2.4.0. The Mac and Windows apps of 2.3.0 offer the update under
+  Check for updates. The iPhone, iPad and Apple TV apps are 2.4.0 once the App Store approves
+  them, and the Samsung TV app's 2.4.0 follows its earlier versions through Samsung's review.
+- The 2.4.0 apps work with older servers, without passkeys there. More to watch needs no newer
+  server.
+- Passkeys were tested with software authenticators, and in emulators and simulators against
+  test servers. They haven't yet been tried in a real browser with a real password manager, in
+  Safari or Firefox, on real phones or at a real `https://` name. reCAPTCHA hasn't been tried
+  with a real Google key.
+
 ## 2.3.0
 
 Dialogue people can hear and subtitles people can read, in every app: Boost dialogue and Reduce
