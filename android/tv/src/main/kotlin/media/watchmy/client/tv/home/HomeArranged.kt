@@ -76,6 +76,7 @@ import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.focusMemory
 import media.watchmy.client.tv.components.stopBringIntoView
 import media.watchmy.client.ui.LocalAppServices
+import media.watchmy.client.ui.ShowsLiveChannels
 import media.watchmy.client.ui.TestTags
 import media.watchmy.client.ui.open
 import media.watchmy.client.ui.WmmColors
@@ -266,7 +267,8 @@ internal fun ArrangedHomeContent(
             lastFocus[row.id] = key
             onFocusIndex(i)
         }
-        if (row.style == RowStyle.Live) LiveRow(liveChannels, liveListings, memory, onWatchLive, onLiveGuide, modifier, counter, onFocusItem)
+        // Its page polls the channels while it is the one showing, below; composed beside the one showing, it doesn't.
+        if (row.style == RowStyle.Live) LiveRow(liveChannels, liveListings, memory, onWatchLive, onLiveGuide, modifier, counter, onFocusItem, polls = false)
         else {
             // Kept across focus moves, which redraw the page, so the card's click stays the same one.
             val seeAll = remember(row, home, actions, onOpenLibrary) { tvHomeSeeAll(row, home, requests, actions, onOpenLibrary) }
@@ -315,6 +317,8 @@ internal fun ArrangedHomeContent(
                 }
                 is HomePage.Row -> {
                     val row = page.row
+                    // Live TV's channels are asked again every half minute while its screen shows, not from the screen above.
+                    if (row.style == RowStyle.Live && pager.currentPage == index) ShowsLiveChannels()
                     var focused by rememberSaveable(row.id) { mutableIntStateOf(0) }
                     val focus = remember(row, focused, available, now) { row.homeFocusAt(focused, available, now, format, home.seeAllType(row)) }
                     val place = RowPlace.of(row.style)

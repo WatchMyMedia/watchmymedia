@@ -61,7 +61,6 @@ import media.watchmy.client.tv.rows.StripCard
 import media.watchmy.client.tv.rows.TvRowActions
 import media.watchmy.client.tv.rows.rowCard
 import media.watchmy.client.ui.InPlace
-import media.watchmy.client.ui.ShowsLiveChannels
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.imageFor
 import media.watchmy.client.ui.components.WmmIcons
@@ -172,7 +171,9 @@ internal val MoreToWatch.focusKey: String get() = "strip:${row.id}:$key"
  * its row draws it and doing what it does there, OK and Hold OK alike, with
  * its row's name on its picture and its own line under its title, since the
  * lead above stays as it is. Live TV's card is its first [channels] (those
- * available). [onFocusCard] hears the focus key of the card that takes focus.
+ * available). It doesn't poll the channels (`ShowsLiveChannels`): the list
+ * is asked again when a programme ends, which is when the card would change.
+ * [onFocusCard] hears the focus key of the card that takes focus.
  */
 @Composable
 internal fun MoreToWatchStrip(
@@ -188,7 +189,6 @@ internal fun MoreToWatchStrip(
 ) {
     val now = rememberLiveNow()
     val format = rememberLiveClockFormat()
-    if (cards.any { it.row.style == RowStyle.Live }) ShowsLiveChannels()
     val onFocusItem: OnFocusItem = remember(onFocusCard) { { _, key -> onFocusCard(key) } }
     Column(modifier) {
         SectionHeader(MORE_TO_WATCH, modifier = Modifier.semantics(mergeDescendants = true) { heading() })

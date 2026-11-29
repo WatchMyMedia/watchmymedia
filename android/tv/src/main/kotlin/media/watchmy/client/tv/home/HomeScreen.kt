@@ -404,7 +404,12 @@ private fun HomeContent(
     }
 }
 
-/** Live TV's row: On now with listings, else Watch a channel. Home's row screens pass [counter] and [onFocusItem], as [TvArrangedRow] takes them. */
+/**
+ * Live TV's row: On now with listings, else Watch a channel. Home's row
+ * screens pass [counter] and [onFocusItem], as [TvArrangedRow] takes them.
+ * It polls the channels while composed ([polls]); arranged Home's screens
+ * poll only while the row's own screen is the one showing.
+ */
 @Composable
 internal fun LiveRow(
     liveChannels: List<LiveChannel>,
@@ -415,8 +420,9 @@ internal fun LiveRow(
     modifier: Modifier = Modifier,
     counter: String? = null,
     onFocusItem: OnFocusItem? = null,
+    polls: Boolean = true,
 ) {
-    ShowsLiveChannels()
+    if (polls) ShowsLiveChannels()
     val available = liveChannels.filter { it.available }
     if (liveListings) {
         val now = rememberLiveNow()
