@@ -167,3 +167,32 @@ func TestPasskeyCeremoniesCannotBeFilled(t *testing.T) {
 		t.Errorf("%d ceremonies kept, %d by sign-in", n, len(s.pk.bySignIn))
 	}
 }
+
+// A "has passkeys" lookup that overlapped the first passkey's addition
+// kept its "none" after the addition cleared the cache, so the sign-in
+// page didn't offer passkeys at that site until the next change (the
+// review of 2026-11-29).
+func TestPasskeySiteAnswerAfterAnOverlappingAdd(t *testing.T) {
+	s, q := setup(t)
+	ctx := t.Context()
+	u, err := q.CreateUser(ctx, db.CreateUserParams{Name: "owner", PasswordHash: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const host = "media.example.com"
+	// The lookup has its answer (none) when the passkey is added, as
+	// FinishPasskeyAdd adds one: the row, then forgetSites.
+	s.pk.looked = func() {
+		s.pk.looked = nil
+		if err := q.CreatePasskey(ctx, db.CreatePasskeyParams{PublicID: "0123456789abcdef", UserID: u.ID, CredentialID: []byte("credential"), PublicKey: []byte{1}, RpID: host, Origin: "https://" + host, Name: "Phone"}); err != nil {
+			t.Error(err)
+		}
+		s.forgetSites()
+	}
+	if s.SiteHasPasskeys(ctx, host) {
+		t.Fatal("the lookup saw the passkey added after its query")
+	}
+	if !s.SiteHasPasskeys(ctx, host) {
+		t.Error("the overlapping lookup's \"none\" was kept")
+	}
+}

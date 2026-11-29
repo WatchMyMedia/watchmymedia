@@ -86,6 +86,11 @@ type passkeys struct {
 	bySignIn map[signInCeremony]string
 	seq      uint64
 	sites    map[string]bool
+	// sitesGen counts forgetSites, so a lookup that overlapped one keeps
+	// its answer to itself (SiteHasPasskeys).
+	sitesGen uint64
+	// looked, for tests, runs between a lookup's query and its keeping.
+	looked func()
 }
 
 // signInCeremony is one sign-in's ceremony of one kind.
@@ -150,6 +155,7 @@ func (s *Service) SiteHasPasskeys(ctx context.Context, host string) bool {
 	}
 	s.pk.mu.Lock()
 	has, ok := s.pk.sites[id]
+	gen, looked := s.pk.sitesGen, s.pk.looked
 	s.pk.mu.Unlock()
 	if ok {
 		return has
@@ -158,8 +164,17 @@ func (s *Service) SiteHasPasskeys(ctx context.Context, host string) bool {
 	if err != nil {
 		return false // not kept, so the next request asks again
 	}
+	if looked != nil {
+		looked()
+	}
 	s.pk.mu.Lock()
 	defer s.pk.mu.Unlock()
+	// A passkey added or removed since the query began may not be in its
+	// answer: keeping it would say "none" until the next change, and the
+	// sign-in page wouldn't offer the first passkey made at a site.
+	if s.pk.sitesGen != gen {
+		return has
+	}
 	// Host is whatever the client sent, so the names kept are bounded.
 	if len(s.pk.sites) >= maxSiteCache {
 		clear(s.pk.sites)
@@ -172,6 +187,7 @@ func (s *Service) forgetSites() {
 	s.pk.mu.Lock()
 	defer s.pk.mu.Unlock()
 	clear(s.pk.sites)
+	s.pk.sitesGen++
 }
 
 // PasskeysAt lists a person's passkeys made for the site host names.
