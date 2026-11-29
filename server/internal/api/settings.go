@@ -19,6 +19,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"watchmymedia/server/internal/backup"
+	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/hwdevice"
 	"watchmymedia/server/internal/library"
@@ -40,8 +41,8 @@ type Settings struct {
 	TMDBConfigured bool   `json:"tmdbConfigured"`
 	TMDBKeyHint    string `json:"tmdbKeyHint,omitempty" doc:"Last four characters of the stored key."`
 	// TMDBKeyFromConfig tells the page what removing the saved key leaves.
-	TMDBKeyFromConfig bool `json:"tmdbKeyFromConfig" required:"false" doc:"config.yaml or the environment (tmdb.api_key, WATCHMYMEDIA_TMDB_API_KEY) has a TMDB key too. A saved key overrides it; after the saved key is removed, the server uses that one again from its next restart."`
-	HWAccel        string `json:"hwaccel" enum:"auto,software,videotoolbox,nvenc,qsv,vaapi,amf"`
+	TMDBKeyFromConfig bool   `json:"tmdbKeyFromConfig" required:"false" doc:"config.yaml or the environment (tmdb.api_key, WATCHMYMEDIA_TMDB_API_KEY) has a TMDB key too. A saved key overrides it; after the saved key is removed, the server uses that one again from its next restart."`
+	HWAccel           string `json:"hwaccel" enum:"auto,software,videotoolbox,nvenc,qsv,vaapi,amf"`
 	// HWDevice is the requested adapter, nil for the backend default.
 	HWDevice            *int                          `json:"hwDevice,omitempty" required:"false" doc:"Requested adapter: a CUDA index for NVENC, the render node number for QSV and VAAPI on Linux (N is /dev/dri/renderD128+N), a DirectX index for QSV/AMF on Windows; absent means backend default."`
 	HardwareDiagnostics []playback.HardwareDiagnostic `json:"hardwareDiagnostics,omitempty" required:"false" doc:"Bounded results of transcoder probes, including failures. Admin-only; synthetic inputs, never library files."`
@@ -57,6 +58,7 @@ type Settings struct {
 	ServerName        string                   `json:"serverName" doc:"What TV and phone apps call this server."`
 	ServerNameDefault string                   `json:"serverNameDefault" doc:"The name used when none is set: the host name."`
 	Turnstile         TurnstileSettings        `json:"turnstile"`
+	Challenge         *ChallengeSettings       `json:"challenge,omitempty" required:"false" doc:"Sign-in protection, whichever check it uses. Absent on older servers."`
 	Cast              CastSettings             `json:"cast"`
 	Subtitles         subtitles.SubtitleStatus `json:"subtitles"`
 	Trickplay         *trickplay.Status        `json:"trickplay,omitempty" required:"false" doc:"Seek thumbnails: whether they are made, how far they have got and what they take on disk."`
@@ -94,19 +96,45 @@ type RemoteAdminSettings struct {
 	FromConfig bool `json:"fromConfig"`
 }
 
-// TurnstileSettings is the Cloudflare Turnstile bot check on sign-in.
+// TurnstileSettings is the Cloudflare Turnstile bot check on sign-in. It is
+// empty but for fromConfig and disabled while another check is on.
 type TurnstileSettings struct {
-	Enabled       bool   `json:"enabled" doc:"Password sign-in and setup need the check now."`
+	Enabled       bool   `json:"enabled" doc:"Password sign-in and setup need Cloudflare Turnstile now."`
 	SiteKey       string `json:"siteKey,omitempty"`
 	SecretKeyHint string `json:"secretKeyHint,omitempty" doc:"Last four characters of the secret key."`
-	FromConfig    bool   `json:"fromConfig" doc:"The keys come from config.yaml or the environment (auth.turnstile) and cannot be changed here."`
-	Disabled      bool   `json:"disabled" doc:"auth.turnstile.disabled (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED) turns it off whatever keys are set."`
+	FromConfig    bool   `json:"fromConfig" doc:"Sign-in protection's keys come from config.yaml or the environment (auth.turnstile or auth.recaptcha) and cannot be changed here."`
+	Disabled      bool   `json:"disabled" doc:"auth.turnstile.disabled or auth.recaptcha.disabled (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED, WATCHMYMEDIA_AUTH_RECAPTCHA_DISABLED) turns sign-in protection off whatever keys are set."`
 }
 
-// TurnstileUpdate turns Turnstile on with a pair of keys, or off.
+// TurnstileUpdate turns Turnstile on with a pair of keys, or sign-in
+// protection off: ChallengeUpdate with provider turnstile.
 type TurnstileUpdate struct {
-	SiteKey   string `json:"siteKey" maxLength:"100" doc:"The widget's site key; empty turns Turnstile off and forgets both keys."`
+	SiteKey   string `json:"siteKey" maxLength:"100" doc:"The widget's site key; empty turns sign-in protection off and forgets the keys."`
 	SecretKey string `json:"secretKey,omitempty" maxLength:"100" doc:"The widget's secret key, checked with Cloudflare before it is saved. Omit to keep the saved one."`
+}
+
+// ChallengeSettings is sign-in protection: which check, if any, and its
+// keys. One check is on at a time.
+type ChallengeSettings struct {
+	Provider      string `json:"provider,omitempty" required:"false" enum:"turnstile,recaptcha" doc:"The check whose keys are saved or set in config: Cloudflare Turnstile or Google reCAPTCHA. Absent while there are none."`
+	Enabled       bool   `json:"enabled" doc:"Password sign-in and setup need the check now."`
+	SiteKey       string `json:"siteKey,omitempty" required:"false"`
+	SecretKeyHint string `json:"secretKeyHint,omitempty" required:"false" doc:"Last four characters of the secret key."`
+	FromConfig    bool   `json:"fromConfig" doc:"The keys come from config.yaml or the environment (auth.turnstile or auth.recaptcha), so they can't be changed here, nor the check switched."`
+	Disabled      bool   `json:"disabled" doc:"auth.turnstile.disabled or auth.recaptcha.disabled (or their WATCHMYMEDIA_AUTH_*_DISABLED variables) turns sign-in protection off, whichever check is on."`
+	// Google's free limit: the checks this server sent, and whether Google
+	// says the month's are used up.
+	ChecksThisMonth int  `json:"checksThisMonth,omitempty" required:"false" doc:"Google reCAPTCHA: the checks this server sent Google this calendar month (UTC), about. Other sites in the same Google organisation share Google's free limit."`
+	FreeChecks      int  `json:"freeChecks,omitempty" required:"false" doc:"Google reCAPTCHA: the checks a month Google gives free. Absent for a check without a monthly limit."`
+	OverQuota       bool `json:"overQuota,omitempty" required:"false" doc:"Google's last answer said this month's free checks are used up, so password sign-in is refused until a check passes (billing linked, the month turning, or the check switched)."`
+}
+
+// ChallengeUpdate turns sign-in protection on with a check and its keys,
+// switches the check, or turns it off.
+type ChallengeUpdate struct {
+	Provider  string `json:"provider,omitempty" required:"false" enum:"turnstile,recaptcha" doc:"The check to use; needed with a site key. Saving one check's keys forgets the other's."`
+	SiteKey   string `json:"siteKey" maxLength:"100" doc:"The check's site key; empty turns sign-in protection off and forgets the keys."`
+	SecretKey string `json:"secretKey,omitempty" maxLength:"100" doc:"Its secret key (reCAPTCHA's legacy secret key), checked with the check's provider before anything is saved. Omit to keep the saved one of the check that's on."`
 }
 
 type SettingsOutput struct{ Body Settings }
@@ -132,6 +160,7 @@ type UpdateSettingsInput struct {
 		RemoteAdmin *bool             `json:"remoteAdmin,omitempty"`
 		Upload      *UploadUpdate     `json:"upload,omitempty" required:"false"`
 		Turnstile   *TurnstileUpdate  `json:"turnstile,omitempty"`
+		Challenge   *ChallengeUpdate  `json:"challenge,omitempty" required:"false" doc:"Sign-in protection, whichever check: send this or turnstile, not both."`
 		Subtitles   *SubtitlesUpdate  `json:"subtitles,omitempty"`
 		// TrickplayEnabled turns seek thumbnails on, which starts making
 		// them now, or off, which stops and keeps those already made.
@@ -147,6 +176,12 @@ type UpdateSettingsInput struct {
 type CheckTurnstileInput struct {
 	Body struct {
 		Token string `json:"token" minLength:"1" maxLength:"2048"`
+	}
+}
+
+type CheckChallengeInput struct {
+	Body struct {
+		Token string `json:"token" minLength:"1" maxLength:"4096"`
 	}
 }
 
@@ -241,7 +276,7 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 		Method:      http.MethodPut,
 		Path:        Prefix + "/settings",
 		Summary:     "Change server settings (admin)",
-		Description: "Stored values take effect immediately. Remote admin and Turnstile configured in config.yaml or the environment cannot be changed here.",
+		Description: "Stored values take effect immediately. Remote admin and sign-in protection configured in config.yaml or the environment cannot be changed here.",
 		Tags:        []string{"settings"},
 	}), func(ctx context.Context, in *UpdateSettingsInput) (*SettingsOutput, error) {
 		// A change config.yaml decides is refused before the password is
@@ -254,9 +289,13 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 				return nil, huma.Error403Forbidden("turn remote admin on from your home network or tailnet")
 			}
 		}
+		protection, err := challengeUpdate(deps, in.Body.Challenge, in.Body.Turnstile)
+		if err != nil {
+			return nil, err
+		}
 		// Turning remote admin off away from home locks this browser out of
 		// admin settings until it is back home, so it asks for the password.
-		if in.Body.Turnstile != nil || in.Body.Upload != nil || (in.Body.RemoteAdmin != nil && !*in.Body.RemoteAdmin) {
+		if protection != nil || in.Body.Upload != nil || (in.Body.RemoteAdmin != nil && !*in.Body.RemoteAdmin) {
 			if err := requireConfirmed(ctx, deps, "updateSettings", nil); err != nil {
 				return nil, err
 			}
@@ -382,8 +421,8 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 				deps.Discovery.Rename(deps.Settings.ServerName(ctx))
 			}
 		}
-		if in.Body.Turnstile != nil {
-			if err := saveTurnstile(ctx, deps, *in.Body.Turnstile); err != nil {
+		if protection != nil {
+			if err := saveChallenge(ctx, deps, *protection); err != nil {
 				return nil, err
 			}
 		}
@@ -428,25 +467,25 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{
+		OperationID: "checkChallenge",
+		Method:      http.MethodPost,
+		Path:        Prefix + "/settings/challenge/check",
+		Summary:     "Check a sign-in check's token with the saved keys (admin)",
+		Description: "For trying the widget from Settings: verifies a token as sign-in would, with whichever check is on, without signing in.",
+		Tags:        []string{"settings"},
+	}), func(ctx context.Context, in *CheckChallengeInput) (*TestOutput, error) {
+		return checkSignInToken(ctx, deps, in.Body.Token), nil
+	})
+
+	huma.Register(h, adminOp(h, huma.Operation{
 		OperationID: "checkTurnstile",
 		Method:      http.MethodPost,
 		Path:        Prefix + "/settings/turnstile/check",
-		Summary:     "Check a Turnstile token with the saved keys (admin)",
-		Description: "For trying the widget from Settings: verifies a token as sign-in would, without signing in.",
+		Summary:     "Check a sign-in check's token with the saved keys (admin)",
+		Description: "checkChallenge, for clients that know only Turnstile; it checks with whichever check is on.",
 		Tags:        []string{"settings"},
 	}), func(ctx context.Context, in *CheckTurnstileInput) (*TestOutput, error) {
-		if !deps.Turnstile.Required() {
-			return &TestOutput{Body: TestResult{OK: false, Message: "Turnstile is off."}}, nil
-		}
-		if err := deps.Turnstile.Verify(ctx, in.Body.Token, clientIPFrom(ctx)); err != nil {
-			deps.Log.WarnContext(ctx, "turnstile check from settings failed", "err", err)
-			msg := "Cloudflare did not accept the token. If the widget showed an error, the site key may be wrong or not allow this host name."
-			if errors.Is(err, turnstile.ErrUnavailable) {
-				msg = "Could not check the token with Cloudflare: it is unreachable, or the secret key no longer works."
-			}
-			return &TestOutput{Body: TestResult{OK: false, Message: msg}}, nil
-		}
-		return &TestOutput{Body: TestResult{OK: true, Message: "Cloudflare accepted the check. Sign-in is protected."}}, nil
+		return checkSignInToken(ctx, deps, in.Body.Token), nil
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{
@@ -684,12 +723,8 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 		s.ServerName = mustGet(ctx, deps, settings.KeyServerName, "")
 	}
 	s.ServerNameDefault = settings.DefaultServerName()
-	if ts := deps.Turnstile; ts != nil {
-		site, secret := ts.Keys()
-		s.Turnstile = TurnstileSettings{Enabled: ts.Required(), SiteKey: site, FromConfig: ts.Fixed, Disabled: ts.Disabled}
-		if len(secret) >= 4 {
-			s.Turnstile.SecretKeyHint = "…" + secret[len(secret)-4:]
-		}
+	if g := deps.Challenge; g != nil {
+		s.Challenge, s.Turnstile = challengeSettings(g)
 	}
 	s.Activity = activitySettings(ActivityConfig(ctx, deps.Settings))
 	s.TrailersYouTube = deps.Trailers.YouTube()
@@ -729,50 +764,133 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 	return s
 }
 
-// saveTurnstile turns Turnstile on with checked keys, or off. A secret
-// Cloudflare does not know is refused, so a typo cannot lock everyone out.
-func saveTurnstile(ctx context.Context, deps Deps, in TurnstileUpdate) error {
-	ts := deps.Turnstile
-	if ts == nil || deps.Settings == nil {
-		return huma.Error503ServiceUnavailable("Turnstile is not available")
+// challengeSettings is sign-in protection as Settings shows it, and as
+// clients that know only Turnstile read it: empty while another check is on.
+func challengeSettings(g *challenge.Gate) (*ChallengeSettings, TurnstileSettings) {
+	p, site, secret := g.Keys()
+	out := &ChallengeSettings{Enabled: g.Required(), FromConfig: g.Fixed, Disabled: g.Disabled}
+	ts := TurnstileSettings{FromConfig: g.Fixed, Disabled: g.Disabled}
+	if p == nil {
+		return out, ts
 	}
-	if ts.Fixed {
-		return huma.Error409Conflict("the Turnstile keys are set in config.yaml or the environment (auth.turnstile); change them there")
+	out.Provider, out.SiteKey = p.Name(), site
+	if len(secret) >= 4 {
+		out.SecretKeyHint = "…" + secret[len(secret)-4:]
+	}
+	if m := p.Meter(); m != nil {
+		out.ChecksThisMonth, out.FreeChecks, out.OverQuota = m.Count(), m.Free, m.OverQuota()
+	}
+	if p.Name() == turnstile.Name {
+		ts.Enabled, ts.SiteKey, ts.SecretKeyHint = out.Enabled, out.SiteKey, out.SecretKeyHint
+	}
+	return out, ts
+}
+
+// challengeUpdate is the sign-in protection change a settings update asks
+// for, from either field, or nil. One a config file decides is refused here,
+// before the password is asked for, since entering it would not help.
+func challengeUpdate(deps Deps, update *ChallengeUpdate, ts *TurnstileUpdate) (*ChallengeUpdate, error) {
+	if update != nil && ts != nil {
+		return nil, huma.Error422UnprocessableEntity("send challenge or turnstile, not both")
+	}
+	if ts != nil {
+		update = &ChallengeUpdate{Provider: turnstile.Name, SiteKey: ts.SiteKey, SecretKey: ts.SecretKey}
+	}
+	if update == nil {
+		return nil, nil
+	}
+	if g := deps.Challenge; g != nil && g.Fixed {
+		block := "auth.turnstile or auth.recaptcha"
+		if p, _, _ := g.Keys(); p != nil {
+			block = "auth." + p.Name()
+		}
+		return nil, huma.Error409Conflict("sign-in protection is set in config.yaml or the environment (" + block + "); change it there")
+	}
+	return update, nil
+}
+
+// saveChallenge turns sign-in protection on with checked keys, switches it
+// to another check, or turns it off. A secret the check's provider does not
+// know is refused, so a typo cannot lock everyone out; saving one check's
+// keys forgets the other's in the same write.
+func saveChallenge(ctx context.Context, deps Deps, in ChallengeUpdate) error {
+	g := deps.Challenge
+	if g == nil || deps.Settings == nil {
+		return huma.Error503ServiceUnavailable("sign-in protection is not available")
 	}
 	site, secret := strings.TrimSpace(in.SiteKey), strings.TrimSpace(in.SecretKey)
+	was, _, saved := g.Keys()
 	if site == "" {
-		for _, k := range []string{settings.KeyTurnstileSiteKey, settings.KeyTurnstileSecretKey} {
-			if err := deps.Settings.Set(ctx, k, ""); err != nil {
-				return err
-			}
+		if err := g.Save(ctx, deps.Settings, nil, "", ""); err != nil {
+			return err
 		}
-		ts.SetKeys("", "")
+		if was != nil {
+			deps.Log.InfoContext(ctx, "sign-in protection turned off", "challenge", was.Name())
+		}
 		return nil
 	}
+	p := g.Provider(in.Provider)
+	if p == nil {
+		return huma.Error422UnprocessableEntity("choose a check: turnstile or recaptcha")
+	}
+	if secret == "" && was == p {
+		secret = saved
+	}
 	if secret == "" {
-		_, secret = ts.Keys()
-		if secret == "" {
-			return huma.Error422UnprocessableEntity("enter the secret key too")
+		return huma.Error422UnprocessableEntity("enter the secret key too")
+	}
+	words := p.Words()
+	// Keys made for the other check get its name, before this one is asked.
+	for _, other := range g.Providers() {
+		if other != p && other.Recognizes(site) && !p.Recognizes(site) {
+			return huma.Error422UnprocessableEntity(fmt.Sprintf("those look like %s keys, not %s ones; copy the site key and secret key from %s, or choose %s",
+				other.Words().Product, words.Product, words.KeysFrom, other.Words().Title()))
 		}
 	}
-	if !turnstile.ValidKey(site) || !turnstile.ValidKey(secret) {
-		return huma.Error422UnprocessableEntity("that does not look like a Turnstile key; copy the site key and secret key from the widget in Cloudflare's dashboard")
+	if !p.ValidKey(site) || !p.ValidKey(secret) {
+		return huma.Error422UnprocessableEntity(fmt.Sprintf("that does not look like a %s key; copy the site key and secret key from %s", words.Product, words.KeysFrom))
 	}
-	if err := ts.CheckSecret(ctx, secret); err != nil {
-		if errors.Is(err, turnstile.ErrBadSecret) {
-			return huma.Error422UnprocessableEntity(err.Error())
+	if err := p.CheckSecret(ctx, secret); err != nil {
+		if errors.Is(err, challenge.ErrBadSecret) {
+			return huma.Error422UnprocessableEntity(challenge.Public(err))
 		}
-		deps.Log.WarnContext(ctx, "turnstile secret check failed", "err", err)
-		return huma.Error503ServiceUnavailable("could not reach Cloudflare to check the secret key; try again in a minute")
+		deps.Log.WarnContext(ctx, "sign-in check's secret check failed", "challenge", p.Name(), "err", err)
+		return huma.Error503ServiceUnavailable(fmt.Sprintf("could not reach %s to check the secret key; try again in a minute", words.Company))
 	}
-	if err := deps.Settings.Set(ctx, settings.KeyTurnstileSiteKey, site); err != nil {
+	if err := g.Save(ctx, deps.Settings, p, site, secret); err != nil {
 		return err
 	}
-	if err := deps.Settings.Set(ctx, settings.KeyTurnstileSecretKey, secret); err != nil {
-		return err
+	if was != p {
+		from := "off"
+		if was != nil {
+			from = was.Name()
+		}
+		deps.Log.InfoContext(ctx, "sign-in protection switched", "challenge", p.Name(), "from", from)
 	}
-	ts.SetKeys(site, secret)
 	return nil
+}
+
+// checkSignInToken verifies a token from Settings' Try it with the check
+// that is on, as sign-in would, and says what happened in its provider's
+// words. Over the free limit it says so: that's not the widget's fault.
+func checkSignInToken(ctx context.Context, deps Deps, token string) *TestOutput {
+	p, _ := deps.Challenge.On()
+	if p == nil {
+		return &TestOutput{Body: TestResult{OK: false, Message: "Sign-in protection is off."}}
+	}
+	company := p.Words().Company
+	if err := deps.Challenge.Verify(ctx, token, clientIPFrom(ctx)); err != nil {
+		deps.Log.WarnContext(ctx, "sign-in check from settings failed", "challenge", p.Name(), "err", err)
+		msg := company + " did not accept the token. If the widget showed an error, the site key may be wrong or not allow this host name."
+		switch {
+		case errors.Is(err, challenge.ErrOverQuota):
+			msg = challenge.Public(err) + "."
+		case errors.Is(err, challenge.ErrUnavailable):
+			msg = "Could not check the token with " + company + ": it is unreachable, or the secret key no longer works."
+		}
+		return &TestOutput{Body: TestResult{OK: false, Message: msg}}
+	}
+	return &TestOutput{Body: TestResult{OK: true, Message: company + " accepted the check. Sign-in is protected."}}
 }
 
 // clientIPFrom is the request's client address, or "" when unknown.

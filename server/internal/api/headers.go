@@ -9,22 +9,26 @@ import (
 
 	"github.com/go-chi/chi/v5/middleware"
 
-	"watchmymedia/server/internal/turnstile"
+	"watchmymedia/server/internal/challenge"
 )
 
 // contentSecurityPolicy covers the web UI. Scripts, styles and media come
 // from this server only. 'wasm-unsafe-eval' and blob: workers are for the
 // ASS subtitle renderer; blob: media is for hls.js (Media Source
-// Extensions); inline styles are set by React and the player. While
-// Turnstile is on, its script and frame may also come from Cloudflare; while
-// casting is on, the Google Cast sender SDK's scripts come from gstatic;
-// while YouTube trailers are on, YouTube's player may be framed (a plain
-// iframe: no YouTube script runs in the page).
-func contentSecurityPolicy(withTurnstile, withCast, withYouTube bool) string {
-	script, frames := "", ""
-	if withTurnstile {
-		script, frames = " "+turnstile.Origin, " "+turnstile.Origin
+// Extensions); inline styles are set by React and the player. While a
+// sign-in check is on, its widget's scripts, frames and requests may also
+// go to its provider (check, empty while none is); while casting is on, the
+// Google Cast sender SDK's scripts come from gstatic; while YouTube trailers
+// are on, YouTube's player may be framed (a plain iframe: no YouTube script
+// runs in the page).
+func contentSecurityPolicy(check challenge.Sources, withCast, withYouTube bool) string {
+	sources := func(list []string) string {
+		if len(list) == 0 {
+			return ""
+		}
+		return " " + strings.Join(list, " ")
 	}
+	script, frames := sources(check.Script), sources(check.Frame)
 	if withYouTube {
 		frames += " " + youTubeEmbedOrigin
 	}
@@ -43,7 +47,7 @@ func contentSecurityPolicy(withTurnstile, withCast, withYouTube bool) string {
 		"media-src 'self' blob:; " +
 		"font-src 'self' data: blob:; " +
 		"worker-src 'self' blob:; " +
-		"connect-src 'self'; " +
+		"connect-src 'self'" + sources(check.Connect) + "; " +
 		"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 }
 
@@ -60,13 +64,16 @@ const youTubeEmbedOrigin = "https://www.youtube-nocookie.com"
 // securityHeaders sets browser protections on every response. The policy
 // is left off /api, whose responses are data (and whose docs page loads
 // its viewer from a CDN). youtube says whether YouTube trailers are on now.
-func securityHeaders(hsts bool, ts *turnstile.Verifier, cast bool, youtube func() bool) func(http.Handler) http.Handler {
-	// The policies by [Turnstile][YouTube], made once.
-	var csp [2][2]string
-	for i, withTurnstile := range []bool{false, true} {
-		for j, withYouTube := range []bool{false, true} {
-			csp[i][j] = contentSecurityPolicy(withTurnstile, cast, withYouTube)
+func securityHeaders(hsts bool, gate *challenge.Gate, cast bool, youtube func() bool) func(http.Handler) http.Handler {
+	// The policies by [check][YouTube], made once: "" while no check is on,
+	// else the provider's name. A request only picks one.
+	csp := map[string]*[2]string{}
+	for _, p := range append([]challenge.Provider{nil}, gate.Providers()...) {
+		name, sources := "", challenge.Sources{}
+		if p != nil {
+			name, sources = p.Name(), p.Sources()
 		}
+		csp[name] = &[2]string{contentSecurityPolicy(sources, cast, false), contentSecurityPolicy(sources, cast, true)}
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +87,11 @@ func securityHeaders(hsts bool, ts *turnstile.Verifier, cast bool, youtube func(
 				h.Set("Strict-Transport-Security", "max-age=31536000")
 			}
 			if !strings.HasPrefix(r.URL.Path, Prefix+"/") {
-				h.Set("Content-Security-Policy", csp[b2i(ts.Required())][b2i(youtube != nil && youtube())])
+				policy := csp[""]
+				if p, _ := gate.On(); p != nil && csp[p.Name()] != nil {
+					policy = csp[p.Name()]
+				}
+				h.Set("Content-Security-Policy", policy[b2i(youtube != nil && youtube())])
 			}
 			if unbuffered(r.URL.Path) {
 				// nginx (SWAG and others) buffers responses by default, which

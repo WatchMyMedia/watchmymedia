@@ -23,7 +23,8 @@ pages have every setting and detail behind it.
   requests and file management through Radarr, Sonarr and Seerr
 - [Watching away from home](remote-access.md): Tailscale, a reverse proxy with Caddy, and SWAG
 - [Accounts and security](accounts-and-security.md): accounts, media tokens, admin settings
-  away from home, sign-in throttling and Cloudflare Turnstile
+  away from home, sign-in throttling and sign-in protection (Cloudflare Turnstile or Google
+  reCAPTCHA)
 
 ## Working on the code
 

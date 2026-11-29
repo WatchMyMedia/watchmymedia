@@ -14,9 +14,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/netguard"
-	"watchmymedia/server/internal/turnstile"
 )
 
 const (
@@ -55,17 +55,17 @@ func (e *InvalidError) Error() string { return e.Reason }
 type Credentials struct {
 	Name     string
 	Password string
-	// Challenge is the Cloudflare Turnstile token from the sign-in page.
+	// Challenge is the sign-in check's token from the sign-in page.
 	Challenge string
 }
 
 // Challenge is a bot check that password sign-ins and setup must pass
-// before the password is tried. *turnstile.Verifier is the real one.
+// before the password is tried. *challenge.Gate is the real one.
 type Challenge interface {
 	// Required reports whether sign-ins need a token now.
 	Required() bool
 	// Verify checks a token from the client at ip. A bad or missing token
-	// is an error wrapping turnstile.ErrRejected; any other error means it
+	// is an error wrapping challenge.ErrRejected; any other error means it
 	// could not be checked.
 	Verify(ctx context.Context, token, ip string) error
 }
@@ -350,7 +350,8 @@ func (s *Service) throttled(ctx context.Context, name string) error {
 
 // passChallenge runs the bot check, when one is required. A failed check
 // counts against the client's address, so a bot that cannot pass it soon
-// stops reaching Cloudflare at all.
+// stops reaching the check's provider at all (and, for one with a free
+// monthly limit, stops using it up).
 func (s *Service) passChallenge(ctx context.Context, token string) error {
 	if s.challenge == nil || !s.challenge.Required() {
 		return nil
@@ -360,10 +361,10 @@ func (s *Service) passChallenge(ctx context.Context, token string) error {
 		return err
 	}
 	defer release()
-	// Behind an untrusted proxy clientIP is "", so Cloudflare is not told
+	// Behind an untrusted proxy clientIP is "", so the provider is not told
 	// the proxy's address as the visitor's.
 	err = s.challenge.Verify(ctx, token, clientIP(ctx))
-	if errors.Is(err, turnstile.ErrRejected) {
+	if errors.Is(err, challenge.ErrRejected) {
 		if addr, _ := limitAddr(ctx); addr != "" {
 			s.addrLimit.fail(addr)
 		}
@@ -378,7 +379,7 @@ func (s *Service) Login(ctx context.Context, cr Credentials, c Client) (User, Gr
 		return User{}, Grant{}, err
 	}
 	// The bot check runs before a password slot is taken: it waits on
-	// Cloudflare (up to 8 s), and sign-ins holding both slots through it
+	// its provider (up to 8 s, twice), and sign-ins holding both slots through it
 	// with junk tokens would turn away every password check on the server.
 	if err := s.passChallenge(ctx, cr.Challenge); err != nil {
 		return User{}, Grant{}, err

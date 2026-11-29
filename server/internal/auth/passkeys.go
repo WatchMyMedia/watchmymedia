@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,8 +22,8 @@ import (
 const MaxPasskeys = 10
 
 const (
-	maxCeremonies = 500 // passkey ceremonies waiting for a reply at once
-	maxSiteCache  = 64  // sites whose "has passkeys" answer is kept
+	maxCeremonies = 2000 // passkey ceremonies waiting for a reply at once
+	maxSiteCache  = 64   // sites whose "has passkeys" answer is kept
 )
 
 var (
@@ -42,8 +43,10 @@ var (
 )
 
 // startPolicy bounds how many passkey ceremonies one address may start:
-// 30 in ten minutes (the limiter locks once the free ones are used up).
-var startPolicy = policy{free: 29, window: 10 * time.Minute}
+// 60 in ten minutes (the limiter locks once the free ones are used up).
+// Every visit to the sign-in page starts one, for the name field's
+// autofill, so a household behind one address needs room.
+var startPolicy = policy{free: 59, window: 10 * time.Minute}
 
 type ceremonyKind int
 
@@ -94,20 +97,24 @@ type PasskeyUse struct {
 
 // Passkey is one of a person's passkeys as their Settings list it.
 type Passkey struct {
-	ID         string     `json:"id" doc:"Names the passkey in renamePasskey and removePasskey."`
-	Name       string     `json:"name"`
-	Site       string     `json:"site" doc:"The host name it was made at. It works there only."`
-	Here       bool       `json:"here" doc:"It works at the address this request came to."`
-	Synced     bool       `json:"synced" doc:"A password manager keeps it and can copy it to the person's other devices; false for one kept on a single device, such as a security key."`
-	CreatedAt  time.Time  `json:"createdAt"`
-	LastUsedAt *time.Time `json:"lastUsedAt,omitempty" required:"false"`
+	ID string `json:"id" doc:"Names the passkey in renamePasskey and removePasskey."`
+	// CredentialID is public: browsers send it with every sign-in. The page
+	// passes it to signalUnknownCredential when the passkey is removed, so
+	// the password manager can drop its copy.
+	CredentialID string     `json:"credentialId" doc:"The passkey's credential ID, base64url, as the browser knows it."`
+	Name         string     `json:"name"`
+	Site         string     `json:"site" doc:"The host name it was made at. It works there only."`
+	Here         bool       `json:"here" doc:"It works at the address this request came to."`
+	Synced       bool       `json:"synced" doc:"A password manager keeps it and can copy it to the person's other devices; false for one kept on a single device, such as a security key."`
+	CreatedAt    time.Time  `json:"createdAt"`
+	LastUsedAt   *time.Time `json:"lastUsedAt,omitempty" required:"false"`
 }
 
 // PasskeyFrom is p as it is listed for a request to host.
 func PasskeyFrom(p db.Passkey, host string) Passkey {
 	out := Passkey{
-		ID: p.PublicID, Name: p.Name, Site: p.RpID, Here: p.RpID == passkey.HostName(host), Synced: p.BackupEligible == 1,
-		CreatedAt: db.ParseTime(p.CreatedAt),
+		ID: p.PublicID, CredentialID: base64.RawURLEncoding.EncodeToString(p.CredentialID), Name: p.Name, Site: p.RpID,
+		Here: p.RpID == passkey.HostName(host), Synced: p.BackupEligible == 1, CreatedAt: db.ParseTime(p.CreatedAt),
 	}
 	if p.LastUsedAt != nil {
 		t := db.ParseTime(*p.LastUsedAt)

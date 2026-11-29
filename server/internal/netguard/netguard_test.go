@@ -108,6 +108,44 @@ func TestHTTPS(t *testing.T) {
 	}
 }
 
+// The address a proxy that rewrites Host was asked for is believed where
+// its X-Forwarded-Proto is, and nowhere else.
+func TestHost(t *testing.T) {
+	g := mustParse(t, "172.31.250.0/24")
+	cases := []struct {
+		name, remote, xfh string
+		xff               bool
+		want              string
+	}{
+		{"trusted proxy", "172.31.250.2:40000", "media.example.com", true, "media.example.com"},
+		{"trusted proxy, list", "172.31.250.2:40000", "media.example.com, localhost:27587", true, "media.example.com"},
+		{"trusted proxy without the header", "172.31.250.2:40000", "", true, "localhost:27587"},
+		{"untrusted proxy on this machine", "127.0.0.1:5000", "media.example.com", true, "media.example.com"},
+		{"untrusted internet proxy", "203.0.113.9:5000", "media.example.com", true, "localhost:27587"},
+		{"a client naming another host", "203.0.113.9:5000", "media.example.com", false, "localhost:27587"},
+		{"this machine without forwarding", "127.0.0.1:5000", "media.example.com", false, "localhost:27587"},
+	}
+	for _, c := range cases {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		r.RemoteAddr, r.Host = c.remote, "localhost:27587"
+		if c.xfh != "" {
+			r.Header.Set("X-Forwarded-Host", c.xfh)
+		}
+		if c.xff {
+			r.Header.Set("X-Forwarded-For", "198.51.100.7")
+		}
+		if got := g.Host(r); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+	var none *Guard
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+	r.Host = "media.example.com"
+	if got := none.Host(r); got != "media.example.com" {
+		t.Errorf("nil guard: %q", got)
+	}
+}
+
 func TestMiddlewareAdmin(t *testing.T) {
 	g := mustParse(t, "172.31.250.0/24")
 	var got Info

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -265,6 +266,48 @@ func TestLoadTurnstile(t *testing.T) {
 	t.Setenv("WATCHMYMEDIA_AUTH_TURNSTILE_SECRET_KEY", "")
 	if _, err := Load(); err == nil {
 		t.Error("site key without a secret accepted")
+	}
+}
+
+func TestLoadRecaptcha(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WATCHMYMEDIA_DATA_DIR", dir)
+	t.Setenv("WATCHMYMEDIA_AUTH_RECAPTCHA_SITE_KEY", "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI")
+	t.Setenv("WATCHMYMEDIA_AUTH_RECAPTCHA_SECRET_KEY", " 6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe ")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if check, site, secret := cfg.Auth.Challenge(); check != "recaptcha" || site != "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI" || secret != "6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe" || cfg.Auth.ChallengeDisabled() {
+		t.Errorf("challenge = %q %q %q", check, site, secret)
+	}
+	// Either name's disabled turns sign-in protection off, whichever check is on.
+	for _, name := range []string{"WATCHMYMEDIA_AUTH_RECAPTCHA_DISABLED", "WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "true")
+			if cfg, err := Load(); err != nil || !cfg.Auth.ChallengeDisabled() {
+				t.Errorf("%s: %v %+v", name, err, cfg.Auth)
+			}
+		})
+	}
+	// Sign-in shows one check, so config may set only one.
+	yaml := "auth:\n  turnstile:\n    site_key: 1x00000000000000000000AA\n    secret_key: 1x0000000000000000000000000000000AA\n"
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "auth.turnstile or auth.recaptcha, not both") {
+		t.Errorf("both checks -> %v", err)
+	}
+	t.Setenv("WATCHMYMEDIA_AUTH_RECAPTCHA_SITE_KEY", "")
+	t.Setenv("WATCHMYMEDIA_AUTH_RECAPTCHA_SECRET_KEY", "")
+	if cfg, err := Load(); err != nil {
+		t.Fatal(err)
+	} else if check, _, _ := cfg.Auth.Challenge(); check != "turnstile" {
+		t.Errorf("turnstile alone -> %q", check)
+	}
+	t.Setenv("WATCHMYMEDIA_AUTH_RECAPTCHA_SECRET_KEY", "6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "auth.recaptcha needs both") {
+		t.Errorf("a secret without a site key -> %v", err)
 	}
 }
 
