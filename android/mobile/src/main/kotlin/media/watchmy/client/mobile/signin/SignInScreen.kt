@@ -138,7 +138,7 @@ fun SignInScreen(onSwitchServer: () -> Unit, linkTv: DeepLink.LinkTv? = null, on
     }
     // Sign in with a passkey opens the page by itself, once its code is in.
     val waiting = state.pairing as? PairingState.Waiting
-    LaunchedEffect(state.openPage, waiting) { if (state.openPage && waiting != null) openPage(waiting.code.linkUrl) }
+    LaunchedEffect(state.openPage, waiting) { if (state.openPage && waiting != null) openPage(waiting.code.ownLinkUrl) }
     // The page is in front, so the app is stopped when the code is approved there, and nothing that follows the
     // lifecycle hears of it: this waits on the model itself, and brings the app back over the page.
     val activity = LocalActivity.current
@@ -396,7 +396,7 @@ private fun CodePanel(
                         style = body.copy(color = WmmColors.Text),
                     )
                 }
-                FilledButton(if (onServerPage) PasskeyWords.OPEN_PAGE else "Open the link page", onClick = { onOpen(pairing.code.linkUrl) }, modifier = Modifier.fillMaxWidth())
+                FilledButton(if (onServerPage) PasskeyWords.OPEN_PAGE else "Open the link page", onClick = { onOpen(pairing.code.ownLinkUrl) }, modifier = Modifier.fillMaxWidth())
                 if (noBrowser) {
                     Text("No browser here opens it. Open ${displayAddress(pairing.code.linkUrl.substringBefore('?'))} where you're signed in.", style = small.copy(color = WmmColors.Error))
                 }

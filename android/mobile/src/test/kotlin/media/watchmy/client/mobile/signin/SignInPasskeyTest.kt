@@ -80,14 +80,15 @@ class SignInPasskeyTest {
         compose.onNodeWithText(PasskeyWords.PAGE_TITLE).assertExists()
         compose.onNodeWithContentDescription("Code K Q 7 F 2 W").assertExists()
         compose.onNodeWithText(PasskeyWords.waiting(10)).assertExists()
-        // No browser with Custom Tabs here, so the page opens as a link does, once, with the code in it.
+        // No browser with Custom Tabs here, so the page opens as a link does, once, with the code in it, and saying
+        // the app opened it for itself: the page signs the browser out again once it approves.
         val opened = shadowOf(compose.activity).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, opened.action)
-        assertEquals("https://media.example.com/link?code=KQ7F2W", opened.dataString)
+        assertEquals("https://media.example.com/link?code=KQ7F2W&from=app", opened.dataString)
         assertNull("opened once", shadowOf(compose.activity).nextStartedActivity)
 
         compose.onNodeWithText(PasskeyWords.OPEN_PAGE).performClick()
-        assertEquals("and again from its button", "https://media.example.com/link?code=KQ7F2W", shadowOf(compose.activity).nextStartedActivity.dataString)
+        assertEquals("and again from its button", "https://media.example.com/link?code=KQ7F2W&from=app", shadowOf(compose.activity).nextStartedActivity.dataString)
 
         compose.onNodeWithText(PasskeyWords.USE_PASSWORD).performScrollTo().performClick()
         compose.waitForIdle()

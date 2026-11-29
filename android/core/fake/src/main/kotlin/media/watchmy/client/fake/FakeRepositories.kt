@@ -257,7 +257,7 @@ class FakeAuthRepository(signedIn: Boolean = true, private val servers: FakeServ
         latency()
         // The link page of the server in use, as the real one sends its own.
         val base = servers?.current?.value?.server?.baseUrl ?: LivingRoom.baseUrl
-        val code = PairingCode("KQ7F2W", System.currentTimeMillis() + 10 * 60_000L, "$base/link?code=KQ7F2W", 2_000)
+        val code = PairingCode("KQ7F2W", System.currentTimeMillis() + 10 * 60_000L, "$base/link?code=KQ7F2W", 2_000, ownLinkUrl = "$base/link?code=KQ7F2W&from=app")
         emit(PairingState.Waiting(code))
         delay(8_000)
         signedIn(sam)
