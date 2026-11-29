@@ -285,6 +285,16 @@ func (rp RP) BeginConfirm(site Site, acc Account) (json.RawMessage, Ceremony, er
 	return b, *s, err
 }
 
+// CredentialID is the ID of the passkey a sign-in or confirmation reply
+// names, and whether the reply could be read.
+func CredentialID(reply []byte) ([]byte, bool) {
+	parsed, err := protocol.ParseCredentialRequestResponseBytes(reply)
+	if err != nil || len(parsed.RawID) == 0 {
+		return nil, false
+	}
+	return parsed.RawID, true
+}
+
 // FinishConfirm checks the browser's reply to BeginConfirm.
 func (rp RP) FinishConfirm(site Site, acc Account, c Ceremony, reply []byte) (Used, error) {
 	w, err := rp.lib(site)

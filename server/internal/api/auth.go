@@ -274,16 +274,16 @@ func signInError(ctx context.Context, deps Deps, err error) error {
 		// widget for another site), which is how a wrong site key shows.
 		ip, network := clientForLog(ctx)
 		deps.Log.InfoContext(ctx, "sign-in check did not pass", "err", err, "ip", ip, "network", network)
-		return huma.Error403Forbidden(challenge.Public(err))
+		return problem(http.StatusForbidden, signInCheckFailedType, challenge.Public(err))
 	case errors.Is(err, challenge.ErrOverQuota):
 		// Fails closed, like an outage: a check that waves everyone through
 		// once its free checks are used up would be no check under attack.
 		deps.Log.WarnContext(ctx, "sign-in check over its free monthly limit: password sign-in is refused until a check passes; link billing with the provider, or switch the check", "err", err)
-		return huma.Error503ServiceUnavailable(challenge.Public(err))
+		return problem(http.StatusServiceUnavailable, signInCheckOverQuotaType, challenge.Public(err))
 	case errors.Is(err, challenge.ErrUnavailable):
 		// Fails closed: without the provider's answer the check cannot pass.
 		deps.Log.WarnContext(ctx, "sign-in check failed", "err", err)
-		return huma.Error503ServiceUnavailable(challenge.Public(err))
+		return problem(http.StatusServiceUnavailable, signInCheckUnavailableType, challenge.Public(err))
 	case errors.As(err, &ie):
 		return huma.Error422UnprocessableEntity(ie.Reason)
 	}

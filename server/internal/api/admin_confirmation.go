@@ -13,9 +13,6 @@ import (
 	"watchmymedia/server/internal/netguard"
 )
 
-//nolint:gosec // G101: a public problem-type URL, not a credential.
-const confirmPasswordType = "https://watchmy.media/problems/confirm-password"
-
 // Per-request audit metadata contains identities only, never input bodies.
 type adminAudit struct {
 	user      auth.User
@@ -65,7 +62,7 @@ func requireConfirmed(ctx context.Context, deps Deps, operation string, target a
 	setAdminAudit(ctx, u, operation, target, "admin action away from home", slog.LevelInfo)
 	if deps.Auth == nil || !deps.Auth.Confirmed(u) {
 		setAdminAudit(ctx, u, operation, target, "admin action needs password confirmation", slog.LevelDebug)
-		return &huma.ErrorModel{Type: confirmPasswordType, Title: "Forbidden", Status: http.StatusForbidden, Detail: "enter your password to continue"}
+		return problem(http.StatusForbidden, confirmPasswordType, "enter your password to continue")
 	}
 	return nil
 }

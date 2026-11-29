@@ -74,24 +74,38 @@ type RenamePasskeyInput struct {
 	}
 }
 
-// passkeyError gives each way a passkey operation fails its status. A reply
-// that doesn't sign in gets one answer whatever the reason, as a wrong
-// password does; the reason is logged at debug.
+// passkeyError gives each way a passkey operation fails its status and
+// problem type (problems.go). A reply that doesn't sign in gets the same
+// words whatever the reason, as a wrong password does, and the reason is
+// logged at debug; its type says only whether the passkey is unknown here,
+// which a browser needs to know before telling the password manager to
+// forget it.
 func passkeyError(ctx context.Context, deps Deps, err error) error {
 	switch {
-	case errors.Is(err, auth.ErrPasskeysOff), errors.Is(err, auth.ErrNoPasskey):
+	case errors.Is(err, auth.ErrPasskeysOff):
+		return problem(http.StatusNotFound, passkeysOffType, err.Error())
+	case errors.Is(err, auth.ErrNoPasskey):
 		return huma.Error404NotFound(err.Error())
-	case errors.Is(err, passkey.ErrSite), errors.Is(err, passkey.ErrNotVerified):
-		return huma.Error422UnprocessableEntity(err.Error())
+	case errors.Is(err, passkey.ErrSite):
+		return problem(http.StatusUnprocessableEntity, passkeyAddressType, err.Error())
+	case errors.Is(err, passkey.ErrNotVerified):
+		return problem(http.StatusUnprocessableEntity, passkeyNotVerifiedType, err.Error())
 	case errors.Is(err, auth.ErrConfirmFirst):
-		return &huma.ErrorModel{Type: confirmPasswordType, Title: "Forbidden", Status: http.StatusForbidden, Detail: err.Error()}
+		return problem(http.StatusForbidden, confirmPasswordType, err.Error())
 	case errors.Is(err, auth.ErrBrowserOnly):
-		return huma.Error403Forbidden(err.Error())
-	case errors.Is(err, auth.ErrCeremonyGone), errors.Is(err, auth.ErrPasskeyLimit), errors.Is(err, auth.ErrPasskeyTaken):
-		return huma.Error409Conflict(err.Error())
+		return problem(http.StatusForbidden, passkeyBrowserOnlyType, err.Error())
+	case errors.Is(err, auth.ErrCeremonyGone):
+		return problem(http.StatusConflict, passkeyCeremonyGoneType, err.Error())
+	case errors.Is(err, auth.ErrPasskeyLimit):
+		return problem(http.StatusConflict, passkeyLimitType, err.Error())
+	case errors.Is(err, auth.ErrPasskeyTaken):
+		return problem(http.StatusConflict, passkeyTakenType, err.Error())
+	case errors.Is(err, auth.ErrUnknownPasskey):
+		deps.Log.DebugContext(ctx, "passkey refused", "err", err)
+		return problem(http.StatusUnauthorized, passkeyUnknownType, passkey.ErrRejected.Error())
 	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, passkey.ErrRejected):
 		deps.Log.DebugContext(ctx, "passkey refused", "err", err)
-		return huma.Error401Unauthorized(passkey.ErrRejected.Error())
+		return problem(http.StatusUnauthorized, passkeyRefusedType, passkey.ErrRejected.Error())
 	case errors.Is(err, auth.ErrUnauthenticated):
 		return huma.Error401Unauthorized("sign in required")
 	}

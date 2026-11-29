@@ -365,8 +365,11 @@ func TestPasskeySignsInOnlyItsOwner(t *testing.T) {
 	opts = e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusOK)
 	cred, _ = unknown.Get(opts["publicKey"].(map[string]any))
 	stranger := e.call(t, c, http.MethodPost, "/api/auth/passkey/login", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, pkOrigin)
-	if bad.StatusCode != http.StatusUnauthorized || stranger.StatusCode != http.StatusUnauthorized || !bytes.Equal(bad.Body, stranger.Body) {
-		t.Fatalf("bad signature %d %s, unknown passkey %d %s", bad.StatusCode, bad.Body, stranger.StatusCode, stranger.Body)
+	// The same words; the type says only whether the browser may forget
+	// the passkey.
+	badBody, strangerBody := e.want(t, bad, http.StatusUnauthorized), e.want(t, stranger, http.StatusUnauthorized)
+	if badBody["detail"] != strangerBody["detail"] || badBody["type"] != passkeyRefusedType || strangerBody["type"] != passkeyUnknownType {
+		t.Fatalf("bad signature %s, unknown passkey %s", bad.Body, stranger.Body)
 	}
 }
 

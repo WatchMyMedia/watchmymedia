@@ -1,0 +1,64 @@
+package api
+
+import (
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+)
+
+// Problem types name a refusal in a reply's problem type, so a client can
+// tell refusals apart without reading their words, which are for people and
+// may change. The status and the words stay as they were; the type is
+// added. The web app reads them: it opens the password dialog on
+// confirm-password, and tells the password manager to forget a passkey
+// only on passkey-unknown, never on another 401.
+//
+//nolint:gosec // G101: public problem-type URLs, not credentials.
+const (
+	problemBase = "https://watchmy.media/problems/"
+
+	// confirmPasswordType: 403, enter your password (or confirm with a
+	// passkey) before this step.
+	confirmPasswordType = problemBase + "confirm-password"
+
+	// passkeyUnknownType: 401, no passkey with that credential at this
+	// site, the only refusal after which a browser may forget it.
+	passkeyUnknownType = problemBase + "passkey-unknown"
+	// passkeyRefusedType: 401, a passkey this server knows whose reply
+	// didn't sign in or confirm: its signature, its account's handle,
+	// another origin, its flags.
+	passkeyRefusedType = problemBase + "passkey-refused"
+	// passkeyCeremonyGoneType: 409, the options ran out, were answered
+	// already or were for something else: start again.
+	passkeyCeremonyGoneType = problemBase + "passkey-ceremony-gone"
+	// passkeysOffType: 404, passkeys are turned off on this server.
+	passkeysOffType = problemBase + "passkeys-off"
+	// passkeyLimitType: 409, the account holds as many passkeys as it can.
+	passkeyLimitType = problemBase + "passkey-limit"
+	// passkeyTakenType: 409, the passkey is already on an account here.
+	passkeyTakenType = problemBase + "passkey-taken"
+	// passkeyNotVerifiedType: 422, the passkey didn't ask for a
+	// fingerprint, face or PIN where the step needs one.
+	passkeyNotVerifiedType = problemBase + "passkey-not-verified"
+	// passkeyAddressType: 422, this address can't have passkeys: not
+	// https by name, or http://localhost from another machine.
+	passkeyAddressType = problemBase + "passkey-address"
+	// passkeyBrowserOnlyType: 403, a device's token managing passkeys.
+	passkeyBrowserOnlyType = problemBase + "passkey-browser-only"
+
+	// signInCheckFailedType: 403, the sign-in check's token didn't pass:
+	// show the check again.
+	signInCheckFailedType = problemBase + "sign-in-check-failed"
+	// signInCheckUnavailableType: 503, the check's company couldn't be
+	// asked, so sign-in is refused until it can.
+	signInCheckUnavailableType = problemBase + "sign-in-check-unavailable"
+	// signInCheckOverQuotaType: 503, Google's free checks for the month
+	// are used up.
+	signInCheckOverQuotaType = problemBase + "sign-in-check-over-quota"
+)
+
+// problem is a refusal with status, problem type typ and detail, as huma's
+// errors are with the type added.
+func problem(status int, typ, detail string) *huma.ErrorModel {
+	return &huma.ErrorModel{Type: typ, Title: http.StatusText(status), Status: status, Detail: detail}
+}

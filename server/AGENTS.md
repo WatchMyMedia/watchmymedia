@@ -67,7 +67,11 @@ Under `internal/`:
 `doc:` tags on fields; the generated clients use the operation IDs and field
 names, so treat them as public. New reply fields take `required:"false"`. Bump
 `APILevel` in `internal/api/system.go` for changes the apps must know about. Then
-`make gen-api` and the Swift client steps in the root file.
+`make gen-api` and the Swift client steps in the root file. A refusal that
+clients act on differently from its neighbours carries a problem type from
+`internal/api/problems.go` (`problem`), with its status and words unchanged;
+clients read the type, never the words, and `TestRefusalsCarryTheirProblemType`
+makes each refusal.
 
 **Admin routes.** Wrap an admin-only operation in `adminOp` (`internal/api/auth.go`)
 rather than checking inside the handler: it refuses members and admins

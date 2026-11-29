@@ -49,7 +49,14 @@ var (
 	ErrPasskeysOff  = errors.New("passkeys are turned off on this server")
 	ErrPasskeyLimit = fmt.Errorf("an account can hold %d passkeys; remove one to add another", MaxPasskeys)
 	ErrNoPasskey    = errors.New("passkey not found")
-	ErrPasskeyTaken = errors.New("this passkey is already on an account here")
+	// ErrUnknownPasskey is ErrInvalidCredentials for a reply naming a
+	// passkey this server has none of at the site: the one refusal after
+	// which the browser may tell the password manager to forget it. Any
+	// other reply that doesn't sign in (a bad signature, another account's
+	// handle, another origin) is a known passkey refused, which must not
+	// be forgotten.
+	ErrUnknownPasskey = fmt.Errorf("%w: no passkey with that credential at this site", ErrInvalidCredentials)
+	ErrPasskeyTaken   = errors.New("this passkey is already on an account here")
 	// ErrCeremonyGone is a reply to options that ran out, were answered
 	// already or were for something else.
 	ErrCeremonyGone = errors.New("that took too long; try again")
@@ -418,13 +425,15 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, origin, id string, re
 		}
 		return ErrInvalidCredentials
 	}
+	unknown := false // no passkey with the reply's credential at this site
 	_, used, err := s.pk.rp.FinishSignIn(site, cer.data, reply, func(credID, handle []byte) (passkey.Account, error) {
 		p, err := s.q.GetPasskeyByCredential(ctx, credID)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && p.RpID != site.ID {
+			unknown = true
+			return passkey.Account{}, ErrUnknownPasskey
+		}
 		if err != nil {
 			return passkey.Account{}, lookupFailed(err)
-		}
-		if p.RpID != site.ID {
-			return passkey.Account{}, ErrInvalidCredentials
 		}
 		// A passkey belongs to the host name, so the browser offers it on
 		// every port there; it answers only for the address it was made at,
@@ -453,6 +462,9 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, origin, id string, re
 	}
 	if err != nil {
 		s.failed(ctx)
+		if unknown {
+			return User{}, Grant{}, PasskeyUse{}, fmt.Errorf("%w: %w", ErrUnknownPasskey, err)
+		}
 		return User{}, Grant{}, PasskeyUse{}, fmt.Errorf("%w: %w", ErrInvalidCredentials, err)
 	}
 	// Removing the passkey, a password reset that removes it, or deleting
@@ -653,6 +665,9 @@ func (s *Service) FinishPasskeyConfirm(ctx context.Context, u User, origin, id s
 	}
 	if err != nil {
 		s.failed(ctx)
+		if s.unknownAt(ctx, site, reply) {
+			return PasskeyUse{}, fmt.Errorf("%w: %w", ErrUnknownPasskey, err)
+		}
 		return PasskeyUse{}, fmt.Errorf("%w: %w", ErrInvalidCredentials, err)
 	}
 	var key db.Passkey
@@ -671,6 +686,18 @@ func (s *Service) FinishPasskeyConfirm(ctx context.Context, u User, origin, id s
 	}
 	s.recordConfirmation(u, true)
 	return PasskeyUse{Name: key.Name, CounterWentBack: used.CounterWentBack}, nil
+}
+
+// unknownAt reports whether a refused reply names a passkey this server
+// has none of at site. A reply it can't read, or a database error, is not
+// known to be unknown.
+func (s *Service) unknownAt(ctx context.Context, site passkey.Site, reply []byte) bool {
+	id, ok := passkey.CredentialID(reply)
+	if !ok {
+		return false
+	}
+	p, err := s.q.GetPasskeyByCredential(ctx, id)
+	return errors.Is(err, sql.ErrNoRows) || err == nil && p.RpID != site.ID
 }
 
 // RenamePasskey renames one of u's passkeys, from a browser.
