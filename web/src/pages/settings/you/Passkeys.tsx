@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { passkeysQuery } from '../../../api/queries'
 import { removePasskey, renamePasskey } from '../../../api/passkeys'
 import { useAuth } from '../../../authContext'
-import { CantUseHere } from '../../../components/PasskeyParts'
 import { loadCeremony, usePasskeySupport } from '../../../components/passkeys'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, ItemRow, LoadingRows, Message, Pill, Section, fieldInput } from '../../../components/settings/Frame'
@@ -12,6 +11,7 @@ import { relativeTime } from '../../../lib/format'
 import type { Passkey } from '../../../lib/passkeys'
 import { settingsHref } from '../../../lib/settingsRoutes'
 import { addOff, canRename, cantUseHere, passkeyLine, passkeyPill, removeTellsBrowser, removeWords } from '../../../lib/youSettings'
+import { CantUseHere } from './CantUseHere'
 
 /**
  * Account & devices › Passkeys: each of your passkeys with when it was

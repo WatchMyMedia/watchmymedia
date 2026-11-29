@@ -38,9 +38,6 @@ export function isLocalhost(hostname: string): boolean {
   return h === 'localhost' || h.endsWith('.localhost')
 }
 
-/** The guide to giving the server an https:// address by name, where passkeys work. */
-export const HTTPS_GUIDE = 'https://watchmy.media/guide/own-domain'
-
 /**
  * Whether this page can make and use passkeys. Browsers allow them only on
  * a secure page (https, or http on localhost) at a name: 127.0.0.1 is a

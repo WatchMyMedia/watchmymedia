@@ -167,8 +167,8 @@ the user asks in this conversation; see Authority in the root file.
   those pages' rules in `youSettings.ts` and `usersSettings.ts`. Checking
   it's you, in the password dialog and Add a passkey's first step, is one
   piece: its rules and the dialog's one open confirmation are
-  `src/lib/confirmItsYou.ts`, its hook `useCheckItsYou`, and its parts
-  (the waiting message, the https guide link) `src/components/PasskeyParts.tsx`. The
+  `src/lib/confirmItsYou.ts`, its hook `useCheckItsYou`, and the waiting
+  message `BrowserWaiting` in `src/components/PasskeyParts.tsx`. The
   browser's side of every ceremony (sign-in, Add a passkey, the password
   dialog, Change password) is `runCeremony` in `src/lib/passkeyCeremony.ts`,
   loaded with `loadCeremony()` from `src/components/passkeys.ts`, never

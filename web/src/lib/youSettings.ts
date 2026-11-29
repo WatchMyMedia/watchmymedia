@@ -373,6 +373,9 @@ export function canRename(p: Pick<Passkey, 'here'>, usable: boolean): boolean {
   return usable && p.here
 }
 
+/** The guide to giving the server an https:// address by name, where passkeys work, for `guide` below. */
+export const HTTPS_GUIDE = 'https://watchmy.media/guide/own-domain'
+
 /** Why the Passkeys section can't add or use one here, or null when it can. */
 export function cantUseHere(support: PasskeySupport, origin: string, any: boolean): { title: string; body: string; guide: boolean } | null {
   if (support.ok) return null
