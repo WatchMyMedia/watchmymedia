@@ -37,6 +37,8 @@ Fire TV.
    ```
 
    From now on, sign in at the `ts.net` address on every device, including at home.
+   An `https://` address with a name is also what lets browsers use passkeys
+   ([accounts and security](accounts-and-security.md#passkeys)).
    With secure cookies on, a plain `http://` address no longer keeps you signed in.
    For the native binary, set the same `WATCHMYMEDIA_AUTH_SECURE_COOKIES=true` and
    `WATCHMYMEDIA_HOST=127.0.0.1` in its environment, and also

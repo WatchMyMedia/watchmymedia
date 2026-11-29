@@ -49,6 +49,7 @@ Under `internal/`:
 | `ffexec` | Runs every ffmpeg and ffprobe: its own process group, killed with the server, the end of stderr kept |
 | `activity` | Plays now, history and statistics, with hand-written SQL tuned by `make bench` |
 | `auth`, `turnstile`, `netguard` | Accounts, device sessions and pairing, the sign-in bot check, the real client address behind trusted proxies, and where admin and setup work |
+| `passkey`, `internal/passkey/passkeytest` | Passkeys: the only package that imports go-webauthn (the site a ceremony belongs to, read from the browser's Origin; the options; the checks on a reply), and a software authenticator for tests. The ceremonies, the "has passkeys" answer per site and the passkey routes are in `auth` (`passkeys.go`) and `api` (`passkeys.go`) |
 | `segments`, `subtitles`, `opensubtitles` | Intro and credits detection; subtitles from files and OpenSubtitles |
 | `trickplay` | Seek thumbnails: the background job that makes the JPEG sheets under `<data_dir>/trickplay`, their versions and the sweep, and the I-frame track VOD master playlists offer Apple TV, made from the sheets on first request |
 | `settings`, `config` | Settings kept in the database; `config.yaml` and `WATCHMYMEDIA_*` variables |

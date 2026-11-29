@@ -118,6 +118,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/confirm/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm it's you with a passkey for ten minutes
+         * @description As confirmPassword does. It also lets changePassword go without the current password for those ten minutes. 422 when the passkey didn't ask for a fingerprint, face or PIN.
+         */
+        post: operations["confirmPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/confirm/passkey/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Options for confirming it's you with a passkey
+         * @description In place of confirmPassword. The options name your passkeys at this address and ask for a fingerprint, face or PIN. 404 when you have none here.
+         */
+        post: operations["startPasskeyConfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -270,6 +310,108 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/auth/passkey/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with a passkey
+         * @description Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn't know at this address or a reply that doesn't check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only.
+         */
+        post: operations["finishPasskeySignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/passkey/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Options for signing in with a passkey
+         * @description No sign-in needed. The same for every visitor: they name no account. Only in a browser at an https address by name, or http://localhost (422 elsewhere); 404 while passkeys are off.
+         */
+        post: operations["startPasskeySignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your passkeys
+         * @description Every passkey of yours, at every address, with here set on those that work at this one.
+         */
+        get: operations["listPasskeys"];
+        put?: never;
+        /** Add a passkey */
+        post: operations["addPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/passkeys/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Options for adding a passkey
+         * @description Only from a browser, after confirming who you are on this sign-in in the last ten minutes (confirmPassword or confirmPasskey), at home too: 403 with the confirm-password problem type otherwise. 409 at the most an account can hold.
+         */
+        post: operations["startPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/passkeys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove one of your passkeys
+         * @description It stops signing in at once. Your password and signed-in devices stay.
+         */
+        delete: operations["removePasskey"];
+        options?: never;
+        head?: never;
+        /** Rename one of your passkeys */
+        patch: operations["renamePasskey"];
         trace?: never;
     };
     "/api/auth/password": {
@@ -3824,6 +3966,26 @@ export interface paths {
         patch: operations["updateUser"];
         trace?: never;
     };
+    "/api/users/{id}/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove someone's passkeys (admin)
+         * @description They stop signing in at once; the person's password and signed-in devices stay. Use removePasskey for your own. Away from trusted networks requires HTTPS and password confirmation.
+         */
+        delete: operations["removeUserPasskeys"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users/{id}/password": {
         parameters: {
             query?: never;
@@ -3912,6 +4074,11 @@ export interface components {
             id: number;
             isAdmin: boolean;
             name: string;
+            /**
+             * Format: int64
+             * @description How many passkeys this person has, at every address. Absent when none.
+             */
+            passkeys?: number;
             /** @description Plays are kept in history; off, they show only in Now playing. */
             recordHistory: boolean;
             /**
@@ -4485,6 +4652,15 @@ export interface components {
         AdaptiveStream: {
             renditions: components["schemas"]["AdaptiveRendition"][];
         };
+        AddPasskeyInputBody: {
+            ceremony: string;
+            /** @description The browser's PublicKeyCredential, as its toJSON() gives it. */
+            credential: {
+                [key: string]: unknown;
+            };
+            /** @description Absent names it after the browser and system it was made on, as signed-in devices are named. */
+            name?: string;
+        };
         AddedShow: {
             /**
              * Format: int64
@@ -4577,7 +4753,24 @@ export interface components {
             adminConfirmedUntil?: string;
             /** @enum {string} */
             adminLimit?: "network" | "https";
+            /**
+             * Format: date-time
+             * @description For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out.
+             */
+            confirmedUntil?: string;
+            /**
+             * @description How confirmedUntil's confirmation was made. A passkey's lets changePassword go without the current password.
+             * @enum {string}
+             */
+            confirmedWith?: "password" | "passkey";
             onAdminNetwork?: boolean;
+            /** @description Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off. */
+            passkeys?: boolean;
+            /**
+             * Format: int64
+             * @description For a signed-in person: how many of their passkeys work at this address. Absent when none.
+             */
+            passkeysHere?: number;
             /** @description True until the first admin account is created. */
             setupRequired: boolean;
             /** @description Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken. */
@@ -4790,7 +4983,8 @@ export interface components {
             urls: string[];
         };
         ChangePasswordInputBody: {
-            current: string;
+            /** @description Your current password. Leave it out within ten minutes of confirming it's you with a passkey (confirmPasskey). */
+            current?: string;
             new: string;
         };
         CheckTurnstileInputBody: {
@@ -7743,6 +7937,44 @@ export interface components {
             /** @description Keep this; poll /auth/pair/claim with it. Never show it. */
             secret: string;
         };
+        Passkey: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @description It works at the address this request came to. */
+            here: boolean;
+            /** @description Names the passkey in renamePasskey and removePasskey. */
+            id: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
+            name: string;
+            /** @description The host name it was made at. It works there only. */
+            site: string;
+            /** @description A password manager keeps it and can copy it to the person's other devices; false for one kept on a single device, such as a security key. */
+            synced: boolean;
+        };
+        PasskeyList: {
+            items: components["schemas"]["Passkey"][];
+            /**
+             * Format: int64
+             * @description How many passkeys an account can hold.
+             */
+            max: number;
+        };
+        PasskeyOptions: {
+            /** @description Send back with the browser's reply. It works once, for five minutes. */
+            ceremony: string;
+            /** @description WebAuthn's options, as PublicKeyCredential.parseCreationOptionsFromJSON or parseRequestOptionsFromJSON take them. */
+            publicKey: {
+                [key: string]: unknown;
+            };
+        };
+        PasskeyReply: {
+            ceremony: string;
+            /** @description The browser's PublicKeyCredential, as its toJSON() gives it. */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
         PathCheck: {
             exists: boolean;
             path: string;
@@ -8689,6 +8921,9 @@ export interface components {
             enabled: boolean;
             fromConfig: boolean;
         };
+        RenamePasskeyInputBody: {
+            name: string;
+        };
         ReplaceResult: {
             /** @description The release that brought the file in is marked failed, so the app won't grab it again. */
             blocklisted: boolean;
@@ -8852,6 +9087,8 @@ export interface components {
         ResetUserPasswordInputBody: {
             /** @description The new password; the account's existing password is not needed. */
             password: string;
+            /** @description Also remove the account's passkeys, for an account someone else may have got into. Absent keeps them. */
+            removePasskeys?: boolean;
         };
         RowLayout: {
             /** @description Saved by this person (or, for the household default, by an admin); false means it follows the default. */
@@ -9281,6 +9518,8 @@ export interface components {
             install?: string;
             /** @description Shown in apps' server lists; set under Settings. */
             name: string;
+            /** @description Someone has a passkey for the address this request came to. Passkeys work in a browser only, so apps offer to sign in through the server's own page (/auth/pair, opening linkPath), where a passkey or the password works. Absent on older servers and while passkeys are off. */
+            passkeys?: boolean;
             /** @description Server operating system, such as windows, darwin or linux. Used for server-side folder path examples; absent on older servers. */
             platform?: string;
             /** @description No account exists yet; finish setup in a browser. */
@@ -10527,6 +10766,66 @@ export interface operations {
             };
         };
     };
+    confirmPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyReply"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    startPasskeyConfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -10766,6 +11065,228 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PairingInfo"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    finishPasskeySignIn: {
+        parameters: {
+            query?: never;
+            header?: {
+                "User-Agent"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyReply"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignIn"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    startPasskeySignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    addPasskey: {
+        parameters: {
+            query?: never;
+            header?: {
+                "User-Agent"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddPasskeyInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    startPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    renamePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenamePasskeyInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"];
                 };
             };
             /** @description Error */
@@ -18907,6 +19428,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Account"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeUserPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

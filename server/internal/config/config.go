@@ -160,6 +160,15 @@ type AuthConfig struct {
 	DeviceSessionTTL time.Duration `yaml:"device_session_ttl"`
 	// Turnstile puts Cloudflare's bot check in front of password sign-in.
 	Turnstile TurnstileConfig `yaml:"turnstile"`
+	// Passkeys are on unless turned off here.
+	Passkeys PasskeysConfig `yaml:"passkeys"`
+}
+
+// PasskeysConfig turns passkeys off. Off, the server refuses every passkey
+// operation and says it has none; saved passkeys are kept for when they
+// are turned back on.
+type PasskeysConfig struct {
+	Disabled bool `yaml:"disabled"`
 }
 
 // TurnstileConfig sets Cloudflare Turnstile from config instead of Settings.
@@ -418,6 +427,7 @@ func applyEnv(cfg *Config) error {
 		duration("AUTH_DEVICE_SESSION_TTL", &cfg.Auth.DeviceSessionTTL),
 		boolean("AUTH_SECURE_COOKIES", &cfg.Auth.SecureCookies),
 		boolean("AUTH_TURNSTILE_DISABLED", &cfg.Auth.Turnstile.Disabled),
+		boolean("AUTH_PASSKEYS_DISABLED", &cfg.Auth.Passkeys.Disabled),
 		boolean("DISCOVERY", &cfg.Network.Discovery),
 		optionalBoolean("REMOTE_ADMIN", &cfg.Network.RemoteAdmin),
 		boolean("CAST_ENABLED", &cfg.Cast.Enabled),

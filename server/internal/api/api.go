@@ -243,6 +243,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	h := humachi.New(r, cfg)
 	registerSystem(h, deps)
 	registerAuth(h, deps)
+	registerPasskeys(h, deps)
 	registerCast(h, deps)
 	registerPairing(h, deps)
 	registerWatch(h, deps)

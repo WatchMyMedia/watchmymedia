@@ -480,6 +480,31 @@ type OfflineDownload struct {
 	RevokedByUser *int64  `json:"revoked_by_user"`
 }
 
+type Passkey struct {
+	ID              int64   `json:"id"`
+	PublicID        string  `json:"public_id"`
+	UserID          int64   `json:"user_id"`
+	CredentialID    []byte  `json:"credential_id"`
+	PublicKey       []byte  `json:"public_key"`
+	RpID            string  `json:"rp_id"`
+	Origin          string  `json:"origin"`
+	AttestationType string  `json:"attestation_type"`
+	Transports      string  `json:"transports"`
+	Aaguid          []byte  `json:"aaguid"`
+	SignCount       int64   `json:"sign_count"`
+	BackupEligible  int64   `json:"backup_eligible"`
+	BackupState     int64   `json:"backup_state"`
+	UserVerified    int64   `json:"user_verified"`
+	Name            string  `json:"name"`
+	CreatedAt       string  `json:"created_at"`
+	LastUsedAt      *string `json:"last_used_at"`
+}
+
+type PasskeyHandle struct {
+	UserID int64  `json:"user_id"`
+	Handle []byte `json:"handle"`
+}
+
 type Play struct {
 	ID              int64   `json:"id"`
 	PublicID        string  `json:"public_id"`

@@ -33,6 +33,12 @@ type AuthStatus struct {
 	AdminConfirmedUntil *time.Time `json:"adminConfirmedUntil,omitempty" required:"false" doc:"For a signed-in admin who entered their password again (confirmPassword) on this sign-in: when that confirmation runs out. Absent when there is none."`
 	// TurnstileSiteKey is set while sign-in needs Cloudflare Turnstile.
 	TurnstileSiteKey string `json:"turnstileSiteKey,omitempty" doc:"Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken."`
+	Passkeys         bool   `json:"passkeys,omitempty" required:"false" doc:"Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off."`
+	PasskeysHere     int    `json:"passkeysHere,omitempty" required:"false" doc:"For a signed-in person: how many of their passkeys work at this address. Absent when none."`
+	// ConfirmedUntil is AdminConfirmedUntil for anyone signed in, so the
+	// web can skip the step that asks again before adding a passkey.
+	ConfirmedUntil *time.Time `json:"confirmedUntil,omitempty" required:"false" doc:"For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out."`
+	ConfirmedWith  string     `json:"confirmedWith,omitempty" required:"false" enum:"password,passkey" doc:"How confirmedUntil's confirmation was made. A passkey's lets changePassword go without the current password."`
 }
 
 type AuthStatusOutput struct{ Body AuthStatus }
@@ -100,7 +106,7 @@ type ConfirmPasswordInput struct {
 
 type ChangePasswordInput struct {
 	Body struct {
-		Current string `json:"current"`
+		Current string `json:"current,omitempty" required:"false" maxLength:"256" doc:"Your current password. Leave it out within ten minutes of confirming it's you with a passkey (confirmPasskey)."`
 		New     string `json:"new" minLength:"8" maxLength:"256"`
 	}
 }
@@ -108,7 +114,8 @@ type ChangePasswordInput struct {
 type ResetUserPasswordInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
-		Password string `json:"password" minLength:"8" maxLength:"256" doc:"The new password; the account's existing password is not needed."`
+		Password       string `json:"password" minLength:"8" maxLength:"256" doc:"The new password; the account's existing password is not needed."`
+		RemovePasskeys bool   `json:"removePasskeys,omitempty" required:"false" doc:"Also remove the account's passkeys, for an account someone else may have got into. Absent keeps them."`
 	}
 }
 
@@ -121,6 +128,7 @@ type Account struct {
 	auth.User
 	RecordHistory bool  `json:"recordHistory" doc:"Plays are kept in history; off, they show only in Now playing."`
 	SeerrUserID   int64 `json:"seerrUserId,omitempty" required:"false" doc:"The Seerr user this person requests as; absent when not linked."`
+	Passkeys      int64 `json:"passkeys,omitempty" required:"false" doc:"How many passkeys this person has, at every address. Absent when none."`
 }
 
 type AccountOutput struct{ Body Account }
@@ -310,6 +318,17 @@ func registerAuth(h huma.API, deps Deps) {
 		out.Body.SetupRequired = need
 		if u, ok := auth.UserFrom(ctx); ok {
 			out.Body.User = &u
+			if until, ok := deps.Auth.ConfirmedUntil(u); ok {
+				out.Body.ConfirmedUntil, out.Body.ConfirmedWith = &until, "password"
+				if deps.Auth.ConfirmedByPasskey(u) {
+					out.Body.ConfirmedWith = "passkey"
+				}
+			}
+			here, err := deps.Auth.PasskeysAt(ctx, u.ID, host(ctx))
+			if err != nil {
+				return nil, err
+			}
+			out.Body.PasskeysHere = len(here)
 			if u.IsAdmin {
 				trusted := netguard.Trusted(ctx)
 				out.Body.OnAdminNetwork = &trusted
@@ -326,6 +345,7 @@ func registerAuth(h huma.API, deps Deps) {
 			}
 		}
 		out.Body.TurnstileSiteKey = deps.Turnstile.SiteKey()
+		out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, host(ctx))
 		return out, nil
 	})
 
@@ -544,14 +564,18 @@ func registerAuth(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := deps.Auth.CheckPassword(ctx, u.Name, in.Body.Current); err != nil {
-			if errors.Is(err, auth.ErrInvalidCredentials) {
-				return nil, huma.Error401Unauthorized("current password is wrong")
+		// A passkey that asked for a fingerprint, face or PIN on this sign-in
+		// in the last ten minutes stands in for a forgotten password.
+		if in.Body.Current != "" || !deps.Auth.ConfirmedByPasskey(u) {
+			if _, err := deps.Auth.CheckPassword(ctx, u.Name, in.Body.Current); err != nil {
+				if errors.Is(err, auth.ErrInvalidCredentials) {
+					return nil, huma.Error401Unauthorized("current password is wrong")
+				}
+				return nil, throttled(err)
 			}
-			return nil, throttled(err)
 		}
 		current, _ := auth.SessionTokenFrom(ctx)
-		if err := deps.Auth.ChangePassword(ctx, u.ID, in.Body.New, current); err != nil {
+		if err := deps.Auth.ChangePassword(ctx, u.ID, in.Body.New, current, false); err != nil {
 			return nil, inputError(err)
 		}
 		publishSessionsChanged(deps, u.ID)
@@ -569,9 +593,19 @@ func registerAuth(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		counts, err := deps.Queries.CountPasskeysByUser(ctx)
+		if err != nil {
+			return nil, err
+		}
+		keys := make(map[int64]int64, len(counts))
+		for _, c := range counts {
+			keys[c.UserID] = c.Passkeys
+		}
 		out := &UserListOutput{Body: UserList{Items: make([]Account, 0, len(rows))}}
 		for _, r := range rows {
-			out.Body.Items = append(out.Body.Items, accountFromDB(r))
+			a := accountFromDB(r)
+			a.Passkeys = keys[r.ID]
+			out.Body.Items = append(out.Body.Items, a)
 		}
 		return out, nil
 	})
@@ -633,7 +667,7 @@ func registerAuth(h huma.API, deps Deps) {
 		if _, err := deps.Queries.GetUser(ctx, in.ID); err != nil {
 			return nil, notFound(err, "user not found")
 		}
-		if err := deps.Auth.ChangePassword(ctx, in.ID, in.Body.Password, ""); err != nil {
+		if err := deps.Auth.ChangePassword(ctx, in.ID, in.Body.Password, "", in.Body.RemovePasskeys); err != nil {
 			return nil, inputError(err)
 		}
 		publishSessionsChanged(deps, in.ID)
@@ -724,7 +758,7 @@ func exemptPath(p string) bool {
 	}
 	switch p {
 	case Prefix + "/health", Prefix + "/auth/status", Prefix + "/auth/login", Prefix + "/setup", Prefix + "/playback/local", DocsPath, OpenAPIPath + ".json", OpenAPIPath + ".yaml",
-		pairStartPath, pairClaimPath, Prefix + "/server":
+		pairStartPath, pairClaimPath, Prefix + "/server", passkeySignInOptionsPath, passkeySignInPath:
 		return true
 	}
 	// Radarr's and Sonarr's webhooks sign in with the connection's token.

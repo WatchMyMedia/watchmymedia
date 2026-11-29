@@ -96,7 +96,7 @@ func TestSetupLoginAuthenticateLogout(t *testing.T) {
 	// Changing the password signs out every other session.
 	token = login(t, s, "robin", "secret12")
 	keep := login(t, s, "robin", "secret12")
-	if err := s.ChangePassword(ctx, u.ID, "newpass9", keep); err != nil {
+	if err := s.ChangePassword(ctx, u.ID, "newpass9", keep, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Authenticate(ctx, token); !errors.Is(err, ErrUnauthenticated) {
@@ -461,7 +461,7 @@ func TestLoginRacingPasswordChange(t *testing.T) {
 			defer close(done)
 			_, g, loginErr = s.Login(ctx, Credentials{Name: "a", Password: old}, Client{})
 		}()
-		if err := s.ChangePassword(ctx, u.ID, next, ""); err != nil {
+		if err := s.ChangePassword(ctx, u.ID, next, "", false); err != nil {
 			t.Fatal(err)
 		}
 		<-done

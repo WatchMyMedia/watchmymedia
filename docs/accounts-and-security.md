@@ -15,7 +15,8 @@ over HTTPS away from home, or from an allowed admin network. Enter and confirm a
 then share it with the person. Resetting signs out all their browsers and devices and
 cancels pending device approvals; their watch history and settings stay.
 To change your own password, use **Settings › Account & devices**, which asks for your
-current password. If no admin can sign in, there is no recovery command yet.
+current password, or for one of your passkeys if you've forgotten it (see Passkeys below). If
+no admin can sign in, there is no recovery command yet.
 
 Players that cannot send a cookie or header (TV apps, casting) call
 `POST /api/auth/media-token` and add `?access_token=<token>` to media URLs: streams,
@@ -41,6 +42,46 @@ address could have come from anyone the proxy serves, so its client is unknown i
 way. A request from its address with no header at all counts as that machine's own, as the
 menu bar app's are, so a trusted proxy that never sends the header would make every client
 it forwards look local: check yours does.
+
+## Passkeys
+
+A passkey signs you in with your fingerprint, face or screen lock, with nothing to type. It is
+one more way in: every account keeps its password.
+
+- **Where they work.** Only in a browser at an `https://` address with a name and a
+  certificate the browser trusts, such as `https://media.example.com` or a Tailscale Serve
+  address ([remote access](remote-access.md)), and at `http://localhost`. Browsers allow no
+  passkey at an address by number such as `http://192.168.1.20:27587`; sign in there with
+  your password.
+- **One address each.** A passkey works at the address it was made at. If you open the server
+  at two names, add one at each. If the server's address changes, its passkeys stop working
+  and passwords carry on: add new ones at the new address.
+- **Adding one.** **Settings › Account & devices › Passkeys › Add a passkey**. It asks for
+  your password first (or an existing passkey), at home too, because a passkey outlives the
+  sign-in that made it. Up to 10 per account. Each is named after the browser it was made in;
+  rename it in the list.
+- **Signing in.** The sign-in page offers **Sign in with a passkey**, and the name field's
+  own list offers passkeys, once anyone has made one at that address. A passkey sign-in
+  doesn't wait for sign-in protection's check, which is for passwords.
+- **In place of the password.** Away from home, the dialog that asks for your password before
+  a sensitive admin action takes a passkey instead. **Change password** takes one in place of
+  a forgotten current password; it must ask for your fingerprint, face or PIN.
+- **Removing one** stops it signing in at once; your password and devices stay. Where the
+  browser can't tell your password manager, delete it there too.
+- **Admins** see how many passkeys each person has under **Settings › Users**, can remove a
+  person's passkeys, and **Reset password** removes them too unless unticked: a passkey
+  someone else added to an account would otherwise keep working after the reset. An admin
+  can't add a passkey for someone else.
+- **The phone and tablet apps** sign in with a passkey through the server's own page: they
+  show a code and open the page, you sign in there with a passkey or your password and
+  approve the device. TVs sign in with a code as before.
+- **Turning them off.** `auth.passkeys.disabled: true` in `config.yaml`
+  (`WATCHMYMEDIA_AUTH_PASSKEYS_DISABLED=true`) refuses every passkey operation; saved passkeys
+  are kept for when it is turned back on.
+- **What the server keeps** is each passkey's public half, the address it belongs to, its
+  name and when it was made and last used. Nothing goes to an outside service. The server's
+  log records passkey sign-ins, additions, renames and removals, with who and from where,
+  never a key.
 
 ## Admin settings away from home
 

@@ -10,6 +10,9 @@ const ConfirmationTTL = 10 * time.Minute
 type confirmation struct {
 	userID  int64
 	expires time.Time
+	// passkey is a confirmation made with a passkey that asked for a
+	// fingerprint, face or PIN, which may stand in for the current password.
+	passkey bool
 }
 
 // ConfirmPassword checks the current account through the sign-in limiter,
@@ -42,18 +45,35 @@ func (s *Service) ConfirmPassword(ctx context.Context, u User, password string) 
 	if live.ID != u.ID || checked.ID != u.ID || row.PasswordHash != checked.PasswordHash {
 		return ErrInvalidCredentials
 	}
+	s.recordConfirmation(u, false)
+	return nil
+}
+
+// recordConfirmation confirms this live sign-in for ConfirmationTTL. Called
+// with grantMu held, after checking the sign-in is still live.
+func (s *Service) recordConfirmation(u User, passkey bool) {
 	s.pruneConfirmations()
 	if s.confirmed == nil {
 		s.confirmed = make(map[string]confirmation)
 	}
 	// Wall time keeps a sleeping server from extending the ten-minute window.
-	s.confirmed[u.SignInID] = confirmation{u.ID, time.Now().UTC().Add(ConfirmationTTL)}
-	return nil
+	s.confirmed[u.SignInID] = confirmation{u.ID, time.Now().UTC().Add(ConfirmationTTL), passkey}
 }
 
 func (s *Service) Confirmed(u User) bool {
 	_, ok := s.ConfirmedUntil(u)
 	return ok
+}
+
+// ConfirmedByPasskey reports whether this sign-in's live confirmation was
+// made with a passkey (ConfirmPasskey), which may stand in for the current
+// password when it is changed.
+func (s *Service) ConfirmedByPasskey(u User) bool {
+	s.grantMu.Lock()
+	defer s.grantMu.Unlock()
+	s.pruneConfirmations()
+	c, ok := s.confirmed[u.SignInID]
+	return ok && c.userID == u.ID && c.passkey
 }
 
 // ConfirmedUntil is when this sign-in's live password confirmation runs

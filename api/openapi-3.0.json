@@ -14,6 +14,11 @@
           "name": {
             "type": "string"
           },
+          "passkeys": {
+            "description": "How many passkeys this person has, at every address. Absent when none.",
+            "format": "int64",
+            "type": "integer"
+          },
           "recordHistory": {
             "description": "Plays are kept in history; off, they show only in Now playing.",
             "type": "boolean"
@@ -1563,6 +1568,30 @@
         ],
         "type": "object"
       },
+      "AddPasskeyInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ceremony": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "credential": {
+            "additionalProperties": {},
+            "description": "The browser's PublicKeyCredential, as its toJSON() gives it.",
+            "type": "object"
+          },
+          "name": {
+            "description": "Absent names it after the browser and system it was made on, as signed-in devices are named.",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "ceremony",
+          "credential"
+        ],
+        "type": "object"
+      },
       "AddedShow": {
         "additionalProperties": false,
         "properties": {
@@ -1786,8 +1815,30 @@
             ],
             "type": "string"
           },
+          "confirmedUntil": {
+            "description": "For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "confirmedWith": {
+            "description": "How confirmedUntil's confirmation was made. A passkey's lets changePassword go without the current password.",
+            "enum": [
+              "password",
+              "passkey"
+            ],
+            "type": "string"
+          },
           "onAdminNetwork": {
             "type": "boolean"
+          },
+          "passkeys": {
+            "description": "Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off.",
+            "type": "boolean"
+          },
+          "passkeysHere": {
+            "description": "For a signed-in person: how many of their passkeys work at this address. Absent when none.",
+            "format": "int64",
+            "type": "integer"
           },
           "setupRequired": {
             "description": "True until the first admin account is created.",
@@ -2294,6 +2345,8 @@
         "additionalProperties": false,
         "properties": {
           "current": {
+            "description": "Your current password. Leave it out within ten minutes of confirming it's you with a passkey (confirmPasskey).",
+            "maxLength": 256,
             "type": "string"
           },
           "new": {
@@ -2303,7 +2356,6 @@
           }
         },
         "required": [
-          "current",
           "new"
         ],
         "type": "object"
@@ -9749,6 +9801,106 @@
         ],
         "type": "object"
       },
+      "Passkey": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "here": {
+            "description": "It works at the address this request came to.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Names the passkey in renamePasskey and removePasskey.",
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "site": {
+            "description": "The host name it was made at. It works there only.",
+            "type": "string"
+          },
+          "synced": {
+            "description": "A password manager keeps it and can copy it to the person's other devices; false for one kept on a single device, such as a security key.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "site",
+          "here",
+          "synced",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "PasskeyList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Passkey"
+            },
+            "type": "array"
+          },
+          "max": {
+            "description": "How many passkeys an account can hold.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "max"
+        ],
+        "type": "object"
+      },
+      "PasskeyOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "ceremony": {
+            "description": "Send back with the browser's reply. It works once, for five minutes.",
+            "type": "string"
+          },
+          "publicKey": {
+            "additionalProperties": {},
+            "description": "WebAuthn's options, as PublicKeyCredential.parseCreationOptionsFromJSON or parseRequestOptionsFromJSON take them.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "ceremony",
+          "publicKey"
+        ],
+        "type": "object"
+      },
+      "PasskeyReply": {
+        "additionalProperties": false,
+        "properties": {
+          "ceremony": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "credential": {
+            "additionalProperties": {},
+            "description": "The browser's PublicKeyCredential, as its toJSON() gives it.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "ceremony",
+          "credential"
+        ],
+        "type": "object"
+      },
       "PathCheck": {
         "additionalProperties": false,
         "properties": {
@@ -12160,6 +12312,20 @@
         ],
         "type": "object"
       },
+      "RenamePasskeyInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "ReplaceResult": {
         "additionalProperties": false,
         "properties": {
@@ -12599,6 +12765,10 @@
             "maxLength": 256,
             "minLength": 8,
             "type": "string"
+          },
+          "removePasskeys": {
+            "description": "Also remove the account's passkeys, for an account someone else may have got into. Absent keeps them.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -13633,6 +13803,10 @@
           "name": {
             "description": "Shown in apps' server lists; set under Settings.",
             "type": "string"
+          },
+          "passkeys": {
+            "description": "Someone has a passkey for the address this request came to. Passkeys work in a browser only, so apps offer to sign in through the server's own page (/auth/pair, opening linkPath), where a passkey or the password works. Absent on older servers and while passkeys are off.",
+            "type": "boolean"
           },
           "platform": {
             "description": "Server operating system, such as windows, darwin or linux. Used for server-side folder path examples; absent on older servers.",
@@ -16433,6 +16607,73 @@
         ]
       }
     },
+    "/api/auth/confirm/passkey": {
+      "post": {
+        "description": "As confirmPassword does. It also lets changePassword go without the current password for those ten minutes. 422 when the passkey didn't ask for a fingerprint, face or PIN.",
+        "operationId": "confirmPasskey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyReply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Confirm it's you with a passkey for ten minutes",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/confirm/passkey/options": {
+      "post": {
+        "description": "In place of confirmPassword. The options name your passkeys at this address and ask for a fingerprint, face or PIN. 404 when you have none here.",
+        "operationId": "startPasskeyConfirm",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Options for confirming it's you with a passkey",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/login": {
       "post": {
         "description": "401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While Turnstile is on (/auth/status has a turnstileSiteKey) every password sign-in needs turnstileToken: 403 when it does not pass, 503 when Cloudflare cannot be reached. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).",
@@ -16761,6 +17002,294 @@
           }
         },
         "summary": "Sign the device behind a code in as yourself",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/passkey/login": {
+      "post": {
+        "description": "Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn't know at this address or a reply that doesn't check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only.",
+        "operationId": "finishPasskeySignIn",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "User-Agent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyReply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignIn"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sign in with a passkey",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/passkey/options": {
+      "post": {
+        "description": "No sign-in needed. The same for every visitor: they name no account. Only in a browser at an https address by name, or http://localhost (422 elsewhere); 404 while passkeys are off.",
+        "operationId": "startPasskeySignIn",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Options for signing in with a passkey",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/passkeys": {
+      "get": {
+        "description": "Every passkey of yours, at every address, with here set on those that work at this one.",
+        "operationId": "listPasskeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Your passkeys",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "addPasskey",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "User-Agent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPasskeyInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Passkey"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add a passkey",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/passkeys/options": {
+      "post": {
+        "description": "Only from a browser, after confirming who you are on this sign-in in the last ten minutes (confirmPassword or confirmPasskey), at home too: 403 with the confirm-password problem type otherwise. 409 at the most an account can hold.",
+        "operationId": "startPasskey",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Options for adding a passkey",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/passkeys/{id}": {
+      "delete": {
+        "description": "It stops signing in at once. Your password and signed-in devices stay.",
+        "operationId": "removePasskey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{16}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove one of your passkeys",
+        "tags": [
+          "auth"
+        ]
+      },
+      "patch": {
+        "operationId": "renamePasskey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{16}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenamePasskeyInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Passkey"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Rename one of your passkeys",
         "tags": [
           "auth"
         ]
@@ -29089,6 +29618,42 @@
           }
         },
         "summary": "Change an account (admin)",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/users/{id}/passkeys": {
+      "delete": {
+        "description": "They stop signing in at once; the person's password and signed-in devices stay. Use removePasskey for your own. Away from trusted networks requires HTTPS and password confirmation.",
+        "operationId": "removeUserPasskeys",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove someone's passkeys (admin)",
         "tags": [
           "users"
         ]

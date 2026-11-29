@@ -58,6 +58,11 @@ auth:
     # true turns Turnstile off whatever Settings says, for when a key problem
     # stops everyone signing in (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED=true).
     disabled: false
+  # Passkeys are on: people add them in a browser at an https:// address by
+  # name. true refuses every passkey operation and keeps the saved passkeys
+  # (WATCHMYMEDIA_AUTH_PASSKEYS_DISABLED=true).
+  # passkeys:
+  #   disabled: false
 live_tv:
   # Stage L0 same-channel tuner sharing. Leave off until the fixture and
   # tuner-capacity checks pass for your server. Env: WATCHMYMEDIA_LIVE_TV_SHARE_SOURCES.

@@ -115,9 +115,11 @@ type User struct {
 	// SignInID is a non-secret identity shared by session and media-token auth.
 	// It is internal and never changes the public User contract.
 	SignInID string `json:"-"`
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	IsAdmin  bool   `json:"isAdmin"`
+	// Kind is the sign-in's kind, KindBrowser or KindDevice. Not sent.
+	Kind    string `json:"-"`
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	IsAdmin bool   `json:"isAdmin"`
 }
 
 type Service struct {
@@ -138,6 +140,7 @@ type Service struct {
 	// grantMu orders session/grant issuance against revocation and deletion.
 	grantMu    sync.Mutex
 	confirmed  map[string]confirmation
+	pk         passkeys
 	passwords  passwordAdmission
 	challenges challengeAdmission
 	// mediaKey signs media tokens (see mediatoken.go).
@@ -151,7 +154,7 @@ func New(q *db.Queries, ttl time.Duration, secure bool) *Service {
 		ttl = 30 * 24 * time.Hour
 	}
 	s := &Service{q: q, ttl: ttl, deviceTTL: DefaultDeviceTTL, secure: secure, pair: newPairings(),
-		limit: newLimiter(pairPolicy), addrLimit: newLimiter(addrPolicy), nameLimit: newLimiter(namePolicy)}
+		limit: newLimiter(pairPolicy), addrLimit: newLimiter(addrPolicy), nameLimit: newLimiter(namePolicy), pk: newPasskeys()}
 	_ = s.SetMediaKey(NewMediaKey())
 	return s
 }
@@ -205,8 +208,10 @@ func (s *Service) CreateUser(ctx context.Context, name, password string, admin b
 
 // ChangePassword sets a new password and signs out every other session of
 // the user. keepToken is the session the change was made from, which stays
-// signed in; empty signs out everything.
-func (s *Service) ChangePassword(ctx context.Context, userID int64, password, keepToken string) error {
+// signed in; empty signs out everything. removePasskeys removes the
+// person's passkeys in the same change, for an admin's reset of an account
+// someone else may have got into.
+func (s *Service) ChangePassword(ctx context.Context, userID int64, password, keepToken string, removePasskeys bool) error {
 	release, err := s.admitPassword(ctx, "")
 	if err != nil {
 		return err
@@ -222,6 +227,11 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password, ke
 		if err := q.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{PasswordHash: hash, ID: userID}); err != nil {
 			return err
 		}
+		if removePasskeys {
+			if _, err := q.DeleteUserPasskeys(ctx, userID); err != nil {
+				return err
+			}
+		}
 		if keepToken == "" {
 			return q.DeleteUserSessions(ctx, userID)
 		}
@@ -230,6 +240,9 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password, ke
 	if err == nil {
 		s.pair.forgetUser(userID)
 		s.forgetConfirmations(userID)
+		if removePasskeys {
+			s.forgetSites()
+		}
 	}
 	return err
 }
@@ -479,6 +492,7 @@ func (s *Service) DeleteUser(ctx context.Context, id int64) error {
 	}
 	s.pair.forgetUser(id)
 	s.forgetConfirmations(id)
+	s.forgetSites() // its passkeys went with it
 	return nil
 }
 
@@ -648,7 +662,7 @@ func userFromDB(u db.User) User { return User{ID: u.ID, Name: u.Name, IsAdmin: u
 
 // sessionOwner is the user a session row belongs to.
 func sessionOwner(r db.GetSessionRow) User {
-	return User{ID: r.UserID, Name: r.Name, IsAdmin: r.IsAdmin == 1, SignInID: r.PublicID}
+	return User{ID: r.UserID, Name: r.Name, IsAdmin: r.IsAdmin == 1, SignInID: r.PublicID, Kind: r.Kind}
 }
 
 func newToken() (string, error) {

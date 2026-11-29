@@ -191,7 +191,16 @@ type HealthOutput struct {
 // deleteSubtitleTiming), with everyone for admins, and
 // SubtitleTrack.timingMs, .timingShared and .timingApplied, the last for a
 // track burned in with its timing.
-const APILevel = 35
+// 36: passkeys, as one more way to sign in in a browser. ServerInfo.passkeys
+// and AuthStatus.passkeys say the address the request came to has some, so
+// apps offer to sign in through the server's own page, where they work;
+// AuthStatus.passkeysHere, .confirmedUntil and .confirmedWith; the passkey
+// ceremonies (startPasskeySignIn, finishPasskeySignIn, startPasskey,
+// addPasskey, startPasskeyConfirm, confirmPasskey), listPasskeys,
+// renamePasskey, removePasskey and removeUserPasskeys; changePassword's
+// current is optional after confirmPasskey; resetUserPassword's
+// removePasskeys; Account.passkeys.
+const APILevel = 36
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {
@@ -206,6 +215,7 @@ type ServerInfo struct {
 	Turnstile     bool   `json:"turnstile" doc:"Password sign-in needs a Cloudflare Turnstile check, which only the web page can show: sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone)."`
 	Casting       bool   `json:"casting" required:"false" doc:"The server issues cast tokens (POST /auth/cast-token), so apps may offer casting."`
 	CastAppID     string `json:"castAppId,omitempty" doc:"The Google Cast receiver application the web UI launches; absent when it shows no Cast button."`
+	Passkeys      bool   `json:"passkeys,omitempty" required:"false" doc:"Someone has a passkey for the address this request came to. Passkeys work in a browser only, so apps offer to sign in through the server's own page (/auth/pair, opening linkPath), where a passkey or the password works. Absent on older servers and while passkeys are off."`
 }
 
 type ServerInfoOutput struct{ Body ServerInfo }
@@ -253,6 +263,9 @@ func registerSystem(h huma.API, deps Deps) {
 			out.Body.SetupRequired = need
 		}
 		out.Body.Turnstile = deps.Turnstile.Required()
+		if deps.Auth != nil {
+			out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, host(ctx))
+		}
 		if deps.Cast.Enabled {
 			out.Body.Casting, out.Body.CastAppID = true, deps.Cast.AppID
 		}

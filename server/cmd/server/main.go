@@ -343,6 +343,7 @@ func serve() error {
 
 	authSvc := auth.New(queries, cfg.Auth.SessionTTL, cfg.Auth.SecureCookies)
 	authSvc.SetDeviceTTL(cfg.Auth.DeviceSessionTTL)
+	authSvc.SetPasskeysOff(cfg.Auth.Passkeys.Disabled)
 	// Turnstile keys in config or env win over the ones saved in Settings.
 	bot := turnstile.New()
 	bot.Disabled = cfg.Auth.Turnstile.Disabled
@@ -484,7 +485,7 @@ func serve() error {
 			Host: cfg.Host, Port: cfg.Port},
 		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService})
 	log.Info("network", "trusted_proxies", cfg.Network.TrustedProxies, "admin_networks", cfg.Network.AdminNetworks, "secure_cookies", cfg.Auth.SecureCookies)
-	log.Info("sign-in", "turnstile", bot.Required(), "turnstile_from_config", bot.Fixed, "turnstile_disabled", bot.Disabled)
+	log.Info("sign-in", "turnstile", bot.Required(), "turnstile_from_config", bot.Fixed, "turnstile_disabled", bot.Disabled, "passkeys", authSvc.PasskeysOn())
 	log.Info("updates", "enabled", cfg.Updates.Enabled, "url", cfg.Updates.URL, "install", cfg.Updates.Install, "host", cfg.Updates.Host)
 	log.Info("lists", "enabled", cfg.Lists.Enabled, "mdblist", listService.MDBList().Configured())
 	log.Info("cast", "enabled", cfg.Cast.Enabled, "app_id", cfg.Cast.AppID, "url", cfg.Cast.URL, "receiver_origins", cfg.Cast.ReceiverOrigins)

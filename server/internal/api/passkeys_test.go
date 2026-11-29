@@ -1,0 +1,509 @@
+package api
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+
+	"watchmymedia/server/internal/auth"
+	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/passkey/passkeytest"
+)
+
+const (
+	pkOrigin = "https://media.example.com"
+	pkSite   = "media.example.com"
+)
+
+// pkEnv is a test server reached at https://media.example.com, as a
+// browser there would reach it, with the accounts admin (signed in) and
+// alex.
+type pkEnv struct {
+	*testEnv
+	auth *auth.Service
+	log  *syncBuffer
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func newPasskeyServer(t *testing.T, adjust func(*Deps)) *pkEnv {
+	t.Helper()
+	env := &pkEnv{log: &syncBuffer{}}
+	env.testEnv = newTestServerWith(t, func(d *Deps) {
+		env.auth = d.Auth
+		d.Log = slog.New(slog.NewTextHandler(env.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		if adjust != nil {
+			adjust(d)
+		}
+	})
+	if _, err := env.q.CreateUser(t.Context(), db.CreateUserParams{Name: "alex", PasswordHash: adminHash()}); err != nil {
+		t.Fatal(err)
+	}
+	return env
+}
+
+// browser is a new browser signed in as name, or signed out for "".
+func (e *pkEnv) browser(t *testing.T, name string) *http.Client {
+	t.Helper()
+	// Server.Client is one client for all callers; each browser needs its
+	// own cookies.
+	c := &http.Client{Transport: e.Client().Transport}
+	c.Jar, _ = cookiejar.New(nil)
+	if name == "" {
+		return c
+	}
+	u, err := e.q.GetUserByName(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := e.auth.CreateSession(t.Context(), u.ID, auth.Client{Kind: auth.KindBrowser, Name: "Safari on Mac"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, e.URL, nil)
+	c.Jar.SetCookies(req.URL, []*http.Cookie{{Name: auth.CookieName, Value: g.Token, Path: "/"}}) //nolint:gosec // plain HTTP test server
+	return c
+}
+
+// call sends a request as a page at origin would: the same site, its
+// Origin, and its Host. origin "" sends none, as an app does.
+func (e *pkEnv) call(t *testing.T, c *http.Client, method, path string, body any, origin string, header ...string) reply {
+	t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, e.URL+path, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if origin != "" {
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Host = strings.TrimPrefix(strings.TrimPrefix(origin, "https://"), "http://")
+	} else {
+		req.Host = pkSite
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Safari/605.1.15")
+	for i := 0; i+1 < len(header); i += 2 {
+		req.Header.Set(header[i], header[i+1])
+	}
+	// The client looks cookies up by Host, which is the page's address
+	// here, not the test server's: keep them under the server's.
+	base := req.URL.ResolveReference(&url.URL{Path: "/"})
+	for _, ck := range c.Jar.Cookies(base) {
+		req.AddCookie(ck)
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	c.Jar.SetCookies(base, res.Cookies())
+	b, _ := io.ReadAll(res.Body)
+	return reply{StatusCode: res.StatusCode, Header: res.Header, Body: b}
+}
+
+func (e *pkEnv) want(t *testing.T, r reply, status int) map[string]any {
+	t.Helper()
+	if r.StatusCode != status {
+		t.Fatalf("status %d, want %d: %s", r.StatusCode, status, r.Body)
+	}
+	var out map[string]any
+	if len(r.Body) > 0 {
+		_ = json.Unmarshal(r.Body, &out)
+	}
+	return out
+}
+
+func (e *pkEnv) confirm(t *testing.T, c *http.Client) {
+	t.Helper()
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "password1"}, pkOrigin), http.StatusNoContent)
+}
+
+// add adds a passkey to the account c is signed in to, from a.
+func (e *pkEnv) add(t *testing.T, c *http.Client, a *passkeytest.Authenticator, name string) map[string]any {
+	t.Helper()
+	opts := e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkeys/options", nil, a.Origin), http.StatusOK)
+	cred, err := a.Create(opts["publicKey"].(map[string]any))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"ceremony": opts["ceremony"], "credential": cred}
+	if name != "" {
+		body["name"] = name
+	}
+	return e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkeys", body, a.Origin), http.StatusCreated)
+}
+
+// signIn signs a new browser in with a passkey from a, returning the reply.
+func (e *pkEnv) signIn(t *testing.T, c *http.Client, a *passkeytest.Authenticator) reply {
+	t.Helper()
+	opts := e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, a.Origin), http.StatusOK)
+	cred, err := a.Get(opts["publicKey"].(map[string]any))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e.call(t, c, http.MethodPost, "/api/auth/passkey/login", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, a.Origin)
+}
+
+func newAuthenticator() *passkeytest.Authenticator {
+	return &passkeytest.Authenticator{Origin: pkOrigin, RPID: pkSite}
+}
+
+func TestPasskeyAddAndSignIn(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	admin := e.browser(t, "admin")
+	a := newAuthenticator()
+
+	// Adding needs who you are confirmed on this sign-in, at home too, and
+	// answers with the problem type that opens the web's dialog.
+	r := e.call(t, admin, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin)
+	if body := e.want(t, r, http.StatusForbidden); body["type"] != confirmPasswordType {
+		t.Fatalf("type %v, want %s", body["type"], confirmPasswordType)
+	}
+	// Before any passkey, the site has none.
+	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/server", nil, ""), http.StatusOK); got["passkeys"] == true {
+		t.Fatal("the server says it has passkeys before any was added")
+	}
+
+	e.confirm(t, admin)
+	p := e.add(t, admin, a, "")
+	if p["name"] != "Safari on macOS" || p["site"] != pkSite || p["here"] != true || p["synced"] != false {
+		t.Fatalf("passkey %v", p)
+	}
+
+	// The probe apps read, and the web's status, now say so, at this
+	// address only.
+	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/server", nil, ""), http.StatusOK); got["passkeys"] != true {
+		t.Fatalf("server %v", got)
+	}
+	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/auth/status", nil, "https://other.example.com"), http.StatusOK); got["passkeys"] == true {
+		t.Fatalf("another address says it has passkeys: %v", got)
+	}
+
+	// The options are the same for everyone: no account, no passkeys named.
+	stranger := e.browser(t, "")
+	opts := e.want(t, e.call(t, stranger, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusOK)
+	pk := opts["publicKey"].(map[string]any)
+	if allowed, _ := pk["allowCredentials"].([]any); len(allowed) != 0 {
+		t.Fatalf("sign-in options name passkeys: %v", pk)
+	}
+	if pk["rpId"] != pkSite {
+		t.Fatalf("rpId %v", pk["rpId"])
+	}
+
+	// A new browser signs in with it, as a password sign-in does: a cookie,
+	// a browser's session, no token in the body.
+	browser := e.browser(t, "")
+	in := e.want(t, e.signIn(t, browser, a), http.StatusOK)
+	if in["name"] != "admin" || in["token"] != nil {
+		t.Fatalf("sign-in %v", in)
+	}
+	me := e.want(t, e.call(t, browser, http.MethodGet, "/api/auth/me", nil, pkOrigin), http.StatusOK)
+	if me["name"] != "admin" {
+		t.Fatalf("me %v", me)
+	}
+	list := e.want(t, e.call(t, admin, http.MethodGet, "/api/auth/passkeys", nil, pkOrigin), http.StatusOK)
+	items := list["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["lastUsedAt"] == nil || list["max"] != float64(auth.MaxPasskeys) {
+		t.Fatalf("list %v", list)
+	}
+	status := e.want(t, e.call(t, admin, http.MethodGet, "/api/auth/status", nil, pkOrigin), http.StatusOK)
+	if status["passkeysHere"] != float64(1) || status["confirmedWith"] != "password" {
+		t.Fatalf("status %v", status)
+	}
+
+	// The log says who and where, never the passkey's key or ID.
+	logs := e.log.String()
+	if !strings.Contains(logs, "passkey added") || !strings.Contains(logs, "passkey sign-in") {
+		t.Fatalf("log lacks passkey lines:\n%s", logs)
+	}
+	id := items[0].(map[string]any)["id"].(string)
+	row, err := e.q.GetUserPasskey(t.Context(), db.GetUserPasskeyParams{PublicID: id, UserID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range [][]byte{row.CredentialID, row.PublicKey} {
+		if strings.Contains(logs, base64.RawURLEncoding.EncodeToString(secret)) || strings.Contains(logs, fmt.Sprintf("%x", secret)) {
+			t.Fatal("the log holds a passkey's ID or key")
+		}
+	}
+}
+
+func TestPasskeyRepliesWorkOnce(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	admin := e.browser(t, "admin")
+	a := newAuthenticator()
+	e.confirm(t, admin)
+	e.add(t, admin, a, "")
+
+	c := e.browser(t, "")
+	opts := e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusOK)
+	cred, err := a.Get(opts["publicKey"].(map[string]any))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"ceremony": opts["ceremony"], "credential": cred}
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/login", body, pkOrigin), http.StatusOK)
+	e.want(t, e.call(t, e.browser(t, ""), http.MethodPost, "/api/auth/passkey/login", body, pkOrigin), http.StatusConflict)
+
+	// Options for signing in don't add a passkey, and one sign-in's
+	// options for adding don't finish another's.
+	opts = e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusOK)
+	made, err := a.Create(map[string]any{"rp": map[string]any{"id": pkSite}, "user": map[string]any{"id": "AAAA"}, "challenge": opts["publicKey"].(map[string]any)["challenge"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.want(t, e.call(t, admin, http.MethodPost, "/api/auth/passkeys", map[string]any{"ceremony": opts["ceremony"], "credential": made}, pkOrigin), http.StatusConflict)
+
+	other := e.browser(t, "admin")
+	e.confirm(t, other)
+	opts = e.want(t, e.call(t, admin, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin), http.StatusOK)
+	b := newAuthenticator()
+	made, err = b.Create(opts["publicKey"].(map[string]any))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.want(t, e.call(t, other, http.MethodPost, "/api/auth/passkeys", map[string]any{"ceremony": opts["ceremony"], "credential": made}, pkOrigin), http.StatusConflict)
+}
+
+func TestPasskeyBelongsToItsSite(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	admin := e.browser(t, "admin")
+	a := newAuthenticator()
+	e.confirm(t, admin)
+	e.add(t, admin, a, "")
+
+	// The same passkey offered at another address of the same server.
+	c := e.browser(t, "")
+	opts := e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, "https://old.example.net"), http.StatusOK)
+	a.Origin, a.RPID = "https://old.example.net", "old.example.net"
+	cred, err := a.GetWith(pkSite, opts["publicKey"].(map[string]any))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/login", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, "https://old.example.net"), http.StatusUnauthorized)
+
+	// Addresses where browsers allow no passkey, and a request with no
+	// Origin, as an app or a script sends.
+	for _, o := range []string{"http://media.example.com", "https://192.168.1.20:27587", "http://192.168.1.20:27587", "https://[fd00::1]"} {
+		e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, o), http.StatusUnprocessableEntity)
+	}
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, ""), http.StatusUnprocessableEntity)
+	// http://localhost is allowed, as browsers allow it.
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, "http://localhost:27587"), http.StatusOK)
+}
+
+func TestPasskeySignsInOnlyItsOwner(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	admin, alex := e.browser(t, "admin"), e.browser(t, "alex")
+	a, b := newAuthenticator(), newAuthenticator()
+	e.confirm(t, admin)
+	e.add(t, admin, a, "")
+	e.want(t, e.call(t, alex, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "password1"}, pkOrigin), http.StatusNoContent)
+	e.add(t, alex, b, "")
+
+	// Alex's passkey with the admin's handle put in its place.
+	adminHandle, err := e.q.GetPasskeyHandle(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.browser(t, "")
+	opts := e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusOK)
+	cred, err := b.Get(opts["publicKey"].(map[string]any))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred["response"].(map[string]any)["userHandle"] = base64.RawURLEncoding.EncodeToString(adminHandle)
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/login", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, pkOrigin), http.StatusUnauthorized)
+
+	// A bad signature gets the same answer as an unknown passkey.
+	opts = e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusOK)
+	cred, _ = b.Get(opts["publicKey"].(map[string]any))
+	cred["response"].(map[string]any)["signature"] = base64.RawURLEncoding.EncodeToString([]byte("not a signature"))
+	bad := e.call(t, c, http.MethodPost, "/api/auth/passkey/login", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, pkOrigin)
+	unknown := newAuthenticator()
+	if _, err := unknown.Create(map[string]any{"rp": map[string]any{"id": pkSite}, "user": map[string]any{"id": "AAAA"}, "challenge": "AAAA"}); err != nil {
+		t.Fatal(err)
+	}
+	opts = e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusOK)
+	cred, _ = unknown.Get(opts["publicKey"].(map[string]any))
+	stranger := e.call(t, c, http.MethodPost, "/api/auth/passkey/login", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, pkOrigin)
+	if bad.StatusCode != http.StatusUnauthorized || stranger.StatusCode != http.StatusUnauthorized || !bytes.Equal(bad.Body, stranger.Body) {
+		t.Fatalf("bad signature %d %s, unknown passkey %d %s", bad.StatusCode, bad.Body, stranger.StatusCode, stranger.Body)
+	}
+}
+
+func TestPasskeyOnlyFromABrowser(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	token := deviceToken(t, e.testEnv, e.auth, "admin")
+	tv := e.browser(t, "")
+	auth := []string{"Authorization", "Bearer " + token}
+	e.want(t, e.call(t, tv, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "password1"}, pkOrigin, auth...), http.StatusNoContent)
+	e.want(t, e.call(t, tv, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin, auth...), http.StatusForbidden)
+}
+
+func TestPasskeyConfirmAndChangePassword(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	admin := e.browser(t, "admin")
+	a := newAuthenticator()
+	e.confirm(t, admin)
+	e.add(t, admin, a, "")
+
+	// A fresh sign-in, by passkey, that forgot its password.
+	c := e.browser(t, "")
+	e.want(t, e.signIn(t, c, a), http.StatusOK)
+	e.want(t, e.call(t, c, http.MethodPut, "/api/auth/password", map[string]any{"new": "a-new-password"}, pkOrigin), http.StatusUnauthorized)
+
+	// A passkey that asks for no fingerprint, face or PIN doesn't confirm.
+	confirmWith := func(a *passkeytest.Authenticator) reply {
+		opts := e.want(t, e.call(t, c, http.MethodPost, "/api/auth/confirm/passkey/options", nil, pkOrigin), http.StatusOK)
+		if pk := opts["publicKey"].(map[string]any); pk["userVerification"] != "required" || len(pk["allowCredentials"].([]any)) != 1 {
+			t.Fatalf("confirm options %v", pk)
+		}
+		cred, err := a.Get(opts["publicKey"].(map[string]any))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.call(t, c, http.MethodPost, "/api/auth/confirm/passkey", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, pkOrigin)
+	}
+	a.Unverified = true
+	e.want(t, confirmWith(a), http.StatusUnprocessableEntity)
+	a.Unverified = false
+	e.want(t, confirmWith(a), http.StatusNoContent)
+	if got := e.want(t, e.call(t, c, http.MethodGet, "/api/auth/status", nil, pkOrigin), http.StatusOK); got["confirmedWith"] != "passkey" {
+		t.Fatalf("status %v", got)
+	}
+
+	// Now the current password isn't needed, and the passkeys stay.
+	e.want(t, e.call(t, c, http.MethodPut, "/api/auth/password", map[string]any{"new": "a-new-password"}, pkOrigin), http.StatusNoContent)
+	e.want(t, e.call(t, e.browser(t, ""), http.MethodPost, "/api/auth/login", map[string]any{"name": "admin", "password": "a-new-password"}, pkOrigin), http.StatusOK)
+	e.want(t, e.signIn(t, e.browser(t, ""), a), http.StatusOK)
+
+	// A password confirmation doesn't stand in for the current password.
+	other := e.browser(t, "admin")
+	e.want(t, e.call(t, other, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "a-new-password"}, pkOrigin), http.StatusNoContent)
+	e.want(t, e.call(t, other, http.MethodPut, "/api/auth/password", map[string]any{"new": "another-password"}, pkOrigin), http.StatusUnauthorized)
+}
+
+func TestPasskeyAdminReset(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	admin, alex := e.browser(t, "admin"), e.browser(t, "alex")
+	a := newAuthenticator()
+	e.want(t, e.call(t, alex, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "password1"}, pkOrigin), http.StatusNoContent)
+	e.add(t, alex, a, "Alex's phone")
+	alexRow, _ := e.q.GetUserByName(t.Context(), "alex")
+
+	users := e.want(t, e.call(t, admin, http.MethodGet, "/api/users", nil, pkOrigin), http.StatusOK)
+	for _, u := range users["items"].([]any) {
+		u := u.(map[string]any)
+		if want := map[string]float64{"alex": 1}[u["name"].(string)]; (u["passkeys"] == nil && want != 0) || (u["passkeys"] != nil && u["passkeys"] != want) {
+			t.Fatalf("user %v", u)
+		}
+	}
+
+	// A reset without removePasskeys keeps them; with it, they stop.
+	path := fmt.Sprintf("/api/users/%d/password", alexRow.ID)
+	e.want(t, e.call(t, admin, http.MethodPut, path, map[string]any{"password": "reset-password-1"}, pkOrigin), http.StatusNoContent)
+	e.want(t, e.signIn(t, e.browser(t, ""), a), http.StatusOK)
+	e.want(t, e.call(t, admin, http.MethodPut, path, map[string]any{"password": "reset-password-2", "removePasskeys": true}, pkOrigin), http.StatusNoContent)
+	e.want(t, e.signIn(t, e.browser(t, ""), a), http.StatusUnauthorized)
+	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/server", nil, ""), http.StatusOK); got["passkeys"] == true {
+		t.Fatal("the server still says it has passkeys after the last was removed")
+	}
+
+	// Remove someone's passkeys: admins only, never their own this way.
+	alex = e.browser(t, "alex")
+	e.want(t, e.call(t, alex, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "reset-password-2"}, pkOrigin), http.StatusNoContent)
+	e.add(t, alex, a, "")
+	e.want(t, e.call(t, alex, http.MethodDelete, fmt.Sprintf("/api/users/%d/passkeys", alexRow.ID), nil, pkOrigin), http.StatusForbidden)
+	e.want(t, e.call(t, admin, http.MethodDelete, "/api/users/1/passkeys", nil, pkOrigin), http.StatusConflict)
+	e.want(t, e.call(t, admin, http.MethodDelete, fmt.Sprintf("/api/users/%d/passkeys", alexRow.ID), nil, pkOrigin), http.StatusNoContent)
+	e.want(t, e.signIn(t, e.browser(t, ""), a), http.StatusUnauthorized)
+}
+
+func TestPasskeyRenameRemoveAndLimit(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	admin, alex := e.browser(t, "admin"), e.browser(t, "alex")
+	e.confirm(t, admin)
+	a := newAuthenticator()
+	id := e.add(t, admin, a, "")["id"].(string)
+
+	renamed := e.want(t, e.call(t, admin, http.MethodPatch, "/api/auth/passkeys/"+id, map[string]any{"name": "Robin's MacBook"}, pkOrigin), http.StatusOK)
+	if renamed["name"] != "Robin's MacBook" {
+		t.Fatalf("renamed %v", renamed)
+	}
+	// Someone else's passkey is not found, whoever asks.
+	e.want(t, e.call(t, alex, http.MethodPatch, "/api/auth/passkeys/"+id, map[string]any{"name": "Mine"}, pkOrigin), http.StatusNotFound)
+	e.want(t, e.call(t, alex, http.MethodDelete, "/api/auth/passkeys/"+id, nil, pkOrigin), http.StatusNotFound)
+
+	e.want(t, e.call(t, admin, http.MethodDelete, "/api/auth/passkeys/"+id, nil, pkOrigin), http.StatusNoContent)
+	e.want(t, e.signIn(t, e.browser(t, ""), a), http.StatusUnauthorized)
+
+	// An authenticator that already holds one for this account here is
+	// told so by the options, as browsers are.
+	b := newAuthenticator()
+	e.add(t, admin, b, "")
+	opts := e.want(t, e.call(t, admin, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin), http.StatusOK)
+	if _, err := b.Create(opts["publicKey"].(map[string]any)); !errors.Is(err, passkeytest.ErrExcluded) {
+		t.Fatalf("create with a passkey already here: %v", err)
+	}
+
+	for range auth.MaxPasskeys - 1 {
+		e.add(t, admin, newAuthenticator(), "")
+	}
+	e.want(t, e.call(t, admin, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin), http.StatusConflict)
+}
+
+func TestPasskeysOff(t *testing.T) {
+	e := newPasskeyServer(t, func(d *Deps) { d.Auth.SetPasskeysOff(true) })
+	c := e.browser(t, "")
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusNotFound)
+	if got := e.want(t, e.call(t, c, http.MethodGet, "/api/server", nil, ""), http.StatusOK); got["passkeys"] == true {
+		t.Fatal("passkeys while off")
+	}
+}
+
+func TestPasskeyStartsThrottled(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	c := e.browser(t, "")
+	for i := range 30 {
+		if r := e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin); r.StatusCode != http.StatusOK {
+			t.Fatalf("start %d: %d %s", i, r.StatusCode, r.Body)
+		}
+	}
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusTooManyRequests)
+}
