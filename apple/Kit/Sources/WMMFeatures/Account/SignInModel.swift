@@ -4,7 +4,7 @@ import WMMModel
 
 /// Signing in to the server in use:
 /// with a password, or by pairing when the server's sign-in protection
-/// (Turnstile) refuses app passwords or the person chose a passkey, which
+/// (Turnstile or reCAPTCHA) refuses app passwords or the person chose a passkey, which
 /// works on the server's own page (``Passkeys``). A server with no accounts yet sends the
 /// person to its web page to make the first one. Success needs no event:
 /// ``AuthRepository/user`` changes and the root moves on
@@ -58,7 +58,7 @@ public final class SignInModel {
     public private(set) var pairingRun = 0
 
     /// The server refused a password sign-in (403) since it was chosen:
-    /// Turnstile was turned on, so sign in by pairing.
+    /// sign-in protection was turned on, so sign in by pairing.
     private var refusedPassword = false
 
     public init(servers: any ServerRepository, auth: any AuthRepository, pairsByDefault: Bool = false) {

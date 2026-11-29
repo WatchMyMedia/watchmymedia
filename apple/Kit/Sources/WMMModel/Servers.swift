@@ -11,8 +11,9 @@ public struct Server: Hashable, Sendable, Codable, Identifiable {
     public var version: String
     public var apiLevel: Int
     public var setupRequired: Bool
-    /// The server wants a browser check (Cloudflare Turnstile) before a
-    /// password sign-in, which apps cannot show: sign in by pairing instead.
+    /// The server wants a browser check (Cloudflare Turnstile or Google
+    /// reCAPTCHA) before a password sign-in, which apps cannot show: sign in
+    /// by pairing instead.
     public var turnstile: Bool
     /// Someone has a passkey for the address the app reaches the server at
     /// (API level 36). Passkeys work only in a browser, so the app offers

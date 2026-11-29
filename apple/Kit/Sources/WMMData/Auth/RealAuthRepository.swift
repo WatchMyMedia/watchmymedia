@@ -37,7 +37,7 @@ final class RealAuthRepository: AuthRepository {
         do {
             reply = try await store.api(baseURL: server.baseURL).call { try await $0.login(body: .json(body)).ok.body.json }
         } catch let error as APIError where error.status == 403 {
-            // Turnstile on the server: only the web page can show the check, so the app signs in with a code.
+            // Sign-in protection on the server (Turnstile or reCAPTCHA): only the web page can show the check, so the app signs in with a code.
             throw APIError(status: 403, message: "This server asks for a browser check before password sign-in. Sign in with a code instead.")
         }
         guard let token = reply.token else { throw APIError(status: nil, message: "The server did not send a sign-in token. Update the server.") }
