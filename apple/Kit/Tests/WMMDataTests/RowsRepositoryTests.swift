@@ -55,8 +55,10 @@ struct RowsRepositoryTests {
         let home = try await library.home()
 
         #expect(query(try h.router.last("GET /api/home"))["arranged"] == "true")
-        let rows = try #require(home.rows)
-        // The carousel (a style this app doesn't know) and the empty Recently aired are skipped.
+        // The carousel, a style this app doesn't know, is skipped. The empty
+        // Recently aired is kept, for another server's titles to fill, and isn't drawn.
+        #expect(home.rows?.map(\.id) == ["list:7", "continue", "live", "recentlyAired", "recentlyReleased", "recentlyAddedMovies"])
+        let rows = try #require(home.rows).filter { !$0.isEmpty }
         #expect(rows.map(\.id) == ["list:7", "continue", "live", "recentlyReleased", "recentlyAddedMovies"])
         #expect(rows.map(\.style) == [.poster, .continue, .live, .wide, .poster])
 
@@ -116,11 +118,12 @@ struct RowsRepositoryTests {
             { "recentlyAdded": [], "recentlyAired": [], "recentlyReleased": [],
               "rows": [
                 { "id": "recentlyAdded", "style": "poster", "title": "Recently added", "items": [\(Self.movie)] },
+                { "id": "recentlyAired", "style": "episode", "title": "Recently aired", "episodes": [] },
                 { "id": "list:9", "style": "poster", "title": "Best of 2026", "subtitle": "1 of 20 · From MDBList", "items": [\(Self.movie)], "listId": 9 }
               ] }
             """))
         let loaded = try await rows.libraryRows(libraryID: 1)
-        #expect(loaded.map(\.id) == ["recentlyAdded", "list:9"])
+        #expect(loaded.map(\.id) == ["recentlyAdded", "list:9"], "a library screen's empty row isn't kept: nothing else fills it")
         #expect(query(try h.router.last("GET /api/libraries/1/rows"))["arranged"] == "true")
     }
 

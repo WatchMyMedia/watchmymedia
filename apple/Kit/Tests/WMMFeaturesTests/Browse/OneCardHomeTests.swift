@@ -109,6 +109,45 @@ import WMMModel
         #expect(model.line(of: mine) == mine.line(), "the server in use's title says nothing more")
     }
 
+    /// The server leaves out of an arranged Home a built-in row with nothing
+    /// in it, and a server that sends it empty (asked to) gets it filled
+    /// from the other servers here: with nothing in progress on this server,
+    /// another server's titles in progress still make Continue watching.
+    @Test func aRowEmptyHereIsDrawnWhenAnotherServerFillsIt() throws {
+        func home(_ rows: [ScreenRow]) -> HomeData {
+            HomeData(hero: nil, continueWatching: [], recentlyAddedShows: [], recentlyAired: [], recentlyAddedMovies: [], recentlyReleased: [],
+                     totals: LibraryTotals(movies: 1, shows: 0, episodes: 0, files: 1, totalSizeBytes: 0), lastScannedAt: nil, movieLibraryID: 1,
+                     tvLibraryID: nil, rows: rows)
+        }
+        let film = BrowseItem(kind: .movie, id: 500, libraryID: 1, title: "Ninety Fathoms", tmdbID: 4242)
+        let started = ContinueItem(kind: .movie, title: "The Harbor Choir", fileID: 9804, movieID: 804, positionMs: 600_000, durationMs: 6_000_000,
+                                   tmdbID: 8804, updatedAt: Date(timeIntervalSince1970: 1_800_000_000))
+        let here = home([
+            ScreenRow(id: "continue", style: .continue, title: continueWatchingTitle),
+            ScreenRow(id: "recentlyAddedMovies", style: .poster, title: "Recently added · Movies", items: [film]),
+            ScreenRow(id: "recentlyAired", style: .episode, title: "Recently aired · Episodes"),
+        ])
+        let theirs = home([
+            ScreenRow(id: "continue", style: .continue, title: continueWatchingTitle, continueItems: [started]),
+            ScreenRow(id: "recentlyAddedMovies", style: .poster, title: "Recently added · Movies"),
+            ScreenRow(id: "recentlyAired", style: .episode, title: "Recently aired · Episodes"),
+        ])
+        #expect(here.drawnRows(liveTV: false).map(\.id) == ["recentlyAddedMovies"], "alone, the empty rows aren't drawn")
+
+        let merged = HomeMerge.merge(here, others: [(cabin, theirs)])
+        let drawn = merged.drawnRows(liveTV: false)
+        #expect(drawn.map(\.id) == ["continue", "recentlyAddedMovies"], "Continue watching, from Cabin; Recently aired is empty everywhere")
+        #expect(drawn.first?.continueItems.map(\.server) == [cabin])
+        #expect(tvRowCounter(index: 1, of: drawn.count) == "2 of 2", "an empty row is counted nowhere")
+        #expect(HomeLead.split(drawn, hero: nil).lead == .resume(try #require(drawn.first?.continueItems.first)))
+
+        // More to watch gets every row, the empty one too, and has no card from it.
+        let cards = MoreToWatch.cards(lead: HomeLead.split(drawn, hero: nil).lead, rows: merged.moreToWatchRows)
+        #expect(merged.moreToWatchRows.map(\.id) == ["recentlyAddedMovies", "recentlyAired"], "the lead's row went with its one title")
+        #expect(cards.map(\.rowID) == ["recentlyAddedMovies"])
+        #expect(home([ScreenRow(id: "recentlyAired", style: .episode, title: "Recently aired · Episodes")]).isEmpty, "a Home of empty rows has nothing yet")
+    }
+
     @Test func aServerThatDoesntAnswerEndsTheRowsWithTryAgain() async throws {
         let model = await home()
         #expect(await eventually { model.unanswered.map(\.server.id) == [den] })

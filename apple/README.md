@@ -597,7 +597,11 @@ each device.
     Play on Apple TV, list every copy grouped by server. No other server's
     copy offers a download.
   - Home asks each other server for its Home and fills Continue watching
-    and the Recently rows from all of them (`HomeMerge`); the libraries
+    and the Recently rows from all of them (`HomeMerge`). It keeps the rows
+    a server sends empty, so a row with nothing on the server in use is
+    still filled from the others, and draws only the rows with something in
+    them (`HomeData.drawnRows`): no screen, count or More to watch card for
+    one empty everywhere. The libraries
     merge every server's pages in the sort (`MergedGrid`), with counts that
     read "about" until every server has answered. A server still out, or
     one that didn't answer (with Try again), ends the merged rows and the

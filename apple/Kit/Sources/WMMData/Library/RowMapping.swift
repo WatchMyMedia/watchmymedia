@@ -7,8 +7,17 @@ import WMMModel
 // as a trailer source it doesn't know is.
 
 extension Components.Schemas.ScreenRow {
-    /// Nil for a style this app doesn't draw, or a row with nothing to draw.
+    /// Nil for a style this app doesn't draw, or a row with nothing to draw:
+    /// a library screen's rows.
     var model: ScreenRow? {
+        homeModel.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Nil only for a style this app doesn't draw. Home keeps a row with
+    /// nothing in it on this server: with one card, the other servers'
+    /// titles may fill it (`HomeMerge` in WMMFeatures), and Home draws only
+    /// the rows with something in them (`HomeData.drawnRows(liveTV:)`).
+    var homeModel: ScreenRow? {
         guard let style = RowStyle(rawValue: style) else { return nil }
         let row = ScreenRow(
             id: id,
@@ -22,7 +31,7 @@ extension Components.Schemas.ScreenRow {
             source: source?.model,
             listID: Mapping.positive(listId)
         )
-        return row.isEmpty ? nil : row
+        return row
     }
 }
 

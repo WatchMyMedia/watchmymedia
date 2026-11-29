@@ -292,7 +292,8 @@ extension Components.Schemas.HomeData {
             lastScannedAt: lastScannedAt,
             movieLibraryID: movieLibraryId.map(Int.init),
             tvLibraryID: tvLibraryId.map(Int.init),
-            rows: rows.map { $0.compactMap(\.model) }
+            // Empty ones too, for the other servers to fill.
+            rows: rows.map { $0.compactMap(\.homeModel) }
         )
     }
 }
