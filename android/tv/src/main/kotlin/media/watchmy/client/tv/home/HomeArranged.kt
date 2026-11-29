@@ -121,6 +121,8 @@ internal fun ArrangedHomeContent(
     onOpenLibrary: (LibraryType) -> Unit = {},
     /** Every merged row's end while another server is out or didn't answer: each row is a screen of its own, so each ends with it. */
     elsewhere: media.watchmy.client.tv.rows.ElsewhereEnd? = null,
+    /** Hears the shape of Home's first screen as it draws, for the skeleton the next load shows. */
+    onFirstScreen: (HomeShape) -> Unit = {},
 ) {
     val live = liveChannels.any { it.available }
     val requests = LocalAppServices.current.browseRequests
@@ -133,6 +135,13 @@ internal fun ArrangedHomeContent(
     val strip = remember(lead, home, live) {
         if (lead == null) emptyList() else moreToWatch(lead.title, home.rows.orEmpty(), live, stripShown[0]).also { stripShown[0] = it }.cards
     }
+    val firstScreen = when {
+        lead == null -> HomeShape.Rows
+        strip.isEmpty() -> HomeShape.Lead
+        else -> HomeShape.LeadAndMore
+    }
+    val reportShape by rememberUpdatedState(onFirstScreen)
+    LaunchedEffect(firstScreen) { reportShape(firstScreen) }
     // The strip's card that had focus last, and the lead's button ▼ left from, for the way back each way.
     var stripFocus by rememberSaveable { mutableStateOf<String?>(null) }
     var leadButton by rememberSaveable { mutableStateOf<String?>(null) }

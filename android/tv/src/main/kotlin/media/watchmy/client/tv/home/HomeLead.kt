@@ -118,19 +118,23 @@ internal fun homeLead(hero: Hero?, rows: List<ScreenRow>): LeadAndRows {
 /** The lead for Home from servers without rows: Continue watching's first title, else the server's pick. */
 internal fun HomeData.fixedLead(): HomeLead? = continueWatching.firstOrNull()?.let(HomeLead::Resume) ?: hero?.let(HomeLead::Pick)
 
-/** Where the lead's words start from the top: under the clock. */
+/** Where the lead's words start from the top over More to watch: under the clock. */
 private val LeadColumnTop = SafeY + 36.dp
+
+/** Where they start on their own, with no More to watch: in the middle of the screen, the next row's name below. */
+internal val LeadTop = 286.dp
 
 /** Where More to watch starts from the top, under the lead's buttons. */
 private val MoreTop = 560.dp
 
 /**
  * Home's first screen: the lead's picture filling the screen, faded from the
- * left and the bottom, and over it what the lead is ([LeadPanel]), under the
- * clock. [more] is More to watch under it, over plain ground: the picture
- * fades into it by the middle of the screen, and the lead says one line
- * about itself so the cards keep their place. The caller draws the next
- * row's name along the foot.
+ * left and the bottom, and over it what the lead is ([LeadPanel]). [more] is
+ * More to watch under it, over plain ground: the lead sits under the clock,
+ * the picture fades into the cards by the middle of the screen, and the lead
+ * says one line about itself so the cards keep their place. Without it the
+ * lead stands alone in the middle of the screen, as it did before More to
+ * watch. The caller draws the next row's name along the foot.
  */
 @Composable
 internal fun LeadScreen(
@@ -155,7 +159,7 @@ internal fun LeadScreen(
     Box(modifier.fillMaxSize()) {
         RowBackdrop(picture, seed)
         if (more != null) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.26f to Color.Transparent, 0.46f to WmmColors.Ground.copy(alpha = 0.86f), 0.58f to WmmColors.Ground)))
-        LeadPanel(lead, home, memory, actions, Modifier.padding(start = ContentStart, top = LeadColumnTop).width(1100.dp), buttons, onRemoved, short = more != null)
+        LeadPanel(lead, home, memory, actions, Modifier.padding(start = ContentStart, top = if (more != null) LeadColumnTop else LeadTop).width(1100.dp), buttons, onRemoved, short = more != null)
         if (more != null) Box(Modifier.padding(top = MoreTop)) { more() }
     }
 }

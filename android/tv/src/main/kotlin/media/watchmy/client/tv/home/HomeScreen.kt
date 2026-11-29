@@ -1,5 +1,9 @@
 package media.watchmy.client.tv.home
 
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import media.watchmy.client.model.ServerFeatures
 import media.watchmy.client.tv.components.FocusGrowth
 import media.watchmy.client.tv.components.PosterHeight
 import media.watchmy.client.tv.components.PosterWidth
@@ -134,13 +138,17 @@ fun HomeScreen(
     val user by vm.user.collectAsStateWithLifecycle()
     val server by services.servers.current.collectAsStateWithLifecycle()
     val memory = rememberFocusMemory()
+    // The first screen Home drew last, which its skeleton takes the shape of while it loads again (after a failure, or
+    // with the screen restored); before any, an older server's fixed Home, else the lead over More to watch.
+    var drawnShape by rememberSaveable { mutableStateOf<HomeShape?>(null) }
+    val shape = drawnShape ?: if (ServerFeatures(server?.server?.apiLevel ?: 0).rows) HomeShape.LeadAndMore else HomeShape.Fixed
     // Fully drawn once Home has its rows or has settled on an error: a cold start's time to full display
     // (the startup benchmarks, :baselineprofile).
     ReportDrawnWhen { state.home != null || state.error != null }
 
     TvScaffold(RailSection.Home, onNavigate) {
         when {
-            state.loading && state.home == null -> HomeSkeleton(serverName = server?.server?.name)
+            state.loading && state.home == null -> HomeSkeleton(serverName = server?.server?.name, shape = shape)
             state.home == null && state.error != null -> ErrorState(state.error.orEmpty(), vm::retry, title = "Couldn't load Home")
             state.home != null -> {
                 val home = state.home!!
@@ -167,6 +175,7 @@ fun HomeScreen(
                             onOpenLibrary = { type -> onNavigate(if (type == LibraryType.Tv) RailSection.Shows.route else RailSection.Movies.route) },
                             elsewhere = media.watchmy.client.tv.rows.ElsewhereEnd(state.stillAsking, state.notAnswered, vm::retryElsewhere)
                                 .takeIf { state.stillAsking.isNotEmpty() || state.notAnswered.isNotEmpty() },
+                            onFirstScreen = { drawnShape = it },
                         )
                     } else HomeContent(
                         home = home,
@@ -182,6 +191,7 @@ fun HomeScreen(
                         liveListings = liveListings,
                         onLiveGuide = { onNavigate(RailSection.LiveTV.route) },
                     )
+                    if (!home.arranged) SideEffect { drawnShape = HomeShape.Fixed }
                     if (!home.arranged) LaunchedEffect(Unit) {
                         withFrameNanos { }
                         memory.restore(fallback = home.firstFocusKey() ?: liveChannels.firstOrNull { it.available }?.let { "live:${it.id}" })
