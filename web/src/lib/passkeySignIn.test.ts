@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
 import { runCeremony as realRun, type CeremonyOptions, type runCeremony } from './passkeyCeremony'
 import { PasskeyCeremonyError, SIGN_IN_OPTIONS_MS } from './passkeys'
-import { PasskeySignIn, type SignInDeps } from './passkeySignIn'
+import { PasskeySignIn, relistenDelay, type SignInDeps } from './passkeySignIn'
 
 // The sign-in card's passkey rules, with a fake server and a fake browser
 // window that stays open until the test answers it or the page aborts it.
@@ -20,13 +20,14 @@ const refusals = {
 }
 type Refusal = keyof typeof refusals
 
-function setup(o: { autofill?: boolean } = {}) {
+function setup(o: { autofill?: boolean; listFails?: boolean } = {}) {
   let clock = 1_000
   let n = 0
   const start = vi.fn(async (): Promise<CeremonyOptions> => ({ ceremony: `c${++n}`, publicKey: { challenge: 'AQID' } }))
   const asked: { run: Run; options: CeremonyOptions; answer: (how: 'pick' | 'close' | Refusal) => Promise<void> }[] = []
   const run = vi.fn(async (c: Run) => {
     const options = c.options ?? await c.start()
+    if (o.listFails && c.mediation === 'conditional') throw new PasskeyCeremonyError('browser', new DOMException('no', 'NotAllowedError'))
     return new Promise((resolve, reject) => {
       c.signal?.addEventListener('abort', () => reject(new PasskeyCeremonyError('browser', new DOMException('aborted', 'AbortError'))))
       asked.push({
@@ -46,13 +47,16 @@ function setup(o: { autofill?: boolean } = {}) {
   }) as unknown as typeof runCeremony
   const finish = vi.fn(async () => ({ id: 7, name: 'Robin' }))
   const forget = vi.fn()
+  const later: { fn: () => void; ms: number }[] = []
   const deps: SignInDeps<{ id: number; name: string }> = {
     start, finish, run, forget, canAutofill: async () => o.autofill ?? true, now: () => clock, site: 'media.example.com',
+    // Waits put off by the backoff are kept for the test to run.
+    later: (fn, ms) => { later.push({ fn, ms }); return () => { later.splice(later.findIndex((l) => l.fn === fn), 1) } },
   }
   const view = { waiting: vi.fn(), problem: vi.fn(), signedIn: vi.fn(async () => {}) }
   const s = new PasskeySignIn(view, deps)
   const settle = () => new Promise((r) => setTimeout(r, 0))
-  return { s, start, run: run as unknown as ReturnType<typeof vi.fn>, asked, finish, forget, view, settle, tick: (ms: number) => { clock += ms } }
+  return { s, start, run: run as unknown as ReturnType<typeof vi.fn>, asked, finish, forget, view, settle, later, tick: (ms: number) => { clock += ms } }
 }
 
 describe('signing in with a passkey', () => {
@@ -186,8 +190,9 @@ describe('signing in with a passkey', () => {
 // The same rules against the real ceremony code and a browser that, like
 // Chrome, holds one passkey request at a time and refuses a second at once
 // with InvalidStateError ("A request is already pending").
-function world(o: { startDelay?: number; finish?: () => Promise<{ id: number; name: string }> } = {}) {
+function world(o: { startDelay?: number; finish?: () => Promise<{ id: number; name: string }>; listFails?: string } = {}) {
   let clock = 1_000
+  const delays: number[] = []
   let starts = 0
   let gets = 0
   let overlapping = 0
@@ -203,6 +208,8 @@ function world(o: { startDelay?: number; finish?: () => Promise<{ id: number; na
     credentials: {
       get: (opts: { mediation?: string; signal?: AbortSignal }) => {
         gets++
+        // A browser that ends the list's wait the moment it begins.
+        if (o.listFails && opts.mediation === 'conditional') return Promise.reject(new DOMException('no', o.listFails))
         if (pending) {
           overlapping++
           return Promise.reject(new DOMException('A request is already pending.', 'InvalidStateError'))
@@ -236,11 +243,17 @@ function world(o: { startDelay?: number; finish?: () => Promise<{ id: number; na
     canAutofill: async () => !!(await browser.statics.isConditionalMediationAvailable()),
     forget: vi.fn(),
     now: () => clock,
+    // The backoff's waits run at once here; the delays asked for are kept.
+    later: (fn, ms) => {
+      delays.push(ms)
+      const timer = setTimeout(fn, 0)
+      return () => clearTimeout(timer)
+    },
     site: 'media.example.com',
   }
   const s = new PasskeySignIn(view, deps)
   return {
-    s, calls, view,
+    s, calls, view, delays,
     tick: (ms: number) => { clock += ms },
     get starts() { return starts },
     get gets() { return gets },
@@ -315,5 +328,104 @@ describe('signing in with a passkey while the page changes under it', () => {
     expect(w.pending).not.toBe(asking)
     expect(w.starts).toBe(2)
     await w.s.stop()
+  })
+})
+
+describe('one passkey ceremony at a time', () => {
+  it('starts one ceremony when the button is pressed before the list has set itself up', async () => {
+    const w = world({ startDelay: 20 })
+    // As the page does when the button is pressed as the code arrives: listen, then the button, in one turn.
+    void w.s.listen()
+    void w.s.signIn()
+    await sleep(120)
+    expect(w.starts).toBe(1)
+    expect(w.overlapping).toBe(0)
+    expect(w.gets).toBe(1)
+    expect(w.pending?.conditional).toBe(false)
+    // The browser's window is open, and the card says so.
+    expect(w.lastWaiting()).toBe('waiting(true)')
+    expect(w.said()).toEqual([])
+    const g = w.gets
+    await sleep(200)
+    expect(w.gets - g).toBe(0)
+    w.pick()
+    await sleep(10)
+    expect(w.view.signedIn).toHaveBeenCalledOnce()
+    await w.s.stop()
+  })
+  it('says it is waiting as soon as the button is pressed, and ignores a second press', async () => {
+    const w = world({ startDelay: 60 })
+    await w.s.listen()
+    await sleep(5)
+    // The list's options are still on their way.
+    void w.s.signIn()
+    expect(w.calls).toContain('waiting(true)')
+    void w.s.signIn()
+    await sleep(200)
+    expect(w.starts).toBe(1)
+    expect(w.gets).toBe(1)
+    expect(w.overlapping).toBe(0)
+    expect(w.calls.filter((c) => c === 'waiting(true)')).toHaveLength(1)
+    await w.s.stop()
+  })
+  it('leaves the list alone while the button’s window is open', async () => {
+    const w = world()
+    await w.s.listen()
+    await sleep(10)
+    void w.s.signIn()
+    await sleep(10)
+    const window = w.pending
+    void w.s.listen()
+    w.s.visibility(false)
+    w.s.visibility(true)
+    await sleep(10)
+    expect(w.pending).toBe(window)
+    expect(w.overlapping).toBe(0)
+    w.close()
+    await sleep(10)
+    // Closed: the list waits again with the same options.
+    expect(w.pending?.conditional).toBe(true)
+    expect(w.starts).toBe(1)
+    await w.s.stop()
+  })
+  it('asks a browser that ends the list’s wait at once less and less often, then not until the page is shown again', async () => {
+    const w = world({ listFails: 'NotAllowedError' })
+    await w.s.listen()
+    await sleep(100)
+    // One wait, then five more after 1, 2, 4, 8 and 16 seconds: not hundreds a second.
+    expect(w.gets).toBe(6)
+    expect(w.delays).toEqual([1000, 2000, 4000, 8000, 16000])
+    expect(w.said()).toEqual([])
+    expect(w.starts).toBe(1)
+    // Coming back to the page tries again.
+    w.s.visibility(false)
+    w.s.visibility(true)
+    await sleep(100)
+    expect(w.gets).toBe(12)
+    await w.s.stop()
+  })
+  it('calls off a put-off wait when the button is used, and counts again from there', async () => {
+    const t = setup({ listFails: true })
+    await t.s.listen()
+    await t.settle()
+    expect(t.later.map((l) => l.ms)).toEqual([1000])
+    t.later.shift()!.fn()
+    await t.settle()
+    expect(t.later.map((l) => l.ms)).toEqual([2000])
+    const pressing = t.s.signIn()
+    await t.settle()
+    expect(t.later).toEqual([])
+    await t.asked.at(-1)!.answer('close')
+    await pressing
+    await t.settle()
+    // The person used the button, so the next quick failure waits a second again.
+    expect(t.later.map((l) => l.ms)).toEqual([1000])
+  })
+  it('waits less the fewer quick failures there were, and stops after five', () => {
+    expect(relistenDelay(0)).toBe(0)
+    expect(relistenDelay(1)).toBe(1000)
+    expect(relistenDelay(2)).toBe(2000)
+    expect(relistenDelay(5)).toBe(16000)
+    expect(relistenDelay(6)).toBeNull()
   })
 })
