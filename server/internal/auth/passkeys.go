@@ -368,7 +368,7 @@ func (s *Service) usePasskey(ctx context.Context, key db.Passkey, used passkey.U
 		}
 		return err
 	}
-	return s.q.TouchPasskey(ctx, db.TouchPasskeyParams{SignCount: used.SignCount, BackupState: boolInt(used.BackupState), ID: key.ID})
+	return s.q.TouchPasskey(ctx, db.TouchPasskeyParams{SignCount: used.SignCount, BackupState: db.BoolInt(used.BackupState), ID: key.ID})
 }
 
 // StartPasskeyAdd gives the options for adding a passkey to u's account at
@@ -460,8 +460,8 @@ func (s *Service) FinishPasskeyAdd(ctx context.Context, u User, origin, id strin
 		return q.CreatePasskey(ctx, db.CreatePasskeyParams{
 			PublicID: publicID, UserID: u.ID, CredentialID: made.CredentialID, PublicKey: made.PublicKey, RpID: site.ID,
 			Origin: site.Origin, AttestationType: made.AttestationType, Transports: made.Transports, Aaguid: made.AAGUID,
-			SignCount: made.SignCount, BackupEligible: boolInt(made.BackupEligible), BackupState: boolInt(made.BackupState),
-			UserVerified: boolInt(made.UserVerified), Name: name,
+			SignCount: made.SignCount, BackupEligible: db.BoolInt(made.BackupEligible), BackupState: db.BoolInt(made.BackupState),
+			UserVerified: db.BoolInt(made.UserVerified), Name: name,
 		})
 	})
 	if err != nil {
@@ -583,11 +583,4 @@ func (s *Service) RemoveUserPasskeys(ctx context.Context, userID int64) (int64, 
 		s.forgetSites()
 	}
 	return n, err
-}
-
-func boolInt(b bool) int64 {
-	if b {
-		return 1
-	}
-	return 0
 }

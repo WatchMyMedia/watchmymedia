@@ -202,8 +202,9 @@ func registerPasskeys(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &PasskeyListOutput{Body: PasskeyList{Items: make([]auth.Passkey, 0, len(rows)), Max: auth.MaxPasskeys}}
+		here := host(ctx, deps)
 		for _, p := range rows {
-			out.Body.Items = append(out.Body.Items, auth.PasskeyFrom(p, host(ctx, deps)))
+			out.Body.Items = append(out.Body.Items, auth.PasskeyFrom(p, here))
 		}
 		return out, nil
 	})

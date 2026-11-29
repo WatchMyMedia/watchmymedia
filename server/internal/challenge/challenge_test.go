@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -263,5 +266,30 @@ func TestMeter(t *testing.T) {
 	none.SetOverQuota(true)
 	if none.Count() != 0 || none.OverQuota() || none.Load(t.Context()) != nil {
 		t.Error("a nil meter counts")
+	}
+}
+
+// siteverify is asked with the secret key in the form, and answers where it
+// was asked: a redirect, to its own host or another, is no answer.
+func TestSiteverifyFollowsNoRedirect(t *testing.T) {
+	t.Parallel()
+	var followed atomic.Bool
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		followed.Store(true)
+		_, _ = w.Write([]byte(`{"success":true}`))
+	}))
+	t.Cleanup(elsewhere.Close)
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redirect.Close)
+	v := NewVerifier(redirect.URL)
+	v.Errors = Errors{Rejected: ErrRejected, Unavailable: ErrUnavailable, BadSecret: ErrBadSecret}
+	v.MaxToken = 100
+	if err := v.VerifyWith(t.Context(), "secret", "a-token-from-the-widget", ""); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("a redirect -> %v", err)
+	}
+	if followed.Load() {
+		t.Error("followed the redirect with the secret key")
 	}
 }
