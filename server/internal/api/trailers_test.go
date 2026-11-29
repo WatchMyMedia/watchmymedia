@@ -7,9 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/settings"
 	"watchmymedia/server/internal/trailers"
+	"watchmymedia/server/internal/turnstile"
 )
 
 // getMovie lists a movie's YouTube trailers while Trailers from YouTube is
@@ -114,6 +116,7 @@ func TestTrailersSettingReadAtStart(t *testing.T) {
 // YouTube's frame sits beside Turnstile's in one frame-src.
 func TestContentSecurityPolicyFrames(t *testing.T) {
 	t.Parallel()
+	cloudflare := turnstile.New().Sources()
 	for _, c := range []struct {
 		turnstile, youtube bool
 		frame              string
@@ -123,7 +126,11 @@ func TestContentSecurityPolicyFrames(t *testing.T) {
 		{false, true, "frame-src https://www.youtube-nocookie.com; "},
 		{true, true, "frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com; "},
 	} {
-		csp := contentSecurityPolicy(c.turnstile, false, c.youtube)
+		check := challenge.Sources{}
+		if c.turnstile {
+			check = cloudflare
+		}
+		csp := contentSecurityPolicy(check, false, c.youtube)
 		if c.frame == "" && strings.Contains(csp, "frame-src") || c.frame != "" && !strings.Contains(csp, c.frame) {
 			t.Errorf("turnstile %v, youtube %v: %q", c.turnstile, c.youtube, csp)
 		}

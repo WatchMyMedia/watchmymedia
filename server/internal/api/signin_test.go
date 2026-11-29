@@ -11,8 +11,10 @@ import (
 	"testing"
 
 	"watchmymedia/server/internal/auth"
+	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/netguard"
+	"watchmymedia/server/internal/recaptcha"
 	"watchmymedia/server/internal/turnstile"
 )
 
@@ -64,23 +66,40 @@ func (f *fakeSiteverify) lastIP() string {
 }
 
 // newTurnstileServer is a test server whose sign-in can be put behind
-// Turnstile, checked against a fake siteverify. Turnstile starts off, so the
-// helper's own sign-in works; tests turn it on with SetKeys.
-func newTurnstileServer(t *testing.T, adjust func(*Deps)) (*testEnv, *turnstile.Verifier, *fakeSiteverify) {
+// sign-in protection, checked against fake siteverify endpoints for both
+// checks (fakeGoogle is in challenge_test.go). The gate starts off, so the
+// helper's own sign-in works; tests turn a check on with Set.
+func newTurnstileServer(t *testing.T, adjust func(*Deps)) (*testEnv, *challenge.Gate, *fakeSiteverify) {
+	srv, gate, fake, _ := newChallengeServer(t, adjust)
+	return srv, gate, fake
+}
+
+func newChallengeServer(t *testing.T, adjust func(*Deps)) (*testEnv, *challenge.Gate, *fakeSiteverify, *fakeGoogle) {
 	t.Helper()
 	fake := &fakeSiteverify{}
 	cf := httptest.NewServer(fake)
 	t.Cleanup(cf.Close)
-	v := turnstile.New()
-	v.URL = cf.URL
+	ts := turnstile.New()
+	ts.URL = cf.URL
+	google := &fakeGoogle{}
+	gs := httptest.NewServer(google)
+	t.Cleanup(gs.Close)
+	rc := recaptcha.New(challenge.NewMeter(recaptcha.FreeChecks, "auth.recaptcha.checks", nil))
+	rc.URL = gs.URL
+	gate := challenge.NewGate(ts, rc)
 	srv := newTestServerWith(t, func(d *Deps) {
-		d.Turnstile = v
-		d.Auth.SetChallenge(v)
+		d.Challenge = gate
+		d.Auth.SetChallenge(gate)
 		if adjust != nil {
 			adjust(d)
 		}
 	})
-	return srv, v, fake
+	return srv, gate, fake, google
+}
+
+// useTurnstile turns Cloudflare Turnstile on with the test site key.
+func useTurnstile(g *challenge.Gate, secret string) {
+	g.Set(g.Provider(turnstile.Name), tsPassSite, secret)
 }
 
 func post(t *testing.T, c *http.Client, url, body string, header map[string]string) (*http.Response, string) {
@@ -101,7 +120,7 @@ func post(t *testing.T, c *http.Client, url, body string, header map[string]stri
 
 func TestTurnstileSignIn(t *testing.T) {
 	t.Parallel()
-	srv, v, fake := newTurnstileServer(t, func(d *Deps) {
+	srv, gate, fake := newTurnstileServer(t, func(d *Deps) {
 		trusted, _ := netguard.Parse([]string{"127.0.0.1", "::1"})
 		admin, _ := netguard.Parse([]string{"local"})
 		d.Net = netguard.New(trusted, admin)
@@ -122,15 +141,15 @@ func TestTurnstileSignIn(t *testing.T) {
 		t.Fatalf("login while off -> %d", res.StatusCode)
 	}
 
-	v.SetKeys(tsPassSite, tsPassSecret)
+	useTurnstile(gate, tsPassSecret)
 	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/auth/status", "", &st)
-	if st.TurnstileSiteKey != tsPassSite {
-		t.Errorf("status site key = %q", st.TurnstileSiteKey)
+	if st.TurnstileSiteKey != tsPassSite || st.Challenge == nil || *st.Challenge != (ChallengeStatus{Provider: "turnstile", SiteKey: tsPassSite}) {
+		t.Errorf("status site key = %q, challenge %+v", st.TurnstileSiteKey, st.Challenge)
 	}
 	var info ServerInfo
 	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/server", "", &info)
-	if !info.Turnstile {
-		t.Error("server info does not tell apps about Turnstile")
+	if !info.Turnstile || info.Challenge != "turnstile" {
+		t.Errorf("server info does not tell apps about Turnstile: %+v", info)
 	}
 	csp := doJSON(t, srv.client, http.MethodGet, srv.URL+"/", "", nil).Header.Get("Content-Security-Policy")
 	if !strings.Contains(csp, "script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com;") || !strings.Contains(csp, "frame-src https://challenges.cloudflare.com") {
@@ -159,16 +178,21 @@ func TestTurnstileSignIn(t *testing.T) {
 		t.Errorf("wrong password with token -> %d", res.StatusCode)
 	}
 
-	v.SetKeys(tsPassSite, tsFailSecret)
+	// The newer field takes the same token.
+	if res, _ := post(t, anon, srv.URL+"/api/auth/login", strings.Replace(good, "turnstileToken", "challengeToken", 1), lan); res.StatusCode != http.StatusOK {
+		t.Errorf("with challengeToken -> %d", res.StatusCode)
+	}
+
+	useTurnstile(gate, tsFailSecret)
 	if res, _ := post(t, anon, srv.URL+"/api/auth/login", good, lan); res.StatusCode != http.StatusForbidden {
 		t.Errorf("always-fail secret -> %d", res.StatusCode)
 	}
-	// Cloudflare unreachable: sign-in fails closed with a 503.
-	v.SetKeys(tsPassSite, tsPassSecret)
+	// Cloudflare unreachable: sign-in fails closed with a 503, in its words.
+	useTurnstile(gate, tsPassSecret)
 	fake.mu.Lock()
 	fake.down = true
 	fake.mu.Unlock()
-	if res, body := post(t, anon, srv.URL+"/api/auth/login", good, lan); res.StatusCode != http.StatusServiceUnavailable || strings.Contains(body, "502") {
+	if res, body := post(t, anon, srv.URL+"/api/auth/login", good, lan); res.StatusCode != http.StatusServiceUnavailable || strings.Contains(body, "502") || !strings.Contains(body, "could not reach Cloudflare") {
 		t.Errorf("Cloudflare down -> %d %s", res.StatusCode, body)
 	}
 	fake.mu.Lock()
@@ -192,8 +216,8 @@ func TestTurnstileSignIn(t *testing.T) {
 
 func TestTurnstileDisabledByConfig(t *testing.T) {
 	t.Parallel()
-	srv, v, _ := newTurnstileServer(t, func(d *Deps) { d.Turnstile.Disabled = true })
-	v.SetKeys(tsPassSite, tsPassSecret)
+	srv, gate, _ := newTurnstileServer(t, func(d *Deps) { d.Challenge.Disabled = true })
+	useTurnstile(gate, tsPassSecret)
 	if res, _ := post(t, &http.Client{}, srv.URL+"/api/auth/login", `{"name":"admin","password":"password1"}`, nil); res.StatusCode != http.StatusOK {
 		t.Errorf("login while disabled -> %d", res.StatusCode)
 	}
@@ -202,15 +226,18 @@ func TestTurnstileDisabledByConfig(t *testing.T) {
 	if s.Turnstile.Enabled || !s.Turnstile.Disabled || s.Turnstile.SiteKey != tsPassSite {
 		t.Errorf("settings = %+v", s.Turnstile)
 	}
+	if c := s.Challenge; c == nil || c.Enabled || !c.Disabled || c.Provider != "turnstile" || c.SiteKey != tsPassSite {
+		t.Errorf("challenge settings = %+v", c)
+	}
 }
 
 func TestTurnstileSetup(t *testing.T) {
 	t.Parallel()
-	srv, v, _ := newTurnstileServer(t, nil)
+	srv, gate, _ := newTurnstileServer(t, nil)
 	if err := srv.q.DeleteUser(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
-	v.SetKeys(tsPassSite, tsPassSecret)
+	useTurnstile(gate, tsPassSecret)
 	anon := &http.Client{}
 	if res, _ := post(t, anon, srv.URL+"/api/setup", `{"name":"owner","password":"password1"}`, nil); res.StatusCode != http.StatusForbidden {
 		t.Errorf("setup without token -> %d", res.StatusCode)
@@ -218,7 +245,7 @@ func TestTurnstileSetup(t *testing.T) {
 	if res, _ := post(t, anon, srv.URL+"/api/setup", `{"name":"owner","password":"short12","turnstileToken":"`+turnstile.DummyToken+`"}`, nil); res.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("setup with a 7-character password -> %d", res.StatusCode)
 	}
-	if res, _ := post(t, anon, srv.URL+"/api/setup", `{"name":"owner","password":"password1","turnstileToken":"`+turnstile.DummyToken+`"}`, nil); res.StatusCode != http.StatusCreated {
+	if res, _ := post(t, anon, srv.URL+"/api/setup", `{"name":"owner","password":"password1","challengeToken":"`+turnstile.DummyToken+`"}`, nil); res.StatusCode != http.StatusCreated {
 		t.Errorf("setup with token -> %d", res.StatusCode)
 	}
 }
@@ -289,7 +316,7 @@ func TestTurnstileSettings(t *testing.T) {
 
 func TestTurnstileKeysFromConfig(t *testing.T) {
 	t.Parallel()
-	srv, _, _ := newTurnstileServer(t, func(d *Deps) { d.Turnstile.Fixed = true })
+	srv, _, _ := newTurnstileServer(t, func(d *Deps) { d.Challenge.Fixed = true })
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPut, srv.URL+"/api/settings", strings.NewReader(`{"turnstile":{"siteKey":""}}`))
 	req.Header.Set("Content-Type", "application/json")
 	res, err := srv.client.Do(req)

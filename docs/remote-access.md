@@ -110,8 +110,9 @@ router supports NAT loopback (hairpin NAT); otherwise use Tailscale or the LAN a
 **Keeping the home network safe.** Only Caddy faces the internet. The server runs as
 a regular user with read-only media mounts. Admin settings, user management and
 first-run setup refuse internet clients, so finish setup before you forward ports.
-Use strong passwords and pull updates regularly. Consider turning on Cloudflare
-Turnstile for the sign-in page (see [Sign-in protection](accounts-and-security.md#sign-in-protection)). For extra isolation, put the server
+Use strong passwords and pull updates regularly. Consider turning on sign-in
+protection, Cloudflare Turnstile or Google reCAPTCHA, for the sign-in page (see
+[Sign-in protection](accounts-and-security.md#sign-in-protection)). For extra isolation, put the server
 on its own VLAN or guest network so a compromised server cannot reach your other
 devices.
 

@@ -24,6 +24,7 @@ import (
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/artwork"
 	"watchmymedia/server/internal/auth"
+	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/integrations"
@@ -46,7 +47,6 @@ import (
 	"watchmymedia/server/internal/tmdb"
 	"watchmymedia/server/internal/trailers"
 	"watchmymedia/server/internal/trickplay"
-	"watchmymedia/server/internal/turnstile"
 	"watchmymedia/server/internal/updates"
 	"watchmymedia/server/internal/upload"
 	"watchmymedia/server/internal/watchstate"
@@ -116,9 +116,10 @@ type Deps struct {
 	// Discovery re-announces the server when it is renamed; nil when the
 	// local network announcement is off.
 	Discovery interface{ Rename(name string) }
-	// Turnstile is the bot check on sign-in, also given to Auth; nil or
-	// without keys, it is off.
-	Turnstile *turnstile.Verifier
+	// Challenge is sign-in protection, the bot check on sign-in (Cloudflare
+	// Turnstile or Google reCAPTCHA), also given to Auth; nil or without
+	// keys, it is off.
+	Challenge *challenge.Gate
 	// Cast is casting to Google Cast receivers; the zero value is off.
 	Cast CastOptions
 	// Updates checks for a newer release when an admin asks; nil, or
@@ -212,7 +213,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	r.Use(deps.Net.Middleware)
 	r.Use(apiCORS(deps.Cast))
 	r.Use(sameOrigin(castTrusted(deps.Cast)))
-	r.Use(securityHeaders(deps.HSTS, deps.Turnstile, deps.Cast.Enabled && deps.Cast.AppID != "", deps.Trailers.YouTube))
+	r.Use(securityHeaders(deps.HSTS, deps.Challenge, deps.Cast.Enabled && deps.Cast.AppID != "", deps.Trailers.YouTube))
 	r.Use(requestLogger(deps.Log))
 	r.Use(adminAuditLogger(deps.Log))
 	r.Use(compress)

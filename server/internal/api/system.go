@@ -199,7 +199,15 @@ type HealthOutput struct {
 // addPasskey, startPasskeyConfirm, confirmPasskey), listPasskeys,
 // renamePasskey, removePasskey and removeUserPasskeys; changePassword's
 // current is optional after confirmPasskey; resetUserPassword's
-// removePasskeys; Account.passkeys.
+// removePasskeys; Account.passkeys. Sign-in protection can also be Google
+// reCAPTCHA's "I'm not a robot" checkbox in place of Cloudflare Turnstile,
+// one at a time: ServerInfo.turnstile still means a check is on, whichever
+// it is, so released apps keep signing in by pairing, and
+// ServerInfo.challenge names it; AuthStatus.challenge (provider, siteKey),
+// with turnstileSiteKey set only for Turnstile; challengeToken on login and
+// setup, beside turnstileToken; Settings.challenge (with Google's monthly
+// count and whether it is used up), the challenge update of updateSettings,
+// which switches the check, and checkChallenge.
 const APILevel = 36
 
 // ServerInfo identifies the server to apps before anyone signs in.
@@ -212,7 +220,8 @@ type ServerInfo struct {
 	Version       string `json:"version"`
 	APILevel      int    `json:"apiLevel" doc:"Apps compare this with the level they need."`
 	SetupRequired bool   `json:"setupRequired" doc:"No account exists yet; finish setup in a browser."`
-	Turnstile     bool   `json:"turnstile" doc:"Password sign-in needs a Cloudflare Turnstile check, which only the web page can show: sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone)."`
+	Turnstile     bool   `json:"turnstile" doc:"Password sign-in needs a check that only the web page can show (sign-in protection: Cloudflare Turnstile or Google reCAPTCHA, whichever is on): sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone)."`
+	Challenge     string `json:"challenge,omitempty" required:"false" doc:"Which check turnstile is: turnstile or recaptcha. A plain string; ignore values you don't know. Absent while sign-in protection is off, and on older servers."`
 	Casting       bool   `json:"casting" required:"false" doc:"The server issues cast tokens (POST /auth/cast-token), so apps may offer casting."`
 	CastAppID     string `json:"castAppId,omitempty" doc:"The Google Cast receiver application the web UI launches; absent when it shows no Cast button."`
 	Passkeys      bool   `json:"passkeys,omitempty" required:"false" doc:"Someone has a passkey for the address this request came to. Passkeys work in a browser only, so apps offer to sign in through the server's own page (/auth/pair, opening linkPath), where a passkey or the password works. Absent on older servers and while passkeys are off."`
@@ -262,7 +271,9 @@ func registerSystem(h huma.API, deps Deps) {
 			}
 			out.Body.SetupRequired = need
 		}
-		out.Body.Turnstile = deps.Turnstile.Required()
+		if p, _ := deps.Challenge.On(); p != nil {
+			out.Body.Turnstile, out.Body.Challenge = true, p.Name()
+		}
 		if deps.Auth != nil {
 			out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, host(ctx, deps))
 		}

@@ -10,6 +10,8 @@ import (
 	"os"
 	"sync/atomic"
 	"testing"
+
+	"watchmymedia/server/internal/challenge"
 )
 
 // Cloudflare's published test keys.
@@ -29,7 +31,7 @@ func fake(t *testing.T, seen *[]url.Values) *httptest.Server {
 		if seen != nil {
 			*seen = append(*seen, r.PostForm)
 		}
-		var out result
+		var out challenge.Reply
 		switch r.PostForm.Get("secret") {
 		case passSecret:
 			out.Success = r.PostForm.Get("response") == DummyToken
@@ -47,32 +49,6 @@ func fake(t *testing.T, seen *[]url.Values) *httptest.Server {
 	return srv
 }
 
-func TestOffUntilBothKeys(t *testing.T) {
-	v := New()
-	if v.Required() || v.SiteKey() != "" {
-		t.Fatal("on without keys")
-	}
-	if err := v.Verify(context.Background(), "", ""); err != nil {
-		t.Errorf("verify while off -> %v", err)
-	}
-	v.SetKeys(passSite, "")
-	if v.Required() {
-		t.Error("on without a secret")
-	}
-	v.SetKeys(passSite, passSecret)
-	if !v.Required() || v.SiteKey() != passSite {
-		t.Error("off with both keys")
-	}
-	v.Disabled = true
-	if v.Required() || v.SiteKey() != "" {
-		t.Error("on while disabled")
-	}
-	var nilV *Verifier
-	if nilV.Required() {
-		t.Error("nil verifier on")
-	}
-}
-
 func TestVerify(t *testing.T) {
 	var seen []url.Values
 	srv := fake(t, &seen)
@@ -80,8 +56,7 @@ func TestVerify(t *testing.T) {
 	v.URL = srv.URL
 	ctx := context.Background()
 
-	v.SetKeys(passSite, passSecret)
-	if err := v.Verify(ctx, DummyToken, "198.51.100.7"); err != nil {
+	if err := v.VerifyWith(ctx, passSecret, DummyToken, "198.51.100.7"); err != nil {
 		t.Fatalf("passing token -> %v", err)
 	}
 	if got := seen[0].Get("remoteip"); got != "198.51.100.7" {
@@ -92,22 +67,20 @@ func TestVerify(t *testing.T) {
 	}
 	// A missing or oversized token is refused without asking Cloudflare.
 	n := len(seen)
-	if err := v.Verify(ctx, "", ""); !errors.Is(err, ErrRejected) {
+	if err := v.VerifyWith(ctx, passSecret, "", ""); !errors.Is(err, ErrRejected) {
 		t.Errorf("no token -> %v", err)
 	}
-	if err := v.Verify(ctx, string(make([]byte, maxTokenLen+1)), ""); !errors.Is(err, ErrRejected) {
+	if err := v.VerifyWith(ctx, passSecret, string(make([]byte, maxTokenLen+1)), ""); !errors.Is(err, ErrRejected) {
 		t.Errorf("huge token -> %v", err)
 	}
 	if len(seen) != n {
 		t.Error("asked Cloudflare about a missing token")
 	}
 
-	v.SetKeys(passSite, failSecret)
-	if err := v.Verify(ctx, DummyToken, ""); !errors.Is(err, ErrRejected) {
+	if err := v.VerifyWith(ctx, failSecret, DummyToken, ""); !errors.Is(err, ErrRejected) {
 		t.Errorf("failing secret -> %v", err)
 	}
-	v.SetKeys(passSite, "0xunknownsecret00000000")
-	if err := v.Verify(ctx, DummyToken, ""); !errors.Is(err, ErrUnavailable) {
+	if err := v.VerifyWith(ctx, "0xunknownsecret00000000", DummyToken, ""); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("unknown secret -> %v", err)
 	}
 }
@@ -121,15 +94,14 @@ func TestUnreachableFailsClosed(t *testing.T) {
 	t.Cleanup(srv.Close)
 	v := New()
 	v.URL = srv.URL
-	v.SetKeys(passSite, passSecret)
-	if err := v.Verify(context.Background(), DummyToken, ""); !errors.Is(err, ErrUnavailable) {
+	if err := v.VerifyWith(context.Background(), passSecret, DummyToken, ""); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("5xx -> %v", err)
 	}
 	if calls.Load() != 2 {
 		t.Errorf("%d calls, want one retry", calls.Load())
 	}
 	srv.Close()
-	if err := v.Verify(context.Background(), DummyToken, ""); !errors.Is(err, ErrUnavailable) {
+	if err := v.VerifyWith(context.Background(), passSecret, DummyToken, ""); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("connection refused -> %v", err)
 	}
 }
@@ -150,10 +122,15 @@ func TestCheckSecret(t *testing.T) {
 }
 
 func TestValidKey(t *testing.T) {
+	v := New()
 	for _, k := range []string{passSite, passSecret, "0x4AAAAAAABkMYinukE8nzY"} {
-		if !ValidKey(k) {
+		if !ValidKey(k) || !v.Recognizes(k) {
 			t.Errorf("%q refused", k)
 		}
+	}
+	// Google's keys pass the loose shape, but aren't Cloudflare's own.
+	if google := "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"; !ValidKey(google) || v.Recognizes(google) {
+		t.Errorf("a reCAPTCHA key: valid %v, recognized %v", ValidKey(google), v.Recognizes(google))
 	}
 	for _, k := range []string{"", "short", "has space 0000000000", `"><script>`} {
 		if ValidKey(k) {
@@ -170,12 +147,10 @@ func TestCloudflare(t *testing.T) {
 	}
 	v := New()
 	ctx := context.Background()
-	v.SetKeys(passSite, passSecret)
-	if err := v.Verify(ctx, DummyToken, "198.51.100.7"); err != nil {
+	if err := v.VerifyWith(ctx, passSecret, DummyToken, "198.51.100.7"); err != nil {
 		t.Errorf("always-pass secret -> %v", err)
 	}
-	v.SetKeys(passSite, failSecret)
-	if err := v.Verify(ctx, DummyToken, ""); !errors.Is(err, ErrRejected) {
+	if err := v.VerifyWith(ctx, failSecret, DummyToken, ""); !errors.Is(err, ErrRejected) {
 		t.Errorf("always-fail secret -> %v", err)
 	}
 	if err := v.CheckSecret(ctx, failSecret); err != nil {

@@ -1,0 +1,267 @@
+package challenge
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"sync"
+	"testing"
+	"time"
+)
+
+// check is a provider that passes the token "ok".
+type check struct{ name string }
+
+func (c check) Name() string           { return c.name }
+func (c check) Words() Words           { return Words{Product: c.name, Company: "Example"} }
+func (c check) ValidKey(string) bool   { return true }
+func (c check) Recognizes(string) bool { return false }
+func (c check) Sources() Sources       { return Sources{} }
+func (c check) Meter() *Meter          { return nil }
+func (c check) CheckSecret(context.Context, string) error {
+	return nil
+}
+
+func (c check) VerifyWith(_ context.Context, secret, token, _ string) error {
+	if token == "ok" && secret != "" {
+		return nil
+	}
+	return NewFailure(ErrRejected, c.name+" says no")
+}
+
+// store is Settings in memory.
+type store struct {
+	mu     sync.Mutex
+	values map[string]string
+	sets   int
+	fail   error
+}
+
+func (s *store) Get(_ context.Context, key, def string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v, ok := s.values[key]; ok {
+		return v, nil
+	}
+	return def, nil
+}
+
+func (s *store) Set(ctx context.Context, key, value string) error {
+	return s.SetMany(ctx, map[string]string{key: value})
+}
+
+func (s *store) SetMany(_ context.Context, values map[string]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return s.fail
+	}
+	s.sets++
+	if s.values == nil {
+		s.values = map[string]string{}
+	}
+	for k, v := range values {
+		if v == "" {
+			delete(s.values, k)
+		} else {
+			s.values[k] = v
+		}
+	}
+	return nil
+}
+
+func (s *store) snapshot() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.values)
+}
+
+var (
+	first  = check{"turnstile"}
+	second = check{"recaptcha"}
+)
+
+func TestGateOffUntilBothKeys(t *testing.T) {
+	t.Parallel()
+	g := NewGate(first, second)
+	if g.Required() {
+		t.Fatal("on without keys")
+	}
+	if p, site := g.On(); p != nil || site != "" {
+		t.Errorf("on = %v %q", p, site)
+	}
+	if err := g.Verify(t.Context(), "", ""); err != nil {
+		t.Errorf("verify while off -> %v", err)
+	}
+	g.Set(second, "site", "")
+	if g.Required() {
+		t.Error("on without a secret")
+	}
+	g.Set(second, "site", "secret")
+	if p, site := g.On(); p != second || site != "site" || !g.Required() {
+		t.Errorf("on = %v %q", p, site)
+	}
+	if err := g.Verify(t.Context(), "ok", ""); err != nil {
+		t.Errorf("verify -> %v", err)
+	}
+	if err := g.Verify(t.Context(), "nope", ""); !errors.Is(err, ErrRejected) || Public(err) != "recaptcha says no" {
+		t.Errorf("verify a bad token -> %v", err)
+	}
+	g.Disabled = true
+	if p, _ := g.On(); g.Required() || p != nil {
+		t.Error("on while disabled")
+	}
+	// The keys stay as set, for Settings to show.
+	if p, site, secret := g.Keys(); p != second || site != "site" || secret != "secret" {
+		t.Errorf("keys while disabled = %v %q %q", p, site, secret)
+	}
+	var none *Gate
+	if none.Required() || none.Verify(t.Context(), "", "") != nil || none.Providers() != nil || none.Provider("turnstile") != nil {
+		t.Error("a nil gate is on")
+	}
+	if g.Provider("recaptcha") != second || g.Provider("other") != nil {
+		t.Error("Provider by name")
+	}
+}
+
+// Saving one check's keys forgets the other's in the same write, so at most
+// one pair is ever saved; a refused write leaves the check that was on.
+func TestGateSaveSwitches(t *testing.T) {
+	t.Parallel()
+	s := &store{}
+	g := NewGate(first, second)
+	if err := g.Save(t.Context(), s, first, "ts-site", "ts-secret"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"auth.turnstile.site_key": "ts-site", "auth.turnstile.secret_key": "ts-secret"}
+	if got := s.snapshot(); !maps.Equal(got, want) {
+		t.Errorf("saved %v", got)
+	}
+	if err := g.Save(t.Context(), s, second, "rc-site", "rc-secret"); err != nil {
+		t.Fatal(err)
+	}
+	want = map[string]string{"auth.recaptcha.site_key": "rc-site", "auth.recaptcha.secret_key": "rc-secret"}
+	if got := s.snapshot(); !maps.Equal(got, want) || s.sets != 2 {
+		t.Errorf("after switching: %v in %d writes", got, s.sets)
+	}
+	if p, _ := g.On(); p != second {
+		t.Errorf("on = %v", p)
+	}
+	s.fail = errors.New("disk full")
+	if err := g.Save(t.Context(), s, first, "ts-site", "ts-secret"); err == nil {
+		t.Fatal("saved through a failed write")
+	}
+	if p, _ := g.On(); p != second {
+		t.Errorf("a failed switch left %v on", p)
+	}
+	s.fail = nil
+	if err := g.Save(t.Context(), s, nil, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.snapshot(); len(got) != 0 || g.Required() {
+		t.Errorf("turning off left %v, on %v", got, g.Required())
+	}
+}
+
+// A database edited by hand can hold two pairs: the first provider wins.
+func TestGateLoad(t *testing.T) {
+	t.Parallel()
+	s := &store{values: map[string]string{
+		"auth.turnstile.site_key": "ts-site", "auth.turnstile.secret_key": "ts-secret",
+		"auth.recaptcha.site_key": "rc-site", "auth.recaptcha.secret_key": "rc-secret",
+	}}
+	g := NewGate(first, second)
+	ignored, err := g.Load(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, site := g.On(); p != first || site != "ts-site" || len(ignored) != 1 || ignored[0] != second {
+		t.Errorf("on %v %q, ignored %v", p, site, ignored)
+	}
+	// A half pair counts as none.
+	s = &store{values: map[string]string{"auth.turnstile.site_key": "ts-site", "auth.recaptcha.site_key": "rc-site", "auth.recaptcha.secret_key": "rc-secret"}}
+	ignored, err = g.Load(t.Context(), s)
+	if p, _ := g.On(); err != nil || p != second || len(ignored) != 0 {
+		t.Errorf("on %v, ignored %v, %v", p, ignored, err)
+	}
+	if ignored, err := g.Load(t.Context(), &store{}); err != nil || len(ignored) != 0 || g.Required() {
+		t.Errorf("nothing saved: on %v, %v", g.Required(), err)
+	}
+}
+
+func TestPublic(t *testing.T) {
+	t.Parallel()
+	own := NewFailure(ErrOverQuota, "the company's words")
+	wrapped := fmt.Errorf("%w (Over free quota)", own)
+	if Public(wrapped) != "the company's words" || !errors.Is(wrapped, ErrUnavailable) || !errors.Is(wrapped, ErrOverQuota) || errors.Is(wrapped, ErrRejected) {
+		t.Errorf("Public = %q", Public(wrapped))
+	}
+	if Public(fmt.Errorf("%w: detail", ErrRejected)) != ErrRejected.Error() {
+		t.Error("a bare kind")
+	}
+}
+
+func TestSendable(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		token string
+		ok    bool
+	}{{"", false}, {"   ", false}, {" abc ", true}, {"abcd", true}, {"abcde", false}} {
+		if got, ok := Sendable(c.token, 4); ok != c.ok || ok && got != "abc" && got != "abcd" {
+			t.Errorf("%q -> %q %v", c.token, got, ok)
+		}
+	}
+}
+
+// The month's count is saved at most once a minute and starts again each
+// calendar month.
+func TestMeter(t *testing.T) {
+	t.Parallel()
+	s := &store{}
+	clock := time.Date(2026, 11, 30, 23, 58, 0, 0, time.UTC)
+	m := NewMeter(10000, "auth.recaptcha.checks", s)
+	m.now = func() time.Time { return clock }
+	for range 3 {
+		m.Add(t.Context())
+	}
+	if m.Count() != 3 || s.sets != 1 || s.snapshot()["auth.recaptcha.checks"] != "2026-11 1" {
+		t.Errorf("count %d, %d writes, saved %q", m.Count(), s.sets, s.snapshot()["auth.recaptcha.checks"])
+	}
+	clock = clock.Add(time.Minute)
+	m.Add(t.Context())
+	if s.snapshot()["auth.recaptcha.checks"] != "2026-11 4" || s.sets != 2 {
+		t.Errorf("a minute on: saved %q in %d writes", s.snapshot()["auth.recaptcha.checks"], s.sets)
+	}
+	// A restart reads it back.
+	again := NewMeter(10000, "auth.recaptcha.checks", s)
+	again.now = m.now
+	if err := again.Load(t.Context()); err != nil || again.Count() != 4 {
+		t.Errorf("loaded %d, %v", again.Count(), err)
+	}
+	// December starts from nothing, read or counted.
+	clock = clock.Add(2 * time.Minute)
+	if m.Count() != 0 {
+		t.Errorf("December's count = %d", m.Count())
+	}
+	if err := again.Load(t.Context()); err != nil || again.Count() != 0 {
+		t.Errorf("November's count read in December: %d, %v", again.Count(), err)
+	}
+	m.Add(t.Context())
+	if m.Count() != 1 || s.snapshot()["auth.recaptcha.checks"] != "2026-12 1" {
+		t.Errorf("December: %d, saved %q", m.Count(), s.snapshot()["auth.recaptcha.checks"])
+	}
+	if err := NewMeter(1, "k", &store{values: map[string]string{"k": "garbage"}}).Load(t.Context()); err == nil {
+		t.Error("read a garbled count")
+	}
+	m.SetOverQuota(true)
+	if !m.OverQuota() {
+		t.Error("over quota not kept")
+	}
+	var none *Meter
+	none.Add(t.Context())
+	none.SetOverQuota(true)
+	if none.Count() != 0 || none.OverQuota() || none.Load(t.Context()) != nil {
+		t.Error("a nil meter counts")
+	}
+}
