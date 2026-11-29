@@ -35,7 +35,8 @@ import media.watchmy.client.model.offersPasskeys
  *   Where the server has passkeys at this address ([offersPasskeys]), the
  *   form offers Sign in with a passkey ([signInWithPasskey]): the same code
  *   sign-in, on the server's own page, which a passkey works on and the app
- *   can't ask for one itself. The page opens once the code is in.
+ *   can't ask for one itself. The page opens once the code is in. A device signed out learns of passkeys added since it signed in
+ *   when the screen shows ([checkServer]).
  *
  * A server with no accounts yet sends the person to its web page to make the
  * first one. Success needs no event: [AuthRepository.user] changes and the
@@ -94,6 +95,7 @@ class SignInViewModel(
     val deviceName: StateFlow<String> = auth.deviceName
 
     private var pairing: Job? = null
+    private var checkingServer: Job? = null
 
     init {
         viewModelScope.launch {
@@ -158,6 +160,27 @@ class SignInViewModel(
                     }
                 }
                 .onFailure { e -> _state.update { it.copy(checking = false, error = if (quiet) null else errorMessage(e, "Couldn't reach the server.")) } }
+        }
+    }
+
+    /**
+     * Asks the server again what it says of itself (GET /api/server), once
+     * when the sign-in screen shows and again each time the app comes back
+     * to it: a device signed out hears nothing else from the server, so a
+     * passkey added since (or the browser check turned on) would never show.
+     * Taken only from the server in use, at the address it was asked at, and
+     * while nobody is signed in; it says nothing when the server doesn't
+     * answer. A change of passkeys alone keeps what was typed.
+     */
+    fun checkServer() {
+        val current = servers.current.value?.server ?: return
+        // A server with no accounts yet is asked by checkSetup, on the same return to the app.
+        if (auth.user.value != null || _state.value.setupRequired || checkingServer?.isActive == true) return
+        checkingServer = viewModelScope.launch {
+            attempt { servers.probe(current.baseUrl) }.onSuccess { fresh ->
+                val now = servers.current.value?.server
+                if (auth.user.value == null && fresh.id == current.id && now == current && fresh.baseUrl == current.baseUrl && fresh != current) servers.select(fresh)
+            }
         }
     }
 

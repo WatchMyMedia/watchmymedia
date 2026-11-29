@@ -195,6 +195,38 @@ class SignInViewModelTest {
         assertFalse("the password signs in", vm.state.value.codeSignIn)
     }
 
+    @Test fun `a passkey added while this device is signed out shows once the screen asks the server again`() = runTest {
+        val servers = FakeServerRepository(signedIn = false)
+        val vm = SignInViewModel(auth, servers)
+        // Chosen before anyone had a passkey for it: signed out, nothing else would tell this device.
+        servers.select(MediaServer.copy(passkeys = false))
+        vm.setName("sam")
+        vm.setPassword("secret")
+        assertFalse(vm.state.value.passkeyButton)
+        vm.checkServer()
+        advanceUntilIdle()
+        assertTrue("the server says someone has one now", vm.state.value.passkeyButton)
+        assertTrue("the saved server knows too", servers.current.value!!.server.passkeys)
+        assertEquals("what was typed stays", "sam", vm.state.value.name)
+        assertEquals("secret", vm.state.value.password)
+    }
+
+    @Test fun `asking the server again takes nothing from another server at its address, nor once signed in`() = runTest {
+        val servers = AnswersAs(MediaServer.copy(passkeys = false), MediaServer.copy(id = "someone-else"))
+        val vm = SignInViewModel(auth, servers)
+        vm.checkServer()
+        advanceUntilIdle()
+        assertFalse("another server's word isn't this one's", vm.state.value.passkeyButton)
+        assertEquals(0, servers.selected)
+
+        val same = AnswersAs(MediaServer.copy(passkeys = false), MediaServer)
+        val signedIn = SignInViewModel(auth, same)
+        auth.signIn("sam", "password")
+        signedIn.checkServer()
+        advanceUntilIdle()
+        assertEquals("signed in, the sign-in screen isn't showing", 0, same.probed)
+    }
+
     @Test fun `a switch to another server while a passkey code waits on the page starts over, and that code signs nothing in`() = runTest {
         val servers = FakeServerRepository(signedIn = false)
         val vm = SignInViewModel(auth, servers)
@@ -310,6 +342,21 @@ class SignInViewModelTest {
         assertEquals("", vm.state.value.password)
         assertTrue("a sign-in clears the password", vm.state.value.revision > first)
     }
+}
+
+/** A server in use that answers GET /api/server as [answer], counting what it was asked. */
+private class AnswersAs(server: Server, private val answer: Server) : ServerRepository {
+    var probed = 0
+    var selected = 0
+    override val discovered: Flow<List<DiscoveredServer>> = flowOf(emptyList())
+    override val current = MutableStateFlow<SavedServer?>(SavedServer(server, null, false, 0))
+    override val saved: Flow<List<SavedServer>> = current.map { listOfNotNull(it) }
+    override suspend fun probe(address: String): Server = answer.also { probed++ }
+    override suspend fun select(server: Server) {
+        selected++
+        current.value = SavedServer(server, null, false, 0)
+    }
+    override suspend fun forget(serverId: String) = Unit
 }
 
 /** One server with no accounts until [setUp]. */

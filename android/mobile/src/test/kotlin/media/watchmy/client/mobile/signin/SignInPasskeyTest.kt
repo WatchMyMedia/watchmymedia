@@ -104,4 +104,11 @@ class SignInPasskeyTest {
         compose.onNodeWithTag(TestTags.SIGN_IN_PASSKEY).assertDoesNotExist()
         compose.onNodeWithText(PasskeyWords.USE_PASSWORD).assertDoesNotExist()
     }
+
+    @Test fun `a passkey added since this phone signed out shows when the screen comes up`() {
+        // Saved before anyone had a passkey for it; the server says it has one now.
+        show(MediaServer.copy(passkeys = false))
+        compose.waitForIdle()
+        compose.onNodeWithTag(TestTags.SIGN_IN_PASSKEY).assertExists()
+    }
 }

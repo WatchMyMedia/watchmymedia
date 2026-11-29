@@ -129,6 +129,11 @@ fun SignInScreen(onSwitchServer: () -> Unit, linkTv: DeepLink.LinkTv? = null, on
         if (state.setupRequired) vm.checkSetup(quiet = true)
         onPauseOrDispose {}
     }
+    // Shown, and back in the app: what the server says of itself now, a passkey added since for one.
+    LifecycleResumeEffect(vm) {
+        vm.checkServer()
+        onPauseOrDispose {}
+    }
     // The server's sign-in or link page, over the app; a device with no browser at all says so.
     val context = LocalContext.current
     var noBrowser by remember { mutableStateOf(false) }
