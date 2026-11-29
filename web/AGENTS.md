@@ -198,6 +198,13 @@ the user asks in this conversation; see Authority in the root file.
   their problem type first (`src/api/problems.ts`), then by status and
   words for servers without one. Say "passkey", lower case; never WebAuthn,
   FIDO or biometric.
+- **The link page** (`/link?code=…`, which goes on to Link a TV's Check
+  it's yours): a TV's QR code and the apps open it, and an app's link for
+  its own sign-in adds `from=app`, which goes along. When this page signed
+  in on that visit for that code, it signs out once the code is approved,
+  and the sign-in page says the app is signing in; a browser that arrived
+  signed in, and any link without the flag, change nothing. The rule and
+  what the page remembers (in memory only) are `src/lib/appLink.ts`.
 - **Sign-in protection's checks** (Cloudflare Turnstile, Google
   reCAPTCHA): their names and widget sizes are `src/lib/checkProviders.ts`;
   the code that loads the companies' scripts and draws a widget is

@@ -175,6 +175,13 @@ describe('Link a TV', () => {
     expect(linkRedirect(undefined)).toBe('/settings/account/link')
     expect(linkRedirect('ABC')).toBe('/settings/account/link')
   })
+  it('carries an app’s from=app to Check it’s yours, and nowhere else', () => {
+    expect(linkRedirect('abc-234', 'app')).toBe('/settings/account/link/ABC234?from=app')
+    expect(linkHref('check', 'ABC234', 'app')).toBe('/settings/account/link/ABC234?from=app')
+    expect(linkHref('done', 'ABC234', 'app')).toBe('/settings/account/link/ABC234/done')
+    expect(linkHref('code', undefined, 'app')).toBe('/settings/account/link')
+    expect(linkRedirect('ABC', 'app')).toBe('/settings/account/link')
+  })
   it('counts what is left to type', () => {
     expect(codeHint('ABC2')).toBe('Six characters. Two more to go.')
     expect(codeHint('ABC23')).toBe('Six characters. One more to go.')

@@ -8,6 +8,7 @@ import type { components } from '../api/schema'
 import { automaticAvailable, type LanguageDraft } from './languagePreferences'
 import { languageName } from './format'
 import { resolveStep, type FlowStep } from './flowSteps'
+import { CODE_LENGTH, isCode, normalizeCode } from './pairing'
 import { passkeyCount, type PasskeyFailure, type PasskeySupport } from './passkeys'
 
 type MediaRequest = components['schemas']['MediaRequest']
@@ -408,16 +409,6 @@ export function removeWords(p: Pick<Passkey, 'name' | 'site'>, total: number, to
 
 // ─── Link a TV ─────────────────────────────────────────────────────────────
 
-export const CODE_LENGTH = 6
-
-/** Codes are shown in capitals and may be typed with spaces or dashes. */
-export function normalizeCode(code: string): string {
-  return code.toUpperCase().replace(/[\s-]/g, '')
-}
-
-export function isCode(code: string | undefined): code is string {
-  return !!code && /^[A-Z0-9]{6}$/.test(code)
-}
 
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six']
 
@@ -444,16 +435,21 @@ export function linkStep(params: { step?: string; rest?: string }): { step: Link
   return { step: 'check', code }
 }
 
-/** The address a step of Link a TV lives at. */
-export function linkHref(step: LinkStep, code?: string): string {
+/**
+ * The address a step of Link a TV lives at. Check it's yours keeps
+ * `from=app`, which a phone or tablet app's own link carries
+ * (lib/appLink.ts); the other steps have no use for it.
+ */
+export function linkHref(step: LinkStep, code?: string, from?: 'app'): string {
   if (step === 'code' || !isCode(code)) return '/settings/account/link'
-  return step === 'done' ? `/settings/account/link/${code}/done` : `/settings/account/link/${code}`
+  if (step === 'done') return `/settings/account/link/${code}/done`
+  return `/settings/account/link/${code}${from === 'app' ? '?from=app' : ''}`
 }
 
-/** Where /link, which a TV's QR code opens with ?code=, goes now: the second step. */
-export function linkRedirect(code: string | undefined): string {
+/** Where /link, which a TV's QR code and the apps open with ?code=, goes now: the second step, still saying whether an app opened it. */
+export function linkRedirect(code: string | undefined, from?: 'app'): string {
   const c = code ? normalizeCode(code) : ''
-  return isCode(c) ? linkHref('check', c) : linkHref('code')
+  return isCode(c) ? linkHref('check', c, from) : linkHref('code')
 }
 
 export type LinkProblem = Notice & { kind: 'missing' | 'expired' | 'approved' | 'other' }

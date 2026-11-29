@@ -8,9 +8,10 @@ import { Button, Card, Field, LoadingRows, Message, Outcome, fieldInput } from '
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { errorText, useGo } from '../../../components/settings/hooks'
 import type { FlowStep } from '../../../lib/flowSteps'
-import { APP_LINK, onAppPlatform, pairingKind } from '../../../lib/pairing'
+import { forgetSignedInForApp, forgetSignedOutAfterLink, linkSearch, noteSignedOutAfterLink, signedInForApp, signsOutAfterApproval } from '../../../lib/appLink'
+import { APP_LINK, isCode, normalizeCode, onAppPlatform, pairingKind } from '../../../lib/pairing'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
-import { approveError, codeHint, isCode, linkHref, linkStep, lookupError, normalizeCode, type LinkProblem, type LinkStep } from '../../../lib/youSettings'
+import { approveError, codeHint, linkHref, linkStep, lookupError, type LinkProblem, type LinkStep } from '../../../lib/youSettings'
 
 const STEPS: readonly FlowStep[] = [
   { key: 'code', label: 'Enter the code' },
@@ -31,14 +32,16 @@ const approved = new Map<string, PairingInfo>()
  */
 export function LinkTVFlow({ params }: { params: Record<string, string> }) {
   const path = useRouterState({ select: (s) => s.location.pathname.replace(/\/+$/, '') })
+  // An app's link for its own sign-in says so (from=app), and keeps saying so here.
+  const from = useRouterState({ select: (s) => linkSearch(s.location.search).from })
   const go = useGo()
   const { step, code } = linkStep(params)
   const want = linkHref(step, code)
   useEffect(() => {
-    if (want !== path) go(want, { replace: true })
-  }, [want, path, go])
+    if (want !== path) go(linkHref(step, code, from), { replace: true })
+  }, [want, path, go, step, code, from])
   if (step === 'code' || !code) return <CodeStep />
-  return <CodeFlow key={code} code={code} step={step} />
+  return <CodeFlow key={code} code={code} step={step} fromApp={from === 'app'} />
 }
 
 function stepHref(code?: string) {
@@ -98,7 +101,7 @@ function CodeStep({ initial = '', problem, onSame }: { initial?: string; problem
   )
 }
 
-function CodeFlow({ code, step }: { code: string; step: 'check' | 'done' }) {
+function CodeFlow({ code, step, fromApp }: { code: string; step: 'check' | 'done'; fromApp: boolean }) {
   const auth = useAuth()
   const qc = useQueryClient()
   const go = useGo()
@@ -106,9 +109,24 @@ function CodeFlow({ code, step }: { code: string; step: 'check' | 'done' }) {
   const [problem, setProblem] = useState<LinkProblem | null>(null)
   const approve = useMutation({
     mutationFn: () => approvePairing(code),
-    onSuccess: (device) => {
+    onSuccess: async (device) => {
       approved.set(code, device)
       void qc.invalidateQueries({ queryKey: ['sessions'] })
+      // This browser signed in here only for the app: it signs out, and the
+      // sign-in page says the app is signing in. The address goes home, so
+      // whoever signs in next doesn't land on this code.
+      if (signsOutAfterApproval({ fromApp, code, signedInFor: signedInForApp() })) {
+        forgetSignedInForApp()
+        noteSignedOutAfterLink(device)
+        try {
+          await auth.logout()
+          go('/', { replace: true })
+          return
+        } catch {
+          // The server didn't hear it: this browser is still signed in, and Linked says what is true.
+          forgetSignedOutAfterLink()
+        }
+      }
       go(linkHref('done', code))
     },
     onError: (e) => {

@@ -1,3 +1,15 @@
+export const CODE_LENGTH = 6
+
+/** Codes are shown in capitals and may be typed with spaces or dashes. */
+export function normalizeCode(code: string): string {
+  return code.toUpperCase().replace(/[\s-]/g, '')
+}
+
+/** Six capital letters and numbers, as the server makes them. */
+export function isCode(code: string | undefined): code is string {
+  return !!code && /^[A-Z0-9]{6}$/.test(code)
+}
+
 /** What is waiting behind a pairing code, from the platform its app reported. */
 export type PairingKind = 'tv' | 'app' | 'device'
 
