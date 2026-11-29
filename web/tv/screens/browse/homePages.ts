@@ -1,6 +1,6 @@
 import type { components } from '../../../src/api/schema'
 import { plural } from '../../../src/lib/format'
-import { moreToWatch, type MoreToWatchCard, type MoreToWatchLead, type MoreToWatchOptions } from '../../../src/lib/moreToWatch'
+import { moreToWatch, type MoreToWatchCard, type MoreToWatchLead, type MoreToWatchOptions, type MoreToWatchStrip } from '../../../src/lib/moreToWatch'
 import { drawable, homeRows, titleParts, type ScreenRow } from '../../../src/lib/screenRows'
 
 // Home one row a screen (Android TV's HomePages.kt):
@@ -66,7 +66,7 @@ export function longTitle(title: string): boolean {
 
 export type HomePage =
   /** The lead over More to watch, a card from each row (none: the lead alone). */
-  | { kind: 'start'; key: 'start'; strip: MoreToWatchCard[] }
+  | { kind: 'start'; key: 'start'; strip: MoreToWatchStrip }
   /** One row under the panel of its focused card. */
   | { kind: 'row'; key: string; row: ScreenRow }
   /** Edit rows and the library's totals. */
@@ -86,10 +86,13 @@ export function homePages(lead: MoreToWatchLead | undefined, rows: readonly Scre
   return pages
 }
 
-/** Whether two strips are the same cards: the same rows, in the same order, with the same titles. */
-export function sameStrip(a: readonly MoreToWatchCard[] | undefined, b: readonly MoreToWatchCard[]): boolean {
-  return !!a && a.length === b.length && a.every((c, i) => c.key === b[i].key && c.kind === b[i].kind && (c.kind === 'live' || c.item === (b[i] as typeof c).item))
+/** Whether two strips are the same: given the same rows, in the same order, and the same cards, with the same titles. */
+export function sameStrip(a: MoreToWatchStrip | undefined, b: MoreToWatchStrip): boolean {
+  return !!a && a.rows.length === b.rows.length && a.rows.every((id, i) => id === b.rows[i]) && a.cards.length === b.cards.length
+    && a.cards.every((c, i) => sameCard(c, b.cards[i]))
 }
+
+const sameCard = (a: MoreToWatchCard, b: MoreToWatchCard) => a.key === b.key && a.kind === b.kind && (a.kind === 'live' || a.item === (b as typeof a).item)
 
 /** The focus group of a row's cards: its cards' ids are `<group>/<card key>`. */
 export function rowGroup(row: Pick<ScreenRow, 'id'>): string {

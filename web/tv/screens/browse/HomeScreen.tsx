@@ -13,7 +13,7 @@ import type { components } from '../../../src/api/schema'
 import { homeQuery, librariesQuery, liveTVCapabilitiesQuery, liveTVChannelsQuery } from '../../../src/api/queries'
 import type { LiveChannel } from '../../../src/api/liveTV'
 import { showListings } from '../../../src/lib/liveGuide'
-import type { MoreToWatchCard } from '../../../src/lib/moreToWatch'
+import type { MoreToWatchCard, MoreToWatchStrip } from '../../../src/lib/moreToWatch'
 import type { ScreenRow } from '../../../src/lib/screenRows'
 import { scopeName } from '../../app/focus'
 import { useBack, useEntry, useFocus, useKeys, useLevel34, useMediaFor, useMediaUrls, useNav, usePeers, useSession } from '../../app/hooks'
@@ -264,11 +264,12 @@ function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resu
   const root = useRef<HTMLDivElement>(null)
   const lead = resume ?? home.hero
   const live = base.channels.length > 0
-  // The strip's cards on screen: a row that answers late adds its card after them, and they keep their places.
-  const [kept, setKept] = useState<readonly MoreToWatchCard[]>()
-  const pages = useMemo(() => homePages(lead, rows, { live, kept, serverOf }), [lead, rows, live, kept])
+  // The strip on screen: while Home's rows are the same, its cards keep their places and a row that answers late
+  // adds its card after them. Kept with Home's entry, so coming back from a title finds it as it was.
+  const [before, setBefore] = useEntryState<MoreToWatchStrip | undefined>('home-strip', undefined)
+  const pages = useMemo(() => homePages(lead, rows, { live, before, serverOf }), [lead, rows, live, before])
   const strip = pages[0]?.kind === 'start' ? pages[0].strip : undefined
-  if (strip && !sameStrip(kept, strip)) setKept(strip)
+  if (strip && !sameStrip(before, strip)) setBefore(strip)
   const [pageKey, setPageKey] = useEntryState<string>('home-page', () => pageOfFocus(pages, entry?.memory.last) ?? pages[0].key)
   const index = Math.max(0, pages.findIndex((p) => p.key === pageKey))
   const [jump, setJump] = useState(false)
@@ -348,7 +349,7 @@ function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resu
   }, [pages, index, focusPage])
   // The rows on screen keep their order from now on, the strip's included: another server's late cards join their ends.
   const shown = pages[index]
-  const shownRows = useMemo(() => (shown?.kind === 'start' ? shown.strip.map((c) => c.row) : shown?.kind === 'row' ? [shown.row] : []), [shown])
+  const shownRows = useMemo(() => (shown?.kind === 'start' ? shown.strip.cards.map((c) => c.row) : shown?.kind === 'row' ? [shown.row] : []), [shown])
   useEffect(() => { onShown?.(shownRows) }, [onShown, shownRows])
 
   const listings = base.listings
@@ -377,7 +378,7 @@ function Page({ page, home, resume, rows, base, first, onTop, down, onDown }: {
   switch (page.kind) {
     case 'start': return <>
       {resume ? <ResumeHero item={resume}/> : home.hero && <PickHero hero={home.hero} rows={rows}/>}
-      {page.strip.length > 0 && <Strip picks={page.strip} base={base} down={down} onDown={onDown}/>}
+      {page.strip.cards.length > 0 && <Strip picks={page.strip.cards} base={base} down={down} onDown={onDown}/>}
     </>
     case 'row': return <RowPage row={page.row} rows={rows} base={base} autoFocus={first}/>
     case 'end': return <EndPage home={home} rows={rows} onTop={onTop}/>

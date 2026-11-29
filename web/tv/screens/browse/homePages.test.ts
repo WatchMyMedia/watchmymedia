@@ -7,7 +7,8 @@ const shows = row({ id: 'recentlyAddedShows', title: 'Recently added · TV Shows
 const live = row({ id: 'live', style: 'live', title: 'Live TV', items: undefined })
 const list = row({ id: 'list:3', title: 'Best of the 1980s' })
 const lead = resume({ fileId: 1, showId: 99, title: 'Copperline' })
-const strip = (pages: HomePage[]) => (pages[0].kind === 'start' ? pages[0].strip : [])
+const strip = (pages: HomePage[]) => (pages[0].kind === 'start' ? pages[0].strip.cards : [])
+const whole = (pages: HomePage[]) => (pages[0].kind === 'start' ? pages[0].strip : { rows: [], cards: [] })
 
 describe('Home’s screens', () => {
   it('draws Live TV’s row only when there are channels, and what the web draws besides', () => {
@@ -47,13 +48,16 @@ describe('Home’s screens', () => {
     expect(strip(homePages(pick, [picked, shows]))).toMatchObject([{ key: 'recentlyAired', item: { showId: 8 } }, { key: 'recentlyAddedShows' }])
   })
 
-  it('keeps a strip that answered late in place, and knows when it is the same', () => {
-    const before = strip(homePages(lead, [shows]))
-    const late = row({ id: 'recentlyAddedMovies', title: 'Recently added · Movies', items: [item({ id: 40 })] })
-    expect(strip(homePages(lead, [late, shows], { kept: before })).map((c) => c.key)).toEqual(['recentlyAddedShows', 'recentlyAddedMovies'])
-    expect(sameStrip(before, strip(homePages(lead, [shows])))).toBe(true)
-    expect(sameStrip(before, strip(homePages(lead, [late, shows])))).toBe(false)
-    expect(sameStrip(before, strip(homePages(lead, [{ ...shows, items: [item({ kind: 'show', id: 2 })] }])))).toBe(false)
+  it('keeps a strip whose row answered late in place, and knows when it is the same', () => {
+    const empty = row({ id: 'recentlyAddedMovies', title: 'Recently added · Movies', items: [] })
+    const before = whole(homePages(lead, [empty, shows]))
+    const late = { ...empty, items: [item({ id: 40 })] }
+    expect(strip(homePages(lead, [late, shows], { before })).map((c) => c.key)).toEqual(['recentlyAddedShows', 'recentlyAddedMovies'])
+    expect(sameStrip(before, whole(homePages(lead, [empty, shows])))).toBe(true)
+    expect(sameStrip(before, whole(homePages(lead, [late, shows])))).toBe(false)
+    expect(sameStrip(before, whole(homePages(lead, [empty, { ...shows, items: [item({ kind: 'show', id: 2 })] }])))).toBe(false)
+    // The same cards from other rows: not the same strip.
+    expect(sameStrip(before, whole(homePages(lead, [shows])))).toBe(false)
     expect(sameStrip(undefined, before)).toBe(false)
   })
 

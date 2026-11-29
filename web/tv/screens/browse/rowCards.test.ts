@@ -196,7 +196,7 @@ describe('More to watch’s cards', () => {
   const list = row({ id: 'list:3', title: 'Weekend list', items: [item({ id: 4, title: 'Paper Moons', year: 2024 })] })
   const live = row({ id: 'live', style: 'live', title: 'Live TV', items: undefined })
   const on = channel({ number: '7.1', name: 'KBAY', now: { id: 'p', title: 'The Evening Report', start: new Date(NOW - 12 * 60_000).toISOString(), end: new Date(NOW + 18 * 60_000).toISOString(), categories: [] } })
-  const cards = (c: Partial<RowContext> = {}) => moreToWatch(undefined, [cont, live, shows, aired, list], { live: true }).flatMap((p) => stripCard(p, ctx({ channels: [on], listings: true, menu: true, continueMenu: true, ...c })) ?? [])
+  const cards = (c: Partial<RowContext> = {}) => moreToWatch(undefined, [cont, live, shows, aired, list], { live: true }).cards.flatMap((p) => stripCard(p, ctx({ channels: [on], listings: true, menu: true, continueMenu: true, ...c })) ?? [])
 
   it('labels each card with its row’s name, a red dot before On now, as 16:9 cards keyed by their rows', () => {
     const all = cards()
