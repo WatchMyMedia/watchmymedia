@@ -16,7 +16,7 @@ type confirmation struct {
 }
 
 // ConfirmPassword checks the current account through the sign-in limiter,
-// without Turnstile, and confirms only this live sign-in. Revocation and password
+// without the sign-in check, and confirms only this live sign-in. Revocation and password
 // changes are serialized with recording the confirmation.
 func (s *Service) ConfirmPassword(ctx context.Context, u User, password string) error {
 	key, _, _ := throttleKeys(ctx, u.Name)

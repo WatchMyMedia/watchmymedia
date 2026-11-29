@@ -47,16 +47,29 @@ auth:
   session_ttl: 720h      # sign-ins last 30 days, sliding
   device_session_ttl: 8760h  # TV and phone apps stay signed in a year of disuse, sliding
   secure_cookies: false  # true when served over HTTPS (cookies are also Secure on requests that arrive over HTTPS)
-  # Cloudflare Turnstile on the sign-in and setup pages: a check that the
-  # person is not a bot, made before the password is tried. Usually turned
-  # on under Settings → Sign-in protection; keys set here (or in
-  # WATCHMYMEDIA_AUTH_TURNSTILE_SITE_KEY and _SECRET_KEY) override those and
-  # cannot be changed there. Off while empty.
+  # Sign-in protection on the sign-in and setup pages: a check that the
+  # person is not a bot, made before the password is tried, from Cloudflare
+  # Turnstile or Google reCAPTCHA, one at a time. Usually turned on under
+  # Settings → Security; keys set here override those, and Settings can't
+  # change them or switch the check. Set one block's keys, not both. Off
+  # while empty.
   turnstile:
+    # WATCHMYMEDIA_AUTH_TURNSTILE_SITE_KEY and _SECRET_KEY.
     site_key: ""
     secret_key: ""
-    # true turns Turnstile off whatever Settings says, for when a key problem
-    # stops everyone signing in (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED=true).
+    # true turns sign-in protection off whatever Settings says, whichever
+    # check is on, for when a key problem stops everyone signing in
+    # (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED=true).
+    disabled: false
+  recaptcha:
+    # The "I'm not a robot" checkbox (Challenge v2): the site key and the
+    # key's legacy secret key (WATCHMYMEDIA_AUTH_RECAPTCHA_SITE_KEY and
+    # _SECRET_KEY). Free for 10,000 checks a month; over that, without
+    # billing, sign-in is refused until the month turns.
+    site_key: ""
+    secret_key: ""
+    # The same switch as turnstile's disabled, under this name
+    # (WATCHMYMEDIA_AUTH_RECAPTCHA_DISABLED=true).
     disabled: false
   # Passkeys are on: people add them in a browser at an https:// address by
   # name. true refuses every passkey operation and keeps the saved passkeys
