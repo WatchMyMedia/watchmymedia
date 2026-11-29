@@ -87,7 +87,10 @@ describe('a row’s cards', () => {
     expect(cards[2].press).toEqual({ kind: 'open', route: { name: 'liveGuide' } })
     // Without listings: Watch a channel, no guide card.
     expect(rowCards(row({ style: 'live' }), ctx({ channels: [on] })).map((c) => c.key)).toEqual(['chc7'])
-    expect(channelCard(on, false, NOW).live?.now).toBe('Watch live')
+    expect(channelCard(on, false, NOW).card.live?.now).toBe('Watch live')
+    // The programme it shows, for More to watch's card, which says how long it has left.
+    expect(channelCard(on, true, NOW).on?.title).toBe('Night Market')
+    expect(channelCard(on, false, NOW).on).toBeUndefined()
   })
 
   it('words lines, headings and Hold OK', () => {

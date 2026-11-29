@@ -21,7 +21,6 @@ import { useBack, useEntry, useFocus, useKeys, useLevel34, useMediaFor, useMedia
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { ProblemScreen, Skeleton, SkeletonRow, SkeletonText } from '../../ui/States'
-import { Row } from '../../ui/Row'
 import { platform } from '../../platform/current'
 import { problemWords } from '../../ui/problemWords'
 import { CardActions } from './CardActions'
@@ -33,8 +32,8 @@ import {
   type HomeData, type HomePage,
 } from './homePages'
 import { episodeCode, seeAllRoute, stripCard, type RowCard, type RowContext } from './rowCards'
-import { toneStyle, useCardActions, useFocusOnArrival, useNow as useRowClock, useRowCards } from './browseHooks'
-import { Glyph, RowCardView, RowView } from './RowView'
+import { toneStyle, useCardActions, useFocusOnArrival, useRowCards } from './browseHooks'
+import { CardRow, Glyph, RowView } from './RowView'
 import { useWatchlistsOn } from '../watchlists/useWatchlistsOn'
 import { useApp } from '../../app/hooks'
 import { Clock } from '../../ui/Clock'
@@ -216,14 +215,13 @@ function cardPicture(row: ScreenRow, cards: readonly RowCard[], index: number): 
  * beside the heading, and the row's arrows.
  */
 function Strip({ picks, base, down, onDown }: { picks: readonly MoreToWatchCard[]; base: Omit<RowContext, 'now'>; down?: string; onDown(): void }) {
-  const mediaFor = useMediaFor()
-  const now = useRowClock(picks.some((p) => p.kind === 'live'))
+  // The minute clock the lead reads too: a card's "ends 8:24 PM" and Live TV's time left move on with it.
+  const now = useNow()
   const cards = useMemo(() => picks.flatMap((p) => stripCard(p, { ...base, now }) ?? []), [picks, base, now])
   const end = platform.pointer && down ? <button type="button" className="home-strip__down tv-pointer-only" aria-label={`Down to the first row: ${down}`} tabIndex={-1}
     onMouseDown={(e) => e.preventDefault()} onClick={onDown}><Icon name="down"/></button> : undefined
   return <div className="home-strip" data-home-row data-home-strip>
-    <Row id={STRIP} title="More to watch" variant="wide" items={cards} itemKey={(c) => c.key} end={end}
-      renderItem={(c, id) => <RowCardView card={c} id={id} imageUrl={c.image && mediaFor(c.server).imageUrl(c.image.path, c.image.size)}/>}/>
+    <CardRow id={STRIP} title="More to watch" variant="wide" cards={cards} end={end}/>
   </div>
 }
 
@@ -276,6 +274,13 @@ function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resu
   const [jump, setJump] = useState(false)
   useFocusOnArrival()
 
+  /** Puts focus in More to watch on the first page `pageEl`: on the card it last had, else its first. False without one. */
+  const focusStrip = useCallback((pageEl: Element | null | undefined) => {
+    const stripEl = pageEl?.querySelector<HTMLElement>('[data-home-strip]')
+    const remembered = entry?.memory.groups[STRIP]
+    return !!stripEl && (!!(remembered && focus.focusId(remembered, stripEl)) || focus.focusFirst(stripEl))
+  }, [entry, focus])
+
   /**
    * Puts focus on a page: a row's card it last had, else its first, else
    * its first button. On the first page, the strip's card it last had, else
@@ -286,16 +291,14 @@ function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resu
     if (!el) return
     const page = pages[i]
     if (page.kind === 'start') {
-      const stripEl = toLead ? null : el.querySelector<HTMLElement>('[data-home-strip]')
-      const remembered = entry?.memory.groups[STRIP]
-      if (stripEl && ((remembered && focus.focusId(remembered, stripEl)) || focus.focusFirst(stripEl))) return
+      if (!toLead && focusStrip(el)) return
       if (!focus.focusFirst(el.querySelector('.home-hero'))) focus.focusFirst(el)
       return
     }
     const remembered = page.kind === 'row' ? entry?.memory.groups[rowGroup(page.row)] : undefined
     const row = el.querySelector<HTMLElement>('[data-home-row]')
     if (!(remembered && focus.focusId(remembered, el)) && !(row && focus.focusFirst(row))) focus.focusFirst(el)
-  }, [pages, entry, focus])
+  }, [pages, entry, focus, focusStrip])
 
   const goTo = useCallback((i: number, toLead = false) => {
     if (i < 0 || i >= pages.length) return
@@ -321,11 +324,7 @@ function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resu
     // to the lead's button it last had (its group remembers it). ▼ from the lead goes into the strip on the card it
     // last had, else its first (not the card nearest the button); ▼ from the strip, to the first row's screen.
     if (page?.kind === 'start' && input.action === 'up') return !inStrip()
-    if (page?.kind === 'start' && !inStrip()) {
-      const stripEl = pageEl?.querySelector<HTMLElement>('[data-home-strip]')
-      const remembered = entry?.memory.groups[STRIP]
-      if (stripEl && ((remembered && focus.focusId(remembered, stripEl)) || focus.focusFirst(stripEl))) return true
-    }
+    if (page?.kind === 'start' && !inStrip() && focusStrip(pageEl)) return true
     const next = pageStep(pages.length, at, input.action)
     if (next !== undefined && !input.repeat) goTo(next)
     return true

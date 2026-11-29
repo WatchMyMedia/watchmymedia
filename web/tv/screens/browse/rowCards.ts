@@ -1,5 +1,5 @@
 import type { components } from '../../../src/api/schema'
-import type { LiveChannel } from '../../../src/api/liveTV'
+import type { LiveChannel, LiveProgramme } from '../../../src/api/liveTV'
 import type { ItemFilter, ItemSort } from '../../../src/lib/browseOptions'
 import { posterLinks, type CardTarget } from '../../../src/lib/cardLinks'
 import { formatDate, formatRuntime, seCode } from '../../../src/lib/format'
@@ -228,11 +228,12 @@ export function episodeCard(e: TaggedEpisode): RowCard {
   }
 }
 
-export function channelCard(channel: LiveChannel, listings: boolean, now: number): RowCard {
+/** A channel's card, and the programme on it now that the card shows (none without listings, or between programmes). */
+export function channelCard(channel: LiveChannel, listings: boolean, now: number): { card: RowCard; on?: LiveProgramme } {
   const { now: on, next } = listings ? nowAndNext(channel, now) : { now: undefined, next: undefined }
   const start = on ? Date.parse(on.start) : 0
   const end = on ? Date.parse(on.end) : 0
-  return {
+  return { on, card: {
     key: `ch${channel.id}`,
     variant: 'live',
     title: on?.title ?? channel.name,
@@ -242,7 +243,7 @@ export function channelCard(channel: LiveChannel, listings: boolean, now: number
     progress: on ? progress(on, now) / 100 : undefined,
     label: spoken(`Channel ${channel.number}`, channel.name, on && `${on.title}, until ${timeRange(start, end).split('–')[1]}`),
     press: { kind: 'play', request: { kind: 'live', channelId: channel.id } },
-  }
+  } }
 }
 
 const GUIDE_CARD: RowCard = {
@@ -271,7 +272,7 @@ export function rowCards(row: ScreenRow, ctx: RowContext): RowCard[] {
     case 'continue': cards = (row.continue ?? []).map((c) => continueCard(c, ctx.continueMenu)); break
     case 'episode': cards = (row.episodes ?? []).map(episodeCard); break
     case 'live':
-      cards = ctx.channels.map((c) => channelCard(c, ctx.listings, ctx.now))
+      cards = ctx.channels.map((c) => channelCard(c, ctx.listings, ctx.now).card)
       if (ctx.listings) cards.push(GUIDE_CARD)
       return cards
     default: cards = (row.items ?? []).map((i) => itemCard(row, i, ctx.menu))
@@ -306,8 +307,7 @@ export function stripCard(pick: MoreToWatchCard, ctx: RowContext): RowCard | und
     case 'live': {
       const channel = ctx.channels[0]
       if (!channel) return undefined
-      const live = channelCard(channel, ctx.listings, ctx.now)
-      const on = ctx.listings ? nowAndNext(channel, ctx.now).now : undefined
+      const { card: live, on } = channelCard(channel, ctx.listings, ctx.now)
       const station = `${channel.number} ${channel.name}`
       card = { ...live, live: undefined, progress: undefined, subtitle: on ? `${station} · ${timeLeft(Date.parse(on.end) - ctx.now)}` : `${channel.number} · Watch live` }
       break
