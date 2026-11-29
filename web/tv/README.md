@@ -65,8 +65,9 @@ Built on 2026-11-19 and checked in the browser preview; the first TV session (be
 The screens:
 
 - Home, one row a screen: first what you were watching (or the server's
-  pick) with More to watch under it, a card from each row in your order,
-  then each row on a screen of its own, Edit rows and the totals; Movies and TV Shows with their rows, sort, filters, chips, the
+  pick) with More to watch under it, a card from each row in your order
+  with a line of its own ("2 new episodes · added today", "S02 E04 · 12 min
+  left · ends 8:24 PM"), then each row on a screen of its own, Edit rows and the totals; Movies and TV Shows with their rows, sort, filters, chips, the
   eight-poster grid and the A–Z strip; See all and list pages.
 - The movie page (versions, tracks, cast, the collection and More like this,
   Report a problem) and the one show page (the episode on top, season tabs,

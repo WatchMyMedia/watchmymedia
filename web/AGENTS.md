@@ -117,6 +117,16 @@ the user asks in this conversation; see Authority in the root file.
   with See all, once the details have loaded. Their query keys start with
   `related`, apart from the details', so refetching a page's details doesn't
   work the rows out again.
+- **More to watch**, the TV Home's strip under the lead (one card from each
+  row), is picked and worded by `src/lib/moreToWatch.ts` for the Samsung
+  and LG app, as Android TV picks it in
+  `android/core/model/src/main/kotlin/media/watchmy/client/model/MoreToWatch.kt`
+  and Apple TV in `apple/Kit/Sources/WMMFeatures/Browse/MoreToWatch.swift`.
+  The three are held to one set of cases, `src/lib/moreToWatch.cases.json`,
+  which all three apps' tests read (`src/lib/moreToWatch.test.ts` turns
+  them into the web's types): a change to the rule changes the cases and
+  all three picks together, and starts the Android and Apple jobs too
+  (`deploy/ci/changes.py`).
 - **Watchlists** are lists of kind `watchlist` (`isWatchlist` in
   `src/lib/mediaLists.ts`), with their own page actions. Every save and
   removal goes through `src/api/watchlists.ts`, which the Samsung TV app

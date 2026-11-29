@@ -1,11 +1,11 @@
 import type { components } from '../../../src/api/schema'
-import type { LiveChannel } from '../../../src/api/liveTV'
+import type { LiveChannel, LiveProgramme } from '../../../src/api/liveTV'
 import type { ItemFilter, ItemSort } from '../../../src/lib/browseOptions'
 import { posterLinks, type CardTarget } from '../../../src/lib/cardLinks'
 import { formatDate, formatRuntime, seCode } from '../../../src/lib/format'
 import type { ImageSize } from '../../../src/lib/images'
 import { nowAndNext, progress, timeRange } from '../../../src/lib/liveGuide'
-import type { MoreToWatchCard } from '../../../src/lib/moreToWatch'
+import { moreToWatchLine, spacedCode, type MoreToWatchCard } from '../../../src/lib/moreToWatch'
 import { resumeLine } from './homePages'
 import { attribution, isListRow, posterSubtitle, seeAllTarget, seeAllWords, titleParts, type ScreenRow, type SeeAllTarget } from '../../../src/lib/screenRows'
 import { watchlistTitle } from '../../../src/lib/watchlists'
@@ -96,12 +96,6 @@ export function rowVariant(row: Pick<ScreenRow, 'style'>): CardVariant {
     case 'live': return 'live'
     default: return 'poster'
   }
-}
-
-/** "S03E07" as the TV writes it, "S03 E07"; other lines ("Season 1", "Complete series") as they are. */
-export function spacedCode(code: string | undefined): string | undefined {
-  const m = code ? /^S(\d+)E(\d+)$/.exec(code) : null
-  return m ? `S${m[1]} E${m[2]}` : code || undefined
 }
 
 export function episodeCode(season: number, episode: number): string {
@@ -234,11 +228,12 @@ export function episodeCard(e: TaggedEpisode): RowCard {
   }
 }
 
-export function channelCard(channel: LiveChannel, listings: boolean, now: number): RowCard {
+/** A channel's card, and the programme on it now that the card shows (none without listings, or between programmes). */
+export function channelCard(channel: LiveChannel, listings: boolean, now: number): { card: RowCard; on?: LiveProgramme } {
   const { now: on, next } = listings ? nowAndNext(channel, now) : { now: undefined, next: undefined }
   const start = on ? Date.parse(on.start) : 0
   const end = on ? Date.parse(on.end) : 0
-  return {
+  return { on, card: {
     key: `ch${channel.id}`,
     variant: 'live',
     title: on?.title ?? channel.name,
@@ -248,7 +243,7 @@ export function channelCard(channel: LiveChannel, listings: boolean, now: number
     progress: on ? progress(on, now) / 100 : undefined,
     label: spoken(`Channel ${channel.number}`, channel.name, on && `${on.title}, until ${timeRange(start, end).split('–')[1]}`),
     press: { kind: 'play', request: { kind: 'live', channelId: channel.id } },
-  }
+  } }
 }
 
 const GUIDE_CARD: RowCard = {
@@ -277,7 +272,7 @@ export function rowCards(row: ScreenRow, ctx: RowContext): RowCard[] {
     case 'continue': cards = (row.continue ?? []).map((c) => continueCard(c, ctx.continueMenu)); break
     case 'episode': cards = (row.episodes ?? []).map(episodeCard); break
     case 'live':
-      cards = ctx.channels.map((c) => channelCard(c, ctx.listings, ctx.now))
+      cards = ctx.channels.map((c) => channelCard(c, ctx.listings, ctx.now).card)
       if (ctx.listings) cards.push(GUIDE_CARD)
       return cards
     default: cards = (row.items ?? []).map((i) => itemCard(row, i, ctx.menu))
@@ -290,10 +285,12 @@ export function rowCards(row: ScreenRow, ctx: RowContext): RowCard[] {
 /**
  * A card of More to watch, on Home's first screen: the card its row draws,
  * as a 16:9 card with its row's name on the picture (a red dot before
- * Live TV's), doing what it does in its row, Hold OK included. A poster's
- * title shows its backdrop; Live TV's is the first channel, and says which
- * one, since its number and name aren't on the picture here. None for Live
- * TV without a channel.
+ * Live TV's), doing what it does in its row, Hold OK included. A title's
+ * line is the strip's own (`moreToWatchLine`: what arrived and when, what
+ * is left and when it would end), ending with the server words its row's
+ * card says. A poster's title shows its backdrop; Live TV's is the first
+ * channel, and says which one, since its number and name aren't on the
+ * picture here. None for Live TV without a channel.
  */
 export function stripCard(pick: MoreToWatchCard, ctx: RowContext): RowCard | undefined {
   const [name] = rowHeading(pick.row, ctx.listings)
@@ -310,12 +307,15 @@ export function stripCard(pick: MoreToWatchCard, ctx: RowContext): RowCard | und
     case 'live': {
       const channel = ctx.channels[0]
       if (!channel) return undefined
-      const live = channelCard(channel, ctx.listings, ctx.now)
-      const on = ctx.listings ? nowAndNext(channel, ctx.now).now : undefined
+      const { card: live, on } = channelCard(channel, ctx.listings, ctx.now)
       const station = `${channel.number} ${channel.name}`
       card = { ...live, live: undefined, progress: undefined, subtitle: on ? `${station} · ${timeLeft(Date.parse(on.end) - ctx.now)}` : `${channel.number} · Watch live` }
       break
     }
+  }
+  if (pick.kind !== 'live') {
+    const subtitle = moreToWatchLine(pick, { now: ctx.now }, oneCardWords((pick.item as { oneCard?: OneCardTag }).oneCard, bareName))
+    card = { ...card, subtitle, label: spoken(card.title, subtitle) }
   }
   return { ...card, key: pick.key, variant: 'wide', badges: [{ label: name, dot: pick.kind === 'live' }], label: spoken(name, card.label) }
 }

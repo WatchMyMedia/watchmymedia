@@ -1,7 +1,7 @@
 import type { components } from '../../../src/api/schema'
 import { plural } from '../../../src/lib/format'
-import { moreToWatch, type MoreToWatchCard, type MoreToWatchLead, type MoreToWatchOptions } from '../../../src/lib/moreToWatch'
-import { drawable, homeRows, titleParts, type ScreenRow } from '../../../src/lib/screenRows'
+import { homeDrawable, moreToWatch, type MoreToWatchCard, type MoreToWatchLead, type MoreToWatchOptions, type MoreToWatchStrip } from '../../../src/lib/moreToWatch'
+import { titleParts, type ScreenRow } from '../../../src/lib/screenRows'
 
 // Home one row a screen (Android TV's HomePages.kt):
 // which screens Home has, which one a focus id
@@ -10,22 +10,9 @@ import { drawable, homeRows, titleParts, type ScreenRow } from '../../../src/lib
 export type HomeData = components['schemas']['HomeData']
 type ContinueItem = components['schemas']['ContinueItem']
 
-/**
- * Whether Home draws a row: what the web draws, and Live TV's row when this
- * TV has channels to show in it (the web skips that one).
- */
-export function homeDrawable(row: ScreenRow, live: boolean): boolean {
-  return row.style === 'live' ? live : drawable(row)
-}
-
-/** Home's rows in the person's order, those this TV draws. */
-export function homeScreenRows(home: HomeData, live: boolean): ScreenRow[] {
-  return homeRows(home).filter((r) => homeDrawable(r, live))
-}
-
-/** Nothing to show: no hero and no row with something in it, Live TV's included. */
-export function homeIsEmpty(home: HomeData, rows: readonly ScreenRow[]): boolean {
-  return !home.hero && rows.length === 0
+/** Nothing to show: no hero and no row this TV draws, Live TV's included. */
+export function homeIsEmpty(home: HomeData, rows: readonly ScreenRow[], live: boolean): boolean {
+  return !home.hero && !rows.some((r) => homeDrawable(r, live))
 }
 
 /**
@@ -66,7 +53,7 @@ export function longTitle(title: string): boolean {
 
 export type HomePage =
   /** The lead over More to watch, a card from each row (none: the lead alone). */
-  | { kind: 'start'; key: 'start'; strip: MoreToWatchCard[] }
+  | { kind: 'start'; key: 'start'; strip: MoreToWatchStrip }
   /** One row under the panel of its focused card. */
   | { kind: 'row'; key: string; row: ScreenRow }
   /** Edit rows and the library's totals. */
@@ -74,21 +61,39 @@ export type HomePage =
 
 /**
  * The first screen is the lead (what you were watching, or the server's
- * pick) with More to watch under it; every row has a screen of its own
- * after it, as on the other TVs; the last is Edit rows. Without a lead every
- * row is a row screen.
+ * pick) with More to watch under it; every row this TV draws has a screen
+ * of its own after it, as on the other TVs; the last is Edit rows. Without
+ * a lead every row is a row screen. `rows` are all of Home's, merged from
+ * every server, the empty ones too: More to watch is picked from all of
+ * them, so a row that fills later is still one of the same rows.
  */
 export function homePages(lead: MoreToWatchLead | undefined, rows: readonly ScreenRow[], options: MoreToWatchOptions = {}): HomePage[] {
   const pages: HomePage[] = []
   if (lead) pages.push({ kind: 'start', key: 'start', strip: moreToWatch(lead, rows, options) })
-  for (const row of rows) pages.push({ kind: 'row', key: `row-${row.id}`, row })
+  for (const row of rows) if (homeDrawable(row, !!options.live)) pages.push({ kind: 'row', key: `row-${row.id}`, row })
   pages.push({ kind: 'end', key: 'end' })
   return pages
 }
 
-/** Whether two strips are the same cards: the same rows, in the same order, with the same titles. */
-export function sameStrip(a: readonly MoreToWatchCard[] | undefined, b: readonly MoreToWatchCard[]): boolean {
-  return !!a && a.length === b.length && a.every((c, i) => c.key === b[i].key && c.kind === b[i].kind && (c.kind === 'live' || c.item === (b[i] as typeof c).item))
+/** Whether two strips are the same: given the same rows, in the same order, and the same cards, with the same titles. */
+export function sameStrip(a: MoreToWatchStrip | undefined, b: MoreToWatchStrip): boolean {
+  return !!a && a.rows.length === b.rows.length && a.rows.every((id, i) => id === b.rows[i]) && a.cards.length === b.cards.length
+    && a.cards.every((c, i) => sameCard(c, b.cards[i]))
+}
+
+const sameCard = (a: MoreToWatchCard, b: MoreToWatchCard) => a.key === b.key && a.kind === b.kind && (a.kind === 'live' || a.item === (b as typeof a).item)
+
+const NO_ROWS: readonly ScreenRow[] = []
+
+/**
+ * The rows a page holds in the order they were first drawn in, so another
+ * server's late cards join their ends rather than move what is on screen:
+ * a row screen its row. The first page holds none: More to watch keeps its
+ * own cards in place, and a row behind one of them still takes another
+ * server's titles in their order before it is seen.
+ */
+export function rowsHeldBy(page: HomePage | undefined): readonly ScreenRow[] {
+  return page?.kind === 'row' ? [page.row] : NO_ROWS
 }
 
 /** The focus group of a row's cards: its cards' ids are `<group>/<card key>`. */
@@ -96,12 +101,8 @@ export function rowGroup(row: Pick<ScreenRow, 'id'>): string {
   return `row/${row.id}`
 }
 
-/** More to watch's focus group: a card's id is `<group>/<its row's id>`, so a card keeps its place while its title changes. */
+/** More to watch's focus group: a card's id is `<group>/<its row's id>` (the kit's Row makes it), so a card keeps its place while its title changes. */
 export const STRIP = 'home/more'
-
-export function stripCardId(card: Pick<MoreToWatchCard, 'key'>): string {
-  return `${STRIP}/${card.key}`
-}
 
 export const HERO_PLAY = 'home/hero/play'
 export const HERO_RESTART = 'home/hero/restart'

@@ -1,8 +1,8 @@
-import type { FocusEvent } from 'react'
+import type { FocusEvent, ReactNode } from 'react'
 import { timeOfDay } from '../../../src/lib/liveGuide'
 import type { ScreenRow } from '../../../src/lib/screenRows'
 import { useMediaFor } from '../../app/hooks'
-import { Card } from '../../ui/Card'
+import { Card, type CardVariant } from '../../ui/Card'
 import { Row } from '../../ui/Row'
 import { useCardActions, useNow } from './browseHooks'
 import { rowGroup } from './homePages'
@@ -66,6 +66,19 @@ export function RowCardView({ card, id, imageUrl }: { card: RowCard; id: string;
 }
 
 /**
+ * Cards drawn with the kit's Row, each doing what it does on OK and Hold
+ * OK, its picture from the server its title is on: a server row's, and
+ * Home's More to watch.
+ */
+export function CardRow({ id, title, subtitle, counter, variant, cards, dimPast, end }: {
+  id: string; title?: string; subtitle?: string; counter?: string; variant: CardVariant; cards: readonly RowCard[]; dimPast?: boolean; end?: ReactNode
+}) {
+  const mediaFor = useMediaFor()
+  return <Row id={id} title={title} subtitle={subtitle} counter={counter} variant={variant} items={cards} itemKey={(c) => c.key} dimPast={dimPast} end={end}
+    renderItem={(c, focusId) => <RowCardView card={c} id={focusId} imageUrl={c.image && mediaFor(c.server).imageUrl(c.image.path, c.image.size)}/>}/>
+}
+
+/**
  * A server row drawn with the kit's Row: its heading and the words beside
  * it, the counter ("Row 2 of 7"), and its cards. `onFocusIndex` hears which
  * card has focus (Home's panel follows it).
@@ -75,7 +88,6 @@ export function RowView({ row, cards, counter, listings, onFocusIndex, dimPast }
   /** Dims the cards before the focused one (Home's row screens). */
   dimPast?: boolean
 }) {
-  const mediaFor = useMediaFor()
   const now = useNow(row.style === 'live' && listings)
   const [title, small] = rowHeading(row, listings, row.style === 'live' ? timeOfDay(now) : undefined)
   const onFocus = onFocusIndex && ((e: FocusEvent) => {
@@ -83,7 +95,6 @@ export function RowView({ row, cards, counter, listings, onFocusIndex, dimPast }
     if (cell) onFocusIndex(Number(cell.getAttribute('data-index')))
   })
   return <div className="browse-row" data-home-row onFocus={onFocus}>
-    <Row id={rowGroup(row)} title={title} subtitle={small} counter={counter} variant={rowVariant(row)} items={cards} itemKey={(c) => c.key} dimPast={dimPast}
-      renderItem={(c, id) => <RowCardView card={c} id={id} imageUrl={c.image && mediaFor(c.server).imageUrl(c.image.path, c.image.size)}/>}/>
+    <CardRow id={rowGroup(row)} title={title} subtitle={small} counter={counter} variant={rowVariant(row)} cards={cards} dimPast={dimPast}/>
   </div>
 }

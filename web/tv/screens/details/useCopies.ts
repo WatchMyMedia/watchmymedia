@@ -57,9 +57,16 @@ export type FoundCopy<T> = { source: Source; detail: T }
 /** Still out after this long, the panel says which server it waits for. */
 const SLOW_MS = 1000
 
-/** The names of the servers still being asked after a moment, for "Still asking Den server…". */
+const NONE: string[] = []
+
+/**
+ * The names of the servers still being asked after a moment, for "Still
+ * asking Den server…": the same array while the same servers are out, so
+ * what is worked out from it (Home's rows, More to watch) isn't worked out
+ * again on every redraw.
+ */
 export function useSlow(pending: readonly string[]): string[] {
-  const key = pending.join('|')
+  const key = pending.length ? JSON.stringify(pending) : ''
   // The set of servers that has been out for a moment: a different set starts the moment again.
   const [late, setLate] = useState<string>()
   useEffect(() => {
@@ -67,7 +74,7 @@ export function useSlow(pending: readonly string[]): string[] {
     const t = setTimeout(() => setLate(key), SLOW_MS)
     return () => clearTimeout(t)
   }, [key])
-  return key && late === key ? [...pending] : []
+  return useMemo(() => (key && late === key ? JSON.parse(key) as string[] : NONE), [key, late])
 }
 
 /** A movie's copies on the other servers: each server's MovieDetail for it, as they answer. */

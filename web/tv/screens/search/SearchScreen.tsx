@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { homeQuery, liveTVCapabilitiesQuery, liveTVRemindersQuery, liveTVSearchQuery, searchQuery, useLiveReminder } from '../../../src/api/queries'
+import { liveTVCapabilitiesQuery, liveTVRemindersQuery, liveTVSearchQuery, searchQuery, tvHomeQuery, useLiveReminder } from '../../../src/api/queries'
 import { requestableSearchQuery, requestOptionsQuery, type Requestable } from '../../../src/api/requests'
 import type { components } from '../../../src/api/schema'
 import { searchTerm } from '../../../src/lib/liveReminders'
@@ -211,7 +211,7 @@ export function SearchScreen() {
 
   const capabilities = useQuery(liveTVCapabilitiesQuery)
   const options = useQuery(requestOptionsQuery)
-  const home = useQuery(homeQuery)
+  const home = useQuery(tvHomeQuery)
   const liveTV = !!capabilities.data?.enabled && !!capabilities.data.allowed && !!capabilities.data.guide
   const canRequest = !!options.data && (options.data.movies || options.data.shows)
   const library = useQuery({ ...searchQuery(q), enabled: searching, placeholderData: keepPreviousData })

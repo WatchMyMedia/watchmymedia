@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { airedDay, cardPanel, panelHint } from './cardPanel'
-import { moreToWatch } from '../../../src/lib/moreToWatch'
-import { channelCard, continueCard, holdHint, holdWords, itemActions, posterLine, rowCards, rowHeading, rowVariant, seeAllRoute, spacedCode, stripCard, timeLeft, type RowContext } from './rowCards'
+import { moreToWatch, spacedCode } from '../../../src/lib/moreToWatch'
+import { channelCard, continueCard, holdHint, holdWords, itemActions, posterLine, rowCards, rowHeading, rowVariant, seeAllRoute, stripCard, timeLeft, type RowContext } from './rowCards'
 import { channel, episode, item, libraries, resume, row } from './testData'
 
 const NOW = Date.UTC(2026, 10, 19, 20, 30)
@@ -87,7 +87,10 @@ describe('a row’s cards', () => {
     expect(cards[2].press).toEqual({ kind: 'open', route: { name: 'liveGuide' } })
     // Without listings: Watch a channel, no guide card.
     expect(rowCards(row({ style: 'live' }), ctx({ channels: [on] })).map((c) => c.key)).toEqual(['chc7'])
-    expect(channelCard(on, false, NOW).live?.now).toBe('Watch live')
+    expect(channelCard(on, false, NOW).card.live?.now).toBe('Watch live')
+    // The programme it shows, for More to watch's card, which says how long it has left.
+    expect(channelCard(on, true, NOW).on?.title).toBe('Night Market')
+    expect(channelCard(on, false, NOW).on).toBeUndefined()
   })
 
   it('words lines, headings and Hold OK', () => {
@@ -191,12 +194,13 @@ describe('a Continue watching card', () => {
 
 describe('More to watch’s cards', () => {
   const cont = row({ id: 'continue', style: 'continue', title: 'Continue watching', items: undefined, continue: [resume({ fileId: 31, showId: 31, title: 'Copperline', stillPath: '/still.jpg' })] })
-  const shows = row({ id: 'recentlyAddedShows', title: 'Recently added · TV Shows', items: [item({ kind: 'show', id: 7, title: 'Harbor Lights', subtitle: 'S03E07', episodeId: 70, seasonNumber: 3, posterPath: '/p.jpg', backdropPath: '/b.jpg', isNew: true, tmdbId: 607 })] })
-  const aired = row({ id: 'recentlyAired', style: 'episode', title: 'Recently aired · Episodes', items: undefined, episodes: [episode({ showId: 8, showTitle: 'Saltmarsh', fileId: 801 })] })
+  const yesterday = new Date(NOW - 86_400_000).toISOString()
+  const shows = row({ id: 'recentlyAddedShows', title: 'Recently added · TV Shows', items: [item({ kind: 'show', id: 7, title: 'Harbor Lights', subtitle: 'S03E07', episodeId: 70, seasonNumber: 3, posterPath: '/p.jpg', backdropPath: '/b.jpg', isNew: true, tmdbId: 607, addedAt: yesterday })] })
+  const aired = row({ id: 'recentlyAired', style: 'episode', title: 'Recently aired · Episodes', items: undefined, episodes: [episode({ showId: 8, showTitle: 'Saltmarsh', fileId: 801, runtimeMin: 48 })] })
   const list = row({ id: 'list:3', title: 'Weekend list', items: [item({ id: 4, title: 'Paper Moons', year: 2024 })] })
   const live = row({ id: 'live', style: 'live', title: 'Live TV', items: undefined })
   const on = channel({ number: '7.1', name: 'KBAY', now: { id: 'p', title: 'The Evening Report', start: new Date(NOW - 12 * 60_000).toISOString(), end: new Date(NOW + 18 * 60_000).toISOString(), categories: [] } })
-  const cards = (c: Partial<RowContext> = {}) => moreToWatch(undefined, [cont, live, shows, aired, list], { live: true }).flatMap((p) => stripCard(p, ctx({ channels: [on], listings: true, menu: true, continueMenu: true, ...c })) ?? [])
+  const cards = (c: Partial<RowContext> = {}) => moreToWatch(undefined, [cont, live, shows, aired, list], { live: true }).cards.flatMap((p) => stripCard(p, ctx({ channels: [on], listings: true, menu: true, continueMenu: true, ...c })) ?? [])
 
   it('labels each card with its row’s name, a red dot before On now, as 16:9 cards keyed by their rows', () => {
     const all = cards()
@@ -210,16 +214,25 @@ describe('More to watch’s cards', () => {
 
   it('does what the card does in its row, Hold OK included', () => {
     const [resumes, tunes, show, episodeCard, film] = cards()
-    expect(resumes).toMatchObject({ subtitle: 'S01 E09 · 8 min left', image: { path: '/still.jpg', size: 'w780' }, press: { kind: 'play', request: { fileId: 31, startMs: 40 * 60_000 } }, hold: { kind: 'continueMenu' } })
+    expect(resumes).toMatchObject({ image: { path: '/still.jpg', size: 'w780' }, press: { kind: 'play', request: { fileId: 31, startMs: 40 * 60_000 } }, hold: { kind: 'continueMenu' } })
+    // The strip's own line, not the row card's: when it would end too, in the TV's time zone.
+    expect(resumes.subtitle).toMatch(/^S01 E09 · 8 min left · ends \d{1,2}:\d\d [AP]M$/)
     expect(resumes.progress).toBeCloseTo(40 / 48)
     expect(tunes).toMatchObject({ title: 'The Evening Report', subtitle: '7.1 KBAY · 18 min left', press: { kind: 'play', request: { kind: 'live', channelId: 'c7' } } })
     expect(tunes.live).toBeUndefined()
     expect(tunes.progress).toBeUndefined()
     // A poster's title shows its backdrop on the 16:9 card.
     expect(show).toMatchObject({ image: { path: '/b.jpg', size: 'w780' }, press: { kind: 'open', route: { name: 'show', id: 7, episodeId: 70 } }, hold: { kind: 'menu' } })
-    expect(episodeCard).toMatchObject({ press: { kind: 'open', route: { name: 'show', id: 8, episodeId: 70 } }, hold: { kind: 'play' } })
+    expect(show.subtitle).toBe('S03 E07 · added yesterday')
+    expect(episodeCard).toMatchObject({ subtitle: 'S03 E07 · 48 min', press: { kind: 'open', route: { name: 'show', id: 8, episodeId: 70 } }, hold: { kind: 'play' } })
     expect(film).toMatchObject({ subtitle: '2024', press: { kind: 'open', route: { name: 'movie', id: 4 } } })
     expect(film.image).toBeUndefined()
+  })
+
+  it('ends a title on another server with the words its row’s card says', () => {
+    const theirs = { ...item({ id: 4, title: 'Paper Moons', year: 2024, runtimeMin: 101 }), oneCard: { server: { id: 'cabin', name: 'Cabin' }, where: 'only' as const } }
+    const [card] = moreToWatch(undefined, [{ ...list, items: [theirs] }]).cards.flatMap((p) => stripCard(p, ctx()) ?? [])
+    expect(card).toMatchObject({ subtitle: '2024 · 1 h 41 min · On Cabin', server: 'cabin', label: 'Weekend list, Paper Moons, 2024 · 1 h 41 min · On Cabin' })
   })
 
   it('says which channel when there are no listings, and gives Live TV none without a channel', () => {

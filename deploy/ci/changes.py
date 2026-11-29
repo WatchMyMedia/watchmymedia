@@ -41,6 +41,11 @@ WORKFLOW = '.github/workflows/ci.yml'
 # test them: the web job and the image's web build read none.
 TV = ['web/tv/', 'web/vite.tv.config.ts', 'web/vite.tizen-core.config.ts']
 
+# The cases of More to watch, the pick under a TV's Home lead, which the
+# TV apps' tests all read: the web's (Samsung and LG), Android TV's and the
+# Apple Kit's. A change to them runs all three.
+PICK_CASES = 'web/src/lib/moreToWatch.cases.json'
+
 # What each area is built or tested from: a name ending in / is a folder and
 # everything under it, any other a file. deploy/ci/changes_test.py holds
 # every job to one of these, and every name to something that is there.
@@ -79,17 +84,20 @@ AREAS = {
     # the packages hold of those.
     'linux-packages': ['deploy/linux/', 'deploy/macos/fetch-ffmpeg.sh', 'deploy/macos/FFMPEG-LICENSE.md',
                        'deploy/config.example.yaml', 'LICENSE', 'server/cmd/server/', 'server/internal/config/'],
-    # android: its client is generated from api/ when it builds, and the job
-    # ends with the baseline profile check.
-    'android': ['android/', 'api/', 'deploy/ci/baseline_profile.py'],
+    # android: its client is generated from api/ when it builds, the job
+    # ends with the baseline profile check, and its tests read the pick's
+    # cases.
+    'android': ['android/', 'api/', 'deploy/ci/baseline_profile.py', PICK_CASES],
     # apple and apple-tv: each app's own folders, the Kit and the project
     # they share, and the scripts their make targets run. Not api/: the apps
     # compile the Swift client committed in the Kit, which apple-api holds to
     # api/. Not apple/Tools, the generator apple-api builds. Not the scripts
     # only a release or a person runs (version.sh, generate.sh,
-    # live-tv-fixture.py): version.sh's test is in the scripts job.
+    # live-tv-fixture.py): version.sh's test is in the scripts job. The
+    # Kit's tests, which apple runs, read the pick's cases.
     'apple': ['apple/App/', 'apple/UITests/', 'apple/Kit/', 'apple/project.yml', 'apple/scripts/select-xcode.sh',
-              'apple/scripts/install-xcodegen.sh', 'apple/scripts/simulator.sh', 'apple/scripts/check-release-binary.sh'],
+              'apple/scripts/install-xcodegen.sh', 'apple/scripts/simulator.sh', 'apple/scripts/check-release-binary.sh',
+              PICK_CASES],
     'apple-tv': ['apple/TV/', 'apple/TVUITests/', 'apple/TopShelf/', 'apple/Kit/', 'apple/project.yml',
                  'apple/scripts/select-xcode.sh', 'apple/scripts/install-xcodegen.sh', 'apple/scripts/simulator.sh',
                  'apple/scripts/check-release-binary.sh', 'apple/scripts/tv-ui-shard.py'],

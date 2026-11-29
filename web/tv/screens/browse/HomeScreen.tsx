@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from '../../../src/api/client'
 import { askAt34 } from '../../session/peerRegistry'
+import type { PeerServer } from '../../session/peers'
 import { chosenCopies, titleKey } from '../../session/chosenCopies'
 import { serverHeading } from '../details/copies'
 import { COPY_MS, useSlow, within } from '../details/useCopies'
@@ -10,17 +11,16 @@ import { MERGED_ROWS, mergeHomeRows, notOnHome, oneCardWords, rowOrder, stillAsk
 import { movieCopiesQuery, showCopiesQuery } from '../../../src/api/copies'
 import { bareName } from '../search/crossSearch'
 import type { components } from '../../../src/api/schema'
-import { homeQuery, librariesQuery, liveTVCapabilitiesQuery, liveTVChannelsQuery } from '../../../src/api/queries'
+import { librariesQuery, liveTVCapabilitiesQuery, liveTVChannelsQuery, tvHomeQuery } from '../../../src/api/queries'
 import type { LiveChannel } from '../../../src/api/liveTV'
 import { showListings } from '../../../src/lib/liveGuide'
-import type { MoreToWatchCard } from '../../../src/lib/moreToWatch'
-import type { ScreenRow } from '../../../src/lib/screenRows'
+import type { MoreToWatchCard, MoreToWatchStrip } from '../../../src/lib/moreToWatch'
+import { homeRows, type ScreenRow } from '../../../src/lib/screenRows'
 import { scopeName } from '../../app/focus'
 import { useBack, useEntry, useFocus, useKeys, useLevel34, useMediaFor, useMediaUrls, useNav, usePeers, useSession } from '../../app/hooks'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { ProblemScreen, Skeleton, SkeletonRow, SkeletonText } from '../../ui/States'
-import { Row } from '../../ui/Row'
 import { platform } from '../../platform/current'
 import { problemWords } from '../../ui/problemWords'
 import { CardActions } from './CardActions'
@@ -28,12 +28,12 @@ import { cardPanel } from './cardPanel'
 import { homeEmpty } from './emptyHome'
 import { useEntryState } from './entryState'
 import {
-  END_EDIT, END_TOP, HERO_OPEN, HERO_PLAY, HERO_RESTART, STRIP, endKicker, headingLine, homeIsEmpty, homePages, homeScreenRows, longTitle, pageOfFocus, pageStep, peekLine, resumeHero, resumeLine, rowCounter, rowGroup, sameStrip, totalsLine,
+  END_EDIT, END_TOP, HERO_OPEN, HERO_PLAY, HERO_RESTART, STRIP, endKicker, headingLine, homeIsEmpty, homePages, longTitle, pageOfFocus, pageStep, peekLine, resumeHero, resumeLine, rowCounter, rowGroup, rowsHeldBy, sameStrip, totalsLine,
   type HomeData, type HomePage,
 } from './homePages'
 import { episodeCode, seeAllRoute, stripCard, type RowCard, type RowContext } from './rowCards'
-import { toneStyle, useCardActions, useFocusOnArrival, useNow as useRowClock, useRowCards } from './browseHooks'
-import { Glyph, RowCardView, RowView } from './RowView'
+import { toneStyle, useCardActions, useFocusOnArrival, useRowCards } from './browseHooks'
+import { CardRow, Glyph, RowView } from './RowView'
 import { useWatchlistsOn } from '../watchlists/useWatchlistsOn'
 import { useApp } from '../../app/hooks'
 import { Clock } from '../../ui/Clock'
@@ -215,14 +215,13 @@ function cardPicture(row: ScreenRow, cards: readonly RowCard[], index: number): 
  * beside the heading, and the row's arrows.
  */
 function Strip({ picks, base, down, onDown }: { picks: readonly MoreToWatchCard[]; base: Omit<RowContext, 'now'>; down?: string; onDown(): void }) {
-  const mediaFor = useMediaFor()
-  const now = useRowClock(picks.some((p) => p.kind === 'live'))
+  // The minute clock the lead reads too: a card's "ends 8:24 PM" and Live TV's time left move on with it.
+  const now = useNow()
   const cards = useMemo(() => picks.flatMap((p) => stripCard(p, { ...base, now }) ?? []), [picks, base, now])
   const end = platform.pointer && down ? <button type="button" className="home-strip__down tv-pointer-only" aria-label={`Down to the first row: ${down}`} tabIndex={-1}
     onMouseDown={(e) => e.preventDefault()} onClick={onDown}><Icon name="down"/></button> : undefined
   return <div className="home-strip" data-home-row data-home-strip>
-    <Row id={STRIP} title="More to watch" variant="wide" items={cards} itemKey={(c) => c.key} end={end}
-      renderItem={(c, id) => <RowCardView card={c} id={id} imageUrl={c.image && mediaFor(c.server).imageUrl(c.image.path, c.image.size)}/>}/>
+    <CardRow id={STRIP} title="More to watch" variant="wide" cards={cards} end={end}/>
   </div>
 }
 
@@ -264,15 +263,25 @@ function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resu
   const root = useRef<HTMLDivElement>(null)
   const lead = resume ?? home.hero
   const live = base.channels.length > 0
-  // The strip's cards on screen: a row that answers late adds its card after them, and they keep their places.
-  const [kept, setKept] = useState<readonly MoreToWatchCard[]>()
-  const pages = useMemo(() => homePages(lead, rows, { live, kept, serverOf }), [lead, rows, live, kept])
+  // The strip on screen: while Home's rows are the same, its cards keep their places and a row that answers late
+  // adds its card after them. Kept with Home's entry, so coming back from a title finds it as it was.
+  const [before, setBefore] = useEntryState<MoreToWatchStrip | undefined>('home-strip', undefined)
+  const pages = useMemo(() => homePages(lead, rows, { live, before, serverOf }), [lead, rows, live, before])
   const strip = pages[0]?.kind === 'start' ? pages[0].strip : undefined
-  if (strip && !sameStrip(kept, strip)) setKept(strip)
+  if (strip && !sameStrip(before, strip)) setBefore(strip)
+  // The rows drawn, each on a screen of its own: what the counters and the last page count.
+  const drawnRows = useMemo(() => pages.flatMap((p) => (p.kind === 'row' ? [p.row] : [])), [pages])
   const [pageKey, setPageKey] = useEntryState<string>('home-page', () => pageOfFocus(pages, entry?.memory.last) ?? pages[0].key)
   const index = Math.max(0, pages.findIndex((p) => p.key === pageKey))
   const [jump, setJump] = useState(false)
   useFocusOnArrival()
+
+  /** Puts focus in More to watch on the first page `pageEl`: on the card it last had, else its first. False without one. */
+  const focusStrip = useCallback((pageEl: Element | null | undefined) => {
+    const stripEl = pageEl?.querySelector<HTMLElement>('[data-home-strip]')
+    const remembered = entry?.memory.groups[STRIP]
+    return !!stripEl && (!!(remembered && focus.focusId(remembered, stripEl)) || focus.focusFirst(stripEl))
+  }, [entry, focus])
 
   /**
    * Puts focus on a page: a row's card it last had, else its first, else
@@ -284,16 +293,14 @@ function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resu
     if (!el) return
     const page = pages[i]
     if (page.kind === 'start') {
-      const stripEl = toLead ? null : el.querySelector<HTMLElement>('[data-home-strip]')
-      const remembered = entry?.memory.groups[STRIP]
-      if (stripEl && ((remembered && focus.focusId(remembered, stripEl)) || focus.focusFirst(stripEl))) return
+      if (!toLead && focusStrip(el)) return
       if (!focus.focusFirst(el.querySelector('.home-hero'))) focus.focusFirst(el)
       return
     }
     const remembered = page.kind === 'row' ? entry?.memory.groups[rowGroup(page.row)] : undefined
     const row = el.querySelector<HTMLElement>('[data-home-row]')
     if (!(remembered && focus.focusId(remembered, el)) && !(row && focus.focusFirst(row))) focus.focusFirst(el)
-  }, [pages, entry, focus])
+  }, [pages, entry, focus, focusStrip])
 
   const goTo = useCallback((i: number, toLead = false) => {
     if (i < 0 || i >= pages.length) return
@@ -319,11 +326,7 @@ function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resu
     // to the lead's button it last had (its group remembers it). ▼ from the lead goes into the strip on the card it
     // last had, else its first (not the card nearest the button); ▼ from the strip, to the first row's screen.
     if (page?.kind === 'start' && input.action === 'up') return !inStrip()
-    if (page?.kind === 'start' && !inStrip()) {
-      const stripEl = pageEl?.querySelector<HTMLElement>('[data-home-strip]')
-      const remembered = entry?.memory.groups[STRIP]
-      if (stripEl && ((remembered && focus.focusId(remembered, stripEl)) || focus.focusFirst(stripEl))) return true
-    }
+    if (page?.kind === 'start' && !inStrip() && focusStrip(pageEl)) return true
     const next = pageStep(pages.length, at, input.action)
     if (next !== undefined && !input.repeat) goTo(next)
     return true
@@ -346,9 +349,9 @@ function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resu
     if (document.activeElement && document.activeElement !== document.body) return
     focusPage(index, true)
   }, [pages, index, focusPage])
-  // The rows on screen keep their order from now on, the strip's included: another server's late cards join their ends.
+  // The rows the page showing holds in their order from now on: another server's late cards join their ends.
   const shown = pages[index]
-  const shownRows = useMemo(() => (shown?.kind === 'start' ? shown.strip.map((c) => c.row) : shown?.kind === 'row' ? [shown.row] : []), [shown])
+  const shownRows = useMemo(() => rowsHeldBy(shown), [shown])
   useEffect(() => { onShown?.(shownRows) }, [onShown, shownRows])
 
   const listings = base.listings
@@ -359,7 +362,7 @@ function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resu
         const peek = peekLine(pages, i, listings)
         const next = pages[i + 1]
         return <section key={page.key} className="home__page" data-home-page={i} inert={i !== index} style={{ top: `calc(${i} * 67.5rem)` }}>
-          <Page page={page} home={home} resume={resume} rows={rows} base={base} first={i === 0} onTop={() => goTo(0, true)}
+          <Page page={page} home={home} resume={resume} rows={drawnRows} base={base} first={i === 0} onTop={() => goTo(0, true)}
             down={next?.kind === 'row' ? headingLine(next.row, listings) : undefined} onDown={() => goTo(i + 1)}/>
           <Peek text={peek.text} up={peek.up}/>
         </section>
@@ -377,7 +380,7 @@ function Page({ page, home, resume, rows, base, first, onTop, down, onDown }: {
   switch (page.kind) {
     case 'start': return <>
       {resume ? <ResumeHero item={resume}/> : home.hero && <PickHero hero={home.hero} rows={rows}/>}
-      {page.strip.length > 0 && <Strip picks={page.strip} base={base} down={down} onDown={onDown}/>}
+      {page.strip.cards.length > 0 && <Strip picks={page.strip.cards} base={base} down={down} onDown={onDown}/>}
     </>
     case 'row': return <RowPage row={page.row} rows={rows} base={base} autoFocus={first}/>
     case 'end': return <EndPage home={home} rows={rows} onTop={onTop}/>
@@ -415,6 +418,9 @@ function EmptyHome({ libraries, liveTV, onRetry }: { libraries: components['sche
   </ProblemScreen>
 }
 
+const NO_PEERS: PeerServer[] = []
+const peerHomeKey = (id: string) => ['peer', id, 'home', 'arranged']
+
 /**
  * Home (route `home`): the server's rows in the person's order
  * (`GET /api/home?arranged=true`), one a screen, with the hero first and
@@ -429,30 +435,36 @@ function EmptyHome({ libraries, liveTV, onRetry }: { libraries: components['sche
  */
 function usePeerHomes(on: boolean) {
   const peers = usePeers()
-  const asked = on ? peers : []
-  const results = useQueries({
+  const asked = on ? peers : NO_PEERS
+  const queryClient = useQueryClient()
+  // One answer for every server, which useQueries keeps the same objects while nothing in it changed: the rows
+  // merged from it, More to watch and its cards are then worked out again only when a server's Home did.
+  const { homes, pending, failed } = useQueries({
     queries: asked.map((peer) => ({
-      queryKey: ['peer', peer.id, 'home', 'arranged'],
+      queryKey: peerHomeKey(peer.id),
       queryFn: async ({ signal }: { signal: AbortSignal }) =>
-        (await within(COPY_MS, signal, (s) => askAt34(peer, s, async (api, s2) => unwrap(await api.GET('/api/home', { params: { query: { arranged: true } }, signal: s2 }))))) ?? null,
+        (await within(COPY_MS, signal, (s) => askAt34(peer, s, async (api, s2) => unwrap(await api.GET('/api/home', { params: { query: { arranged: true, emptyRows: true } }, signal: s2 }))))) ?? null,
       retry: false,
       staleTime: 30_000,
     })),
+    combine: (results) => ({
+      homes: asked.flatMap((peer, i): PeerHome[] => { const home = results[i]?.data; return home ? [{ server: { id: peer.id, name: peer.name }, home }] : [] }),
+      pending: asked.flatMap((peer, i) => (results[i]?.isPending ? [serverHeading(peer.name)] : [])),
+      failed: asked.flatMap((peer, i) => (results[i]?.isError ? [{ id: peer.id, name: serverHeading(peer.name) }] : [])),
+    }),
   })
-  const homes: PeerHome[] = asked.flatMap((peer, i) => (results[i]?.data ? [{ server: { id: peer.id, name: peer.name }, home: results[i].data! }] : []))
-  const slow = useSlow(asked.filter((_, i) => results[i]?.isPending).map((p) => serverHeading(p.name)))
-  const failed = asked.flatMap((peer, i) => (results[i]?.isError ? [{ id: peer.id, name: serverHeading(peer.name) }] : []))
-  const retry = (id: string) => {
-    const i = asked.findIndex((p) => p.id === id)
-    if (i < 0) return
-    asked[i].forget()
-    void results[i].refetch()
-  }
+  const slow = useSlow(pending)
+  const retry = useCallback((id: string) => {
+    const peer = asked.find((p) => p.id === id)
+    if (!peer) return
+    peer.forget()
+    void queryClient.refetchQueries({ queryKey: peerHomeKey(id), exact: true })
+  }, [asked, queryClient])
   return { homes, slow, failed, retry }
 }
 
 export function HomeScreen() {
-  const home = useQuery(homeQuery)
+  const home = useQuery(tvHomeQuery)
   const libraries = useQuery(librariesQuery)
   const live = useLive()
   const session = useSession()
@@ -474,7 +486,9 @@ export function HomeScreen() {
       ],
     }
   }, [libs, live.channels, live.listings, menu, continueMenu, slow, failed])
-  const own = useMemo(() => (home.data ? homeScreenRows(home.data, live.channels.length > 0) : []), [home.data, live.channels.length])
+  // Every row the server sent, the empty ones too: a row empty here can be filled from the other servers. The rows
+  // this TV draws are picked after the merge (homePages).
+  const own = useMemo(() => (home.data ? homeRows(home.data) : []), [home.data])
   // Rows on screen keep their order (`frozen`), so a server that answers late adds to their ends.
   const [frozen, setFrozen] = useState<ReadonlyMap<string, string[]>>(() => new Map())
   const currentId = session.server.id
@@ -495,6 +509,7 @@ export function HomeScreen() {
     }),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [merged, hereKey])
+  // Continue watching keeps its order once Home is up, whatever page shows: its first title is the lead.
   const onShown = useCallback((shown: readonly ScreenRow[]) => {
     const continued = rows.find((r) => r.style === 'continue')
     const add = [...shown, continued].flatMap((r) => {
@@ -519,7 +534,7 @@ export function HomeScreen() {
       const words = problemWords(home.error)
       return <ProblemScreen title={`Couldn’t load Home. ${words.title}`} actions={[{ id: 'home/retry', label: 'Try again', onPress: () => void home.refetch() }]}>{words.body}</ProblemScreen>
     }
-    if (homeIsEmpty(home.data, rows)) return <EmptyHome libraries={libs} liveTV={live.channels.length > 0} onRetry={() => { void home.refetch(); void libraries.refetch() }}/>
+    if (homeIsEmpty(home.data, rows, live.channels.length > 0)) return <EmptyHome libraries={libs} liveTV={live.channels.length > 0} onRetry={() => { void home.refetch(); void libraries.refetch() }}/>
     return <CardActions onRetry={retryServer}><HomePager home={home.data} resume={resume?.item} rows={resume?.rows ?? rows} base={base} onShown={onShown}/></CardActions>
   })()
   return <>{body}<Clock/></>
