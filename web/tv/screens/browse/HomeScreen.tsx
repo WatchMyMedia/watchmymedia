@@ -15,7 +15,7 @@ import { homeQuery, librariesQuery, liveTVCapabilitiesQuery, liveTVChannelsQuery
 import type { LiveChannel } from '../../../src/api/liveTV'
 import { showListings } from '../../../src/lib/liveGuide'
 import type { MoreToWatchCard, MoreToWatchStrip } from '../../../src/lib/moreToWatch'
-import type { ScreenRow } from '../../../src/lib/screenRows'
+import { homeRows, type ScreenRow } from '../../../src/lib/screenRows'
 import { scopeName } from '../../app/focus'
 import { useBack, useEntry, useFocus, useKeys, useLevel34, useMediaFor, useMediaUrls, useNav, usePeers, useSession } from '../../app/hooks'
 import { Button } from '../../ui/Button'
@@ -28,7 +28,7 @@ import { cardPanel } from './cardPanel'
 import { homeEmpty } from './emptyHome'
 import { useEntryState } from './entryState'
 import {
-  END_EDIT, END_TOP, HERO_OPEN, HERO_PLAY, HERO_RESTART, STRIP, endKicker, headingLine, homeIsEmpty, homePages, homeScreenRows, longTitle, pageOfFocus, pageStep, peekLine, resumeHero, resumeLine, rowCounter, rowGroup, rowsHeldBy, sameStrip, totalsLine,
+  END_EDIT, END_TOP, HERO_OPEN, HERO_PLAY, HERO_RESTART, STRIP, endKicker, headingLine, homeIsEmpty, homePages, longTitle, pageOfFocus, pageStep, peekLine, resumeHero, resumeLine, rowCounter, rowGroup, rowsHeldBy, sameStrip, totalsLine,
   type HomeData, type HomePage,
 } from './homePages'
 import { episodeCode, seeAllRoute, stripCard, type RowCard, type RowContext } from './rowCards'
@@ -269,6 +269,8 @@ function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resu
   const pages = useMemo(() => homePages(lead, rows, { live, before, serverOf }), [lead, rows, live, before])
   const strip = pages[0]?.kind === 'start' ? pages[0].strip : undefined
   if (strip && !sameStrip(before, strip)) setBefore(strip)
+  // The rows drawn, each on a screen of its own: what the counters and the last page count.
+  const drawnRows = useMemo(() => pages.flatMap((p) => (p.kind === 'row' ? [p.row] : [])), [pages])
   const [pageKey, setPageKey] = useEntryState<string>('home-page', () => pageOfFocus(pages, entry?.memory.last) ?? pages[0].key)
   const index = Math.max(0, pages.findIndex((p) => p.key === pageKey))
   const [jump, setJump] = useState(false)
@@ -360,7 +362,7 @@ function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resu
         const peek = peekLine(pages, i, listings)
         const next = pages[i + 1]
         return <section key={page.key} className="home__page" data-home-page={i} inert={i !== index} style={{ top: `calc(${i} * 67.5rem)` }}>
-          <Page page={page} home={home} resume={resume} rows={rows} base={base} first={i === 0} onTop={() => goTo(0, true)}
+          <Page page={page} home={home} resume={resume} rows={drawnRows} base={base} first={i === 0} onTop={() => goTo(0, true)}
             down={next?.kind === 'row' ? headingLine(next.row, listings) : undefined} onDown={() => goTo(i + 1)}/>
           <Peek text={peek.text} up={peek.up}/>
         </section>
@@ -484,7 +486,9 @@ export function HomeScreen() {
       ],
     }
   }, [libs, live.channels, live.listings, menu, continueMenu, slow, failed])
-  const own = useMemo(() => (home.data ? homeScreenRows(home.data, live.channels.length > 0) : []), [home.data, live.channels.length])
+  // Every row the server sent, the empty ones too: a row empty here can be filled from the other servers. The rows
+  // this TV draws are picked after the merge (homePages).
+  const own = useMemo(() => (home.data ? homeRows(home.data) : []), [home.data])
   // Rows on screen keep their order (`frozen`), so a server that answers late adds to their ends.
   const [frozen, setFrozen] = useState<ReadonlyMap<string, string[]>>(() => new Map())
   const currentId = session.server.id
@@ -530,7 +534,7 @@ export function HomeScreen() {
       const words = problemWords(home.error)
       return <ProblemScreen title={`Couldn’t load Home. ${words.title}`} actions={[{ id: 'home/retry', label: 'Try again', onPress: () => void home.refetch() }]}>{words.body}</ProblemScreen>
     }
-    if (homeIsEmpty(home.data, rows)) return <EmptyHome libraries={libs} liveTV={live.channels.length > 0} onRetry={() => { void home.refetch(); void libraries.refetch() }}/>
+    if (homeIsEmpty(home.data, rows, live.channels.length > 0)) return <EmptyHome libraries={libs} liveTV={live.channels.length > 0} onRetry={() => { void home.refetch(); void libraries.refetch() }}/>
     return <CardActions onRetry={retryServer}><HomePager home={home.data} resume={resume?.item} rows={resume?.rows ?? rows} base={base} onShown={onShown}/></CardActions>
   })()
   return <>{body}<Clock/></>

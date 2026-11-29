@@ -1,7 +1,7 @@
 import type { components } from '../../../src/api/schema'
 import { plural } from '../../../src/lib/format'
 import { homeDrawable, moreToWatch, type MoreToWatchCard, type MoreToWatchLead, type MoreToWatchOptions, type MoreToWatchStrip } from '../../../src/lib/moreToWatch'
-import { homeRows, titleParts, type ScreenRow } from '../../../src/lib/screenRows'
+import { titleParts, type ScreenRow } from '../../../src/lib/screenRows'
 
 // Home one row a screen (Android TV's HomePages.kt):
 // which screens Home has, which one a focus id
@@ -10,14 +10,9 @@ import { homeRows, titleParts, type ScreenRow } from '../../../src/lib/screenRow
 export type HomeData = components['schemas']['HomeData']
 type ContinueItem = components['schemas']['ContinueItem']
 
-/** Home's rows in the person's order, those this TV draws. */
-export function homeScreenRows(home: HomeData, live: boolean): ScreenRow[] {
-  return homeRows(home).filter((r) => homeDrawable(r, live))
-}
-
-/** Nothing to show: no hero and no row with something in it, Live TV's included. */
-export function homeIsEmpty(home: HomeData, rows: readonly ScreenRow[]): boolean {
-  return !home.hero && rows.length === 0
+/** Nothing to show: no hero and no row this TV draws, Live TV's included. */
+export function homeIsEmpty(home: HomeData, rows: readonly ScreenRow[], live: boolean): boolean {
+  return !home.hero && !rows.some((r) => homeDrawable(r, live))
 }
 
 /**
@@ -66,14 +61,16 @@ export type HomePage =
 
 /**
  * The first screen is the lead (what you were watching, or the server's
- * pick) with More to watch under it; every row has a screen of its own
- * after it, as on the other TVs; the last is Edit rows. Without a lead every
- * row is a row screen.
+ * pick) with More to watch under it; every row this TV draws has a screen
+ * of its own after it, as on the other TVs; the last is Edit rows. Without
+ * a lead every row is a row screen. `rows` are all of Home's, merged from
+ * every server, the empty ones too: More to watch is picked from all of
+ * them, so a row that fills later is still one of the same rows.
  */
 export function homePages(lead: MoreToWatchLead | undefined, rows: readonly ScreenRow[], options: MoreToWatchOptions = {}): HomePage[] {
   const pages: HomePage[] = []
   if (lead) pages.push({ kind: 'start', key: 'start', strip: moreToWatch(lead, rows, options) })
-  for (const row of rows) pages.push({ kind: 'row', key: `row-${row.id}`, row })
+  for (const row of rows) if (homeDrawable(row, !!options.live)) pages.push({ kind: 'row', key: `row-${row.id}`, row })
   pages.push({ kind: 'end', key: 'end' })
   return pages
 }

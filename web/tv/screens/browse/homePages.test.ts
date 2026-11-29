@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { END_EDIT, HERO_PLAY, STRIP, endKicker, episodeTitleOf, headingLine, longTitle, resumeHero, resumeLine, homeIsEmpty, homePages, homeScreenRows, pageOfFocus, pageStep, peekLine, rowCounter, rowGroup, rowsHeldBy, sameStrip, totalsLine, type HomePage } from './homePages'
+import { END_EDIT, HERO_PLAY, STRIP, endKicker, episodeTitleOf, headingLine, longTitle, resumeHero, resumeLine, homeIsEmpty, homePages, pageOfFocus, pageStep, peekLine, rowCounter, rowGroup, rowsHeldBy, sameStrip, totalsLine, type HomePage } from './homePages'
 import { homeDrawable } from '../../../src/lib/moreToWatch'
 import { episode, home, item, resume, row } from './testData'
 
@@ -17,13 +17,17 @@ describe('Home’s screens', () => {
     expect(homeDrawable(live, true)).toBe(true)
     expect(homeDrawable(row({ items: [] }), true)).toBe(false)
     expect(homeDrawable(row({ style: 'carousel' }), true)).toBe(false)
-    expect(homeScreenRows(home({ rows: [continueRow, live, shows, row({ id: 'x', items: [] })] }), false).map((r) => r.id)).toEqual(['continue', 'recentlyAddedShows'])
+    // Every row is handed over, the empty ones too; only those drawn get a screen.
+    const rows = [continueRow, live, shows, row({ id: 'x', items: [] })]
+    expect(homePages(undefined, rows).map((p) => p.key)).toEqual(['row-continue', 'row-recentlyAddedShows', 'end'])
+    expect(homePages(undefined, rows, { live: true }).map((p) => p.key)).toEqual(['row-continue', 'row-live', 'row-recentlyAddedShows', 'end'])
   })
 
   it('is empty without a hero and a row to draw', () => {
-    expect(homeIsEmpty(home(), [])).toBe(true)
-    expect(homeIsEmpty(home(), [live])).toBe(false)
-    expect(homeIsEmpty(home({ hero: { kind: 'movie', title: 'A', kicker: '', facts: '', overview: '' } }), [])).toBe(false)
+    expect(homeIsEmpty(home(), [], false)).toBe(true)
+    expect(homeIsEmpty(home(), [live], true)).toBe(false)
+    expect(homeIsEmpty(home(), [live, row({ items: [] })], false)).toBe(true)
+    expect(homeIsEmpty(home({ hero: { kind: 'movie', title: 'A', kicker: '', facts: '', overview: '' } }), [], false)).toBe(false)
   })
 
   it('puts the lead over More to watch, every row on a screen of its own after it, and Edit rows last', () => {
@@ -90,7 +94,7 @@ describe('Home’s screens', () => {
   })
 
   it('names the next row along the bottom, where the rows start on the first page, and the one before on the last page', () => {
-    const pages = homePages(lead, [continueRow, shows, live])
+    const pages = homePages(lead, [continueRow, shows, live], { live: true })
     expect(peekLine(pages, 0, true)).toEqual({ text: 'Continue watching · Row 1 of 3', up: false })
     expect(peekLine(pages, 1, true)).toEqual({ text: 'Recently added · TV Shows', up: false })
     expect(peekLine(pages, 2, true)).toEqual({ text: 'Live TV · On now', up: false })
