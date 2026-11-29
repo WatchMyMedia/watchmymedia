@@ -40,7 +40,9 @@ function AccountHub() {
   const [all, setAll] = useState(false)
   const everyone = all && canSeeAll
   const sessions = useQuery(sessionsQuery(everyone))
-  const passkeys = useQuery(passkeysQuery).data?.items.length ?? 0
+  // Passkeys show only while the server has them on, which older servers don't say.
+  const passkeysOn = !!auth.passkeysOn
+  const passkeys = useQuery({ ...passkeysQuery, enabled: passkeysOn }).data?.items.length ?? 0
   const [flash] = useFlash('account')
   // A passkey added is done with: Add a passkey starts again at its first step.
   useEffect(() => { clearAddPasskey() }, [])
@@ -90,7 +92,7 @@ function AccountHub() {
           />
         </Card>
       </Section>
-      <PasskeysSection />
+      {passkeysOn && <PasskeysSection />}
       <Section
         title="Signed-in devices"
         aside={

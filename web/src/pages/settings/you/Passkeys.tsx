@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { passkeysQuery } from '../../../api/queries'
 import { removePasskey, renamePasskey } from '../../../api/passkeys'
 import { useAuth } from '../../../authContext'
-import { forgetCredential, loadCeremony, rememberedCredential, usePasskeySupport } from '../../../components/passkeys'
+import { loadCeremony, usePasskeySupport } from '../../../components/passkeys'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, ItemRow, LoadingRows, Message, Pill, Section, fieldInput } from '../../../components/settings/Frame'
 import { useGo } from '../../../components/settings/hooks'
@@ -126,19 +126,19 @@ function RenameRow({ passkey: p, onDone }: { passkey: Passkey; onDone: () => voi
 
 /**
  * Removing takes one way in away; the password still works. The browser
- * is told when it can be: in a browser that can, for a passkey made in it.
+ * is told, where it can be (not Firefox), for a passkey made at this
+ * address: one made elsewhere belongs to another site, which this page
+ * can't speak for.
  */
 function RemoveDialog({ passkey: p, total, canTell, onClose }: { passkey: Passkey; total: number; canTell: boolean; onClose: () => void }) {
   const auth = useAuth()
   const qc = useQueryClient()
-  const credential = rememberedCredential(p.id)
-  const told = canTell && p.here && !!credential
+  const told = canTell && p.here && !!p.credentialId
   const words = removeWords(p, total, told)
   const remove = useMutation({
     mutationFn: () => removePasskey(p.id),
     onSuccess: () => {
-      forgetCredential(p.id)
-      if (told) void loadCeremony().then((m) => m.forgetPasskey(credential))
+      if (told) void loadCeremony().then((m) => m.forgetPasskey(p.credentialId))
       void qc.invalidateQueries({ queryKey: ['passkeys'] })
       // Sign-in's passkey button and the password dialog read how many are here.
       void auth.refresh()

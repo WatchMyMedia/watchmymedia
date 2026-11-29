@@ -13,6 +13,8 @@ export type AuthState = {
   onAdminNetwork?: boolean
   /** Set while sign-in and setup need a check: which one, and its widget's site key. */
   challenge?: { provider: CheckProvider; siteKey: string }
+  /** Passkeys are on on this server: Settings offers them. Absent on older servers. */
+  passkeysOn?: boolean
   /** Someone has a passkey at this address, so sign-in offers passkeys. */
   passkeys?: boolean
   /** How many of the signed-in person's passkeys work at this address. */

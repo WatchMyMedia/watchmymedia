@@ -188,7 +188,8 @@ export function passkeyMessage(error: unknown, place: PasskeyPlace, site = 'this
     case 'confirm':
       return msg('warn', 'That took more than 10 minutes', 'Check it’s you again to carry on. Nothing was added to your account.')
     case 'off':
-      return msg('info', 'Passkeys are turned off on this server', place === 'add' ? 'Nothing was added. The person who runs the server can turn them back on.' : `${instead || 'Your password still works.'}`)
+      // Pages offer passkeys only while they are on, so this is one turned off since the page loaded.
+      return msg('info', 'Passkeys are turned off on this server', instead || 'Nothing was added to your account.')
     case 'none-here':
       return msg('info', 'You have no passkey at this address', instead || 'Add one first.')
     case 'address':
@@ -242,18 +243,20 @@ export function passkeyCount(n: number): string {
 
 /**
  * The card that suggests a passkey: once, after a password sign-in at an
- * https:// name (never at localhost), in a browser that can make one, for a
- * person with none here who hasn't said Not now in this browser.
+ * https:// name (never at localhost), on a server with passkeys on, in a
+ * browser that can make one, for a person with none here who hasn't said
+ * Not now in this browser.
  */
 export function suggestPasskey(s: {
   signedInWith?: 'password' | 'passkey' | 'setup'
+  passkeysOn: boolean | undefined
   protocol: string
   hostname: string
   support: PasskeySupport
   passkeysHere: number | undefined
   notNow: boolean
 }): boolean {
-  return s.signedInWith === 'password' && s.protocol === 'https:' && !isLocalhost(s.hostname) && s.support.ok && s.passkeysHere === 0 && !s.notNow
+  return s.signedInWith === 'password' && !!s.passkeysOn && s.protocol === 'https:' && !isLocalhost(s.hostname) && s.support.ok && s.passkeysHere === 0 && !s.notNow
 }
 
 /** The people who said Not now in this browser, from what storage holds. */
@@ -263,16 +266,5 @@ export function readIdList(raw: string | null): number[] {
     return Array.isArray(v) ? v.filter((x): x is number => Number.isInteger(x)) : []
   } catch {
     return []
-  }
-}
-
-/** A remembered map of passkey ids to the browser's ids for them, from storage. */
-export function readCredentialMap(raw: string | null): Record<string, string> {
-  try {
-    const v = JSON.parse(raw ?? '{}') as unknown
-    if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
-    return Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string'))
-  } catch {
-    return {}
   }
 }

@@ -3,7 +3,7 @@ import { ApiError } from '../api/client'
 import { CONFIRM_PASSWORD_TYPE } from '../api/withConfirm'
 import {
   b64urlToBytes, bytesToB64url, isAddressByNumber, optionsFresh, passkeyCount, passkeyFailure, passkeyMessage, PasskeyCeremonyError, passkeySupport,
-  readCredentialMap, readIdList, shouldForget, SIGN_IN_OPTIONS_MS, suggestPasskey, waitWords,
+  readIdList, shouldForget, SIGN_IN_OPTIONS_MS, suggestPasskey, waitWords,
 } from './passkeys'
 
 const refusal = (status: number, detail: string, extra: { type?: string; retryAfter?: number } = {}) =>
@@ -135,7 +135,7 @@ describe('sign-in options', () => {
 
 
 describe('the suggestion after signing in', () => {
-  const base = { signedInWith: 'password' as const, protocol: 'https:', hostname: 'media.example.com', support: { ok: true } as const, passkeysHere: 0, notNow: false }
+  const base = { signedInWith: 'password' as const, passkeysOn: true, protocol: 'https:', hostname: 'media.example.com', support: { ok: true } as const, passkeysHere: 0, notNow: false }
   it('shows after a password sign-in at an https name, for someone with none here', () => {
     expect(suggestPasskey(base)).toBe(true)
   })
@@ -149,6 +149,9 @@ describe('the suggestion after signing in', () => {
     expect(suggestPasskey({ ...base, passkeysHere: undefined })).toBe(false)
     expect(suggestPasskey({ ...base, support: { ok: false, why: 'browser' } })).toBe(false)
     expect(suggestPasskey({ ...base, notNow: true })).toBe(false)
+    // Turned off in config, or a server too old to say.
+    expect(suggestPasskey({ ...base, passkeysOn: false })).toBe(false)
+    expect(suggestPasskey({ ...base, passkeysOn: undefined })).toBe(false)
   })
 })
 
@@ -157,9 +160,6 @@ describe('what this browser remembers', () => {
     expect(readIdList('[1,2,"3",2.5]')).toEqual([1, 2])
     expect(readIdList(null)).toEqual([])
     expect(readIdList('{')).toEqual([])
-    expect(readCredentialMap('{"a1":"cred","b2":5}')).toEqual({ a1: 'cred' })
-    expect(readCredentialMap('[1]')).toEqual({})
-    expect(readCredentialMap('nope')).toEqual({})
   })
 })
 

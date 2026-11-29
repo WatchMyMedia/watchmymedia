@@ -22,7 +22,7 @@ export function PasskeySuggestion() {
   const [notNow] = useState(() => saidNotNow(id))
   const [closed, setClosed] = useState(() => answered.has(id))
   const show = !closed && suggestPasskey({
-    signedInWith: auth.signedInWith, protocol: location.protocol, hostname: location.hostname, support, passkeysHere: auth.passkeysHere, notNow,
+    signedInWith: auth.signedInWith, passkeysOn: auth.passkeysOn, protocol: location.protocol, hostname: location.hostname, support, passkeysHere: auth.passkeysHere, notNow,
   })
   if (!show) return null
   return (

@@ -22,7 +22,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const challenge = provider && s.challenge ? { provider, siteKey: s.challenge.siteKey } : undefined
       const common = {
         adminAllowed: s.adminAllowed, adminLimit: s.adminLimit, onAdminNetwork: s.onAdminNetwork, challenge,
-        passkeys: s.passkeys ?? false, passkeysHere: s.passkeysHere ?? 0,
+        passkeysOn: s.passkeysOn ?? false, passkeys: s.passkeys ?? false, passkeysHere: s.passkeysHere ?? 0,
       }
       // Who this browser is signed in as now, for the other tabs' new-episode checks.
       noteSignedIn(s.user?.id)

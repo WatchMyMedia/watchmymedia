@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, UNAUTHORIZED_EVENT, unwrap } from '../api/client'
 import { confirmPasskey, startPasskeyConfirm } from '../api/passkeys'
 import { noteConfirmed } from '../lib/passwordGrant'
-import { passkeyFailure, passkeyMessage, passkeySupport, readCredentialMap, readIdList, waitWords, type PasskeyMessage, type PasskeyPlace, type PasskeySupport } from '../lib/passkeys'
+import { passkeyFailure, passkeyMessage, passkeySupport, readIdList, waitWords, type PasskeyMessage, type PasskeyPlace, type PasskeySupport } from '../lib/passkeys'
 
 // What the pages share for passkeys: whether this browser can use them, the
 // two ways to confirm it's you (the password again, or a passkey), and what
@@ -115,52 +115,24 @@ export function usePasskeyConfirm(place: PasskeyPlace) {
   return { busy, problem, run, clear }
 }
 
-// What this browser remembers. Storage can be blocked or cleared: then the
-// passkey works the same, and only these conveniences are lost.
+// Not now on the suggestion is remembered in this browser. Storage can be
+// blocked or cleared: then the card can show again after the next sign-in.
 
-const CREDENTIALS = 'watchmymedia.passkeyIds'
 const NOT_NOW = 'watchmymedia.passkeyNotNow'
-
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
-function write(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    // Blocked storage: nothing is remembered past this page.
-  }
-}
-
-/**
- * The browser's id for a passkey made in this browser, so removing it can
- * tell the password manager. The server's list doesn't carry those ids, so
- * for a passkey made elsewhere the Remove dialog says to delete it there.
- */
-export function rememberedCredential(passkeyId: string): string | undefined {
-  return readCredentialMap(read(CREDENTIALS))[passkeyId]
-}
-
-export function rememberCredential(passkeyId: string, credentialId: string) {
-  write(CREDENTIALS, JSON.stringify({ ...readCredentialMap(read(CREDENTIALS)), [passkeyId]: credentialId }))
-}
-
-export function forgetCredential(passkeyId: string) {
-  const map = readCredentialMap(read(CREDENTIALS))
-  delete map[passkeyId]
-  write(CREDENTIALS, JSON.stringify(map))
-}
 
 /** Whether this person said Not now to the passkey suggestion in this browser. */
 export function saidNotNow(userId: number): boolean {
-  return readIdList(read(NOT_NOW)).includes(userId)
+  try {
+    return readIdList(localStorage.getItem(NOT_NOW)).includes(userId)
+  } catch {
+    return false
+  }
 }
 
 export function sayNotNow(userId: number) {
-  write(NOT_NOW, JSON.stringify([...new Set([...readIdList(read(NOT_NOW)), userId])]))
+  try {
+    localStorage.setItem(NOT_NOW, JSON.stringify([...new Set([...readIdList(localStorage.getItem(NOT_NOW)), userId])]))
+  } catch {
+    // Blocked storage: Not now lasts until the page is left.
+  }
 }

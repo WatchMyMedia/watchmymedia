@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { addPasskey, renamePasskey, startPasskey } from '../../../api/passkeys'
 import { UNAUTHORIZED_EVENT } from '../../../api/client'
 import { useAuth } from '../../../authContext'
-import { loadCeremony, rememberCredential, usePasskeyConfirm, usePasskeySupport, usePasswordConfirm } from '../../../components/passkeys'
+import { loadCeremony, usePasskeyConfirm, usePasskeySupport, usePasswordConfirm } from '../../../components/passkeys'
 import { Button, Card, Field, Message, Outcome, Spinner, fieldInput } from '../../../components/settings/Frame'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { useGo } from '../../../components/settings/hooks'
@@ -25,6 +25,7 @@ const GUIDE = 'https://watchmy.media/guide/own-domain'
  * Name it only renames it, and leaving there loses nothing.
  */
 export function AddPasskeyFlow({ step: requested }: { step?: string }) {
+  const auth = useAuth()
   const go = useGo()
   const { support } = usePasskeySupport()
   const flow = useAddPasskey()
@@ -33,9 +34,13 @@ export function AddPasskeyFlow({ step: requested }: { step?: string }) {
   // the person when the ten minutes run out; Create it says so instead.
   const [opened] = useState(() => Date.now())
   const step = resolveAddPasskeyStep(requested, { confirmed: until > opened, made: !!flow.made, named: flow.named })
+  // Only while the server has passkeys on: older servers and config's switch hide them.
+  const on = !!auth.passkeysOn
   useEffect(() => {
-    if (support.ok && step.key !== requested) go(stepHref(step.key), { replace: true })
-  }, [go, requested, step.key, support.ok])
+    if (!on) go(settingsHref('account'), { replace: true })
+    else if (support.ok && step.key !== requested) go(stepHref(step.key), { replace: true })
+  }, [go, on, requested, step.key, support.ok])
+  if (!on) return null
   if (!support.ok) return <CantAddHere />
   if (step.key === 'check') return <CheckStep />
   if (step.key === 'create') return <CreateStep />
@@ -154,8 +159,7 @@ function CreateStep() {
     setProblem(null)
     try {
       const ceremony = await loadCeremony()
-      const { result, credentialId } = await ceremony.runCeremony({ kind: 'create', start: startPasskey, finish: addPasskey })
-      rememberCredential(result.id, credentialId)
+      const { result } = await ceremony.runCeremony({ kind: 'create', start: startPasskey, finish: addPasskey })
       noteMade({ id: result.id, name: result.name, synced: result.synced, site: result.site })
       void qc.invalidateQueries({ queryKey: ['passkeys'] })
       void auth.refresh()

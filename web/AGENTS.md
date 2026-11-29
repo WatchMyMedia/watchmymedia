@@ -171,11 +171,14 @@ the user asks in this conversation; see Authority in the root file.
   statically, so it stays out of the first bundle; so is the sign-in card's
   `src/lib/passkeySignIn.ts`, which fetches options once, keeps them in the
   name field's list and reuses them for the button, so a visit starts one
-  ceremony (the server allows 30 starts an address in ten minutes). The
-  server's calls are `src/api/passkeys.ts`. Say "passkey", lower case; never
-  WebAuthn, FIDO or biometric. The server's list carries no browser ids, so
-  Remove can tell the password manager only about a passkey made in this
-  browser, whose id is kept in `localStorage`.
+  ceremony (the server allows 60 starts an address in ten minutes). The
+  server's calls are `src/api/passkeys.ts`. Settings offers passkeys (the
+  Passkeys section, Add a passkey, the suggestion card) only while
+  `AuthStatus.passkeysOn` is true, which older servers and config's switch
+  leave out. Remove tells the browser (`signalUnknownCredential`, with the
+  list's `credentialId`) about a passkey made at this address; a browser
+  without that call (Firefox) gets words to delete it in the password
+  manager. Say "passkey", lower case; never WebAuthn, FIDO or biometric.
 - **Wording by install**: how the server was installed
   changes what Settings says. `UpdateStatus.install` (admins) picks the
   update steps (`src/lib/updates.ts`) and the restore steps
