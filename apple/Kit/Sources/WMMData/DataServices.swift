@@ -210,6 +210,16 @@ public final class DataServices {
     /// How this device describes itself, with the device name as it is now.
     public var client: ClientInfo { store.client }
 
+    /// Calls `listener` whenever a sign-in on this device ends, on any
+    /// server: signed out here, a session the server refused or ended from
+    /// elsewhere, or a server removed (also one never signed in to). What
+    /// the app keeps of a sign-in outside these services goes then: the
+    /// iPhone and iPad clear what the in-app Safari keeps of the server's
+    /// pages, where someone may have signed in to approve this device.
+    public func onSignInEnded(_ listener: @escaping @MainActor () -> Void) {
+        store.onSignInEnded(listener)
+    }
+
     /// The current server's API with its sign-in, for the playback calls; a
     /// 401 from it signs out. Throws ``SignedOutError`` when nobody is signed in.
     public func api() throws -> ServerAPI {

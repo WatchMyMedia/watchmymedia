@@ -101,6 +101,27 @@ struct AuthRepositoryTests {
         #expect(await eventually { auth.user == nil })
     }
 
+    /// The review of 2026-11-29: nothing cleared what the in-app Safari
+    /// kept of the server's pages, so on a shared iPad the next person was
+    /// offered the last one's account there. Every sign-in that ends, and
+    /// every server removed, says so, and the app clears it then.
+    @Test func everySignInThatEndsSaysSoForTheAppToForgetTheServersPages() async throws {
+        var ended = 0
+        h.services.onSignInEnded { ended += 1 }
+        try await h.signIn()
+        #expect(ended == 0)
+        await auth.signOut()
+        #expect(ended == 1, "signed out here")
+
+        try await h.signIn()
+        h.router.on("GET /api/home", .problem(401, "session revoked"))
+        await #expect(throws: SignedOutError()) { try await h.services.library.home() }
+        #expect(ended == 2, "a session the server refused")
+
+        await h.services.servers.forget(serverID: h.testServer.id)
+        #expect(ended == 3, "a server removed, signed in to or not")
+    }
+
     @Test func aRejectedOldTokenDoesNotSignOutANewerSignIn() async throws {
         try await h.signIn()
         let old = try h.services.store.signedIn()

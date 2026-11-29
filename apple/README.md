@@ -159,7 +159,11 @@ the passkey (or the password) and approves the device; the poll signs it in
 and the page closes. Account & devices has a Passkeys row under Change
 password that opens the server's own page for them; at an address a browser
 can't use them at, it says why and opens nothing. `Passkeys` in the Kit
-holds the rules. Apple TV keeps its code. On the fakes, `-fakesPasskeys` puts
+holds the rules. Whenever a sign-in on the device ends (signed out, a
+session the server refused, a server removed) the app clears what the
+in-app Safari keeps of the pages it opened (`DataServices.onSignInEnded`,
+`InAppSafari.forgetWebsiteData()`), so the next person on a shared iPad
+isn't offered the last one's account there. Apple TV keeps its code. On the fakes, `-fakesPasskeys` puts
 Living room server at level 36 at https://media.example.com with a passkey
 there (and the remembered server with sign-in protection too), and
 `-fakesPasskeys http` keeps its http address; `-signInPasskey` takes the

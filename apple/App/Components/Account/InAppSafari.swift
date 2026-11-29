@@ -31,6 +31,18 @@ struct InAppSafari: UIViewControllerRepresentable {
     }
 }
 
+extension InAppSafari {
+    /// Forgets what the in-app Safari keeps of the pages it opened: their
+    /// cookies, storage and cache. Someone may have signed in to the
+    /// server's page there to approve this device or manage their passkeys,
+    /// and on a shared iPad the next person to sign in would be offered
+    /// their account, or open their Account page. Run whenever a sign-in
+    /// on this device ends or a server is removed (`ServicesFactory`).
+    @MainActor static func forgetWebsiteData() {
+        SFSafariViewController.DataStore.default.clearWebsiteData(completionHandler: nil)
+    }
+}
+
 extension View {
     /// Shows `url` in an in-app Safari while it is set.
     func inAppSafari(url: Binding<URL?>) -> some View {

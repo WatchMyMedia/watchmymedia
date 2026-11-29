@@ -310,6 +310,8 @@ final class RealServerRepository: ServerRepository {
             if state.currentID == serverID { state.currentID = nil }
         }
         store.setCredential(nil, serverID: serverID)
+        // Signed in or not, a page of it may have been opened from the app.
+        if credential == nil { store.signInEnded() }
         questions[serverID] = nil
         guard let credential, itself else { return store.forgetAnswer(serverID) }
         // It answered a moment ago (taking the server in use away forgot every answer): the
