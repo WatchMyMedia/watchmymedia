@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.TransformOrigin
@@ -49,8 +50,8 @@ import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.LibraryType
 import media.watchmy.client.model.LiveChannel
 import media.watchmy.client.model.MoreToWatch
-import media.watchmy.client.model.moreToWatch
 import media.watchmy.client.model.MoreToWatchPick
+import media.watchmy.client.model.moreToWatch
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
 import media.watchmy.client.model.headingLine
@@ -212,6 +213,23 @@ internal fun ArrangedHomeContent(
         }
         // Neither is there (the remembered card has gone, and the lead is not on the page showing): the page showing takes focus.
         pages.getOrNull(pager.currentPage)?.let(::ask)
+    }
+
+    // The strip can change under focus: Mark watched or Remove from Continue watching on its card, or a quiet reload
+    // that makes the card's title the lead. The focused card leaves with it, and nothing would take focus: the card
+    // now in its row's place takes it, else the first (else the lead's button), a frame later, once it is composed.
+    // Where focus was is read as the strip changes, before the card it was on has gone.
+    val stripBefore = remember { arrayOf<List<MoreToWatch>>(emptyList()) }
+    val focusWas = remember(strip) { Snapshot.withoutReadObservation { stripFocus.takeIf { inStrip } } }
+    LaunchedEffect(strip) {
+        val before = stripBefore[0]
+        stripBefore[0] = strip
+        val was = focusWas
+        if (was == null || strip.any { it.focusKey == was }) return@LaunchedEffect
+        val row = before.firstOrNull { it.focusKey == was }?.row?.id
+        withFrameNanos { }
+        val now = strip.firstOrNull { it.row.id == row } ?: strip.firstOrNull()
+        if (now == null || !focus(now.focusKey)) focus(leadKey)
     }
 
     // After Remove from Continue watching, the next title takes the lead and Remove keeps the focus; with none left,

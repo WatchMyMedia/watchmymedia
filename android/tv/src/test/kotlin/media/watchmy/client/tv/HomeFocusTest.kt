@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -163,6 +165,20 @@ class HomeFocusTest {
         assertTrue("Continue watching's card is the title after the new lead", home.continueWatching[2].title in focusedTexts())
         press(Key.DirectionDown)
         assertEquals("Continue watching starts after the new lead", home.continueWatching[2].title, focused())
+    }
+
+    @Test
+    fun `Remove from Continue watching on More to watch's card puts the next title on it, with the focus`() {
+        press(Key.DirectionDown)
+        assertEquals(home.continueWatching[1].title, focused())
+        hold()
+        assertTrue("Hold OK's menu opens on its first entry", focusedInPanel().startsWith("Go to the "))
+        pressInPanel(Key.DirectionDown)
+        assertEquals(media.watchmy.client.model.REMOVE_FROM_CONTINUE, focusedInPanel())
+        pressInPanel(Key.DirectionCenter)
+        compose.waitUntil(5_000) { runCatching { focused() == home.continueWatching[2].title }.getOrDefault(false) }
+        assertTrue("the next title you were watching took the card, and the focus", home.continueWatching[2].title in focusedTexts())
+        assertTrue("Continue watching" in focusedTexts())
     }
 
     @Test
@@ -461,6 +477,27 @@ class HomeFocusTest {
         press(Key.DirectionDown)
         press(Key.DirectionDown)
         compose.onNodeWithText("Row 1 of ", substring = true, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** Hold OK: the key held past a long press. */
+    private fun hold() {
+        compose.onRoot().performKeyInput {
+            keyDown(Key.DirectionCenter)
+            advanceEventTime(1_500)
+            keyUp(Key.DirectionCenter)
+        }
+        compose.waitForIdle()
+    }
+
+    /** The focused element's title in an open panel, a window of its own. */
+    private fun focusedInPanel(): String {
+        val node = compose.onNode(isFocused() and hasAnyAncestor(isDialog())).fetchSemanticsNode()
+        return node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull { it.text.isNotBlank() }?.text ?: error("The focused element has no text")
+    }
+
+    private fun pressInPanel(key: Key) {
+        compose.onNode(isFocused() and hasAnyAncestor(isDialog())).performKeyInput { pressKey(key) }
+        compose.waitForIdle()
     }
 
     private fun back() {
