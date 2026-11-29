@@ -60,7 +60,7 @@ who work on the code.
 | `macos/` | The menu bar app (SwiftPM, Sparkle); built by `macos/build-app.sh` |
 | `deploy/` | Dockerfile and compose files, the Unraid template, the Debian, Ubuntu and Fedora packages (`deploy/linux/`), the fixture library, CI support |
 | `brand/export/` | The icons and logos the Mac, Windows, Samsung and LG builds read. Generated; don't edit |
-| `docs/` | The reference for people: install, the library, the apps, playback, Live TV, integrations, remote access, accounts and security, development and releasing. Step-by-step setup is on watchmy.media's guide, which the root README and these pages link to |
+| `docs/` | The reference for people: install, the library, the apps, playback, Live TV, integrations, remote access, accounts and security, development and releasing. Step-by-step setup is on watchmy.media's guide, which the root README and these pages link to. `docs/screenshots/` holds the root README's pictures of the web app, the same four as watchmy.media's home page |
 | `Makefile` | `make help` lists every target |
 
 Not source, never commit: `data/` (databases, the fixture library), `bin/`,
@@ -346,7 +346,10 @@ Never, even when asked in passing:
 - commit signing files, keys, databases, logs or anything under `data/`;
 - put real people's names, library contents or server addresses in fixtures,
   tests or screenshots meant for the repo (the fixture and the fakes are
-  fictional on purpose).
+  fictional on purpose). The README's screenshots are the one kind of
+  library picture allowed: they show only titles in the US public domain,
+  named in the credits under them, with the server's address and name and
+  the user's name replaced before capture.
 
 ## Known unknowns
 
