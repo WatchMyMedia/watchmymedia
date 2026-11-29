@@ -236,6 +236,7 @@ func (m *Matcher) SuggestSeasons(ctx context.Context, lib db.Library, files []db
 	if lib.Type != library.TypeTV {
 		return out, nil
 	}
+	lib, roots := m.rooted(ctx, lib, files)
 	base, err := m.getTV(ctx, tmdbID)
 	if err != nil {
 		return nil, err
@@ -253,7 +254,7 @@ func (m *Matcher) SuggestSeasons(ctx context.Context, lib db.Library, files []db
 		}
 		bySeason[*g.Season] = append(bySeason[*g.Season], seasonFile{id: f.ID, episodes: g.Episodes, title: g.EpisodeTitle})
 	}
-	folder := sharedFolder(lib, files)
+	folder := sharedFolder(lib, roots, files)
 	for season, fs := range bySeason {
 		sort.SliceStable(fs, func(i, j int) bool { return fs[i].episodes[0] < fs[j].episodes[0] })
 		lu := SeasonLineUp{Season: season, FromEpisode: slices.Min(fs[0].episodes), OnTMDB: counts[season], FileIDs: []int64{}}
@@ -611,6 +612,7 @@ func (m *Matcher) PreviewSeason(ctx context.Context, lib db.Library, files []db.
 	if lib.Type != library.TypeTV {
 		return out, fmt.Errorf("unsupported library type %q", lib.Type)
 	}
+	lib, _ = m.rooted(ctx, lib, files)
 	tv, err := m.getTV(ctx, rule.TMDBID)
 	if err != nil {
 		return out, err
@@ -695,6 +697,7 @@ func (m *Matcher) ApplySeasons(ctx context.Context, lib db.Library, lineUps []Se
 	}
 	last := 0
 	for _, lu := range lineUps {
+		lib, roots := m.rooted(ctx, lib, lu.Files)
 		if _, err := m.getTV(ctx, lu.Rule.TMDBID); err != nil {
 			return res, err
 		}
@@ -722,7 +725,7 @@ func (m *Matcher) ApplySeasons(ctx context.Context, lib db.Library, lineUps []Se
 			}
 		}
 		last = lu.Rule.TMDBID
-		if folder := sharedFolder(lib, lu.Files); remember && folder != "" {
+		if folder := sharedFolder(lib, roots, lu.Files); remember && folder != "" {
 			r := lu.Rule
 			if err := m.q.UpsertSeasonMap(ctx, db.UpsertSeasonMapParams{LibraryID: lib.ID, Folder: folder, FromSeason: int64(r.FromSeason), FromEpisode: int64(r.FromEpisode),
 				TmdbID: int64(r.TMDBID), ToSeason: int64(r.ToSeason), ToEpisode: int64(r.ToEpisode)}); err != nil {

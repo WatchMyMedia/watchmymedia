@@ -273,7 +273,7 @@ func TestSeriesState(t *testing.T) {
 	e.sonarr.Queue = []map[string]any{{"id": 1, "seriesId": 7, "episodeId": 72, "seasonNumber": 1, "size": 1000.0, "sizeleft": 550.0,
 		"status": "downloading", "trackedDownloadState": "downloading"}}
 	e.s.refreshAll(e.ctx)
-	st := e.s.Series(e.ctx, Item{LibraryPath: e.tv.Path, TMDBID: 800001})
+	st := e.s.Series(e.ctx, Item{LibraryPaths: []string{e.tv.Path}, TMDBID: 800001})
 	if st == nil {
 		t.Fatal("no state for a series Sonarr has")
 	}
@@ -283,7 +283,7 @@ func TestSeriesState(t *testing.T) {
 	if st.Episodes[[2]int{1, 3}].Monitored || !st.Seasons[1] {
 		t.Errorf("state = %+v", st)
 	}
-	if err := e.s.SearchMissing(e.ctx, Item{LibraryPath: e.tv.Path, TMDBID: 800001}, 1, []int{3}); err != nil {
+	if err := e.s.SearchMissing(e.ctx, Item{LibraryPaths: []string{e.tv.Path}, TMDBID: 800001}, 1, []int{3}); err != nil {
 		t.Fatal(err)
 	}
 	cmds := e.sonarr.CallsTo(http.MethodPost, "/command")
@@ -294,7 +294,7 @@ func TestSeriesState(t *testing.T) {
 		t.Errorf("monitor calls = %+v", mon)
 	}
 	// A show no Sonarr has has no state.
-	if st := e.s.Series(e.ctx, Item{LibraryPath: e.tv.Path, TMDBID: 1}); st != nil {
+	if st := e.s.Series(e.ctx, Item{LibraryPaths: []string{e.tv.Path}, TMDBID: 1}); st != nil {
 		t.Errorf("state for an unknown show = %+v", st)
 	}
 }

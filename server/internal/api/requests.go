@@ -15,6 +15,7 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/integrations"
 	"watchmymedia/server/internal/integrations/seerr"
+	"watchmymedia/server/internal/library"
 	"watchmymedia/server/internal/tmdb"
 )
 
@@ -580,8 +581,12 @@ func libraryShowItem(ctx context.Context, deps Deps, showID int64) (integrations
 	if err != nil {
 		return integrations.Item{}, false
 	}
+	roots, err := library.Roots(ctx, deps.Queries, lib)
+	if err != nil {
+		return integrations.Item{}, false
+	}
 	files, _ := deps.Queries.ListShowFilePaths(ctx, show.ID)
-	return integrations.Item{LibraryPath: lib.Path, TMDBID: int(show.TmdbID), Files: files}, true
+	return integrations.Item{LibraryPaths: roots, TMDBID: int(show.TmdbID), Files: files}, true
 }
 
 // libraryState marks r available, with its library ID, when the library

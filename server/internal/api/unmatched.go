@@ -298,6 +298,12 @@ func inChunks(ids []int64, fn func([]int64) error) error {
 // buildUnmatchedGroups groups files by the folder that names them (or, for
 // files named on their own, by the parsed title) and by what is wrong.
 func buildUnmatchedGroups(ctx context.Context, q *db.Queries, lib db.Library, rows []db.ListFilesNeedingMatchRow, overrides []db.MatchOverride) ([]UnmatchedGroup, error) {
+	// A folder is named from the one of the library's folders it is in, so
+	// one show's folder on two drives is one group.
+	roots, err := library.Roots(ctx, q, lib)
+	if err != nil {
+		return nil, err
+	}
 	override := map[string]int64{}
 	for _, o := range overrides {
 		override[o.Folder] = o.TmdbID
@@ -316,8 +322,15 @@ func buildUnmatchedGroups(ctx context.Context, q *db.Queries, lib db.Library, ro
 		if id, ok := override[folder]; ok {
 			show, err = q.GetShowByTMDB(ctx, db.GetShowByTMDBParams{LibraryID: lib.ID, TmdbID: id})
 		} else {
-			prefix, end := metadata.FolderRange(lib, folder)
-			show, err = q.GetShowForFolder(ctx, db.GetShowForFolderParams{LibraryID: lib.ID, Prefix: prefix, PrefixEnd: end})
+			err = sql.ErrNoRows
+			for _, root := range roots {
+				at := lib
+				at.Path = root
+				prefix, end := metadata.FolderRange(at, folder)
+				if show, err = q.GetShowForFolder(ctx, db.GetShowForFolderParams{LibraryID: lib.ID, Prefix: prefix, PrefixEnd: end}); !errors.Is(err, sql.ErrNoRows) {
+					break
+				}
+			}
 		}
 		var ref *GroupShowRef
 		if err == nil {
@@ -334,7 +347,7 @@ func buildUnmatchedGroups(ctx context.Context, q *db.Queries, lib db.Library, ro
 	for _, r := range rows {
 		var g parser.Guess
 		_ = json.Unmarshal([]byte(r.Parsed), &g)
-		rel := metadata.RelPath(lib.Path, r.Path)
+		rel := metadata.RelPath(library.RootOf(roots, r.Path), r.Path)
 		folder := parser.MatchFolder(lib.Type, rel)
 
 		kind := GroupShow

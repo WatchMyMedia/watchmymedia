@@ -149,7 +149,7 @@ func TestReplaceTarget(t *testing.T) {
 	srv := newTestServer(t)
 	fi := newFileItems(t, srv)
 	ctx := t.Context()
-	if r, err := replaceTarget(ctx, srv.q, fi.movie.ID); err != nil || r.Type != "movie" || r.TMDBID != 949 || r.Title != "Heat" || r.LibraryPath != "/m" {
+	if r, err := replaceTarget(ctx, srv.q, fi.movie.ID); err != nil || r.Type != "movie" || r.TMDBID != 949 || r.Title != "Heat" || !slices.Equal(r.LibraryPaths, []string{"/m"}) {
 		t.Errorf("movie -> %+v %v", r, err)
 	}
 	if r, err := replaceTarget(ctx, srv.q, fi.episode.ID); err != nil || r.Type != "episode" || r.TMDBID != 1396 || r.Title != "Harbor Lights" || r.Path != fi.episode.Path {

@@ -55,6 +55,46 @@ func RootOf(roots []string, p string) string {
 	return best
 }
 
+// At is lib as read from the one of its folders (roots) that holds p: its
+// Path is that folder. Code written for a library of one folder, such as a
+// file's path relative to the library or the folder that names its show,
+// takes it, so each file is read against the folder it is in.
+func At(lib db.Library, roots []string, p string) db.Library {
+	lib.Path = RootOf(roots, p)
+	return lib
+}
+
+// EachFolder lists every library once for each folder it has, as read from
+// that folder (At). Code that asks which library holds a path walks it as
+// it walked the libraries when each had one folder.
+func EachFolder(ctx context.Context, q *db.Queries) ([]db.Library, error) {
+	libs, err := q.ListLibraries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	folders, err := q.ListFolders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	paths := map[int64][]string{}
+	for _, f := range folders {
+		paths[f.LibraryID] = append(paths[f.LibraryID], f.Path)
+	}
+	out := make([]db.Library, 0, len(folders))
+	for _, lib := range libs {
+		if len(paths[lib.ID]) == 0 {
+			out = append(out, lib)
+			continue
+		}
+		for _, p := range paths[lib.ID] {
+			view := lib
+			view.Path = p
+			out = append(out, view)
+		}
+	}
+	return out, nil
+}
+
 // Below returns p relative to dir, when p is dir or below it ("" for dir
 // itself). Names are compared as NFC when the bytes differ: folder names on
 // real servers are often decomposed while what was typed is not.

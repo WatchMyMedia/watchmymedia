@@ -12,6 +12,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/library"
 	"watchmymedia/server/internal/livetv/dvr"
 	"watchmymedia/server/internal/metadata"
 	"watchmymedia/server/internal/parser"
@@ -172,9 +173,13 @@ func registerFiles(h huma.API, deps Deps) {
 		if out.Body.Unreadable, err = deps.Queries.CountUnreadableMediaFiles(ctx, db.CountUnreadableMediaFilesParams{LibraryID: lib.ID, Status: "present"}); err != nil {
 			return nil, err
 		}
+		roots, err := library.Roots(ctx, deps.Queries, lib)
+		if err != nil {
+			return nil, err
+		}
 		out.Body.Items = make([]MediaFile, 0, len(rows))
 		for _, r := range rows {
-			out.Body.Items = append(out.Body.Items, mediaFileFromDB(r, lib.Path))
+			out.Body.Items = append(out.Body.Items, mediaFileFromDB(r, library.RootOf(roots, r.Path)))
 		}
 		if err := nameMatchedFiles(ctx, deps, out.Body.Items); err != nil {
 			return nil, err

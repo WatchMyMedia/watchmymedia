@@ -16,6 +16,7 @@ import (
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/integrations/arr"
+	"watchmymedia/server/internal/library"
 )
 
 // WebhookPath is where an app's webhook calls, {id} the connection's.
@@ -96,7 +97,9 @@ func (s *Service) handle(ctx context.Context, c *conn, e arr.Event) {
 
 	paths := e.Paths()
 	if len(paths) > 0 {
-		libs, err := s.q.ListLibraries(ctx)
+		// Once per folder, so a path is found in whichever of a
+		// library's folders holds it.
+		libs, err := library.EachFolder(ctx, s.q)
 		if err != nil {
 			s.log.Warn("integration webhook: libraries", "err", err)
 			return
@@ -229,7 +232,9 @@ func (s *Service) Details(ctx context.Context, id int64) (Details, error) {
 	if err != nil {
 		return Details{}, err
 	}
-	libs, err := s.q.ListLibraries(ctx)
+	// Once per folder: a root folder of the app's may be any of a
+	// library's.
+	libs, err := library.EachFolder(ctx, s.q)
 	if err != nil {
 		return Details{}, err
 	}

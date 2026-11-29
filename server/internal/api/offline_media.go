@@ -147,6 +147,9 @@ func serveOfflineStream(deps Deps) http.HandlerFunc {
 			return
 		}
 		lib, err := deps.Queries.GetLibrary(r.Context(), m.file.LibraryID)
+		if err == nil {
+			lib, err = libraryAt(r.Context(), deps.Queries, lib, m.file.Path)
+		}
 		if err != nil {
 			http.NotFound(w, r)
 			return

@@ -57,11 +57,13 @@ var goneWait, goneEvery = 2 * time.Minute, time.Second
 // DeleteTarget is a library movie, show, season or episode, as the API layer
 // finds it.
 type DeleteTarget struct {
-	Type        string // movie, show, season or episode
-	Title       string // for the log
-	LibraryID   int64
-	LibraryPath string
-	TMDBID      int
+	Type      string // movie, show, season or episode
+	Title     string // for the log
+	LibraryID int64
+	// LibraryPaths are the library's folders: the item's files may be in
+	// more than one.
+	LibraryPaths []string
+	TMDBID       int
 	// Files are the item's present files in the library: for a season or an
 	// episode, only its own.
 	Files []string
@@ -171,17 +173,20 @@ func (s *Service) findAll(kind arr.Kind, it Item) []hit {
 			out = append(out, hit{c, id})
 		}
 	}
-	root := localKey(it.LibraryPath)
 	for _, c := range s.sorted() {
 		if c.arr == nil || c.arr.Kind != kind || c.idx == nil {
 			continue
 		}
 		for _, id := range c.idx.byTMDB[it.TMDBID] {
-			if folder := c.idx.folder(c.maps, id); folder != "" && inside(it.LibraryPath, folder) {
+			if folder := c.idx.folder(c.maps, id); folder != "" && insideAny(it.LibraryPaths, folder) {
 				add(c, id)
 			}
 		}
 		for _, f := range it.Files {
+			root := rootKey(it.LibraryPaths, f)
+			if root == "" {
+				continue
+			}
 			for k := localKey(filepath.Dir(f)); under(root, k) && k != root; k = path.Dir(k) {
 				if id, ok := c.idx.byFolder[k]; ok {
 					add(c, id)
@@ -324,7 +329,7 @@ func (s *Service) plan(ctx context.Context, cl *arr.Client, t DeleteTarget, h hi
 		listed[relKey("", "", e.RelativePath)] = true
 	}
 	// The server reads only folders inside its libraries.
-	if inside(t.LibraryPath, p.app.LocalFolder) && localKey(p.app.LocalFolder) != localKey(t.LibraryPath) {
+	if root := rootKey(t.LibraryPaths, p.app.LocalFolder); root != "" && localKey(p.app.LocalFolder) != root {
 		p.app.Extra = unlisted(p.app.LocalFolder, listed, videosOnly)
 	}
 	return p, nil
@@ -445,7 +450,7 @@ func (s *Service) deleteTrailers(t DeleteTarget, gone []func(string) bool) int {
 			n++
 			continue
 		}
-		if !inside(t.LibraryPath, p) {
+		if !insideAny(t.LibraryPaths, p) {
 			continue
 		}
 		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -461,7 +466,7 @@ func (s *Service) deleteTrailers(t DeleteTarget, gone []func(string) bool) int {
 // PreviewDelete works out what deleting the item would do.
 func (s *Service) PreviewDelete(ctx context.Context, t DeleteTarget) DeletePreview {
 	out := DeletePreview{Apps: []DeleteApp{}, Choices: DeleteChoices{KeepMonitored: t.Type == "season" && t.Airing, Airing: t.Type == "season" && t.Airing}}
-	hits := s.findAll(t.kind(), Item{LibraryPath: t.LibraryPath, TMDBID: t.TMDBID, Files: t.Files})
+	hits := s.findAll(t.kind(), Item{LibraryPaths: t.LibraryPaths, TMDBID: t.TMDBID, Files: t.Files})
 	var covers []func(string) bool
 	for _, h := range hits {
 		ctx, cancel := context.WithTimeout(ctx, arr.Timeout)
@@ -495,7 +500,7 @@ func (s *Service) PreviewDelete(ctx context.Context, t DeleteTarget) DeletePrevi
 // that fails leaves the others to go ahead; when all fail, the first error is
 // returned. Seerr failing never fails the delete.
 func (s *Service) DeleteMedia(ctx context.Context, by Person, t DeleteTarget, o DeleteOptions) (DeleteResult, error) {
-	hits := s.findAll(t.kind(), Item{LibraryPath: t.LibraryPath, TMDBID: t.TMDBID, Files: t.Files})
+	hits := s.findAll(t.kind(), Item{LibraryPaths: t.LibraryPaths, TMDBID: t.TMDBID, Files: t.Files})
 	if len(hits) == 0 {
 		return DeleteResult{}, errNotManaged
 	}
@@ -555,7 +560,7 @@ func (s *Service) DeleteMedia(ctx context.Context, by Person, t DeleteTarget, o 
 	}
 	res.Requests = s.closeRequests(ctx, by, t)
 	res.Seerr = s.tellSeerr(ctx, by, t)
-	s.rescanWhenGone(t.LibraryID, t.LibraryPath, scan)
+	s.rescanWhenGone(t.LibraryID, t.LibraryPaths, scan)
 	return res, nil
 }
 
@@ -660,10 +665,10 @@ func (s *Service) unindex(c *conn, id int) {
 // rescanWhenGone scans what a delete or replace removed, inside the library
 // only, rather than waiting for the app's webhook: what is gone already at
 // once, the rest as it goes, and after goneWait whatever is left.
-func (s *Service) rescanWhenGone(libraryID int64, libraryPath string, paths []string) {
+func (s *Service) rescanWhenGone(libraryID int64, libraryPaths []string, paths []string) {
 	var left []string
 	for _, p := range paths {
-		if p != "" && inside(libraryPath, p) && !slices.Contains(left, p) {
+		if p != "" && insideAny(libraryPaths, p) && !slices.Contains(left, p) {
 			left = append(left, p)
 		}
 	}
@@ -757,12 +762,12 @@ func (s *Service) closeRequests(ctx context.Context, by Person, t DeleteTarget) 
 
 // ReplaceTarget is a library file to replace.
 type ReplaceTarget struct {
-	Type        string // movie or episode
-	Title       string // for the log
-	LibraryID   int64
-	LibraryPath string
-	TMDBID      int
-	Path        string
+	Type         string // movie or episode
+	Title        string // for the log
+	LibraryID    int64
+	LibraryPaths []string
+	TMDBID       int
+	Path         string
 }
 
 // ReplaceResult says what replacing a file did.
@@ -782,7 +787,7 @@ func (s *Service) ReplaceFile(ctx context.Context, by Person, t ReplaceTarget) (
 		kind = arr.Sonarr
 	}
 	var h hit
-	for _, x := range s.findAll(kind, Item{LibraryPath: t.LibraryPath, TMDBID: t.TMDBID, Files: []string{t.Path}}) {
+	for _, x := range s.findAll(kind, Item{LibraryPaths: t.LibraryPaths, TMDBID: t.TMDBID, Files: []string{t.Path}}) {
 		s.mu.RLock()
 		folder := ""
 		if x.c.idx != nil {
@@ -877,7 +882,7 @@ func (s *Service) ReplaceFile(ctx context.Context, by Person, t ReplaceTarget) (
 	}
 	s.forget(h.c, h.id)
 	s.RequestRefresh(h.c.row.ID)
-	s.rescanWhenGone(t.LibraryID, t.LibraryPath, []string{t.Path})
+	s.rescanWhenGone(t.LibraryID, t.LibraryPaths, []string{t.Path})
 	s.log.Info("replaced file", "by", by.Name, "item", t.Title, "integration", h.c.row.Name, "file", t.Path, "blocklisted", res.Blocklisted)
 	if err := search(); err != nil {
 		res.Note = strings.TrimSpace(res.Note + " The file is deleted, but the search for another failed (" + err.Error() + "): search in " + app + ".")

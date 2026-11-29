@@ -14,6 +14,7 @@ import (
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/integrations"
+	"watchmymedia/server/internal/library"
 	"watchmymedia/server/internal/people"
 	"watchmymedia/server/internal/probe"
 )
@@ -259,6 +260,11 @@ func registerBrowse(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// A movie's versions may be in different folders of its library.
+		roots, err := library.Roots(ctx, deps.Queries, lib)
+		if err != nil {
+			return nil, err
+		}
 		out := &GetMovieOutput{Body: MovieDetail{Movie: movieFromDB(row), Files: make([]MediaFileDetail, 0, len(files)), Watchlists: []int64{}, Crew: people.Crew(row.Crew)}}
 		var maxHeight int64
 		for _, f := range files {
@@ -268,7 +274,7 @@ func registerBrowse(h huma.API, deps Deps) {
 			if f.Status != "present" {
 				continue
 			}
-			d := MediaFileDetail{MediaFile: mediaFileFromDB(f, lib.Path)}
+			d := MediaFileDetail{MediaFile: mediaFileFromDB(f, library.RootOf(roots, f.Path))}
 			if f.Probe != nil {
 				if info, err := probe.Parse(*f.Probe); err == nil {
 					d.Probe = info
@@ -311,7 +317,7 @@ func registerBrowse(h huma.API, deps Deps) {
 			for _, f := range files {
 				paths = append(paths, f.Path)
 			}
-			if st := s.Movie(ctx, integrations.Item{LibraryPath: lib.Path, TMDBID: int(row.TmdbID), Files: paths}); st != nil {
+			if st := s.Movie(ctx, integrations.Item{LibraryPaths: roots, TMDBID: int(row.TmdbID), Files: paths}); st != nil {
 				out.Body.ManagedBy, out.Body.Download = st.Connection, st.Download
 			}
 		}
@@ -465,9 +471,13 @@ func registerBrowse(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		roots, err := library.Roots(ctx, deps.Queries, lib)
+		if err != nil {
+			return nil, err
+		}
 		filesByEpisode := map[int64][]MediaFile{}
 		for _, r := range fileRows {
-			filesByEpisode[r.EpisodeID] = append(filesByEpisode[r.EpisodeID], mediaFileFromDB(r.MediaFile, lib.Path))
+			filesByEpisode[r.EpisodeID] = append(filesByEpisode[r.EpisodeID], mediaFileFromDB(r.MediaFile, library.RootOf(roots, r.MediaFile.Path)))
 		}
 		var recordingFiles []*MediaFile
 		for id, files := range filesByEpisode {
@@ -550,7 +560,7 @@ func registerBrowse(h huma.API, deps Deps) {
 			if len(paths) == 0 {
 				paths, _ = deps.Queries.ListShowFilePaths(ctx, show.ID)
 			}
-			st := s.Series(ctx, integrations.Item{LibraryPath: lib.Path, TMDBID: int(show.TmdbID), Files: paths})
+			st := s.Series(ctx, integrations.Item{LibraryPaths: roots, TMDBID: int(show.TmdbID), Files: paths})
 			if st != nil {
 				if m, ok := st.Seasons[int(season.Number)]; ok {
 					out.Body.Monitored = &m
