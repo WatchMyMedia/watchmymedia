@@ -12,6 +12,11 @@ SELECT * FROM passkeys WHERE user_id = ? AND rp_id = ? ORDER BY created_at, id;
 -- name: CountUserPasskeys :one
 SELECT COUNT(*) FROM passkeys WHERE user_id = ?;
 
+-- name: CountUserPasskeysForSite :one
+-- How many of a person's passkeys work at a site, for auth status: read
+-- from passkeys_user_idx alone, without the rows.
+SELECT COUNT(*) FROM passkeys WHERE user_id = ? AND rp_id = ?;
+
 -- name: CountPasskeysByUser :many
 SELECT user_id, COUNT(*) AS passkeys FROM passkeys GROUP BY user_id;
 

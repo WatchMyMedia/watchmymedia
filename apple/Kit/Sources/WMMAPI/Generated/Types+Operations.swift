@@ -1400,7 +1400,7 @@ public enum Operations {
     }
     /// Sign the device behind a code in as yourself
     ///
-    /// The device receives its token on its next poll. Wrong codes count like failed sign-ins.
+    /// The device receives its token on its next poll. Wrong codes count like failed sign-ins. With endSession, this browser is signed out once the device is.
     ///
     /// - Remark: HTTP `POST /api/auth/pair/{code}/approve`.
     /// - Remark: Generated from `#/paths//api/auth/pair/{code}/approve/post(approvePairing)`.
@@ -1432,17 +1432,26 @@ public enum Operations {
                 }
             }
             public var headers: Operations.ApprovePairing.Input.Headers
+            /// - Remark: Generated from `#/paths/api/auth/pair/{code}/approve/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/pair/{code}/approve/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.PairingApproval)
+            }
+            public var body: Operations.ApprovePairing.Input.Body?
             /// Creates a new `Input`.
             ///
             /// - Parameters:
             ///   - path:
             ///   - headers:
+            ///   - body:
             public init(
                 path: Operations.ApprovePairing.Input.Path,
-                headers: Operations.ApprovePairing.Input.Headers = .init()
+                headers: Operations.ApprovePairing.Input.Headers = .init(),
+                body: Operations.ApprovePairing.Input.Body? = nil
             ) {
                 self.path = path
                 self.headers = headers
+                self.body = body
             }
         }
         @frozen public enum Output: Sendable, Hashable {
@@ -4944,12 +4953,21 @@ public enum Operations {
                 ///
                 /// - Remark: Generated from `#/paths/api/home/GET/query/arranged`.
                 public var arranged: Swift.Bool?
+                /// With arranged=true: also send each built-in row the person shows that this server has nothing for right now, with its id, style, title and seeAll and no items, for an app that fills them from its other servers. Rows the person hid stay out. Off, a row with nothing in it is left out, as before.
+                ///
+                /// - Remark: Generated from `#/paths/api/home/GET/query/emptyRows`.
+                public var emptyRows: Swift.Bool?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
                 ///   - arranged: Send rows in the person's order instead of continueWatching and the four fixed arrays, which come back empty (API level 22).
-                public init(arranged: Swift.Bool? = nil) {
+                ///   - emptyRows: With arranged=true: also send each built-in row the person shows that this server has nothing for right now, with its id, style, title and seeAll and no items, for an app that fills them from its other servers. Rows the person hid stay out. Off, a row with nothing in it is left out, as before.
+                public init(
+                    arranged: Swift.Bool? = nil,
+                    emptyRows: Swift.Bool? = nil
+                ) {
                     self.arranged = arranged
+                    self.emptyRows = emptyRows
                 }
             }
             public var query: Operations.GetHome.Input.Query

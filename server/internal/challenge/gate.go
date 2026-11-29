@@ -102,6 +102,14 @@ func (g *Gate) On() (Provider, string) {
 // Required reports whether sign-ins need a token now.
 func (g *Gate) Required() bool { return g.on() != nil }
 
+// Scarce reports whether the check on now has a free monthly limit, which
+// the tokens it rejects use up as well as those it passes, and this month's
+// checks have used most of it (Meter.Scarce).
+func (g *Gate) Scarce() bool {
+	k := g.on()
+	return k != nil && k.p.Meter().Scarce()
+}
+
 // Verify checks a token from the client at ip (which may be empty) with the
 // check that is on. It returns nil while sign-in protection is off.
 func (g *Gate) Verify(ctx context.Context, token, ip string) error {

@@ -52,6 +52,24 @@ func (q *Queries) CountUserPasskeys(ctx context.Context, userID int64) (int64, e
 	return count, err
 }
 
+const countUserPasskeysForSite = `-- name: CountUserPasskeysForSite :one
+SELECT COUNT(*) FROM passkeys WHERE user_id = ? AND rp_id = ?
+`
+
+type CountUserPasskeysForSiteParams struct {
+	UserID int64  `json:"user_id"`
+	RpID   string `json:"rp_id"`
+}
+
+// How many of a person's passkeys work at a site, for auth status: read
+// from passkeys_user_idx alone, without the rows.
+func (q *Queries) CountUserPasskeysForSite(ctx context.Context, arg CountUserPasskeysForSiteParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUserPasskeysForSite, arg.UserID, arg.RpID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createPasskey = `-- name: CreatePasskey :exec
 INSERT INTO passkeys (public_id, user_id, credential_id, public_key, rp_id, origin, attestation_type, transports,
                       aaguid, sign_count, backup_eligible, backup_state, user_verified, name)

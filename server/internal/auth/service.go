@@ -65,9 +65,15 @@ type Challenge interface {
 	// Required reports whether sign-ins need a token now.
 	Required() bool
 	// Verify checks a token from the client at ip. A bad or missing token
-	// is an error wrapping challenge.ErrRejected; any other error means it
-	// could not be checked.
+	// is an error wrapping challenge.ErrRejected (and challenge.ErrNotSent
+	// when the provider wasn't asked); any other error means it could not
+	// be checked.
 	Verify(ctx context.Context, token, ip string) error
+	// Scarce reports whether the check on now has a free monthly limit,
+	// which tokens it rejects use up too, and this month's checks have used
+	// most of it: from then on rejected checks have a ceiling for the whole
+	// server.
+	Scarce() bool
 }
 
 // Client describes what a new session belongs to.
@@ -128,13 +134,17 @@ type Service struct {
 	deviceTTL time.Duration
 	secure    bool
 	// limit counts failures per name and client address, and wrong
-	// pairing codes per approver; addrLimit per address and nameLimit per
-	// name (see limiter.go).
-	limit     *limiter
-	addrLimit *limiter
-	nameLimit *limiter
-	pair      *pairings
-	challenge Challenge
+	// pairing codes per approver; addrLimit per client (limitKeys) and
+	// nameLimit per name; checkLimit a client's rejected sign-in checks,
+	// and rejected the server's once a metered provider's checks are
+	// scarce (see limiter.go).
+	limit      *limiter
+	addrLimit  clientLimit
+	nameLimit  *limiter
+	checkLimit clientLimit
+	rejected   *limiter
+	pair       *pairings
+	challenge  Challenge
 	// setupMu makes checking for and creating the first account one step.
 	setupMu sync.Mutex
 	// grantMu orders session/grant issuance against revocation and deletion.
@@ -154,7 +164,8 @@ func New(q *db.Queries, ttl time.Duration, secure bool) *Service {
 		ttl = 30 * 24 * time.Hour
 	}
 	s := &Service{q: q, ttl: ttl, deviceTTL: DefaultDeviceTTL, secure: secure, pair: newPairings(),
-		limit: newLimiter(pairPolicy), addrLimit: newLimiter(addrPolicy), nameLimit: newLimiter(namePolicy), pk: newPasskeys()}
+		limit: newLimiter(pairPolicy), addrLimit: newClientLimit(addrPolicy), nameLimit: newLimiter(namePolicy),
+		checkLimit: newClientLimit(checkPolicy), rejected: newLimiter(rejectedPolicy), pk: newPasskeys()}
 	_ = s.SetMediaKey(NewMediaKey())
 	return s
 }
@@ -212,25 +223,40 @@ func (s *Service) CreateUser(ctx context.Context, name, password string, admin b
 // person's passkeys in the same change, for an admin's reset of an account
 // someone else may have got into.
 func (s *Service) ChangePassword(ctx context.Context, userID int64, password, keepToken string, removePasskeys bool) error {
+	_, err := s.changePassword(ctx, userID, password, keepToken, removePasskeys)
+	return err
+}
+
+// ResetPassword is an admin's ChangePassword of another account: every
+// session is signed out, and with removePasskeys its passkeys go too. It
+// returns how many passkeys were removed, for the log.
+func (s *Service) ResetPassword(ctx context.Context, userID int64, password string, removePasskeys bool) (int64, error) {
+	return s.changePassword(ctx, userID, password, "", removePasskeys)
+}
+
+func (s *Service) changePassword(ctx context.Context, userID int64, password, keepToken string, removePasskeys bool) (removed int64, err error) {
 	release, err := s.admitPassword(ctx, "")
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer release()
 	hash, err := HashPassword(password)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	s.grantMu.Lock()
 	defer s.grantMu.Unlock()
 	err = s.q.Transaction(ctx, func(q *db.Queries) error {
+		removed = 0
 		if err := q.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{PasswordHash: hash, ID: userID}); err != nil {
 			return err
 		}
 		if removePasskeys {
-			if _, err := q.DeleteUserPasskeys(ctx, userID); err != nil {
+			n, err := q.DeleteUserPasskeys(ctx, userID)
+			if err != nil {
 				return err
 			}
+			removed = n
 		}
 		if keepToken == "" {
 			return q.DeleteUserSessions(ctx, userID)
@@ -242,9 +268,10 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password, ke
 		s.forgetConfirmations(userID)
 		if removePasskeys {
 			s.forgetSites()
+			s.forgetPasskeyUse(userID)
 		}
 	}
-	return err
+	return removed, err
 }
 
 // CheckPassword verifies a name and password without signing in. After
@@ -271,7 +298,7 @@ func (s *Service) CheckPassword(ctx context.Context, name, password string) (Use
 // checkPassword returns the account whose password was checked, as read
 // before checking it.
 func (s *Service) checkPassword(ctx context.Context, name, password string) (db.User, error) {
-	pair, addr, nm := throttleKeys(ctx, name)
+	pair, client, nm := throttleKeys(ctx, name)
 	row, err := s.q.GetUserByName(ctx, strings.TrimSpace(name))
 	if err == nil && VerifyPassword(row.PasswordHash, password) {
 		if pair != "" {
@@ -286,62 +313,98 @@ func (s *Service) checkPassword(ctx context.Context, name, password string) (db.
 	if pair != "" {
 		s.limit.fail(pair)
 	}
-	if addr != "" {
-		s.addrLimit.fail(addr)
-	}
+	s.addrLimit.fail(client)
 	s.nameLimit.fail(nm)
 	return db.User{}, ErrInvalidCredentials
 }
 
 // throttleKeys are the keys a sign-in counts under: the name with the
-// client's address, the address, and the name. pair and addr are "" when
-// the client is unknown (see limitAddr); then only the name's limit counts.
-func throttleKeys(ctx context.Context, name string) (pair, addr, nm string) {
+// client's own key, the client (limitKeys), and the name. pair is "" when
+// the client has no key of its own; then the name's limit and its proxy's
+// shared one count.
+func throttleKeys(ctx context.Context, name string) (pair string, client clientKeys, nm string) {
 	nm = limitKey(name)
-	addr, ok := limitAddr(ctx)
-	if ok {
-		pair = nm + "|" + addr
+	client = limitKeys(ctx)
+	if client.own != "" {
+		pair = nm + "|" + client.own
 	}
-	return pair, addr, nm
+	return pair, client, nm
 }
 
-// limitAddr is the key the client counts under in limits per address, and
-// whether there is one.
+// clientKeys are what a request's client counts under in limits per
+// address (limitKeys).
+type clientKeys struct {
+	// own is the client's own key: its address (IPv6 by its /64), or,
+	// behind a relaying proxy, the client its headers name, scoped to that
+	// proxy ("203.0.113.9 via 127.0.0.1"). "" when the headers name none.
+	own string
+	// shared, behind a relaying proxy, is what every client of that proxy
+	// counts under together ("via 127.0.0.1"), with viaShare times one
+	// address's allowance (clientLimit). "" for a client that came
+	// directly.
+	shared string
+}
+
+// viaShare is how many clients' allowance the clients of one relaying proxy
+// share between them, in every limit per address.
+const viaShare = 5
+
+// limitKeys are the keys the client counts under in limits per address.
 //
-// Behind a proxy missing from trusted proxies, netguard's IP is the proxy's
-// own address, the same for everyone the proxy serves, so failures counted
-// there would let one visitor lock every other one out. The client the
-// proxy's headers name (netguard's Forwarded) counts instead, scoped to
-// that proxy: "203.0.113.9 via 127.0.0.1". The headers are not verified,
-// so a visitor can put a new address in each request and spread its
-// failures over many keys; the name's own limit, which no address escapes,
-// still bounds guessing at each account. What a forged header cannot do is
-// count against someone else: the scope keeps it apart from that address
-// coming directly, and through a proxy that appends its client, as proxies
-// do, the last entry is the visitor's own, whatever it sent. When no header
-// names an address, ok is false and no per-address limit applies.
-func limitAddr(ctx context.Context) (key string, ok bool) {
+// A client that came directly counts by its address. So does a peer on the
+// internet that sends forwarding headers (netguard's Info.Relay is invalid
+// for it): nobody vouches for them, and a client naming a new address in
+// each request escaped every limit per address that way, 300 junk tokens
+// of 300 reaching the check's provider (the review of 2026-11-29).
+//
+// Behind a proxy that relays this server's clients without being trusted
+// to name them (Info.Relay), netguard's IP is the proxy's own address, the
+// same for everyone the proxy serves, so failures counted there alone would
+// let one visitor lock every other one out. The client the proxy's headers
+// name (Info.Forwarded) counts too, scoped to that proxy, and under its own
+// allowance. The headers are not verified, so a visitor can put a new
+// address in each request, or none, and spread its failures over many keys:
+// shared counts all of them together with a larger allowance. A forged
+// header cannot count against someone else: the scope keeps it apart from
+// that address coming directly, and through a proxy that appends its
+// client, as proxies do, the last entry is the visitor's own.
+func limitKeys(ctx context.Context) clientKeys {
 	info, _ := netguard.From(ctx)
-	if !info.Proxied {
-		return addrKey(info.IP), true
+	relay := info.Relay()
+	if !relay.IsValid() {
+		if a := addrKey(info.IP); a != "" {
+			return clientKeys{own: a}
+		}
+		// No address at all, as for a request the middleware never saw:
+		// such clients share one allowance.
+		return clientKeys{shared: "unknown"}
 	}
+	k := clientKeys{shared: "via " + relay.String()}
 	if f := addrKey(info.Forwarded); f != "" {
-		return f + " via " + info.IP.String(), true
+		k.own = f + " " + k.shared
 	}
-	return "", false
+	return k
 }
 
 // throttled returns a *ThrottledError while any limit on this name or
 // client is in force.
+//
+// The name's hourly lock is for guessing spread over many addresses, which
+// no one address can reach, so it doesn't refuse a client at home
+// (netguard's Info.Home: the admin networks, unless they take every
+// address): 51 wrong passwords from anywhere locked the owner out at home
+// too for the hour (the review of 2026-11-29). Its failures still count,
+// and its limits per address and per name and address still apply.
 func (s *Service) throttled(ctx context.Context, name string) error {
-	pair, addr, nm := throttleKeys(ctx, name)
-	d := s.nameLimit.wait(nm)
+	pair, client, nm := throttleKeys(ctx, name)
+	var d time.Duration
+	if info, _ := netguard.From(ctx); !info.Home {
+		d = s.nameLimit.wait(nm)
+	}
 	if pair != "" {
 		d = max(d, s.limit.wait(pair))
 	}
-	if addr != "" {
-		d = max(d, s.addrLimit.wait(addr))
-	}
+	d = max(d, s.addrLimit.wait(client))
 	if d > 0 {
 		return &ThrottledError{RetryAfter: d}
 	}
@@ -349,12 +412,29 @@ func (s *Service) throttled(ctx context.Context, name string) error {
 }
 
 // passChallenge runs the bot check, when one is required. A failed check
-// counts against the client's address, so a bot that cannot pass it soon
-// stops reaching the check's provider at all (and, for one with a free
-// monthly limit, stops using it up).
+// counts against the client's address, and against its own allowance of
+// 20 a day, so a bot that cannot pass it soon stops reaching the check's
+// provider at all. Once a provider with a free monthly limit has used most
+// of this month's (Challenge.Scarce), the checks it rejects also count for
+// the whole server: past the hour's ceiling only clients at home are let
+// through to it, so junk from many addresses costs waiting rather than
+// the rest of the month's checks. Before that point the ceiling doesn't
+// apply: from the month's first rejection, ten junk tokens an hour from a
+// handful of addresses would have refused every password sign-in away
+// from home, a lockout far easier to cause than the one it guards against.
 func (s *Service) passChallenge(ctx context.Context, token string) error {
 	if s.challenge == nil || !s.challenge.Required() {
 		return nil
+	}
+	k := limitKeys(ctx)
+	if d := s.checkLimit.wait(k); d > 0 {
+		return &ThrottledError{RetryAfter: d, What: "failed sign-in checks from this address"}
+	}
+	scarce := s.challenge.Scarce()
+	if info, _ := netguard.From(ctx); scarce && !info.Home {
+		if d := s.rejected.wait(rejectedKey); d > 0 {
+			return &ThrottledError{RetryAfter: d, What: "failed sign-in checks on this server"}
+		}
 	}
 	release, err := s.admitChallenge()
 	if err != nil {
@@ -365,12 +445,17 @@ func (s *Service) passChallenge(ctx context.Context, token string) error {
 	// the proxy's address as the visitor's.
 	err = s.challenge.Verify(ctx, token, clientIP(ctx))
 	if errors.Is(err, challenge.ErrRejected) {
-		if addr, _ := limitAddr(ctx); addr != "" {
-			s.addrLimit.fail(addr)
+		s.addrLimit.fail(k)
+		s.checkLimit.fail(k)
+		if scarce && !errors.Is(err, challenge.ErrNotSent) {
+			s.rejected.fail(rejectedKey)
 		}
 	}
 	return err
 }
+
+// rejectedKey is the one key the server's ceiling counts under.
+const rejectedKey = "server"
 
 // Login checks the credentials and creates a session for the client. The
 // throttle is checked first, then the bot check, then the password.
@@ -603,6 +688,12 @@ func (s *Service) authenticate(ctx context.Context, token string) (User, bool, e
 
 // Reap deletes expired sessions.
 func (s *Service) Reap(ctx context.Context) error {
+	// Codes that ran out unclaimed, whose approving sign-ins asked to end
+	// with them, even while no device pairs.
+	s.pair.mu.Lock()
+	s.pair.pruneLocked(time.Now())
+	s.pair.mu.Unlock()
+	s.endApprovers(ctx)
 	return s.q.DeleteExpiredSessions(ctx, db.FormatTime(time.Now()))
 }
 
@@ -687,14 +778,8 @@ func newID() (string, error) {
 // as sessions (lastIp), pairings and the bot check record it. It is ""
 // when the client is unknown: behind a proxy missing from trusted proxies,
 // the address netguard has is the proxy's, and like history, sessions show
-// no address rather than the proxy's.
-func clientIP(ctx context.Context) string {
-	info, _ := netguard.From(ctx)
-	if info.Proxied || !info.IP.IsValid() {
-		return ""
-	}
-	return info.IP.String()
-}
+// no address rather than the proxy's (netguard.ClientIP).
+func clientIP(ctx context.Context) string { return netguard.ClientIP(ctx) }
 
 // clip trims s and cuts it to at most n bytes without splitting a
 // character (discovery's instanceName cuts names the same way).

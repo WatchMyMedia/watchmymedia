@@ -270,16 +270,20 @@ func signInError(ctx context.Context, deps Deps, err error) error {
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		return huma.Error401Unauthorized("invalid name or password")
 	case errors.Is(err, challenge.ErrRejected):
-		return huma.Error403Forbidden(challenge.Public(err))
+		// The provider's codes say why (an expired or reused token, a
+		// widget for another site), which is how a wrong site key shows.
+		ip, network := clientForLog(ctx)
+		deps.Log.InfoContext(ctx, "sign-in check did not pass", "err", err, "ip", ip, "network", network)
+		return problem(http.StatusForbidden, signInCheckFailedType, challenge.Public(err))
 	case errors.Is(err, challenge.ErrOverQuota):
 		// Fails closed, like an outage: a check that waves everyone through
 		// once its free checks are used up would be no check under attack.
 		deps.Log.WarnContext(ctx, "sign-in check over its free monthly limit: password sign-in is refused until a check passes; link billing with the provider, or switch the check", "err", err)
-		return huma.Error503ServiceUnavailable(challenge.Public(err))
+		return problem(http.StatusServiceUnavailable, signInCheckOverQuotaType, challenge.Public(err))
 	case errors.Is(err, challenge.ErrUnavailable):
 		// Fails closed: without the provider's answer the check cannot pass.
 		deps.Log.WarnContext(ctx, "sign-in check failed", "err", err)
-		return huma.Error503ServiceUnavailable(challenge.Public(err))
+		return problem(http.StatusServiceUnavailable, signInCheckUnavailableType, challenge.Public(err))
 	case errors.As(err, &ie):
 		return huma.Error422UnprocessableEntity(ie.Reason)
 	}
@@ -346,21 +350,23 @@ func registerAuth(h huma.API, deps Deps) {
 		out.Body.SetupRequired = need
 		if u, ok := auth.UserFrom(ctx); ok {
 			out.Body.User = &u
-			if until, ok := deps.Auth.ConfirmedUntil(u); ok {
-				out.Body.ConfirmedUntil, out.Body.ConfirmedWith = &until, "password"
-				if deps.Auth.ConfirmedByPasskey(u) {
+			confirmed, ok := deps.Auth.Confirmation(u)
+			if ok {
+				out.Body.ConfirmedUntil, out.Body.ConfirmedWith = &confirmed.Until, "password"
+				if confirmed.ByPasskey {
 					out.Body.ConfirmedWith = "passkey"
 				}
 			}
-			here, err := deps.Auth.PasskeysAt(ctx, u.ID, host(ctx, deps))
+			here, err := deps.Auth.PasskeysHere(ctx, u.ID, host(ctx, deps))
 			if err != nil {
 				return nil, err
 			}
-			out.Body.PasskeysHere = len(here)
+			out.Body.PasskeysHere = int(here)
 			if u.IsAdmin {
 				trusted := netguard.Trusted(ctx)
 				out.Body.OnAdminNetwork = &trusted
-				if until, ok := deps.Auth.ConfirmedUntil(u); ok {
+				if ok {
+					until := confirmed.Until
 					out.Body.AdminConfirmedUntil = &until
 				}
 				out.Body.AdminAllowed = netguard.AdminAllowed(ctx)
@@ -378,7 +384,7 @@ func registerAuth(h huma.API, deps Deps) {
 				out.Body.TurnstileSiteKey = site
 			}
 		}
-		out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, host(ctx, deps))
+		out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, passkeyHost(ctx, deps))
 		out.Body.PasskeysOn = deps.Auth.PasskeysOn()
 		return out, nil
 	})
@@ -600,7 +606,8 @@ func registerAuth(h huma.API, deps Deps) {
 		}
 		// A passkey that asked for a fingerprint, face or PIN on this sign-in
 		// in the last ten minutes stands in for a forgotten password.
-		if in.Body.Current != "" || !deps.Auth.ConfirmedByPasskey(u) {
+		byPasskey := in.Body.Current == "" && deps.Auth.ConfirmedByPasskey(u)
+		if !byPasskey {
 			if _, err := deps.Auth.CheckPassword(ctx, u.Name, in.Body.Current); err != nil {
 				if errors.Is(err, auth.ErrInvalidCredentials) {
 					return nil, huma.Error401Unauthorized("current password is wrong")
@@ -611,6 +618,9 @@ func registerAuth(h huma.API, deps Deps) {
 		current, _ := auth.SessionTokenFrom(ctx)
 		if err := deps.Auth.ChangePassword(ctx, u.ID, in.Body.New, current, false); err != nil {
 			return nil, inputError(err)
+		}
+		if byPasskey {
+			logPasskey(ctx, deps, slog.LevelInfo, "password changed with a passkey in place of the current one", u)
 		}
 		publishSessionsChanged(deps, u.ID)
 		return nil, nil
@@ -698,11 +708,18 @@ func registerAuth(h huma.API, deps Deps) {
 		if me.ID == in.ID {
 			return nil, huma.Error409Conflict("change your own password under Account & devices")
 		}
-		if _, err := deps.Queries.GetUser(ctx, in.ID); err != nil {
+		target, err := deps.Queries.GetUser(ctx, in.ID)
+		if err != nil {
 			return nil, notFound(err, "user not found")
 		}
-		if err := deps.Auth.ChangePassword(ctx, in.ID, in.Body.Password, "", in.Body.RemovePasskeys); err != nil {
+		removed, err := deps.Auth.ResetPassword(ctx, in.ID, in.Body.Password, in.Body.RemovePasskeys)
+		if err != nil {
 			return nil, inputError(err)
+		}
+		// Logged wherever the admin is, as removing someone's passkeys is:
+		// the away-from-home audit line covers only the reset itself.
+		if in.Body.RemovePasskeys {
+			logPasskey(ctx, deps, slog.LevelInfo, "passkeys removed by an admin's password reset", me, "target", target.Name, "target_id", target.ID, "removed", removed)
 		}
 		publishSessionsChanged(deps, in.ID)
 		return nil, nil
