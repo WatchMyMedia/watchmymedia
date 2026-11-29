@@ -140,7 +140,7 @@ struct ServersView: View {
     /// What the rows take, so a popover is as tall as its list and no taller than the screen allows.
     @State private var contentHeight: CGFloat = 0
 
-    private var device: String { deviceFamily(model: services.client.model) }
+    private var device: String { services.client.family }
     /// Settings has no tab where Live TV has taken its place: Servers is then the way to it.
     private var settingsHasNoTab: Bool {
         !AppTab.phoneTabs(liveTV: services.liveTV.capabilities?.available == true).contains(.settings)

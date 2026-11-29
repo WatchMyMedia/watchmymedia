@@ -18,7 +18,7 @@ struct MovieScreen: View {
 
     var body: some View {
         // How a version would play is said for this device: "on this iPad", else "on this phone".
-        let device = deviceFamily(model: services.client.model) == "iPad" ? "this iPad" : "this phone"
+        let device = services.client.family == "iPad" ? "this iPad" : "this phone"
         MovieView(model: MovieModel(library: services.library, playback: services.playback, navigator: navigator, movieID: id, device: device, downloads: services.downloads,
                                     oneCard: OneCardContext(services: services, choices: CopyChoices())))
     }

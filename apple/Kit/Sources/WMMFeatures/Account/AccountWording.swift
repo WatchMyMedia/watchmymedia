@@ -187,6 +187,11 @@ public func deviceFamily(model: String) -> String {
     return "iPhone"
 }
 
+extension ClientInfo {
+    /// This device's family, as its words name it: "iPhone", "iPad" or "Apple TV".
+    public var family: String { deviceFamily(model: model) }
+}
+
 extension DeviceSession {
     /// The line under a signed-in device: "iPhone 16 · now", "Google TV
     /// Streamer · 1 h ago", "Web browser · 100.101.7.2 · 2 days ago".

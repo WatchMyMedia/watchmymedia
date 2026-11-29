@@ -116,7 +116,7 @@ struct AccountSettingsPage: View {
                 }
             }
             .buttonStyle(SettingsRowStyle())
-            .accessibilityHint("Opens the server’s page in Safari")
+            .accessibilityHint(PasskeyWords.rowHint)
             .accessibilityIdentifier("account-passkeys")
         case .unavailable(let why):
             AdaptiveRow {

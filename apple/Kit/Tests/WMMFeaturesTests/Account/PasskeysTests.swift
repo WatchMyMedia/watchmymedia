@@ -229,6 +229,11 @@ import WMMModel
     @Test func theButtonSaysWhereItGoes() {
         #expect(PasskeyWords.signIn == "Sign in with a passkey")
         #expect(PasskeyWords.signInLine(family: "iPad") == "Opens this server’s sign-in page, where your passkey works. Approve this iPad there.")
+        #expect(PasskeyWords.serverPageTitle == "Sign in on the server’s page")
+        #expect(PasskeyWords.openServerPage == "Open the sign-in page")
+        #expect(PasskeyWords.rowHint == "Opens the server’s page in Safari")
+        #expect(ClientInfo.fakePad.family == "iPad")
+        #expect(ClientInfo.fakePhone.family == "iPhone")
     }
 
     // MARK: Add a server

@@ -76,9 +76,14 @@ public enum PasskeyWords {
     /// Back from the code to the password form.
     public static let usePassword = "Use a password instead"
 
-    /// The Passkeys row.
+    /// The Passkeys row, and what it does, spoken.
     public static let title = "Passkeys"
     public static let rowLine = "Add or remove them on the server’s page"
+    public static let rowHint = "Opens the server’s page in Safari"
+
+    /// The card that pairs on the server's page: its heading and its button.
+    public static let serverPageTitle = "Sign in on the server’s page"
+    public static let openServerPage = "Open the sign-in page"
     public static let needsName = "Passkeys work when this server is opened at an https:// address by name."
 
     /// The heading over Change password and Passkeys.
