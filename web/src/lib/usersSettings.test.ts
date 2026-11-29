@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import {
   addRefusal, addSteps, cantRequest, deleteRefusal, deleteSavedNote, downloadSavedNote, freeNameFor, nameList, nameProblem, nameTaken, passwordProblem,
-  personId, personLine, possessive, removeUserPasskeysWords, resetRefusal, resolveAddStep, seerrRefusal, seerrState, userPasskeysLine,
+  personId, personLine, possessive, removeUserPasskeysWords, resetPasswordBody, resetRefusal, resolveAddStep, seerrRefusal, seerrState, userPasskeysLine,
 } from './usersSettings'
 
 const refused = (status: number, detail: string) => new ApiError(new Response('', { status }), { detail })
@@ -67,6 +67,11 @@ describe('refusals', () => {
     const r = addRefusal(refused(500, 'disk full'), 'Sam', [])
     expect(r.step).toEqual({ title: 'Sam wasn’t added', text: 'Disk full.' })
     expect(addRefusal(new TypeError('fetch failed'), 'Sam', []).step?.text).toMatch(/didn’t answer/)
+  })
+  it('removes their passkeys with a reset unless the box was unticked, whatever count the page holds', () => {
+    // The page's count can be 0 while they have one it hasn't fetched: the box's answer goes anyway.
+    expect(resetPasswordBody('new-password-1', true)).toEqual({ password: 'new-password-1', removePasskeys: true })
+    expect(resetPasswordBody('new-password-1', false)).toEqual({ password: 'new-password-1', removePasskeys: false })
   })
   it('words a reset', () => {
     expect(resetRefusal(refused(422, 'password must be at least 8 characters'), 'Alex')).toMatch(/^Use 8 characters/)
