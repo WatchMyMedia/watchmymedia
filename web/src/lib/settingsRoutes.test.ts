@@ -48,6 +48,8 @@ describe('parseSettingsPath', () => {
       ['/settings/account/password', 'flow', 'password', {}],
       ['/settings/account/link', 'flow', 'link', {}],
       ['/settings/account/link/ABCD12', 'flow', 'link', { step: 'ABCD12' }],
+      ['/settings/account/passkeys/add', 'flow', 'add-passkey', {}],
+      ['/settings/account/passkeys/add/name', 'flow', 'add-passkey', { step: 'name' }],
     ]
     for (const [path, kind, task, params] of cases) {
       expect(parseSettingsPath(path), path).toMatchObject({ kind, task, params })
@@ -65,6 +67,7 @@ describe('parseSettingsPath', () => {
   it('names no page for unknown addresses', () => {
     expect(parseSettingsPath('/settings/plex/nothing')).toBeNull()
     expect(parseSettingsPath('/settings/inbox/3')).toBeNull()
+    expect(parseSettingsPath('/settings/account/passkeys')).toBeNull()
     expect(parseSettingsPath('/settings/nope')).toBeNull()
     expect(parseSettingsPath('/movies')).toBeNull()
     expect(parseSettingsPath('/settingsx')).toBeNull()

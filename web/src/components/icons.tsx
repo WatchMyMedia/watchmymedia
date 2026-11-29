@@ -204,3 +204,11 @@ export const BurnedSubtitlesIcon = (p: IconProps) => (
     <path d="M7 15h6M15 15h2" />
   </Line>
 )
+/** A passkey: a key, as the sign-in card and the suggestion draw it. */
+export const KeyIcon = (p: IconProps) => (
+  <Line strokeWidth={1.8} {...p}>
+    <circle cx="9" cy="15" r="5" />
+    <path d="M12.6 11.4 21 3" />
+    <path d="m17 7 3 3" />
+  </Line>
+)

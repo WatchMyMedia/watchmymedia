@@ -25,8 +25,9 @@ export function testTMDB(apiKey: string) {
   return api.POST('/api/settings/tmdb/test', { body: { apiKey } }).then(unwrap)
 }
 
-export function checkTurnstile(token: string) {
-  return api.POST('/api/settings/turnstile/check', { body: { token } }).then(unwrap)
+/** Checks a token from Try it with whichever sign-in check is on. */
+export function checkChallenge(token: string) {
+  return api.POST('/api/settings/challenge/check', { body: { token } }).then(unwrap)
 }
 
 export type UpdateStatus = components['schemas']['UpdateStatus']

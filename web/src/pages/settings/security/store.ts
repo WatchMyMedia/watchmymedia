@@ -1,14 +1,17 @@
 import { useSyncExternalStore } from 'react'
 
+import type { CheckProvider } from '../../../lib/signInCheck'
+
 // Turn on sign-in protection's progress in this visit, and the hub's banner
 // after protection is turned off. In memory only: saving the keys reloads
-// the page (so its Content-Security-Policy lets Cloudflare's widget in), and
+// the page (so its Content-Security-Policy lets the check's widget in), and
 // the saved keys then say how far the flow got.
 
-type FlowFlags = { gotKeys: boolean; tried: boolean }
+type FlowFlags = { gotKeys: CheckProvider | null; tried: boolean }
 
-let flags: FlowFlags = { gotKeys: false, tried: false }
-let turnedOff = false
+let flags: FlowFlags = { gotKeys: null, tried: false }
+/** The check that was on, while the banner says it's off. */
+let turnedOff: CheckProvider | null = null
 let leaving = false
 const listeners = new Set<() => void>()
 
@@ -34,8 +37,8 @@ export function useTurnedOffNotice() {
   return useSyncExternalStore(subscribe, () => turnedOff)
 }
 
-export function noteTurnedOff(on: boolean) {
-  turnedOff = on
+export function noteTurnedOff(check: CheckProvider | null) {
+  turnedOff = check
   emit()
 }
 

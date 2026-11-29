@@ -17,6 +17,7 @@ import { isSettingsFlow } from './lib/settingsRoutes'
 import { AppPrompt } from './components/GetApp'
 import { appPrompt, showsGetAppMenu } from './lib/getApp'
 import { ToastHost } from './components/Toast'
+import { PasskeySuggestion } from './components/PasskeySuggestion'
 
 export function Layout() {
   const auth = useAuth()
@@ -91,6 +92,7 @@ function Shell() {
       </div>
     </div>
     {notices}
+    <PasskeySuggestion />
     <ToastHost />
   </>
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { forgetGrant, GRANT_MS, grantUntil, minutesLeft, noteConfirmed, parseGrant, subscribeGrant } from './passwordGrant'
+import { forgetGrant, GRANT_MS, grantBy, grantUntil, minutesLeft, noteConfirmed, parseGrant, setGrantUntil, subscribeGrant } from './passwordGrant'
 
 afterEach(() => forgetGrant())
 
@@ -14,6 +14,20 @@ describe('password grant', () => {
     forgetGrant()
     expect(listener).toHaveBeenCalledTimes(1)
     expect(grantUntil()).toBe(0)
+  })
+  it('remembers how it was made, which a passkey’s Change password reads', () => {
+    noteConfirmed(1_000, 'passkey')
+    expect(grantBy()).toBe('passkey')
+    const listener = vi.fn()
+    const stop = subscribeGrant(listener)
+    // The same end made with a password is a change too.
+    setGrantUntil(1_000 + GRANT_MS, 'password')
+    expect(grantBy()).toBe('password')
+    expect(listener).toHaveBeenCalledTimes(1)
+    stop()
+    noteConfirmed(2_000, 'passkey')
+    forgetGrant()
+    expect(grantBy()).toBe('password')
   })
   it('rounds minutes up, so the chip shows 1 min until it ends', () => {
     expect(minutesLeft(10 * 60_000, 0)).toBe(10)

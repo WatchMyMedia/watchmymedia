@@ -208,6 +208,12 @@ export const usersQuery = queryOptions({
   queryFn: async () => unwrap(await api.GET('/api/users')),
 })
 
+/** Your passkeys at every address, with `here` on those that work at this one. */
+export const passkeysQuery = queryOptions({
+  queryKey: ['passkeys'],
+  queryFn: async () => unwrap(await api.GET('/api/auth/passkeys')),
+})
+
 export function useScanLibrary() {
   const qc = useQueryClient()
   return useMutation({

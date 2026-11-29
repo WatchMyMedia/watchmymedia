@@ -91,6 +91,7 @@ const PATTERNS: Partial<Record<SettingsTab, Pattern[]>> = {
   account: [
     { path: 'password', kind: 'flow', task: 'password' },
     { path: 'link/*step', kind: 'flow', task: 'link' },
+    { path: 'passkeys/add/*step', kind: 'flow', task: 'add-passkey' },
   ],
 }
 

@@ -55,7 +55,7 @@ function SettingsWithTabs({ path }: { path: string }) {
   const libraries = useQuery({ ...librariesQuery, enabled: admin })
   const settings = useQuery({ ...settingsQuery, enabled: admin })
   const unmatched = libraries.data?.items.reduce((n, l) => n + l.unmatchedCount, 0) ?? 0
-  const turnstile = settings.data?.turnstile
+  const protection = settings.data?.challenge
   const options = useQuery(requestOptionsQuery)
   const canRequest = !!(options.data?.movies || options.data?.shows)
   const inbox = options.data?.inbox ?? 0
@@ -104,7 +104,7 @@ function SettingsWithTabs({ path }: { path: string }) {
     {
       to: '/settings/security',
       label: 'Security',
-      extra: (current) => turnstile?.enabled && <span className={`text-xs font-medium ${current ? 'md:text-emerald-700' : ''} text-emerald-400`}>On</span>,
+      extra: (current) => protection?.enabled && <span className={`text-xs font-medium ${current ? 'md:text-emerald-700' : ''} text-emerald-400`}>On</span>,
     },
     { to: '/settings/backups', label: 'Backups' },
   ]

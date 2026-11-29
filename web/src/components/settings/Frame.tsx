@@ -1,5 +1,6 @@
-import { useId, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useId, useSyncExternalStore, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import type { Crumb } from '../../lib/settingsRoutes'
+import { grantBy, subscribeGrant } from '../../lib/passwordGrant'
 import type { SaveState } from './hooks'
 import { useAway, useGo } from './hooks'
 
@@ -51,16 +52,17 @@ export function Breadcrumb({ crumbs, className = '' }: { crumbs: Crumb[]; classN
   )
 }
 
-/** Away from home: the amber chip, and how long a confirmed password lasts. */
+/** Away from home: the amber chip, and how long a confirmation (the password or a passkey) lasts. */
 export function AwayChips() {
   const { away, minutes } = useAway()
+  const by = useSyncExternalStore(subscribeGrant, grantBy)
   if (!away) return null
   return (
     <span className="flex shrink-0 flex-wrap justify-end gap-1.5" role="status">
       <span className="inline-flex min-h-[28px] items-center rounded-full border border-amber-800 bg-amber-950/50 px-2.5 text-[12.5px] whitespace-nowrap text-amber-300">Away from home</span>
       {minutes > 0 && (
         <span className="inline-flex min-h-[28px] items-center rounded-full border border-emerald-900 bg-emerald-950/60 px-2.5 text-[12.5px] whitespace-nowrap text-emerald-300">
-          Password confirmed · {minutes} min left
+          {by === 'passkey' ? 'Passkey confirmed' : 'Password confirmed'} · {minutes} min left
         </span>
       )}
     </span>

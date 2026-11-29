@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import {
   addRefusal, addSteps, cantRequest, deleteRefusal, deleteSavedNote, downloadSavedNote, freeNameFor, nameList, nameProblem, nameTaken, passwordProblem,
-  personId, personLine, possessive, resetRefusal, resolveAddStep, seerrRefusal, seerrState,
+  personId, personLine, possessive, removeUserPasskeysWords, resetRefusal, resolveAddStep, seerrRefusal, seerrState, userPasskeysLine,
 } from './usersSettings'
 
 const refused = (status: number, detail: string) => new ApiError(new Response('', { status }), { detail })
@@ -102,6 +102,8 @@ describe('a person’s row', () => {
     expect(personLine({ recordHistory: true, plexLinked: true, devices: 3 })).toBe('History recorded · linked to Plex · played on 3 devices')
     expect(personLine({ recordHistory: false, seerr: 'none' })).toBe('History not recorded · no Seerr user')
     expect(personLine({ recordHistory: true, devices: 1 })).toBe('History recorded · played on 1 device')
+    expect(personLine({ recordHistory: true, devices: 3, passkeys: 2 })).toBe('History recorded · played on 3 devices · 2 passkeys')
+    expect(personLine({ recordHistory: true, passkeys: 1 })).toBe('History recorded · 1 passkey')
   })
   it('reads an address', () => {
     expect(personId('4')).toBe(4)
@@ -127,5 +129,17 @@ describe('what everyone can do', () => {
     expect(possessive('Alex')).toBe('Alex’s')
     expect(possessive('Chris')).toBe('Chris’')
     expect(nameList(['Alex', 'Casey', 'Sam'])).toBe('Alex, Casey and Sam')
+  })
+})
+
+describe('a person’s passkeys', () => {
+  it('words a person’s passkeys and removing them', () => {
+    expect(userPasskeysLine('Alex', 2)).toBe('Alex has 2. People add their own under Account & devices.')
+    expect(userPasskeysLine('Alex', 0)).toBe('Alex has none. People add their own under Account & devices.')
+    const two = removeUserPasskeysWords('Alex', 2)
+    expect(two).toMatchObject({ title: 'Remove Alex’s 2 passkeys?', confirm: 'Remove 2 passkeys', stops: 'Signing in as Alex with either passkey, at once.', done: 'Alex’s 2 passkeys are removed' })
+    const one = removeUserPasskeysWords('Chris', 1)
+    expect(one).toMatchObject({ title: 'Remove Chris’ passkey?', confirm: 'Remove passkey', stops: 'Signing in as Chris with it, at once.', done: 'Chris’ passkey is removed' })
+    expect(removeUserPasskeysWords('Sam', 4).stops).toBe('Signing in as Sam with any of them, at once.')
   })
 })

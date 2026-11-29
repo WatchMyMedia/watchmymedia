@@ -5,7 +5,8 @@ import {
   accountLede, accountLine, andList, approveError, automaticReason, cancelError, cancelLine, changePasswordLabel, choiceSaveError, codeHint,
   downloadsLine, fallbackCodes, fallbackRefusal, fallbackTags, languageLede, languageSaveError, linkHref, linkRedirect, linkStep, lookupError,
   openSubtitlesError, passwordChangeError, passwordChangedBanner, passwordFieldErrors, playbackLede, requestsOff, requestsSummary, serviceLede,
-  serviceState, sessionLine, signOutError, signOutTitle, skipModeOf, skipSavedLine, versionChanged,
+  serviceState, sessionLine, signOutError, signOutTitle, skipModeOf, skipSavedLine, versionChanged, addOff, canRename, cantUseHere,
+  passkeyLine, passkeyPill, removeWords, resolveAddPasskeyStep,
 } from './youSettings'
 
 type Session = components['schemas']['Session']
@@ -102,6 +103,11 @@ describe('Account & devices', () => {
     expect(accountLede('Robin', true, 1, false)).toBe('Signed in as Robin · admin. Signed in on this browser only.')
     expect(accountLede('Casey', false, 7, true)).toBe('Signed in as Casey. Everyone on this server is signed in on 7 devices.')
   })
+  it('counts the passkeys in the page’s line', () => {
+    expect(accountLede('Robin', true, 4, false, 3)).toBe('Signed in as Robin · admin. 3 passkeys. Signed in on 4 devices.')
+    expect(accountLede('Robin', false, undefined, false, 1)).toBe('Signed in as Robin. 1 passkey.')
+    expect(accountLede('Robin', false, 2, false, 0)).toBe('Signed in as Robin. Signed in on 2 devices.')
+  })
   it('puts the person first in each row of Everyone’s', () => {
     expect(sessionLine(session({}), false, ago)).toBe('WatchMyMedia for Google TV 1.4.3 · signed in yesterday · last used yesterday · 192.0.2.40')
     expect(sessionLine(session({ userName: 'Alex' }), true, ago)).toBe('Alex · WatchMyMedia for Google TV 1.4.3 · last used yesterday · 192.0.2.40')
@@ -125,6 +131,16 @@ describe('Account & devices', () => {
     expect(passwordFieldErrors('old', 'x'.repeat(257))).toEqual({ new: 'Use 256 characters or fewer.' })
     expect(passwordFieldErrors('old', 'long enough')).toEqual({})
     expect(passwordChangeError(refused(401), '')).toEqual({ field: 'current', text: 'That isn’t your current password. Nothing was changed.' })
+  })
+  it('lets a passkey stand in for the current password, until its ten minutes run out', () => {
+    expect(passwordFieldErrors('', 'long enough', true)).toEqual({})
+    expect(passwordChangeError(refused(401), '', true)).toMatchObject({ field: null, lapsed: true, tone: 'warn', title: 'That was more than 10 minutes ago', body: 'Nothing was changed. Use your passkey again, or enter your current password.' })
+  })
+  it('sends someone with a passkey here to it after too many tries, and anyone else to an admin', () => {
+    const withOne = passwordChangeError(refused(429), '', false, true)
+    expect(withOne.field === null && withOne.body).toMatch(/use a passkey instead\.$/)
+    const without = passwordChangeError(refused(429), '')
+    expect(without.field === null && without.body).toMatch(/ask an admin to reset it\.$/)
   })
   it('says nothing was changed for too many tries and an unreachable server', () => {
     const tries = passwordChangeError(refused(429), '')
@@ -206,5 +222,75 @@ describe('About', () => {
   })
   it('joins names for a line', () => {
     expect(andList(['English', 'Spanish', 'Urdu'])).toBe('English, Spanish and Urdu')
+  })
+})
+
+describe('Add a passkey’s steps', () => {
+  const at = (requested: string | undefined, s: { confirmed?: boolean; made?: boolean; named?: boolean }) =>
+    resolveAddPasskeyStep(requested, { confirmed: false, made: false, named: false, ...s }).key
+  it('starts at Check it’s you, or at Create it after a confirmation in the last ten minutes', () => {
+    expect(at(undefined, {})).toBe('check')
+    expect(at('create', {})).toBe('check')
+    expect(at(undefined, { confirmed: true })).toBe('create')
+    expect(at('check', { confirmed: true })).toBe('check')
+  })
+  it('never makes a second passkey: once saved, it is at Name it, then Added', () => {
+    expect(at('create', { confirmed: true, made: true })).toBe('name')
+    expect(at('check', { made: true })).toBe('name')
+    expect(at('added', { made: true })).toBe('name')
+    expect(at('added', { made: true, named: true })).toBe('added')
+    expect(at(undefined, { made: true, named: true })).toBe('added')
+    expect(at('name', { made: true, named: true })).toBe('name')
+  })
+  it('opens no later step without the one before it', () => {
+    expect(at('name', { confirmed: true })).toBe('create')
+    expect(at('added', {})).toBe('check')
+  })
+})
+
+describe('Account & devices › Passkeys', () => {
+  const ago = (iso: string) => `ago(${iso})`
+  const p = { id: 'a1', name: 'Safari on Mac', site: 'media.example.com', here: true, synced: true, createdAt: 'c', lastUsedAt: 'u' }
+  it('says when one made here was made and used', () => {
+    expect(passkeyLine(p, true, ago)).toBe('Made ago(c) · last used ago(u)')
+    expect(passkeyLine({ ...p, lastUsedAt: undefined }, true, ago)).toBe('Made ago(c) · not used yet')
+    expect(passkeyPill(p, true)).toEqual({ tone: 'off', label: 'Synced' })
+    expect(passkeyPill({ ...p, synced: false }, true).label).toBe('On one device')
+    expect(canRename(p, true)).toBe(true)
+  })
+  it('marks one made at another address, which can only be removed', () => {
+    const other = { ...p, here: false, site: 'old.example.net' }
+    expect(passkeyLine(other, true, ago)).toBe('Made for old.example.net. It can’t be used at this address.')
+    expect(passkeyPill(other, true)).toEqual({ tone: 'warn', label: 'Another address' })
+    expect(canRename(other, true)).toBe(false)
+  })
+  it('names where each was made on a page that can’t use passkeys', () => {
+    expect(passkeyLine({ ...p, here: false }, false, ago)).toBe('Made for media.example.com · made ago(c) · last used ago(u)')
+    expect(passkeyPill({ ...p, here: false }, false).label).toBe('Synced')
+    expect(canRename(p, false)).toBe(false)
+  })
+  it('says why passkeys can’t be used here, with the page’s address', () => {
+    expect(cantUseHere({ ok: true }, 'https://media.example.com', true)).toBeNull()
+    expect(cantUseHere({ ok: false, why: 'address' }, 'http://192.168.1.20:27587', true)).toMatchObject({
+      title: 'Passkeys can’t be used at this address', guide: true,
+      body: 'They work when this server is opened at an https:// address by name, such as https://media.example.com. This page is at http://192.168.1.20:27587.',
+    })
+    expect(cantUseHere({ ok: false, why: 'browser' }, 'https://media.example.com', true)?.body).toMatch(/^Your passkeys are listed so you can remove one/)
+    expect(cantUseHere({ ok: false, why: 'browser' }, 'https://media.example.com', false)?.body).toBe('To add one, open this page in a current browser.')
+  })
+  it('turns Add a passkey off at the limit and where it can’t work', () => {
+    expect(addOff({ ok: true }, 9, 10)).toBeNull()
+    expect(addOff({ ok: true }, 10, 10)).toBe('limit')
+    expect(addOff({ ok: false, why: 'browser' }, 0, 10)).toBe('address')
+  })
+  it('says what Remove leaves, and whether the browser is told', () => {
+    const three = removeWords(p, 3, true)
+    expect(three.title).toBe('Remove the passkey Safari on Mac?')
+    expect(three.stops).toBe('Signing in with it at media.example.com, at once.')
+    expect(three.stays).toBe('Your password, your other 2 passkeys, and every device that is signed in.')
+    expect(three.browser).toBe('Your browser is told, so your password manager can remove its copy too.')
+    expect(removeWords(p, 2, true).stays).toBe('Your password, your other passkey, and every device that is signed in.')
+    expect(removeWords(p, 1, false).stays).toBe('Your password, which you’ll sign in with from now on, and every device that is signed in.')
+    expect(removeWords(p, 1, false).browser).toMatch(/^Delete it from your password manager too/)
   })
 })
