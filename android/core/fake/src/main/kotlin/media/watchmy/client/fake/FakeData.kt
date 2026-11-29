@@ -216,14 +216,15 @@ object FakeData {
         ),
         continueWatching = continueWatching,
         recentlyAddedShows = shows.take(10).mapIndexed { i, s ->
-            val subtitle = listOf("S03 E07 · added today", "Season 1 · yesterday", "S02 E10 · 2 days ago", "Complete series · 3 days ago", "S01 E05 · 4 days ago")[i % 5]
+            // What arrived, as the server says it; when it arrived is addedAtMs.
+            val subtitle = listOf("S03 E07", "Season 1", "S02 E10", "Complete series", "S01 E05")[i % 5]
             // A card for one episode names it, as the server does, when the fake show has it (show × 1000 + season × 10 + episode).
             val one = Regex("""S(\d+) E(\d+)""").find(subtitle)?.destructured?.let { (se, ep) -> se.toInt() to ep.toInt() }
                 ?.takeIf { (se, ep) -> se <= showRows[i].seasons && ep <= 8 }
             s.copy(subtitle = subtitle, episodeId = one?.let { (se, ep) -> s.id * 1000 + se * 10 + ep }, episodeSeason = one?.first)
         },
         recentlyAired = recentlyAired(now),
-        recentlyAddedMovies = movies.mapIndexed { i, m -> m.copy(subtitle = listOf("added today", "added yesterday", "added 3 days ago", "added 4 days ago", "added 5 days ago")[i % 5]) },
+        recentlyAddedMovies = movies,
         recentlyReleased = movies.sortedByDescending { it.releaseDate }.take(6),
         totals = LibraryTotals(movies = 214, shows = 142, episodes = 3418, files = 3632, totalSizeBytes = 18_400_000_000_000L),
         lastScannedAtMs = now - 12 * 60_000L,
