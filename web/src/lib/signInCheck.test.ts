@@ -159,3 +159,120 @@ describe('the reCAPTCHA widget', () => {
     expect(rendered[0].options.size).toBe('compact')
   })
 })
+
+// Cloudflare's script calls nothing back: it defines turnstile, then the
+// script element's load event fires.
+type TurnstileRendered = { el: El; options: Record<string, unknown> & { callback: (t: string) => void; 'expired-callback': () => void; 'error-callback': (code: string) => void } }
+let turnstileRendered: TurnstileRendered[]
+let turnstileCalls: string[]
+
+function cloudflareLoads(define = true) {
+  turnstileRendered = []
+  turnstileCalls = []
+  if (define) {
+    win.turnstile = {
+      render: (el: El, options: TurnstileRendered['options']) => {
+        turnstileRendered.push({ el, options })
+        return `w${turnstileRendered.length}`
+      },
+      reset: (id: string) => turnstileCalls.push(`reset ${id}`),
+      remove: (id: string) => turnstileCalls.push(`remove ${id}`),
+    }
+  }
+  head.children[0].onload!()
+}
+
+describe('the Turnstile loader', () => {
+  it('adds Cloudflare’s script once, for explicit rendering, and resolves when it has loaded', async () => {
+    const { loadTurnstile } = await load()
+    const first = loadTurnstile()
+    const second = loadTurnstile()
+    expect(head.children).toHaveLength(1)
+    expect(head.children[0].src).toBe('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit')
+    expect(head.children[0].async).toBe(true)
+    cloudflareLoads()
+    expect(await first).toBe(win.turnstile)
+    expect(await second).toBe(win.turnstile)
+    await loadTurnstile()
+    expect(head.children).toHaveLength(1)
+  })
+
+  it('fails when the script is blocked, and adds it again the next time', async () => {
+    const { loadTurnstile } = await load()
+    const blocked = loadTurnstile()
+    head.children[0].onerror!()
+    await expect(blocked).rejects.toThrow('The check didn’t load')
+    expect(head.children).toHaveLength(0)
+    const again = loadTurnstile()
+    expect(head.children).toHaveLength(1)
+    cloudflareLoads()
+    await expect(again).resolves.toBe(win.turnstile)
+  })
+
+  it('fails when the script loads without defining turnstile', async () => {
+    const { loadTurnstile } = await load()
+    const empty = loadTurnstile()
+    cloudflareLoads(false)
+    await expect(empty).rejects.toThrow()
+    expect(head.children).toHaveLength(0)
+  })
+
+  it('fails when the script never finishes', async () => {
+    vi.useFakeTimers()
+    const { loadTurnstile } = await load()
+    const stuck = expect(loadTurnstile()).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(20_000)
+    await stuck
+    expect(head.children).toHaveLength(0)
+  })
+
+  it('uses turnstile without adding the script when the page already has it', async () => {
+    const { loadTurnstile } = await load()
+    const ts = { render: () => 'w1', reset: () => {}, remove: () => {} }
+    win.turnstile = ts
+    await expect(loadTurnstile()).resolves.toBe(ts)
+    expect(head.children).toHaveLength(0)
+  })
+})
+
+describe('the Turnstile widget', () => {
+  it('draws the dark widget with its action in a box of its own, and hands tokens and errors back', async () => {
+    const { renderCheck } = await load()
+    const el = element('div', 368)
+    const tokens: (string | null)[] = []
+    const errors: string[] = []
+    const drawing = renderCheck('turnstile', el as unknown as HTMLElement, { siteKey: '0x4AAA', action: 'login', onToken: (t) => tokens.push(t), onError: (c) => errors.push(c) })
+    cloudflareLoads()
+    const widget = await drawing
+    expect(turnstileRendered).toHaveLength(1)
+    const { el: box, options } = turnstileRendered[0]
+    expect(box.parent).toBe(el)
+    expect(options).toMatchObject({ sitekey: '0x4AAA', action: 'login', theme: 'dark', 'refresh-expired': 'auto' })
+    options.callback('token-1')
+    options['expired-callback']()
+    options['error-callback']('300030')
+    expect(tokens).toEqual(['token-1', null, null])
+    expect(errors).toEqual(['300030'])
+    // A fresh check for another attempt, in the same widget.
+    widget.reset()
+    expect(turnstileCalls).toEqual(['reset w1'])
+    // Removing it asks Cloudflare to, and takes its box away.
+    widget.remove()
+    expect(turnstileCalls).toEqual(['reset w1', 'remove w1'])
+    expect(el.children).toHaveLength(0)
+  })
+
+  it('draws a second widget in a box of its own, never into the first one’s', async () => {
+    const { renderCheck } = await load()
+    const el = element('div', 368)
+    const options = { siteKey: '0x4AAA', onToken: () => {}, onError: () => {} }
+    const first = renderCheck('turnstile', el as unknown as HTMLElement, options)
+    cloudflareLoads()
+    await first
+    await renderCheck('turnstile', el as unknown as HTMLElement, { ...options, siteKey: '0x4BBB' })
+    expect(turnstileRendered).toHaveLength(2)
+    expect(turnstileRendered[0].el).not.toBe(turnstileRendered[1].el)
+    expect(turnstileRendered[1].options.sitekey).toBe('0x4BBB')
+    expect(el.children).toHaveLength(2)
+  })
+})
