@@ -250,6 +250,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password, ke
 		s.forgetConfirmations(userID)
 		if removePasskeys {
 			s.forgetSites()
+			s.forgetPasskeyUse(userID)
 		}
 	}
 	return err

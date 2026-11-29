@@ -68,7 +68,9 @@ one more way in: every account keeps its password.
 - **In place of the password.** Away from home, the dialog that asks for your password before
   a sensitive admin action takes a passkey instead. **Change password** takes one in place of
   a forgotten current password; it must ask for your fingerprint, face or PIN.
-- **Removing one** stops it signing in at once; your password and devices stay. Where the
+- **Removing one** stops it signing in at once; your password and devices stay. It also
+  ends every "it's you" confirmation of the account's from the last ten minutes, since one
+  may have been made with that passkey, so the next sensitive step asks again. Where the
   browser can't tell your password manager, delete it there too.
 - **Admins** see how many passkeys each person has under **Settings › Users**, can remove a
   person's passkeys, and **Reset password** removes them too unless unticked: a passkey

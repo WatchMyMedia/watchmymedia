@@ -578,7 +578,24 @@ func (s *Service) RemovePasskey(ctx context.Context, userID int64, id string) (d
 		return db.Passkey{}, err
 	}
 	s.forgetSites()
+	s.forgetPasskeyUse(userID)
 	return p, nil
+}
+
+// forgetPasskeyUse ends what a removed passkey may have started for
+// userID: every sign-in's confirmation (one made with that passkey would
+// otherwise still stand in for the password for ten minutes) and the
+// ceremonies waiting to add or confirm. Called with grantMu held, as a
+// password change forgets confirmations.
+func (s *Service) forgetPasskeyUse(userID int64) {
+	s.forgetConfirmations(userID)
+	s.pk.mu.Lock()
+	defer s.pk.mu.Unlock()
+	for id, c := range s.pk.pending {
+		if c.userID == userID {
+			delete(s.pk.pending, id)
+		}
+	}
 }
 
 // RemoveUserPasskeys removes every passkey of userID's, for an admin. It
@@ -589,6 +606,7 @@ func (s *Service) RemoveUserPasskeys(ctx context.Context, userID int64) (int64, 
 	n, err := s.q.DeleteUserPasskeys(ctx, userID)
 	if err == nil && n > 0 {
 		s.forgetSites()
+		s.forgetPasskeyUse(userID)
 	}
 	return n, err
 }

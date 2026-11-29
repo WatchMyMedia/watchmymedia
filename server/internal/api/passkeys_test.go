@@ -473,6 +473,10 @@ func TestPasskeyRenameRemoveAndLimit(t *testing.T) {
 
 	e.want(t, e.call(t, admin, http.MethodDelete, "/api/auth/passkeys/"+id, nil, pkOrigin), http.StatusNoContent)
 	e.want(t, e.signIn(t, e.browser(t, ""), a), http.StatusUnauthorized)
+	// Removing a passkey ends every confirmation of the account's, which
+	// that passkey may have made.
+	e.want(t, e.call(t, admin, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin), http.StatusForbidden)
+	e.confirm(t, admin)
 
 	// An authenticator that already holds one for this account here is
 	// told so by the options, as browsers are.
@@ -559,4 +563,48 @@ func TestPasskeyLocalhostFromAnotherMachine(t *testing.T) {
 	c := e.browser(t, "")
 	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, "http://localhost:27587"), http.StatusOK)
 	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, "http://localhost:27587", "X-Forwarded-For", "192.168.1.5"), http.StatusUnprocessableEntity)
+}
+
+// A confirmation made with a passkey ended with neither the passkey's
+// removal by its owner nor an admin's: whoever held it could still add a
+// passkey and set a new password without the current one (the review of
+// 2026-11-29).
+func TestPasskeyConfirmationEndsWithThePasskey(t *testing.T) {
+	for _, by := range []string{"its owner", "an admin"} {
+		t.Run(by, func(t *testing.T) {
+			e := newPasskeyServer(t, nil)
+			admin, alex := e.browser(t, "admin"), e.browser(t, "alex")
+			a := newAuthenticator()
+			e.want(t, e.call(t, alex, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "password1"}, pkOrigin), http.StatusNoContent)
+			id := e.add(t, alex, a, "rogue")["id"].(string)
+			alexRow, _ := e.q.GetUserByName(t.Context(), "alex")
+
+			// Whoever holds the passkey signs in and confirms with it.
+			thief := e.browser(t, "")
+			e.want(t, e.signIn(t, thief, a), http.StatusOK)
+			opts := e.want(t, e.call(t, thief, http.MethodPost, "/api/auth/confirm/passkey/options", nil, pkOrigin), http.StatusOK)
+			cred, _ := a.Get(opts["publicKey"].(map[string]any))
+			e.want(t, e.call(t, thief, http.MethodPost, "/api/auth/confirm/passkey", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, pkOrigin), http.StatusNoContent)
+			// And starts adding another, to finish later.
+			addOpts := e.want(t, e.call(t, thief, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin), http.StatusOK)
+
+			if by == "its owner" {
+				e.want(t, e.call(t, alex, http.MethodDelete, "/api/auth/passkeys/"+id, nil, pkOrigin), http.StatusNoContent)
+			} else {
+				e.want(t, e.call(t, admin, http.MethodDelete, fmt.Sprintf("/api/users/%d/passkeys", alexRow.ID), nil, pkOrigin), http.StatusNoContent)
+			}
+
+			if st := e.want(t, e.call(t, thief, http.MethodGet, "/api/auth/status", nil, pkOrigin), http.StatusOK); st["confirmedWith"] != nil {
+				t.Errorf("still confirmed with %v", st["confirmedWith"])
+			}
+			e.want(t, e.call(t, thief, http.MethodPut, "/api/auth/password", map[string]any{"new": "thief-password"}, pkOrigin), http.StatusUnauthorized)
+			b := newAuthenticator()
+			made, err := b.Create(addOpts["publicKey"].(map[string]any))
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.want(t, e.call(t, thief, http.MethodPost, "/api/auth/passkeys", map[string]any{"ceremony": addOpts["ceremony"], "credential": made}, pkOrigin), http.StatusConflict)
+			e.want(t, e.call(t, thief, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin), http.StatusForbidden)
+		})
+	}
 }
