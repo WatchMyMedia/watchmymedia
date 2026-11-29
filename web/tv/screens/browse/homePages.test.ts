@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { END_EDIT, HERO_PLAY, STRIP, endKicker, episodeTitleOf, headingLine, longTitle, resumeHero, resumeLine, homeDrawable, homeIsEmpty, homePages, homeScreenRows, pageOfFocus, pageStep, peekLine, rowCounter, rowGroup, rowsHeldBy, sameStrip, stripCardId, totalsLine, type HomePage } from './homePages'
+import { END_EDIT, HERO_PLAY, STRIP, endKicker, episodeTitleOf, headingLine, longTitle, resumeHero, resumeLine, homeIsEmpty, homePages, homeScreenRows, pageOfFocus, pageStep, peekLine, rowCounter, rowGroup, rowsHeldBy, sameStrip, totalsLine, type HomePage } from './homePages'
+import { homeDrawable } from '../../../src/lib/moreToWatch'
 import { episode, home, item, resume, row } from './testData'
 
 const continueRow = row({ id: 'continue', style: 'continue', title: 'Continue watching', items: undefined, continue: [{ kind: 'movie', title: 'A', fileId: 1, positionMs: 1, durationMs: 2, updatedAt: '' }] })
@@ -71,7 +72,7 @@ describe('Home’s screens', () => {
 
   it('gives each More to watch card a focus id by its row, on the first page', () => {
     const pages = homePages(lead, [continueRow, shows])
-    expect(strip(pages).map(stripCardId)).toEqual([`${STRIP}/continue`, `${STRIP}/recentlyAddedShows`])
+    expect(strip(pages).map((c) => c.key)).toEqual(['continue', 'recentlyAddedShows'])
     expect(pageOfFocus(pages, `${STRIP}/recentlyAddedShows`)).toBe('start')
     // A card's id isn't a row's: the first row's own cards are on its own screen.
     expect(pageOfFocus(pages, `${rowGroup(shows)}/show1`)).toBe('row-recentlyAddedShows')

@@ -1,7 +1,7 @@
 import type { components } from '../../../src/api/schema'
 import { plural } from '../../../src/lib/format'
-import { moreToWatch, type MoreToWatchCard, type MoreToWatchLead, type MoreToWatchOptions, type MoreToWatchStrip } from '../../../src/lib/moreToWatch'
-import { drawable, homeRows, titleParts, type ScreenRow } from '../../../src/lib/screenRows'
+import { homeDrawable, moreToWatch, type MoreToWatchCard, type MoreToWatchLead, type MoreToWatchOptions, type MoreToWatchStrip } from '../../../src/lib/moreToWatch'
+import { homeRows, titleParts, type ScreenRow } from '../../../src/lib/screenRows'
 
 // Home one row a screen (Android TV's HomePages.kt):
 // which screens Home has, which one a focus id
@@ -9,14 +9,6 @@ import { drawable, homeRows, titleParts, type ScreenRow } from '../../../src/lib
 
 export type HomeData = components['schemas']['HomeData']
 type ContinueItem = components['schemas']['ContinueItem']
-
-/**
- * Whether Home draws a row: what the web draws, and Live TV's row when this
- * TV has channels to show in it (the web skips that one).
- */
-export function homeDrawable(row: ScreenRow, live: boolean): boolean {
-  return row.style === 'live' ? live : drawable(row)
-}
 
 /** Home's rows in the person's order, those this TV draws. */
 export function homeScreenRows(home: HomeData, live: boolean): ScreenRow[] {
@@ -112,12 +104,8 @@ export function rowGroup(row: Pick<ScreenRow, 'id'>): string {
   return `row/${row.id}`
 }
 
-/** More to watch's focus group: a card's id is `<group>/<its row's id>`, so a card keeps its place while its title changes. */
+/** More to watch's focus group: a card's id is `<group>/<its row's id>` (the kit's Row makes it), so a card keeps its place while its title changes. */
 export const STRIP = 'home/more'
-
-export function stripCardId(card: Pick<MoreToWatchCard, 'key'>): string {
-  return `${STRIP}/${card.key}`
-}
 
 export const HERO_PLAY = 'home/hero/play'
 export const HERO_RESTART = 'home/hero/restart'

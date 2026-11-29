@@ -161,11 +161,6 @@ describe('More to watch, beyond the shared cases', () => {
     expect(moreToWatch(going(), []).cards).toEqual([])
     expect(moreToWatch(going(), [posters('recentlyAddedMovies')]).cards).toEqual([])
   })
-
-  it('stops at the cap it is given', () => {
-    const rows = Array.from({ length: 9 }, (_, i) => posters(`list:${i}`, movie(100 + i)))
-    expect(moreToWatch(going(), rows, { max: 3 }).cards).toHaveLength(3)
-  })
 })
 
 const DAY = 86_400_000

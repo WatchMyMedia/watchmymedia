@@ -54,7 +54,15 @@ export type MoreToWatchOptions = {
   before?: MoreToWatchStrip
   /** The server a title's ids belong to, when that isn't the one the app is on (a title from another server). */
   serverOf?: (title: ContinueItem | BrowseItem | EpisodeCard) => string | undefined
-  max?: number
+}
+
+/**
+ * Whether a TV's Home draws a row: what the web draws, and Live TV's row
+ * when the TV has a channel to show in it (the web skips that one). Home's
+ * row screens and More to watch's cards both go by it.
+ */
+export function homeDrawable(row: ScreenRow, live: boolean): boolean {
+  return row.style === 'live' ? live : drawable(row)
 }
 
 function keysOf(kind: 'movie' | 'show', id: number | undefined, tmdbId: number | undefined, server = ''): string[] {
@@ -167,8 +175,7 @@ const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.l
  */
 export function moreToWatch(lead: MoreToWatchLead | undefined, rows: readonly ScreenRow[], options: MoreToWatchOptions = {}): MoreToWatchStrip {
   const ids = rows.map((r) => r.id)
-  const max = options.max ?? MORE_TO_WATCH_MAX
-  const shown = rows.filter((r) => (r.style === 'live' ? !!options.live : drawable(r)))
+  const shown = rows.filter((r) => homeDrawable(r, !!options.live))
   const byId = new Map(shown.map((r) => [r.id, r]))
   const kept = new Map<string, MoreToWatchCard>()
   const before = options.before && sameIds(options.before.rows, ids) ? options.before.cards : []
@@ -178,7 +185,7 @@ export function moreToWatch(lead: MoreToWatchLead | undefined, rows: readonly Sc
   // The cards on screen first, so a row that answers late can't take their titles or their places.
   const order = [...[...kept.keys()].map((key) => byId.get(key)!), ...shown.filter((r) => !kept.has(r.id))]
   for (const row of order) {
-    if (cards.length >= max) break
+    if (cards.length >= MORE_TO_WATCH_MAX) break
     const card = firstNew(row, seen, options.serverOf, kept.get(row.id))
     if (card) cards.push(card)
   }
