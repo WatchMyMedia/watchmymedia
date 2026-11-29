@@ -125,8 +125,9 @@ func newPasskeys() passkeys {
 }
 
 // SetPasskeysOff turns passkeys off (config's auth.passkeys.disabled):
-// every passkey operation is refused and the server says it has none.
-// Saved passkeys are kept for when they are turned back on.
+// signing in, adding one and confirming with one are refused, and the
+// server says it has none. Listing, renaming and removing them still
+// work, and nothing is deleted: they work again when turned back on.
 func (s *Service) SetPasskeysOff(off bool) { s.pk.off = off }
 
 // PasskeysOn reports whether passkeys are on.

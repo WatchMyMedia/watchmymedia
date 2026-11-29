@@ -168,9 +168,10 @@ type AuthConfig struct {
 	Passkeys PasskeysConfig `yaml:"passkeys"`
 }
 
-// PasskeysConfig turns passkeys off. Off, the server refuses every passkey
-// operation and says it has none; saved passkeys are kept for when they
-// are turned back on.
+// PasskeysConfig turns passkeys off. Off, signing in with a passkey,
+// adding one and confirming with one are refused, and the server says it
+// has none; people can still list, rename and remove theirs, and nothing
+// is deleted, so they work again when passkeys are turned back on.
 type PasskeysConfig struct {
 	Disabled bool `yaml:"disabled"`
 }

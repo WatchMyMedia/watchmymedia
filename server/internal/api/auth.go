@@ -604,7 +604,8 @@ func registerAuth(h huma.API, deps Deps) {
 		}
 		// A passkey that asked for a fingerprint, face or PIN on this sign-in
 		// in the last ten minutes stands in for a forgotten password.
-		if in.Body.Current != "" || !deps.Auth.ConfirmedByPasskey(u) {
+		byPasskey := in.Body.Current == "" && deps.Auth.ConfirmedByPasskey(u)
+		if !byPasskey {
 			if _, err := deps.Auth.CheckPassword(ctx, u.Name, in.Body.Current); err != nil {
 				if errors.Is(err, auth.ErrInvalidCredentials) {
 					return nil, huma.Error401Unauthorized("current password is wrong")
@@ -615,6 +616,9 @@ func registerAuth(h huma.API, deps Deps) {
 		current, _ := auth.SessionTokenFrom(ctx)
 		if err := deps.Auth.ChangePassword(ctx, u.ID, in.Body.New, current, false); err != nil {
 			return nil, inputError(err)
+		}
+		if byPasskey {
+			logPasskey(ctx, deps, slog.LevelInfo, "password changed with a passkey in place of the current one", u)
 		}
 		publishSessionsChanged(deps, u.ID)
 		return nil, nil
@@ -702,11 +706,18 @@ func registerAuth(h huma.API, deps Deps) {
 		if me.ID == in.ID {
 			return nil, huma.Error409Conflict("change your own password under Account & devices")
 		}
-		if _, err := deps.Queries.GetUser(ctx, in.ID); err != nil {
+		target, err := deps.Queries.GetUser(ctx, in.ID)
+		if err != nil {
 			return nil, notFound(err, "user not found")
 		}
-		if err := deps.Auth.ChangePassword(ctx, in.ID, in.Body.Password, "", in.Body.RemovePasskeys); err != nil {
+		removed, err := deps.Auth.ResetPassword(ctx, in.ID, in.Body.Password, in.Body.RemovePasskeys)
+		if err != nil {
 			return nil, inputError(err)
+		}
+		// Logged wherever the admin is, as removing someone's passkeys is:
+		// the away-from-home audit line covers only the reset itself.
+		if in.Body.RemovePasskeys {
+			logPasskey(ctx, deps, slog.LevelInfo, "passkeys removed by an admin's password reset", me, "target", target.Name, "target_id", target.ID, "removed", removed)
 		}
 		publishSessionsChanged(deps, in.ID)
 		return nil, nil

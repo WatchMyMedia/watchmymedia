@@ -80,12 +80,15 @@ one more way in: every account keeps its password.
   show a code and open the page, you sign in there with a passkey or your password and
   approve the device. TVs sign in with a code as before.
 - **Turning them off.** `auth.passkeys.disabled: true` in `config.yaml`
-  (`WATCHMYMEDIA_AUTH_PASSKEYS_DISABLED=true`) refuses every passkey operation; saved passkeys
-  are kept for when it is turned back on.
+  (`WATCHMYMEDIA_AUTH_PASSKEYS_DISABLED=true`) refuses signing in with a passkey, adding one
+  and confirming with one, and the sign-in page stops offering them. People can still see,
+  rename and remove theirs under Settings, and nothing is deleted: they work again when it
+  is turned back on.
 - **What the server keeps** is each passkey's public half, the address it belongs to, its
   name and when it was made and last used. Nothing goes to an outside service. The server's
-  log records passkey sign-ins, additions, renames and removals, with who and from where,
-  never a key.
+  log records passkey sign-ins, additions, renames and removals (an admin's Remove passkeys
+  and a Reset password that removes them included, with how many), and a password changed
+  with a passkey in place of the current one, with who and from where, never a key.
 
 ## Admin settings away from home
 

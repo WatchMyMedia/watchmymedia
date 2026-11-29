@@ -641,3 +641,34 @@ func TestPasskeyNameCutByCharacters(t *testing.T) {
 		t.Errorf("renamed to %d characters", n)
 	}
 }
+
+// The documentation promised that removing passkeys and using one in place
+// of the password are in the log; a reset that removed them, at home, and
+// a password set after a passkey confirmation weren't (the review of
+// 2026-11-29).
+func TestPasskeyResetAndPasswordChangeAreLogged(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	admin, alex := e.browser(t, "admin"), e.browser(t, "alex")
+	a := newAuthenticator()
+	e.want(t, e.call(t, alex, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "password1"}, pkOrigin), http.StatusNoContent)
+	e.add(t, alex, a, "")
+	e.add(t, alex, newAuthenticator(), "")
+
+	// A passkey in place of the current password.
+	c := e.browser(t, "")
+	e.want(t, e.signIn(t, c, a), http.StatusOK)
+	opts := e.want(t, e.call(t, c, http.MethodPost, "/api/auth/confirm/passkey/options", nil, pkOrigin), http.StatusOK)
+	cred, _ := a.Get(opts["publicKey"].(map[string]any))
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/confirm/passkey", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, pkOrigin), http.StatusNoContent)
+	e.want(t, e.call(t, c, http.MethodPut, "/api/auth/password", map[string]any{"new": "a-new-password"}, pkOrigin), http.StatusNoContent)
+	if logs := e.log.String(); !strings.Contains(logs, "password changed with a passkey in place of the current one") || !strings.Contains(logs, "user=alex") {
+		t.Errorf("no line for the password set by passkey:\n%s", logs)
+	}
+
+	// An admin's reset that removes them, from the home network.
+	alexRow, _ := e.q.GetUserByName(t.Context(), "alex")
+	e.want(t, e.call(t, admin, http.MethodPut, fmt.Sprintf("/api/users/%d/password", alexRow.ID), map[string]any{"password": "reset-password-1", "removePasskeys": true}, pkOrigin), http.StatusNoContent)
+	if logs := e.log.String(); !strings.Contains(logs, "passkeys removed by an admin's password reset") || !strings.Contains(logs, "target=alex") || !strings.Contains(logs, "removed=2") {
+		t.Errorf("no line for the reset's removal:\n%s", logs)
+	}
+}

@@ -220,25 +220,40 @@ func (s *Service) CreateUser(ctx context.Context, name, password string, admin b
 // person's passkeys in the same change, for an admin's reset of an account
 // someone else may have got into.
 func (s *Service) ChangePassword(ctx context.Context, userID int64, password, keepToken string, removePasskeys bool) error {
+	_, err := s.changePassword(ctx, userID, password, keepToken, removePasskeys)
+	return err
+}
+
+// ResetPassword is an admin's ChangePassword of another account: every
+// session is signed out, and with removePasskeys its passkeys go too. It
+// returns how many passkeys were removed, for the log.
+func (s *Service) ResetPassword(ctx context.Context, userID int64, password string, removePasskeys bool) (int64, error) {
+	return s.changePassword(ctx, userID, password, "", removePasskeys)
+}
+
+func (s *Service) changePassword(ctx context.Context, userID int64, password, keepToken string, removePasskeys bool) (removed int64, err error) {
 	release, err := s.admitPassword(ctx, "")
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer release()
 	hash, err := HashPassword(password)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	s.grantMu.Lock()
 	defer s.grantMu.Unlock()
 	err = s.q.Transaction(ctx, func(q *db.Queries) error {
+		removed = 0
 		if err := q.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{PasswordHash: hash, ID: userID}); err != nil {
 			return err
 		}
 		if removePasskeys {
-			if _, err := q.DeleteUserPasskeys(ctx, userID); err != nil {
+			n, err := q.DeleteUserPasskeys(ctx, userID)
+			if err != nil {
 				return err
 			}
+			removed = n
 		}
 		if keepToken == "" {
 			return q.DeleteUserSessions(ctx, userID)
@@ -253,7 +268,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password, ke
 			s.forgetPasskeyUse(userID)
 		}
 	}
-	return err
+	return removed, err
 }
 
 // CheckPassword verifies a name and password without signing in. After
