@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '../../../api/client'
+import { removeUserPasskeys } from '../../../api/passkeys'
 import { visibleConfirmationError, withConfirm } from '../../../api/withConfirm'
 import { useSetRecordHistory } from '../../../api/activity'
 import { useLinkSeerrUser } from '../../../api/integrations'
@@ -8,21 +9,24 @@ import { useAuth } from '../../../authContext'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, HrefLink, HubPage, ItemRow, LoadingRows, Message, RemoveSection, SaveNote, Switch, fieldInput } from '../../../components/settings/Frame'
 import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
+import { passkeyCount } from '../../../lib/passkeys'
 import { suggestSeerrUser } from '../../../lib/integrations'
 import { plexKindLabel } from '../../../lib/plex'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
-import { deleteRefusal, possessive, seerrRefusal, type StepError } from '../../../lib/usersSettings'
+import { deleteRefusal, possessive, removeUserPasskeysWords, seerrRefusal, userPasskeysLine, type StepError } from '../../../lib/usersSettings'
 import { usePeople } from './data'
 import { ResetPasswordDialog } from './ResetPasswordDialog'
 import { noteDeleted } from './store'
 
-/** One person's page: record history, the Seerr user, the Plex link, Reset password and Delete. */
+/** One person's page: record history, the Seerr user, the Plex link, Reset password, their passkeys and Delete. */
 export function PersonPage({ id }: { id: number }) {
   const auth = useAuth()
   const people = usePeople()
   const person = people.users.data?.items.find((u) => u.id === id)
-  const [resetFor, setResetFor] = useState<string | null>(null)
+  // The banner after a reset or a removal, with how many passkeys went.
+  const [done, setDone] = useState<{ kind: 'reset' | 'passkeys'; name: string; passkeys: number } | null>(null)
   const [resetting, setResetting] = useState(false)
+  const [removingPasskeys, setRemovingPasskeys] = useState(false)
   const [deleting, setDeleting] = useState(false)
   // A delete's banner belongs to the hub it was shown on.
   useEffect(() => { noteDeleted(null) }, [])
@@ -43,17 +47,19 @@ export function PersonPage({ id }: { id: number }) {
 
   const you = person.id === auth.user?.id
   const devices = people.devices(person.id)
-  const lede = [person.isAdmin ? 'Admin' : 'Member', you && 'you', devices ? `played on ${devices} ${devices === 1 ? 'device' : 'devices'}` : ''].filter(Boolean).join(' · ')
+  const passkeys = person.passkeys ?? 0
+  const lede = [person.isAdmin ? 'Admin' : 'Member', you && 'you', devices ? `played on ${devices} ${devices === 1 ? 'device' : 'devices'}` : '', passkeys ? passkeyCount(passkeys) : ''].filter(Boolean).join(' · ')
+  const removed = done && removeUserPasskeysWords(done.name, done.passkeys)
   return (
     <HubPage
       crumbs={settingsCrumbs('users', { label: person.name })}
       title={person.name}
       lede={lede}
-      banner={resetFor && (
-        <Message tone="ok" title={`${possessive(resetFor)} password is reset`}>
-          All of {possessive(resetFor)} devices are signed out. Tell {resetFor} the new password.
+      banner={done && (done.kind === 'reset' ? (
+        <Message tone="ok" title={done.passkeys ? `${possessive(done.name)} password is reset and their ${done.passkeys === 1 ? 'passkey is' : `${done.passkeys} passkeys are`} removed` : `${possessive(done.name)} password is reset`}>
+          All of {possessive(done.name)} devices are signed out. Tell {done.name} the new password.
         </Message>
-      )}
+      ) : removed && <Message tone="ok" title={removed.done}>{removed.doneBody}</Message>)}
     >
       <Card>
         <RecordHistoryRow id={person.id} name={person.name} on={person.recordHistory} />
@@ -68,8 +74,21 @@ export function PersonPage({ id }: { id: number }) {
         ) : (
           <ItemRow
             title="Password"
-            detail={`Set a new one and sign ${person.name} out everywhere.`}
-            control={<Button small guarded onClick={() => { setResetFor(null); setResetting(true) }}>Reset password</Button>}
+            detail={`Set a new one and sign ${person.name} out everywhere.${passkeys ? ' Their passkeys are removed too unless you say otherwise.' : ''}`}
+            control={<Button small guarded onClick={() => { setDone(null); setResetting(true) }}>Reset password</Button>}
+          />
+        )}
+        {you ? (
+          <ItemRow
+            title="Passkeys"
+            detail={passkeys ? `You have ${passkeys}. Yours are added and removed under Account & devices.` : 'Yours are added and removed under Account & devices.'}
+            control={<HrefLink href={settingsHref('account')} className="inline-flex min-h-[36px] items-center text-sm text-neutral-200 underline">Your passkeys</HrefLink>}
+          />
+        ) : (
+          <ItemRow
+            title="Passkeys"
+            detail={userPasskeysLine(person.name, passkeys)}
+            control={passkeys > 0 && <Button small variant="danger" guarded onClick={() => { setDone(null); setRemovingPasskeys(true) }}>Remove their passkeys…</Button>}
           />
         )}
       </Card>
@@ -85,8 +104,17 @@ export function PersonPage({ id }: { id: number }) {
       {resetting && (
         <ResetPasswordDialog
           user={person}
+          passkeys={passkeys}
           onClose={() => setResetting(false)}
-          onSuccess={() => { setResetting(false); setResetFor(person.name) }}
+          onSuccess={(removedPasskeys) => { setResetting(false); setDone({ kind: 'reset', name: person.name, passkeys: removedPasskeys ? passkeys : 0 }) }}
+        />
+      )}
+      {removingPasskeys && (
+        <RemovePasskeysDialog
+          person={person}
+          count={passkeys}
+          onClose={() => setRemovingPasskeys(false)}
+          onSuccess={() => { setRemovingPasskeys(false); setDone({ kind: 'passkeys', name: person.name, passkeys }) }}
         />
       )}
       {deleting && <DeletePersonDialog person={person} plexConnected={!!people.plex} onClose={() => setDeleting(false)} />}
@@ -207,6 +235,38 @@ function PlexRow({ person, people }: { person: Person; people: ReturnType<typeof
       detail={detail}
       control={<HrefLink href={settingsHref('plex', 'link')} className="inline-flex min-h-[36px] items-center text-sm text-neutral-200 underline">{plexPerson ? 'Change in Plex' : 'Link in Plex'}</HrefLink>}
     />
+  )
+}
+
+/**
+ * Remove someone's passkeys, guarded away from home. The server can't reach
+ * their password managers, so the dialog says their copies stay and stop
+ * working.
+ */
+function RemovePasskeysDialog({ person, count, onClose, onSuccess }: { person: Person; count: number; onClose: () => void; onSuccess: () => void }) {
+  const qc = useQueryClient()
+  const words = removeUserPasskeysWords(person.name, count)
+  const remove = useMutation({
+    mutationFn: () => withConfirm(() => removeUserPasskeys(person.id), 'remove this account’s passkeys'),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['users'] })
+      onSuccess()
+    },
+  })
+  return (
+    <ConfirmDialog
+      title={words.title}
+      stops={[words.stops]}
+      stays={[words.stays]}
+      confirmLabel={words.confirm}
+      guarded
+      busy={remove.isPending}
+      error={remove.isError && visibleConfirmationError(remove.error) && <><b className="block font-semibold">Couldn’t remove them, so they still work</b>{errorText(remove.error, 'Check your connection and try again.')}</>}
+      onConfirm={() => remove.mutate()}
+      onClose={onClose}
+    >
+      <p className="mt-4 text-sm text-neutral-400">{words.copies}</p>
+    </ConfirmDialog>
   )
 }
 

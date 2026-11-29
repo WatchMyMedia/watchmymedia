@@ -5,6 +5,7 @@
 import { ApiError } from '../api/client'
 import { errorText } from '../components/settings/hooks'
 import { resolveStep, type FlowStep } from './flowSteps'
+import { passkeyCount } from './passkeys'
 
 export type AddDraft = {
   name: string
@@ -145,12 +146,13 @@ export function seerrState(seerrUserId: number | undefined, users: readonly { id
 }
 
 /** "History recorded · linked to Plex · played on 3 devices", the line under a person on the hub. */
-export function personLine(p: { recordHistory: boolean; plexLinked?: boolean; seerr?: SeerrState; devices?: number }) {
+export function personLine(p: { recordHistory: boolean; plexLinked?: boolean; seerr?: SeerrState; devices?: number; passkeys?: number }) {
   const parts = [p.recordHistory ? 'History recorded' : 'History not recorded']
   if (p.plexLinked) parts.push('linked to Plex')
   if (p.seerr === 'none') parts.push('no Seerr user')
   if (p.seerr === 'gone') parts.push('their Seerr user is gone')
   if (p.devices) parts.push(`played on ${p.devices} ${p.devices === 1 ? 'device' : 'devices'}`)
+  if (p.passkeys) parts.push(passkeyCount(p.passkeys))
   return parts.join(' · ')
 }
 
@@ -188,4 +190,23 @@ export function downloadSavedNote(from: DownloadAccess | undefined, to: Download
 export function personId(raw: string | undefined) {
   const n = Number(raw)
   return Number.isInteger(n) && n > 0 ? n : 0
+}
+
+/** A person's Passkeys row on their page. */
+export function userPasskeysLine(name: string, count: number): string {
+  return count ? `${name} has ${count}. People add their own under Account & devices.` : `${name} has none. People add their own under Account & devices.`
+}
+
+/** Remove their passkeys: the dialog's title, button and what stops. */
+export function removeUserPasskeysWords(name: string, count: number) {
+  const them = count === 1 ? 'passkey' : `${count} passkeys`
+  return {
+    title: `Remove ${possessive(name)} ${them}?`,
+    confirm: count === 1 ? 'Remove passkey' : `Remove ${count} passkeys`,
+    stops: `Signing in as ${name} with ${count === 1 ? 'it' : count === 2 ? 'either passkey' : 'any of them'}, at once.`,
+    stays: `${possessive(name)} password, the devices ${name} is signed in on, and their watch history.`,
+    copies: `${possessive(name)} password managers keep their copies, which this server will now refuse. ${name} can add new ones after signing in.`,
+    done: `${possessive(name)} ${them} ${count === 1 ? 'is' : 'are'} removed`,
+    doneBody: `${possessive(name)} password and signed-in devices are as they were. ${name} can add new passkeys after signing in.`,
+  }
 }

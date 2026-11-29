@@ -53,7 +53,7 @@ export function UsersHub() {
                     {(u.isAdmin || you) && <Pill tone={u.isAdmin ? 'now' : 'off'}>{[u.isAdmin && 'Admin', you && 'you'].filter(Boolean).join(' · ')}</Pill>}
                     {cantRequest(seerr) && <Pill tone="warn">Can’t request</Pill>}
                   </>}
-                  detail={personLine({ recordHistory: u.recordHistory, plexLinked: !!people.plexPerson(u.id), seerr, devices: people.devices(u.id) })}
+                  detail={personLine({ recordHistory: u.recordHistory, plexLinked: !!people.plexPerson(u.id), seerr, devices: people.devices(u.id), passkeys: u.passkeys })}
                 />
               )
             })}

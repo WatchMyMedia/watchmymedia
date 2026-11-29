@@ -2,15 +2,19 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '../../../api/client'
 import { visibleConfirmationError, withConfirm } from '../../../api/withConfirm'
-import { Button, GuardedCaption, Message, fieldInput } from '../../../components/settings/Frame'
-import { MIN_PASSWORD, passwordProblem, resetRefusal } from '../../../lib/usersSettings'
+import { Button, Choice, GuardedCaption, Message, fieldInput } from '../../../components/settings/Frame'
+import { passkeyCount } from '../../../lib/passkeys'
+import { MIN_PASSWORD, possessive, passwordProblem, resetRefusal } from '../../../lib/usersSettings'
 
 /**
  * The approved Reset password dialog. A native modal, so the password
  * dialog away from home opens on top of it, and Cancel there leaves this
- * one as it was. Focus returns to Reset password when it closes.
+ * one as it was. Focus returns to Reset password when it closes. For a
+ * person with passkeys, a ticked box removes them too: Reset is the tool
+ * for an account someone else may have got into, and a passkey they added
+ * would otherwise keep working.
  */
-export function ResetPasswordDialog({ user, onClose, onSuccess }: { user: { id: number; name: string }; onClose: () => void; onSuccess: () => void }) {
+export function ResetPasswordDialog({ user, passkeys = 0, onClose, onSuccess }: { user: { id: number; name: string }; passkeys?: number; onClose: () => void; onSuccess: (removedPasskeys: boolean) => void }) {
   const qc = useQueryClient()
   const dialog = useRef<HTMLDialogElement>(null)
   const passwordInput = useRef<HTMLInputElement>(null)
@@ -18,12 +22,15 @@ export function ResetPasswordDialog({ user, onClose, onSuccess }: { user: { id: 
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [problem, setProblem] = useState<{ field: 'password' | 'again'; text: string } | null>(null)
+  const [removePasskeys, setRemovePasskeys] = useState(true)
+  const alsoPasskeys = passkeys > 0 && removePasskeys
   const reset = useMutation({
     mutationFn: async () =>
-      withConfirm(async () => unwrap(await api.PUT('/api/users/{id}/password', { params: { path: { id: user.id } }, body: { password } })), 'reset this account’s password'),
+      withConfirm(async () => unwrap(await api.PUT('/api/users/{id}/password', { params: { path: { id: user.id } }, body: { password, removePasskeys: alsoPasskeys || undefined } })), 'reset this account’s password'),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['sessions'] })
-      onSuccess()
+      if (alsoPasskeys) void qc.invalidateQueries({ queryKey: ['users'] })
+      onSuccess(alsoPasskeys)
     },
   })
   useEffect(() => {
@@ -98,6 +105,13 @@ export function ResetPasswordDialog({ user, onClose, onSuccess }: { user: { id: 
             className={`${fieldInput} mt-1.5`}
           />
           {problem?.field === 'again' && <p id={`${id}-problem`} role="alert" className="mt-1.5 text-sm text-red-300">{problem.text}</p>}
+          {passkeys > 0 && (
+            <div className="mt-4">
+              <Choice name="remove-passkeys" type="checkbox" checked={removePasskeys} onChange={setRemovePasskeys} disabled={reset.isPending} title={`Also remove ${possessive(user.name)} ${passkeys === 1 ? 'passkey' : passkeyCount(passkeys)}`}>
+                If someone else may have got into this account, a passkey they added would still work. {user.name} can add new ones after signing in.
+              </Choice>
+            </div>
+          )}
           {reset.isError && visibleConfirmationError(reset.error) && <Message tone="err" className="mt-4" focus>{resetRefusal(reset.error, user.name)}</Message>}
           <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-line pt-4">
             <GuardedCaption className="basis-full sm:mr-auto sm:basis-auto" />
