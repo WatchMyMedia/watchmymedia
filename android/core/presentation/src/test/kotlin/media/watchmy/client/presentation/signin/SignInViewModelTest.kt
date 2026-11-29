@@ -15,7 +15,6 @@ import media.watchmy.client.presentation.MainDispatcherRule
 import media.watchmy.client.presentation.TestAuth
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.DiscoveredServer
-import media.watchmy.client.model.PASSKEYS_API_LEVEL
 import media.watchmy.client.model.PairingState
 import media.watchmy.client.model.SavedServer
 import media.watchmy.client.model.Server
@@ -187,12 +186,36 @@ class SignInViewModelTest {
         assertTrue("the password still signs in", vm.state.value.canSubmit)
     }
 
-    @Test fun `passkeys show only where the server can say so, and has accounts to sign in to`() {
-        assertTrue(offersPasskeys(MediaServer))
-        assertFalse("no passkey here", offersPasskeys(MediaServer.copy(passkeys = false)))
-        assertFalse("a server below their level can't say", offersPasskeys(MediaServer.copy(apiLevel = PASSKEYS_API_LEVEL - 1)))
-        assertFalse("its first account is made on its page first", offersPasskeys(MediaServer.copy(setupRequired = true)))
-        assertFalse(offersPasskeys(null))
+    @Test fun `no passkey button over plain http to a name, though the server says someone has one`() = runTest {
+        val servers = FakeServerRepository(signedIn = false)
+        val vm = SignInViewModel(auth, servers)
+        servers.select(MediaServer.copy(baseUrl = "http://media.example.com:27587"))
+        assertFalse(vm.state.value.passkeys)
+        assertFalse(vm.state.value.passkeyButton)
+        assertFalse("the password signs in", vm.state.value.codeSignIn)
+    }
+
+    @Test fun `a switch to another server while a passkey code waits on the page starts over, and that code signs nothing in`() = runTest {
+        val servers = FakeServerRepository(signedIn = false)
+        val vm = SignInViewModel(auth, servers)
+        servers.select(MediaServer)
+        vm.signInWithPasskey()
+        vm.pageOpened()
+        assertTrue(vm.state.value.pageShown)
+        assertTrue(vm.state.value.pairing is PairingState.Waiting)
+
+        // From the server picker, while the page is out: another server, with no passkeys or browser check.
+        servers.select(OfficeMini)
+        val s = vm.state.value
+        assertFalse("the form, for the new server", s.codeSignIn)
+        assertFalse(s.onServerPage)
+        assertFalse(s.pageShown)
+        assertFalse(s.openPage)
+        assertNull(s.pairing)
+        assertFalse("its page isn't for this server", s.passkeyButton)
+        advanceUntilIdle()
+        assertNull("the old server's code was let go, approved or not", auth.user.value)
+        assertFalse(vm.state.value.signedInOnPage)
     }
 
     @Test fun `Sign in with a passkey signs in by code, opening the server's page once the code is in`() = runTest {

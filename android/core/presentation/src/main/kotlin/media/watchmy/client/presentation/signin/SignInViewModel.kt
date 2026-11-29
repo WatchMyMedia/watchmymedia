@@ -18,11 +18,10 @@ import media.watchmy.client.model.AuthRepository
 import media.watchmy.client.model.PairingCode
 import media.watchmy.client.model.PairingState
 import media.watchmy.client.model.SavedServer
-import media.watchmy.client.model.Server
-import media.watchmy.client.model.ServerFeatures
 import media.watchmy.client.model.ServerRepository
 import media.watchmy.client.model.attempt
 import media.watchmy.client.model.errorMessage
+import media.watchmy.client.model.offersPasskeys
 
 /**
  * Sign-in on the phone, the tablet and the TV: a name and password, or a
@@ -248,13 +247,6 @@ class SignInViewModel(
         }
     }
 }
-
-/**
- * Whether sign-in offers the server's page for a passkey: the server says
- * someone has one for this address, which only servers at the passkeys level
- * can say, and it has accounts to sign in to.
- */
-fun offersPasskeys(server: Server?): Boolean = server != null && ServerFeatures(server.apiLevel).passkeys && server.passkeys && !server.setupRequired
 
 /** A wrong password (401) and throttling (429) get their own words; anything else shows the server's message. */
 fun signInMessage(e: Throwable): String = when ((e as? ApiException)?.status) {
