@@ -156,7 +156,9 @@ look at the server the app makes anyway), iPhone and iPad sign-in offer
 **Sign in with a passkey**: it gets a pairing code and the card opens the
 server's sign-in page in the in-app Safari, where the person signs in with
 the passkey (or the password) and approves the device; the poll signs it in
-and the page closes. Account & devices has a Passkeys row under Change
+and the page closes. The phone opens that page with `from=app`, so a browser
+that signed in on that visit is signed out again once it approves; Apple
+TV's QR code, which another device opens, has no such mark. Account & devices has a Passkeys row under Change
 password that opens the server's own page for them; at an address a browser
 can't use them at, it says why and opens nothing. `Passkeys` in the Kit
 holds the rules. Whenever a sign-in on the device ends (signed out, a

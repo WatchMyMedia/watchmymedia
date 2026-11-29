@@ -103,11 +103,27 @@ import WMMModel
         #expect(auth.pairingsStarted == 1, "the same pairing")
         #expect(auth.pairingsEnded == 0)
         #expect(model.waitingCode?.code == "K7M4PQ")
-        #expect(model.serverPage == URL(string: "https://home.watchmy.media/link?code=K7M4PQ"))
+        #expect(model.serverPage == URL(string: "https://home.watchmy.media/link?code=K7M4PQ&from=app"))
 
         model.newCode()
         #expect(model.serverPage == nil, "a new code closes the old one's page")
         #expect(await eventually { auth.pairingsStarted == 2 && auth.pairingsEnded == 1 })
+    }
+
+    /// The phone's own page asks the server's page to sign the browser out
+    /// again once it approves this device; Apple TV's link, which another
+    /// device opens, doesn't.
+    @Test func onlyThePhonesOwnPageAsksToBeSignedOutAfterApproving() async throws {
+        let auth = ScriptedAuth()
+        auth.pairingScripts = [.init(states: [.starting, .waiting(pairingCode("K7M4PQ"))], hangs: true)]
+        let model = signIn(on: server(), auth: auth)
+        model.followPairing()
+        model.usePasskey()
+        #expect(await eventually { model.waitingCode != nil })
+        model.openServerPage()
+        let page = try #require(model.serverPage.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) })
+        #expect(page.queryItems == [URLQueryItem(name: "code", value: "K7M4PQ"), URLQueryItem(name: "from", value: "app")])
+        #expect(model.waitingCode?.linkURL == URL(string: "https://home.watchmy.media/link?code=K7M4PQ"), "the code's own link, as Apple TV shows it")
     }
 
     @Test func approvedThereThePageClosesAndThePhoneIsSignedIn() async {

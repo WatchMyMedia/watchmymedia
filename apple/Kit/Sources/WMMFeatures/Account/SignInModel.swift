@@ -152,10 +152,15 @@ public final class SignInModel {
         syncPairing()
     }
 
-    /// "Open the sign-in page": the server's page for the code being waited on.
+    /// "Open the sign-in page": the server's page for the code being waited
+    /// on, for this device's own sign-in. It says so (`from=app`), and the
+    /// page then signs the in-app Safari out again once it has approved this
+    /// device, if it signed in on that visit, so the next person to open it
+    /// isn't signed in as this one. Apple TV's code, which another device
+    /// opens, is ``PairingCode/linkURL`` as it is.
     public func openServerPage() {
         guard let code = waitingCode else { return }
-        serverPage = code.linkURL
+        serverPage = code.linkURL.appending(queryItems: [URLQueryItem(name: "from", value: "app")])
     }
 
     /// "Use a pairing code instead" on Apple TV, back to the code; "Use a
