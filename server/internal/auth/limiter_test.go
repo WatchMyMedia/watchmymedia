@@ -414,3 +414,41 @@ func TestRejectedChecksCeiling(t *testing.T) {
 		}
 	}
 }
+
+// The name's hourly lock refused the owner at home too: 51 wrong passwords
+// from anywhere locked the account for the hour (the review of
+// 2026-11-29). At home it lets them in, their failures still count, and
+// admin networks that take every address make nobody home.
+func TestNameLockSparesHome(t *testing.T) {
+	s, _ := setup(t)
+	if _, err := s.CreateUser(context.Background(), "kid", "kidpass1", false); err != nil {
+		t.Fatal(err)
+	}
+	for i := range namePolicy.free + 1 {
+		_, _, _ = s.Login(from(fmt.Sprintf("198.51.100.%d", i+1)), Credentials{Name: "kid", Password: "wrong"}, Client{})
+	}
+	home := netguard.NewContext(context.Background(), netguard.Info{IP: netip.MustParseAddr("192.168.1.5"), Trusted: true, Home: true})
+	anyNetwork := netguard.NewContext(context.Background(), netguard.Info{IP: netip.MustParseAddr("203.0.113.7"), Trusted: true})
+	var te *ThrottledError
+	for _, c := range []struct {
+		name string
+		ctx  context.Context
+	}{{"away", from("203.0.113.8")}, {"on admin networks that take every address", anyNetwork}} {
+		if _, _, err := s.Login(c.ctx, Credentials{Name: "kid", Password: "kidpass1"}, Client{}); !errors.As(err, &te) {
+			t.Errorf("%s, past the name's lock -> %v", c.name, err)
+		}
+	}
+	if _, _, err := s.Login(home, Credentials{Name: "kid", Password: "kidpass1"}, Client{}); err != nil {
+		t.Errorf("at home, past the name's lock -> %v", err)
+	}
+	if _, err := s.CheckPassword(home, "kid", "kidpass1"); err != nil {
+		t.Errorf("checking the password at home -> %v", err)
+	}
+	before := s.nameLimit.byID["kid"].failures
+	if _, _, err := s.Login(home, Credentials{Name: "kid", Password: "wrong"}, Client{}); !errors.Is(err, ErrInvalidCredentials) {
+		t.Errorf("a wrong password at home -> %v", err)
+	}
+	if s.nameLimit.byID["kid"].failures != before+1 {
+		t.Error("a failure at home wasn't counted")
+	}
+}

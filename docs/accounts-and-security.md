@@ -120,7 +120,10 @@ Mac app.
   attempts from that address wait 30 seconds, doubling up to 15 minutes. An address
   gets 20 failures across all names before the same waits, and an account 50 failures
   an hour from everywhere together. Someone guessing from one place cannot lock the
-  owner out from another. Unknown names are throttled like real ones, and a wrong name
+  owner out from another, and the account's hourly lock never refuses the owner at home:
+  a device on your admin networks (the home network and tailnet) still signs in, and its
+  failures still count. When `network.admin_networks` takes every address (`any`),
+  nobody counts as at home, so the lock applies to everyone. Unknown names are throttled like real ones, and a wrong name
   and a wrong password get the same answer in the same time. The address is the real
   client's, so set `network.trusted_proxies` when a proxy sits in front. Without it, a
   proxy on this machine or your network counts its clients apart by the address its

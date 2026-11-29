@@ -370,9 +370,19 @@ func limitKeys(ctx context.Context) clientKeys {
 
 // throttled returns a *ThrottledError while any limit on this name or
 // client is in force.
+//
+// The name's hourly lock is for guessing spread over many addresses, which
+// no one address can reach, so it doesn't refuse a client at home
+// (netguard's Info.Home: the admin networks, unless they take every
+// address): 51 wrong passwords from anywhere locked the owner out at home
+// too for the hour (the review of 2026-11-29). Its failures still count,
+// and its limits per address and per name and address still apply.
 func (s *Service) throttled(ctx context.Context, name string) error {
 	pair, client, nm := throttleKeys(ctx, name)
-	d := s.nameLimit.wait(nm)
+	var d time.Duration
+	if info, _ := netguard.From(ctx); !info.Home {
+		d = s.nameLimit.wait(nm)
+	}
 	if pair != "" {
 		d = max(d, s.limit.wait(pair))
 	}
