@@ -52,6 +52,9 @@ export function usePasskeySignIn(enabled: boolean, signedIn: (user: User) => Pro
       document.removeEventListener('visibilitychange', seen)
       if (card.current === mine) card.current = null
       void mine.controller?.stop()
+      // Passkeys no longer offered here: nothing of theirs holds the form.
+      setWaiting(false)
+      setProblem(null)
     }
   }, [enabled])
 
@@ -63,7 +66,9 @@ export function usePasskeySignIn(enabled: boolean, signedIn: (user: User) => Pro
     setProblem(null)
     setWaiting(true)
     try {
-      await (await ready(mine))?.signIn()
+      const controller = await ready(mine)
+      if (controller) await controller.signIn()
+      else setWaiting(false)
     } catch {
       if (mine.gone) return
       setWaiting(false)
