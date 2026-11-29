@@ -370,13 +370,23 @@ func TestPasskeySignsInOnlyItsOwner(t *testing.T) {
 	}
 }
 
+// A device's token neither adds, renames nor removes a passkey: renaming
+// was let through (the review of 2026-11-29).
 func TestPasskeyOnlyFromABrowser(t *testing.T) {
 	e := newPasskeyServer(t, nil)
+	admin := e.browser(t, "admin")
+	e.confirm(t, admin)
+	id := e.add(t, admin, newAuthenticator(), "Phone")["id"].(string)
 	token := deviceToken(t, e.testEnv, e.auth, "admin")
 	tv := e.browser(t, "")
 	auth := []string{"Authorization", "Bearer " + token}
 	e.want(t, e.call(t, tv, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "password1"}, pkOrigin, auth...), http.StatusNoContent)
 	e.want(t, e.call(t, tv, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin, auth...), http.StatusForbidden)
+	e.want(t, e.call(t, tv, http.MethodPatch, "/api/auth/passkeys/"+id, map[string]any{"name": "renamed by a TV"}, "", auth...), http.StatusForbidden)
+	e.want(t, e.call(t, tv, http.MethodDelete, "/api/auth/passkeys/"+id, nil, "", auth...), http.StatusForbidden)
+	if list := e.want(t, e.call(t, admin, http.MethodGet, "/api/auth/passkeys", nil, pkOrigin), http.StatusOK); list["items"].([]any)[0].(map[string]any)["name"] != "Phone" {
+		t.Errorf("list %v", list)
+	}
 }
 
 func TestPasskeyConfirmAndChangePassword(t *testing.T) {

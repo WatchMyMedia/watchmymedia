@@ -258,7 +258,7 @@ func registerPasskeys(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		p, err := deps.Auth.RenamePasskey(ctx, u.ID, in.ID, in.Body.Name)
+		p, err := deps.Auth.RenamePasskey(ctx, u, in.ID, in.Body.Name)
 		if err != nil {
 			return nil, passkeyError(ctx, deps, err)
 		}
@@ -276,10 +276,7 @@ func registerPasskeys(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		if u.Kind != auth.KindBrowser {
-			return nil, passkeyError(ctx, deps, auth.ErrBrowserOnly)
-		}
-		p, err := deps.Auth.RemovePasskey(ctx, u.ID, in.ID)
+		p, err := deps.Auth.RemovePasskey(ctx, u, in.ID)
 		if err != nil {
 			return nil, passkeyError(ctx, deps, err)
 		}

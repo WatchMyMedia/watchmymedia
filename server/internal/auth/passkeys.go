@@ -44,7 +44,8 @@ var (
 	// are on this sign-in in the last ten minutes.
 	ErrConfirmFirst = errors.New("confirm it's you first")
 	// ErrBrowserOnly is a device's token managing passkeys: a new way in
-	// is added only from a browser signed in with the whole account.
+	// is added, renamed and removed only from a browser signed in with the
+	// whole account (browserOnly).
 	ErrBrowserOnly = errors.New("passkeys are added and removed in a browser")
 )
 
@@ -483,8 +484,8 @@ func (s *Service) StartPasskeyAdd(ctx context.Context, u User, origin string) (s
 	if err != nil {
 		return "", nil, err
 	}
-	if u.Kind != KindBrowser {
-		return "", nil, ErrBrowserOnly
+	if err := browserOnly(u); err != nil {
+		return "", nil, err
 	}
 	if !s.Confirmed(u) {
 		return "", nil, ErrConfirmFirst
@@ -509,11 +510,26 @@ func (s *Service) StartPasskeyAdd(ctx context.Context, u User, origin string) (s
 	return id, opts, err
 }
 
+// browserOnly refuses a device's sign-in managing passkeys: a TV's or
+// phone's token, which lasts a year and never asked for a fingerprint,
+// shouldn't add, rename or remove a way into the account. It was checked
+// for adding and removing in different places, and not for renaming (the
+// review of 2026-11-29); it is the one check for all three.
+func browserOnly(u User) error {
+	if u.Kind != KindBrowser {
+		return ErrBrowserOnly
+	}
+	return nil
+}
+
 // FinishPasskeyAdd checks the browser's reply and keeps the passkey under
 // name, clipped to 64 characters.
 func (s *Service) FinishPasskeyAdd(ctx context.Context, u User, origin, id string, reply []byte, name string) (db.Passkey, error) {
 	site, err := s.site(ctx, origin)
 	if err != nil {
+		return db.Passkey{}, err
+	}
+	if err := browserOnly(u); err != nil {
 		return db.Passkey{}, err
 	}
 	cer, err := s.takeCeremony(id, ceremonyAdd, site, &u)
@@ -642,8 +658,12 @@ func (s *Service) FinishPasskeyConfirm(ctx context.Context, u User, origin, id s
 	return PasskeyUse{Name: key.Name, CounterWentBack: used.CounterWentBack}, nil
 }
 
-// RenamePasskey renames one of userID's passkeys.
-func (s *Service) RenamePasskey(ctx context.Context, userID int64, id, name string) (db.Passkey, error) {
+// RenamePasskey renames one of u's passkeys, from a browser.
+func (s *Service) RenamePasskey(ctx context.Context, u User, id, name string) (db.Passkey, error) {
+	if err := browserOnly(u); err != nil {
+		return db.Passkey{}, err
+	}
+	userID := u.ID
 	name = strings.TrimSpace(name)
 	if name == "" || len([]rune(name)) > 64 {
 		return db.Passkey{}, &InvalidError{Reason: "a passkey's name is 1 to 64 characters"}
@@ -658,9 +678,13 @@ func (s *Service) RenamePasskey(ctx context.Context, userID int64, id, name stri
 	return s.q.GetUserPasskey(ctx, db.GetUserPasskeyParams{PublicID: id, UserID: userID})
 }
 
-// RemovePasskey removes one of userID's passkeys. It stops signing in at
-// once; the person's password and sessions are untouched.
-func (s *Service) RemovePasskey(ctx context.Context, userID int64, id string) (db.Passkey, error) {
+// RemovePasskey removes one of u's passkeys, from a browser. It stops
+// signing in at once; the person's password and sessions are untouched.
+func (s *Service) RemovePasskey(ctx context.Context, u User, id string) (db.Passkey, error) {
+	if err := browserOnly(u); err != nil {
+		return db.Passkey{}, err
+	}
+	userID := u.ID
 	s.grantMu.Lock()
 	defer s.grantMu.Unlock()
 	p, err := s.q.GetUserPasskey(ctx, db.GetUserPasskeyParams{PublicID: id, UserID: userID})
