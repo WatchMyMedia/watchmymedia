@@ -94,6 +94,19 @@ export function sameStrip(a: MoreToWatchStrip | undefined, b: MoreToWatchStrip):
 
 const sameCard = (a: MoreToWatchCard, b: MoreToWatchCard) => a.key === b.key && a.kind === b.kind && (a.kind === 'live' || a.item === (b as typeof a).item)
 
+const NO_ROWS: readonly ScreenRow[] = []
+
+/**
+ * The rows a page holds in the order they were first drawn in, so another
+ * server's late cards join their ends rather than move what is on screen:
+ * a row screen its row. The first page holds none: More to watch keeps its
+ * own cards in place, and a row behind one of them still takes another
+ * server's titles in their order before it is seen.
+ */
+export function rowsHeldBy(page: HomePage | undefined): readonly ScreenRow[] {
+  return page?.kind === 'row' ? [page.row] : NO_ROWS
+}
+
 /** The focus group of a row's cards: its cards' ids are `<group>/<card key>`. */
 export function rowGroup(row: Pick<ScreenRow, 'id'>): string {
   return `row/${row.id}`

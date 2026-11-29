@@ -28,7 +28,7 @@ import { cardPanel } from './cardPanel'
 import { homeEmpty } from './emptyHome'
 import { useEntryState } from './entryState'
 import {
-  END_EDIT, END_TOP, HERO_OPEN, HERO_PLAY, HERO_RESTART, STRIP, endKicker, headingLine, homeIsEmpty, homePages, homeScreenRows, longTitle, pageOfFocus, pageStep, peekLine, resumeHero, resumeLine, rowCounter, rowGroup, sameStrip, totalsLine,
+  END_EDIT, END_TOP, HERO_OPEN, HERO_PLAY, HERO_RESTART, STRIP, endKicker, headingLine, homeIsEmpty, homePages, homeScreenRows, longTitle, pageOfFocus, pageStep, peekLine, resumeHero, resumeLine, rowCounter, rowGroup, rowsHeldBy, sameStrip, totalsLine,
   type HomeData, type HomePage,
 } from './homePages'
 import { episodeCode, seeAllRoute, stripCard, type RowCard, type RowContext } from './rowCards'
@@ -347,9 +347,9 @@ function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resu
     if (document.activeElement && document.activeElement !== document.body) return
     focusPage(index, true)
   }, [pages, index, focusPage])
-  // The rows on screen keep their order from now on, the strip's included: another server's late cards join their ends.
+  // The rows the page showing holds in their order from now on: another server's late cards join their ends.
   const shown = pages[index]
-  const shownRows = useMemo(() => (shown?.kind === 'start' ? shown.strip.cards.map((c) => c.row) : shown?.kind === 'row' ? [shown.row] : []), [shown])
+  const shownRows = useMemo(() => rowsHeldBy(shown), [shown])
   useEffect(() => { onShown?.(shownRows) }, [onShown, shownRows])
 
   const listings = base.listings
@@ -496,6 +496,7 @@ export function HomeScreen() {
     }),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [merged, hereKey])
+  // Continue watching keeps its order once Home is up, whatever page shows: its first title is the lead.
   const onShown = useCallback((shown: readonly ScreenRow[]) => {
     const continued = rows.find((r) => r.style === 'continue')
     const add = [...shown, continued].flatMap((r) => {

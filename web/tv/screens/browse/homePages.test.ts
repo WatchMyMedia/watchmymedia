@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { END_EDIT, HERO_PLAY, STRIP, endKicker, episodeTitleOf, headingLine, longTitle, resumeHero, resumeLine, homeDrawable, homeIsEmpty, homePages, homeScreenRows, pageOfFocus, pageStep, peekLine, rowCounter, rowGroup, sameStrip, stripCardId, totalsLine, type HomePage } from './homePages'
+import { END_EDIT, HERO_PLAY, STRIP, endKicker, episodeTitleOf, headingLine, longTitle, resumeHero, resumeLine, homeDrawable, homeIsEmpty, homePages, homeScreenRows, pageOfFocus, pageStep, peekLine, rowCounter, rowGroup, rowsHeldBy, sameStrip, stripCardId, totalsLine, type HomePage } from './homePages'
 import { episode, home, item, resume, row } from './testData'
 
 const continueRow = row({ id: 'continue', style: 'continue', title: 'Continue watching', items: undefined, continue: [{ kind: 'movie', title: 'A', fileId: 1, positionMs: 1, durationMs: 2, updatedAt: '' }] })
@@ -59,6 +59,14 @@ describe('Home’s screens', () => {
     // The same cards from other rows: not the same strip.
     expect(sameStrip(before, whole(homePages(lead, [shows])))).toBe(false)
     expect(sameStrip(undefined, before)).toBe(false)
+  })
+
+  it('holds a row’s order once it has a screen showing, and none for More to watch’s cards', () => {
+    const pages = homePages(lead, [continueRow, shows])
+    expect(rowsHeldBy(pages[0])).toEqual([])
+    expect(rowsHeldBy(pages[2])).toEqual([shows])
+    expect(rowsHeldBy(pages[pages.length - 1])).toEqual([])
+    expect(rowsHeldBy(undefined)).toEqual([])
   })
 
   it('gives each More to watch card a focus id by its row, on the first page', () => {
