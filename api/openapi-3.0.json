@@ -1844,6 +1844,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "passkeysOn": {
+            "description": "Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off.",
+            "type": "boolean"
+          },
           "setupRequired": {
             "description": "True until the first admin account is created.",
             "type": "boolean"
@@ -9928,6 +9932,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "credentialId": {
+            "description": "The passkey's credential ID, base64url, as the browser knows it.",
+            "type": "string"
+          },
           "here": {
             "description": "It works at the address this request came to.",
             "type": "boolean"
@@ -9954,6 +9962,7 @@
         },
         "required": [
           "id",
+          "credentialId",
           "name",
           "site",
           "here",

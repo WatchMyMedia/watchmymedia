@@ -995,6 +995,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/AuthStatus/passkeysHere`.
             public var passkeysHere: Swift.Int64?
+            /// Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AuthStatus/passkeysOn`.
+            public var passkeysOn: Swift.Bool?
             /// True until the first admin account is created.
             ///
             /// - Remark: Generated from `#/components/schemas/AuthStatus/setupRequired`.
@@ -1019,6 +1023,7 @@ extension Components {
             ///   - onAdminNetwork:
             ///   - passkeys: Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off.
             ///   - passkeysHere: For a signed-in person: how many of their passkeys work at this address. Absent when none.
+            ///   - passkeysOn: Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off.
             ///   - setupRequired: True until the first admin account is created.
             ///   - turnstileSiteKey: Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge.
             ///   - user: The signed-in user, if any.
@@ -1032,6 +1037,7 @@ extension Components {
                 onAdminNetwork: Swift.Bool? = nil,
                 passkeys: Swift.Bool? = nil,
                 passkeysHere: Swift.Int64? = nil,
+                passkeysOn: Swift.Bool? = nil,
                 setupRequired: Swift.Bool,
                 turnstileSiteKey: Swift.String? = nil,
                 user: Components.Schemas.User? = nil
@@ -1045,6 +1051,7 @@ extension Components {
                 self.onAdminNetwork = onAdminNetwork
                 self.passkeys = passkeys
                 self.passkeysHere = passkeysHere
+                self.passkeysOn = passkeysOn
                 self.setupRequired = setupRequired
                 self.turnstileSiteKey = turnstileSiteKey
                 self.user = user
@@ -1059,6 +1066,7 @@ extension Components {
                 case onAdminNetwork
                 case passkeys
                 case passkeysHere
+                case passkeysOn
                 case setupRequired
                 case turnstileSiteKey
                 case user

@@ -40,6 +40,7 @@ type AuthStatus struct {
 	Challenge    *ChallengeStatus `json:"challenge,omitempty" required:"false" doc:"Set while password sign-in and setup need a check: render the provider's widget with siteKey and send its token as challengeToken. Absent while sign-in protection is off, and on older servers."`
 	Passkeys     bool             `json:"passkeys,omitempty" required:"false" doc:"Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off."`
 	PasskeysHere int              `json:"passkeysHere,omitempty" required:"false" doc:"For a signed-in person: how many of their passkeys work at this address. Absent when none."`
+	PasskeysOn   bool             `json:"passkeysOn,omitempty" required:"false" doc:"Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off."`
 	// ConfirmedUntil is AdminConfirmedUntil for anyone signed in, so the
 	// web can skip the step that asks again before adding a passkey.
 	ConfirmedUntil *time.Time `json:"confirmedUntil,omitempty" required:"false" doc:"For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out."`
@@ -378,6 +379,7 @@ func registerAuth(h huma.API, deps Deps) {
 			}
 		}
 		out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, host(ctx, deps))
+		out.Body.PasskeysOn = deps.Auth.PasskeysOn()
 		return out, nil
 	})
 

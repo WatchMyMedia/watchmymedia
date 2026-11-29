@@ -4793,6 +4793,8 @@ export interface components {
              * @description For a signed-in person: how many of their passkeys work at this address. Absent when none.
              */
             passkeysHere?: number;
+            /** @description Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off. */
+            passkeysOn?: boolean;
             /** @description True until the first admin account is created. */
             setupRequired: boolean;
             /** @description Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge. */
@@ -8012,6 +8014,8 @@ export interface components {
         Passkey: {
             /** Format: date-time */
             createdAt: string;
+            /** @description The passkey's credential ID, base64url, as the browser knows it. */
+            credentialId: string;
             /** @description It works at the address this request came to. */
             here: boolean;
             /** @description Names the passkey in renamePasskey and removePasskey. */
