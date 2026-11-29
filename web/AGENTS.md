@@ -171,7 +171,11 @@ the user asks in this conversation; see Authority in the root file.
   statically, so it stays out of the first bundle; so is the sign-in card's
   `src/lib/passkeySignIn.ts`, which fetches options once, keeps them in the
   name field's list and reuses them for the button, so a visit starts one
-  ceremony (the server allows 60 starts an address in ten minutes). The
+  ceremony (the server allows 60 starts an address in ten minutes). It
+  fetches new ones only when the page is shown again after being hidden, or
+  after the server refused stale ones, never on a timer: a timer would close
+  the browser's window under the person, and once a passkey is chosen its
+  reply is left to answer. The
   server's calls are `src/api/passkeys.ts`. Settings offers passkeys (the
   Passkeys section, Add a passkey, the suggestion card) only while
   `AuthStatus.passkeysOn` is true, which older servers and config's switch

@@ -20,13 +20,14 @@ export function usePasskeySignIn(enabled: boolean, signedIn: (user: User) => Pro
     const ready = import('../lib/passkeySignIn').then(({ passkeySignIn }) =>
       passkeySignIn<User>({ waiting: setWaiting, problem: setProblem, signedIn: (user) => onSignedIn.current(user) }))
     controller.current = ready
+    // Only coming back to the page fetches options again, never a timer:
+    // the person may be in the browser's window when one would fire.
+    const seen = () => void ready.then((c) => c.visibility(document.visibilityState === 'visible'))
+    seen()
     void ready.then((c) => c.listen())
-    const check = () => void ready.then((c) => c.refresh(document.visibilityState === 'visible'))
-    const timer = window.setInterval(check, 30_000)
-    document.addEventListener('visibilitychange', check)
+    document.addEventListener('visibilitychange', seen)
     return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', check)
+      document.removeEventListener('visibilitychange', seen)
       if (controller.current === ready) controller.current = null
       void ready.then((c) => c.stop())
     }

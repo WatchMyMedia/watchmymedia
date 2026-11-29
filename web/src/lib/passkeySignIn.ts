@@ -3,7 +3,8 @@
 // conditional mediation); the button stops that wait and opens the
 // browser's window with the same options, so a visit starts one ceremony.
 // The server keeps options five minutes, so a page left open fetches them
-// again when it is looked at. A window the person closes says nothing; a
+// again when it is looked at again, never on a timer, which could close the
+// browser's window under the person. A window the person closes says nothing; a
 // passkey the server doesn't know is said, and the browser is told so the
 // password manager can drop it, but only when the server names that refusal
 // (passkey-unknown): any other refusal leaves it. Loaded with the ceremony code, on the
@@ -34,6 +35,10 @@ export type SignInDeps<U> = {
 export class PasskeySignIn<U> {
   private fetched: { options: CeremonyOptions; at: number } | null = null
   private listening: { abort: AbortController; done: Promise<void> } | null = null
+  /** A passkey was chosen in the list and its reply is on its way: nothing takes over until the server answers. */
+  private replying = false
+  /** The page was hidden since the list began waiting. */
+  private hidden = false
   private stopped = false
   private readonly view: SignInView<U>
   private readonly deps: SignInDeps<U>
@@ -74,21 +79,32 @@ export class PasskeySignIn<U> {
 
   /** Offers passkeys in the name field's list, where the browser can. */
   async listen(): Promise<void> {
+    if (this.replying) return
     await this.stopListening()
-    if (this.stopped || this.listening || !(await this.deps.canAutofill()) || this.stopped || this.listening) return
+    const away = () => this.stopped || this.replying || !!this.listening
+    if (away() || !(await this.deps.canAutofill()) || away()) return
     const abort = new AbortController()
     const done = (async () => {
+      let chosen = false
       try {
         // Nothing is said when the options can't be had: the button still works.
         const options = await this.options().catch(() => null)
         if (!options || abort.signal.aborted) return
         const { result } = await this.deps.run({
           kind: 'get', options, start: this.options, finish: this.finish, mediation: 'conditional', signal: abort.signal,
-          onChosen: () => { if (!this.stopped) { this.view.problem(null); this.view.waiting(true) } },
+          onChosen: () => {
+            chosen = true
+            this.replying = true
+            if (!this.stopped) { this.view.problem(null); this.view.waiting(true) }
+          },
         })
+        this.replying = false
         if (!this.stopped) await this.view.signedIn(result)
       } catch (e) {
-        if (abort.signal.aborted) return
+        this.replying = false
+        // The page stopped the wait before a passkey was chosen: there is nothing to say.
+        if (abort.signal.aborted && !chosen) return
+        // Once one was chosen the card waits on its reply, so it always hears how that ended.
         if (!this.stopped) this.view.waiting(false)
         if (passkeyFailure(e) !== 'closed') this.failed(e)
         // Listen again with new options, unless something else took over.
@@ -119,10 +135,22 @@ export class PasskeySignIn<U> {
     }
   }
 
-  /** On a timer and when the page is shown: options held too long are fetched again. */
-  refresh(visible: boolean) {
+  /**
+   * The page was hidden or shown. Shown again after it was hidden, options
+   * held too long are fetched again and the list waits with them. Nothing
+   * else stops a wait: the person may be in the browser's window, and a reply
+   * on its way is left to answer. Options that ran out while the page was in
+   * view are refused when used, and the list then waits with new ones.
+   */
+  visibility(visible: boolean) {
+    if (!visible) {
+      this.hidden = true
+      return
+    }
+    const back = this.hidden
+    this.hidden = false
     const f = this.fetched
-    if (visible && this.listening && !(f && optionsFresh(f.at, this.deps.now()))) void this.listen()
+    if (back && !this.replying && this.listening && !(f && optionsFresh(f.at, this.deps.now()))) void this.listen()
   }
 
   /** The page is gone: stop listening, and say nothing more. */
