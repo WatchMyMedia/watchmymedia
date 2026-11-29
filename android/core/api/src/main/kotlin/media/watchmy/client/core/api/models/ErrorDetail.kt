@@ -52,7 +52,7 @@ data class ErrorDetail (
 
     /* The value at the given location */
     @Contextual @SerialName(value = "value")
-    val `value`: kotlin.Any? = null
+    val `value`: kotlinx.serialization.json.JsonElement? = null
 
 ) {
 

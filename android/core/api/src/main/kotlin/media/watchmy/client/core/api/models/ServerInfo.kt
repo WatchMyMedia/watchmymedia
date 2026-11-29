@@ -44,6 +44,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param casting The server issues cast tokens (POST /auth/cast-token), so apps may offer casting.
  * @param host The platform a container install runs on, when the server can tell: unraid. Settings word updates and GPU setup for it. Absent otherwise and on older servers.
  * @param install How the server was installed: macos-app, windows-app, docker, deb, rpm or binary. The web words folder permissions and GPU setup for it. A plain string: ignore values you don't know. Absent on older servers.
+ * @param passkeys Someone has a passkey for the address this request came to. Passkeys work in a browser only, so apps offer to sign in through the server's own page (/auth/pair, opening linkPath), where a passkey or the password works. Absent on older servers and while passkeys are off.
  * @param platform Server operating system, such as windows, darwin or linux. Used for server-side folder path examples; absent on older servers.
  */
 @Serializable
@@ -88,6 +89,10 @@ data class ServerInfo (
     /* How the server was installed: macos-app, windows-app, docker, deb, rpm or binary. The web words folder permissions and GPU setup for it. A plain string: ignore values you don't know. Absent on older servers. */
     @SerialName(value = "install")
     val install: kotlin.String? = null,
+
+    /* Someone has a passkey for the address this request came to. Passkeys work in a browser only, so apps offer to sign in through the server's own page (/auth/pair, opening linkPath), where a passkey or the password works. Absent on older servers and while passkeys are off. */
+    @SerialName(value = "passkeys")
+    val passkeys: kotlin.Boolean? = null,
 
     /* Server operating system, such as windows, darwin or linux. Used for server-side folder path examples; absent on older servers. */
     @SerialName(value = "platform")

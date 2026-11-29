@@ -38,6 +38,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param isAdmin
  * @param name
  * @param recordHistory Plays are kept in history; off, they show only in Now playing.
+ * @param passkeys How many passkeys this person has, at every address. Absent when none.
  * @param seerrUserId The Seerr user this person requests as; absent when not linked.
  */
 @Serializable
@@ -56,6 +57,10 @@ data class Account (
     /* Plays are kept in history; off, they show only in Now playing. */
     @SerialName(value = "recordHistory")
     val recordHistory: kotlin.Boolean,
+
+    /* How many passkeys this person has, at every address. Absent when none. */
+    @SerialName(value = "passkeys")
+    val passkeys: kotlin.Long? = null,
 
     /* The Seerr user this person requests as; absent when not linked. */
     @SerialName(value = "seerrUserId")

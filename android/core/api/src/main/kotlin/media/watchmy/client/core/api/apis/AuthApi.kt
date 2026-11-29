@@ -27,6 +27,7 @@ import java.io.IOException
 import okhttp3.Call
 import okhttp3.HttpUrl
 
+import media.watchmy.client.core.api.models.AddPasskeyInputBody
 import media.watchmy.client.core.api.models.AuthStatus
 import media.watchmy.client.core.api.models.CastToken
 import media.watchmy.client.core.api.models.ChangePasswordInputBody
@@ -38,6 +39,11 @@ import media.watchmy.client.core.api.models.MediaToken
 import media.watchmy.client.core.api.models.PairingClaim
 import media.watchmy.client.core.api.models.PairingInfo
 import media.watchmy.client.core.api.models.PairingStart
+import media.watchmy.client.core.api.models.Passkey
+import media.watchmy.client.core.api.models.PasskeyList
+import media.watchmy.client.core.api.models.PasskeyOptions
+import media.watchmy.client.core.api.models.PasskeyReply
+import media.watchmy.client.core.api.models.RenamePasskeyInputBody
 import media.watchmy.client.core.api.models.SessionList
 import media.watchmy.client.core.api.models.SetupInputBody
 import media.watchmy.client.core.api.models.SignIn
@@ -70,6 +76,84 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
         val defaultBasePath: String by lazy {
             System.getProperties().getProperty(ApiClient.BASE_URL_KEY, "http://localhost")
         }
+    }
+
+    /**
+     * POST /api/auth/passkeys
+     * Add a passkey
+     * 
+     * @param addPasskeyInputBody 
+     * @param userAgent  (optional)
+     * @return Passkey
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun addPasskey(addPasskeyInputBody: AddPasskeyInputBody, userAgent: kotlin.String? = null) : Passkey = withContext(Dispatchers.IO) {
+        val localVarResponse = addPasskeyWithHttpInfo(addPasskeyInputBody = addPasskeyInputBody, userAgent = userAgent)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as Passkey
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/auth/passkeys
+     * Add a passkey
+     * 
+     * @param addPasskeyInputBody 
+     * @param userAgent  (optional)
+     * @return ApiResponse<Passkey?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun addPasskeyWithHttpInfo(addPasskeyInputBody: AddPasskeyInputBody, userAgent: kotlin.String?) : ApiResponse<Passkey?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = addPasskeyRequestConfig(addPasskeyInputBody = addPasskeyInputBody, userAgent = userAgent)
+
+        return@withContext request<AddPasskeyInputBody, Passkey>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation addPasskey
+     *
+     * @param addPasskeyInputBody 
+     * @param userAgent  (optional)
+     * @return RequestConfig
+     */
+    fun addPasskeyRequestConfig(addPasskeyInputBody: AddPasskeyInputBody, userAgent: kotlin.String?) : RequestConfig<AddPasskeyInputBody> {
+        val localVariableBody = addPasskeyInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+        userAgent?.apply { localVariableHeaders["User-Agent"] = this.toString() }
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/auth/passkeys",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
     }
 
     /**
@@ -292,6 +376,78 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     }
 
     /**
+     * POST /api/auth/confirm/passkey
+     * Confirm it&#39;s you with a passkey for ten minutes
+     * As confirmPassword does. It also lets changePassword go without the current password for those ten minutes. 422 when the passkey didn&#39;t ask for a fingerprint, face or PIN.
+     * @param passkeyReply 
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun confirmPasskey(passkeyReply: PasskeyReply) : Unit = withContext(Dispatchers.IO) {
+        val localVarResponse = confirmPasskeyWithHttpInfo(passkeyReply = passkeyReply)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/auth/confirm/passkey
+     * Confirm it&#39;s you with a passkey for ten minutes
+     * As confirmPassword does. It also lets changePassword go without the current password for those ten minutes. 422 when the passkey didn&#39;t ask for a fingerprint, face or PIN.
+     * @param passkeyReply 
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun confirmPasskeyWithHttpInfo(passkeyReply: PasskeyReply) : ApiResponse<Unit?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = confirmPasskeyRequestConfig(passkeyReply = passkeyReply)
+
+        return@withContext request<PasskeyReply, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation confirmPasskey
+     *
+     * @param passkeyReply 
+     * @return RequestConfig
+     */
+    fun confirmPasskeyRequestConfig(passkeyReply: PasskeyReply) : RequestConfig<PasskeyReply> {
+        val localVariableBody = passkeyReply
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/auth/confirm/passkey",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * POST /api/auth/confirm
      * Confirm your password for sensitive admin actions for ten minutes
      * 
@@ -496,6 +652,84 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/api/auth/media-token",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/auth/passkey/login
+     * Sign in with a passkey
+     * Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn&#39;t know at this address or a reply that doesn&#39;t check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only.
+     * @param passkeyReply 
+     * @param userAgent  (optional)
+     * @return SignIn
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun finishPasskeySignIn(passkeyReply: PasskeyReply, userAgent: kotlin.String? = null) : SignIn = withContext(Dispatchers.IO) {
+        val localVarResponse = finishPasskeySignInWithHttpInfo(passkeyReply = passkeyReply, userAgent = userAgent)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as SignIn
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/auth/passkey/login
+     * Sign in with a passkey
+     * Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn&#39;t know at this address or a reply that doesn&#39;t check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only.
+     * @param passkeyReply 
+     * @param userAgent  (optional)
+     * @return ApiResponse<SignIn?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun finishPasskeySignInWithHttpInfo(passkeyReply: PasskeyReply, userAgent: kotlin.String?) : ApiResponse<SignIn?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = finishPasskeySignInRequestConfig(passkeyReply = passkeyReply, userAgent = userAgent)
+
+        return@withContext request<PasskeyReply, SignIn>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation finishPasskeySignIn
+     *
+     * @param passkeyReply 
+     * @param userAgent  (optional)
+     * @return RequestConfig
+     */
+    fun finishPasskeySignInRequestConfig(passkeyReply: PasskeyReply, userAgent: kotlin.String?) : RequestConfig<PasskeyReply> {
+        val localVariableBody = passkeyReply
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+        userAgent?.apply { localVariableHeaders["User-Agent"] = this.toString() }
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/auth/passkey/login",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -709,6 +943,76 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/api/auth/pair/{code}".replace("{"+"code"+"}", encodeURIComponent(code.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/auth/passkeys
+     * Your passkeys
+     * Every passkey of yours, at every address, with here set on those that work at this one.
+     * @return PasskeyList
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun listPasskeys() : PasskeyList = withContext(Dispatchers.IO) {
+        val localVarResponse = listPasskeysWithHttpInfo()
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PasskeyList
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/auth/passkeys
+     * Your passkeys
+     * Every passkey of yours, at every address, with here set on those that work at this one.
+     * @return ApiResponse<PasskeyList?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun listPasskeysWithHttpInfo() : ApiResponse<PasskeyList?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = listPasskeysRequestConfig()
+
+        return@withContext request<Unit, PasskeyList>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation listPasskeys
+     *
+     * @return RequestConfig
+     */
+    fun listPasskeysRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/auth/passkeys",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -941,6 +1245,154 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     }
 
     /**
+     * DELETE /api/auth/passkeys/{id}
+     * Remove one of your passkeys
+     * It stops signing in at once. Your password and signed-in devices stay.
+     * @param id 
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun removePasskey(id: kotlin.String) : Unit = withContext(Dispatchers.IO) {
+        val localVarResponse = removePasskeyWithHttpInfo(id = id)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * DELETE /api/auth/passkeys/{id}
+     * Remove one of your passkeys
+     * It stops signing in at once. Your password and signed-in devices stay.
+     * @param id 
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun removePasskeyWithHttpInfo(id: kotlin.String) : ApiResponse<Unit?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = removePasskeyRequestConfig(id = id)
+
+        return@withContext request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation removePasskey
+     *
+     * @param id 
+     * @return RequestConfig
+     */
+    fun removePasskeyRequestConfig(id: kotlin.String) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.DELETE,
+            path = "/api/auth/passkeys/{id}".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PATCH /api/auth/passkeys/{id}
+     * Rename one of your passkeys
+     * 
+     * @param id 
+     * @param renamePasskeyInputBody 
+     * @return Passkey
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun renamePasskey(id: kotlin.String, renamePasskeyInputBody: RenamePasskeyInputBody) : Passkey = withContext(Dispatchers.IO) {
+        val localVarResponse = renamePasskeyWithHttpInfo(id = id, renamePasskeyInputBody = renamePasskeyInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as Passkey
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PATCH /api/auth/passkeys/{id}
+     * Rename one of your passkeys
+     * 
+     * @param id 
+     * @param renamePasskeyInputBody 
+     * @return ApiResponse<Passkey?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun renamePasskeyWithHttpInfo(id: kotlin.String, renamePasskeyInputBody: RenamePasskeyInputBody) : ApiResponse<Passkey?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = renamePasskeyRequestConfig(id = id, renamePasskeyInputBody = renamePasskeyInputBody)
+
+        return@withContext request<RenamePasskeyInputBody, Passkey>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation renamePasskey
+     *
+     * @param id 
+     * @param renamePasskeyInputBody 
+     * @return RequestConfig
+     */
+    fun renamePasskeyRequestConfig(id: kotlin.String, renamePasskeyInputBody: RenamePasskeyInputBody) : RequestConfig<RenamePasskeyInputBody> {
+        val localVariableBody = renamePasskeyInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.PATCH,
+            path = "/api/auth/passkeys/{id}".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * DELETE /api/auth/sessions/{id}
      * Sign out a browser or device
      * Your own sessions, or anyone&#39;s for admins. Media tokens made from the session stop working too.
@@ -1160,6 +1612,216 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/api/auth/pair",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/auth/passkeys/options
+     * Options for adding a passkey
+     * Only from a browser, after confirming who you are on this sign-in in the last ten minutes (confirmPassword or confirmPasskey), at home too: 403 with the confirm-password problem type otherwise. 409 at the most an account can hold.
+     * @return PasskeyOptions
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun startPasskey() : PasskeyOptions = withContext(Dispatchers.IO) {
+        val localVarResponse = startPasskeyWithHttpInfo()
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PasskeyOptions
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/auth/passkeys/options
+     * Options for adding a passkey
+     * Only from a browser, after confirming who you are on this sign-in in the last ten minutes (confirmPassword or confirmPasskey), at home too: 403 with the confirm-password problem type otherwise. 409 at the most an account can hold.
+     * @return ApiResponse<PasskeyOptions?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun startPasskeyWithHttpInfo() : ApiResponse<PasskeyOptions?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = startPasskeyRequestConfig()
+
+        return@withContext request<Unit, PasskeyOptions>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation startPasskey
+     *
+     * @return RequestConfig
+     */
+    fun startPasskeyRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/auth/passkeys/options",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/auth/confirm/passkey/options
+     * Options for confirming it&#39;s you with a passkey
+     * In place of confirmPassword. The options name your passkeys at this address and ask for a fingerprint, face or PIN. 404 when you have none here.
+     * @return PasskeyOptions
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun startPasskeyConfirm() : PasskeyOptions = withContext(Dispatchers.IO) {
+        val localVarResponse = startPasskeyConfirmWithHttpInfo()
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PasskeyOptions
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/auth/confirm/passkey/options
+     * Options for confirming it&#39;s you with a passkey
+     * In place of confirmPassword. The options name your passkeys at this address and ask for a fingerprint, face or PIN. 404 when you have none here.
+     * @return ApiResponse<PasskeyOptions?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun startPasskeyConfirmWithHttpInfo() : ApiResponse<PasskeyOptions?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = startPasskeyConfirmRequestConfig()
+
+        return@withContext request<Unit, PasskeyOptions>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation startPasskeyConfirm
+     *
+     * @return RequestConfig
+     */
+    fun startPasskeyConfirmRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/auth/confirm/passkey/options",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/auth/passkey/options
+     * Options for signing in with a passkey
+     * No sign-in needed. The same for every visitor: they name no account. Only in a browser at an https address by name, or http://localhost (422 elsewhere); 404 while passkeys are off.
+     * @return PasskeyOptions
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun startPasskeySignIn() : PasskeyOptions = withContext(Dispatchers.IO) {
+        val localVarResponse = startPasskeySignInWithHttpInfo()
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PasskeyOptions
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/auth/passkey/options
+     * Options for signing in with a passkey
+     * No sign-in needed. The same for every visitor: they name no account. Only in a browser at an https address by name, or http://localhost (422 elsewhere); 404 while passkeys are off.
+     * @return ApiResponse<PasskeyOptions?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun startPasskeySignInWithHttpInfo() : ApiResponse<PasskeyOptions?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = startPasskeySignInRequestConfig()
+
+        return@withContext request<Unit, PasskeyOptions>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation startPasskeySignIn
+     *
+     * @return RequestConfig
+     */
+    fun startPasskeySignInRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/auth/passkey/options",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
