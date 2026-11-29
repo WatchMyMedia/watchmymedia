@@ -49,6 +49,16 @@ type PairCodeInput struct {
 	Code string `path:"code" minLength:"6" maxLength:"16"`
 }
 
+// PairingApproval is what approving a code may also ask.
+type PairingApproval struct {
+	EndSession bool `json:"endSession,omitempty" required:"false" doc:"For a page an app opened on the same device to sign itself in: sign this browser out once the device is signed in, or when the code runs out unclaimed, so it doesn't stay signed in as you. Browsers only: 403 from a device's token."`
+}
+
+type ApprovePairingInput struct {
+	PairCodeInput
+	Body *PairingApproval
+}
+
 type PairingInfo struct {
 	Code      string    `json:"code"`
 	Name      string    `json:"name" doc:"The device's name, as it described itself."`
@@ -78,6 +88,8 @@ func pairingError(err error) error {
 		return huma.Error409Conflict("that device has already been approved")
 	case errors.Is(err, auth.ErrPairingBusy):
 		return huma.Error503ServiceUnavailable(err.Error())
+	case errors.Is(err, auth.ErrEndFromDevice):
+		return huma.Error403Forbidden(err.Error())
 	}
 	return throttled(err)
 }
@@ -152,6 +164,10 @@ func registerPairing(h huma.API, deps Deps) {
 		if !st.Approved {
 			return &PairingClaimOutput{Body: PairingClaim{Status: "pending"}}, nil
 		}
+		if st.ApproverEnded {
+			publishSessionsChanged(deps, st.User.ID)
+			deps.Log.InfoContext(ctx, "device signed in; the browser that approved it signed out", "user", st.User.Name, "user_id", st.User.ID, "session", st.Grant.SessionID)
+		}
 		exp := st.Grant.ExpiresAt.UTC().Truncate(time.Second)
 		u := st.User
 		return &PairingClaimOutput{Body: PairingClaim{Status: "approved", User: &u, SessionID: st.Grant.SessionID, Token: st.Grant.Token, ExpiresAt: &exp}}, nil
@@ -179,16 +195,25 @@ func registerPairing(h huma.API, deps Deps) {
 		Method:      http.MethodPost,
 		Path:        Prefix + "/auth/pair/{code}/approve",
 		Summary:     "Sign the device behind a code in as yourself",
-		Description: "The device receives its token on its next poll. Wrong codes count like failed sign-ins.",
+		Description: "The device receives its token on its next poll. Wrong codes count like failed sign-ins. With endSession, this browser is signed out once the device is.",
 		Tags:        []string{"auth"},
-	}, func(ctx context.Context, in *PairCodeInput) (*PairingInfoOutput, error) {
-		_, err := currentUser(ctx)
+	}, func(ctx context.Context, in *ApprovePairingInput) (*PairingInfoOutput, error) {
+		u, err := currentUser(ctx)
 		if err != nil {
 			return nil, err
 		}
-		p, err := deps.Auth.ApprovePairing(ctx, in.Code)
+		approve := deps.Auth.ApprovePairing
+		end := in.Body != nil && in.Body.EndSession
+		if end {
+			approve = deps.Auth.ApprovePairingThenSignOut
+		}
+		p, err := approve(ctx, in.Code)
 		if err != nil {
 			return nil, pairingError(err)
+		}
+		if end {
+			ip, network := clientForLog(ctx)
+			deps.Log.InfoContext(ctx, "device approved; this browser signs out once it is signed in", "user", u.Name, "user_id", u.ID, "device", p.Client.Name, "ip", ip, "network", network)
 		}
 		return &PairingInfoOutput{Body: pairingInfo(p)}, nil
 	})

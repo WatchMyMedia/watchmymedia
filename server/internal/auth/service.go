@@ -681,6 +681,12 @@ func (s *Service) authenticate(ctx context.Context, token string) (User, bool, e
 
 // Reap deletes expired sessions.
 func (s *Service) Reap(ctx context.Context) error {
+	// Codes that ran out unclaimed, whose approving sign-ins asked to end
+	// with them, even while no device pairs.
+	s.pair.mu.Lock()
+	s.pair.pruneLocked(time.Now())
+	s.pair.mu.Unlock()
+	s.endApprovers(ctx)
 	return s.q.DeleteExpiredSessions(ctx, db.FormatTime(time.Now()))
 }
 
