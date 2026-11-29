@@ -55,6 +55,7 @@ struct RowsRepositoryTests {
         let home = try await library.home()
 
         #expect(query(try h.router.last("GET /api/home"))["arranged"] == "true")
+        #expect(query(try h.router.last("GET /api/home"))["emptyRows"] == "true")
         // The carousel, a style this app doesn't know, is skipped. The empty
         // Recently aired is kept, for another server's titles to fill, and isn't drawn.
         #expect(home.rows?.map(\.id) == ["list:7", "continue", "live", "recentlyAired", "recentlyReleased", "recentlyAddedMovies"])
