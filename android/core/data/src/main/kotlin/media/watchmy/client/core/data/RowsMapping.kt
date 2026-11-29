@@ -31,11 +31,13 @@ import media.watchmy.client.core.api.models.ScreenRowLink as ApiScreenRowLink
 
 /**
  * The row as the app draws it; null for a style this app doesn't know, or a
- * row with nothing in it for its style (the server sends only rows with
- * something to show, but a card of a kind this app doesn't know may leave
- * one empty). The Live TV row has no items: the app fills it.
+ * row with nothing in it for its style (a card of a kind this app doesn't
+ * know may leave one empty) unless [keepEmpty]. Home keeps its empty rows:
+ * one empty on this server is filled from the other servers' Homes, so they
+ * are merged first, and the screens draw only rows with something in them
+ * (`drawn`). The Live TV row has no items: the app fills it.
  */
-internal fun ApiScreenRow.toModel(): ScreenRow? {
+internal fun ApiScreenRow.toModel(keepEmpty: Boolean = false): ScreenRow? {
     val style = RowStyle.of(style) ?: return null
     val row = ScreenRow(
         id = id,
@@ -49,11 +51,11 @@ internal fun ApiScreenRow.toModel(): ScreenRow? {
         source = source?.takeIf { it.name.isNotBlank() }?.let { RowSource(it.kind, it.name, it.url?.takeIf { u -> u.isNotBlank() }) },
         listId = listId?.takeIf { it > 0 } ?: id.removePrefix("list:").takeIf { id.startsWith("list:") }?.toLongOrNull(),
     )
-    return row.takeIf { it.hasContent }
+    return row.takeIf { keepEmpty || it.hasContent }
 }
 
-/** The rows this app draws, in the server's order. */
-internal fun List<ApiScreenRow>?.toRows(): List<ScreenRow> = orEmpty().mapNotNull { it.toModel() }
+/** The rows this app draws, in the server's order; with [keepEmpty], the empty ones too ([toModel]). */
+internal fun List<ApiScreenRow>?.toRows(keepEmpty: Boolean = false): List<ScreenRow> = orEmpty().mapNotNull { it.toModel(keepEmpty) }
 
 /** See all's target; null for a kind this app doesn't know, or one missing its ID. */
 internal fun ApiScreenRowLink.toModel(): RowLink? = when (kind) {

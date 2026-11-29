@@ -21,6 +21,7 @@ import media.watchmy.client.model.RowLayoutEntry
 import media.watchmy.client.model.RowLink
 import media.watchmy.client.model.RowPlacement
 import media.watchmy.client.model.RowStyle
+import media.watchmy.client.model.drawn
 import media.watchmy.client.model.RowsChange
 import media.watchmy.client.model.fromLine
 import okhttp3.mockwebserver.MockResponse
@@ -70,8 +71,10 @@ class RowsRepositoryTest {
         val home = h.services.library.arrangedHome()
         assertEquals("true", h.server.last("GET /api/home").requestUrl!!.queryParameter("arranged"))
 
-        val rows = home.rows!!
-        assertEquals(listOf("live", "list:7", "continue", "recentlyAddedMovies"), rows.map { it.id })
+        // The empty Recently aired stays, for another server's episodes to fill; it isn't drawn while empty.
+        assertEquals(listOf("live", "list:7", "continue", "recentlyAired", "recentlyAddedMovies"), home.rows!!.map { it.id })
+        assertEquals(listOf("live", "list:7", "continue", "recentlyAddedMovies"), home.rows!!.drawn(live = true).map { it.id })
+        val rows = home.rows!!.drawn(live = true)
         assertEquals(listOf(RowStyle.Live, RowStyle.Poster, RowStyle.Continue, RowStyle.Wide), rows.map { it.style })
         assertTrue("the fixed arrays come back empty", home.continueWatching.isEmpty() && home.recentlyAddedMovies.isEmpty())
 

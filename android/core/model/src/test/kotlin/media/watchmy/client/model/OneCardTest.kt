@@ -68,6 +68,22 @@ class OneCardTest {
         assertFalse(first.rows!![1].mergedAcrossServers)
     }
 
+    @Test fun `a row empty on this server is filled from another server's and drawn, and one empty everywhere isn't`() {
+        val continuing = ScreenRow(RowIds.CONTINUE, RowStyle.Continue, "Continue watching")
+        val released = ScreenRow(RowIds.RECENTLY_RELEASED, RowStyle.Wide, "Recently released · Movies")
+        val list = ScreenRow("list:4", RowStyle.Poster, "Staff picks", items = listOf(movie(3, "Tin Sky", 5)))
+        val mine = HomeData(null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), LibraryTotals(0, 0, 0, 0, 0), null, null, null, rows = listOf(continuing, released, list))
+        assertEquals("nothing in progress here, nothing released: only the list draws", listOf("list:4"), mine.rows!!.drawn(live = false).map { it.id })
+        val theirs = mine.copy(rows = null, continueWatching = listOf(cont(71, "Ninety Fathoms", 603, 31, updated = 500)))
+        for (inOrder in listOf(true, false)) {
+            val merged = mine.mergedWith(listOf(cabin to theirs), inOrder)
+            assertEquals("Cabin's title in progress fills Continue watching, in its place", listOf(RowIds.CONTINUE, "list:4"), merged.rows!!.drawn(live = false).map { it.id })
+            assertEquals(listOf("Ninety Fathoms"), merged.rows!![0].continueItems.map { it.title })
+            assertEquals("cabin", merged.rows!![0].continueItems[0].where.serverId)
+            assertEquals("empty on every server, it stays out", 0, merged.rows!![1].cardCount)
+        }
+    }
+
     @Test fun `a late server played further takes the Continue card's place without moving it`() {
         val row = ScreenRow(RowIds.CONTINUE, RowStyle.Continue, "Continue watching", continueItems = listOf(cont(12, "Night Ferry", 800, 2, updated = 300), cont(11, "Ninety Fathoms", 603, 1, updated = 100)))
         val mine = HomeData(null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), LibraryTotals(0, 0, 0, 0, 0), null, null, null, rows = listOf(row))
