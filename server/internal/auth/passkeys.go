@@ -1,0 +1,587 @@
+package auth
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/netguard"
+	"watchmymedia/server/internal/passkey"
+)
+
+// MaxPasskeys is how many passkeys one account can hold.
+const MaxPasskeys = 10
+
+const (
+	maxCeremonies = 2000 // passkey ceremonies waiting for a reply at once
+	maxSiteCache  = 64   // sites whose "has passkeys" answer is kept
+)
+
+var (
+	ErrPasskeysOff  = errors.New("passkeys are turned off on this server")
+	ErrPasskeyLimit = fmt.Errorf("an account can hold %d passkeys; remove one to add another", MaxPasskeys)
+	ErrNoPasskey    = errors.New("passkey not found")
+	ErrPasskeyTaken = errors.New("this passkey is already on an account here")
+	// ErrCeremonyGone is a reply to options that ran out, were answered
+	// already or were for something else.
+	ErrCeremonyGone = errors.New("that took too long; try again")
+	// ErrConfirmFirst is adding a passkey without having confirmed who you
+	// are on this sign-in in the last ten minutes.
+	ErrConfirmFirst = errors.New("confirm it's you first")
+	// ErrBrowserOnly is a device's token managing passkeys: a new way in
+	// is added only from a browser signed in with the whole account.
+	ErrBrowserOnly = errors.New("passkeys are added and removed in a browser")
+)
+
+// startPolicy bounds how many passkey ceremonies one address may start:
+// 60 in ten minutes (the limiter locks once the free ones are used up).
+// Every visit to the sign-in page starts one, for the name field's
+// autofill, so a household behind one address needs room.
+var startPolicy = policy{free: 59, window: 10 * time.Minute}
+
+type ceremonyKind int
+
+const (
+	ceremonySignIn ceremonyKind = iota + 1
+	ceremonyAdd
+	ceremonyConfirm
+)
+
+// ceremony is a set of options waiting for the browser's reply. Each works
+// once, for what it was given for, at the site it was given at, and for a
+// signed-in person's own sign-in.
+type ceremony struct {
+	kind     ceremonyKind
+	site     passkey.Site
+	userID   int64
+	signInID string
+	data     passkey.Ceremony
+	expires  time.Time
+}
+
+type passkeys struct {
+	off     bool
+	rp      passkey.RP
+	starts  *limiter
+	mu      sync.Mutex
+	pending map[string]ceremony
+	sites   map[string]bool
+}
+
+func newPasskeys() passkeys {
+	return passkeys{starts: newLimiter(startPolicy), pending: map[string]ceremony{}, sites: map[string]bool{}}
+}
+
+// SetPasskeysOff turns passkeys off (config's auth.passkeys.disabled):
+// every passkey operation is refused and the server says it has none.
+// Saved passkeys are kept for when they are turned back on.
+func (s *Service) SetPasskeysOff(off bool) { s.pk.off = off }
+
+// PasskeysOn reports whether passkeys are on.
+func (s *Service) PasskeysOn() bool { return !s.pk.off }
+
+// PasskeyUse is what a passkey sign-in or confirmation used, for the log.
+type PasskeyUse struct {
+	Name            string
+	CounterWentBack bool
+}
+
+// Passkey is one of a person's passkeys as their Settings list it.
+type Passkey struct {
+	ID string `json:"id" doc:"Names the passkey in renamePasskey and removePasskey."`
+	// CredentialID is public: browsers send it with every sign-in. The page
+	// passes it to signalUnknownCredential when the passkey is removed, so
+	// the password manager can drop its copy.
+	CredentialID string     `json:"credentialId" doc:"The passkey's credential ID, base64url, as the browser knows it."`
+	Name         string     `json:"name"`
+	Site         string     `json:"site" doc:"The host name it was made at. It works there only."`
+	Here         bool       `json:"here" doc:"It works at the address this request came to."`
+	Synced       bool       `json:"synced" doc:"A password manager keeps it and can copy it to the person's other devices; false for one kept on a single device, such as a security key."`
+	CreatedAt    time.Time  `json:"createdAt"`
+	LastUsedAt   *time.Time `json:"lastUsedAt,omitempty" required:"false"`
+}
+
+// PasskeyFrom is p as it is listed for a request to host.
+func PasskeyFrom(p db.Passkey, host string) Passkey {
+	out := Passkey{
+		ID: p.PublicID, CredentialID: base64.RawURLEncoding.EncodeToString(p.CredentialID), Name: p.Name, Site: p.RpID,
+		Here: p.RpID == passkey.HostName(host), Synced: p.BackupEligible == 1, CreatedAt: db.ParseTime(p.CreatedAt),
+	}
+	if p.LastUsedAt != nil {
+		t := db.ParseTime(*p.LastUsedAt)
+		out.LastUsedAt = &t
+	}
+	return out
+}
+
+// SiteHasPasskeys reports whether anyone has a passkey for the site a
+// request's Host names. It is asked on every server probe and auth status,
+// so the answer is kept until a passkey is added or removed.
+func (s *Service) SiteHasPasskeys(ctx context.Context, host string) bool {
+	id := passkey.HostName(host)
+	if s.pk.off || id == "" {
+		return false
+	}
+	s.pk.mu.Lock()
+	has, ok := s.pk.sites[id]
+	s.pk.mu.Unlock()
+	if ok {
+		return has
+	}
+	has, err := s.q.SiteHasPasskeys(ctx, id)
+	if err != nil {
+		return false // not kept, so the next request asks again
+	}
+	s.pk.mu.Lock()
+	defer s.pk.mu.Unlock()
+	// Host is whatever the client sent, so the names kept are bounded.
+	if len(s.pk.sites) >= maxSiteCache {
+		clear(s.pk.sites)
+	}
+	s.pk.sites[id] = has
+	return has
+}
+
+func (s *Service) forgetSites() {
+	s.pk.mu.Lock()
+	defer s.pk.mu.Unlock()
+	clear(s.pk.sites)
+}
+
+// PasskeysAt lists a person's passkeys made for the site host names.
+func (s *Service) PasskeysAt(ctx context.Context, userID int64, host string) ([]db.Passkey, error) {
+	id := passkey.HostName(host)
+	if s.pk.off || id == "" {
+		return nil, nil
+	}
+	return s.q.ListUserPasskeysForSite(ctx, db.ListUserPasskeysForSiteParams{UserID: userID, RpID: id})
+}
+
+// Passkeys lists all of a person's passkeys, at every site.
+func (s *Service) Passkeys(ctx context.Context, userID int64) ([]db.Passkey, error) {
+	return s.q.ListUserPasskeys(ctx, userID)
+}
+
+// site is the site of a ceremony from the browser's Origin.
+func (s *Service) site(origin string) (passkey.Site, error) {
+	if s.pk.off {
+		return passkey.Site{}, ErrPasskeysOff
+	}
+	return passkey.SiteFromOrigin(origin)
+}
+
+// startAllowed counts a ceremony against the client's address, and refuses
+// it while the address has started too many or failed too many sign-ins.
+func (s *Service) startAllowed(ctx context.Context) error {
+	key, ok := limitAddr(ctx)
+	if ok {
+		if d := s.addrLimit.wait(key); d > 0 {
+			return &ThrottledError{RetryAfter: d}
+		}
+	} else {
+		// An untrusted proxy named no client: its visitors share one
+		// allowance, as for pairing.
+		info, _ := netguard.From(ctx)
+		key = "via " + info.IP.String()
+	}
+	if d := s.pk.starts.wait(key); d > 0 {
+		return &ThrottledError{RetryAfter: d, What: "passkey attempts from this address"}
+	}
+	s.pk.starts.fail(key)
+	return nil
+}
+
+// failed counts a reply that didn't sign in against the client's address,
+// as a wrong password does.
+func (s *Service) failed(ctx context.Context) {
+	if addr, ok := limitAddr(ctx); ok {
+		s.addrLimit.fail(addr)
+	}
+}
+
+func (s *Service) putCeremony(c ceremony) (string, error) {
+	id, err := newToken()
+	if err != nil {
+		return "", err
+	}
+	now := time.Now()
+	s.pk.mu.Lock()
+	defer s.pk.mu.Unlock()
+	for k, x := range s.pk.pending {
+		if !now.Before(x.expires) {
+			delete(s.pk.pending, k)
+		}
+	}
+	if len(s.pk.pending) >= maxCeremonies {
+		return "", &ThrottledError{RetryAfter: time.Minute, What: "passkey sign-ins at once"}
+	}
+	c.expires = now.Add(passkey.Timeout)
+	s.pk.pending[id] = c
+	return id, nil
+}
+
+// takeCeremony returns the ceremony id names and forgets it, whatever the
+// reply turns out to be: options are answered once.
+func (s *Service) takeCeremony(id string, kind ceremonyKind, site passkey.Site, u *User) (ceremony, error) {
+	s.pk.mu.Lock()
+	c, ok := s.pk.pending[id]
+	delete(s.pk.pending, id)
+	s.pk.mu.Unlock()
+	if !ok || !time.Now().Before(c.expires) || c.kind != kind || c.site != site {
+		return ceremony{}, ErrCeremonyGone
+	}
+	if u != nil && (c.userID != u.ID || c.signInID != u.SignInID) {
+		return ceremony{}, ErrCeremonyGone
+	}
+	return c, nil
+}
+
+// account is the person as the library needs them, with their passkeys at
+// site. Their handle is made the first time they need one.
+func (s *Service) account(ctx context.Context, userID int64, site passkey.Site) (passkey.Account, error) {
+	row, err := s.q.GetUser(ctx, userID)
+	if err != nil {
+		return passkey.Account{}, err
+	}
+	handle, err := s.q.GetPasskeyHandle(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		h := make([]byte, 32)
+		if _, err := rand.Read(h); err != nil {
+			return passkey.Account{}, err
+		}
+		// Of two at once, the first one kept is read back.
+		if err := s.q.CreatePasskeyHandle(ctx, db.CreatePasskeyHandleParams{UserID: userID, Handle: h}); err != nil {
+			return passkey.Account{}, err
+		}
+		handle, err = s.q.GetPasskeyHandle(ctx, userID)
+	}
+	if err != nil {
+		return passkey.Account{}, err
+	}
+	keys, err := s.q.ListUserPasskeysForSite(ctx, db.ListUserPasskeysForSiteParams{UserID: userID, RpID: site.ID})
+	if err != nil {
+		return passkey.Account{}, err
+	}
+	return passkey.Account{Handle: handle, Name: row.Name, Passkeys: keys}, nil
+}
+
+// StartPasskeySignIn gives a browser the options for signing in with a
+// passkey made at the site it is on. They are the same for every visitor.
+func (s *Service) StartPasskeySignIn(ctx context.Context, origin string) (string, json.RawMessage, error) {
+	site, err := s.site(origin)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := s.startAllowed(ctx); err != nil {
+		return "", nil, err
+	}
+	opts, data, err := s.pk.rp.BeginSignIn(site)
+	if err != nil {
+		return "", nil, err
+	}
+	id, err := s.putCeremony(ceremony{kind: ceremonySignIn, site: site, data: data})
+	return id, opts, err
+}
+
+// FinishPasskeySignIn checks the browser's reply and signs it in, as a
+// password sign-in does. A reply that doesn't sign in is
+// ErrInvalidCredentials, whatever the reason, and counts against the
+// client's address.
+func (s *Service) FinishPasskeySignIn(ctx context.Context, origin, id string, reply []byte, c Client) (User, Grant, PasskeyUse, error) {
+	site, err := s.site(origin)
+	if err != nil {
+		return User{}, Grant{}, PasskeyUse{}, err
+	}
+	cer, err := s.takeCeremony(id, ceremonySignIn, site, nil)
+	if err != nil {
+		return User{}, Grant{}, PasskeyUse{}, err
+	}
+	if addr, ok := limitAddr(ctx); ok {
+		if d := s.addrLimit.wait(addr); d > 0 {
+			return User{}, Grant{}, PasskeyUse{}, &ThrottledError{RetryAfter: d}
+		}
+	}
+	var key db.Passkey
+	_, used, err := s.pk.rp.FinishSignIn(site, cer.data, reply, func(credID, handle []byte) (passkey.Account, error) {
+		p, err := s.q.GetPasskeyByCredential(ctx, credID)
+		if err != nil || p.RpID != site.ID {
+			return passkey.Account{}, ErrInvalidCredentials
+		}
+		u, err := s.q.GetUser(ctx, p.UserID)
+		if err != nil {
+			return passkey.Account{}, ErrInvalidCredentials
+		}
+		h, err := s.q.GetPasskeyHandle(ctx, p.UserID)
+		if err != nil || !bytes.Equal(h, handle) {
+			return passkey.Account{}, ErrInvalidCredentials
+		}
+		key = p
+		return passkey.Account{Handle: h, Name: u.Name, Passkeys: []db.Passkey{p}}, nil
+	})
+	if err != nil {
+		s.failed(ctx)
+		return User{}, Grant{}, PasskeyUse{}, fmt.Errorf("%w: %w", ErrInvalidCredentials, err)
+	}
+	// Removing the passkey, a password reset that removes it, or deleting
+	// the account happen under grantMu. Whichever came first wins.
+	s.grantMu.Lock()
+	defer s.grantMu.Unlock()
+	row, err := s.q.GetUser(ctx, key.UserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, Grant{}, PasskeyUse{}, ErrInvalidCredentials
+	}
+	if err != nil {
+		return User{}, Grant{}, PasskeyUse{}, err
+	}
+	if err := s.usePasskey(ctx, key, used); err != nil {
+		return User{}, Grant{}, PasskeyUse{}, err
+	}
+	c.Kind = KindBrowser
+	g, err := s.CreateSession(ctx, row.ID, c)
+	if err != nil {
+		return User{}, Grant{}, PasskeyUse{}, err
+	}
+	return userFromDB(row), g, PasskeyUse{Name: key.Name, CounterWentBack: used.CounterWentBack}, nil
+}
+
+// usePasskey records a sign-in or confirmation with key, and fails when
+// key was removed since it was looked up.
+func (s *Service) usePasskey(ctx context.Context, key db.Passkey, used passkey.Used) error {
+	if _, err := s.q.GetPasskeyByCredential(ctx, key.CredentialID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrInvalidCredentials
+		}
+		return err
+	}
+	return s.q.TouchPasskey(ctx, db.TouchPasskeyParams{SignCount: used.SignCount, BackupState: boolInt(used.BackupState), ID: key.ID})
+}
+
+// StartPasskeyAdd gives the options for adding a passkey to u's account at
+// the site the browser is on. Only a browser's sign-in that confirmed who
+// it is in the last ten minutes may: a passkey outlives the session.
+func (s *Service) StartPasskeyAdd(ctx context.Context, u User, origin string) (string, json.RawMessage, error) {
+	site, err := s.site(origin)
+	if err != nil {
+		return "", nil, err
+	}
+	if u.Kind != KindBrowser {
+		return "", nil, ErrBrowserOnly
+	}
+	if !s.Confirmed(u) {
+		return "", nil, ErrConfirmFirst
+	}
+	if n, err := s.q.CountUserPasskeys(ctx, u.ID); err != nil {
+		return "", nil, err
+	} else if n >= MaxPasskeys {
+		return "", nil, ErrPasskeyLimit
+	}
+	if err := s.startAllowed(ctx); err != nil {
+		return "", nil, err
+	}
+	acc, err := s.account(ctx, u.ID, site)
+	if err != nil {
+		return "", nil, err
+	}
+	opts, data, err := s.pk.rp.BeginAdd(site, acc)
+	if err != nil {
+		return "", nil, err
+	}
+	id, err := s.putCeremony(ceremony{kind: ceremonyAdd, site: site, userID: u.ID, signInID: u.SignInID, data: data})
+	return id, opts, err
+}
+
+// FinishPasskeyAdd checks the browser's reply and keeps the passkey under
+// name, clipped to 64 characters.
+func (s *Service) FinishPasskeyAdd(ctx context.Context, u User, origin, id string, reply []byte, name string) (db.Passkey, error) {
+	site, err := s.site(origin)
+	if err != nil {
+		return db.Passkey{}, err
+	}
+	cer, err := s.takeCeremony(id, ceremonyAdd, site, &u)
+	if err != nil {
+		return db.Passkey{}, err
+	}
+	acc, err := s.account(ctx, u.ID, site)
+	if err != nil {
+		return db.Passkey{}, err
+	}
+	made, err := s.pk.rp.FinishAdd(site, acc, cer.data, reply)
+	if err != nil {
+		return db.Passkey{}, err
+	}
+	publicID, err := newID()
+	if err != nil {
+		return db.Passkey{}, err
+	}
+	name = clip(strings.TrimSpace(name), 64)
+	if name == "" {
+		name = "Passkey"
+	}
+	// A password change, a reset that removes passkeys or deleting the
+	// account happen under grantMu; the sign-in and its confirmation are
+	// checked again under it, so a passkey never outlives either.
+	s.grantMu.Lock()
+	defer s.grantMu.Unlock()
+	if _, err := s.ValidateSignIn(ctx, u.SignInID); err != nil {
+		return db.Passkey{}, err
+	}
+	s.pruneConfirmations()
+	if c, ok := s.confirmed[u.SignInID]; !ok || c.userID != u.ID {
+		return db.Passkey{}, ErrConfirmFirst
+	}
+	err = s.q.Transaction(ctx, func(q *db.Queries) error {
+		n, err := q.CountUserPasskeys(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if n >= MaxPasskeys {
+			return ErrPasskeyLimit
+		}
+		if _, err := q.GetPasskeyByCredential(ctx, made.CredentialID); err == nil {
+			return ErrPasskeyTaken
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		return q.CreatePasskey(ctx, db.CreatePasskeyParams{
+			PublicID: publicID, UserID: u.ID, CredentialID: made.CredentialID, PublicKey: made.PublicKey, RpID: site.ID,
+			Origin: site.Origin, AttestationType: made.AttestationType, Transports: made.Transports, Aaguid: made.AAGUID,
+			SignCount: made.SignCount, BackupEligible: boolInt(made.BackupEligible), BackupState: boolInt(made.BackupState),
+			UserVerified: boolInt(made.UserVerified), Name: name,
+		})
+	})
+	if err != nil {
+		return db.Passkey{}, err
+	}
+	s.forgetSites()
+	return s.q.GetUserPasskey(ctx, db.GetUserPasskeyParams{PublicID: publicID, UserID: u.ID})
+}
+
+// StartPasskeyConfirm gives the options for confirming who u is with one of
+// their passkeys at the site the browser is on, in place of the password.
+func (s *Service) StartPasskeyConfirm(ctx context.Context, u User, origin string) (string, json.RawMessage, error) {
+	site, err := s.site(origin)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := s.startAllowed(ctx); err != nil {
+		return "", nil, err
+	}
+	acc, err := s.account(ctx, u.ID, site)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(acc.Passkeys) == 0 {
+		return "", nil, ErrNoPasskey
+	}
+	opts, data, err := s.pk.rp.BeginConfirm(site, acc)
+	if err != nil {
+		return "", nil, err
+	}
+	id, err := s.putCeremony(ceremony{kind: ceremonyConfirm, site: site, userID: u.ID, signInID: u.SignInID, data: data})
+	return id, opts, err
+}
+
+// FinishPasskeyConfirm checks the browser's reply and confirms this sign-in
+// for ConfirmationTTL, as ConfirmPassword does, marked as made by passkey.
+// The passkey must have asked for a fingerprint, face or PIN.
+func (s *Service) FinishPasskeyConfirm(ctx context.Context, u User, origin, id string, reply []byte) (PasskeyUse, error) {
+	site, err := s.site(origin)
+	if err != nil {
+		return PasskeyUse{}, err
+	}
+	cer, err := s.takeCeremony(id, ceremonyConfirm, site, &u)
+	if err != nil {
+		return PasskeyUse{}, err
+	}
+	acc, err := s.account(ctx, u.ID, site)
+	if err != nil {
+		return PasskeyUse{}, err
+	}
+	used, err := s.pk.rp.FinishConfirm(site, acc, cer.data, reply)
+	if errors.Is(err, passkey.ErrNotVerified) {
+		return PasskeyUse{}, err
+	}
+	if err != nil {
+		s.failed(ctx)
+		return PasskeyUse{}, fmt.Errorf("%w: %w", ErrInvalidCredentials, err)
+	}
+	var key db.Passkey
+	for _, p := range acc.Passkeys {
+		if bytes.Equal(p.CredentialID, used.CredentialID) {
+			key = p
+		}
+	}
+	s.grantMu.Lock()
+	defer s.grantMu.Unlock()
+	if _, err := s.ValidateSignIn(ctx, u.SignInID); err != nil {
+		return PasskeyUse{}, err
+	}
+	if err := s.usePasskey(ctx, key, used); err != nil {
+		return PasskeyUse{}, err
+	}
+	s.recordConfirmation(u, true)
+	return PasskeyUse{Name: key.Name, CounterWentBack: used.CounterWentBack}, nil
+}
+
+// RenamePasskey renames one of userID's passkeys.
+func (s *Service) RenamePasskey(ctx context.Context, userID int64, id, name string) (db.Passkey, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 64 {
+		return db.Passkey{}, &InvalidError{Reason: "a passkey's name is 1 to 64 characters"}
+	}
+	n, err := s.q.RenamePasskey(ctx, db.RenamePasskeyParams{Name: name, PublicID: id, UserID: userID})
+	if err != nil {
+		return db.Passkey{}, err
+	}
+	if n == 0 {
+		return db.Passkey{}, ErrNoPasskey
+	}
+	return s.q.GetUserPasskey(ctx, db.GetUserPasskeyParams{PublicID: id, UserID: userID})
+}
+
+// RemovePasskey removes one of userID's passkeys. It stops signing in at
+// once; the person's password and sessions are untouched.
+func (s *Service) RemovePasskey(ctx context.Context, userID int64, id string) (db.Passkey, error) {
+	s.grantMu.Lock()
+	defer s.grantMu.Unlock()
+	p, err := s.q.GetUserPasskey(ctx, db.GetUserPasskeyParams{PublicID: id, UserID: userID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return db.Passkey{}, ErrNoPasskey
+	}
+	if err != nil {
+		return db.Passkey{}, err
+	}
+	if _, err := s.q.DeletePasskey(ctx, db.DeletePasskeyParams{PublicID: id, UserID: userID}); err != nil {
+		return db.Passkey{}, err
+	}
+	s.forgetSites()
+	return p, nil
+}
+
+// RemoveUserPasskeys removes every passkey of userID's, for an admin. It
+// returns how many there were.
+func (s *Service) RemoveUserPasskeys(ctx context.Context, userID int64) (int64, error) {
+	s.grantMu.Lock()
+	defer s.grantMu.Unlock()
+	n, err := s.q.DeleteUserPasskeys(ctx, userID)
+	if err == nil && n > 0 {
+		s.forgetSites()
+	}
+	return n, err
+}
+
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}

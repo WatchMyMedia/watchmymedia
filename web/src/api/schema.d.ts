@@ -118,6 +118,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/confirm/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm it's you with a passkey for ten minutes
+         * @description As confirmPassword does. It also lets changePassword go without the current password for those ten minutes. 422 when the passkey didn't ask for a fingerprint, face or PIN.
+         */
+        post: operations["confirmPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/confirm/passkey/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Options for confirming it's you with a passkey
+         * @description In place of confirmPassword. The options name your passkeys at this address and ask for a fingerprint, face or PIN. 404 when you have none here.
+         */
+        post: operations["startPasskeyConfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -129,7 +169,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in
-         * @description 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While Turnstile is on (/auth/status has a turnstileSiteKey) every password sign-in needs turnstileToken: 403 when it does not pass, 503 when Cloudflare cannot be reached. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).
+         * @description 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check's provider cannot be reached or, for reCAPTCHA, Google's free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).
          */
         post: operations["login"];
         delete?: never;
@@ -270,6 +310,108 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/auth/passkey/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with a passkey
+         * @description Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn't know at this address or a reply that doesn't check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only.
+         */
+        post: operations["finishPasskeySignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/passkey/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Options for signing in with a passkey
+         * @description No sign-in needed. The same for every visitor: they name no account. Only in a browser at an https address by name, or http://localhost (422 elsewhere); 404 while passkeys are off.
+         */
+        post: operations["startPasskeySignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your passkeys
+         * @description Every passkey of yours, at every address, with here set on those that work at this one.
+         */
+        get: operations["listPasskeys"];
+        put?: never;
+        /** Add a passkey */
+        post: operations["addPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/passkeys/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Options for adding a passkey
+         * @description Only from a browser, after confirming who you are on this sign-in in the last ten minutes (confirmPassword or confirmPasskey), at home too: 403 with the confirm-password problem type otherwise. 409 at the most an account can hold.
+         */
+        post: operations["startPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/passkeys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove one of your passkeys
+         * @description It stops signing in at once. Your password and signed-in devices stay.
+         */
+        delete: operations["removePasskey"];
+        options?: never;
+        head?: never;
+        /** Rename one of your passkeys */
+        patch: operations["renamePasskey"];
         trace?: never;
     };
     "/api/auth/password": {
@@ -2993,7 +3135,7 @@ export interface paths {
         get: operations["getSettings"];
         /**
          * Change server settings (admin)
-         * @description Stored values take effect immediately. Remote admin and Turnstile configured in config.yaml or the environment cannot be changed here.
+         * @description Stored values take effect immediately. Remote admin and sign-in protection configured in config.yaml or the environment cannot be changed here.
          */
         put: operations["updateSettings"];
         post?: never;
@@ -3034,6 +3176,26 @@ export interface paths {
         get: operations["browseFolders"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/challenge/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a sign-in check's token with the saved keys (admin)
+         * @description For trying the widget from Settings: verifies a token as sign-in would, with whichever check is on, without signing in.
+         */
+        post: operations["checkChallenge"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3320,8 +3482,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Check a Turnstile token with the saved keys (admin)
-         * @description For trying the widget from Settings: verifies a token as sign-in would, without signing in.
+         * Check a sign-in check's token with the saved keys (admin)
+         * @description checkChallenge, for clients that know only Turnstile; it checks with whichever check is on.
          */
         post: operations["checkTurnstile"];
         delete?: never;
@@ -3381,7 +3543,7 @@ export interface paths {
         put?: never;
         /**
          * Create the first admin account and sign in
-         * @description Only while no account exists, and only from an admin network. Needs turnstileToken while Turnstile is on.
+         * @description Only while no account exists, and only from an admin network. Needs challengeToken while sign-in protection is on (/auth/status has a challenge).
          */
         post: operations["setup"];
         delete?: never;
@@ -3824,6 +3986,26 @@ export interface paths {
         patch: operations["updateUser"];
         trace?: never;
     };
+    "/api/users/{id}/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove someone's passkeys (admin)
+         * @description They stop signing in at once; the person's password and signed-in devices stay. Use removePasskey for your own. Away from trusted networks requires HTTPS and password confirmation.
+         */
+        delete: operations["removeUserPasskeys"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users/{id}/password": {
         parameters: {
             query?: never;
@@ -3912,6 +4094,11 @@ export interface components {
             id: number;
             isAdmin: boolean;
             name: string;
+            /**
+             * Format: int64
+             * @description How many passkeys this person has, at every address. Absent when none.
+             */
+            passkeys?: number;
             /** @description Plays are kept in history; off, they show only in Now playing. */
             recordHistory: boolean;
             /**
@@ -4485,6 +4672,15 @@ export interface components {
         AdaptiveStream: {
             renditions: components["schemas"]["AdaptiveRendition"][];
         };
+        AddPasskeyInputBody: {
+            ceremony: string;
+            /** @description The browser's PublicKeyCredential, as its toJSON() gives it. */
+            credential: {
+                [key: string]: unknown;
+            };
+            /** @description Absent names it after the browser and system it was made on, as signed-in devices are named. */
+            name?: string;
+        };
         AddedShow: {
             /**
              * Format: int64
@@ -4577,10 +4773,31 @@ export interface components {
             adminConfirmedUntil?: string;
             /** @enum {string} */
             adminLimit?: "network" | "https";
+            /** @description Set while password sign-in and setup need a check: render the provider's widget with siteKey and send its token as challengeToken. Absent while sign-in protection is off, and on older servers. */
+            challenge?: components["schemas"]["ChallengeStatus"];
+            /**
+             * Format: date-time
+             * @description For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out.
+             */
+            confirmedUntil?: string;
+            /**
+             * @description How confirmedUntil's confirmation was made. A passkey's lets changePassword go without the current password.
+             * @enum {string}
+             */
+            confirmedWith?: "password" | "passkey";
             onAdminNetwork?: boolean;
+            /** @description Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off. */
+            passkeys?: boolean;
+            /**
+             * Format: int64
+             * @description For a signed-in person: how many of their passkeys work at this address. Absent when none.
+             */
+            passkeysHere?: number;
+            /** @description Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off. */
+            passkeysOn?: boolean;
             /** @description True until the first admin account is created. */
             setupRequired: boolean;
-            /** @description Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken. */
+            /** @description Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge. */
             turnstileSiteKey?: string;
             /** @description The signed-in user, if any. */
             user?: components["schemas"]["User"];
@@ -4789,9 +5006,58 @@ export interface components {
             /** @description Addresses a TV may reach this server at, HTTPS first. A receiver uses the first whose GET /api/server answers with this server's id. */
             urls: string[];
         };
+        ChallengeSettings: {
+            /**
+             * Format: int64
+             * @description Google reCAPTCHA: the checks this server sent Google this calendar month (UTC), about. Other sites in the same Google organisation share Google's free limit.
+             */
+            checksThisMonth?: number;
+            /** @description auth.turnstile.disabled or auth.recaptcha.disabled (or their WATCHMYMEDIA_AUTH_*_DISABLED variables) turns sign-in protection off, whichever check is on. */
+            disabled: boolean;
+            /** @description Password sign-in and setup need the check now. */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Google reCAPTCHA: the checks a month Google gives free. Absent for a check without a monthly limit.
+             */
+            freeChecks?: number;
+            /** @description The keys come from config.yaml or the environment (auth.turnstile or auth.recaptcha), so they can't be changed here, nor the check switched. */
+            fromConfig: boolean;
+            /** @description Google's last answer said this month's free checks are used up, so password sign-in is refused until a check passes (billing linked, the month turning, or the check switched). */
+            overQuota?: boolean;
+            /**
+             * @description The check whose keys are saved or set in config: Cloudflare Turnstile or Google reCAPTCHA. Absent while there are none.
+             * @enum {string}
+             */
+            provider?: "turnstile" | "recaptcha";
+            /** @description Last four characters of the secret key. */
+            secretKeyHint?: string;
+            siteKey?: string;
+        };
+        ChallengeStatus: {
+            /** @description turnstile (Cloudflare Turnstile) or recaptcha (Google reCAPTCHA's "I'm not a robot" checkbox). A plain string: a client that doesn't know the value can't show the check. */
+            provider: string;
+            /** @description The site key to render the provider's widget with. */
+            siteKey: string;
+        };
+        ChallengeUpdate: {
+            /**
+             * @description The check to use; needed with a site key. Saving one check's keys forgets the other's.
+             * @enum {string}
+             */
+            provider?: "turnstile" | "recaptcha";
+            /** @description Its secret key (reCAPTCHA's legacy secret key), checked with the check's provider before anything is saved. Omit to keep the saved one of the check that's on. */
+            secretKey?: string;
+            /** @description The check's site key; empty turns sign-in protection off and forgets the keys. */
+            siteKey: string;
+        };
         ChangePasswordInputBody: {
-            current: string;
+            /** @description Your current password. Leave it out within ten minutes of confirming it's you with a passkey (confirmPasskey). */
+            current?: string;
             new: string;
+        };
+        CheckChallengeInputBody: {
+            token: string;
         };
         CheckTurnstileInputBody: {
             token: string;
@@ -4921,11 +5187,13 @@ export interface components {
             request: components["schemas"]["MediaRequest"];
         };
         CredentialsInputBody: {
+            /** @description The token of the check /auth/status reports in challenge (Cloudflare Turnstile or Google reCAPTCHA), required while it reports one. Single use: get a new one for every attempt. */
+            challengeToken?: string;
             /** @description Native apps: sign in as this device and receive a bearer token instead of a cookie. */
             client?: components["schemas"]["Client"];
             name: string;
             password: string;
-            /** @description The Cloudflare Turnstile widget's token, required while /auth/status reports a turnstileSiteKey. Single use: get a new one for every attempt. */
+            /** @description The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. Single use: get a new one for every attempt. */
             turnstileToken?: string;
         };
         Credit: {
@@ -7743,6 +8011,46 @@ export interface components {
             /** @description Keep this; poll /auth/pair/claim with it. Never show it. */
             secret: string;
         };
+        Passkey: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The passkey's credential ID, base64url, as the browser knows it. */
+            credentialId: string;
+            /** @description It works at the address this request came to. */
+            here: boolean;
+            /** @description Names the passkey in renamePasskey and removePasskey. */
+            id: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
+            name: string;
+            /** @description The host name it was made at. It works there only. */
+            site: string;
+            /** @description A password manager keeps it and can copy it to the person's other devices; false for one kept on a single device, such as a security key. */
+            synced: boolean;
+        };
+        PasskeyList: {
+            items: components["schemas"]["Passkey"][];
+            /**
+             * Format: int64
+             * @description How many passkeys an account can hold.
+             */
+            max: number;
+        };
+        PasskeyOptions: {
+            /** @description Send back with the browser's reply. It works once, for five minutes. */
+            ceremony: string;
+            /** @description WebAuthn's options, as PublicKeyCredential.parseCreationOptionsFromJSON or parseRequestOptionsFromJSON take them. */
+            publicKey: {
+                [key: string]: unknown;
+            };
+        };
+        PasskeyReply: {
+            ceremony: string;
+            /** @description The browser's PublicKeyCredential, as its toJSON() gives it. */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
         PathCheck: {
             exists: boolean;
             path: string;
@@ -8689,6 +8997,9 @@ export interface components {
             enabled: boolean;
             fromConfig: boolean;
         };
+        RenamePasskeyInputBody: {
+            name: string;
+        };
         ReplaceResult: {
             /** @description The release that brought the file in is marked failed, so the app won't grab it again. */
             blocklisted: boolean;
@@ -8852,6 +9163,8 @@ export interface components {
         ResetUserPasswordInputBody: {
             /** @description The new password; the account's existing password is not needed. */
             password: string;
+            /** @description Also remove the account's passkeys, for an account someone else may have got into. Absent keeps them. */
+            removePasskeys?: boolean;
         };
         RowLayout: {
             /** @description Saved by this person (or, for the household default, by an admin); false means it follows the default. */
@@ -9273,6 +9586,8 @@ export interface components {
             castAppId?: string;
             /** @description The server issues cast tokens (POST /auth/cast-token), so apps may offer casting. */
             casting?: boolean;
+            /** @description Which check turnstile is: turnstile or recaptcha. A plain string; ignore values you don't know. Absent while sign-in protection is off, and on older servers. */
+            challenge?: string;
             /** @description The platform a container install runs on, when the server can tell: unraid. Settings word updates and GPU setup for it. Absent otherwise and on older servers. */
             host?: string;
             /** @description Stable random ID; apps remember servers by it, not by address. */
@@ -9281,11 +9596,13 @@ export interface components {
             install?: string;
             /** @description Shown in apps' server lists; set under Settings. */
             name: string;
+            /** @description Someone has a passkey for the address this request came to. Passkeys work in a browser only, so apps offer to sign in through the server's own page (/auth/pair, opening linkPath), where a passkey or the password works. Absent on older servers and while passkeys are off. */
+            passkeys?: boolean;
             /** @description Server operating system, such as windows, darwin or linux. Used for server-side folder path examples; absent on older servers. */
             platform?: string;
             /** @description No account exists yet; finish setup in a browser. */
             setupRequired: boolean;
-            /** @description Password sign-in needs a Cloudflare Turnstile check, which only the web page can show: sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone). */
+            /** @description Password sign-in needs a check that only the web page can show (sign-in protection: Cloudflare Turnstile or Google reCAPTCHA, whichever is on): sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone). */
             turnstile: boolean;
             version: string;
         };
@@ -9349,6 +9666,8 @@ export interface components {
             backups: components["schemas"]["Info"][];
             capabilities?: components["schemas"]["Capabilities"];
             cast: components["schemas"]["CastSettings"];
+            /** @description Sign-in protection, whichever check it uses. Absent on older servers. */
+            challenge?: components["schemas"]["ChallengeSettings"];
             /** @description Where this server reads its config file, when that is not config.yaml in the data folder (WATCHMYMEDIA_CONFIG, as the Linux packages set it). A backup holds it as config.yaml, and after a restore it goes back there. Absent otherwise and on older servers. */
             configFile?: string;
             dataDir: string;
@@ -9394,11 +9713,13 @@ export interface components {
             upload?: components["schemas"]["Snapshot"];
         };
         SetupInputBody: {
+            /** @description The token of the check /auth/status reports in challenge, required while it reports one. */
+            challengeToken?: string;
             /** @description Native apps: sign in as this device and receive a bearer token instead of a cookie. */
             client?: components["schemas"]["Client"];
             name: string;
             password: string;
-            /** @description The Cloudflare Turnstile widget's token, required while /auth/status reports a turnstileSiteKey. */
+            /** @description The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. */
             turnstileToken?: string;
         };
         Show: {
@@ -9915,11 +10236,11 @@ export interface components {
             running: boolean;
         };
         TurnstileSettings: {
-            /** @description auth.turnstile.disabled (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED) turns it off whatever keys are set. */
+            /** @description auth.turnstile.disabled or auth.recaptcha.disabled (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED, WATCHMYMEDIA_AUTH_RECAPTCHA_DISABLED) turns sign-in protection off whatever keys are set. */
             disabled: boolean;
-            /** @description Password sign-in and setup need the check now. */
+            /** @description Password sign-in and setup need Cloudflare Turnstile now. */
             enabled: boolean;
-            /** @description The keys come from config.yaml or the environment (auth.turnstile) and cannot be changed here. */
+            /** @description Sign-in protection's keys come from config.yaml or the environment (auth.turnstile or auth.recaptcha) and cannot be changed here. */
             fromConfig: boolean;
             /** @description Last four characters of the secret key. */
             secretKeyHint?: string;
@@ -9928,7 +10249,7 @@ export interface components {
         TurnstileUpdate: {
             /** @description The widget's secret key, checked with Cloudflare before it is saved. Omit to keep the saved one. */
             secretKey?: string;
-            /** @description The widget's site key; empty turns Turnstile off and forgets both keys. */
+            /** @description The widget's site key; empty turns sign-in protection off and forgets the keys. */
             siteKey: string;
         };
         UnmatchedFile: {
@@ -10039,6 +10360,8 @@ export interface components {
             activity?: components["schemas"]["ActivitySettings"];
             /** Format: int64 */
             backupKeep?: number;
+            /** @description Sign-in protection, whichever check: send this or turnstile, not both. */
+            challenge?: components["schemas"]["ChallengeUpdate"];
             /**
              * Format: int64
              * @description Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index.
@@ -10527,6 +10850,66 @@ export interface operations {
             };
         };
     };
+    confirmPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyReply"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    startPasskeyConfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -10766,6 +11149,228 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PairingInfo"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    finishPasskeySignIn: {
+        parameters: {
+            query?: never;
+            header?: {
+                "User-Agent"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyReply"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignIn"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    startPasskeySignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    addPasskey: {
+        parameters: {
+            query?: never;
+            header?: {
+                "User-Agent"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddPasskeyInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    startPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    renamePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenamePasskeyInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"];
                 };
             };
             /** @description Error */
@@ -17121,6 +17726,39 @@ export interface operations {
             };
         };
     };
+    checkChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckChallengeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     checkPath: {
         parameters: {
             query?: never;
@@ -18907,6 +19545,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Account"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeUserPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

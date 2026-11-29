@@ -7,8 +7,8 @@ import (
 	"net/netip"
 	"testing"
 
+	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/netguard"
-	"watchmymedia/server/internal/turnstile"
 )
 
 // viaProxy is a context as the netguard middleware leaves it for a client
@@ -118,11 +118,11 @@ func TestChallengeBehindUntrustedProxy(t *testing.T) {
 	if _, err := s.CreateUser(context.Background(), "kid", "kidpass1", false); err != nil {
 		t.Fatal(err)
 	}
-	ch := &fakeChallenge{err: fmt.Errorf("%w (test)", turnstile.ErrRejected)}
+	ch := &fakeChallenge{err: fmt.Errorf("%w (test)", challenge.ErrRejected)}
 	s.SetChallenge(ch)
 	bot, owner := viaProxy("203.0.113.9"), viaProxy("198.51.100.7")
 	for i := 0; i <= addrPolicy.free; i++ {
-		if _, _, err := s.Login(bot, Credentials{Name: "kid", Password: "x"}, Client{}); !errors.Is(err, turnstile.ErrRejected) {
+		if _, _, err := s.Login(bot, Credentials{Name: "kid", Password: "x"}, Client{}); !errors.Is(err, challenge.ErrRejected) {
 			t.Fatalf("bad token %d -> %v", i+1, err)
 		}
 	}

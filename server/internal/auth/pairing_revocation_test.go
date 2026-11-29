@@ -40,9 +40,9 @@ func TestPairingApprovalRevocation(t *testing.T) {
 			}
 			switch action {
 			case "password":
-				err = s.ChangePassword(ctx, u.ID, "new-password", "")
+				err = s.ChangePassword(ctx, u.ID, "new-password", "", false)
 			case "password-keep-approver":
-				err = s.ChangePassword(ctx, u.ID, "new-password", grant.Token)
+				err = s.ChangePassword(ctx, u.ID, "new-password", grant.Token, false)
 			case "logout":
 				err = s.Logout(ctx, grant.Token)
 			case "revoke":

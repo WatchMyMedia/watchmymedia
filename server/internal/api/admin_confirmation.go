@@ -91,11 +91,7 @@ func writeAdminError(w http.ResponseWriter, err error) {
 
 func logRemoteAdminSwitch(ctx context.Context, deps Deps, enabled bool) {
 	u, _ := auth.UserFrom(ctx)
-	i, _ := netguard.From(ctx)
-	ip, network := "", netguard.NetRemote
-	if !i.Proxied && i.IP.IsValid() {
-		ip, network = i.IP.String(), netguard.Classify(i.IP)
-	}
+	ip, network := clientForLog(ctx)
 	msg := "remote admin turned off"
 	if enabled {
 		msg = "remote admin turned on"

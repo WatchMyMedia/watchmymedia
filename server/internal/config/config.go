@@ -158,20 +158,48 @@ type AuthConfig struct {
 	// DeviceSessionTTL is the sliding lifetime of a native app's sign-in
 	// (TVs and phones, which hold a bearer token rather than a cookie).
 	DeviceSessionTTL time.Duration `yaml:"device_session_ttl"`
-	// Turnstile puts Cloudflare's bot check in front of password sign-in.
-	Turnstile TurnstileConfig `yaml:"turnstile"`
+	// Turnstile puts Cloudflare's bot check in front of password sign-in,
+	// and Recaptcha Google's "I'm not a robot" checkbox. Set one or neither.
+	Turnstile ChallengeConfig `yaml:"turnstile"`
+	Recaptcha ChallengeConfig `yaml:"recaptcha"`
+	// Passkeys are on unless turned off here.
+	Passkeys PasskeysConfig `yaml:"passkeys"`
 }
 
-// TurnstileConfig sets Cloudflare Turnstile from config instead of Settings.
-// Keys set here override the ones saved in Settings, which then cannot be
-// changed there.
-type TurnstileConfig struct {
-	SiteKey   string `yaml:"site_key"`
-	SecretKey string `yaml:"secret_key"`
-	// Disabled turns Turnstile off whatever Settings says: the way back in
-	// when a key problem stops everyone signing in.
+// PasskeysConfig turns passkeys off. Off, the server refuses every passkey
+// operation and says it has none; saved passkeys are kept for when they
+// are turned back on.
+type PasskeysConfig struct {
 	Disabled bool `yaml:"disabled"`
 }
+
+// ChallengeConfig sets sign-in protection's check from config instead of
+// Settings: auth.turnstile for Cloudflare Turnstile, auth.recaptcha for
+// Google reCAPTCHA (its legacy secret key). Keys set here override the ones
+// saved in Settings, which then cannot change them or switch the check.
+type ChallengeConfig struct {
+	SiteKey   string `yaml:"site_key"`
+	SecretKey string `yaml:"secret_key"`
+	// Disabled turns sign-in protection off whatever Settings says, under
+	// either name and whichever check is on: the way back in when a key
+	// problem stops everyone signing in.
+	Disabled bool `yaml:"disabled"`
+}
+
+// Challenge is the check config sets, and its keys: "turnstile",
+// "recaptcha", or "" when config sets none.
+func (a AuthConfig) Challenge() (check, site, secret string) {
+	switch {
+	case a.Turnstile.SiteKey != "":
+		return "turnstile", a.Turnstile.SiteKey, a.Turnstile.SecretKey
+	case a.Recaptcha.SiteKey != "":
+		return "recaptcha", a.Recaptcha.SiteKey, a.Recaptcha.SecretKey
+	}
+	return "", "", ""
+}
+
+// ChallengeDisabled reports whether config turns sign-in protection off.
+func (a AuthConfig) ChallengeDisabled() bool { return a.Turnstile.Disabled || a.Recaptcha.Disabled }
 
 type ScanConfig struct {
 	// Interval between scheduled full scans of every library, which find what
@@ -312,6 +340,8 @@ func applyEnv(cfg *Config) error {
 	str("FFPROBE_PATH", &cfg.FFmpeg.FFprobe)
 	str("AUTH_TURNSTILE_SITE_KEY", &cfg.Auth.Turnstile.SiteKey)
 	str("AUTH_TURNSTILE_SECRET_KEY", &cfg.Auth.Turnstile.SecretKey)
+	str("AUTH_RECAPTCHA_SITE_KEY", &cfg.Auth.Recaptcha.SiteKey)
+	str("AUTH_RECAPTCHA_SECRET_KEY", &cfg.Auth.Recaptcha.SecretKey)
 	if v, ok := os.LookupEnv(EnvPrefix + "TRUSTED_PROXIES"); ok {
 		cfg.Network.TrustedProxies = netguard.SplitList(v)
 	}
@@ -418,6 +448,8 @@ func applyEnv(cfg *Config) error {
 		duration("AUTH_DEVICE_SESSION_TTL", &cfg.Auth.DeviceSessionTTL),
 		boolean("AUTH_SECURE_COOKIES", &cfg.Auth.SecureCookies),
 		boolean("AUTH_TURNSTILE_DISABLED", &cfg.Auth.Turnstile.Disabled),
+		boolean("AUTH_RECAPTCHA_DISABLED", &cfg.Auth.Recaptcha.Disabled),
+		boolean("AUTH_PASSKEYS_DISABLED", &cfg.Auth.Passkeys.Disabled),
 		boolean("DISCOVERY", &cfg.Network.Discovery),
 		optionalBoolean("REMOTE_ADMIN", &cfg.Network.RemoteAdmin),
 		boolean("CAST_ENABLED", &cfg.Cast.Enabled),
@@ -476,10 +508,18 @@ func (c *Config) finalize() error {
 	if len(c.Network.AdminPrefixes) == 0 {
 		return fmt.Errorf("network.admin_networks is empty, which would lock every admin out; use %q to allow any address", netguard.Any)
 	}
-	ts := &c.Auth.Turnstile
-	ts.SiteKey, ts.SecretKey = strings.TrimSpace(ts.SiteKey), strings.TrimSpace(ts.SecretKey)
-	if (ts.SiteKey == "") != (ts.SecretKey == "") {
-		return fmt.Errorf("auth.turnstile needs both site_key and secret_key, or neither")
+	for _, ch := range []struct {
+		name string
+		c    *ChallengeConfig
+	}{{"turnstile", &c.Auth.Turnstile}, {"recaptcha", &c.Auth.Recaptcha}} {
+		ch.c.SiteKey, ch.c.SecretKey = strings.TrimSpace(ch.c.SiteKey), strings.TrimSpace(ch.c.SecretKey)
+		if (ch.c.SiteKey == "") != (ch.c.SecretKey == "") {
+			return fmt.Errorf("auth.%s needs both site_key and secret_key, or neither", ch.name)
+		}
+	}
+	// Sign-in shows one check at a time.
+	if c.Auth.Turnstile.SiteKey != "" && c.Auth.Recaptcha.SiteKey != "" {
+		return errors.New("set auth.turnstile or auth.recaptcha, not both")
 	}
 	switch c.Transcode.HWAccel {
 	case "auto", "software", "videotoolbox", "nvenc", "qsv", "vaapi", "amf":

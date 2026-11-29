@@ -15,7 +15,8 @@ over HTTPS away from home, or from an allowed admin network. Enter and confirm a
 then share it with the person. Resetting signs out all their browsers and devices and
 cancels pending device approvals; their watch history and settings stay.
 To change your own password, use **Settings › Account & devices**, which asks for your
-current password. If no admin can sign in, there is no recovery command yet.
+current password, or for one of your passkeys if you've forgotten it (see Passkeys below). If
+no admin can sign in, there is no recovery command yet.
 
 Players that cannot send a cookie or header (TV apps, casting) call
 `POST /api/auth/media-token` and add `?access_token=<token>` to media URLs: streams,
@@ -41,6 +42,46 @@ address could have come from anyone the proxy serves, so its client is unknown i
 way. A request from its address with no header at all counts as that machine's own, as the
 menu bar app's are, so a trusted proxy that never sends the header would make every client
 it forwards look local: check yours does.
+
+## Passkeys
+
+A passkey signs you in with your fingerprint, face or screen lock, with nothing to type. It is
+one more way in: every account keeps its password.
+
+- **Where they work.** Only in a browser at an `https://` address with a name and a
+  certificate the browser trusts, such as `https://media.example.com` or a Tailscale Serve
+  address ([remote access](remote-access.md)), and at `http://localhost`. Browsers allow no
+  passkey at an address by number such as `http://192.168.1.20:27587`; sign in there with
+  your password.
+- **One address each.** A passkey works at the address it was made at. If you open the server
+  at two names, add one at each. If the server's address changes, its passkeys stop working
+  and passwords carry on: add new ones at the new address.
+- **Adding one.** **Settings › Account & devices › Passkeys › Add a passkey**. It asks for
+  your password first (or an existing passkey), at home too, because a passkey outlives the
+  sign-in that made it. Up to 10 per account. Each is named after the browser it was made in;
+  rename it in the list.
+- **Signing in.** The sign-in page offers **Sign in with a passkey**, and the name field's
+  own list offers passkeys, once anyone has made one at that address. A passkey sign-in
+  doesn't wait for sign-in protection's check, which is for passwords.
+- **In place of the password.** Away from home, the dialog that asks for your password before
+  a sensitive admin action takes a passkey instead. **Change password** takes one in place of
+  a forgotten current password; it must ask for your fingerprint, face or PIN.
+- **Removing one** stops it signing in at once; your password and devices stay. Where the
+  browser can't tell your password manager, delete it there too.
+- **Admins** see how many passkeys each person has under **Settings › Users**, can remove a
+  person's passkeys, and **Reset password** removes them too unless unticked: a passkey
+  someone else added to an account would otherwise keep working after the reset. An admin
+  can't add a passkey for someone else.
+- **The phone and tablet apps** sign in with a passkey through the server's own page: they
+  show a code and open the page, you sign in there with a passkey or your password and
+  approve the device. TVs sign in with a code as before.
+- **Turning them off.** `auth.passkeys.disabled: true` in `config.yaml`
+  (`WATCHMYMEDIA_AUTH_PASSKEYS_DISABLED=true`) refuses every passkey operation; saved passkeys
+  are kept for when it is turned back on.
+- **What the server keeps** is each passkey's public half, the address it belongs to, its
+  name and when it was made and last used. Nothing goes to an outside service. The server's
+  log records passkey sign-ins, additions, renames and removals, with who and from where,
+  never a key.
 
 ## Admin settings away from home
 
@@ -68,8 +109,6 @@ address; password confirmations (including failures and throttling); and changes
 switch. Logs contain no passwords, API keys or tokens. Read the terminal/service output,
 `docker compose logs`, `journalctl`, or `~/Library/Logs/WatchMyMedia/server.log` for the
 Mac app.
-
-<a id="sign-in-protection"></a>
 
 ## Security
 
@@ -106,37 +145,90 @@ Mac app.
 - **Errors** from the database or the filesystem reach clients as a bare 500. The
   detail goes to the server log with the request ID.
 
-**Cloudflare Turnstile** (optional, off by default) puts Cloudflare's check that the
-person is not a bot on the sign-in and first-run setup pages. The check runs before the
-password is tried. It is free:
+### Sign-in protection
+
+Sign-in protection (optional, off by default) puts a check that the person is not a
+bot on the sign-in and first-run setup pages. The check runs before the password is
+tried, and a passkey sign-in doesn't wait for it. Choose one of two, in
+**Settings → Security → Turn on**:
+
+- **Cloudflare Turnstile**: free with no monthly limit. Needs a Cloudflare account.
+- **Google reCAPTCHA**: the "I'm not a robot" checkbox. Free for 10,000 sign-in checks a
+  month. Needs a Google Cloud project.
+
+Only one is on at a time. **Switch to …** on the same page changes to the other: the
+new keys replace the old ones once the new secret key is accepted, so sign-in is never
+left with no check or with two, and the old keys are forgotten.
+
+**Cloudflare Turnstile**:
 
 1. In the Cloudflare dashboard, open Turnstile and add a widget. List every host name
    you open the server at (for example `watchmymedia.example.com`; add `localhost` if
    you sign in on the server itself). Managed mode is fine.
-2. In WatchMyMedia, open Settings → Security, paste the site key and secret
-   key, and choose Turn on. The server checks the secret with Cloudflare before saving
-   it.
-3. Reload the page and choose Try it. If the widget fails, the site key or its host
-   names are wrong. Fix them before you sign out, or nobody can sign in.
+2. In WatchMyMedia, choose Cloudflare Turnstile, paste the site key and secret key,
+   and choose Check and save. The server checks the secret with Cloudflare before
+   saving it.
+3. The page reloads at Try it. If the widget fails, the site key or its host names are
+   wrong. Fix them before you sign out, or nobody can sign in.
 
-Keys can also come from `auth.turnstile` in `config.yaml` or from
-`WATCHMYMEDIA_AUTH_TURNSTILE_SITE_KEY` and `WATCHMYMEDIA_AUTH_TURNSTILE_SECRET_KEY`.
-These override the keys saved in Settings, which then cannot change them. While
-Turnstile is on, the page's Content-Security-Policy also allows Cloudflare's script and
-frame (`https://challenges.cloudflare.com`). The server sends Cloudflare each client's
-real address.
+**Google reCAPTCHA**:
 
-- **If Cloudflare is unreachable**, sign-in and setup fail with a 503 until it is back.
-  Without Cloudflare's answer the check cannot pass, and letting sign-ins through
-  would let bots in whenever the check is down. People already signed in, and signed-in
-  TVs and phones, keep working.
-- **Locked out** (a deleted widget, a new host name): set
-  `WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED=true` (or `auth.turnstile.disabled: true`) and
-  restart. Turnstile stays off until you remove it.
-- **TV and phone apps** cannot show the widget, so password sign-in from an app is
-  refused while Turnstile is on. `GET /api/server` reports `turnstile: true`, and apps
-  sign in by linking instead: the app shows a code, and you approve it at `/link` in a
-  browser.
+1. Open Google Cloud's reCAPTCHA page (Fraud Defense), or
+   [google.com/recaptcha/admin/create](https://www.google.com/recaptcha/admin/create),
+   and create a key. Making one there sets up a Google Cloud project if you have none.
+2. Choose Challenge (v2), then the "I'm not a robot" checkbox. Score-based (v3) keys
+   and the invisible badge don't work here.
+3. Add every domain you open the server at (subdomains are included; add `localhost`
+   if you sign in on the server itself), and leave domain verification on: the server
+   doesn't check the host name itself.
+4. Open the key's Integration tab and choose Use legacy key. In WatchMyMedia, choose
+   Google reCAPTCHA, paste the site key and the legacy secret key, and choose Check and
+   save. The server checks the secret with Google before saving it.
+5. The page reloads at Try it. If the box shows an error for the site owner, the key
+   isn't set up for this address, or it isn't an "I'm not a robot" checkbox key.
+
+Google's free 10,000 checks a calendar month are shared by every site in your Google
+organisation. Security shows about how many this server has used this month, and
+warns past 8,000. **Over the limit, without billing linked, sign-in fails closed**:
+Google then answers that every check passed, which would wave everyone through just
+when someone is using the checks up, so the server refuses password sign-in with a 503
+("Google's free checks for this month are used up") and says so in its log and on the
+Security page, until a check passes again. Link billing in Google Cloud, wait for the
+month to turn, or switch to Turnstile. Empty and malformed tokens never reach Google,
+and a rejected token counts against the address's sign-in throttle.
+
+**For both**:
+
+- **In config.** Keys can also come from `auth.turnstile` or `auth.recaptcha` in
+  `config.yaml`, or from `WATCHMYMEDIA_AUTH_TURNSTILE_SITE_KEY` and
+  `WATCHMYMEDIA_AUTH_TURNSTILE_SECRET_KEY`, or `WATCHMYMEDIA_AUTH_RECAPTCHA_SITE_KEY` and
+  `WATCHMYMEDIA_AUTH_RECAPTCHA_SECRET_KEY` (the legacy secret key). Set one block, not
+  both: the server doesn't start with keys for both. Keys in config override the keys
+  saved in Settings, which then cannot change them or switch the check.
+- **The page's Content-Security-Policy** allows the check that is on, and only while it
+  is on: Cloudflare's script and frame (`https://challenges.cloudflare.com`), or
+  Google's (`https://www.google.com/recaptcha/` and `https://www.gstatic.com/recaptcha/`
+  for scripts, `https://www.google.com/recaptcha/` and
+  `https://recaptcha.google.com/recaptcha/` for frames, and
+  `https://www.google.com/recaptcha/` for requests). The script loads only on the pages
+  that show the check.
+- **The client's address.** The server sends the check's company each client's real
+  address, never a proxy's.
+- **If Cloudflare or Google is unreachable**, sign-in and setup fail with a 503 until
+  it is back. Without its answer the check cannot pass, and letting sign-ins through
+  would let bots in whenever the check is down. People already signed in, and
+  signed-in TVs and phones, keep working.
+- **Locked out** (a deleted widget or key, a new host name, Google's free checks used
+  up): set `auth.turnstile.disabled: true` or `auth.recaptcha.disabled: true` (or
+  `WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED=true` or
+  `WATCHMYMEDIA_AUTH_RECAPTCHA_DISABLED=true`) and restart. Either name turns sign-in
+  protection off, whichever check is on, until you remove it.
+- **Going back to an older release** with Google reCAPTCHA on turns sign-in
+  protection off, since older releases know only Turnstile's keys.
+- **TV and phone apps** cannot show either check, so password sign-in from an app is
+  refused while sign-in protection is on. `GET /api/server` reports `turnstile: true`
+  for either check (and `challenge` names it), and apps sign in by linking instead:
+  the app shows a code, and you approve it at `/link` in a browser.
 
 ## Apps and playback
 

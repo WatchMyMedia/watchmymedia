@@ -933,13 +933,77 @@ extension Components {
             }
             /// - Remark: Generated from `#/components/schemas/AuthStatus/adminLimit`.
             public var adminLimit: Components.Schemas.AuthStatus.AdminLimitPayload?
+            /// Set while password sign-in and setup need a check: render the provider's widget with siteKey and send its token as challengeToken. Absent while sign-in protection is off, and on older servers.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AuthStatus/challenge`.
+            public var challenge: Components.Schemas.ChallengeStatus?
+            /// For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AuthStatus/confirmedUntil`.
+            public var confirmedUntil: Foundation.Date?
+            /// How confirmedUntil's confirmation was made. A passkey's lets changePassword go without the current password.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AuthStatus/confirmedWith`.
+            @frozen public enum ConfirmedWithPayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case password
+                case passkey
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "password": self = .password
+                    case "passkey": self = .passkey
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .password: return "password"
+                    case .passkey: return "passkey"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.password, .passkey]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// How confirmedUntil's confirmation was made. A passkey's lets changePassword go without the current password.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AuthStatus/confirmedWith`.
+            public var confirmedWith: Components.Schemas.AuthStatus.ConfirmedWithPayload?
             /// - Remark: Generated from `#/components/schemas/AuthStatus/onAdminNetwork`.
             public var onAdminNetwork: Swift.Bool?
+            /// Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AuthStatus/passkeys`.
+            public var passkeys: Swift.Bool?
+            /// For a signed-in person: how many of their passkeys work at this address. Absent when none.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AuthStatus/passkeysHere`.
+            public var passkeysHere: Swift.Int64?
+            /// Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AuthStatus/passkeysOn`.
+            public var passkeysOn: Swift.Bool?
             /// True until the first admin account is created.
             ///
             /// - Remark: Generated from `#/components/schemas/AuthStatus/setupRequired`.
             public var setupRequired: Swift.Bool
-            /// Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken.
+            /// Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge.
             ///
             /// - Remark: Generated from `#/components/schemas/AuthStatus/turnstileSiteKey`.
             public var turnstileSiteKey: Swift.String?
@@ -953,15 +1017,27 @@ extension Components {
             ///   - adminAllowed: Whether this signed-in admin may administer here; for others, whether first-run setup works on this network.
             ///   - adminConfirmedUntil: For a signed-in admin who entered their password again (confirmPassword) on this sign-in: when that confirmation runs out. Absent when there is none.
             ///   - adminLimit:
+            ///   - challenge: Set while password sign-in and setup need a check: render the provider's widget with siteKey and send its token as challengeToken. Absent while sign-in protection is off, and on older servers.
+            ///   - confirmedUntil: For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out.
+            ///   - confirmedWith: How confirmedUntil's confirmation was made. A passkey's lets changePassword go without the current password.
             ///   - onAdminNetwork:
+            ///   - passkeys: Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off.
+            ///   - passkeysHere: For a signed-in person: how many of their passkeys work at this address. Absent when none.
+            ///   - passkeysOn: Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off.
             ///   - setupRequired: True until the first admin account is created.
-            ///   - turnstileSiteKey: Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken.
+            ///   - turnstileSiteKey: Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge.
             ///   - user: The signed-in user, if any.
             public init(
                 adminAllowed: Swift.Bool,
                 adminConfirmedUntil: Foundation.Date? = nil,
                 adminLimit: Components.Schemas.AuthStatus.AdminLimitPayload? = nil,
+                challenge: Components.Schemas.ChallengeStatus? = nil,
+                confirmedUntil: Foundation.Date? = nil,
+                confirmedWith: Components.Schemas.AuthStatus.ConfirmedWithPayload? = nil,
                 onAdminNetwork: Swift.Bool? = nil,
+                passkeys: Swift.Bool? = nil,
+                passkeysHere: Swift.Int64? = nil,
+                passkeysOn: Swift.Bool? = nil,
                 setupRequired: Swift.Bool,
                 turnstileSiteKey: Swift.String? = nil,
                 user: Components.Schemas.User? = nil
@@ -969,7 +1045,13 @@ extension Components {
                 self.adminAllowed = adminAllowed
                 self.adminConfirmedUntil = adminConfirmedUntil
                 self.adminLimit = adminLimit
+                self.challenge = challenge
+                self.confirmedUntil = confirmedUntil
+                self.confirmedWith = confirmedWith
                 self.onAdminNetwork = onAdminNetwork
+                self.passkeys = passkeys
+                self.passkeysHere = passkeysHere
+                self.passkeysOn = passkeysOn
                 self.setupRequired = setupRequired
                 self.turnstileSiteKey = turnstileSiteKey
                 self.user = user
@@ -978,7 +1060,13 @@ extension Components {
                 case adminAllowed
                 case adminConfirmedUntil
                 case adminLimit
+                case challenge
+                case confirmedUntil
+                case confirmedWith
                 case onAdminNetwork
+                case passkeys
+                case passkeysHere
+                case passkeysOn
                 case setupRequired
                 case turnstileSiteKey
                 case user
@@ -1605,19 +1693,48 @@ extension Components {
                 case urls
             }
         }
+        /// - Remark: Generated from `#/components/schemas/ChallengeStatus`.
+        public struct ChallengeStatus: Codable, Hashable, Sendable {
+            /// turnstile (Cloudflare Turnstile) or recaptcha (Google reCAPTCHA's "I'm not a robot" checkbox). A plain string: a client that doesn't know the value can't show the check.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ChallengeStatus/provider`.
+            public var provider: Swift.String
+            /// The site key to render the provider's widget with.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ChallengeStatus/siteKey`.
+            public var siteKey: Swift.String
+            /// Creates a new `ChallengeStatus`.
+            ///
+            /// - Parameters:
+            ///   - provider: turnstile (Cloudflare Turnstile) or recaptcha (Google reCAPTCHA's "I'm not a robot" checkbox). A plain string: a client that doesn't know the value can't show the check.
+            ///   - siteKey: The site key to render the provider's widget with.
+            public init(
+                provider: Swift.String,
+                siteKey: Swift.String
+            ) {
+                self.provider = provider
+                self.siteKey = siteKey
+            }
+            public enum CodingKeys: String, CodingKey {
+                case provider
+                case siteKey
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/ChangePasswordInputBody`.
         public struct ChangePasswordInputBody: Codable, Hashable, Sendable {
+            /// Your current password. Leave it out within ten minutes of confirming it's you with a passkey (confirmPasskey).
+            ///
             /// - Remark: Generated from `#/components/schemas/ChangePasswordInputBody/current`.
-            public var current: Swift.String
+            public var current: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ChangePasswordInputBody/new`.
             public var new: Swift.String
             /// Creates a new `ChangePasswordInputBody`.
             ///
             /// - Parameters:
-            ///   - current:
+            ///   - current: Your current password. Leave it out within ten minutes of confirming it's you with a passkey (confirmPasskey).
             ///   - new:
             public init(
-                current: Swift.String,
+                current: Swift.String? = nil,
                 new: Swift.String
             ) {
                 self.current = current
@@ -2001,6 +2118,10 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/CredentialsInputBody`.
         public struct CredentialsInputBody: Codable, Hashable, Sendable {
+            /// The token of the check /auth/status reports in challenge (Cloudflare Turnstile or Google reCAPTCHA), required while it reports one. Single use: get a new one for every attempt.
+            ///
+            /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/challengeToken`.
+            public var challengeToken: Swift.String?
             /// Native apps: sign in as this device and receive a bearer token instead of a cookie.
             ///
             /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/client`.
@@ -2009,29 +2130,33 @@ extension Components {
             public var name: Swift.String
             /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/password`.
             public var password: Swift.String
-            /// The Cloudflare Turnstile widget's token, required while /auth/status reports a turnstileSiteKey. Single use: get a new one for every attempt.
+            /// The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. Single use: get a new one for every attempt.
             ///
             /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/turnstileToken`.
             public var turnstileToken: Swift.String?
             /// Creates a new `CredentialsInputBody`.
             ///
             /// - Parameters:
+            ///   - challengeToken: The token of the check /auth/status reports in challenge (Cloudflare Turnstile or Google reCAPTCHA), required while it reports one. Single use: get a new one for every attempt.
             ///   - client: Native apps: sign in as this device and receive a bearer token instead of a cookie.
             ///   - name:
             ///   - password:
-            ///   - turnstileToken: The Cloudflare Turnstile widget's token, required while /auth/status reports a turnstileSiteKey. Single use: get a new one for every attempt.
+            ///   - turnstileToken: The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. Single use: get a new one for every attempt.
             public init(
+                challengeToken: Swift.String? = nil,
                 client: Components.Schemas.Client? = nil,
                 name: Swift.String,
                 password: Swift.String,
                 turnstileToken: Swift.String? = nil
             ) {
+                self.challengeToken = challengeToken
                 self.client = client
                 self.name = name
                 self.password = password
                 self.turnstileToken = turnstileToken
             }
             public enum CodingKeys: String, CodingKey {
+                case challengeToken
                 case client
                 case name
                 case password
@@ -13376,6 +13501,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ServerInfo/casting`.
             public var casting: Swift.Bool?
+            /// Which check turnstile is: turnstile or recaptcha. A plain string; ignore values you don't know. Absent while sign-in protection is off, and on older servers.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerInfo/challenge`.
+            public var challenge: Swift.String?
             /// The platform a container install runs on, when the server can tell: unraid. Settings word updates and GPU setup for it. Absent otherwise and on older servers.
             ///
             /// - Remark: Generated from `#/components/schemas/ServerInfo/host`.
@@ -13392,6 +13521,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ServerInfo/name`.
             public var name: Swift.String
+            /// Someone has a passkey for the address this request came to. Passkeys work in a browser only, so apps offer to sign in through the server's own page (/auth/pair, opening linkPath), where a passkey or the password works. Absent on older servers and while passkeys are off.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerInfo/passkeys`.
+            public var passkeys: Swift.Bool?
             /// Server operating system, such as windows, darwin or linux. Used for server-side folder path examples; absent on older servers.
             ///
             /// - Remark: Generated from `#/components/schemas/ServerInfo/platform`.
@@ -13400,7 +13533,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ServerInfo/setupRequired`.
             public var setupRequired: Swift.Bool
-            /// Password sign-in needs a Cloudflare Turnstile check, which only the web page can show: sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone).
+            /// Password sign-in needs a check that only the web page can show (sign-in protection: Cloudflare Turnstile or Google reCAPTCHA, whichever is on): sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone).
             ///
             /// - Remark: Generated from `#/components/schemas/ServerInfo/turnstile`.
             public var turnstile: Swift.Bool
@@ -13412,22 +13545,26 @@ extension Components {
             ///   - apiLevel: Apps compare this with the level they need.
             ///   - castAppId: The Google Cast receiver application the web UI launches; absent when it shows no Cast button.
             ///   - casting: The server issues cast tokens (POST /auth/cast-token), so apps may offer casting.
+            ///   - challenge: Which check turnstile is: turnstile or recaptcha. A plain string; ignore values you don't know. Absent while sign-in protection is off, and on older servers.
             ///   - host: The platform a container install runs on, when the server can tell: unraid. Settings word updates and GPU setup for it. Absent otherwise and on older servers.
             ///   - id: Stable random ID; apps remember servers by it, not by address.
             ///   - install: How the server was installed: macos-app, windows-app, docker, deb, rpm or binary. The web words folder permissions and GPU setup for it. A plain string: ignore values you don't know. Absent on older servers.
             ///   - name: Shown in apps' server lists; set under Settings.
+            ///   - passkeys: Someone has a passkey for the address this request came to. Passkeys work in a browser only, so apps offer to sign in through the server's own page (/auth/pair, opening linkPath), where a passkey or the password works. Absent on older servers and while passkeys are off.
             ///   - platform: Server operating system, such as windows, darwin or linux. Used for server-side folder path examples; absent on older servers.
             ///   - setupRequired: No account exists yet; finish setup in a browser.
-            ///   - turnstile: Password sign-in needs a Cloudflare Turnstile check, which only the web page can show: sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone).
+            ///   - turnstile: Password sign-in needs a check that only the web page can show (sign-in protection: Cloudflare Turnstile or Google reCAPTCHA, whichever is on): sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone).
             ///   - version:
             public init(
                 apiLevel: Swift.Int64,
                 castAppId: Swift.String? = nil,
                 casting: Swift.Bool? = nil,
+                challenge: Swift.String? = nil,
                 host: Swift.String? = nil,
                 id: Swift.String,
                 install: Swift.String? = nil,
                 name: Swift.String,
+                passkeys: Swift.Bool? = nil,
                 platform: Swift.String? = nil,
                 setupRequired: Swift.Bool,
                 turnstile: Swift.Bool,
@@ -13436,10 +13573,12 @@ extension Components {
                 self.apiLevel = apiLevel
                 self.castAppId = castAppId
                 self.casting = casting
+                self.challenge = challenge
                 self.host = host
                 self.id = id
                 self.install = install
                 self.name = name
+                self.passkeys = passkeys
                 self.platform = platform
                 self.setupRequired = setupRequired
                 self.turnstile = turnstile
@@ -13449,10 +13588,12 @@ extension Components {
                 case apiLevel
                 case castAppId
                 case casting
+                case challenge
                 case host
                 case id
                 case install
                 case name
+                case passkeys
                 case platform
                 case setupRequired
                 case turnstile

@@ -30,6 +30,7 @@ import (
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/backup"
 	"watchmymedia/server/internal/bgwork"
+	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/discovery"
@@ -49,6 +50,7 @@ import (
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/plexsync"
 	"watchmymedia/server/internal/probe"
+	"watchmymedia/server/internal/recaptcha"
 	"watchmymedia/server/internal/related"
 	"watchmymedia/server/internal/scanner"
 	"watchmymedia/server/internal/segments"
@@ -343,16 +345,25 @@ func serve() error {
 
 	authSvc := auth.New(queries, cfg.Auth.SessionTTL, cfg.Auth.SecureCookies)
 	authSvc.SetDeviceTTL(cfg.Auth.DeviceSessionTTL)
-	// Turnstile keys in config or env win over the ones saved in Settings.
-	bot := turnstile.New()
-	bot.Disabled = cfg.Auth.Turnstile.Disabled
-	if cfg.Auth.Turnstile.SiteKey != "" {
+	authSvc.SetPasskeysOff(cfg.Auth.Passkeys.Disabled)
+	// Sign-in protection: Cloudflare Turnstile or Google reCAPTCHA, one at a
+	// time. Keys in config or env win over the ones saved in Settings.
+	googleChecks := challenge.NewMeter(recaptcha.FreeChecks, settings.KeyRecaptchaChecks, store)
+	if err := googleChecks.Load(ctx); err != nil {
+		log.Warn("could not read this month's reCAPTCHA check count; counting from zero", "err", err)
+	}
+	bot := challenge.NewGate(turnstile.New(), recaptcha.New(googleChecks))
+	bot.Disabled = cfg.Auth.ChallengeDisabled()
+	if check, site, secret := cfg.Auth.Challenge(); check != "" {
 		bot.Fixed = true
-		bot.SetKeys(cfg.Auth.Turnstile.SiteKey, cfg.Auth.Turnstile.SecretKey)
-	} else {
-		site, _ := store.Get(ctx, settings.KeyTurnstileSiteKey, "")
-		secret, _ := store.Get(ctx, settings.KeyTurnstileSecretKey, "")
-		bot.SetKeys(site, secret)
+		bot.Set(bot.Provider(check), site, secret)
+	} else if ignored, err := bot.Load(ctx, store); err != nil {
+		log.Warn("could not read sign-in protection's keys; it is off", "err", err)
+	} else if len(ignored) > 0 {
+		using, _, _ := bot.Keys()
+		for _, p := range ignored {
+			log.Warn("keys for two sign-in checks are saved; using one and ignoring the other until a check is saved in Settings", "using", using.Name(), "ignored", p.Name())
+		}
 	}
 	authSvc.SetChallenge(bot)
 	if err := loadMediaKey(ctx, store, authSvc); err != nil {
@@ -479,12 +490,16 @@ func serve() error {
 		Settings: store, TMDB: tmdbClient, Conn: conn, DataDir: cfg.DataDir, ConfigFile: cfg.File, DefaultHWAccel: cfg.Transcode.HWAccel, DefaultHWDevice: cfg.Transcode.HWDevice,
 		Net: guard, RemoteAdminConfig: cfg.Network.RemoteAdmin, TMDBKeyFromConfig: cfg.TMDB.APIKey != "",
 		Upload: uploadLimiter,
-		HSTS:   cfg.Auth.SecureCookies, Activity: tracker, Discovery: discoveryDep(advertiser), Turnstile: bot,
+		HSTS:   cfg.Auth.SecureCookies, Activity: tracker, Discovery: discoveryDep(advertiser), Challenge: bot,
 		Cast: api.CastOptions{Enabled: cfg.Cast.Enabled, AppID: cfg.Cast.AppID, URL: cfg.Cast.URL, ReceiverOrigins: cfg.Cast.ReceiverOrigins,
 			Host: cfg.Host, Port: cfg.Port},
 		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService})
 	log.Info("network", "trusted_proxies", cfg.Network.TrustedProxies, "admin_networks", cfg.Network.AdminNetworks, "secure_cookies", cfg.Auth.SecureCookies)
-	log.Info("sign-in", "turnstile", bot.Required(), "turnstile_from_config", bot.Fixed, "turnstile_disabled", bot.Disabled)
+	check := "off"
+	if p, _, _ := bot.Keys(); p != nil {
+		check = p.Name()
+	}
+	log.Info("sign-in", "challenge", check, "challenge_on", bot.Required(), "challenge_from_config", bot.Fixed, "challenge_disabled", bot.Disabled, "passkeys", authSvc.PasskeysOn())
 	log.Info("updates", "enabled", cfg.Updates.Enabled, "url", cfg.Updates.URL, "install", cfg.Updates.Install, "host", cfg.Updates.Host)
 	log.Info("lists", "enabled", cfg.Lists.Enabled, "mdblist", listService.MDBList().Configured())
 	log.Info("cast", "enabled", cfg.Cast.Enabled, "app_id", cfg.Cast.AppID, "url", cfg.Cast.URL, "receiver_origins", cfg.Cast.ReceiverOrigins)

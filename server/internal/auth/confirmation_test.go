@@ -100,7 +100,7 @@ func TestConfirmationRevocation(t *testing.T) {
 			case "revoke":
 				err = s.Revoke(ctx, g.SessionID)
 			case "password":
-				err = s.ChangePassword(ctx, u.ID, "new-fictional-password", g.Token)
+				err = s.ChangePassword(ctx, u.ID, "new-fictional-password", g.Token, false)
 			case "delete":
 				err = s.DeleteUser(ctx, u.ID)
 			}

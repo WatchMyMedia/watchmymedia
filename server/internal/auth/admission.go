@@ -42,9 +42,9 @@ func (s *Service) admitPassword(ctx context.Context, key string) (func(), error)
 	}, nil
 }
 
-// Bot checks wait on Cloudflare for up to 8 seconds each and hold no
-// password slot (Login runs them first), so without a bound any number of
-// sign-ins could be waiting on Cloudflare at once. Past this many, a sign-in
+// Bot checks wait on their provider (Cloudflare or Google) for up to 8
+// seconds a try and hold no password slot (Login runs them first), so
+// without a bound any number of sign-ins could be waiting on it at once. Past this many, a sign-in
 // or setup is turned away with a retry rather than queued: real visitors
 // rarely overlap, and the bound keeps the requests and goroutines one
 // visitor can hold open in check.

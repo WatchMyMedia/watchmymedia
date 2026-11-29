@@ -14,9 +14,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/netguard"
-	"watchmymedia/server/internal/turnstile"
 )
 
 const (
@@ -55,17 +55,17 @@ func (e *InvalidError) Error() string { return e.Reason }
 type Credentials struct {
 	Name     string
 	Password string
-	// Challenge is the Cloudflare Turnstile token from the sign-in page.
+	// Challenge is the sign-in check's token from the sign-in page.
 	Challenge string
 }
 
 // Challenge is a bot check that password sign-ins and setup must pass
-// before the password is tried. *turnstile.Verifier is the real one.
+// before the password is tried. *challenge.Gate is the real one.
 type Challenge interface {
 	// Required reports whether sign-ins need a token now.
 	Required() bool
 	// Verify checks a token from the client at ip. A bad or missing token
-	// is an error wrapping turnstile.ErrRejected; any other error means it
+	// is an error wrapping challenge.ErrRejected; any other error means it
 	// could not be checked.
 	Verify(ctx context.Context, token, ip string) error
 }
@@ -115,9 +115,11 @@ type User struct {
 	// SignInID is a non-secret identity shared by session and media-token auth.
 	// It is internal and never changes the public User contract.
 	SignInID string `json:"-"`
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	IsAdmin  bool   `json:"isAdmin"`
+	// Kind is the sign-in's kind, KindBrowser or KindDevice. Not sent.
+	Kind    string `json:"-"`
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	IsAdmin bool   `json:"isAdmin"`
 }
 
 type Service struct {
@@ -138,6 +140,7 @@ type Service struct {
 	// grantMu orders session/grant issuance against revocation and deletion.
 	grantMu    sync.Mutex
 	confirmed  map[string]confirmation
+	pk         passkeys
 	passwords  passwordAdmission
 	challenges challengeAdmission
 	// mediaKey signs media tokens (see mediatoken.go).
@@ -151,7 +154,7 @@ func New(q *db.Queries, ttl time.Duration, secure bool) *Service {
 		ttl = 30 * 24 * time.Hour
 	}
 	s := &Service{q: q, ttl: ttl, deviceTTL: DefaultDeviceTTL, secure: secure, pair: newPairings(),
-		limit: newLimiter(pairPolicy), addrLimit: newLimiter(addrPolicy), nameLimit: newLimiter(namePolicy)}
+		limit: newLimiter(pairPolicy), addrLimit: newLimiter(addrPolicy), nameLimit: newLimiter(namePolicy), pk: newPasskeys()}
 	_ = s.SetMediaKey(NewMediaKey())
 	return s
 }
@@ -205,8 +208,10 @@ func (s *Service) CreateUser(ctx context.Context, name, password string, admin b
 
 // ChangePassword sets a new password and signs out every other session of
 // the user. keepToken is the session the change was made from, which stays
-// signed in; empty signs out everything.
-func (s *Service) ChangePassword(ctx context.Context, userID int64, password, keepToken string) error {
+// signed in; empty signs out everything. removePasskeys removes the
+// person's passkeys in the same change, for an admin's reset of an account
+// someone else may have got into.
+func (s *Service) ChangePassword(ctx context.Context, userID int64, password, keepToken string, removePasskeys bool) error {
 	release, err := s.admitPassword(ctx, "")
 	if err != nil {
 		return err
@@ -222,6 +227,11 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password, ke
 		if err := q.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{PasswordHash: hash, ID: userID}); err != nil {
 			return err
 		}
+		if removePasskeys {
+			if _, err := q.DeleteUserPasskeys(ctx, userID); err != nil {
+				return err
+			}
+		}
 		if keepToken == "" {
 			return q.DeleteUserSessions(ctx, userID)
 		}
@@ -230,6 +240,9 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password, ke
 	if err == nil {
 		s.pair.forgetUser(userID)
 		s.forgetConfirmations(userID)
+		if removePasskeys {
+			s.forgetSites()
+		}
 	}
 	return err
 }
@@ -337,7 +350,8 @@ func (s *Service) throttled(ctx context.Context, name string) error {
 
 // passChallenge runs the bot check, when one is required. A failed check
 // counts against the client's address, so a bot that cannot pass it soon
-// stops reaching Cloudflare at all.
+// stops reaching the check's provider at all (and, for one with a free
+// monthly limit, stops using it up).
 func (s *Service) passChallenge(ctx context.Context, token string) error {
 	if s.challenge == nil || !s.challenge.Required() {
 		return nil
@@ -347,10 +361,10 @@ func (s *Service) passChallenge(ctx context.Context, token string) error {
 		return err
 	}
 	defer release()
-	// Behind an untrusted proxy clientIP is "", so Cloudflare is not told
+	// Behind an untrusted proxy clientIP is "", so the provider is not told
 	// the proxy's address as the visitor's.
 	err = s.challenge.Verify(ctx, token, clientIP(ctx))
-	if errors.Is(err, turnstile.ErrRejected) {
+	if errors.Is(err, challenge.ErrRejected) {
 		if addr, _ := limitAddr(ctx); addr != "" {
 			s.addrLimit.fail(addr)
 		}
@@ -365,7 +379,7 @@ func (s *Service) Login(ctx context.Context, cr Credentials, c Client) (User, Gr
 		return User{}, Grant{}, err
 	}
 	// The bot check runs before a password slot is taken: it waits on
-	// Cloudflare (up to 8 s), and sign-ins holding both slots through it
+	// its provider (up to 8 s, twice), and sign-ins holding both slots through it
 	// with junk tokens would turn away every password check on the server.
 	if err := s.passChallenge(ctx, cr.Challenge); err != nil {
 		return User{}, Grant{}, err
@@ -479,6 +493,7 @@ func (s *Service) DeleteUser(ctx context.Context, id int64) error {
 	}
 	s.pair.forgetUser(id)
 	s.forgetConfirmations(id)
+	s.forgetSites() // its passkeys went with it
 	return nil
 }
 
@@ -648,7 +663,7 @@ func userFromDB(u db.User) User { return User{ID: u.ID, Name: u.Name, IsAdmin: u
 
 // sessionOwner is the user a session row belongs to.
 func sessionOwner(r db.GetSessionRow) User {
-	return User{ID: r.UserID, Name: r.Name, IsAdmin: r.IsAdmin == 1, SignInID: r.PublicID}
+	return User{ID: r.UserID, Name: r.Name, IsAdmin: r.IsAdmin == 1, SignInID: r.PublicID, Kind: r.Kind}
 }
 
 func newToken() (string, error) {
