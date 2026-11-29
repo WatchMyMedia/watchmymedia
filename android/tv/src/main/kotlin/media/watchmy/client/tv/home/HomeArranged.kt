@@ -50,6 +50,7 @@ import media.watchmy.client.model.LibraryType
 import media.watchmy.client.model.LiveChannel
 import media.watchmy.client.model.MoreToWatch
 import media.watchmy.client.model.moreToWatch
+import media.watchmy.client.model.MoreToWatchPick
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
 import media.watchmy.client.model.headingLine
@@ -64,7 +65,7 @@ import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.rows.OnFocusItem
 import media.watchmy.client.tv.rows.TvArrangedRow
 import media.watchmy.client.tv.rows.TvRowActions
-import media.watchmy.client.tv.rows.cardKey
+import media.watchmy.client.model.cardKey
 import media.watchmy.client.tv.rows.tvHomeSeeAll
 import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.totalsLine
@@ -124,10 +125,13 @@ internal fun ArrangedHomeContent(
     val requests = LocalAppServices.current.browseRequests
     // The lead leaves Continue watching, which keeps the rest.
     val (lead, rows) = remember(home, live) { homeLead(home.hero, home.rows.orEmpty().drawn(live)) }
-    // More to watch, from the rows Home has. What it showed last is kept while Home is on screen, so a row that
-    // arrives later (another server's, Live TV once its channels are in) joins at the end and no card moves.
-    val stripShown = remember { arrayOf(emptyList<MoreToWatch>()) }
-    val strip = remember(lead, rows) { if (lead == null) emptyList() else moreToWatch(lead.title, rows, stripShown[0]).also { stripShown[0] = it } }
+    // More to watch, from every row Home has, in the person's order (the lead's title is passed over in its own row).
+    // What it gave last is kept while Home is on screen, so a row that answers later (another server's, Live TV once
+    // its channels are in) joins at the end and no card moves; rows moved or hidden in Edit rows start it again.
+    val stripShown = remember { arrayOf<MoreToWatchPick?>(null) }
+    val strip = remember(lead, home, live) {
+        if (lead == null) emptyList() else moreToWatch(lead.title, home.rows.orEmpty(), live, stripShown[0]).also { stripShown[0] = it }.cards
+    }
     // The strip's card that had focus last, and the lead's button ▼ left from, for the way back each way.
     var stripFocus by rememberSaveable { mutableStateOf<String?>(null) }
     var leadButton by rememberSaveable { mutableStateOf<String?>(null) }

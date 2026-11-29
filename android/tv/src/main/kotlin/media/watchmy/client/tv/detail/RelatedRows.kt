@@ -23,7 +23,7 @@ import media.watchmy.client.tv.components.FocusMemory
 import media.watchmy.client.tv.components.bringWholeIntoView
 import media.watchmy.client.tv.rows.TvArrangedRow
 import media.watchmy.client.tv.rows.TvRowActions
-import media.watchmy.client.tv.rows.cardKey
+import media.watchmy.client.model.cardKey
 
 /**
  * The page's last rows:

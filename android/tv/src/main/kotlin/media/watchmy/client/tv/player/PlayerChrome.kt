@@ -59,7 +59,7 @@ import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvClock
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
-import media.watchmy.client.tv.components.endsAt
+import media.watchmy.client.model.endsAt
 import media.watchmy.client.tv.components.rememberNow
 import media.watchmy.client.tv.components.timeLeft
 import media.watchmy.client.ui.WmmColors

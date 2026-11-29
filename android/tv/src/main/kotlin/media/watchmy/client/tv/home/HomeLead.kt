@@ -33,25 +33,21 @@ import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.HomeTitle
 import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.LiveChannel
-import media.watchmy.client.model.LiveClockFormat
 import media.watchmy.client.model.MORE_TO_WATCH
 import media.watchmy.client.model.MoreToWatch
 import media.watchmy.client.model.REMOVE_FROM_CONTINUE
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
-import media.watchmy.client.model.cardLine
 import media.watchmy.client.model.episodeCards
 import media.watchmy.client.model.homeTitle
-import media.watchmy.client.model.moreToWatchLine
+import media.watchmy.client.model.line
 import media.watchmy.client.model.playRequest
-import media.watchmy.client.model.remainingLine
 import media.watchmy.client.tv.components.CardRow
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.FocusMemory
 import media.watchmy.client.tv.components.SafeY
 import media.watchmy.client.tv.components.SectionHeader
 import media.watchmy.client.tv.components.WideCardWidth
-import media.watchmy.client.tv.components.endsAt
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvPalette
@@ -197,22 +193,14 @@ internal fun MoreToWatchStrip(
                 val focus = Modifier.rowCard(memory, card.focusKey, i, onFocusItem)
                 if (card.row.style == RowStyle.Live) {
                     channels.firstOrNull()?.let { channel ->
-                        TvOnNowCard(channel, now, { onWatchLive(channel) }, focus.width(WideCardWidth), strip = StripCard(if (liveListings) "On now" else "Live TV", live = true))
+                        TvOnNowCard(channel, now, { onWatchLive(channel) }, focus.width(WideCardWidth), strip = StripCard(card.label(liveListings), live = true))
                     }
                 } else {
-                    RowCard(card.row, card.index, library, actions, focus, strip = StripCard(card.label, card.line(now, format)))
+                    RowCard(card.row, card.index, library, actions, focus, strip = StripCard(card.label(liveListings), card.line(now, format)))
                 }
             }
         }
     }
-}
-
-/** What a card says under its title in More to watch. */
-private fun MoreToWatch.line(now: Long, format: LiveClockFormat): String? = when (row.style) {
-    RowStyle.Continue -> row.continueItems[index].let { c -> listOfNotNull(c.remainingLine, endsAt(c.remainingMs, now, format), c.where.cardLine(resumes = true)).joinToString(" · ") }
-    RowStyle.Episode -> row.episodes[index].moreToWatchLine()
-    RowStyle.Poster, RowStyle.Wide -> row.items[index].moreToWatchLine(row)
-    RowStyle.Live -> null
 }
 
 /**

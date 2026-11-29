@@ -54,18 +54,20 @@ class HomeLeadTest {
     fun `More to watch under the lead starts with Continue watching's next title, and leaves the lead out`() {
         val cw = ScreenRow("cw", RowStyle.Continue, "Continue watching", continueItems = listOf(item(1), item(2)))
         val again = ScreenRow("again", RowStyle.Continue, "Watch again", continueItems = listOf(item(1), item(3)))
-        val (lead, rows) = homeLead(hero, listOf(cw, again))
-        val cards = moreToWatch(lead!!.title, rows)
-        assertEquals(listOf("cw" to 0, "again" to 1), cards.map { it.row.id to it.index })
+        val home = listOf(cw, again)
+        // It picks from Home's rows as they came, the lead still first in its own; the lead's title is passed over.
+        val lead = homeLead(hero, home).lead!!
+        val cards = moreToWatch(lead.title, home, live = false).cards
+        assertEquals(listOf("cw" to 1, "again" to 1), cards.map { it.row.id to it.index })
         assertEquals(2L, cards[0].row.continueItems[cards[0].index].fileId)
-        assertEquals("strip:cw::f2", cards[0].focusKey)
+        assertEquals("strip:cw:cw:2", cards[0].focusKey)
     }
 
     @Test
     fun `under the server's pick, its title is left out too`() {
         val films = ScreenRow("films", RowStyle.Wide, "Recently released", items = listOf(film(9), film(10)))
         val (lead, rows) = homeLead(hero, listOf(films))
-        assertEquals(listOf(1), moreToWatch(lead!!.title, rows).map { it.index })
+        assertEquals(listOf(1), moreToWatch(lead!!.title, rows, live = false).cards.map { it.index })
     }
 
     @Test

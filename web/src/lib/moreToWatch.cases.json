@@ -1,0 +1,428 @@
+{
+  "about": [
+    "More to watch's cases, read by the tests of all three TV apps' picks: web/src/lib/moreToWatch.test.ts (Samsung and LG), android/core/model MoreToWatchTest.kt (Android TV) and apple/Kit MoreToWatchTests.swift (Apple TV). Change the rule here and in all three together.",
+    "server is the server the app is on; an item without a server is on it. A title is named type:id@server, with its local id: movie, show (an episode is its show's) or file (an unmatched file). Two titles with the same type and TMDB id are the same title, on any server.",
+    "lead is what Home leads with: from continue (what you were watching, which may be on another server) or pick (the server's pick, on this server, which carries no TMDB id: the pick's TMDB id is that of its title where Home's rows have it on this server).",
+    "rows are every row Home passes to the pick, in the person's order, empty ones included. live says whether this TV draws Live TV's row (it has a channel to show).",
+    "before is the strip last time: every row id it was given, in order, and its cards. While the row ids are the same, in the same order, its cards come first, in their order, each keeping its title while its row still has that title and it isn't on screen already; the other rows follow in the person's order (a row that answered late joins at the end). When the row ids or their order changed (Edit rows moved, hid or added one; Continue watching came back), the strip starts again in the person's order.",
+    "A row gives its first title that isn't on screen already (the lead, or an earlier card) and can be watched: an episode with a file, not watched; a movie or show not finished (watched with nothing in progress; one being watched again counts); never an unmatched file. Eight cards at most.",
+    "lines are what a card says under its title, with today and now in timeZone. A title in Recently added says when it was added from its addedAt: today, yesterday, the weekday from two to six days ago, else the date (Nov 12, with the year when it isn't this year). A show with no new episodes says its subtitle, the episode code spaced (S03E07 is S03 E07). A title on another server adds the same server words its row's own card uses; that isn't in these cases."
+  ],
+  "server": "lakeside",
+  "cases": [
+    {
+      "name": "one card a row, never the lead's title, and a show once whichever episode",
+      "lead": { "from": "continue", "type": "movie", "movieId": 1, "tmdbId": 101 },
+      "live": false,
+      "rows": [
+        { "id": "continue", "style": "continue", "items": [
+          { "type": "movie", "movieId": 1, "tmdbId": 101 },
+          { "type": "episode", "showId": 2, "tmdbId": 202 }
+        ] },
+        { "id": "recentlyAddedShows", "style": "poster", "items": [
+          { "type": "show", "id": 2, "tmdbId": 202 },
+          { "type": "show", "id": 3, "tmdbId": 303 }
+        ] },
+        { "id": "recentlyAired", "style": "episode", "items": [
+          { "showId": 3, "showTmdbId": 303, "hasFile": true },
+          { "showId": 4, "showTmdbId": 404, "hasFile": true }
+        ] },
+        { "id": "recentlyAddedMovies", "style": "poster", "items": [
+          { "type": "movie", "id": 1, "tmdbId": 101 },
+          { "type": "movie", "id": 5, "tmdbId": 505 }
+        ] }
+      ],
+      "expected": [
+        { "row": "continue", "title": "show:2@lakeside" },
+        { "row": "recentlyAddedShows", "title": "show:3@lakeside" },
+        { "row": "recentlyAired", "title": "show:4@lakeside" },
+        { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" }
+      ]
+    },
+    {
+      "name": "finished titles, episodes without a file and unmatched files are passed over; one watched again counts",
+      "lead": { "from": "pick", "type": "movie", "movieId": 9 },
+      "live": false,
+      "rows": [
+        { "id": "recentlyAddedMovies", "style": "poster", "items": [
+          { "type": "movie", "id": 10, "tmdbId": 1010, "watched": true },
+          { "type": "movie", "id": 11, "tmdbId": 1111, "watched": true, "progress": 0.3 }
+        ] },
+        { "id": "recentlyAddedShows", "style": "poster", "items": [
+          { "type": "unmatched", "id": 12 },
+          { "type": "show", "id": 13, "tmdbId": 1313, "watched": true },
+          { "type": "show", "id": 14, "tmdbId": 1414 }
+        ] },
+        { "id": "recentlyAired", "style": "episode", "items": [
+          { "showId": 15, "showTmdbId": 1515, "hasFile": false },
+          { "showId": 16, "showTmdbId": 1616, "hasFile": true, "watched": true },
+          { "showId": 17, "showTmdbId": 1717, "hasFile": true }
+        ] },
+        { "id": "recentlyReleased", "style": "poster", "sort": "released", "items": [] }
+      ],
+      "expected": [
+        { "row": "recentlyAddedMovies", "title": "movie:11@lakeside" },
+        { "row": "recentlyAddedShows", "title": "show:14@lakeside" },
+        { "row": "recentlyAired", "title": "show:17@lakeside" }
+      ]
+    },
+    {
+      "name": "a row whose titles are all on screen gives none",
+      "lead": { "from": "continue", "type": "episode", "showId": 20, "tmdbId": 2020 },
+      "live": false,
+      "rows": [
+        { "id": "continue", "style": "continue", "items": [
+          { "type": "episode", "showId": 20, "tmdbId": 2020 }
+        ] },
+        { "id": "recentlyAired", "style": "episode", "items": [
+          { "showId": 20, "showTmdbId": 2020, "hasFile": true },
+          { "showId": 21, "showTmdbId": 2121, "hasFile": true }
+        ] },
+        { "id": "watchlist-3", "style": "poster", "list": true, "items": [
+          { "type": "show", "id": 21, "tmdbId": 2121 },
+          { "type": "show", "id": 20, "tmdbId": 2020 }
+        ] }
+      ],
+      "expected": [
+        { "row": "recentlyAired", "title": "show:21@lakeside" }
+      ]
+    },
+    {
+      "name": "eight cards at most",
+      "lead": { "from": "pick", "type": "movie", "movieId": 99 },
+      "live": false,
+      "rows": [
+        { "id": "r1", "style": "poster", "items": [{ "type": "movie", "id": 31, "tmdbId": 3101 }] },
+        { "id": "r2", "style": "poster", "items": [{ "type": "movie", "id": 32, "tmdbId": 3201 }] },
+        { "id": "r3", "style": "poster", "items": [{ "type": "movie", "id": 33, "tmdbId": 3301 }] },
+        { "id": "r4", "style": "poster", "items": [{ "type": "movie", "id": 34, "tmdbId": 3401 }] },
+        { "id": "r5", "style": "poster", "items": [{ "type": "movie", "id": 35, "tmdbId": 3501 }] },
+        { "id": "r6", "style": "poster", "items": [{ "type": "movie", "id": 36, "tmdbId": 3601 }] },
+        { "id": "r7", "style": "poster", "items": [{ "type": "movie", "id": 37, "tmdbId": 3701 }] },
+        { "id": "r8", "style": "poster", "items": [{ "type": "movie", "id": 38, "tmdbId": 3801 }] },
+        { "id": "r9", "style": "poster", "items": [{ "type": "movie", "id": 39, "tmdbId": 3901 }] }
+      ],
+      "expected": [
+        { "row": "r1", "title": "movie:31@lakeside" },
+        { "row": "r2", "title": "movie:32@lakeside" },
+        { "row": "r3", "title": "movie:33@lakeside" },
+        { "row": "r4", "title": "movie:34@lakeside" },
+        { "row": "r5", "title": "movie:35@lakeside" },
+        { "row": "r6", "title": "movie:36@lakeside" },
+        { "row": "r7", "title": "movie:37@lakeside" },
+        { "row": "r8", "title": "movie:38@lakeside" }
+      ]
+    },
+    {
+      "name": "Live TV gives no card where this TV doesn't draw its row",
+      "lead": { "from": "pick", "type": "movie", "movieId": 99 },
+      "live": false,
+      "rows": [
+        { "id": "live", "style": "live" },
+        { "id": "recentlyAddedMovies", "style": "poster", "items": [{ "type": "movie", "id": 30, "tmdbId": 3001 }] }
+      ],
+      "expected": [
+        { "row": "recentlyAddedMovies", "title": "movie:30@lakeside" }
+      ]
+    },
+    {
+      "name": "Live TV gives its card in its place where this TV draws its row",
+      "lead": { "from": "pick", "type": "movie", "movieId": 99 },
+      "live": true,
+      "rows": [
+        { "id": "live", "style": "live" },
+        { "id": "recentlyAddedMovies", "style": "poster", "items": [{ "type": "movie", "id": 30, "tmdbId": 3001 }] }
+      ],
+      "expected": [
+        { "row": "live", "title": "live" },
+        { "row": "recentlyAddedMovies", "title": "movie:30@lakeside" }
+      ]
+    },
+    {
+      "name": "another server's lead is known by its server and by TMDB, not by its local id here",
+      "lead": { "from": "continue", "type": "episode", "showId": 5, "tmdbId": 900, "server": "cabin" },
+      "live": false,
+      "rows": [
+        { "id": "recentlyAddedShows", "style": "poster", "items": [
+          { "type": "show", "id": 5, "tmdbId": 901 },
+          { "type": "show", "id": 6, "tmdbId": 902 }
+        ] },
+        { "id": "recentlyAired", "style": "episode", "items": [
+          { "showId": 40, "showTmdbId": 900, "hasFile": true },
+          { "showId": 41, "showTmdbId": 941, "hasFile": true }
+        ] }
+      ],
+      "expected": [
+        { "row": "recentlyAddedShows", "title": "show:5@lakeside" },
+        { "row": "recentlyAired", "title": "show:41@lakeside" }
+      ]
+    },
+    {
+      "name": "the server's pick is known by TMDB once Home's rows have it here",
+      "lead": { "from": "pick", "type": "episode", "showId": 50 },
+      "live": false,
+      "rows": [
+        { "id": "recentlyAddedShows", "style": "poster", "items": [
+          { "type": "show", "id": 50, "tmdbId": 5050 },
+          { "type": "show", "id": 51, "tmdbId": 5151 }
+        ] },
+        { "id": "recentlyAired", "style": "episode", "items": [
+          { "showId": 60, "showTmdbId": 5050, "hasFile": true, "server": "cabin" },
+          { "showId": 61, "showTmdbId": 6161, "hasFile": true, "server": "cabin" }
+        ] }
+      ],
+      "expected": [
+        { "row": "recentlyAddedShows", "title": "show:51@lakeside" },
+        { "row": "recentlyAired", "title": "show:61@cabin" }
+      ]
+    },
+    {
+      "name": "a title counts once across servers, by TMDB",
+      "lead": { "from": "pick", "type": "movie", "movieId": 70 },
+      "live": false,
+      "rows": [
+        { "id": "recentlyAddedMovies", "style": "poster", "items": [
+          { "type": "movie", "id": 71, "tmdbId": 7100, "server": "cabin" },
+          { "type": "movie", "id": 72, "tmdbId": 7200 }
+        ] },
+        { "id": "watchlist-3", "style": "poster", "list": true, "items": [
+          { "type": "movie", "id": 80, "tmdbId": 7100 },
+          { "type": "movie", "id": 81, "tmdbId": 8100 }
+        ] }
+      ],
+      "expected": [
+        { "row": "recentlyAddedMovies", "title": "movie:71@cabin" },
+        { "row": "watchlist-3", "title": "movie:81@lakeside" }
+      ]
+    },
+    {
+      "name": "a card on screen keeps its title while its row still has it",
+      "lead": { "from": "pick", "type": "movie", "movieId": 90 },
+      "live": false,
+      "before": {
+        "rows": ["recentlyAddedShows", "recentlyAddedMovies"],
+        "cards": [
+          { "row": "recentlyAddedShows", "title": "show:3@lakeside" },
+          { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" }
+        ]
+      },
+      "rows": [
+        { "id": "recentlyAddedShows", "style": "poster", "items": [
+          { "type": "show", "id": 8, "tmdbId": 808 },
+          { "type": "show", "id": 3, "tmdbId": 303 }
+        ] },
+        { "id": "recentlyAddedMovies", "style": "poster", "items": [
+          { "type": "movie", "id": 5, "tmdbId": 505 }
+        ] }
+      ],
+      "expected": [
+        { "row": "recentlyAddedShows", "title": "show:3@lakeside" },
+        { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" }
+      ]
+    },
+    {
+      "name": "a card whose title has left its row shows the row's first",
+      "lead": { "from": "pick", "type": "movie", "movieId": 90 },
+      "live": false,
+      "before": {
+        "rows": ["recentlyAddedShows", "recentlyAddedMovies"],
+        "cards": [
+          { "row": "recentlyAddedShows", "title": "show:3@lakeside" },
+          { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" }
+        ]
+      },
+      "rows": [
+        { "id": "recentlyAddedShows", "style": "poster", "items": [
+          { "type": "show", "id": 8, "tmdbId": 808 },
+          { "type": "show", "id": 9, "tmdbId": 909 }
+        ] },
+        { "id": "recentlyAddedMovies", "style": "poster", "items": [
+          { "type": "movie", "id": 5, "tmdbId": 505 }
+        ] }
+      ],
+      "expected": [
+        { "row": "recentlyAddedShows", "title": "show:8@lakeside" },
+        { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" }
+      ]
+    },
+    {
+      "name": "Live TV's card, once it has a channel, joins at the end",
+      "lead": { "from": "pick", "type": "movie", "movieId": 90 },
+      "live": true,
+      "before": {
+        "rows": ["live", "recentlyAddedMovies", "recentlyAddedShows"],
+        "cards": [
+          { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" },
+          { "row": "recentlyAddedShows", "title": "show:3@lakeside" }
+        ]
+      },
+      "rows": [
+        { "id": "live", "style": "live" },
+        { "id": "recentlyAddedMovies", "style": "poster", "items": [{ "type": "movie", "id": 5, "tmdbId": 505 }] },
+        { "id": "recentlyAddedShows", "style": "poster", "items": [{ "type": "show", "id": 3, "tmdbId": 303 }] }
+      ],
+      "expected": [
+        { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" },
+        { "row": "recentlyAddedShows", "title": "show:3@lakeside" },
+        { "row": "live", "title": "live" }
+      ]
+    },
+    {
+      "name": "a row another server fills late joins at the end",
+      "lead": { "from": "pick", "type": "movie", "movieId": 90 },
+      "live": false,
+      "before": {
+        "rows": ["recentlyAired", "recentlyAddedMovies"],
+        "cards": [
+          { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" }
+        ]
+      },
+      "rows": [
+        { "id": "recentlyAired", "style": "episode", "items": [
+          { "showId": 77, "showTmdbId": 7777, "hasFile": true, "server": "cabin" }
+        ] },
+        { "id": "recentlyAddedMovies", "style": "poster", "items": [{ "type": "movie", "id": 5, "tmdbId": 505 }] }
+      ],
+      "expected": [
+        { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" },
+        { "row": "recentlyAired", "title": "show:77@cabin" }
+      ]
+    },
+    {
+      "name": "rows moved in Edit rows walk in their new order",
+      "lead": { "from": "pick", "type": "movie", "movieId": 90 },
+      "live": false,
+      "before": {
+        "rows": ["recentlyAddedMovies", "recentlyAddedShows"],
+        "cards": [
+          { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" },
+          { "row": "recentlyAddedShows", "title": "show:3@lakeside" }
+        ]
+      },
+      "rows": [
+        { "id": "recentlyAddedShows", "style": "poster", "items": [{ "type": "show", "id": 3, "tmdbId": 303 }] },
+        { "id": "recentlyAddedMovies", "style": "poster", "items": [{ "type": "movie", "id": 5, "tmdbId": 505 }] }
+      ],
+      "expected": [
+        { "row": "recentlyAddedShows", "title": "show:3@lakeside" },
+        { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" }
+      ]
+    },
+    {
+      "name": "Continue watching coming back takes its place first, as on a fresh Home",
+      "lead": { "from": "continue", "type": "movie", "movieId": 1, "tmdbId": 101 },
+      "live": false,
+      "before": {
+        "rows": ["recentlyAddedShows", "recentlyAddedMovies"],
+        "cards": [
+          { "row": "recentlyAddedShows", "title": "show:3@lakeside" },
+          { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" }
+        ]
+      },
+      "rows": [
+        { "id": "continue", "style": "continue", "items": [
+          { "type": "movie", "movieId": 1, "tmdbId": 101 },
+          { "type": "episode", "showId": 2, "tmdbId": 202 }
+        ] },
+        { "id": "recentlyAddedShows", "style": "poster", "items": [{ "type": "show", "id": 3, "tmdbId": 303 }] },
+        { "id": "recentlyAddedMovies", "style": "poster", "items": [{ "type": "movie", "id": 5, "tmdbId": 505 }] }
+      ],
+      "expected": [
+        { "row": "continue", "title": "show:2@lakeside" },
+        { "row": "recentlyAddedShows", "title": "show:3@lakeside" },
+        { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" }
+      ]
+    },
+    {
+      "name": "a card whose title now leads gives way to its row's next",
+      "lead": { "from": "continue", "type": "episode", "showId": 2, "tmdbId": 202 },
+      "live": false,
+      "before": {
+        "rows": ["continue", "recentlyAddedMovies"],
+        "cards": [
+          { "row": "continue", "title": "show:2@lakeside" },
+          { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" }
+        ]
+      },
+      "rows": [
+        { "id": "continue", "style": "continue", "items": [
+          { "type": "episode", "showId": 2, "tmdbId": 202 },
+          { "type": "movie", "movieId": 6, "tmdbId": 606 }
+        ] },
+        { "id": "recentlyAddedMovies", "style": "poster", "items": [{ "type": "movie", "id": 5, "tmdbId": 505 }] }
+      ],
+      "expected": [
+        { "row": "continue", "title": "movie:6@lakeside" },
+        { "row": "recentlyAddedMovies", "title": "movie:5@lakeside" }
+      ]
+    }
+  ],
+  "lines": {
+    "today": "2026-11-29",
+    "now": "2026-11-29T20:12:00Z",
+    "timeZone": "UTC",
+    "locale": "en-US",
+    "cases": [
+      {
+        "name": "a show in Recently added",
+        "row": { "id": "recentlyAddedShows", "style": "poster" },
+        "item": { "type": "show", "id": 3, "newEpisodeCount": 2, "subtitle": "S03E07", "addedAt": "2026-11-29T09:00:00Z" },
+        "line": "2 new episodes · added today"
+      },
+      {
+        "name": "a show in Recently added whose new episodes are watched",
+        "row": { "id": "recentlyAddedShows", "style": "poster" },
+        "item": { "type": "show", "id": 4, "newEpisodeCount": 0, "subtitle": "S03E07", "addedAt": "2026-11-12T15:00:00Z" },
+        "line": "S03 E07 · added Nov 12"
+      },
+      {
+        "name": "a movie added yesterday",
+        "row": { "id": "recentlyAddedMovies", "style": "poster" },
+        "item": { "type": "movie", "id": 12, "runtimeMin": 95, "addedAt": "2026-11-28T23:30:00Z" },
+        "line": "1 h 35 min · added yesterday"
+      },
+      {
+        "name": "a movie in Recently added",
+        "row": { "id": "recentlyAddedMovies", "style": "poster" },
+        "item": { "type": "movie", "id": 5, "runtimeMin": 118, "addedAt": "2026-11-24T18:00:00Z" },
+        "line": "1 h 58 min · added Tuesday"
+      },
+      {
+        "name": "a movie in a row of releases",
+        "row": { "id": "recentlyReleased", "style": "poster", "sort": "released" },
+        "item": { "type": "movie", "id": 6, "releaseDate": "2026-11-21", "runtimeMin": 108 },
+        "line": "Out Nov 21 · 1 h 48 min"
+      },
+      {
+        "name": "a movie in a list",
+        "row": { "id": "watchlist-3", "style": "poster", "list": true },
+        "item": { "type": "movie", "id": 7, "year": 2024, "runtimeMin": 101 },
+        "line": "2024 · 1 h 41 min"
+      },
+      {
+        "name": "a show in a list",
+        "row": { "id": "watchlist-3", "style": "poster", "list": true },
+        "item": { "type": "show", "id": 8, "year": 2019, "seasonCount": 3 },
+        "line": "2019 · 3 seasons"
+      },
+      {
+        "name": "an episode in Recently aired",
+        "row": { "id": "recentlyAired", "style": "episode" },
+        "item": { "showId": 9, "seasonNumber": 4, "episodeNumber": 1, "airDate": "2026-11-28", "runtimeMin": 48, "hasFile": true },
+        "line": "S04 E01 · aired yesterday · 48 min"
+      },
+      {
+        "name": "an episode in Continue watching",
+        "row": { "id": "continue", "style": "continue" },
+        "item": { "type": "episode", "showId": 2, "seasonNumber": 2, "episodeNumber": 4, "durationMs": 2700000, "positionMs": 1980000 },
+        "line": "S02 E04 · 12 min left · ends 8:24 PM"
+      },
+      {
+        "name": "a movie in Continue watching",
+        "row": { "id": "continue", "style": "continue" },
+        "item": { "type": "movie", "movieId": 1, "durationMs": 7200000, "positionMs": 3300000 },
+        "line": "1 h 5 min left · ends 9:17 PM"
+      }
+    ]
+  }
+}

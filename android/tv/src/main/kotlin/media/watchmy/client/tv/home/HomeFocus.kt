@@ -55,7 +55,7 @@ import media.watchmy.client.tv.components.Kicker
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvTag
 import media.watchmy.client.tv.components.TvType
-import media.watchmy.client.tv.components.endsAt
+import media.watchmy.client.model.endsAt
 import media.watchmy.client.tv.components.timeLeft
 import media.watchmy.client.tv.components.wouldEndAt
 import media.watchmy.client.ui.WmmColors

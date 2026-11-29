@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.itemsIndexed
+import media.watchmy.client.model.cardKey
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -137,17 +137,6 @@ internal fun tvLibrarySeeAll(row: ScreenRow, type: LibraryType, libraryId: Long?
     }
 }
 
-/**
- * The focus key of a row's card, so focus comes back to it: Continue
- * watching's are those Home always used; the others are the row's.
- */
-internal fun ScreenRow.cardKey(index: Int = 0): String? = when (style) {
-    RowStyle.Continue -> continueItems.getOrNull(index)?.let { if (it.where.serverId == null) "cw:${it.fileId}" else "cw:${it.where.serverId}:${it.fileId}" }
-    RowStyle.Episode -> episodes.getOrNull(index)?.let { "$id:e${it.where.serverId.orEmpty()}${it.episodeId}" }
-    RowStyle.Poster, RowStyle.Wide -> items.getOrNull(index)?.let { "$id:${it.where.serverId.orEmpty()}${it.kind}${it.id}" }
-    RowStyle.Live -> null
-}
-
 /** Tells the screen which card of a row has focus: its index in the row and its focus key (Home's panel follows it). */
 internal typealias OnFocusItem = (index: Int, key: String) -> Unit
 
@@ -187,12 +176,9 @@ internal fun TvArrangedRow(
     Column(modifier) {
         SectionHeader(title, small = small, trailing = counter, modifier = if (named) Modifier.semantics(mergeDescendants = true) { heading() } else Modifier)
         CardRow(Modifier.then(if (named) Modifier.semantics { contentDescription = title } else Modifier), enter = enter) {
-            val card = @Composable { i: Int -> RowCard(row, i, library, actions, Modifier.rowCard(memory, row.cardKey(i)!!, i, onFocusItem), posterLines) }
-            when (row.style) {
-                RowStyle.Continue -> itemsIndexed(row.continueItems, key = { _, it -> "${it.where.serverId}:${it.fileId}" }) { i, _ -> card(i) }
-                RowStyle.Episode -> itemsIndexed(row.episodes, key = { _, it -> "${it.where.serverId}:${it.episodeId}" }) { i, _ -> card(i) }
-                RowStyle.Poster, RowStyle.Wide -> itemsIndexed(row.items, key = { _, it -> "${it.where.serverId}${it.kind}${it.id}" }) { i, _ -> card(i) }
-                RowStyle.Live -> Unit
+            // A card's key in the list is its focus key: one name for it, whichever server it is on.
+            if (row.style != RowStyle.Live) {
+                items(row.cardCount, key = { i -> row.cardKey(i)!! }) { i -> RowCard(row, i, library, actions, Modifier.rowCard(memory, row.cardKey(i)!!, i, onFocusItem), posterLines) }
             }
             if (elsewhere != null) item("elsewhere") { ElsewhereTile(elsewhere, wide = row.style != RowStyle.Poster, modifier = Modifier.rowCard(memory, "${row.id}:elsewhere", row.cardCount, onFocusItem)) }
             if (seeAll != null) {

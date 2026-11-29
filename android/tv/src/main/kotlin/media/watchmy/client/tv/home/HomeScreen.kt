@@ -59,7 +59,7 @@ import media.watchmy.client.tv.navigation.TvRoutes
 import media.watchmy.client.tv.rows.OnFocusItem
 import media.watchmy.client.tv.rows.TvArrangedRow
 import media.watchmy.client.tv.rows.TvRowActions
-import media.watchmy.client.tv.rows.cardKey
+import media.watchmy.client.model.cardKey
 import media.watchmy.client.tv.rows.rowCard
 import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.PlayRequest

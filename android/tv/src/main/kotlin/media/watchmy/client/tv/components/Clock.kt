@@ -51,10 +51,7 @@ fun TvClock(modifier: Modifier = Modifier) {
     }
 }
 
-/** "ends 8:41 PM": when something [remainingMs] long ends if it plays from [nowMs]. */
-fun endsAt(remainingMs: Long, nowMs: Long, format: LiveClockFormat): String = "ends ${format.time(nowMs + remainingMs.coerceAtLeast(0L))}"
-
-/** "would end at 10:10 PM": the same, for something not yet started. */
+/** "would end at 10:10 PM": as core:model's `endsAt`, for something not yet started. */
 fun wouldEndAt(runtimeMs: Long, nowMs: Long, format: LiveClockFormat): String = "would end at ${format.time(nowMs + runtimeMs.coerceAtLeast(0L))}"
 
 /** "29 min left", "1 h 12 min left": time left, rounded up to the minute so it never reads 0 while something plays. */
