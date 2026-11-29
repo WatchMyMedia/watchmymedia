@@ -296,36 +296,66 @@ func (s *Service) Move(ctx context.Context, itemType string, moves []Move) error
 		return nil
 	}
 	return s.change(ctx, func(q *db.Queries, rev int64) error {
-		for _, m := range moves {
-			if m.From == m.To {
-				continue
-			}
-			if m.To != 0 {
-				if err := q.MovePlexExclusions(ctx, db.MovePlexExclusionsParams{ToID: m.To, ItemType: itemType, FromID: m.From}); err != nil {
-					return err
-				}
-				users, err := q.ListItemWatchUsers(ctx, db.ListItemWatchUsersParams{ItemType: itemType, ItemID: m.From})
-				if err != nil {
-					return err
-				}
-				for _, u := range users {
-					if err := move(ctx, q, rev, u, itemType, m); err != nil {
-						return err
-					}
-				}
-			}
-			if err := q.DeleteWatchStatesForItem(ctx, db.DeleteWatchStatesForItemParams{ItemType: itemType, ItemID: m.From}); err != nil {
-				return err
-			}
-			if err := q.DeleteWatchGuardsForItem(ctx, db.DeleteWatchGuardsForItemParams{ItemType: itemType, ItemID: m.From}); err != nil {
-				return err
-			}
-		}
-		return nil
+		return moveAll(ctx, q, rev, itemType, moves, nil)
 	})
 }
 
-func move(ctx context.Context, q *db.Queries, rev, userID int64, itemType string, m Move) error {
+// Fold is Move for two copies of one title becoming one, as when a folder
+// joins a library that already has the title. It runs inside the caller's
+// transaction, q, so the copies and their state change together. Where the
+// user has state on both copies the further along stays: finished over
+// unfinished, the later of two finished, the later saved of two unfinished.
+func Fold(ctx context.Context, q *db.Queries, itemType string, moves []Move) error {
+	if len(moves) == 0 {
+		return nil
+	}
+	rev, err := q.NextWatchRevision(ctx)
+	if err != nil {
+		return err
+	}
+	return moveAll(ctx, q, rev, itemType, moves, further)
+}
+
+// further reports whether src is further along than dst.
+func further(src, dst db.WatchState) bool {
+	if src.Completed != dst.Completed {
+		return src.Completed != 0
+	}
+	return src.UpdatedAt > dst.UpdatedAt
+}
+
+// moveAll carries state from each From item to its To item and clears
+// From. prefer, when set, lets From's state replace the user's own on To.
+func moveAll(ctx context.Context, q *db.Queries, rev int64, itemType string, moves []Move, prefer func(src, dst db.WatchState) bool) error {
+	for _, m := range moves {
+		if m.From == m.To {
+			continue
+		}
+		if m.To != 0 {
+			if err := q.MovePlexExclusions(ctx, db.MovePlexExclusionsParams{ToID: m.To, ItemType: itemType, FromID: m.From}); err != nil {
+				return err
+			}
+			users, err := q.ListItemWatchUsers(ctx, db.ListItemWatchUsersParams{ItemType: itemType, ItemID: m.From})
+			if err != nil {
+				return err
+			}
+			for _, u := range users {
+				if err := move(ctx, q, rev, u, itemType, m, prefer); err != nil {
+					return err
+				}
+			}
+		}
+		if err := q.DeleteWatchStatesForItem(ctx, db.DeleteWatchStatesForItemParams{ItemType: itemType, ItemID: m.From}); err != nil {
+			return err
+		}
+		if err := q.DeleteWatchGuardsForItem(ctx, db.DeleteWatchGuardsForItemParams{ItemType: itemType, ItemID: m.From}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func move(ctx context.Context, q *db.Queries, rev, userID int64, itemType string, m Move, prefer func(src, dst db.WatchState) bool) error {
 	src, srcState, err := current(ctx, q, userID, itemType, m.From)
 	if err != nil {
 		return err
@@ -334,7 +364,7 @@ func move(ctx context.Context, q *db.Queries, rev, userID int64, itemType string
 	if err != nil {
 		return err
 	}
-	if local(dst, dstState) {
+	if local(dst, dstState) && (prefer == nil || srcState == nil || dstState == nil || !prefer(*srcState, *dstState)) {
 		return nil
 	}
 	switch {
