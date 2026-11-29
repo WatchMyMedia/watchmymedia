@@ -384,7 +384,7 @@ func registerAuth(h huma.API, deps Deps) {
 				out.Body.TurnstileSiteKey = site
 			}
 		}
-		out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, host(ctx, deps))
+		out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, passkeyHost(ctx, deps))
 		out.Body.PasskeysOn = deps.Auth.PasskeysOn()
 		return out, nil
 	})

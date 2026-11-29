@@ -207,9 +207,18 @@ func TestPasskeyAddAndSignIn(t *testing.T) {
 	}
 
 	// The probe apps read, and the web's status, now say so, at this
-	// address only.
-	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/server", nil, ""), http.StatusOK); got["passkeys"] != true {
+	// address only, and only where a browser could use one: over HTTPS
+	// (here through a proxy on this machine), not plain HTTP, where the
+	// Host is whatever the caller names.
+	https := []string{"X-Forwarded-For", "192.168.1.5", "X-Forwarded-Proto", "https"}
+	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/server", nil, "", https...), http.StatusOK); got["passkeys"] != true {
 		t.Fatalf("server %v", got)
+	}
+	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/server", nil, ""), http.StatusOK); got["passkeys"] == true {
+		t.Fatalf("over plain HTTP the server says it has passkeys: %v", got)
+	}
+	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/auth/status", nil, pkOrigin, https...), http.StatusOK); got["passkeys"] != true {
+		t.Fatalf("status %v", got)
 	}
 	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/auth/status", nil, "https://other.example.com"), http.StatusOK); got["passkeys"] == true {
 		t.Fatalf("another address says it has passkeys: %v", got)
@@ -578,6 +587,19 @@ func TestPasskeyLocalhostFromAnotherMachine(t *testing.T) {
 	c := e.browser(t, "")
 	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, "http://localhost:27587"), http.StatusOK)
 	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, "http://localhost:27587", "X-Forwarded-For", "192.168.1.5"), http.StatusUnprocessableEntity)
+
+	// The sign-in page there is told of passkeys at localhost only on this
+	// machine.
+	admin := e.browser(t, "admin")
+	local := &passkeytest.Authenticator{Origin: "http://localhost:27587", RPID: "localhost"}
+	e.want(t, e.call(t, admin, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "password1"}, local.Origin), http.StatusNoContent)
+	e.add(t, admin, local, "")
+	if got := e.want(t, e.call(t, c, http.MethodGet, "/api/auth/status", nil, local.Origin), http.StatusOK); got["passkeys"] != true {
+		t.Errorf("on this machine: %v", got)
+	}
+	if got := e.want(t, e.call(t, c, http.MethodGet, "/api/auth/status", nil, local.Origin, "X-Forwarded-For", "192.168.1.5"), http.StatusOK); got["passkeys"] == true {
+		t.Errorf("from another machine: %v", got)
+	}
 }
 
 // A confirmation made with a passkey ended with neither the passkey's

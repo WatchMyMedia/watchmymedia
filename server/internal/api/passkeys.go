@@ -129,6 +129,22 @@ func host(ctx context.Context, deps Deps) string {
 	return ""
 }
 
+// passkeyHost is the Host a request may be told "someone has a passkey
+// here" about, without signing in: only one where a browser could use a
+// passkey on this request, over HTTPS or at localhost from this machine.
+// Over plain HTTP a browser offers none, and the Host is whatever the
+// caller sent, so answering told anyone who could reach the server's port
+// whether a passkey exists for any name they cared to try (the review of
+// 2026-11-29). Through a proxy the name has to be one the proxy serves.
+func passkeyHost(ctx context.Context, deps Deps) string {
+	i, _ := netguard.From(ctx)
+	h := host(ctx, deps)
+	if i.HTTPS || i.Loopback() && (passkey.Site{ID: passkey.HostName(h)}).Localhost() {
+		return h
+	}
+	return ""
+}
+
 func options(id string, opts json.RawMessage) (*PasskeyOptionsOutput, error) {
 	out := &PasskeyOptionsOutput{Body: PasskeyOptions{Ceremony: id}}
 	return out, json.Unmarshal(opts, &out.Body.PublicKey)
