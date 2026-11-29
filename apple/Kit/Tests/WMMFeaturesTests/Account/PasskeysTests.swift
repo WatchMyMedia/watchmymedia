@@ -45,6 +45,17 @@ import WMMModel
         #expect(!Passkeys.offered(on: nil))
     }
 
+    /// The review of 2026-11-29: the server's answer goes by the host alone,
+    /// so a passkey made at https://media.example.com was offered at
+    /// http://media.example.com, where the page that opens can't use it.
+    @Test func notOfferedWhereABrowserCantUseOneWhateverTheServerSays() throws {
+        #expect(!Passkeys.offered(on: server(at: try #require(URL(string: "http://media.example.com")))))
+        #expect(!Passkeys.offered(on: server(at: try #require(URL(string: "http://media.example.com:27587")))))
+        #expect(!Passkeys.offered(on: server(at: Self.byNumber)))
+        #expect(!signIn(on: server(at: try #require(URL(string: "http://media.example.com")))).offersPasskey)
+        #expect(Passkeys.offered(on: server(at: try #require(URL(string: "https://media.example.com:8443")))))
+    }
+
     @Test func theFormOffersAPasskeyUnderSignInWhereThereAreSome() {
         #expect(signIn(on: server()).offersPasskey)
         #expect(!signIn(on: server(passkeys: false)).offersPasskey)
@@ -305,6 +316,17 @@ import WMMModel
         ("http://192.168.1.20:27587", false),
         ("https://192.168.1.20", false),
         ("https://[fd00::1]:8443", false),
+        // Other forms a browser reads as an IPv4 address (the review of 2026-11-29).
+        ("https://2130706433", false),
+        ("https://127.1", false),
+        ("https://192.168.1.20.", false),
+        ("https://0x7f.0.0.1", false),
+        ("https://017.0.0.1", false),
+        ("https://3232235796:8443", false),
+        // A name with its final dot is still a name.
+        ("https://media.example.com.", true),
+        ("http://localhost.:27587", true),
+        ("https://2026.example.com", true),
     ])
     func aBrowserUsesPasskeysOnlyAtHTTPSByNameOrLocalhost(_ address: String, _ allowed: Bool) throws {
         #expect(Passkeys.browserAllows(try #require(URL(string: address))) == allowed, "\(address)")
