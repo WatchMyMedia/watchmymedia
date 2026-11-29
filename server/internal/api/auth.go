@@ -350,21 +350,23 @@ func registerAuth(h huma.API, deps Deps) {
 		out.Body.SetupRequired = need
 		if u, ok := auth.UserFrom(ctx); ok {
 			out.Body.User = &u
-			if until, ok := deps.Auth.ConfirmedUntil(u); ok {
-				out.Body.ConfirmedUntil, out.Body.ConfirmedWith = &until, "password"
-				if deps.Auth.ConfirmedByPasskey(u) {
+			confirmed, ok := deps.Auth.Confirmation(u)
+			if ok {
+				out.Body.ConfirmedUntil, out.Body.ConfirmedWith = &confirmed.Until, "password"
+				if confirmed.ByPasskey {
 					out.Body.ConfirmedWith = "passkey"
 				}
 			}
-			here, err := deps.Auth.PasskeysAt(ctx, u.ID, host(ctx, deps))
+			here, err := deps.Auth.PasskeysHere(ctx, u.ID, host(ctx, deps))
 			if err != nil {
 				return nil, err
 			}
-			out.Body.PasskeysHere = len(here)
+			out.Body.PasskeysHere = int(here)
 			if u.IsAdmin {
 				trusted := netguard.Trusted(ctx)
 				out.Body.OnAdminNetwork = &trusted
-				if until, ok := deps.Auth.ConfirmedUntil(u); ok {
+				if ok {
+					until := confirmed.Until
 					out.Body.AdminConfirmedUntil = &until
 				}
 				out.Body.AdminAllowed = netguard.AdminAllowed(ctx)

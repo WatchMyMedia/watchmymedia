@@ -212,13 +212,13 @@ func (s *Service) forgetSites() {
 	s.pk.sitesGen++
 }
 
-// PasskeysAt lists a person's passkeys made for the site host names.
-func (s *Service) PasskeysAt(ctx context.Context, userID int64, host string) ([]db.Passkey, error) {
+// PasskeysHere counts a person's passkeys made for the site host names.
+func (s *Service) PasskeysHere(ctx context.Context, userID int64, host string) (int64, error) {
 	id := passkey.HostName(host)
 	if s.pk.off || id == "" {
-		return nil, nil
+		return 0, nil
 	}
-	return s.q.ListUserPasskeysForSite(ctx, db.ListUserPasskeysForSiteParams{UserID: userID, RpID: id})
+	return s.q.CountUserPasskeysForSite(ctx, db.CountUserPasskeysForSiteParams{UserID: userID, RpID: id})
 }
 
 // Passkeys lists all of a person's passkeys, at every site.

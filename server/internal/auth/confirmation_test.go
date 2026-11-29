@@ -2,9 +2,12 @@ package auth
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"watchmymedia/server/internal/db"
 )
 
 func TestConfirmationLifetimeAndSessionIsolation(t *testing.T) {
@@ -116,5 +119,37 @@ func TestConfirmationRevocation(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Auth status reads a sign-in's confirmation once, when it runs out and
+// whether a passkey made it, and counts the passkeys here without reading
+// them (the review of 2026-11-29).
+func TestConfirmationAndPasskeysHere(t *testing.T) {
+	s, q := setup(t)
+	ctx := t.Context()
+	u, err := s.CreateUser(ctx, "owner", "owner-password", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	me := User{ID: u.ID, Name: u.Name, SignInID: "aaaaaaaaaaaaaaaa", Kind: KindBrowser}
+	if _, ok := s.Confirmation(me); ok {
+		t.Fatal("confirmed before confirming")
+	}
+	s.grantMu.Lock()
+	s.recordConfirmation(me, true)
+	s.grantMu.Unlock()
+	if c, ok := s.Confirmation(me); !ok || !c.ByPasskey || time.Until(c.Until) <= 0 || !s.ConfirmedByPasskey(me) {
+		t.Errorf("after a passkey's confirmation: %+v %v", c, ok)
+	}
+	for i, site := range []string{"media.example.com", "media.example.com", "old.example.net"} {
+		if err := q.CreatePasskey(ctx, db.CreatePasskeyParams{PublicID: fmt.Sprintf("%016x", i), UserID: u.ID, CredentialID: []byte{byte(i)}, PublicKey: []byte{1}, RpID: site, Origin: "https://" + site, Name: "k"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for host, want := range map[string]int64{"media.example.com": 2, "Media.Example.com:443": 2, "old.example.net": 1, "other.example.com": 0, "192.168.1.20": 0} {
+		if n, err := s.PasskeysHere(ctx, u.ID, host); err != nil || n != want {
+			t.Errorf("%s: %d, %v; want %d", host, n, err, want)
+		}
 	}
 }
