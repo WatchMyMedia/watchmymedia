@@ -37,8 +37,9 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param name
  * @param password
+ * @param challengeToken The token of the check /auth/status reports in challenge, required while it reports one.
  * @param client
- * @param turnstileToken The Cloudflare Turnstile widget's token, required while /auth/status reports a turnstileSiteKey.
+ * @param turnstileToken The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens.
  */
 @Serializable
 
@@ -50,10 +51,14 @@ data class SetupInputBody (
     @SerialName(value = "password")
     val password: kotlin.String,
 
+    /* The token of the check /auth/status reports in challenge, required while it reports one. */
+    @SerialName(value = "challengeToken")
+    val challengeToken: kotlin.String? = null,
+
     @SerialName(value = "client")
     val client: Client? = null,
 
-    /* The Cloudflare Turnstile widget's token, required while /auth/status reports a turnstileSiteKey. */
+    /* The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. */
     @SerialName(value = "turnstileToken")
     val turnstileToken: kotlin.String? = null
 

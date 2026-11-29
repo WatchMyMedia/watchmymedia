@@ -23,6 +23,7 @@
 
 package media.watchmy.client.core.api.models
 
+import media.watchmy.client.core.api.models.ChallengeStatus
 import media.watchmy.client.core.api.models.User
 
 import kotlinx.serialization.Serializable
@@ -39,12 +40,14 @@ import kotlinx.serialization.encoding.Encoder
  * @param setupRequired True until the first admin account is created.
  * @param adminConfirmedUntil For a signed-in admin who entered their password again (confirmPassword) on this sign-in: when that confirmation runs out. Absent when there is none.
  * @param adminLimit
+ * @param challenge
  * @param confirmedUntil For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out.
  * @param confirmedWith How confirmedUntil's confirmation was made. A passkey's lets changePassword go without the current password.
  * @param onAdminNetwork
  * @param passkeys Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off.
  * @param passkeysHere For a signed-in person: how many of their passkeys work at this address. Absent when none.
- * @param turnstileSiteKey Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken.
+ * @param passkeysOn Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off.
+ * @param turnstileSiteKey Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge.
  * @param user
  */
 @Serializable
@@ -66,6 +69,9 @@ data class AuthStatus (
     @SerialName(value = "adminLimit")
     val adminLimit: AuthStatus.AdminLimit? = null,
 
+    @SerialName(value = "challenge")
+    val challenge: ChallengeStatus? = null,
+
     /* For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out. */
     @SerialName(value = "confirmedUntil")
     val confirmedUntil: kotlin.String? = null,
@@ -85,7 +91,11 @@ data class AuthStatus (
     @SerialName(value = "passkeysHere")
     val passkeysHere: kotlin.Long? = null,
 
-    /* Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken. */
+    /* Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off. */
+    @SerialName(value = "passkeysOn")
+    val passkeysOn: kotlin.Boolean? = null,
+
+    /* Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge. */
     @SerialName(value = "turnstileSiteKey")
     val turnstileSiteKey: kotlin.String? = null,
 

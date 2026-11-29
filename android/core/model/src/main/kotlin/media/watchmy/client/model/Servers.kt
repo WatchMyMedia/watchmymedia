@@ -22,8 +22,9 @@ data class Server(
     val apiLevel: Int,
     val setupRequired: Boolean = false,
     /**
-     * The server wants a browser check (Cloudflare Turnstile) before a
-     * password sign-in, which apps cannot show: sign in with a code instead.
+     * The server wants a browser check (Cloudflare Turnstile or Google
+     * reCAPTCHA) before a password sign-in, which apps cannot show: sign in
+     * with a code instead.
      */
     val turnstile: Boolean = false,
     /**

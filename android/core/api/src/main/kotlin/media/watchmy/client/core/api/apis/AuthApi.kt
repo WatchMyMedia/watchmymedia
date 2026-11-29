@@ -1101,7 +1101,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/auth/login
      * Sign in
-     * 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While Turnstile is on (/auth/status has a turnstileSiteKey) every password sign-in needs turnstileToken: 403 when it does not pass, 503 when Cloudflare cannot be reached. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).
+     * 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check&#39;s provider cannot be reached or, for reCAPTCHA, Google&#39;s free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).
      * @param credentialsInputBody 
      * @param userAgent  (optional)
      * @return SignIn
@@ -1134,7 +1134,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/auth/login
      * Sign in
-     * 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While Turnstile is on (/auth/status has a turnstileSiteKey) every password sign-in needs turnstileToken: 403 when it does not pass, 503 when Cloudflare cannot be reached. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).
+     * 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check&#39;s provider cannot be reached or, for reCAPTCHA, Google&#39;s free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).
      * @param credentialsInputBody 
      * @param userAgent  (optional)
      * @return ApiResponse<SignIn?>
@@ -1466,7 +1466,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/setup
      * Create the first admin account and sign in
-     * Only while no account exists, and only from an admin network. Needs turnstileToken while Turnstile is on.
+     * Only while no account exists, and only from an admin network. Needs challengeToken while sign-in protection is on (/auth/status has a challenge).
      * @param setupInputBody 
      * @param userAgent  (optional)
      * @return SignIn
@@ -1499,7 +1499,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/setup
      * Create the first admin account and sign in
-     * Only while no account exists, and only from an admin network. Needs turnstileToken while Turnstile is on.
+     * Only while no account exists, and only from an admin network. Needs challengeToken while sign-in protection is on (/auth/status has a challenge).
      * @param setupInputBody 
      * @param userAgent  (optional)
      * @return ApiResponse<SignIn?>

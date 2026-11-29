@@ -35,6 +35,7 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param createdAt
+ * @param credentialId The passkey's credential ID, base64url, as the browser knows it.
  * @param here It works at the address this request came to.
  * @param id Names the passkey in renamePasskey and removePasskey.
  * @param name
@@ -48,6 +49,10 @@ data class Passkey (
 
     @SerialName(value = "createdAt")
     val createdAt: kotlin.String,
+
+    /* The passkey's credential ID, base64url, as the browser knows it. */
+    @SerialName(value = "credentialId")
+    val credentialId: kotlin.String,
 
     /* It works at the address this request came to. */
     @SerialName(value = "here")

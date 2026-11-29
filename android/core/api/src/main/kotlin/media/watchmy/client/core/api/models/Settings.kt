@@ -26,6 +26,7 @@ package media.watchmy.client.core.api.models
 import media.watchmy.client.core.api.models.ActivitySettings
 import media.watchmy.client.core.api.models.Capabilities
 import media.watchmy.client.core.api.models.CastSettings
+import media.watchmy.client.core.api.models.ChallengeSettings
 import media.watchmy.client.core.api.models.HardwareDiagnostic
 import media.watchmy.client.core.api.models.Info
 import media.watchmy.client.core.api.models.Inventory
@@ -59,6 +60,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param tmdbConfigured
  * @param turnstile
  * @param capabilities
+ * @param challenge
  * @param configFile Where this server reads its config file, when that is not config.yaml in the data folder (WATCHMYMEDIA_CONFIG, as the Linux packages set it). A backup holds it as config.yaml, and after a restore it goes back there. Absent otherwise and on older servers.
  * @param hardwareAdapters
  * @param hardwareDiagnostics Bounded results of transcoder probes, including failures. Admin-only; synthetic inputs, never library files.
@@ -119,6 +121,9 @@ data class Settings (
 
     @SerialName(value = "capabilities")
     val capabilities: Capabilities? = null,
+
+    @SerialName(value = "challenge")
+    val challenge: ChallengeSettings? = null,
 
     /* Where this server reads its config file, when that is not config.yaml in the data folder (WATCHMYMEDIA_CONFIG, as the Linux packages set it). A backup holds it as config.yaml, and after a restore it goes back there. Absent otherwise and on older servers. */
     @SerialName(value = "configFile")

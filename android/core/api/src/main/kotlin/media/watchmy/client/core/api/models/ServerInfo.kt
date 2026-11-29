@@ -38,10 +38,11 @@ import kotlinx.serialization.encoding.Encoder
  * @param id Stable random ID; apps remember servers by it, not by address.
  * @param name Shown in apps' server lists; set under Settings.
  * @param setupRequired No account exists yet; finish setup in a browser.
- * @param turnstile Password sign-in needs a Cloudflare Turnstile check, which only the web page can show: sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone).
+ * @param turnstile Password sign-in needs a check that only the web page can show (sign-in protection: Cloudflare Turnstile or Google reCAPTCHA, whichever is on): sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone).
  * @param version
  * @param castAppId The Google Cast receiver application the web UI launches; absent when it shows no Cast button.
  * @param casting The server issues cast tokens (POST /auth/cast-token), so apps may offer casting.
+ * @param challenge Which check turnstile is: turnstile or recaptcha. A plain string; ignore values you don't know. Absent while sign-in protection is off, and on older servers.
  * @param host The platform a container install runs on, when the server can tell: unraid. Settings word updates and GPU setup for it. Absent otherwise and on older servers.
  * @param install How the server was installed: macos-app, windows-app, docker, deb, rpm or binary. The web words folder permissions and GPU setup for it. A plain string: ignore values you don't know. Absent on older servers.
  * @param passkeys Someone has a passkey for the address this request came to. Passkeys work in a browser only, so apps offer to sign in through the server's own page (/auth/pair, opening linkPath), where a passkey or the password works. Absent on older servers and while passkeys are off.
@@ -67,7 +68,7 @@ data class ServerInfo (
     @SerialName(value = "setupRequired")
     val setupRequired: kotlin.Boolean,
 
-    /* Password sign-in needs a Cloudflare Turnstile check, which only the web page can show: sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone). */
+    /* Password sign-in needs a check that only the web page can show (sign-in protection: Cloudflare Turnstile or Google reCAPTCHA, whichever is on): sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone). */
     @SerialName(value = "turnstile")
     val turnstile: kotlin.Boolean,
 
@@ -81,6 +82,10 @@ data class ServerInfo (
     /* The server issues cast tokens (POST /auth/cast-token), so apps may offer casting. */
     @SerialName(value = "casting")
     val casting: kotlin.Boolean? = null,
+
+    /* Which check turnstile is: turnstile or recaptcha. A plain string; ignore values you don't know. Absent while sign-in protection is off, and on older servers. */
+    @SerialName(value = "challenge")
+    val challenge: kotlin.String? = null,
 
     /* The platform a container install runs on, when the server can tell: unraid. Settings word updates and GPU setup for it. Absent otherwise and on older servers. */
     @SerialName(value = "host")

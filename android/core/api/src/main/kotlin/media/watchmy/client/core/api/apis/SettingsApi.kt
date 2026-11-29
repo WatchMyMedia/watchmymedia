@@ -28,6 +28,7 @@ import okhttp3.Call
 import okhttp3.HttpUrl
 
 import media.watchmy.client.core.api.models.BrowseResult
+import media.watchmy.client.core.api.models.CheckChallengeInputBody
 import media.watchmy.client.core.api.models.CheckTurnstileInputBody
 import media.watchmy.client.core.api.models.ErrorModel
 import media.watchmy.client.core.api.models.Info
@@ -140,6 +141,80 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/api/settings/browse",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/settings/challenge/check
+     * Check a sign-in check&#39;s token with the saved keys (admin)
+     * For trying the widget from Settings: verifies a token as sign-in would, with whichever check is on, without signing in.
+     * @param checkChallengeInputBody 
+     * @return TestResult
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun checkChallenge(checkChallengeInputBody: CheckChallengeInputBody) : TestResult = withContext(Dispatchers.IO) {
+        val localVarResponse = checkChallengeWithHttpInfo(checkChallengeInputBody = checkChallengeInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as TestResult
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/settings/challenge/check
+     * Check a sign-in check&#39;s token with the saved keys (admin)
+     * For trying the widget from Settings: verifies a token as sign-in would, with whichever check is on, without signing in.
+     * @param checkChallengeInputBody 
+     * @return ApiResponse<TestResult?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun checkChallengeWithHttpInfo(checkChallengeInputBody: CheckChallengeInputBody) : ApiResponse<TestResult?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = checkChallengeRequestConfig(checkChallengeInputBody = checkChallengeInputBody)
+
+        return@withContext request<CheckChallengeInputBody, TestResult>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation checkChallenge
+     *
+     * @param checkChallengeInputBody 
+     * @return RequestConfig
+     */
+    fun checkChallengeRequestConfig(checkChallengeInputBody: CheckChallengeInputBody) : RequestConfig<CheckChallengeInputBody> {
+        val localVariableBody = checkChallengeInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/settings/challenge/check",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -293,8 +368,8 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
 
     /**
      * POST /api/settings/turnstile/check
-     * Check a Turnstile token with the saved keys (admin)
-     * For trying the widget from Settings: verifies a token as sign-in would, without signing in.
+     * Check a sign-in check&#39;s token with the saved keys (admin)
+     * checkChallenge, for clients that know only Turnstile; it checks with whichever check is on.
      * @param checkTurnstileInputBody 
      * @return TestResult
      * @throws IllegalStateException If the request is not correctly configured
@@ -325,8 +400,8 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
 
     /**
      * POST /api/settings/turnstile/check
-     * Check a Turnstile token with the saved keys (admin)
-     * For trying the widget from Settings: verifies a token as sign-in would, without signing in.
+     * Check a sign-in check&#39;s token with the saved keys (admin)
+     * checkChallenge, for clients that know only Turnstile; it checks with whichever check is on.
      * @param checkTurnstileInputBody 
      * @return ApiResponse<TestResult?>
      * @throws IllegalStateException If the request is not correctly configured
@@ -934,7 +1009,7 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * PUT /api/settings
      * Change server settings (admin)
-     * Stored values take effect immediately. Remote admin and Turnstile configured in config.yaml or the environment cannot be changed here.
+     * Stored values take effect immediately. Remote admin and sign-in protection configured in config.yaml or the environment cannot be changed here.
      * @param updateSettingsInputBody 
      * @return Settings
      * @throws IllegalStateException If the request is not correctly configured
@@ -966,7 +1041,7 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * PUT /api/settings
      * Change server settings (admin)
-     * Stored values take effect immediately. Remote admin and Turnstile configured in config.yaml or the environment cannot be changed here.
+     * Stored values take effect immediately. Remote admin and sign-in protection configured in config.yaml or the environment cannot be changed here.
      * @param updateSettingsInputBody 
      * @return ApiResponse<Settings?>
      * @throws IllegalStateException If the request is not correctly configured

@@ -34,9 +34,9 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * @param disabled auth.turnstile.disabled (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED) turns it off whatever keys are set.
- * @param enabled Password sign-in and setup need the check now.
- * @param fromConfig The keys come from config.yaml or the environment (auth.turnstile) and cannot be changed here.
+ * @param disabled auth.turnstile.disabled or auth.recaptcha.disabled (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED, WATCHMYMEDIA_AUTH_RECAPTCHA_DISABLED) turns sign-in protection off whatever keys are set.
+ * @param enabled Password sign-in and setup need Cloudflare Turnstile now.
+ * @param fromConfig Sign-in protection's keys come from config.yaml or the environment (auth.turnstile or auth.recaptcha) and cannot be changed here.
  * @param secretKeyHint Last four characters of the secret key.
  * @param siteKey
  */
@@ -44,15 +44,15 @@ import kotlinx.serialization.encoding.Encoder
 
 data class TurnstileSettings (
 
-    /* auth.turnstile.disabled (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED) turns it off whatever keys are set. */
+    /* auth.turnstile.disabled or auth.recaptcha.disabled (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED, WATCHMYMEDIA_AUTH_RECAPTCHA_DISABLED) turns sign-in protection off whatever keys are set. */
     @SerialName(value = "disabled")
     val disabled: kotlin.Boolean,
 
-    /* Password sign-in and setup need the check now. */
+    /* Password sign-in and setup need Cloudflare Turnstile now. */
     @SerialName(value = "enabled")
     val enabled: kotlin.Boolean,
 
-    /* The keys come from config.yaml or the environment (auth.turnstile) and cannot be changed here. */
+    /* Sign-in protection's keys come from config.yaml or the environment (auth.turnstile or auth.recaptcha) and cannot be changed here. */
     @SerialName(value = "fromConfig")
     val fromConfig: kotlin.Boolean,
 
