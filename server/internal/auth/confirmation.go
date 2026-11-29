@@ -69,24 +69,35 @@ func (s *Service) Confirmed(u User) bool {
 // made with a passkey (ConfirmPasskey), which may stand in for the current
 // password when it is changed.
 func (s *Service) ConfirmedByPasskey(u User) bool {
-	s.grantMu.Lock()
-	defer s.grantMu.Unlock()
-	s.pruneConfirmations()
-	c, ok := s.confirmed[u.SignInID]
-	return ok && c.userID == u.ID && c.passkey
+	c, ok := s.Confirmation(u)
+	return ok && c.ByPasskey
 }
 
 // ConfirmedUntil is when this sign-in's live password confirmation runs
 // out, and false when it has none.
 func (s *Service) ConfirmedUntil(u User) (time.Time, bool) {
+	c, ok := s.Confirmation(u)
+	return c.Until, ok
+}
+
+// ConfirmationInfo is a sign-in's live confirmation: when it runs out, and
+// whether a passkey made it.
+type ConfirmationInfo struct {
+	Until     time.Time
+	ByPasskey bool
+}
+
+// Confirmation is this sign-in's live confirmation, and false when it has
+// none, read under grantMu once: auth status asked three times.
+func (s *Service) Confirmation(u User) (ConfirmationInfo, bool) {
 	s.grantMu.Lock()
 	defer s.grantMu.Unlock()
 	s.pruneConfirmations()
 	c, ok := s.confirmed[u.SignInID]
 	if !ok || c.userID != u.ID {
-		return time.Time{}, false
+		return ConfirmationInfo{}, false
 	}
-	return c.expires, true
+	return ConfirmationInfo{Until: c.expires, ByPasskey: c.passkey}, true
 }
 
 // Called with grantMu held. No background worker or durable secrets are needed.

@@ -48,7 +48,7 @@ Under `internal/`:
 | `upload` | Production remote media upload accounting, start reservations, bounded response pacing and download priority. The API middleware covers old/anonymous media routes too; `streamtest` remains fixture-only. |
 | `ffexec` | Runs every ffmpeg and ffprobe: its own process group, killed with the server, the end of stderr kept |
 | `activity` | Plays now, history and statistics, with hand-written SQL tuned by `make bench` |
-| `auth`, `challenge`, `turnstile`, `recaptcha`, `netguard` | Accounts, device sessions and pairing; sign-in protection, the bot check before a password is tried: `challenge` holds the `Provider` interface, the shared errors and siteverify call, and `Gate`, the one place that knows which check is on (at most one: saving one's keys clears the other's in one write), with Google's monthly count (`Meter`); `turnstile` (Cloudflare) and `recaptcha` (Google's v2 checkbox, whose "Over free quota" reply is refused though it says the token passed) are the providers; the real client address behind trusted proxies, and where admin and setup work |
+| `auth`, `challenge`, `turnstile`, `recaptcha`, `netguard` | Accounts, device sessions and pairing; sign-in protection, the bot check before a password is tried: `challenge` holds the `Provider` interface, the shared errors, the siteverify client both providers embed (`Verifier`: what is sent, how a reply decides a token, no redirects), and `Gate`, the one place that knows which check is on (at most one: saving one's keys clears the other's in one write), with Google's monthly count (`Meter`); `turnstile` (Cloudflare) and `recaptcha` (Google's v2 checkbox, whose "Over free quota" reply is refused though it says the token passed) configure it with their endpoint, words and codes; the real client address behind trusted proxies (`netguard.ClientIP`), and where admin and setup work |
 | `passkey`, `internal/passkey/passkeytest` | Passkeys: the only package that imports go-webauthn (the site a ceremony belongs to, read from the browser's Origin; the options; the checks on a reply), and a software authenticator for tests. The ceremonies, the "has passkeys" answer per site and the passkey routes are in `auth` (`passkeys.go`) and `api` (`passkeys.go`) |
 | `segments`, `subtitles`, `opensubtitles` | Intro and credits detection; subtitles from files and OpenSubtitles |
 | `trickplay` | Seek thumbnails: the background job that makes the JPEG sheets under `<data_dir>/trickplay`, their versions and the sweep, and the I-frame track VOD master playlists offer Apple TV, made from the sheets on first request |
@@ -67,7 +67,11 @@ Under `internal/`:
 `doc:` tags on fields; the generated clients use the operation IDs and field
 names, so treat them as public. New reply fields take `required:"false"`. Bump
 `APILevel` in `internal/api/system.go` for changes the apps must know about. Then
-`make gen-api` and the Swift client steps in the root file.
+`make gen-api` and the Swift client steps in the root file. A refusal that
+clients act on differently from its neighbours carries a problem type from
+`internal/api/problems.go` (`problem`), with its status and words unchanged;
+clients read the type, never the words, and `TestRefusalsCarryTheirProblemType`
+makes each refusal.
 
 **Admin routes.** Wrap an admin-only operation in `adminOp` (`internal/api/auth.go`)
 rather than checking inside the handler: it refuses members and admins
@@ -84,7 +88,9 @@ writes a browser makes for another site, which the session cookie would
 sign in. Three kinds pass: from the Cast receiver origins while casting is
 on; any request with an `Authorization: Bearer` token, as the Samsung TV
 app sends from its `file://` page; and starting and claiming a pairing,
-which carry no credentials. The bearer exemption is safe only because such
+which carry no credentials (a start from another site's page counts apart
+from the address's own, `fromOtherSitesPage`, so a page can't use up its
+visitors' starts). The bearer exemption is safe only because such
 a request is signed in by its token alone (`auth.TokenFrom`): a bad bearer
 is a 401, never the cookie's user. Keep it so, and keep other schemes
 (a proxy's Basic sign-in, which browsers repeat on their own) under the

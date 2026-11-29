@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -29,6 +30,9 @@ var (
 	ErrOverQuota = fmt.Errorf("the free checks for this month are used up: %w", ErrUnavailable)
 	// ErrBadSecret means the provider does not know the secret key.
 	ErrBadSecret = errors.New("the secret key was refused")
+	// ErrNotSent marks an ErrRejected for a token refused without asking
+	// the provider (Sendable): it cost none of a provider's free checks.
+	ErrNotSent = errors.New("not shaped like a token, so not sent")
 )
 
 // Failure is one kind of failure in a provider's words, which visitors and
@@ -106,9 +110,16 @@ type Sources struct {
 	Script, Frame, Connect []string
 }
 
+// tokenChars are the characters Cloudflare's and Google's tokens are made
+// of: base64url, and Turnstile's dots.
+var tokenChars = regexp.MustCompile(`^[A-Za-z0-9_.-]*$`)
+
 // Sendable trims a token and says whether it is worth asking the provider
-// about: an empty token, or one longer than max, is refused without a call.
-func Sendable(token string, max int) (string, bool) {
+// about: one shorter than minLen or longer than maxLen, or with a
+// character no token has, is refused without a call. Each call costs a
+// check, and for Google one of the month's free ones, so junk sent as a
+// token must not reach it.
+func Sendable(token string, minLen, maxLen int) (string, bool) {
 	token = strings.TrimSpace(token)
-	return token, token != "" && len(token) <= max
+	return token, len(token) >= max(minLen, 1) && len(token) <= maxLen && tokenChars.MatchString(token)
 }

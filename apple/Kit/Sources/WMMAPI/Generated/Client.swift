@@ -697,7 +697,7 @@ public struct Client: APIProtocol {
     }
     /// Sign the device behind a code in as yourself
     ///
-    /// The device receives its token on its next poll. Wrong codes count like failed sign-ins.
+    /// The device receives its token on its next poll. Wrong codes count like failed sign-ins. With endSession, this browser is signed out once the device is.
     ///
     /// - Remark: HTTP `POST /api/auth/pair/{code}/approve`.
     /// - Remark: Generated from `#/paths//api/auth/pair/{code}/approve/post(approvePairing)`.
@@ -721,7 +721,18 @@ public struct Client: APIProtocol {
                     in: &request.headerFields,
                     contentTypes: input.headers.accept
                 )
-                return (request, nil)
+                let body: OpenAPIRuntime.HTTPBody?
+                switch input.body {
+                case .none:
+                    body = nil
+                case let .json(value):
+                    body = try converter.setOptionalRequestBodyAsJSON(
+                        value,
+                        headerFields: &request.headerFields,
+                        contentType: "application/json; charset=utf-8"
+                    )
+                }
+                return (request, body)
             },
             deserializer: { response, responseBody in
                 switch response.status.code {
@@ -2320,6 +2331,13 @@ public struct Client: APIProtocol {
                     explode: false,
                     name: "arranged",
                     value: input.query.arranged
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: false,
+                    name: "emptyRows",
+                    value: input.query.emptyRows
                 )
                 converter.setAcceptHeader(
                     in: &request.headerFields,

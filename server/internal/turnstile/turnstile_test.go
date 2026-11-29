@@ -73,8 +73,13 @@ func TestVerify(t *testing.T) {
 	if err := v.VerifyWith(ctx, passSecret, string(make([]byte, maxTokenLen+1)), ""); !errors.Is(err, ErrRejected) {
 		t.Errorf("huge token -> %v", err)
 	}
+	for _, junk := range []string{"x", "junk", "not a token, not one at all"} {
+		if err := v.VerifyWith(ctx, passSecret, junk, ""); !errors.Is(err, ErrRejected) || !errors.Is(err, challenge.ErrNotSent) {
+			t.Errorf("%q -> %v", junk, err)
+		}
+	}
 	if len(seen) != n {
-		t.Error("asked Cloudflare about a missing token")
+		t.Error("asked Cloudflare about a missing or malformed token")
 	}
 
 	if err := v.VerifyWith(ctx, failSecret, DummyToken, ""); !errors.Is(err, ErrRejected) {
