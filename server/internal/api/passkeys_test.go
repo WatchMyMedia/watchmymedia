@@ -320,7 +320,9 @@ func TestPasskeyBelongsToItsSite(t *testing.T) {
 
 	// Addresses where browsers allow no passkey, and a request with no
 	// Origin, as an app or a script sends.
-	for _, o := range []string{"http://media.example.com", "https://192.168.1.20:27587", "http://192.168.1.20:27587", "https://[fd00::1]"} {
+	// A name of one label, which the WebAuthn library refuses as a site,
+	// is the same answer, not a 500.
+	for _, o := range []string{"http://media.example.com", "https://192.168.1.20:27587", "http://192.168.1.20:27587", "https://[fd00::1]", "https://nas", "https://nas:8443"} {
 		e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, o), http.StatusUnprocessableEntity)
 	}
 	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, ""), http.StatusUnprocessableEntity)

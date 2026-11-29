@@ -60,6 +60,13 @@ func SiteFromOrigin(origin string) (Site, error) {
 	if host == "" {
 		return Site{}, ErrSite
 	}
+	// The library takes as a site only what WebAuthn calls a valid domain:
+	// localhost, or a name of two labels or more in ASCII. A name it would
+	// refuse, such as https://nas, is a page where passkeys can't be used,
+	// not the server's error (it was a 500).
+	if protocol.ValidateRPID(host) != nil {
+		return Site{}, ErrSite
+	}
 	switch u.Scheme {
 	case "https":
 	case "http":
