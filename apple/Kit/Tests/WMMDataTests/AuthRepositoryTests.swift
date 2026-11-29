@@ -235,6 +235,37 @@ struct AuthRepositoryTests {
         #expect(auth.user == nil)
     }
 
+    /// The review of 2026-11-29: a claim that came back approved after the
+    /// pairing was given up (a resized iPad window swapped the sign-in
+    /// screens) was dropped, and its sign-in stayed on the server with
+    /// nobody holding it. The claim on its way is read, and its sign-in ended.
+    @Test func aCodeApprovedAsThePairingIsGivenUpIsSignedOutOnTheServer() async throws {
+        try await h.select()
+        h.clock.now = Date(timeIntervalSince1970: 1_793_294_000)
+        let gate = ReplyGate()
+        let approved = #"{"status":"approved","user":{"id":2,"name":"viewer","isAdmin":false},"sessionId":"9b4","token":"tok-paired"}"#
+        h.server.respondAsync { request in
+            switch "\(request.httpMethod ?? "GET") \(request.url?.path ?? "")" {
+            case "POST /api/auth/pair": return (200, Data(Fixtures.pairStart.utf8))
+            case "POST /api/auth/pair/claim":
+                await gate.wait()
+                return (200, Data(approved.utf8))
+            case "POST /api/auth/logout": return (204, Data())
+            default: return (404, Data())
+            }
+        }
+        let watching = Task { for await _ in auth.pair() {} }
+        #expect(await eventually { h.router.requests("POST /api/auth/pair/claim").count == 1 })
+        watching.cancel()
+        await watching.value
+        await gate.release()
+
+        #expect(await eventually { h.router.requests("POST /api/auth/logout").count == 1 })
+        #expect(try h.router.last("POST /api/auth/logout").value(forHTTPHeaderField: "Authorization") == "Bearer tok-paired")
+        #expect(auth.user == nil, "this device isn't signed in by it")
+        #expect(h.router.requests("POST /api/auth/pair/claim").count == 1, "and asks no more")
+    }
+
     @Test func thePhoneLooksUpAndApprovesACode() async throws {
         try await h.signIn()
         let info = #"{"code":"BPEULY","name":"Living room TV","product":"WatchMyMedia for Android TV","platform":"androidtv","version":"0.1.0","model":"Chromecast with Google TV","ip":"192.168.1.31","expiresAt":"2026-10-29T17:20:20Z","approved":%@}"#

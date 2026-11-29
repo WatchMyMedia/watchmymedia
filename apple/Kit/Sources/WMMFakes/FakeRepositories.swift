@@ -271,7 +271,8 @@ public final class FakeAuthRepository: AuthRepository {
                 continuation.yield(.waiting(code))
                 if let waitForPairingApproval { await waitForPairingApproval() }
                 else { try? await Task.sleep(for: pairingApproval) }
-                guard keep(account, context: context) else { return continuation.finish() }
+                // A code given up (another way in, another server) signs nobody in.
+                guard !Task.isCancelled, keep(account, context: context) else { return continuation.finish() }
                 continuation.yield(.approved(account))
                 continuation.finish()
             }

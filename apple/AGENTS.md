@@ -223,7 +223,13 @@ server, and on iPad in both a regular and a compact width.
     in the view tree and the layout only frames and moves it
     (`PlayerArrangement`). The same goes for anything open across a fold: a
     question shown as an alert when wide and an action sheet when compact
-    keeps the form it opened in, or the fold drops it.
+    keeps the form it opened in, or the fold drops it. A fold, like a
+    resized iPad window, swaps the iPhone and iPad sign-in screens, so
+    sign-in's pairing runs in its model (`SignInModel.followPairing()`,
+    which the kept `SignInForm` stops) and the server's page in the in-app
+    Safari is the model's `serverPage`, shown from `RootView`: run in a
+    screen's task and shown from its card, the code was replaced and the
+    page closed.
   - Upright, the tab bar's bottom inset (83 pt) reads 0 inside a view that
     ignores the safe area; read it outside with `onGeometryChange`.
   - Simulator: the Duo needs the runtime

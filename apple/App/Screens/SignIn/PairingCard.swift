@@ -8,12 +8,14 @@ import WMMUI
 /// passkey works only in a browser): the code, the server's sign-in page in
 /// an in-app Safari, and the wait for approval. The phone signs itself in
 /// once the code is approved there, and the page closes. After a passkey,
-/// "Use a password instead" goes back to the form.
+/// "Use a password instead" goes back to the form. The page is the model's
+/// (``SignInModel/serverPage``), shown by whoever keeps the model: the root
+/// for sign-in, whose screens a resized iPad window swaps, and Add a
+/// server's step for its own.
 struct PairingCard: View {
     let model: SignInModel
     /// "iPhone" or "iPad".
     let family: String
-    @State private var page: URL?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -31,7 +33,7 @@ struct PairingCard: View {
             switch model.pairing {
             case .waiting(let code):
                 CodeBoxes(code: code.code)
-                Button("Open the sign-in page") { page = code.linkURL }
+                Button("Open the sign-in page") { model.openServerPage() }
                     .buttonStyle(PrimaryButtonStyle())
                 TimelineView(.periodic(from: .now, by: 10)) { context in
                     HStack(spacing: 8) {
@@ -76,10 +78,6 @@ struct PairingCard: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.separator))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Sign in by pairing")
-        .inAppSafari(url: $page)
-        .onChange(of: model.pairing) { _, state in
-            if case .approved = state { page = nil }
-        }
     }
 
     /// Back to the password form, after "Sign in with a passkey".

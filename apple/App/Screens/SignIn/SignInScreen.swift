@@ -47,7 +47,9 @@ struct SignInContent: View {
         Group {
             if pane { paneLayout } else { phoneLayout }
         }
-        .task(id: model.codeSignIn ? model.pairingRun : -1) { await model.pair() }
+        // The model runs the code's pairing, not this screen: a resized iPad window or a
+        // folded iPhone Duo swaps the iPhone and iPad screens, and the code and its page stay.
+        .onChange(of: model.codeSignIn ? model.pairingRun : -1, initial: true) { model.followPairing() }
         .task { await debugPairing() }
         .onDisappear { signInTask?.cancel() }
     }

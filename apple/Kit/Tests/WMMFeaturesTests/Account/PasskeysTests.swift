@@ -64,16 +64,90 @@ import WMMModel
             == "Sign in on the page that opens, with a passkey or your password. Check that it shows this code, then approve. This iPhone signs in by itself.")
     }
 
-    @Test func usePasswordInsteadGoesBackToTheForm() {
-        let model = signIn(on: server())
+    @Test func usePasswordInsteadGoesBackToTheForm() async {
+        let auth = ScriptedAuth()
+        auth.pairingScripts = [.init(states: [.starting, .waiting(pairingCode("K7M4PQ"))], hangs: true)]
+        let model = signIn(on: server(), auth: auth)
+        model.followPairing()
         model.name = "sam"
         model.usePasskey()
+        #expect(await eventually { model.waitingCode != nil })
+        model.openServerPage()
+        #expect(model.serverPage != nil)
+
         model.usePassword()
         #expect(!model.usingPasskey)
         #expect(!model.codeSignIn)
         #expect(model.pairing == nil)
+        #expect(model.serverPage == nil, "the page for the code closes")
+        #expect(await eventually { auth.pairingsEnded == 1 }, "and the code given up stops being polled")
+        #expect(auth.pairingsStarted == 1)
         #expect(model.offersPasskey, "and the button is there again")
         #expect(model.name == "sam", "what was typed stays")
+    }
+
+    /// The review of 2026-11-29: resizing the iPad window or folding an
+    /// iPhone Duo swaps the sign-in screens, and the pairing each ran in its
+    /// own task ended with it: the page closed and the code was replaced.
+    @Test func theCodeAndItsPageOutliveTheScreensThatShowThem() async {
+        let auth = ScriptedAuth()
+        auth.pairingScripts = [.init(states: [.starting, .waiting(pairingCode("K7M4PQ"))], hangs: true)]
+        let model = signIn(on: server(), auth: auth)
+        model.followPairing()
+        model.usePasskey()
+        #expect(await eventually { model.waitingCode?.code == "K7M4PQ" })
+        model.openServerPage()
+
+        // The iPad's screen goes and the iPhone's comes, and asks again.
+        model.followPairing()
+        #expect(auth.pairingsStarted == 1, "the same pairing")
+        #expect(auth.pairingsEnded == 0)
+        #expect(model.waitingCode?.code == "K7M4PQ")
+        #expect(model.serverPage == URL(string: "https://home.watchmy.media/link?code=K7M4PQ"))
+
+        model.newCode()
+        #expect(model.serverPage == nil, "a new code closes the old one's page")
+        #expect(await eventually { auth.pairingsStarted == 2 && auth.pairingsEnded == 1 })
+    }
+
+    @Test func approvedThereThePageClosesAndThePhoneIsSignedIn() async {
+        let (release, approve) = AsyncStream.makeStream(of: Void.self)
+        let servers = FakeServerRepository(signedIn: false)
+        servers.offerPasskeys()
+        let auth = FakeAuthRepository(signedIn: false, servers: servers, pairingDelay: { for await _ in release { return } })
+        let form = SignInForm()
+        let model = form.model(servers: servers, auth: auth)
+        model.followPairing()
+        model.usePasskey()
+        #expect(await eventually { model.waitingCode != nil })
+        model.openServerPage()
+        #expect(form.current?.serverPage != nil, "the root shows the kept form's page")
+
+        approve.finish()
+        #expect(await eventually { model.pairing == .approved(User(id: 1, name: "Sam", isAdmin: true)) })
+        #expect(model.serverPage == nil)
+        #expect(auth.user?.name == "Sam")
+    }
+
+    @Test func aFormForgottenStopsItsPairingAndClosesItsPage() async {
+        let auth = ScriptedAuth()
+        auth.pairingScripts = [.init(states: [.starting, .waiting(pairingCode("K7M4PQ"))], hangs: true)]
+        let servers = TestServers()
+        servers.current = SavedServer(server: server(), userName: nil, signedIn: false, lastUsedAt: .now)
+        let form = SignInForm()
+        let model = form.model(servers: servers, auth: auth)
+        model.followPairing()
+        model.usePasskey()
+        #expect(await eventually { model.waitingCode != nil })
+        model.openServerPage()
+
+        // Another server chosen: its form is a new one.
+        servers.current = SavedServer(server: Server(id: "srv-2", name: "Cabin", baseURL: Self.named, version: "2.4.0", apiLevel: 36), userName: nil,
+                                      signedIn: false, lastUsedAt: .now)
+        #expect(form.model(servers: servers, auth: auth) !== model)
+        #expect(model.serverPage == nil)
+        #expect(await eventually { auth.pairingsEnded == 1 })
+        #expect(form.current?.serverPage == nil)
     }
 
     @Test func noPasskeyWhereNoneIsOffered() {

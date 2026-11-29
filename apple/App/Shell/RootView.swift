@@ -137,6 +137,7 @@ struct RootView: View {
         }
         .environment(flow)
         .groundBackground()
+        .inAppSafari(url: signInPage)
         .animation(.default, value: services.auth.user)
         .animation(.default, value: flow.choosingServer)
         .onChange(of: account) { old, _ in
@@ -221,6 +222,17 @@ struct RootView: View {
                 await notifier.reschedule([])
             }
         }
+    }
+
+    /// The server's sign-in page while the sign-in form's code waits on it,
+    /// shown from here: a resized iPad window or a folded iPhone Duo swaps
+    /// the iPhone and iPad sign-in screens, and a page either showed closed
+    /// with it. Read in `body`, so the root redraws when it opens or closes.
+    private var signInPage: Binding<URL?> {
+        guard services.auth.user == nil, services.servers.current != nil, flow.addingServer == nil else { return .constant(nil) }
+        let model = flow.signInModel(services)
+        let page = model.serverPage
+        return Binding(get: { page }, set: { model.serverPage = $0 })
     }
 
     private struct QuickActionsKey: Equatable {

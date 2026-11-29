@@ -85,7 +85,12 @@ final class RealAuthRepository: AuthRepository {
             if now() >= start.expiresAt { return emit(.expired) }
             let reply: Components.Schemas.PairingClaim
             do {
-                reply = try await api.call { try await $0.claimPairing(body: .json(claim)).ok.body.json }
+                // Not cancelled with the pairing: the server hands an approved
+                // code's sign-in out once, in this reply, so a reply on its way
+                // is always read, and one the pairing no longer wants is ended
+                // below rather than left on the server.
+                let claimed = Task { try await api.call { try await $0.claimPairing(body: .json(claim)).ok.body.json } }
+                reply = try await claimed.value
             } catch is CancellationError {
                 return
             } catch let error as APIError {
@@ -102,7 +107,16 @@ final class RealAuthRepository: AuthRepository {
             } catch {
                 return emit(.failed(error.displayMessage))
             }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else {
+                // Approved as the code was given up (another way in, another
+                // server): its sign-in is ended quietly, as keep() ends one it
+                // can't keep, rather than left signed in with nobody holding it.
+                if reply.status == .approved, let token = reply.token {
+                    let store = store
+                    Task { await store.signOutQuietly(serverID: server.id, baseURL: server.baseURL, token: token) }
+                }
+                return
+            }
             guard reply.status == .approved else { continue }
             guard let token = reply.token, let account = reply.user else {
                 return emit(.failed("The server approved the code but sent no sign-in. Update the server."))
