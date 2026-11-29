@@ -151,6 +151,18 @@ type Library struct {
 	LastScanErrorAt *string `json:"last_scan_error_at"`
 }
 
+type LibraryFolder struct {
+	ID              int64   `json:"id"`
+	LibraryID       int64   `json:"library_id"`
+	Path            string  `json:"path"`
+	Position        int64   `json:"position"`
+	LastScannedAt   *string `json:"last_scanned_at"`
+	LastScanError   *string `json:"last_scan_error"`
+	LastScanErrorAt *string `json:"last_scan_error_at"`
+	CreatedAt       string  `json:"created_at"`
+	UpdatedAt       string  `json:"updated_at"`
+}
+
 type LiveTvChannel struct {
 	ID          string `json:"id"`
 	SourceID    string `json:"source_id"`

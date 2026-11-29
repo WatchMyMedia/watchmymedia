@@ -9,6 +9,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/library"
 )
 
 // Paths a scan is asked for are not always spelled as the files on disk.
@@ -21,23 +22,7 @@ import (
 
 // below returns p relative to root, when p is root or below it. Names are
 // compared as NFC when the bytes differ.
-func below(root, p string) (string, bool) {
-	sep := string(filepath.Separator)
-	if p == root {
-		return "", true
-	}
-	if within(root, p) {
-		return strings.TrimPrefix(p[len(root):], sep), true
-	}
-	r, q := norm.NFC.String(root), norm.NFC.String(p)
-	if q == r {
-		return "", true
-	}
-	if within(r, q) {
-		return strings.TrimPrefix(q[len(r):], sep), true
-	}
-	return "", false
-}
+func below(root, p string) (string, bool) { return library.Below(root, p) }
 
 // spell joins rel to root with each name spelled as on disk: the entry with
 // the same bytes if there is one, else the one that is the same text in
