@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from '../../../src/api/client'
 import { askAt34 } from '../../session/peerRegistry'
+import type { PeerServer } from '../../session/peers'
 import { chosenCopies, titleKey } from '../../session/chosenCopies'
 import { serverHeading } from '../details/copies'
 import { COPY_MS, useSlow, within } from '../details/useCopies'
@@ -416,6 +417,9 @@ function EmptyHome({ libraries, liveTV, onRetry }: { libraries: components['sche
   </ProblemScreen>
 }
 
+const NO_PEERS: PeerServer[] = []
+const peerHomeKey = (id: string) => ['peer', id, 'home', 'arranged']
+
 /**
  * Home (route `home`): the server's rows in the person's order
  * (`GET /api/home?arranged=true`), one a screen, with the hero first and
@@ -430,25 +434,31 @@ function EmptyHome({ libraries, liveTV, onRetry }: { libraries: components['sche
  */
 function usePeerHomes(on: boolean) {
   const peers = usePeers()
-  const asked = on ? peers : []
-  const results = useQueries({
+  const asked = on ? peers : NO_PEERS
+  const queryClient = useQueryClient()
+  // One answer for every server, which useQueries keeps the same objects while nothing in it changed: the rows
+  // merged from it, More to watch and its cards are then worked out again only when a server's Home did.
+  const { homes, pending, failed } = useQueries({
     queries: asked.map((peer) => ({
-      queryKey: ['peer', peer.id, 'home', 'arranged'],
+      queryKey: peerHomeKey(peer.id),
       queryFn: async ({ signal }: { signal: AbortSignal }) =>
         (await within(COPY_MS, signal, (s) => askAt34(peer, s, async (api, s2) => unwrap(await api.GET('/api/home', { params: { query: { arranged: true } }, signal: s2 }))))) ?? null,
       retry: false,
       staleTime: 30_000,
     })),
+    combine: (results) => ({
+      homes: asked.flatMap((peer, i): PeerHome[] => { const home = results[i]?.data; return home ? [{ server: { id: peer.id, name: peer.name }, home }] : [] }),
+      pending: asked.flatMap((peer, i) => (results[i]?.isPending ? [serverHeading(peer.name)] : [])),
+      failed: asked.flatMap((peer, i) => (results[i]?.isError ? [{ id: peer.id, name: serverHeading(peer.name) }] : [])),
+    }),
   })
-  const homes: PeerHome[] = asked.flatMap((peer, i) => (results[i]?.data ? [{ server: { id: peer.id, name: peer.name }, home: results[i].data! }] : []))
-  const slow = useSlow(asked.filter((_, i) => results[i]?.isPending).map((p) => serverHeading(p.name)))
-  const failed = asked.flatMap((peer, i) => (results[i]?.isError ? [{ id: peer.id, name: serverHeading(peer.name) }] : []))
-  const retry = (id: string) => {
-    const i = asked.findIndex((p) => p.id === id)
-    if (i < 0) return
-    asked[i].forget()
-    void results[i].refetch()
-  }
+  const slow = useSlow(pending)
+  const retry = useCallback((id: string) => {
+    const peer = asked.find((p) => p.id === id)
+    if (!peer) return
+    peer.forget()
+    void queryClient.refetchQueries({ queryKey: peerHomeKey(id), exact: true })
+  }, [asked, queryClient])
   return { homes, slow, failed, retry }
 }
 
