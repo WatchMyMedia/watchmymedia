@@ -233,9 +233,8 @@ func playStart(ctx context.Context, deps Deps, r *http.Request, user auth.User, 
 	}
 	// Behind a proxy that is not trusted the client is unknown: no address,
 	// and the play counts as remote.
-	if info, ok := netguard.From(ctx); ok && !info.Proxied {
-		s.IP = info.IP
-	}
+	info, _ := netguard.From(ctx)
+	s.IP = info.Client()
 	s.Device = clientDevice(r, client)
 	return s
 }

@@ -3,9 +3,13 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
+
+	"watchmymedia/server/internal/netguard"
 )
 
 func TestPairing(t *testing.T) {
@@ -70,7 +74,7 @@ func TestPairing(t *testing.T) {
 
 func TestPairingLimits(t *testing.T) {
 	s, _ := setup(t)
-	ctx := context.Background()
+	ctx := from("192.0.2.1")
 	u, _ := s.CreateUser(ctx, "a", "pass1234", false)
 	approval, _ := pairingApprover(t, s, u)
 	for i := range pairStartsPerIP {
@@ -121,5 +125,69 @@ func TestPairingLimits(t *testing.T) {
 	s.pair.mu.Unlock()
 	if _, err := s.ClaimPairing(ctx, secret); !errors.Is(err, ErrPairingNotFound) {
 		t.Errorf("expired claim -> %v", err)
+	}
+}
+
+// Strangers filling the table of waiting pairings refused the household's
+// own TV a code (the review of 2026-11-29). A share is kept for devices at
+// home.
+func TestPairingTableKeepsRoomForHome(t *testing.T) {
+	s, _ := setup(t)
+	for i := range maxPairings - pairingsKeptForHome {
+		if _, _, _, err := s.StartPairing(from(fmt.Sprintf("2001:db8:%x::1", i)), Client{Name: "tv"}); err != nil {
+			t.Fatalf("start %d -> %v", i+1, err)
+		}
+	}
+	if _, _, _, err := s.StartPairing(from("2001:db8:ffff::1"), Client{Name: "tv"}); !errors.Is(err, ErrPairingBusy) {
+		t.Errorf("a stranger with the table full -> %v", err)
+	}
+	home := netguard.NewContext(t.Context(), netguard.Info{IP: netip.MustParseAddr("192.168.1.30"), Trusted: true, Home: true})
+	if _, _, _, err := s.StartPairing(home, Client{Name: "Living room TV"}); err != nil {
+		t.Errorf("the household's TV -> %v", err)
+	}
+}
+
+// A code approved with ApprovePairingThenSignOut that runs out unclaimed
+// signs the approving browser out too.
+func TestPairingApproverEndsWhenTheCodeRunsOut(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	u, _ := s.CreateUser(ctx, "a", "pass1234", false)
+	approval, g := pairingApprover(t, s, u)
+	code, secret, _, err := s.StartPairing(from("192.168.1.30"), Client{Name: "tablet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApprovePairingThenSignOut(approval, code); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ValidateSession(ctx, g.Token); err != nil {
+		t.Fatalf("signed out before the code ran out: %v", err)
+	}
+	s.pair.mu.Lock()
+	s.pair.byCode[code].ExpiresAt = time.Now().Add(-time.Second)
+	s.pair.mu.Unlock()
+	if err := s.Reap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ValidateSession(ctx, g.Token); !errors.Is(err, ErrUnauthenticated) {
+		t.Errorf("after the code ran out: %v", err)
+	}
+	if _, err := s.ClaimPairing(ctx, secret); !errors.Is(err, ErrPairingNotFound) {
+		t.Errorf("claim after it ran out -> %v", err)
+	}
+
+	// From a device's sign-in it is refused, and nothing is approved.
+	dg, err := s.CreateSession(ctx, u.ID, Client{Kind: KindDevice, Name: "tv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, _, _ = s.StartPairing(from("192.168.1.31"), Client{Name: "tablet"})
+	device := context.WithValue(context.Background(), sessionKey{}, dg.Token)
+	if _, err := s.ApprovePairingThenSignOut(device, code); !errors.Is(err, ErrEndFromDevice) {
+		t.Errorf("from a device -> %v", err)
+	}
+	if p, err := s.PendingPairing(device, code); err != nil || p.Approved {
+		t.Errorf("approved anyway: %+v %v", p, err)
 	}
 }

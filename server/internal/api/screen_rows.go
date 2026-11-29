@@ -71,7 +71,7 @@ type RowLayoutEntry struct {
 	Style  string `json:"style" doc:"As ScreenRow.style."`
 	Kind   string `json:"kind" doc:"builtin or list. A plain string."`
 	Hidden bool   `json:"hidden" doc:"The person hid it, or it is a list made for another screen and not placed here yet. Add a row offers the hidden rows."`
-	Shown  bool   `json:"shown" doc:"It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something."`
+	Shown  bool   `json:"shown" doc:"It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something, unless getHome is asked for emptyRows."`
 	Note   string `json:"note,omitempty" required:"false" example:"Nothing from this list is in your library yet" doc:"Why a row that is not hidden is not shown."`
 	ListID int64  `json:"listId,omitempty" required:"false"`
 	Owner  string `json:"owner,omitempty" required:"false" doc:"Lists: me (the person's own) or everyone (the household's)."`

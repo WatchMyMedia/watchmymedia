@@ -74,24 +74,38 @@ type RenamePasskeyInput struct {
 	}
 }
 
-// passkeyError gives each way a passkey operation fails its status. A reply
-// that doesn't sign in gets one answer whatever the reason, as a wrong
-// password does; the reason is logged at debug.
+// passkeyError gives each way a passkey operation fails its status and
+// problem type (problems.go). A reply that doesn't sign in gets the same
+// words whatever the reason, as a wrong password does, and the reason is
+// logged at debug; its type says only whether the passkey is unknown here,
+// which a browser needs to know before telling the password manager to
+// forget it.
 func passkeyError(ctx context.Context, deps Deps, err error) error {
 	switch {
-	case errors.Is(err, auth.ErrPasskeysOff), errors.Is(err, auth.ErrNoPasskey):
+	case errors.Is(err, auth.ErrPasskeysOff):
+		return problem(http.StatusNotFound, passkeysOffType, err.Error())
+	case errors.Is(err, auth.ErrNoPasskey):
 		return huma.Error404NotFound(err.Error())
-	case errors.Is(err, passkey.ErrSite), errors.Is(err, passkey.ErrNotVerified):
-		return huma.Error422UnprocessableEntity(err.Error())
+	case errors.Is(err, passkey.ErrSite):
+		return problem(http.StatusUnprocessableEntity, passkeyAddressType, err.Error())
+	case errors.Is(err, passkey.ErrNotVerified):
+		return problem(http.StatusUnprocessableEntity, passkeyNotVerifiedType, err.Error())
 	case errors.Is(err, auth.ErrConfirmFirst):
-		return &huma.ErrorModel{Type: confirmPasswordType, Title: "Forbidden", Status: http.StatusForbidden, Detail: err.Error()}
+		return problem(http.StatusForbidden, confirmPasswordType, err.Error())
 	case errors.Is(err, auth.ErrBrowserOnly):
-		return huma.Error403Forbidden(err.Error())
-	case errors.Is(err, auth.ErrCeremonyGone), errors.Is(err, auth.ErrPasskeyLimit), errors.Is(err, auth.ErrPasskeyTaken):
-		return huma.Error409Conflict(err.Error())
+		return problem(http.StatusForbidden, passkeyBrowserOnlyType, err.Error())
+	case errors.Is(err, auth.ErrCeremonyGone):
+		return problem(http.StatusConflict, passkeyCeremonyGoneType, err.Error())
+	case errors.Is(err, auth.ErrPasskeyLimit):
+		return problem(http.StatusConflict, passkeyLimitType, err.Error())
+	case errors.Is(err, auth.ErrPasskeyTaken):
+		return problem(http.StatusConflict, passkeyTakenType, err.Error())
+	case errors.Is(err, auth.ErrUnknownPasskey):
+		deps.Log.DebugContext(ctx, "passkey refused", "err", err)
+		return problem(http.StatusUnauthorized, passkeyUnknownType, passkey.ErrRejected.Error())
 	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, passkey.ErrRejected):
 		deps.Log.DebugContext(ctx, "passkey refused", "err", err)
-		return huma.Error401Unauthorized(passkey.ErrRejected.Error())
+		return problem(http.StatusUnauthorized, passkeyRefusedType, passkey.ErrRejected.Error())
 	case errors.Is(err, auth.ErrUnauthenticated):
 		return huma.Error401Unauthorized("sign in required")
 	}
@@ -115,6 +129,22 @@ func host(ctx context.Context, deps Deps) string {
 	return ""
 }
 
+// passkeyHost is the Host a request may be told "someone has a passkey
+// here" about, without signing in: only one where a browser could use a
+// passkey on this request, over HTTPS or at localhost from this machine.
+// Over plain HTTP a browser offers none, and the Host is whatever the
+// caller sent, so answering told anyone who could reach the server's port
+// whether a passkey exists for any name they cared to try (the review of
+// 2026-11-29). Through a proxy the name has to be one the proxy serves.
+func passkeyHost(ctx context.Context, deps Deps) string {
+	i, _ := netguard.From(ctx)
+	h := host(ctx, deps)
+	if i.HTTPS || i.Loopback() && (passkey.Site{ID: passkey.HostName(h)}).Localhost() {
+		return h
+	}
+	return ""
+}
+
 func options(id string, opts json.RawMessage) (*PasskeyOptionsOutput, error) {
 	out := &PasskeyOptionsOutput{Body: PasskeyOptions{Ceremony: id}}
 	return out, json.Unmarshal(opts, &out.Body.PublicKey)
@@ -128,13 +158,10 @@ func logPasskey(ctx context.Context, deps Deps, level slog.Level, msg string, u 
 }
 
 // clientForLog is the client's address and network class, or none for a
-// client behind a proxy the server doesn't trust.
+// client behind a proxy the server doesn't trust (netguard.ClientIP).
 func clientForLog(ctx context.Context) (ip, network string) {
 	i, _ := netguard.From(ctx)
-	if !i.Proxied && i.IP.IsValid() {
-		return i.IP.String(), netguard.Classify(i.IP)
-	}
-	return "", netguard.NetRemote
+	return netguard.ClientIP(ctx), netguard.Classify(i.Client())
 }
 
 // passkeyOp refuses the operation with a 503 when the server has no
@@ -205,8 +232,9 @@ func registerPasskeys(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &PasskeyListOutput{Body: PasskeyList{Items: make([]auth.Passkey, 0, len(rows)), Max: auth.MaxPasskeys}}
+		here := host(ctx, deps)
 		for _, p := range rows {
-			out.Body.Items = append(out.Body.Items, auth.PasskeyFrom(p, host(ctx, deps)))
+			out.Body.Items = append(out.Body.Items, auth.PasskeyFrom(p, here))
 		}
 		return out, nil
 	})
@@ -260,7 +288,7 @@ func registerPasskeys(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		p, err := deps.Auth.RenamePasskey(ctx, u.ID, in.ID, in.Body.Name)
+		p, err := deps.Auth.RenamePasskey(ctx, u, in.ID, in.Body.Name)
 		if err != nil {
 			return nil, passkeyError(ctx, deps, err)
 		}
@@ -278,10 +306,7 @@ func registerPasskeys(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		if u.Kind != auth.KindBrowser {
-			return nil, passkeyError(ctx, deps, auth.ErrBrowserOnly)
-		}
-		p, err := deps.Auth.RemovePasskey(ctx, u.ID, in.ID)
+		p, err := deps.Auth.RemovePasskey(ctx, u, in.ID)
 		if err != nil {
 			return nil, passkeyError(ctx, deps, err)
 		}

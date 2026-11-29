@@ -22,6 +22,8 @@ const (
 	// A made-up secret the fake knows: it passes goodToken only.
 	knownSecret = "6LfakeAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	goodToken   = "a-token-from-the-checkbox"
+	// A token shaped like one that the known secret rejects.
+	rejectedToken = "a-token-google-rejects"
 )
 
 // fake answers like Google's siteverify: the test secret passes every
@@ -104,11 +106,27 @@ func TestVerifyReplies(t *testing.T) {
 		// Over Google's free limit without billing, every token "passes".
 		{"over free quota", []reply{{200, `{"success":true,"score":0.9,"error-codes":["Over free quota"]}`}}, challenge.ErrOverQuota, true},
 		{"over free quota, failing", []reply{{200, `{"success":false,"error-codes":["Over free quota"]}`}}, challenge.ErrOverQuota, true},
+		// Said anywhere else in the reply, it must not pass every token
+		// either (the review of 2026-11-29).
+		{"over free quota outside error-codes", []reply{{200, `{"success":true,"score":0.9,"reasons":["Over free quota"]}`}}, challenge.ErrOverQuota, true},
+		{"over free quota as a message", []reply{{200, `{"success":true,"error-message":"Over free quota."}`}}, challenge.ErrOverQuota, true},
+		{"over free quota as a key", []reply{{200, `{"success":true,"details":{"quota_exceeded":true}}`}}, challenge.ErrOverQuota, true},
+		// The site's own names say nothing about Google's quota.
+		{"a site named quota", []reply{{200, `{"success":true,"hostname":"quota.example.com","action":"quota"}`}}, nil, false},
 		{"a 5xx, then success", []reply{{503, `unavailable`}, {200, `{"success":true}`}}, nil, false},
 		// The first try may have used the token before its answer was lost.
 		{"a duplicate after a retry", []reply{{502, ``}, {200, `{"success":false,"error-codes":["timeout-or-duplicate"]}`}}, challenge.ErrUnavailable, false},
 		{"two 5xx", []reply{{500, ``}, {500, ``}}, challenge.ErrUnavailable, false},
 		{"not JSON", []reply{{200, `<html>`}}, challenge.ErrUnavailable, false},
+		// What isn't an answer about the token says nothing about the
+		// visitor: it was counted against them as a rejection (the review
+		// of 2026-11-29).
+		{"a 4xx with JSON", []reply{{403, `{"error":"forbidden"}`}}, challenge.ErrUnavailable, false},
+		{"a 4xx with codes", []reply{{400, `{"success":false,"error-codes":["invalid-input-response"]}`}}, challenge.ErrUnavailable, false},
+		{"429 with Google's API error", []reply{{429, `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}`}}, challenge.ErrUnavailable, false},
+		{"an empty object", []reply{{200, `{}`}}, challenge.ErrUnavailable, false},
+		{"null", []reply{{200, `null`}}, challenge.ErrUnavailable, false},
+		{"codes only", []reply{{200, `{"error-codes":["invalid-input-response"]}`}}, challenge.ErrRejected, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -144,27 +162,26 @@ func TestVerify(t *testing.T) {
 	if form.Has("idempotency_key") {
 		t.Error("sent Cloudflare's idempotency key")
 	}
-	if err := v.VerifyWith(ctx, knownSecret, "made-up", ""); !errors.Is(err, ErrRejected) {
+	if err := v.VerifyWith(ctx, knownSecret, rejectedToken, ""); !errors.Is(err, ErrRejected) || errors.Is(err, challenge.ErrNotSent) {
 		t.Errorf("bad token -> %v", err)
 	}
 	if f.forms[1].Has("remoteip") {
 		t.Error("sent an unknown address")
 	}
-	// A missing or oversized token is refused without asking Google.
+	// A token without a token's shape is refused without asking Google.
 	n := f.calls()
-	if err := v.VerifyWith(ctx, knownSecret, "  ", ""); !errors.Is(err, ErrRejected) {
-		t.Errorf("no token -> %v", err)
+	for _, junk := range []string{"  ", "junk", "made-up", strings.Repeat("x", maxTokenLen+1), "a token with spaces in it", `{"token":"a-token-from-the-checkbox"}`} {
+		if err := v.VerifyWith(ctx, knownSecret, junk, ""); !errors.Is(err, ErrRejected) || !errors.Is(err, challenge.ErrNotSent) {
+			t.Errorf("%.20q -> %v", junk, err)
+		}
 	}
-	if err := v.VerifyWith(ctx, knownSecret, strings.Repeat("x", maxTokenLen+1), ""); !errors.Is(err, ErrRejected) {
-		t.Errorf("huge token -> %v", err)
-	}
-	if err := v.VerifyWith(ctx, knownSecret, strings.Repeat("x", maxTokenLen), ""); !errors.Is(err, ErrRejected) {
+	if err := v.VerifyWith(ctx, knownSecret, strings.Repeat("x", maxTokenLen), ""); !errors.Is(err, ErrRejected) || errors.Is(err, challenge.ErrNotSent) {
 		t.Errorf("long token -> %v", err)
 	}
 	if f.calls() != n+1 {
-		t.Errorf("%d calls for the empty, huge and long tokens, want 1", f.calls()-n)
+		t.Errorf("%d calls for the junk and the long token, want 1", f.calls()-n)
 	}
-	if err := v.VerifyWith(ctx, testSecret, "anything", ""); err != nil {
+	if err := v.VerifyWith(ctx, testSecret, rejectedToken, ""); err != nil {
 		t.Errorf("Google's test secret -> %v", err)
 	}
 	// Every answer Google gave is counted; the refused tokens weren't sent.
@@ -182,7 +199,7 @@ func TestOverQuotaClears(t *testing.T) {
 	if err := v.VerifyWith(t.Context(), knownSecret, goodToken, ""); !errors.Is(err, challenge.ErrOverQuota) || !v.Checks.OverQuota() {
 		t.Fatalf("over quota -> %v", err)
 	}
-	if err := v.VerifyWith(t.Context(), knownSecret, "made-up", ""); err == nil || !v.Checks.OverQuota() {
+	if err := v.VerifyWith(t.Context(), knownSecret, rejectedToken, ""); err == nil || !v.Checks.OverQuota() {
 		t.Errorf("a rejected token cleared the warning: %v", err)
 	}
 	if err := v.VerifyWith(t.Context(), knownSecret, goodToken, ""); err != nil || v.Checks.OverQuota() {
@@ -231,7 +248,7 @@ func TestGoogle(t *testing.T) {
 	}
 	v := New(nil)
 	ctx := context.Background()
-	if err := v.VerifyWith(ctx, testSecret, "any-token", "198.51.100.7"); err != nil {
+	if err := v.VerifyWith(ctx, testSecret, "a-token-for-google-test-keys", "198.51.100.7"); err != nil {
 		t.Errorf("test secret -> %v", err)
 	}
 	if err := v.CheckSecret(ctx, testSecret); err != nil {
