@@ -379,6 +379,8 @@ public final class FakeLibraryRepository: LibraryRepository {
     public var trailerKeys: [String]?
     /// First-run previews, with fictional library errors.
     public var firstRun: FakeFirstRunState?
+    /// Home's first screen in another state (``FakeHomeShape``).
+    public var homeShape: FakeHomeShape?
     /// The Movies library holds ``FakeData/largeMovies`` (about 1,200), for measuring the grid (`-fakesLargeLibrary`).
     public var largeLibrary = false
     /// Arranged rows: from ``rowsAPILevel``, Home comes as its rows in order.
@@ -564,8 +566,18 @@ public final class FakeLibraryRepository: LibraryRepository {
         if firstRun != nil {
             return HomeData(hero: nil, continueWatching: [], recentlyAddedShows: [], recentlyAired: [], recentlyAddedMovies: [], recentlyReleased: [], totals: LibraryTotals(movies: 0, shows: 0, episodes: 0, files: 0, totalSizeBytes: 0), lastScannedAt: nil, movieLibraryID: nil, tvLibraryID: nil)
         }
+        if homeShape == .loading { try await Task.sleep(for: .seconds(3600)) }
         var home = FakeData.home()
         home.continueWatching = shown(home.continueWatching)
+        switch homeShape {
+        case .pick:
+            home.continueWatching = []
+        case .long where !home.continueWatching.isEmpty:
+            home.continueWatching[0].title = "The Lighthouse Keepers of the Northern Strait"
+            home.continueWatching[0].subtitle = "S01 E07 · What the Water Remembers About Us"
+        default:
+            break
+        }
         home.recentlyAddedShows = home.recentlyAddedShows.map(older)
         if let rows, rows.available {
             // As the server sends it with arranged=true: the rows, and the fixed arrays empty.

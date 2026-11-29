@@ -449,7 +449,13 @@ screen (`-fakesRows` is needed to see it). On Apple TV Home's first screen
 is one large card for the title most likely to be resumed, the first in
 Continue watching, with time left and "Ends at" beside it (the server's
 pick when nothing is in progress; `HomeLead`), and Home opens with focus on
-it. Every screen after it is a row with the focused card's words above it
+it. Under it, More to watch has a card from each row Home draws, in the
+person's order, labelled with its row's name and doing what it does there
+(`MoreToWatch`: never the large card's title or one an earlier card shows,
+nothing finished, eight at most, and a row that fills in later, such as
+Live TV's channels, joins at the end). `-fakesHome pick`, `long` or
+`loading` shows the first screen with nothing in progress, with a long
+title, or still loading. Every screen after it is a row with the focused card's words above it
 (`TVFocusWords`: what it is, time left and "Ends at", never the file's
 format), Continue watching without the title on the card, and a server
 below level 22 has its fixed rows drawn the same way. `-editRows` opens Home rows at launch and `-addRow` its

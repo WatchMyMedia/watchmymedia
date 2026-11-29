@@ -158,6 +158,11 @@ public enum TVHomeWords {
     public static let checkAgain = "Check again"
     public static let watchLiveTV = "Watch live TV"
 
+    /// At the foot while Home loads: "Getting your Home from Living room server…".
+    public static func loading(serverName: String?) -> String {
+        "Getting your Home from \(serverName ?? "the server")…"
+    }
+
     /// The failure is the server not answering (``APIError`` with no status says so).
     public static func unreachable(_ message: String) -> Bool {
         message.replacingOccurrences(of: "’", with: "'").hasPrefix("Couldn't reach the server")

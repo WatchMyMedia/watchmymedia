@@ -21,6 +21,9 @@ import WMMPlayback
 /// Settings › Notifications' list and Home's New from shows you follow.
 /// `-fakesDialogue` puts it at API level 35: Boost dialogue and Reduce loud
 /// sounds, Subtitle size, and subtitle timing in the player.
+/// `-fakesHome pick` leaves nothing in progress, so the server's pick takes
+/// Home's large card; `-fakesHome long` gives the title in progress a long
+/// name; `-fakesHome loading` keeps Home loading.
 /// `-fakesRedesign` puts it at API level 34: the cast as people who open
 /// their titles, a card's counts, the library's totals and rating filter,
 /// and Remove from Continue watching (`-fakesServers` does too).
@@ -91,6 +94,7 @@ enum ServicesFactory {
         (services.library as? FakeLibraryRepository)?.firstRun = FakeFirstRunState.from(arguments)
         // The server in use doesn't answer at all: Home's Can't reach.
         if arguments.contains("-fakesUnreachable") { (services.library as? FakeLibraryRepository)?.offline = true }
+        (services.library as? FakeLibraryRepository)?.homeShape = FakeHomeShape.from(arguments)
         if arguments.contains("-fakesSlowServer") {
             (services.library as? FakeLibraryRepository)?.otherServerDelay = .milliseconds(2500)
             // Den server doesn't answer within the time a server is given: screens say they are still asking, then that it didn't.

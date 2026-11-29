@@ -97,4 +97,9 @@ import WMMModel
     @Test func theSetupLineNamesTheAddress() {
         #expect(TVHomeWords.setupLine(address: "harbourhouse.example") == "Run this server? Add its folders at harbourhouse.example in a browser.")
     }
+
+    @Test func whileItLoadsHomeNamesTheServerItIsAsking() {
+        #expect(TVHomeWords.loading(serverName: "Harbour House") == "Getting your Home from Harbour House…")
+        #expect(TVHomeWords.loading(serverName: nil) == "Getting your Home from the server…")
+    }
 }

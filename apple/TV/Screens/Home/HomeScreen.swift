@@ -7,9 +7,12 @@ import WMMUI
 /// tab bar for the title they are most likely to go back to (the first in
 /// Continue watching), with how much is left and when it would end; with
 /// nothing in progress the server's pick takes the card (``HomeLead``). At
-/// launch focus starts on that card, so one press resumes. Then one row a
-/// screen: each is a row with the focused card's words above it and its
-/// picture behind them, Continue watching without the title on the card.
+/// launch focus starts on that card, so one press resumes. Under it, More to
+/// watch has a card from each row (``MoreToWatch``), so the first screen
+/// shows what else is here; ▼ from the large card goes there, ▼ again to the
+/// first row's screen. Then one row a screen: each is a row with the focused
+/// card's words above it and its picture behind them, Continue watching
+/// without the title on the card.
 /// ▼ pages to the next screen, ▲ back; Menu on a later screen returns to the
 /// first, and from there goes to the tab bar. The last screen has Edit rows
 /// and Back to the top. Select on the large card or a Continue watching
@@ -112,7 +115,7 @@ private struct HomeView: View {
     private func screenStack(_ home: HomeData, lead: HomeLead?, rows: [ScreenRow]) -> some View {
         VStack(spacing: 0) {
             if let lead {
-                HomeLeadScreen(lead: lead, nextName: rows.first?.screenName ?? HomeEndScreen.name, model: model)
+                HomeLeadScreen(lead: lead, rows: rows, nextName: rows.first?.screenName ?? HomeEndScreen.name, model: model)
                     .modifier(ScreenFocus(page: .start, paging: paging))
                     .id(HomePage.start)
             }
@@ -415,34 +418,53 @@ private struct HomeRowScreen: View {
 }
 
 /// Home's first screen: one large card for what the person was watching (or
-/// the server's pick), its words beside it, and the next row's name at the
-/// foot. The card is the screen's one focusable thing, so Up goes to the tab
-/// bar, Down to the next screen, and focus starts on it at launch.
+/// the server's pick), its words beside it, More to watch under them, and
+/// the next row's name at the foot. Up from the card is the tab bar, Down
+/// More to watch; Up from there is the card, Down the first row's screen.
+/// The card and its words stay as they are while focus moves along More to
+/// watch: each of its cards says what it is itself. Focus starts on the card
+/// at launch.
 private struct HomeLeadScreen: View {
     let lead: HomeLead
+    /// The rows Home draws under the card, for More to watch.
+    let rows: [ScreenRow]
     let nextName: String
     let model: HomeModel
     @Environment(AppServices.self) private var services
+    /// Where More to watch's cards were, so a row that fills in later joins at the end.
+    @State private var places = MoreToWatch.Places()
 
-    /// A 16:9 card: tvOS's two-across width less the column of words beside it.
-    static let cardWidth: CGFloat = 1120
-    static let cardHeight: CGFloat = 630
+    /// A 16:9 card, small enough that More to watch fits under it.
+    static let cardWidth: CGFloat = 720
+    static let cardHeight: CGFloat = 405
     /// Below the tab bar, with room for the card to grow when focused.
-    static let top: CGFloat = 176
+    static let top: CGFloat = 160
 
     var body: some View {
         let words = TVFocusWords(lead: lead)
+        let cards = moreToWatch
         ZStack(alignment: .topLeading) {
             LeadBackdrop(url: url(.w780), seed: lead.seed)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: TVLayout.gutter) {
                     card(words)
-                    LeadWords(words: words, whereLine: whereLine)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    // Two lines about it beside the card; they give way first, then a long title shrinks.
+                    ViewThatFits(in: .vertical) {
+                        LeadWords(words: words, whereLine: whereLine, overviewLines: 2)
+                        LeadWords(words: words, whereLine: whereLine, overviewLines: 0)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: Self.cardHeight, alignment: .topLeading)
                 }
                 .padding(.horizontal, TVLayout.gutter)
+                // Across the screen, so Up from any card in More to watch reaches the large card.
+                .focusSection()
                 .padding(.top, Self.top)
                 Spacer(minLength: 0)
+                if !cards.isEmpty {
+                    MoreToWatchStrip(cards: cards, model: model)
+                        // Its own height: a horizontal scroll view would take all the screen left over.
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 NextRowLine(name: nextName, identifier: "homeNextRow-lead")
             }
             .padding(.bottom, TVLayout.safeBottom)
@@ -451,6 +473,16 @@ private struct HomeLeadScreen: View {
         .screen()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeLead")
+        .onChange(of: MoreToWatch.Places(rows: rows, cards: cards), initial: true) { _, now in places = now }
+    }
+
+    /// One card from each row, built from the rows Home has and the channels
+    /// Live TV's row shows (read here, so a channel's update redraws this
+    /// screen alone).
+    private var moreToWatch: [MoreToWatchCard] {
+        let live = services.liveTV
+        return MoreToWatch.cards(lead: lead, rows: rows, channels: live.channels.filter(\.available),
+                                 liveTitle: live.capabilities?.listings == true ? liveOnNowTitle : "Live TV", after: places)
     }
 
     private func url(_ size: ImageSize) -> URL? {
@@ -504,6 +536,48 @@ private struct HomeLeadScreen: View {
     }
 }
 
+/// More to watch: a card from each of Home's rows, with its row's name on
+/// it, under the large card. Each card is its row's card and does what it
+/// does there: Continue watching resumes, On now watches the channel, the
+/// rest open their page; Play/Pause and a long press as in the row. It holds
+/// its own focus (``ShelfRow``), so moving along it redraws the strip alone,
+/// and coming back into it lands on the card it left.
+private struct MoreToWatchStrip: View {
+    let cards: [MoreToWatchCard]
+    let model: HomeModel
+    @Environment(AppServices.self) private var services
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        let row = TVRowCards(actions: TVRowActions(model), library: services.library)
+        ShelfRow(title: MoreToWatch.heading, items: cards) { card in
+            strip(card, row)
+                .accessibilityLabel(card.accessibilityLabel())
+                .accessibilityIdentifier("homeMore-\(card.rowID)")
+        }
+    }
+
+    @ViewBuilder private func strip(_ card: MoreToWatchCard, _ row: TVRowCards) -> some View {
+        let tag = CardTag(text: card.label, live: card.live)
+        switch card.title {
+        case .continuing(let item):
+            row.continueCard(item, tag: tag)
+        case .item(let item):
+            row.wideCard(item, tag: tag, line: card.line())
+        case .episode(let episode):
+            row.episodeCard(episode, tag: tag, line: card.line())
+        case .channel(let channel):
+            Button { navigator.playLive(.init(channel: channel)) } label: {
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    TVLiveOnNowCard(channel: channel, now: context.date, width: TVCardWidth.wide, tag: tag, tagLine: card.line(now: context.date))
+                }
+            }
+            .buttonStyle(TVLiveCardButtonStyle())
+            .playPauseCard(.card(channel)) { navigator.playLive(.init(channel: channel)) }
+        }
+    }
+}
+
 /// The large card's picture, how far along in gold across its foot, and the
 /// system's lift when focused, a little less than a small card's so it stays
 /// clear of the words beside it.
@@ -534,23 +608,28 @@ private struct LeadCard: View {
 
 /// Beside the large card: why it is there ("Continue watching", "New
 /// episode · aired yesterday") in gold, the title, the episode, how long is
-/// left in gold and when it would end, the rating, and three lines about it.
+/// left in gold and when it would end, the rating, and two lines about it.
 /// Not focusable, and nothing that looks like a control.
 private struct LeadWords: View {
     let words: TVFocusWords
     let whereLine: String?
+    /// Lines about it: two, or none where a long title needs the room.
+    var overviewLines = 2
 
     var body: some View {
         let parts = words.facts + [whereLine].compactMap { $0 }
         VStack(alignment: .leading, spacing: 16) {
             if let kicker = words.kicker { TVKicker(text: kicker) }
-            Text(words.title)
-                .font(.tv(.title2))
-                .foregroundStyle(Palette.text)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
+            // A title that doesn't fit a line takes two, a size smaller, rather than losing its end.
+            ViewThatFits(in: .horizontal) {
+                Text(words.title).font(.tv(.title2)).lineLimit(1)
+                Text(words.title).font(.tv(.title3)).lineLimit(2).minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(Palette.text)
             if let subtitle = words.subtitle {
                 Text(subtitle).font(.tv(.headline)).foregroundStyle(Palette.textSecondary).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             // The rating goes first when the line doesn't fit, then the facts after the lead.
             ViewThatFits(in: .horizontal) {
@@ -559,11 +638,11 @@ private struct LeadWords: View {
                 FactsLine(lead: words.lead, parts: Array(parts.prefix(1)))
             }
             .padding(.top, 4)
-            if !words.overview.isEmpty {
+            if overviewLines > 0 && !words.overview.isEmpty {
                 Text(words.overview)
                     .font(.tv(.body))
                     .foregroundStyle(Palette.textSecondary)
-                    .lineLimit(3)
+                    .lineLimit(overviewLines)
                     .padding(.top, 8)
             }
         }
@@ -572,8 +651,9 @@ private struct LeadWords: View {
 }
 
 /// Behind the large card: its picture, blurred and darkened, so the screen
-/// takes its colour while the card stays the one picture to look at. Small
-/// to decode and blurred on the GPU.
+/// takes its colour while the card stays the one picture to look at, faded
+/// to the ground by the middle of the screen so More to watch sits on plain
+/// ground. Small to decode and blurred on the GPU.
 private struct LeadBackdrop: View {
     let url: URL?
     let seed: String
@@ -583,7 +663,7 @@ private struct LeadBackdrop: View {
             .frame(width: 1920, height: 1080)
             .blur(radius: 70, opaque: true)
             .overlay(Palette.ground.opacity(0.7))
-            .overlay(LinearGradient(stops: [.init(color: Palette.ground.opacity(0), location: 0.45), .init(color: Palette.ground, location: 0.92)], startPoint: .top, endPoint: .bottom))
+            .overlay(LinearGradient(stops: [.init(color: Palette.ground.opacity(0), location: 0.3), .init(color: Palette.ground.opacity(0.88), location: 0.5), .init(color: Palette.ground, location: 0.6)], startPoint: .top, endPoint: .bottom))
             .clipped()
             .accessibilityHidden(true)
     }
@@ -702,26 +782,43 @@ private struct TVFocusPanel: View {
     }
 }
 
-/// Home while it loads: shapes where the large card and its words will be,
-/// so nothing jumps when they arrive. Nothing here takes focus, so focus
-/// stays on the Home tab and Back still works.
+/// Home while it loads: shapes where the large card, its words and More to
+/// watch will be, so nothing jumps when they arrive, and which server it is
+/// asking at the foot. Nothing here takes focus, so focus stays on the Home
+/// tab and Back still works.
 private struct HomeLoading: View {
+    @Environment(AppServices.self) private var services
+
     var body: some View {
         ZStack(alignment: .topLeading) {
-            HStack(alignment: .top, spacing: TVLayout.gutter) {
-                Skeleton(width: HomeLeadScreen.cardWidth, height: HomeLeadScreen.cardHeight)
-                VStack(alignment: .leading, spacing: 0) {
-                    Skeleton(width: 300, height: 30)
-                    Skeleton(width: 440, height: 62).padding(.top, 22)
-                    Skeleton(width: 380, height: 42).padding(.top, 22)
-                    Skeleton(width: 420, height: 36).padding(.top, 24)
-                    Skeleton(width: 560, height: 30).padding(.top, 30)
-                    Skeleton(width: 560, height: 30).padding(.top, 10)
-                    Skeleton(width: 340, height: 30).padding(.top, 10)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: TVLayout.gutter) {
+                    Skeleton(width: HomeLeadScreen.cardWidth, height: HomeLeadScreen.cardHeight)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Skeleton(width: 240, height: 28)
+                        Skeleton(width: 520, height: 60).padding(.top, 16)
+                        Skeleton(width: 420, height: 38).padding(.top, 16)
+                        Skeleton(width: 360, height: 32).padding(.top, 16)
+                    }
                 }
+                Skeleton(width: 240, height: 36).padding(.top, 41)
+                // Five and the next cut by the screen's edge, as the strip will be.
+                HStack(spacing: TVLayout.cardSpacing) {
+                    ForEach(0..<6, id: \.self) { _ in Skeleton(width: TVCardWidth.wide, height: 180) }
+                }
+                .padding(.top, 28)
+                .frame(width: 1920 - TVLayout.gutter, alignment: .leading)
+                .clipped()
+                Spacer(minLength: 0)
+                Text(TVHomeWords.loading(serverName: services.servers.current?.server.name))
+                    .font(.tv(.caption1))
+                    .foregroundStyle(Palette.muted)
+                    .frame(minHeight: 44)
             }
             .padding(.leading, TVLayout.gutter)
             .padding(.top, HomeLeadScreen.top)
+            .padding(.bottom, TVLayout.safeBottom)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             TabBarAccessories()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

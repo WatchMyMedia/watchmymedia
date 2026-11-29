@@ -359,6 +359,10 @@ struct TVLiveOnNowCard: View {
     /// In the player's Channels panel while a reminder is due: the card is the reminded programme, first.
     var reminder: LiveReminder?
     var reminderProgramme: LiveProgramme?
+    /// In More to watch: the row's name in place of the channel's, and the
+    /// channel with the time left in place of when it ends.
+    var tag: CardTag?
+    var tagLine: String?
     @Environment(\.isFocused) private var focused
 
     var body: some View {
@@ -397,7 +401,9 @@ struct TVLiveOnNowCard: View {
         return VStack(alignment: .leading, spacing: 0) {
             LivePictureView(programme: programme, channel: channel)
                 .frame(width: width, height: (width * 9 / 16).rounded())
-                .overlay(alignment: .topLeading) { TVBadge("\(channel.number) \(channel.name)").padding(12) }
+                .overlay(alignment: .topLeading) {
+                    if let tag { tag.badge } else { TVBadge("\(channel.number) \(channel.name)").padding(12) }
+                }
                 .overlay(alignment: .topTrailing) {
                     if watching == true { TVBadge("Watching", style: .gold).padding(12) }
                 }
@@ -407,11 +413,11 @@ struct TVLiveOnNowCard: View {
                 .overlay { FocusSheen(focused: focused) }
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .focusLift(focused)
-            CardCaption(title: programme?.title ?? channel.name, line: line(programme), focused: focused)
+            CardCaption(title: programme?.title ?? channel.name, line: tagLine ?? line(programme), focused: focused)
         }
         .frame(width: width, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(channel.number) \(channel.name)\(watching == true ? ", watching" : ""), \(programme.map { "\($0.title), \(liveTimeLeft($0, now: now))" } ?? liveNoListings)"
+        .accessibilityLabel((tag.map { "\($0.text): " } ?? "") + "\(channel.number) \(channel.name)\(watching == true ? ", watching" : ""), \(programme.map { "\($0.title), \(liveTimeLeft($0, now: now))" } ?? liveNoListings)"
             + (nextReminded ? channel.programme(after: now).map { ". Next, \($0.title) at \(LiveClock.device.time($0.start)), reminder set" } ?? "" : ""))
         .accessibilityHint(liveWatchesLiveHint)
     }

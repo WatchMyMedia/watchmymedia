@@ -292,9 +292,14 @@ server, and on iPad in both a regular and a compact width.
   (`ScreenFocus`). Apple TV's Home opens on its first card that way: when
   it first has rows at launch, `HomeView` asks the first screen for focus
   (`openOnFirstCard`): the large card for what was being watched
-  (`HomeLead`, that screen's one focusable thing), or with no card the
-  first row, which moves it to its first card; reached later
-  (the tab bar, Menu from another tab) focus stays the system's. Menu from a
+  (`HomeLead`), or with no card the first row, which moves it to its first
+  card; reached later (the tab bar, Menu from another tab) focus stays the
+  system's. Under the large card, More to watch (`MoreToWatch` in the Kit,
+  a `ShelfRow` of the rows' own cards with their row's name on them) is
+  part of the first screen: ▼ from the card goes into it, ▼ again to the
+  first row's screen, and Menu from it is the system's. The card's row
+  is a focus section across the screen, or Up from a card to the right of
+  the large one found nothing above it (tvOS 27.2 simulator). Menu from a
   later screen goes back to the first and from the first is the system's
   (the tab bar), judged by the screen focus is in (`HomePaging.focusedPage`),
   not the scroll, which passes every screen on the way up. The screen on
