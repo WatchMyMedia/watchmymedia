@@ -8,8 +8,10 @@ enum Fixtures {
 
     static let signIn = #"{"id":2,"name":"viewer","isAdmin":false,"sessionId":"86e0d90b273fc14a","token":"tok-viewer","expiresAt":"2027-10-29T17:09:01Z"}"#
 
-    static func serverInfo(apiLevel: Int = 1, turnstile: Bool = false) -> String {
-        #"{"id":"2321341d1a4a571c275b88b68f88d3c5","name":"Living room server","version":"0.9.3","apiLevel":\#(apiLevel),"setupRequired":false,"turnstile":\#(turnstile)}"#
+    /// `passkeys` nil leaves the field out, as servers below API level 36 do.
+    static func serverInfo(apiLevel: Int = 1, turnstile: Bool = false, passkeys: Bool? = nil) -> String {
+        let more = passkeys.map { #","passkeys":\#($0)"# } ?? ""
+        return #"{"id":"2321341d1a4a571c275b88b68f88d3c5","name":"Living room server","version":"0.9.3","apiLevel":\#(apiLevel),"setupRequired":false,"turnstile":\#(turnstile)\#(more)}"#
     }
 
     static let pairStart = #"{"code":"BPEULY","secret":"s3cret","expiresAt":"2026-10-29T17:20:20Z","intervalMs":20,"linkPath":"/link?code=BPEULY"}"#

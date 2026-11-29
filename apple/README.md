@@ -148,6 +148,29 @@ runs the timing against a server at API level 35: an admin's run saves a
 subtitle's timing for everyone, then another person's run, on a fresh install,
 gets it and resets their own back to it (its comment has the variables).
 
+Passkeys work only in a browser, at an `https://` address by name (or on
+localhost), and an app may use the phone's own passkey prompt only for
+domains built into it. So from API level 36, where the server says someone
+has a passkey at the address the app uses (`ServerInfo.passkeys`, in the
+look at the server the app makes anyway), iPhone and iPad sign-in offer
+**Sign in with a passkey**: it gets a pairing code and the card opens the
+server's sign-in page in the in-app Safari, where the person signs in with
+the passkey (or the password) and approves the device; the poll signs it in
+and the page closes. Account & devices has a Passkeys row under Change
+password that opens the server's own page for them; at an address a browser
+can't use them at, it says why and opens nothing. `Passkeys` in the Kit
+holds the rules. Apple TV keeps its code. On the fakes, `-fakesPasskeys` puts
+Living room server at level 36 at https://media.example.com with a passkey
+there (and the remembered server with sign-in protection too), and
+`-fakesPasskeys http` keeps its http address; `-signInPasskey` takes the
+button at launch, and `-fakesPairingHolds` keeps the code waiting rather
+than approving it after a few seconds:
+
+```bash
+xcrun simctl launch <udid> media.watchmy.client -fakesSignedOut -fakesPasskeys -signInPasskey -fakesPairingHolds
+xcrun simctl launch <udid> media.watchmy.client -fakes -fakesPasskeys http -tab settings -settingsPage account
+```
+
 The fakes' server is at API level 6, so requests, missing episodes
 and deleting show: Harbor Lights' season 2
 (`-open 'watchmymedia://shows/100?season=2'`) misses three episodes, each for
@@ -426,7 +449,13 @@ screen (`-fakesRows` is needed to see it). On Apple TV Home's first screen
 is one large card for the title most likely to be resumed, the first in
 Continue watching, with time left and "Ends at" beside it (the server's
 pick when nothing is in progress; `HomeLead`), and Home opens with focus on
-it. Every screen after it is a row with the focused card's words above it
+it. Under it, More to watch has a card from each row Home draws, in the
+person's order, labelled with its row's name and doing what it does there
+(`MoreToWatch`: never the large card's title or one an earlier card shows,
+nothing finished, eight at most, and a row that fills in later, such as
+Live TV's channels, joins at the end). `-fakesHome pick`, `long` or
+`loading` shows the first screen with nothing in progress, with a long
+title, or still loading. Every screen after it is a row with the focused card's words above it
 (`TVFocusWords`: what it is, time left and "Ends at", never the file's
 format), Continue watching without the title on the card, and a server
 below level 22 has its fixed rows drawn the same way. `-editRows` opens Home rows at launch and `-addRow` its

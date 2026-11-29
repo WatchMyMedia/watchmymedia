@@ -40,6 +40,7 @@ import WMMModel
         ("recordingFacts", 34, "LiveTVRecording.kind", { $0.recordingFacts }),
         ("titlesByTMDB", 34, "several servers", { $0.titlesByTMDB }),
         ("dialogueAndSubtitles", 35, "dialogue and subtitles", { $0.dialogueAndSubtitles }),
+        ("passkeys", 36, "passkeys", { $0.passkeys }),
     ]
 
     @Test(arguments: table.indices)

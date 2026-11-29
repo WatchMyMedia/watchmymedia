@@ -281,6 +281,8 @@ extension AddServerModel {
     public var otherWayTitle: String? {
         guard let signIn, !signIn.setupRequired else { return nil }
         if !signIn.codeSignIn { return Self.useCodeTitle }
+        // After "Sign in with a passkey" the server page's card has its own "Use a password instead".
+        if signIn.usingPasskey { return nil }
         return signIn.passwordAllowed ? Self.usePasswordTitle : nil
     }
 

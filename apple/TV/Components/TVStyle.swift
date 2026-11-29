@@ -432,20 +432,28 @@ struct TVRatingBox: View {
     }
 }
 
-/// A label on artwork: "New" (gold), "Not in library" and "Won't record" (orange).
+/// A label on artwork: "New" (gold), "Not in library" and "Won't record"
+/// (orange), and the row a More to watch card comes from, with a live
+/// programme's red dot before it.
 struct TVBadge: View {
     let text: String
     var style: Badge.Style = .plain
     var size: CGFloat = TVText.caption2.rawValue
+    var live = false
 
-    init(_ text: String, style: Badge.Style = .plain, size: CGFloat = TVText.caption2.rawValue) {
+    init(_ text: String, style: Badge.Style = .plain, size: CGFloat = TVText.caption2.rawValue, live: Bool = false) {
         self.text = text
         self.style = style
         self.size = size
+        self.live = live
     }
 
     var body: some View {
-        Text(text)
+        HStack(spacing: 8) {
+            // A shape, not an Image: a focused borderless button enlarges an Image in its label.
+            if live { Circle().fill(Color(hex: 0xFF4A3D)).frame(width: 12, height: 12) }
+            Text(text)
+        }
             .font(.system(size: size, weight: .bold))
             .lineLimit(1)
             .padding(.horizontal, 12)

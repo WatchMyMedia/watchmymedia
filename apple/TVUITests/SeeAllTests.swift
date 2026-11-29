@@ -33,9 +33,9 @@ final class SeeAllTests: XCTestCase {
         remote.press(.down)
         XCTAssertTrue(lead.waitForFocus(), "Down from the tab bar lands on the large card")
 
-        // Recently aired is the fourth row, under the card: Continue watching, Recently added · TV Shows and a list come first.
+        // Recently aired is the fourth row, under the card and More to watch: Continue watching, Recently added · TV Shows and a list come first.
         let panel = app.descendants(matching: .any)["homeFocusPanel-recentlyAired"]
-        for _ in 0..<4 { app.press(.down, thenWaitForFocusToMove: 5) }
+        for _ in 0..<5 { app.press(.down, thenWaitForFocusToMove: 5) }
         XCTAssertTrue(eventually(timeout: 10) { panel.exists && app.windows.firstMatch.frame.contains(panel.frame) }, "Down pages to Recently aired")
 
         // ▶ to the row's end: See all comes after the last episode, and the panel stays on that episode.
