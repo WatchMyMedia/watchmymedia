@@ -115,7 +115,7 @@ export class PasskeySignIn<U> {
   private failed(e: unknown) {
     const credential = forgetAfterSignIn(e)
     if (credential) this.deps.forget(credential)
-    if (!this.stopped) this.view.problem(passkeyMessage(e, 'sign-in', this.deps.site))
+    if (!this.stopped) this.view.problem(passkeyMessage(e, 'sign-in', { site: this.deps.site }))
   }
 
   /** Waits in the list again, later the more often the browser has ended the wait at once. */

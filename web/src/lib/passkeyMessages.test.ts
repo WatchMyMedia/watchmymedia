@@ -21,7 +21,7 @@ describe('the words for a failed ceremony', () => {
     const unknown = new PasskeyCeremonyError('finish', refusal(401, 'that passkey didn\'t work here'), 'cred')
     expect(passkeyMessage(unknown, 'sign-in')).toMatchObject({ tone: 'err', title: 'This server doesn’t know that passkey.', body: 'It was removed here, or made at another address. Sign in with your password.' })
     expect(passkeyMessage(unknown, 'confirm')?.body).toBe('It was removed here, or made at another address. Use your password.')
-    expect(passkeyMessage(unknown, 'add', 'media.example.com')?.body).toBe('The server didn’t accept it, so nothing was added to your account. If your password manager now shows a new one for media.example.com, delete it there.')
+    expect(passkeyMessage(unknown, 'add', { site: 'media.example.com' })?.body).toBe('The server didn’t accept it, so nothing was added to your account. If your password manager now shows a new one for media.example.com, delete it there.')
   })
   it('asks for a fingerprint, face or PIN where the step needs one', () => {
     const e = new PasskeyCeremonyError('finish', refusal(422, 'that passkey didn\'t ask for your fingerprint, face or PIN'))
@@ -30,29 +30,34 @@ describe('the words for a failed ceremony', () => {
   })
   it('says a lost answer while saving may have saved it, and a refusal before the window left nothing', () => {
     const lost = new PasskeyCeremonyError('finish', new TypeError('Failed to fetch'), 'cred')
-    expect(passkeyMessage(lost, 'add', 'media.example.com')).toMatchObject({
+    expect(passkeyMessage(lost, 'add', { site: 'media.example.com' })).toMatchObject({
       title: 'Couldn’t tell if the passkey was saved',
       body: 'The server didn’t answer. Account & devices lists your passkeys: if it isn’t there and your password manager now shows a new one for media.example.com, delete it there, then try again.',
     })
-    expect(passkeyMessage(lost, 'add', 'media.example.com', true)?.body).not.toContain('was told')
+    expect(passkeyMessage(lost, 'add', { site: 'media.example.com', told: true })?.body).not.toContain('was told')
     const early = new PasskeyCeremonyError('start', new TypeError('Failed to fetch'))
     expect(passkeyMessage(early, 'add')?.body).not.toContain('password manager')
   })
   it('says what happens to the copy the browser made when Add a passkey is refused', () => {
     const limit = new PasskeyCeremonyError('finish', refusal(409, 'x', { type: problem('passkey-limit') }), 'cred')
-    expect(passkeyMessage(limit, 'add', 'media.example.com', true)?.body).toBe('Remove one to add another. Nothing was added to your account. Your browser was told, so your password manager can remove the one it just made.')
+    expect(passkeyMessage(limit, 'add', { site: 'media.example.com', told: true })?.body).toBe('Remove one to add another. Nothing was added to your account. Your browser was told, so your password manager can remove the one it just made.')
     // Firefox can't be told.
-    expect(passkeyMessage(limit, 'add', 'media.example.com', false)?.body).toBe('Remove one to add another. Nothing was added to your account. If your password manager now shows a new one for media.example.com, delete it there.')
+    expect(passkeyMessage(limit, 'add', { site: 'media.example.com', told: false })?.body).toBe('Remove one to add another. Nothing was added to your account. If your password manager now shows a new one for media.example.com, delete it there.')
     const gone = new PasskeyCeremonyError('finish', refusal(409, 'that took too long; try again'), 'cred')
-    expect(passkeyMessage(gone, 'add', 'media.example.com', true)?.body).toBe('Nothing was changed. Try again. Your browser was told, so your password manager can remove the one it just made.')
+    expect(passkeyMessage(gone, 'add', { site: 'media.example.com', told: true })?.body).toBe('Nothing was changed. Try again. Your browser was told, so your password manager can remove the one it just made.')
     const unverified = new PasskeyCeremonyError('finish', refusal(422, 'x', { type: problem('passkey-not-verified') }), 'cred')
-    expect(passkeyMessage(unverified, 'add', 'media.example.com', true)?.body).toMatch(/^A passkey here needs one\. Nothing was added to your account\./)
+    expect(passkeyMessage(unverified, 'add', { site: 'media.example.com', told: true })?.body).toMatch(/^A passkey here needs one\. Nothing was added to your account\./)
     // Too many tries leaves the copy for the person to delete.
     const throttled = new PasskeyCeremonyError('finish', refusal(429, 'too many', { retryAfter: 60 }), 'cred')
-    expect(passkeyMessage(throttled, 'add', 'media.example.com')?.body).toBe('Nothing was added to your account. If your password manager now shows a new one for media.example.com, delete it there.')
+    expect(passkeyMessage(throttled, 'add', { site: 'media.example.com' })?.body).toBe('Nothing was added to your account. If your password manager now shows a new one for media.example.com, delete it there.')
     // A passkey on an account already works: nothing to delete.
     const taken = new PasskeyCeremonyError('finish', refusal(409, 'x', { type: problem('passkey-taken') }), 'cred')
-    expect(passkeyMessage(taken, 'add', 'media.example.com')?.body).not.toContain('password manager')
+    expect(passkeyMessage(taken, 'add', { site: 'media.example.com' })?.body).not.toContain('password manager')
+  })
+  it('names the most passkeys an account can hold from the list, when the page has it', () => {
+    const limit = new PasskeyCeremonyError('finish', refusal(409, 'an account can hold 12 passkeys; remove one to add another'), 'cred')
+    expect(passkeyMessage(limit, 'add', { max: 12 })?.title).toBe('You have 12 passkeys, the most an account can hold')
+    expect(passkeyMessage(limit, 'add')?.title).toBe('You have as many passkeys as an account can hold')
   })
   it('sends Add a passkey back to Check it’s you after ten minutes, and counts down a throttle', () => {
     expect(passkeyMessage(new PasskeyCeremonyError('start', refusal(403, 'x', { type: CONFIRM_PASSWORD_TYPE })), 'add')?.title).toBe('That took more than 10 minutes')

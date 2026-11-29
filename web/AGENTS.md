@@ -164,7 +164,11 @@ the user asks in this conversation; see Authority in the root file.
   to a number). The rules (where they work and why not, base64url, which
   failure an error is, the suggestion card) are `src/lib/passkeys.ts`;
   what Account & devices and Users say, and Add a passkey's steps, are with
-  those pages' rules in `youSettings.ts` and `usersSettings.ts`. The
+  those pages' rules in `youSettings.ts` and `usersSettings.ts`. Checking
+  it's you, in the password dialog and Add a passkey's first step, is one
+  piece: its rules and the dialog's one open confirmation are
+  `src/lib/confirmItsYou.ts`, its hook `useCheckItsYou`, and its parts
+  (the waiting message, the https guide link) `src/components/PasskeyParts.tsx`. The
   browser's side of every ceremony (sign-in, Add a passkey, the password
   dialog, Change password) is `runCeremony` in `src/lib/passkeyCeremony.ts`,
   loaded with `loadCeremony()` from `src/components/passkeys.ts`, never

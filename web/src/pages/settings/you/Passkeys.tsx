@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { passkeysQuery } from '../../../api/queries'
 import { removePasskey, renamePasskey } from '../../../api/passkeys'
 import { useAuth } from '../../../authContext'
+import { CantUseHere } from '../../../components/PasskeyParts'
 import { loadCeremony, usePasskeySupport } from '../../../components/passkeys'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, ItemRow, LoadingRows, Message, Pill, Section, fieldInput } from '../../../components/settings/Frame'
@@ -10,9 +11,7 @@ import { useGo } from '../../../components/settings/hooks'
 import { relativeTime } from '../../../lib/format'
 import type { Passkey } from '../../../lib/passkeys'
 import { settingsHref } from '../../../lib/settingsRoutes'
-import { addOff, canRename, cantUseHere, passkeyLine, passkeyPill, removeWords } from '../../../lib/youSettings'
-
-const GUIDE = 'https://watchmy.media/guide/own-domain'
+import { addOff, canRename, cantUseHere, passkeyLine, passkeyPill, removeTellsBrowser, removeWords } from '../../../lib/youSettings'
 
 /**
  * Account & devices › Passkeys: each of your passkeys with when it was
@@ -40,8 +39,7 @@ export function PasskeysSection() {
       <div className="space-y-3">
         {why && (
           <Message title={why.title}>
-            {why.body}
-            {why.guide && <> <a href={GUIDE} target="_blank" rel="noreferrer">How to give the server an https address<span className="sr-only"> (opens in a new tab)</span></a></>}
+            <CantUseHere why={why} />
           </Message>
         )}
         {off === 'limit' && (
@@ -133,7 +131,7 @@ function RenameRow({ passkey: p, onDone }: { passkey: Passkey; onDone: () => voi
 function RemoveDialog({ passkey: p, total, canTell, onClose }: { passkey: Passkey; total: number; canTell: boolean; onClose: () => void }) {
   const auth = useAuth()
   const qc = useQueryClient()
-  const told = canTell && p.here && !!p.credentialId
+  const told = removeTellsBrowser(p, canTell)
   const words = removeWords(p, total, told)
   const remove = useMutation({
     mutationFn: () => removePasskey(p.id),

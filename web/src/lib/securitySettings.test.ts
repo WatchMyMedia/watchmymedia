@@ -64,6 +64,13 @@ describe('Turn on sign-in protection', () => {
 })
 
 describe('refusals', () => {
+  it('reads the server’s problem type before its words', () => {
+    const typed = (status: number, name: string) => new ApiError(new Response(null, { status }), { detail: 'words this page doesn’t know', type: `https://watchmy.media/problems/${name}` })
+    expect(keysRefusal(typed(503, 'sign-in-check-unavailable'), 'recaptcha')).toEqual({ title: 'Couldn’t reach Google to check the keys', text: 'Nothing was saved. Check the server’s internet connection and try again.' })
+    expect(keysRefusal(typed(503, 'sign-in-check-over-quota'), 'recaptcha')).toEqual({ title: 'Google’s free checks for this month are used up', text: 'Nothing was saved, and sign-in works as before.' })
+    // Without a type, today's words decide.
+    expect(keysRefusal(refused(503, 'could not reach Cloudflare to check the secret key; try again in a minute'), 'turnstile').title).toBe('Couldn’t reach Cloudflare to check the keys')
+  })
   it('words a secret the check’s company refused, under the secret', () => {
     expect(keysRefusal(refused(422, 'the secret key was refused by Cloudflare; copy it again from the Turnstile widget’s settings'), 'turnstile')).toEqual({
       field: 'secret',

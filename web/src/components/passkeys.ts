@@ -1,24 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, UNAUTHORIZED_EVENT, unwrap } from '../api/client'
 import { confirmPasskey, startPasskeyConfirm } from '../api/passkeys'
+import { confirmByPasskey, offersPasskey } from '../lib/confirmItsYou'
 import { lazyLoad } from '../lib/lazyLoad'
+import type { MessageFacts } from '../lib/passkeyMessages'
 import { noteConfirmed } from '../lib/passwordGrant'
 import { passkeyFailure, passkeySupport, readIdList, unreachableMessage, waitWords, type PasskeyMessage, type PasskeyPlace, type PasskeySupport } from '../lib/passkeys'
 
 // What the pages share for passkeys: whether this browser can use them, the
-// two ways to confirm it's you (the password again, or a passkey), and what
-// this browser remembers. The ceremony code loads only when one starts.
+// two ways to confirm it's you (the password again, or a passkey), what to
+// do when the browser was signed out meanwhile, and what this browser
+// remembers. The ceremony code, with the words for its failures, loads only
+// when one starts.
 
 /** The browser's passkey code, loaded on first use, and again on the next use if that failed. */
 export const loadCeremony = lazyLoad(() => import('../lib/passkeyCeremony'))
 
 /**
  * The words for a failed ceremony, which load with the ceremony code; when
- * even that can't load, that the server couldn't be reached. `told` is
- * whether the browser was told to drop a passkey it just made.
+ * even that can't load, that the server couldn't be reached. The passkey
+ * belongs to this page's address.
  */
-export function passkeyWords(error: unknown, place: PasskeyPlace, told = false): Promise<PasskeyMessage | null> {
-  return loadCeremony().then((m) => m.passkeyMessage(error, place, location.hostname, told), () => unreachableMessage(place))
+export function passkeyWords(error: unknown, place: PasskeyPlace, facts: Omit<MessageFacts, 'site'> = {}): Promise<PasskeyMessage | null> {
+  return loadCeremony().then((m) => m.passkeyMessage(error, place, { ...facts, site: location.hostname }), () => unreachableMessage(place))
 }
 
 type Statics = { signalUnknownCredential?: unknown }
@@ -38,8 +42,15 @@ export function usePasskeySupport(): { support: PasskeySupport; canTell: boolean
   return s
 }
 
-function signedOut() {
+/**
+ * When a passkey call or the password failed because this browser was
+ * signed out meanwhile, shows the sign-in screen and says so (true); any
+ * other failure is the caller's to word.
+ */
+export function signedOutBy(error: unknown): boolean {
+  if (passkeyFailure(error) !== 'signed-out') return false
   window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+  return true
 }
 
 /**
@@ -74,10 +85,7 @@ export function usePasswordConfirm() {
       return true
     } catch (err) {
       if (!alive.current) return false
-      if (err instanceof ApiError && err.status === 401 && err.message === 'sign in required') {
-        signedOut()
-        return false
-      }
+      if (signedOutBy(err)) return false
       if (err instanceof ApiError && err.status === 429) {
         setRetryAt(Date.now() + err.retryAfter * 1000)
         setNow(Date.now())
@@ -108,24 +116,33 @@ export function usePasskeyConfirm(place: PasskeyPlace) {
   const run = useCallback(async () => {
     setBusy(true)
     setProblem(null)
-    try {
-      const { runCeremony } = await loadCeremony()
-      await runCeremony({ kind: 'get', start: startPasskeyConfirm, finish: confirmPasskey })
-      noteConfirmed(Date.now(), 'passkey')
-      return true
-    } catch (e) {
-      if (passkeyFailure(e) === 'signed-out') signedOut()
-      else {
-        const words = await passkeyWords(e, place)
-        if (alive.current) setProblem(words)
-      }
-      return false
-    } finally {
-      if (alive.current) setBusy(false)
+    const r = await confirmByPasskey({ load: loadCeremony, start: startPasskeyConfirm, finish: confirmPasskey, noteConfirmed, now: Date.now })
+    if (!r.confirmed && !signedOutBy(r.error)) {
+      const words = await passkeyWords(r.error, place)
+      if (alive.current) setProblem(words)
     }
+    if (alive.current) setBusy(false)
+    return r.confirmed
   }, [place])
   const clear = useCallback(() => setProblem(null), [])
   return { busy, problem, run, clear }
+}
+
+/**
+ * The two ways to check it's you that the password dialog and Add a
+ * passkey's first step offer: a passkey first for someone with one here, in
+ * a browser that can use it, and the password for everyone else, with a
+ * switch between them that clears what the other way said.
+ */
+export function useCheckItsYou(passkeysHere: number | undefined) {
+  const { support } = usePasskeySupport()
+  const passkeyFirst = offersPasskey(support, passkeysHere)
+  const [way, setWay] = useState<'passkey' | 'password'>(passkeyFirst ? 'passkey' : 'password')
+  const password = usePasswordConfirm()
+  const passkey = usePasskeyConfirm('confirm')
+  const clearPasskey = passkey.clear
+  const switchTo = useCallback((to: 'passkey' | 'password') => { clearPasskey(); setWay(to) }, [clearPasskey])
+  return { way, switchTo, passkeyFirst, password, passkey, busy: password.checking || passkey.busy }
 }
 
 // Not now on the suggestion is remembered in this browser. Storage can be

@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from 'react'
 
 // Add a passkey's progress, kept in memory while its steps change address.
-// Nothing is written to storage: a reload after the passkey is saved opens
-// Account & devices' list, where it is.
+// Nothing is written to storage, so a reload after the passkey is saved
+// forgets it was made: the flow opens again at Create it while the ten
+// minutes since checking it's you last, or at Check it's you after them.
+// The passkey itself is saved, and Account & devices lists it.
 
 export type MadePasskey = { id: string; name: string; synced: boolean; site: string }
 

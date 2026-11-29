@@ -1,42 +1,37 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { ConfirmationCancelled, registerPasswordPrompt } from '../api/withConfirm'
 import { primaryButton, secondaryButton, textInput } from './SettingsPanel'
-import { usePasskeyConfirm, usePasskeySupport, usePasswordConfirm } from './passkeys'
-import { Message, Spinner } from './settings/Frame'
+import { confirmationGate } from '../lib/confirmItsYou'
+import { BrowserWaiting } from './PasskeyParts'
+import { useCheckItsYou } from './passkeys'
+import { Message } from './settings/Frame'
 
 /** One shared native modal, including above another action's native dialog. */
 export function PasswordConfirmationHost({ name, passkeysHere }: { name: string; passkeysHere: number }) {
   const lastFocused = useRef<HTMLElement | null>(null)
   const [returnFocus, setReturnFocus] = useState<HTMLElement | null>(null)
   const [action, setAction] = useState<string | null>(null)
-  const pending = useRef<{ promise: Promise<void>; resolve: () => void; reject: (error: Error) => void } | null>(null)
+  // One confirmation at a time, resolved only when the person confirmed.
+  const [gate] = useState(() => confirmationGate(() => new ConfirmationCancelled()))
   useEffect(() => {
-    const rememberFocus = (event: FocusEvent) => { if (!pending.current && event.target instanceof HTMLElement && event.target !== document.body) lastFocused.current = event.target }
+    const rememberFocus = (event: FocusEvent) => { if (!gate.open && event.target instanceof HTMLElement && event.target !== document.body) lastFocused.current = event.target }
     const rememberPointer = (event: PointerEvent) => {
-      if (pending.current || !(event.target instanceof Element)) return
+      if (gate.open || !(event.target instanceof Element)) return
       const target = event.target.closest<HTMLElement>('button, a, input, select, textarea')
       if (target) lastFocused.current = target
     }
     document.addEventListener('focusin', rememberFocus)
     document.addEventListener('pointerdown', rememberPointer, true)
-    const unregister = registerPasswordPrompt((purpose) => {
-      if (pending.current) return pending.current.promise
-      let resolve!: () => void, reject!: (error: Error) => void
-      const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no })
-      pending.current = { promise, resolve, reject }
+    const unregister = registerPasswordPrompt((purpose) => gate.ask(() => {
       const active = document.activeElement
       setReturnFocus(active instanceof HTMLElement && active !== document.body ? active : lastFocused.current)
       setAction(purpose)
-      return promise
-    })
-    return () => { document.removeEventListener('focusin', rememberFocus); document.removeEventListener('pointerdown', rememberPointer, true); unregister(); pending.current?.reject(new ConfirmationCancelled()); pending.current = null }
-  }, [])
+    }))
+    return () => { document.removeEventListener('focusin', rememberFocus); document.removeEventListener('pointerdown', rememberPointer, true); unregister(); gate.finish(false) }
+  }, [gate])
   const finish = (confirmed: boolean) => {
-    const request = pending.current
-    pending.current = null
     setAction(null)
-    if (confirmed) request?.resolve()
-    else request?.reject(new ConfirmationCancelled())
+    gate.finish(confirmed)
   }
   return action === null ? null : <ConfirmPasswordDialog name={name} passkeysHere={passkeysHere} action={action} returnFocus={returnFocus} onFinish={finish} />
 }
@@ -51,12 +46,7 @@ function ConfirmPasswordDialog({ name, passkeysHere, action, returnFocus, onFini
   const dialog = useRef<HTMLDialogElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const passkeyButton = useRef<HTMLButtonElement>(null)
-  const { support } = usePasskeySupport()
-  const offerPasskey = support.ok && passkeysHere > 0
-  const [mode, setMode] = useState<'passkey' | 'password'>(offerPasskey ? 'passkey' : 'password')
-  const pw = usePasswordConfirm()
-  const pk = usePasskeyConfirm('confirm')
-  const busy = pw.checking || pk.busy
+  const { way: mode, switchTo, passkeyFirst: offerPasskey, password: pw, passkey: pk, busy } = useCheckItsYou(passkeysHere)
   useEffect(() => {
     const modal = dialog.current!
     const trigger = returnFocus
@@ -83,10 +73,6 @@ function ConfirmPasswordDialog({ name, passkeysHere, action, returnFocus, onFini
   const withPasskey = async () => {
     if (await pk.run()) onFinish(true)
   }
-  const switchTo = (to: 'passkey' | 'password') => {
-    pk.clear()
-    setMode(to)
-  }
   const keep = 'This browser won’t ask again for 10 minutes. This action is recorded in the server’s log.'
   return (
     <dialog ref={dialog} onKeyDown={trapDialogTab} aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`}
@@ -100,11 +86,7 @@ function ConfirmPasswordDialog({ name, passkeysHere, action, returnFocus, onFini
             <button ref={passkeyButton} type="button" className={`${primaryButton} inline-flex min-h-[44px] items-center gap-2`} disabled={busy} onClick={() => void withPasskey()}>Use a passkey</button>
             <button type="button" className={`${secondaryButton} min-h-[44px]`} disabled={busy} onClick={() => switchTo('password')}>Use your password instead</button>
           </div>
-          {pk.busy && (
-            <Message className="mt-4" title={<span className="inline-flex items-center gap-2"><Spinner className="text-accent" />Waiting for your browser</span>}>
-              Follow its window to choose your passkey.
-            </Message>
-          )}
+          {pk.busy && <BrowserWaiting className="mt-4">Follow its window to choose your passkey.</BrowserWaiting>}
           {pk.problem && <Message tone={pk.problem.tone} title={pk.problem.title} className="mt-4" focus>{pk.problem.body}</Message>}
           <p className="mt-4 text-sm text-neutral-400">{keep}</p>
           <div className="mt-5 flex justify-end gap-3 border-t border-line pt-4">

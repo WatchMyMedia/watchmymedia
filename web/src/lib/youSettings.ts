@@ -8,7 +8,7 @@ import type { components } from '../api/schema'
 import { automaticAvailable, type LanguageDraft } from './languagePreferences'
 import { languageName } from './format'
 import { resolveStep, type FlowStep } from './flowSteps'
-import { passkeyCount, type PasskeySupport } from './passkeys'
+import { passkeyCount, type PasskeyFailure, type PasskeySupport } from './passkeys'
 
 type MediaRequest = components['schemas']['MediaRequest']
 type RequestOptions = components['schemas']['RequestOptions']
@@ -258,6 +258,16 @@ export function changePasswordLabel(others: number): string {
 
 export type PasswordProblem = { field: 'current' | 'new'; text: string } | { field: null; title: string; body: string; tone?: 'warn'; lapsed?: boolean }
 
+/**
+ * Whether Change password opens already confirmed with a passkey, so it
+ * needs no current password: a passkey's confirmation, made in the
+ * password dialog or another tab, still running, for someone with a passkey
+ * here.
+ */
+export function changeViaPasskey(s: { passkeyHere: boolean; by: 'password' | 'passkey'; grantEnds: number; now: number }): boolean {
+  return s.passkeyHere && s.by === 'passkey' && s.grantEnds > s.now
+}
+
 /** Mistakes the page can see before asking the server. A passkey confirmation stands in for the current password. */
 export function passwordFieldErrors(current: string, next: string, viaPasskey = false): { current?: string; new?: string } {
   const out: { current?: string; new?: string } = {}
@@ -310,6 +320,33 @@ export function resolveAddPasskeyStep(requested: string | undefined, s: { confir
   const done = (key: string) => (key === 'check' ? s.confirmed || s.made : key === 'create' ? s.made : key === 'name' ? s.named : false)
   const ask = s.made && (requested === 'check' || requested === 'create') ? undefined : requested
   return resolveStep(ADD_PASSKEY_STEPS, ask, done)
+}
+
+/**
+ * Whether Add a passkey counts as confirmed: when the confirmation (password
+ * or passkey) still ran when the flow opened, or was made since. Its end
+ * passing while the flow is open doesn't move the person back to Check it's
+ * you; Create it is refused then, and says so.
+ */
+export function addConfirmed(grantEnds: number, openedAt: number): boolean {
+  return grantEnds > openedAt
+}
+
+/** Create it's failures that get Try again; the rest have their own way on (Check it's you, Remove one) or none. */
+const CREATE_AGAIN: ReadonlySet<PasskeyFailure> = new Set<PasskeyFailure>(['closed', 'exists', 'unknown', 'refused', 'taken', 'unreachable', 'expired', 'browser', 'other', 'throttled'])
+
+export function createAgain(failure: PasskeyFailure): boolean {
+  return CREATE_AGAIN.has(failure)
+}
+
+/**
+ * Whether Remove tells the browser the passkey is gone, so the password
+ * manager can drop its copy: where the browser can be told (not Firefox),
+ * for one made at this address, whose id the list gave. One made elsewhere
+ * belongs to another site, which this page can't speak for.
+ */
+export function removeTellsBrowser(p: Pick<Passkey, 'here' | 'credentialId'>, canTell: boolean): boolean {
+  return canTell && p.here && !!p.credentialId
 }
 
 /** The row's mark: where it is kept, or that it belongs to another address. */

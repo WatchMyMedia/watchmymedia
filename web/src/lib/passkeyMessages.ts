@@ -8,23 +8,33 @@
 import { ApiError } from '../api/client'
 import { otherWayIn, PasskeyCeremonyError, passkeyFailure, unreachableMessage, waitWords, type PasskeyMessage, type PasskeyPlace } from './passkeys'
 
+/** What the words name: the address a passkey belongs to, and what is known about the account. */
+export type MessageFacts = {
+  /** The address the passkey belongs to, as people see it. */
+  site?: string
+  /** Add a passkey told the browser to drop the one it just made (forgetAfterAdd). */
+  told?: boolean
+  /** How many passkeys an account can hold, from the list, when the page has it. */
+  max?: number
+}
+
 /**
  * The words for a failed ceremony, or null where nothing should be said: a
- * sign-in prompt the person closed. `site` names the address a passkey
- * belongs to. When Add a passkey's reply was refused after the browser made
- * one, they say what happens to that copy: `told` is whether the browser was
- * told to drop it (forgetAfterAdd), otherwise the person is asked to.
+ * sign-in prompt the person closed. When Add a passkey's reply was refused
+ * after the browser made one, they say what happens to that copy: that the
+ * browser was told to drop it, or else to delete it in the password manager.
  */
-export function passkeyMessage(error: unknown, place: PasskeyPlace, site = 'this address', told = false): PasskeyMessage | null {
-  const m = words(error, place, site)
+export function passkeyMessage(error: unknown, place: PasskeyPlace, facts: MessageFacts = {}): PasskeyMessage | null {
+  const site = facts.site ?? 'this address'
+  const m = words(error, place, site, facts.max)
   const made = place === 'add' && error instanceof PasskeyCeremonyError && error.stage === 'finish' && !!error.credentialId
   // A lost answer and a passkey already on an account have words of their own; signed out says nothing here.
   if (!m || !made || m.failure === 'unreachable' || m.failure === 'taken' || m.failure === 'signed-out') return m
-  const copy = told ? 'Your browser was told, so your password manager can remove the one it just made.' : `If your password manager now shows a new one for ${site}, delete it there.`
+  const copy = facts.told ? 'Your browser was told, so your password manager can remove the one it just made.' : `If your password manager now shows a new one for ${site}, delete it there.`
   return { ...m, body: `${m.body} ${copy}` }
 }
 
-function words(error: unknown, place: PasskeyPlace, site: string): PasskeyMessage | null {
+function words(error: unknown, place: PasskeyPlace, site: string, max: number | undefined): PasskeyMessage | null {
   const failure = passkeyFailure(error)
   const msg = (tone: PasskeyMessage['tone'], title: string, body: string): PasskeyMessage => ({ failure, tone, title, body })
   const instead = otherWayIn(place)
@@ -54,7 +64,7 @@ function words(error: unknown, place: PasskeyPlace, site: string): PasskeyMessag
       if (place === 'sign-in') return msg('info', 'That took too long', 'Choose Sign in with a passkey again.')
       return msg('info', 'That took too long', `Nothing was changed. Try again${instead ? `, or ${instead[0].toLowerCase()}${instead.slice(1)}` : '.'}`)
     case 'limit':
-      return msg('info', 'You have 10 passkeys, the most an account can hold', 'Remove one to add another. Nothing was added to your account.')
+      return msg('info', max ? `You have ${max} passkeys, the most an account can hold` : 'You have as many passkeys as an account can hold', 'Remove one to add another. Nothing was added to your account.')
     case 'confirm':
       return msg('warn', 'That took more than 10 minutes', 'Check it’s you again to carry on. Nothing was added to your account.')
     case 'off':
