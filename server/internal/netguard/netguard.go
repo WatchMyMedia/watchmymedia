@@ -207,12 +207,18 @@ type Info struct {
 	// clients of one proxy apart, for limits keyed on the client: it never
 	// grants anything, and it is not shown or recorded as the client's
 	// address. It is invalid when the client is not proxied or no header
-	// names an address.
+	// names an address. Limits use it only behind a Relay.
 	Forwarded   netip.Addr
 	unnamed     bool // a trusted proxy named no client: no admin, even over HTTPS
 	RemoteAdmin bool // snapshot of the switch for refusal wording
 	Trusted     bool // setup and password-free admin work here
-	Admin       bool // the client may use admin features from here
+	// Home is Trusted on admin networks that leave some address out: the
+	// client is known to be at home or on the tailnet, so limits meant
+	// for strangers (an account's hourly lock, the server's ceiling on
+	// failed sign-in checks) let it through. Admin networks that take
+	// every address ("any") make everyone Trusted, and nobody Home.
+	Home  bool
+	Admin bool // the client may use admin features from here
 	// HTTPS is true when the client connected over TLS: to this server, or
 	// to a proxy that says so in X-Forwarded-Proto and is either trusted or
 	// on a trusted network (see Guard.HTTPS).
@@ -222,6 +228,46 @@ type Info struct {
 // Loopback reports whether the client is on this machine itself, not
 // relayed by a proxy here.
 func (i Info) Loopback() bool { return !i.Proxied && i.IP.IsLoopback() }
+
+// Client is the client's own address, as it may be shown, recorded or sent
+// on: invalid when the client is unknown (Proxied), since IP is then a
+// proxy's, the same for everyone it serves.
+func (i Info) Client() netip.Addr {
+	if i.Proxied {
+		return netip.Addr{}
+	}
+	return i.IP
+}
+
+// ClientIP is the request's Client as text: the address sessions record,
+// history shows and the sign-in check's provider is told. It is "" when the
+// client is unknown or the request did not pass through the middleware.
+func ClientIP(ctx context.Context) string {
+	i, _ := From(ctx)
+	if a := i.Client(); a.IsValid() {
+		return a.String()
+	}
+	return ""
+}
+
+// Relay is, for a request whose client is unknown (Proxied), the proxy that
+// relayed it, when it is one this server's clients plausibly come through:
+// a trusted proxy that named no client, or a forwarding peer on a local
+// network (a reverse proxy on this machine or the LAN that nobody listed in
+// trusted proxies). Limits keyed on the client count all of its clients
+// together under it, as well as apart by Forwarded, so that neither naming
+// a new client in each request nor naming none escapes them.
+//
+// It is invalid for every other request, including one from a peer on the
+// internet that sends forwarding headers: nobody set that up as this
+// server's proxy, so limits count it as the client it is, by IP, whatever
+// its headers say.
+func (i Info) Relay() netip.Addr {
+	if i.Proxied && (i.unnamed || Classify(i.IP) != NetRemote) {
+		return i.IP
+	}
+	return netip.Addr{}
+}
 
 type ctxKey struct{}
 
@@ -444,6 +490,7 @@ func (g *Guard) Middleware(next http.Handler) http.Handler {
 			g.warnProxy(ip, unnamedWarning)
 		}
 		info.RemoteAdmin = g.RemoteAdmin()
+		info.Home = info.Trusted && !g.adminAll
 		// An untrusted proxy's client is an internet client: over HTTPS
 		// it gets what any admin away from home gets, never what Trusted
 		// gives. A trusted proxy that named no client is misconfigured,

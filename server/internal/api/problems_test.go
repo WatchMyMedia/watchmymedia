@@ -1,0 +1,128 @@
+package api
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"testing"
+
+	"watchmymedia/server/internal/auth"
+	"watchmymedia/server/internal/db"
+)
+
+// Each refusal of a passkey or the sign-in check carries its problem type,
+// with the status and words it had: the web told refusals apart by
+// matching English sentences, and had the password manager forget a
+// passkey on any 401 (the review of 2026-11-29).
+func TestRefusalsCarryTheirProblemType(t *testing.T) {
+	seen := map[string]bool{}
+	check := func(t *testing.T, what string, r reply, status int, typ string) {
+		t.Helper()
+		var p struct {
+			Type, Detail string
+			Status       int
+		}
+		_ = json.Unmarshal(r.Body, &p)
+		if r.StatusCode != status || p.Type != typ || p.Status != status || p.Detail == "" {
+			t.Errorf("%s -> %d %s, want %d %s", what, r.StatusCode, r.Body, status, typ)
+		}
+		seen[typ] = true
+	}
+
+	t.Run("passkeys", func(t *testing.T) {
+		e := newPasskeyServer(t, nil)
+		admin := e.browser(t, "admin")
+		c := e.browser(t, "")
+		a := newAuthenticator()
+
+		check(t, "adding before confirming", e.call(t, admin, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin), http.StatusForbidden, confirmPasswordType)
+		e.confirm(t, admin)
+		e.add(t, admin, a, "")
+
+		// An unknown passkey, and a known one whose reply doesn't sign in.
+		stranger := newAuthenticator()
+		if _, err := stranger.Create(map[string]any{"rp": map[string]any{"id": pkSite}, "user": map[string]any{"id": "AAAA"}, "challenge": "AAAA"}); err != nil {
+			t.Fatal(err)
+		}
+		check(t, "an unknown passkey", e.signIn(t, c, stranger), http.StatusUnauthorized, passkeyUnknownType)
+		opts := e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusOK)
+		cred, _ := a.Get(opts["publicKey"].(map[string]any))
+		cred["response"].(map[string]any)["signature"] = base64.RawURLEncoding.EncodeToString([]byte("not a signature"))
+		check(t, "a bad signature", e.call(t, c, http.MethodPost, "/api/auth/passkey/login", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, pkOrigin), http.StatusUnauthorized, passkeyRefusedType)
+		a.Origin = "https://media.example.com:8443"
+		check(t, "a passkey from another port", e.signIn(t, c, a), http.StatusUnauthorized, passkeyRefusedType)
+		a.Origin = pkOrigin
+
+		// Options answered twice.
+		opts = e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusOK)
+		cred, _ = a.Get(opts["publicKey"].(map[string]any))
+		body := map[string]any{"ceremony": opts["ceremony"], "credential": cred}
+		e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/login", body, pkOrigin), http.StatusOK)
+		check(t, "options answered twice", e.call(t, e.browser(t, ""), http.MethodPost, "/api/auth/passkey/login", body, pkOrigin), http.StatusConflict, passkeyCeremonyGoneType)
+
+		check(t, "an address by number", e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, "https://192.168.1.20:27587"), http.StatusUnprocessableEntity, passkeyAddressType)
+
+		// A passkey that asks for no fingerprint, face or PIN, confirming.
+		signedIn := e.browser(t, "admin")
+		opts = e.want(t, e.call(t, signedIn, http.MethodPost, "/api/auth/confirm/passkey/options", nil, pkOrigin), http.StatusOK)
+		a.Unverified = true
+		cred, _ = a.Get(opts["publicKey"].(map[string]any))
+		a.Unverified = false
+		check(t, "an unverified confirmation", e.call(t, signedIn, http.MethodPost, "/api/auth/confirm/passkey", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, pkOrigin), http.StatusUnprocessableEntity, passkeyNotVerifiedType)
+
+		// A device's token.
+		tv := []string{"Authorization", "Bearer " + deviceToken(t, e.testEnv, e.auth, "admin")}
+		check(t, "a device's token", e.call(t, e.browser(t, ""), http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin, tv...), http.StatusForbidden, passkeyBrowserOnlyType)
+
+		// One already on an account here.
+		alex := e.browser(t, "alex")
+		e.want(t, e.call(t, alex, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "password1"}, pkOrigin), http.StatusNoContent)
+		opts = e.want(t, e.call(t, alex, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin), http.StatusOK)
+		made, err := newAuthenticator().Create(opts["publicKey"].(map[string]any))
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := base64.RawURLEncoding.DecodeString(made["rawId"].(string))
+		if err := e.q.CreatePasskey(t.Context(), db.CreatePasskeyParams{PublicID: "fedcba9876543210", UserID: 1, CredentialID: raw, PublicKey: []byte{1}, RpID: pkSite, Origin: pkOrigin, Name: "Taken"}); err != nil {
+			t.Fatal(err)
+		}
+		check(t, "a passkey already here", e.call(t, alex, http.MethodPost, "/api/auth/passkeys", map[string]any{"ceremony": opts["ceremony"], "credential": made}, pkOrigin), http.StatusConflict, passkeyTakenType)
+
+		// As many as an account holds.
+		for range auth.MaxPasskeys - 2 { // a, and the one taken
+			e.add(t, admin, newAuthenticator(), "")
+		}
+		check(t, "one too many", e.call(t, admin, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin), http.StatusConflict, passkeyLimitType)
+	})
+
+	t.Run("passkeys off", func(t *testing.T) {
+		e := newPasskeyServer(t, func(d *Deps) { d.Auth.SetPasskeysOff(true) })
+		check(t, "options while off", e.call(t, e.browser(t, ""), http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusNotFound, passkeysOffType)
+	})
+
+	t.Run("sign-in check", func(t *testing.T) {
+		srv, gate, cloudflare, google := newChallengeServer(t, nil)
+		anon := &http.Client{}
+		login := func(token string) reply {
+			res, body := post(t, anon, srv.URL+"/api/auth/login", `{"name":"admin","password":"password1","challengeToken":"`+token+`"}`, nil)
+			return reply{StatusCode: res.StatusCode, Body: []byte(body)}
+		}
+		useRecaptcha(gate, rcKnownSite, rcKnownSecret)
+		check(t, "a rejected token", login("a-token-google-rejects"), http.StatusForbidden, signInCheckFailedType)
+		check(t, "junk", login("junk"), http.StatusForbidden, signInCheckFailedType)
+		google.setOverQuota(true)
+		check(t, "Google over its free checks", login(rcGoodToken), http.StatusServiceUnavailable, signInCheckOverQuotaType)
+		useTurnstile(gate, tsPassSecret)
+		cloudflare.mu.Lock()
+		cloudflare.down = true
+		cloudflare.mu.Unlock()
+		check(t, "Cloudflare down", login("XXXX.DUMMY.TOKEN.XXXX"), http.StatusServiceUnavailable, signInCheckUnavailableType)
+	})
+
+	for _, typ := range []string{confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
+		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType} {
+		if !seen[typ] {
+			t.Errorf("no refusal checked for %s", typ)
+		}
+	}
+}

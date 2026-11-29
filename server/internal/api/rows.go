@@ -133,6 +133,10 @@ type LibraryRowsInput struct {
 
 type HomeInput struct {
 	Arranged bool `query:"arranged" required:"false" doc:"Send rows in the person's order instead of continueWatching and the four fixed arrays, which come back empty (API level 22)."`
+	// EmptyRows is for an app that shows several servers' Homes as one:
+	// without it a built-in row this server has nothing for is left out,
+	// so the app had no row to put another server's titles in.
+	EmptyRows bool `query:"emptyRows" required:"false" doc:"With arranged=true: also send each built-in row the person shows that this server has nothing for right now, with its id, style, title and seeAll and no items, for an app that fills them from its other servers. Rows the person hid stay out. Off, a row with nothing in it is left out, as before."`
 }
 
 type HomeHero struct {
@@ -386,7 +390,7 @@ func registerRows(h huma.API, deps Deps) {
 				return nil, err
 			}
 		}
-		if out.Rows, err = homeRows(ctx, deps, c, placed, layout.Rows, out, followed, data); err != nil {
+		if out.Rows, err = homeRows(ctx, deps, c, placed, layout.Rows, out, followed, data, in.EmptyRows); err != nil {
 			return nil, err
 		}
 		out.ContinueWatching, out.RecentlyAddedShows, out.RecentlyAired, out.RecentlyAddedMovies, out.RecentlyReleased = []ContinueItem{}, []BrowseItem{}, []EpisodeCard{}, []BrowseItem{}, []BrowseItem{}

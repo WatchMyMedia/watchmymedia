@@ -50,12 +50,14 @@ one more way in: every account keeps its password.
 
 - **Where they work.** Only in a browser at an `https://` address with a name and a
   certificate the browser trusts, such as `https://media.example.com` or a Tailscale Serve
-  address ([remote access](remote-access.md)), and at `http://localhost`. Browsers allow no
-  passkey at an address by number such as `http://192.168.1.20:27587`; sign in there with
-  your password.
-- **One address each.** A passkey works at the address it was made at. If you open the server
-  at two names, add one at each. If the server's address changes, its passkeys stop working
-  and passwords carry on: add new ones at the new address.
+  address ([remote access](remote-access.md)), and at `http://localhost` in a browser on the
+  server's own machine (one the server sees as its own: not through Docker's port
+  forwarding). Browsers allow no passkey at an address by number such as
+  `http://192.168.1.20:27587`; sign in there with your password.
+- **One address each.** A passkey works at the address it was made at, port included:
+  one made at `https://media.example.com` doesn't sign in at `https://media.example.com:8443`.
+  If you open the server at two addresses, add one at each. If the server's address changes,
+  its passkeys stop working and passwords carry on: add new ones at the new address.
 - **Adding one.** **Settings › Account & devices › Passkeys › Add a passkey**. It asks for
   your password first (or an existing passkey), at home too, because a passkey outlives the
   sign-in that made it. Up to 10 per account. Each is named after the browser it was made in;
@@ -66,7 +68,9 @@ one more way in: every account keeps its password.
 - **In place of the password.** Away from home, the dialog that asks for your password before
   a sensitive admin action takes a passkey instead. **Change password** takes one in place of
   a forgotten current password; it must ask for your fingerprint, face or PIN.
-- **Removing one** stops it signing in at once; your password and devices stay. Where the
+- **Removing one** stops it signing in at once; your password and devices stay. It also
+  ends every "it's you" confirmation of the account's from the last ten minutes, since one
+  may have been made with that passkey, so the next sensitive step asks again. Where the
   browser can't tell your password manager, delete it there too.
 - **Admins** see how many passkeys each person has under **Settings › Users**, can remove a
   person's passkeys, and **Reset password** removes them too unless unticked: a passkey
@@ -76,12 +80,15 @@ one more way in: every account keeps its password.
   show a code and open the page, you sign in there with a passkey or your password and
   approve the device. TVs sign in with a code as before.
 - **Turning them off.** `auth.passkeys.disabled: true` in `config.yaml`
-  (`WATCHMYMEDIA_AUTH_PASSKEYS_DISABLED=true`) refuses every passkey operation; saved passkeys
-  are kept for when it is turned back on.
+  (`WATCHMYMEDIA_AUTH_PASSKEYS_DISABLED=true`) refuses signing in with a passkey, adding one
+  and confirming with one, and the sign-in page stops offering them. People can still see,
+  rename and remove theirs under Settings, and nothing is deleted: they work again when it
+  is turned back on.
 - **What the server keeps** is each passkey's public half, the address it belongs to, its
   name and when it was made and last used. Nothing goes to an outside service. The server's
-  log records passkey sign-ins, additions, renames and removals, with who and from where,
-  never a key.
+  log records passkey sign-ins, additions, renames and removals (an admin's Remove passkeys
+  and a Reset password that removes them included, with how many), and a password changed
+  with a passkey in place of the current one, with who and from where, never a key.
 
 ## Admin settings away from home
 
@@ -116,14 +123,19 @@ Mac app.
   attempts from that address wait 30 seconds, doubling up to 15 minutes. An address
   gets 20 failures across all names before the same waits, and an account 50 failures
   an hour from everywhere together. Someone guessing from one place cannot lock the
-  owner out from another. Unknown names are throttled like real ones, and a wrong name
+  owner out from another, and the account's hourly lock never refuses the owner at home:
+  a device on your admin networks (the home network and tailnet) still signs in, and its
+  failures still count. When `network.admin_networks` takes every address (`any`),
+  nobody counts as at home, so the lock applies to everyone. Unknown names are throttled like real ones, and a wrong name
   and a wrong password get the same answer in the same time. The address is the real
-  client's, so set `network.trusted_proxies` when a proxy sits in front. Without it,
-  the limits per address count the client the proxy's headers name, which nobody
-  vouches for: one visitor cannot lock out the others, but one that forges the header
-  escapes the address limits, leaving only the account's own. (A proxy that names no
-  client gets no address limit for sign-ins, and its visitors share one allowance of
-  TV pairings.) Signed-in devices then show no address, as watch history does.
+  client's, so set `network.trusted_proxies` when a proxy sits in front. Without it, a
+  proxy on this machine or your network counts its clients apart by the address its
+  headers name, which nobody vouches for, so one visitor cannot lock out the others;
+  and all of its clients together get five times one address's allowance, so a visitor
+  who names a new address in every request, or none, is still stopped there. A machine
+  on the internet that sends those headers itself counts as the one client it is,
+  whatever they say. Signed-in devices behind an unlisted proxy show no address, as
+  watch history does.
   At most two password checks run at once, and only one sign-in for a given
   account/address pair; the bot check runs before a sign-in takes one. Excess attempts
   receive 429 with `Retry-After` rather than accumulating password-hashing work in
@@ -194,8 +206,22 @@ Google then answers that every check passed, which would wave everyone through j
 when someone is using the checks up, so the server refuses password sign-in with a 503
 ("Google's free checks for this month are used up") and says so in its log and on the
 Security page, until a check passes again. Link billing in Google Cloud, wait for the
-month to turn, or switch to Turnstile. Empty and malformed tokens never reach Google,
-and a rejected token counts against the address's sign-in throttle.
+month to turn, or switch to Turnstile.
+
+Junk sent in place of a token could spend those checks too, so the server guards them:
+
+- A token that isn't shaped like one (too short, too long, or with characters no token
+  has) is refused without asking Google.
+- A rejected token counts against the address's sign-in throttle, and an address gets
+  20 rejected checks a day, for either check.
+- Once this month's checks pass 8,000 (80% of the free 10,000, as Security counts them,
+  across restarts), the rest are kept from junk too: past 10 rejected checks in an hour
+  across the whole server, password sign-in from away from home waits until the hour is
+  up (429 with `Retry-After`). Junk from many addresses can then spend at most 240 checks
+  a day, so the last 2,000 last at least eight days of it rather than an afternoon.
+  Sign-in at home, passkeys and signed-in devices carry on. Before 8,000 there is no
+  ceiling for the server, only the limits per address, so a few rejected tokens can't
+  hold everyone's sign-in up.
 
 **For both**:
 
@@ -204,7 +230,12 @@ and a rejected token counts against the address's sign-in throttle.
   `WATCHMYMEDIA_AUTH_TURNSTILE_SECRET_KEY`, or `WATCHMYMEDIA_AUTH_RECAPTCHA_SITE_KEY` and
   `WATCHMYMEDIA_AUTH_RECAPTCHA_SECRET_KEY` (the legacy secret key). Set one block, not
   both: the server doesn't start with keys for both. Keys in config override the keys
-  saved in Settings, which then cannot change them or switch the check.
+  saved in Settings, which then cannot change them or switch the check. Keys in a block
+  that don't look like that check's (Google's under `auth.turnstile`, say) are named in
+  the log at start-up.
+- **At start-up.** If the server can't read the keys saved in Settings (the database
+  busy with another program, say), it tries again for 30 seconds and then doesn't
+  start, saying why, rather than run with sign-in protection off.
 - **The page's Content-Security-Policy** allows the check that is on, and only while it
   is on: Cloudflare's script and frame (`https://challenges.cloudflare.com`), or
   Google's (`https://www.google.com/recaptcha/` and `https://www.gstatic.com/recaptcha/`

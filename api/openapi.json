@@ -9920,6 +9920,16 @@
         ],
         "type": "object"
       },
+      "PairingApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "endSession": {
+            "description": "For a page an app opened on the same device to sign itself in: sign this browser out once the device is signed in, or when the code runs out unclaimed, so it doesn't stay signed in as you. Browsers only: 403 from a device's token.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "PairingClaim": {
         "additionalProperties": false,
         "properties": {
@@ -13094,7 +13104,7 @@
             "type": "string"
           },
           "shown": {
-            "description": "It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something.",
+            "description": "It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something, unless getHome is asked for emptyRows.",
             "type": "boolean"
           },
           "style": {
@@ -17317,7 +17327,7 @@
     },
     "/api/auth/pair/{code}/approve": {
       "post": {
-        "description": "The device receives its token on its next poll. Wrong codes count like failed sign-ins.",
+        "description": "The device receives its token on its next poll. Wrong codes count like failed sign-ins. With endSession, this browser is signed out once the device is.",
         "operationId": "approvePairing",
         "parameters": [
           {
@@ -17331,6 +17341,15 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingApproval"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -20234,6 +20253,16 @@
             "name": "arranged",
             "schema": {
               "description": "Send rows in the person's order instead of continueWatching and the four fixed arrays, which come back empty (API level 22).",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "With arranged=true: also send each built-in row the person shows that this server has nothing for right now, with its id, style, title and seeAll and no items, for an app that fills them from its other servers. Rows the person hid stay out. Off, a row with nothing in it is left out, as before.",
+            "explode": false,
+            "in": "query",
+            "name": "emptyRows",
+            "schema": {
+              "description": "With arranged=true: also send each built-in row the person shows that this server has nothing for right now, with its id, style, title and seeAll and no items, for an app that fills them from its other servers. Rows the person hid stay out. Off, a row with nothing in it is left out, as before.",
               "type": "boolean"
             }
           }
