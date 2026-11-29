@@ -37,6 +37,16 @@ struct AdminAccessRepositoryTests {
         #expect(await auth.adminAccess() == .member)
     }
 
+    @Test func theSameAnswerSaysWhetherPasskeysAreOn() async throws {
+        try await h.signIn()
+        h.router.on("GET /api/auth/status", status(#""adminAllowed":true,"passkeysOn":true"#))
+        #expect(await auth.accountStatus() == AccountStatus(admin: .home, passkeysOn: true))
+        // Left out while an admin has them off, and by servers from before passkeys.
+        h.router.on("GET /api/auth/status", status(#""adminAllowed":true"#))
+        #expect(await auth.accountStatus() == AccountStatus(admin: .home, passkeysOn: false))
+        #expect(h.router.requests("GET /api/auth/status").count == 2, "one call each")
+    }
+
     @Test func nobodySignedInOrNoAnswerSaysNothing() async throws {
         #expect(await auth.adminAccess() == nil)
         try await h.signIn()

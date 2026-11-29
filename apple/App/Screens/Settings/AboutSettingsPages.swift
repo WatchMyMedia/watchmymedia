@@ -61,7 +61,7 @@ struct ServerSettingsPage: View {
         .navigationDestination(item: $openServer) { id in
             RegisteredServerPage(serverID: id) { if openServer == id { openServer = nil } }
         }
-        .task { await model.loadAdminAccess() }
+        .task { await model.loadAccountStatus() }
         .task {
             // `-addServer` (DEBUG) starts Add a server at launch; `-addServerAddress` connects to an address.
             guard ScreenshotLaunch.has("-addServer"), !flow.appliedAddLaunch else { return }

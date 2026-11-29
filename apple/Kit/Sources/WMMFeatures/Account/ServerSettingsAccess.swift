@@ -60,7 +60,7 @@ public func tvServerSettingsNotice(_ server: Server, access: AdminAccess) -> Set
 }
 
 extension SettingsModel {
-    /// Server settings' row for an admin, once ``loadAdminAccess()`` has
+    /// Server settings' row for an admin, once ``loadAccountStatus()`` has
     /// asked the server; nil for a member, and until then.
     public var serverSettingsRow: ServerSettingsRow? { adminAccess.flatMap(ServerSettingsRow.init) }
 

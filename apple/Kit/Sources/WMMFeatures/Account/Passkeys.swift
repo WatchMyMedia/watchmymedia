@@ -39,9 +39,11 @@ public enum Passkeys {
         case unavailable(String)
     }
 
-    /// The row for `server`; nil below API level 36, which has no passkeys.
-    public static func row(for server: Server?) -> Row? {
-        guard let server, server.features.passkeys else { return nil }
+    /// The row for `server`; nil below API level 36, which has no passkeys,
+    /// and unless the server says it has them on (`on`, its account status'
+    /// `passkeysOn`): an admin can turn them off.
+    public static func row(for server: Server?, on: Bool) -> Row? {
+        guard let server, server.features.passkeys, on else { return nil }
         guard browserAllows(server.baseURL) else { return .unavailable(PasskeyWords.needsName) }
         return .opens(server.baseURL.appending(path: "settings/account"))
     }
@@ -73,8 +75,9 @@ public enum PasskeyWords {
 
 extension SettingsModel {
     /// Account & devices' Passkeys row, under Change password; nil on a
-    /// server below API level 36.
-    public var passkeysRow: Passkeys.Row? { Passkeys.row(for: server) }
+    /// server below API level 36, and until the server has said it has
+    /// passkeys on (``loadAccountStatus()``).
+    public var passkeysRow: Passkeys.Row? { Passkeys.row(for: server, on: passkeysOn == true) }
 
     /// The heading over Change password: "Password and passkeys" while the
     /// Passkeys row shows, else "Password".

@@ -51,18 +51,18 @@ import WMMModel
         let model = SettingsModel(servers: servers, auth: auth, preferences: FakePreferencesRepository(),
                                   facts: .init(model: "iPhone", system: "iOS", appVersion: "1", build: ""))
         #expect(model.serverSettingsRow == nil, "not until it has asked")
-        await model.loadAdminAccess()
+        await model.loadAccountStatus()
         #expect(model.adminAccess == .home)
         #expect(model.serverSettingsRow?.enabled == true)
         auth.access = .keptOut(.network)
-        await model.loadAdminAccess()
+        await model.loadAccountStatus()
         #expect(model.serverSettingsRow?.enabled == false)
         #expect(model.serverLede == "Living room server, v0.9.3. You’re signed in as Sam, an admin.")
 
         let memberAuth = FakeAuthRepository(servers: FakeServerRepository(admin: false), admin: false)
         let member = SettingsModel(servers: FakeServerRepository(admin: false), auth: memberAuth, preferences: FakePreferencesRepository(),
                                    facts: .init(model: "iPhone", system: "iOS", appVersion: "1", build: ""))
-        await member.loadAdminAccess()
+        await member.loadAccountStatus()
         #expect(member.serverSettingsRow == nil)
     }
 

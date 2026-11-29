@@ -368,6 +368,15 @@ public final class FakeAuthRepository: AuthRepository {
         guard let user else { return nil }
         return access ?? (user.isAdmin ? .home : .member)
     }
+
+    /// Whether the fake server has passkeys on; by default, whether it is
+    /// at the passkeys' API level (`-fakesPasskeys`).
+    public var passkeysOn: Bool?
+
+    public func accountStatus() async -> AccountStatus? {
+        guard let admin = await adminAccess() else { return nil }
+        return AccountStatus(admin: admin, passkeysOn: passkeysOn ?? (servers?.current?.server.features.passkeys == true))
+    }
 }
 
 @MainActor

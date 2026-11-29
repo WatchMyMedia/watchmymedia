@@ -128,6 +128,11 @@ final class ScriptedAuth: AuthRepository {
         return try lookUpResult.get()
     }
 
+    /// What GET /api/auth/status says; nil, as when the server can't be asked.
+    var status: AccountStatus?
+
+    func accountStatus() async -> AccountStatus? { status }
+
     func approvePairing(code: String) async throws -> PendingDevice {
         if let approveError { throw approveError }
         var device = try await lookUpPairing(code: code)

@@ -159,8 +159,10 @@ the passkey (or the password) and approves the device; the poll signs it in
 and the page closes. The phone opens that page with `from=app`, so a browser
 that signed in on that visit is signed out again once it approves; Apple
 TV's QR code, which another device opens, has no such mark. Account & devices has a Passkeys row under Change
-password that opens the server's own page for them; at an address a browser
-can't use them at, it says why and opens nothing. `Passkeys` in the Kit
+password that opens the server's own page for them, once the server has said
+it has passkeys on (`passkeysOn` in GET /api/auth/status, which Settings
+already asks); at an address a browser can't use them at, it says why and
+opens nothing. `Passkeys` in the Kit
 holds the rules. Whenever a sign-in on the device ends (signed out, a
 session the server refused, a server removed) the app clears what the
 in-app Safari keeps of the pages it opened (`DataServices.onSignInEnded`,

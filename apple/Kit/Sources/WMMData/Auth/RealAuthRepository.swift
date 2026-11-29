@@ -180,11 +180,19 @@ final class RealAuthRepository: AuthRepository {
     /// Server settings' state from GET /api/auth/status, which also says
     /// who is signed in; nil offline or when the reply has no user.
     func adminAccess() async -> AdminAccess? {
+        await accountStatus()?.admin
+    }
+
+    /// GET /api/auth/status: Server settings' state, and whether passkeys
+    /// are on (`passkeysOn`, left out while they are off and by servers from
+    /// before passkeys).
+    func accountStatus() async -> AccountStatus? {
         guard store.currentCredential != nil,
               let status = try? await store.call({ try await $0.getAuthStatus().ok.body.json }),
               let user = status.user else { return nil }
-        return AdminAccess(isAdmin: user.isAdmin, adminAllowed: status.adminAllowed,
-                           onAdminNetwork: status.onAdminNetwork, adminLimit: status.adminLimit?.rawValue)
+        let admin = AdminAccess(isAdmin: user.isAdmin, adminAllowed: status.adminAllowed,
+                                onAdminNetwork: status.onAdminNetwork, adminLimit: status.adminLimit?.rawValue)
+        return AccountStatus(admin: admin, passkeysOn: status.passkeysOn == true)
     }
 
     /// Refreshes the signed-in user from GET /api/auth/me (a renamed account, a

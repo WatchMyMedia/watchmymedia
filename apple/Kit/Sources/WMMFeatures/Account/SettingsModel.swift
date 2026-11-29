@@ -503,13 +503,21 @@ public final class SettingsModel {
     // MARK: Server settings
 
     /// What this account may do with the server's settings from here, once
-    /// ``loadAdminAccess()`` has asked; nil until then or when it couldn't.
+    /// ``loadAccountStatus()`` has asked; nil until then or when it couldn't.
     public private(set) var adminAccess: AdminAccess?
 
-    /// Asks the server whether this account is an admin let in from here
-    /// (GET /api/auth/status), for Server settings; keeps what it knew when the server can't be asked.
-    public func loadAdminAccess() async {
-        if let access = await auth.adminAccess() { adminAccess = access }
+    /// The server has passkeys on, once ``loadAccountStatus()`` has asked;
+    /// nil until then. Account & devices' Passkeys row shows only when true.
+    public private(set) var passkeysOn: Bool?
+
+    /// Asks the server whether this account is an admin let in from here,
+    /// for Server settings, and whether it has passkeys on, for Account &
+    /// devices (GET /api/auth/status); keeps what it knew when the server
+    /// can't be asked.
+    public func loadAccountStatus() async {
+        guard let status = await auth.accountStatus() else { return }
+        adminAccess = status.admin
+        passkeysOn = status.passkeysOn
     }
 
     // MARK: Sign out

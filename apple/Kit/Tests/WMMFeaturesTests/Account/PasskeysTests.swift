@@ -24,11 +24,16 @@ import WMMModel
         return SignInModel(servers: servers, auth: auth, pairsByDefault: pairsByDefault)
     }
 
-    private func settings(on server: Server) -> SettingsModel {
+    /// Account & devices on `server`, once it has said whether it has passkeys on.
+    private func settings(on server: Server, passkeysOn: Bool = true) async -> SettingsModel {
         let servers = TestServers()
         servers.current = SavedServer(server: server, userName: "Sam", signedIn: true, lastUsedAt: .now)
-        return SettingsModel(servers: servers, auth: ScriptedAuth(user: sam), preferences: FakePreferencesRepository(),
-                             facts: .init(model: "iPhone 16", system: "iOS 27.1", appVersion: "1.8.6", build: ""))
+        let auth = ScriptedAuth(user: sam)
+        auth.status = AccountStatus(admin: .home, passkeysOn: passkeysOn)
+        let model = SettingsModel(servers: servers, auth: auth, preferences: FakePreferencesRepository(),
+                                  facts: .init(model: "iPhone 16", system: "iOS 27.1", appVersion: "1.8.6", build: ""))
+        await model.loadAccountStatus()
+        return model
     }
 
     // MARK: When sign-in offers one
@@ -239,29 +244,55 @@ import WMMModel
 
     // MARK: Account & devices
 
-    @Test func theRowOpensTheServersPageAtAnHTTPSName() {
-        let model = settings(on: server())
+    @Test func theRowOpensTheServersPageAtAnHTTPSName() async {
+        let model = await settings(on: server())
         #expect(model.passkeysRow == .opens(URL(string: "https://media.example.com/settings/account")!))
         #expect(model.passwordHeading == "Password and passkeys")
         #expect(model.changePasswordLine == "Changing the password signs out every device but this one.")
     }
 
-    @Test func atAnHTTPAddressTheRowSaysWhyAndOpensNothing() {
-        let model = settings(on: server(at: Self.byNumber, passkeys: false))
+    @Test(arguments: [
+        ("https://media.example.com/wmm", "https://media.example.com/wmm/settings/account"),
+        ("https://media.example.com/wmm/", "https://media.example.com/wmm/settings/account"),
+    ])
+    func behindAPathTheRowOpensThePageUnderIt(_ address: String, _ page: String) async throws {
+        let model = await settings(on: server(at: try #require(URL(string: address))))
+        #expect(model.passkeysRow == .opens(try #require(URL(string: page))))
+    }
+
+    @Test func atAnHTTPAddressTheRowSaysWhyAndOpensNothing() async {
+        let model = await settings(on: server(at: Self.byNumber, passkeys: false))
         #expect(model.passkeysRow == .unavailable("Passkeys work when this server is opened at an https:// address by name."))
         #expect(model.passwordHeading == "Password and passkeys", "the row shows, so the heading names it")
     }
 
-    @Test func anOlderServerHasNoRow() {
-        let model = settings(on: server(level: 35, passkeys: false))
+    @Test func anOlderServerHasNoRow() async {
+        let model = await settings(on: server(level: 35, passkeys: false))
         #expect(model.passkeysRow == nil)
         #expect(model.passwordHeading == "Password")
         #expect(model.changePasswordLine == "Changing it signs out every device but this one.")
     }
 
-    @Test func theRowDoesNotWaitForSomeoneToHaveOne() {
+    @Test func theRowDoesNotWaitForSomeoneToHaveOne() async {
         // The row is where the first passkey is made, so an address with none yet still opens the page.
-        #expect(settings(on: server(passkeys: false)).passkeysRow == .opens(URL(string: "https://media.example.com/settings/account")!))
+        #expect(await settings(on: server(passkeys: false)).passkeysRow == .opens(URL(string: "https://media.example.com/settings/account")!))
+    }
+
+    /// The review of 2026-11-29: the row showed on a server whose admin had
+    /// turned passkeys off, and opened a page that offers none.
+    @Test func noRowWhileTheServerHasPasskeysOffOrHasntSaid() async {
+        let off = await settings(on: server(), passkeysOn: false)
+        #expect(off.passkeysRow == nil)
+        #expect(off.passwordHeading == "Password")
+        #expect(await settings(on: server(at: Self.byNumber), passkeysOn: false).passkeysRow == nil, "nor why it can't be used here")
+
+        let servers = TestServers()
+        servers.current = SavedServer(server: server(), userName: "Sam", signedIn: true, lastUsedAt: .now)
+        let unasked = SettingsModel(servers: servers, auth: ScriptedAuth(user: sam), preferences: FakePreferencesRepository(),
+                                    facts: .init(model: "iPhone 16", system: "iOS 27.1", appVersion: "1.8.6", build: ""))
+        #expect(unasked.passkeysRow == nil, "not until the server has said")
+        await unasked.loadAccountStatus()
+        #expect(unasked.passkeysRow == nil, "nor when it couldn't be asked")
     }
 
     @Test(arguments: [
