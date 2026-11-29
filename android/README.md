@@ -997,7 +997,7 @@ and dependencies:
 
 | Plugin | Applied by | Sets |
 |---|---|---|
-| `wmm.android.library` | every module but `app` and `baselineprofile` | compileSdk 37, minSdk 26, Java 17 and Kotlin's JVM 17 target (AGP's built-in Kotlin), the instrumented-test runner, JaCoCo coverage of the debug unit tests, and `unitTests.isReturnDefaultValues` |
+| `wmm.android.library` | every module but `app` and `baselineprofile` | compileSdk 37.1 (Compose 1.13 asks for it), minSdk 26, Java 17 and Kotlin's JVM 17 target (AGP's built-in Kotlin), the instrumented-test runner, JaCoCo coverage of the debug unit tests, and `unitTests.isReturnDefaultValues` |
 | `wmm.android.application` | `app` | the same but `isReturnDefaultValues`, and targetSdk 37 |
 | `wmm.android.test` | `baselineprofile` | the SDK levels, the test runner and the Java and Kotlin targets; no unit tests, so no coverage |
 | `wmm.android.compose` | `app`, `core:ui`, `tv`, `mobile` | the Compose compiler plugin with `compose-stability.conf`, `buildFeatures.compose`, and Slack's [compose-lints](https://slackhq.github.io/compose-lints/) in lint |
