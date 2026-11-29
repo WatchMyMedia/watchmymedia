@@ -73,7 +73,7 @@ final class RealAuthRepository: AuthRepository {
             return emit(.failed(error.displayMessage))
         }
         let interval = min(max(Duration.milliseconds(start.intervalMs), minimumPoll), Self.maximumPoll)
-        let link = URL(string: server.baseURL.absoluteString + start.linkPath) ?? server.baseURL
+        let link = Self.pairingLink(baseURL: server.baseURL, linkPath: start.linkPath, code: start.code)
         emit(.waiting(PairingCode(code: start.code, expiresAt: start.expiresAt, linkURL: link, pollInterval: interval)))
         let claim = Components.Schemas.ClaimPairingInputBody(secret: start.secret)
         while true {
@@ -222,6 +222,23 @@ final class RealAuthRepository: AuthRepository {
             Task { await store.signOutQuietly(serverID: server.id, baseURL: server.baseURL, token: replaced.token) }
         }
         return true
+    }
+
+    /// The approval page for a code: the server's `linkPath` taken relative
+    /// to its address (under its path, if it has one), as long as that stays
+    /// on the same host; otherwise the server's own link page with `code`.
+    /// Joined as text, a linkPath such as "@evil.example/" made
+    /// "https://media.example.com@evil.example/", which opened another host
+    /// in the in-app Safari and in the QR code (android/.../RealAuthRepository.kt's pairingLink).
+    static func pairingLink(baseURL: URL, linkPath: String, code: String) -> URL {
+        let text = baseURL.absoluteString
+        let folder = URL(string: text.hasSuffix("/") ? text : text + "/") ?? baseURL
+        if let given = URL(string: String(linkPath.drop { $0 == "/" }), relativeTo: folder)?.absoluteURL,
+           given.scheme?.lowercased() == folder.scheme?.lowercased(), given.host()?.lowercased() == folder.host()?.lowercased(),
+           given.port == folder.port, given.user == nil, given.password == nil {
+            return given
+        }
+        return folder.appending(path: "link").appending(queryItems: [URLQueryItem(name: "code", value: code)])
     }
 
     /// "abc-234" → "ABC234"; the server is as forgiving, this keeps the path tidy.
