@@ -176,6 +176,9 @@ internal class RealAuthRepository(
         }
     }
 
+    override suspend fun passkeysOn(): Boolean =
+        http.signedIn { base, client -> AuthApi(base, client).getAuthStatus() }.passkeysOn == true
+
     /**
      * Refreshes the signed-in user from GET /api/auth/me (a renamed account, a
      * change of admin rights). A revoked session clears the sign-in through the

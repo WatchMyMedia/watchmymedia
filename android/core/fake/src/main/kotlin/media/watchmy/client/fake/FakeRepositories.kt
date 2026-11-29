@@ -268,6 +268,14 @@ class FakeAuthRepository(signedIn: Boolean = true, private val servers: FakeServ
         if (servers != null) servers.signOut() else userState.value = null
     }
 
+    /** Whether the fake server has passkeys on: off, an admin turned them off, and Settings has no Passkeys row. */
+    var passkeysEnabled: Boolean = true
+
+    override suspend fun passkeysOn(): Boolean {
+        latency()
+        return passkeysEnabled
+    }
+
     private val sessionList = MutableStateFlow(
         listOf(
             DeviceSession("a1b2c3d4e5f60718", DeviceSession.Kind.Device, "Living room TV", "WatchMyMedia for Android TV", "androidtv", "1.0.0", "192.168.1.31", now(-20), now(0), true, "Sam", model = "Chromecast with Google TV"),

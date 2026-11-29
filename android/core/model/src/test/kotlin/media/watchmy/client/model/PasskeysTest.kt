@@ -61,13 +61,15 @@ class PasskeysTest {
     }
 
     @Test
-    fun `Account and devices has a Passkeys row from their level, which opens only where they work`() {
+    fun `Account and devices has a Passkeys row while the server has them on, which opens only where they work`() {
         val https = Server("s", "Media", "https://media.example.com", "2.4.0", PASSKEYS_API_LEVEL)
-        assertEquals(PasskeysRow.Opens, passkeysRow(https))
-        assertEquals("whether anyone has one yet", PasskeysRow.Opens, passkeysRow(https.copy(passkeys = false)))
-        assertEquals(PasskeysRow.Unusable, passkeysRow(https.copy(baseUrl = "http://192.168.1.20:27587")))
-        assertEquals(PasskeysRow.None, passkeysRow(https.copy(apiLevel = PASSKEYS_API_LEVEL - 1)))
-        assertEquals(PasskeysRow.None, passkeysRow(null))
+        assertEquals(PasskeysRow.Opens, passkeysRow(https, on = true))
+        assertEquals("whether anyone has one yet", PasskeysRow.Opens, passkeysRow(https.copy(passkeys = false), on = true))
+        assertEquals(PasskeysRow.Unusable, passkeysRow(https.copy(baseUrl = "http://192.168.1.20:27587"), on = true))
+        assertEquals("an admin turned them off", PasskeysRow.None, passkeysRow(https, on = false))
+        assertEquals("until the server has said", PasskeysRow.None, passkeysRow(https, on = null))
+        assertEquals(PasskeysRow.None, passkeysRow(https.copy(apiLevel = PASSKEYS_API_LEVEL - 1), on = true))
+        assertEquals(PasskeysRow.None, passkeysRow(null, on = true))
     }
 
     @Test

@@ -42,7 +42,7 @@ fun offersPasskeys(server: Server?): Boolean =
 
 /** Settings › Account & devices' Passkeys row, which opens the server's own Account & devices page. */
 enum class PasskeysRow {
-    /** A server below [PASSKEYS_API_LEVEL]: no row. */
+    /** A server below [PASSKEYS_API_LEVEL], or with passkeys turned off: no row. */
     None,
 
     /** It opens the page, where passkeys are added and removed. */
@@ -52,9 +52,13 @@ enum class PasskeysRow {
     Unusable,
 }
 
-/** The Passkeys row for [server]. */
-fun passkeysRow(server: Server?): PasskeysRow = when {
-    server == null || !ServerFeatures(server.apiLevel).passkeys -> PasskeysRow.None
+/**
+ * The Passkeys row for [server]: none until the server says passkeys are on
+ * ([on], `GET /api/auth/status`'s `passkeysOn`; null until it has said), as
+ * an admin can turn them off.
+ */
+fun passkeysRow(server: Server?, on: Boolean?): PasskeysRow = when {
+    server == null || !ServerFeatures(server.apiLevel).passkeys || on != true -> PasskeysRow.None
     passkeysWorkAt(server.baseUrl) -> PasskeysRow.Opens
     else -> PasskeysRow.Unusable
 }

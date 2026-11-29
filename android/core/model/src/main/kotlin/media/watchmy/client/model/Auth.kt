@@ -125,6 +125,13 @@ interface AuthRepository {
      * password outside [PASSWORD_LENGTH].
      */
     suspend fun changePassword(current: String, new: String)
+
+    /**
+     * Whether passkeys are on on the server in use (GET /api/auth/status's
+     * `passkeysOn`), which an admin can turn off: Settings offers its
+     * Passkeys row only while they are. False from servers that don't say.
+     */
+    suspend fun passkeysOn(): Boolean
 }
 
 /** The lengths a new password may have, as the server takes them. */

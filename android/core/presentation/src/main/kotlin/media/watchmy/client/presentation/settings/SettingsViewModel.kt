@@ -17,11 +17,13 @@ import media.watchmy.client.model.AudioPassthrough
 import media.watchmy.client.model.AuthRepository
 import media.watchmy.client.model.DevicePlayback
 import media.watchmy.client.model.DeviceSession
+import media.watchmy.client.model.PasskeysRow
 import media.watchmy.client.model.PlaybackPreferences
 import media.watchmy.client.model.PreferencesRepository
 import media.watchmy.client.model.SaveFailure
 import media.watchmy.client.model.SavedServer
 import media.watchmy.client.model.SegmentKind
+import media.watchmy.client.model.ServerFeatures
 import media.watchmy.client.model.ServerRepository
 import media.watchmy.client.model.SettingsNotice
 import media.watchmy.client.model.SkipMode
@@ -37,6 +39,7 @@ import media.watchmy.client.model.User
 import media.watchmy.client.model.attempt
 import media.watchmy.client.model.errorMessage
 import media.watchmy.client.model.isUnreachable
+import media.watchmy.client.model.passkeysRow
 import media.watchmy.client.model.passwordChangedNotice
 import media.watchmy.client.model.revokedNotice
 import media.watchmy.client.model.sortSessions
@@ -60,7 +63,7 @@ import media.watchmy.client.presentation.Load
  */
 class SettingsViewModel(
     private val auth: AuthRepository,
-    servers: ServerRepository,
+    private val servers: ServerRepository,
     private val preferences: PreferencesRepository,
 ) : ViewModel() {
     data class State(
@@ -98,7 +101,12 @@ class SettingsViewModel(
          * how subtitles start or leave Settings.
          */
         val foreignAudioTurnedOn: Boolean = false,
+        /** The server has passkeys on ([loadPasskeys]); null until it has said, and on a server below their level. */
+        val passkeysOn: Boolean? = null,
     ) {
+        /** Account & devices' Passkeys row: only while the server has them on. */
+        val passkeys: PasskeysRow get() = passkeysRow(server?.server, passkeysOn)
+
         private val apiLevel: Int get() = server?.server?.apiLevel ?: 0
 
         /** The account's settings have loaded and can be changed. */
@@ -170,6 +178,8 @@ class SettingsViewModel(
         val notice: SettingsNotice? = null,
         val message: String? = null,
         val foreignAudioTurnedOn: Boolean = false,
+        /** Whether passkeys are on, and on which server it was asked. */
+        val passkeysOn: Pair<String, Boolean>? = null,
     )
 
     private val local = MutableStateFlow(Local())
@@ -193,6 +203,7 @@ class SettingsViewModel(
             sessions = l.sessions, account = l.account, saving = l.writes.keys, failed = l.failed,
             revoking = l.revoking, revokeFailure = l.revokeFailure, signingOut = l.signingOut, signOutFailure = l.signOutFailure,
             notice = l.notice, message = l.message, foreignAudioTurnedOn = l.foreignAudioTurnedOn,
+            passkeysOn = l.passkeysOn?.takeIf { it.first == server?.server?.id }?.second,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, State())
 
@@ -219,6 +230,20 @@ class SettingsViewModel(
             attempt { sortSessions(auth.sessions()) }
                 .onSuccess { list -> local.update { it.copy(sessions = Load.Ready(list)) } }
                 .onFailure { e -> local.update { if (it.sessions is Load.Ready) it.copy(message = errorMessage(e)) else it.copy(sessions = Load.Failed(errorMessage(e))) } }
+        }
+    }
+
+    /**
+     * Asks whether the server has passkeys on, for Account & devices'
+     * Passkeys row, each time the page opens: an admin may have turned them
+     * off or on since. A server below their level isn't asked. Failing, the
+     * row stays as it was (hidden until the server has said).
+     */
+    fun loadPasskeys() {
+        val server = servers.current.value?.server ?: return
+        if (!ServerFeatures(server.apiLevel).passkeys) return
+        viewModelScope.launch {
+            attempt { auth.passkeysOn() }.onSuccess { on -> local.update { it.copy(passkeysOn = server.id to on) } }
         }
     }
 
