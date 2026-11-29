@@ -26,6 +26,12 @@ data class Server(
      * password sign-in, which apps cannot show: sign in with a code instead.
      */
     val turnstile: Boolean = false,
+    /**
+     * Someone has a passkey for this address, from servers at
+     * [PASSKEYS_API_LEVEL]: sign-in offers the server's own page, where a
+     * passkey works.
+     */
+    val passkeys: Boolean = false,
 ) {
     val tooOld: Boolean get() = apiLevel < REQUIRED_API_LEVEL
 

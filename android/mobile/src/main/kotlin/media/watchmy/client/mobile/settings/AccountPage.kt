@@ -26,6 +26,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,6 +40,10 @@ import media.watchmy.client.mobile.components.ListRow
 import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.downloads.DangerText
 import media.watchmy.client.model.DeviceSession
+import media.watchmy.client.model.PasskeyWords
+import media.watchmy.client.model.PasskeysRow
+import media.watchmy.client.model.accountSettingsUrl
+import media.watchmy.client.model.passkeysRow
 import media.watchmy.client.model.REVOKE_BODY
 import media.watchmy.client.model.SERVERS
 import media.watchmy.client.model.formatAgo
@@ -61,7 +67,9 @@ import media.watchmy.client.ui.components.skeletonLine
 
 /**
  * Settings › Account & devices, in the web's order: who and
- * where, Change password, this device's name, the signed-in devices, Link a
+ * where, Change password, Passkeys (from their level: the server's own page,
+ * opened with [onOpenServerPage], where they are added and removed), this
+ * device's name, the signed-in devices, Link a
  * TV, the servers this device is signed in to, and signing out apart at the
  * bottom. Signing a device or
  * this one out asks first. What was just done shows as a card at the top
@@ -73,6 +81,7 @@ internal fun AccountPage(
     onChangePassword: () -> Unit,
     onLinkTv: () -> Unit,
     onServers: () -> Unit,
+    onOpenServerPage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val vm = settingsModel()
@@ -120,6 +129,7 @@ internal fun AccountPage(
                 leading = { IconTile(PhoneIcons.Lock, background = WmmColors.Surface2, tint = WmmColors.TextSoft) },
                 trailing = { Chevron() },
             )
+            PasskeysListRow(passkeysRow(server), onOpen = { server?.let { onOpenServerPage(accountSettingsUrl(it.baseUrl)) } })
         }
 
         PageHeading("This $device", tablet)
@@ -259,6 +269,33 @@ private fun RevokeDialog(state: SettingsViewModel.State, id: String, name: Strin
         },
         onGo = { session?.let(onRevoke) },
     )
+}
+
+/**
+ * Passkeys, under Change password: the server's page, where a browser adds
+ * and removes them; at an address they don't work at, why, and no tap.
+ */
+@Composable
+private fun PasskeysListRow(row: PasskeysRow, onOpen: () -> Unit) {
+    when (row) {
+        PasskeysRow.None -> Unit
+        PasskeysRow.Opens -> ListRow(
+            PasskeyWords.ROW,
+            subtitle = PasskeyWords.ROW_LINE,
+            minHeight = 60.dp,
+            modifier = Modifier.clickable(onClickLabel = PasskeyWords.ROW_ACTION, onClick = onOpen),
+            leading = { IconTile(PhoneIcons.Passkey, background = WmmColors.Surface2, tint = WmmColors.TextSoft) },
+            trailing = { Icon(PhoneIcons.External, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(20.dp)) },
+        )
+        PasskeysRow.Unusable -> ListRow(
+            PasskeyWords.ROW,
+            subtitle = PasskeyWords.ROW_UNUSABLE,
+            titleColor = WmmColors.TextMuted,
+            minHeight = 60.dp,
+            modifier = Modifier.semantics(mergeDescendants = true) { disabled() },
+            leading = { IconTile(PhoneIcons.Passkey, background = WmmColors.Surface2, tint = WmmColors.TextFaint) },
+        )
+    }
 }
 
 /** A signed-in device: its name, model and when it was last seen; this one marked, the others with Sign out. */

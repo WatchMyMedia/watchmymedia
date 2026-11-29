@@ -18,6 +18,8 @@ import media.watchmy.client.model.AuthRepository
 import media.watchmy.client.model.PairingCode
 import media.watchmy.client.model.PairingState
 import media.watchmy.client.model.SavedServer
+import media.watchmy.client.model.Server
+import media.watchmy.client.model.ServerFeatures
 import media.watchmy.client.model.ServerRepository
 import media.watchmy.client.model.attempt
 import media.watchmy.client.model.errorMessage
@@ -31,6 +33,10 @@ import media.watchmy.client.model.errorMessage
  *   form is the other way ([usePassword]).
  * - Otherwise (the phone and tablet): the form, and a code only on a server
  *   that wants a browser check first (Turnstile), which an app cannot show.
+ *   Where the server has passkeys at this address ([offersPasskeys]), the
+ *   form offers Sign in with a passkey ([signInWithPasskey]): the same code
+ *   sign-in, on the server's own page, which a passkey works on and the app
+ *   can't ask for one itself. The page opens once the code is in.
  *
  * A server with no accounts yet sends the person to its web page to make the
  * first one. Success needs no event: [AuthRepository.user] changes and the
@@ -61,8 +67,22 @@ class SignInViewModel(
         val checking: Boolean = false,
         /** Moves on when the model sets [name] and [password] itself, for the screen's fields to take them. */
         val revision: Int = 0,
+        /** The server has passkeys at this address ([offersPasskeys]). */
+        val passkeys: Boolean = false,
+        /** The code sign-in is the person's choice, to sign in on the server's page with a passkey, rather than the server's rule. */
+        val onServerPage: Boolean = false,
+        /** The server's page is to open once the code it shows is here; the screen opens it and says so ([pageOpened]). */
+        val openPage: Boolean = false,
+        /** The screen opened the server's page for this code sign-in, over the app ([pageOpened]). */
+        val pageShown: Boolean = false,
     ) {
         val canSubmit: Boolean get() = name.isNotBlank() && password.isNotEmpty() && !busy && !codeSignIn && !setupRequired
+
+        /** Sign in with a passkey, under Sign in: the server has passkeys here, and the form is showing. */
+        val passkeyButton: Boolean get() = passkeys && !codeSignIn && !setupRequired
+
+        /** Signed in by the code, with the server's page opened over the app: the app comes back in front of it. */
+        val signedInOnPage: Boolean get() = pageShown && pairing is PairingState.Approved
     }
 
     private val _state = MutableStateFlow(State())
@@ -94,11 +114,29 @@ class SignInViewModel(
                     _state.update { if (it.codeSignIn && it.pairing is PairingState.Waiting && user != null) it.copy(pairing = PairingState.Approved(user)) else it }
                     return@collect
                 }
-                _state.value = State(setupRequired = s?.third == true, revision = _state.value.revision + 1)
+                _state.value = State(setupRequired = s?.third == true, revision = _state.value.revision + 1, passkeys = offersPasskeys(servers.current.value?.server))
                 setCode(codeFirst || s?.second == true && !_state.value.setupRequired)
             }
         }
+        // The same server saying it has passkeys now, or none, changes the button alone and keeps what was typed.
+        viewModelScope.launch {
+            servers.current.map { offersPasskeys(it?.server) }.distinctUntilChanged().collect { p -> _state.update { it.copy(passkeys = p) } }
+        }
     }
+
+    /**
+     * Sign in with a passkey: the code sign-in, whose page (the server's own
+     * sign-in, which takes a passkey or the password) opens once the code is
+     * in. The person approves this device there and the poll signs it in.
+     */
+    fun signInWithPasskey() {
+        if (!_state.value.passkeyButton) return
+        _state.update { it.copy(onServerPage = true, openPage = true) }
+        setCode(true)
+    }
+
+    /** The screen opened the server's page, the one [State.openPage] asked for or by the person's tap. */
+    fun pageOpened() = _state.update { it.copy(openPage = false, pageShown = it.codeSignIn) }
 
     /**
      * Asks the server again whether it has an account yet, after the person
@@ -129,14 +167,14 @@ class SignInViewModel(
         if (_state.value.codeSignIn) startPairing()
     }
 
-    /** The TV's "Sign in with a password instead": the form, and no code polling meanwhile. */
+    /** "Use a password instead" (on the TV, "Sign in with a password instead"): the form, and no code polling meanwhile. */
     fun usePassword() = setCode(false)
 
     /** Back to the code from the form. */
     fun useCode() = setCode(true)
 
     private fun setCode(code: Boolean) {
-        _state.update { it.copy(codeSignIn = code, pairing = null, error = null, busy = false) }
+        _state.update { it.copy(codeSignIn = code, pairing = null, error = null, busy = false, onServerPage = code && it.onServerPage, openPage = code && it.openPage, pageShown = code && it.pageShown) }
         if (code) startPairing() else pairing?.cancel()
     }
 
@@ -210,6 +248,13 @@ class SignInViewModel(
         }
     }
 }
+
+/**
+ * Whether sign-in offers the server's page for a passkey: the server says
+ * someone has one for this address, which only servers at the passkeys level
+ * can say, and it has accounts to sign in to.
+ */
+fun offersPasskeys(server: Server?): Boolean = server != null && ServerFeatures(server.apiLevel).passkeys && server.passkeys && !server.setupRequired
 
 /** A wrong password (401) and throttling (429) get their own words; anything else shows the server's message. */
 fun signInMessage(e: Throwable): String = when ((e as? ApiException)?.status) {

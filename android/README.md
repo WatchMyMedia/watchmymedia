@@ -71,7 +71,7 @@ local requests and resolve local reports in the Inbox. Its Open Seerr link
 uses the reserved `seerr.example` hostname. The fake servers are at the current API
 level (`FAKE_SERVER_API_LEVEL`); a test that selects one at a lower level
 gets what that level offers, as from a real server: no requests below 5, no
-Delete below 6, no Automatic quality below 3, no seek thumbnails below 9, no Live TV listings below 13, no casting a channel below 14, no trailers below 20, no arranged rows or lists below 22, no Notify me below 29, no related titles below 30, no Sound, subtitle size or subtitle timing below 35.
+Delete below 6, no Automatic quality below 3, no seek thumbnails below 9, no Live TV listings below 13, no casting a channel below 14, no trailers below 20, no arranged rows or lists below 22, no Notify me below 29, no related titles below 30, no Sound, subtitle size or subtitle timing below 35, no passkeys below 36.
 
 The fakes are a device signed in to several servers ("Several servers"
 below): the Living room server in use, the Cabin server with a small library
@@ -100,6 +100,29 @@ for what is kept on this device and what follows the account. A change that
 doesn't save stays on its row with Try again; the account's rows wait until its
 settings have loaded. Signing out, signing another device out and Remove all
 downloads ask first.
+
+Passkeys work only in a browser, at an https address with a name (or
+http on localhost), so the app never asks for one itself: it signs in
+through the server's own page, with the code sign-in it already has. On a
+server at API level 36 that says someone has a passkey for its address
+(`ServerInfo.passkeys`, read in the probe the app makes anyway),
+the phone's and tablet's sign-in has Sign in with a passkey under Sign in
+(`offersPasskeys`, `SignInViewModel.signInWithPasskey`). It starts a code
+and opens the server's `/link` page with it in a Custom Tab
+(`openServerPage`, `androidx.browser`), or in the browser where none offers
+Custom Tabs; the person signs in there with a passkey or the password and
+approves the device, and the poll signs it in. The card under it has Open
+the sign-in page, Get a new code and Use a password instead. When the code
+is approved the app starts its activity again to come back over the page;
+Android may refuse that from the background, and then the page's Back to
+the app does it. A server that checks for a browser first opens its link
+page the same way, and says a passkey works there. Settings › Account &
+devices has Passkeys under Change password from level 36 (`passkeysRow`):
+the server's own Account & devices page in a Custom Tab, or, at an address
+passkeys don't work at, a row that says so and can't be tapped. On the fakes,
+media.example.com in the server picker has passkeys, home.watchmy.media
+checks for a browser and has them, and old-nas.local is from before them. The
+TVs keep the code.
 
 A show, a season and an episode all open one page (`ShowPageViewModel`):
 the chosen episode on top with Play, Mark watched and

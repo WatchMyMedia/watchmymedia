@@ -131,4 +131,10 @@ value class ServerFeatures(val level: Int) {
 
     /** 35: each subtitle track's saved timing, per person and for everyone. */
     val subtitleTiming: Boolean get() = level >= SOUND_API_LEVEL
+
+    /**
+     * 36: the server says whether someone has a passkey for the address asked
+     * ([Server.passkeys]), and passkeys sign in on its own page.
+     */
+    val passkeys: Boolean get() = level >= PASSKEYS_API_LEVEL
 }

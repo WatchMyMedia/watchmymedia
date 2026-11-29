@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import media.watchmy.client.model.AUTO_API_LEVEL
 import media.watchmy.client.model.DELETE_API_LEVEL
+import media.watchmy.client.model.PASSKEYS_API_LEVEL
 import media.watchmy.client.model.PlayRequest
 import media.watchmy.client.model.RELATED_API_LEVEL
 import media.watchmy.client.model.REQUESTS_API_LEVEL
@@ -37,7 +38,9 @@ class FakeLevelsTest {
 
     @Test
     fun `the fake servers are at the current level, with everything on`() = runBlocking {
-        assertEquals(listOf(35, 35, 35), listOf(LivingRoom, OfficeMini, RemoteHome).map { it.apiLevel })
+        assertEquals(listOf(36, 36, 36, 36), listOf(LivingRoom, OfficeMini, RemoteHome, MediaServer).map { it.apiLevel })
+        assertTrue("passkeys at an https name", MediaServer.passkeys && RemoteHome.passkeys)
+        assertEquals("one server from before them", PASSKEYS_API_LEVEL - 1, OldNas.apiLevel)
         assertTrue("rows", services.rows.supported)
         assertTrue("watchlists", services.watchlists.supported)
         assertEquals("a movie's page says which watchlists hold it", listOf(FakeRowsData.WITH_THE_KIDS), services.library.movie(500).watchlists)

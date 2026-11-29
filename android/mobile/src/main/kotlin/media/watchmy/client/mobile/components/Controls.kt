@@ -125,6 +125,8 @@ fun ListRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     subtitleColor: Color = WmmColors.TextMuted,
+    /** Grey for a row that can't be used here, which says why under it. */
+    titleColor: Color = WmmColors.Text,
     minHeight: Dp = 56.dp,
     titleSize: Int = 16,
     subtitleSize: Int = 13,
@@ -139,7 +141,7 @@ fun ListRow(
     ) {
         leading?.invoke()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = titleSize.sp, color = WmmColors.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = titleSize.sp, color = titleColor), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
                 Text(subtitle, style = TextStyle(fontFamily = Inter, fontSize = subtitleSize.sp, lineHeight = (subtitleSize * 1.35).sp, color = subtitleColor), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
