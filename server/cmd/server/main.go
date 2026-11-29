@@ -59,7 +59,6 @@ import (
 	"watchmymedia/server/internal/tmdb"
 	"watchmymedia/server/internal/trailers"
 	"watchmymedia/server/internal/trickplay"
-	"watchmymedia/server/internal/turnstile"
 	"watchmymedia/server/internal/updates"
 	"watchmymedia/server/internal/upload"
 	"watchmymedia/server/internal/watchstate"
@@ -356,18 +355,9 @@ func serve() error {
 	// counted a check, and once more after the last request at shutdown.
 	checksDone := make(chan struct{})
 	go func() { defer close(checksDone); googleChecks.Run(ctx) }()
-	bot := challenge.NewGate(turnstile.New(), recaptcha.New(googleChecks))
-	bot.Disabled = cfg.Auth.ChallengeDisabled()
-	if check, site, secret := cfg.Auth.Challenge(); check != "" {
-		bot.Fixed = true
-		bot.Set(bot.Provider(check), site, secret)
-	} else if ignored, err := bot.Load(ctx, store); err != nil {
-		log.Warn("could not read sign-in protection's keys; it is off", "err", err)
-	} else if len(ignored) > 0 {
-		using, _, _ := bot.Keys()
-		for _, p := range ignored {
-			log.Warn("keys for two sign-in checks are saved; using one and ignoring the other until a check is saved in Settings", "using", using.Name(), "ignored", p.Name())
-		}
+	bot, err := signInProtection(ctx, cfg.Auth, store, googleChecks, log)
+	if err != nil {
+		return err
 	}
 	authSvc.SetChallenge(bot)
 	if err := loadMediaKey(ctx, store, authSvc); err != nil {

@@ -216,7 +216,12 @@ Junk sent in place of a token could spend those checks too, so the server guards
   `WATCHMYMEDIA_AUTH_TURNSTILE_SECRET_KEY`, or `WATCHMYMEDIA_AUTH_RECAPTCHA_SITE_KEY` and
   `WATCHMYMEDIA_AUTH_RECAPTCHA_SECRET_KEY` (the legacy secret key). Set one block, not
   both: the server doesn't start with keys for both. Keys in config override the keys
-  saved in Settings, which then cannot change them or switch the check.
+  saved in Settings, which then cannot change them or switch the check. Keys in a block
+  that don't look like that check's (Google's under `auth.turnstile`, say) are named in
+  the log at start-up.
+- **At start-up.** If the server can't read the keys saved in Settings (the database
+  busy with another program, say), it tries again for 30 seconds and then doesn't
+  start, saying why, rather than run with sign-in protection off.
 - **The page's Content-Security-Policy** allows the check that is on, and only while it
   is on: Cloudflare's script and frame (`https://challenges.cloudflare.com`), or
   Google's (`https://www.google.com/recaptcha/` and `https://www.gstatic.com/recaptcha/`
