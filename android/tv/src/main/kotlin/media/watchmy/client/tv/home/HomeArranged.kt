@@ -48,6 +48,8 @@ import media.watchmy.client.model.HomeData
 import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.LibraryType
 import media.watchmy.client.model.LiveChannel
+import media.watchmy.client.model.MoreToWatch
+import media.watchmy.client.model.moreToWatch
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
 import media.watchmy.client.model.headingLine
@@ -84,7 +86,10 @@ import media.watchmy.client.ui.onBack
  * Home in the person's order as screens. The first is the lead ([HomeLead]):
  * a large card to resume what the person was watching, with how long is
  * left and when it ends, or the server's pick when nothing is in progress;
- * focus starts on its Resume (or Play). Then one row a screen: the focused
+ * focus starts on its Resume (or Play). Under it, More to watch: a card from
+ * each row ([moreToWatch]), which ▼ from the lead's buttons goes into, on
+ * the card it had; ▲ from there goes back to the button used last, ▼ to the
+ * first row's screen, and Back to Resume before Back leaves. Then one row a screen: the focused
  * card's picture fills the screen, with its title, how long is left and when
  * it ends, and two lines about it above the row; the next row's name sits
  * along the foot. The last screen is Edit rows and the totals. ▼ at a row
@@ -119,6 +124,14 @@ internal fun ArrangedHomeContent(
     val requests = LocalAppServices.current.browseRequests
     // The lead leaves Continue watching, which keeps the rest.
     val (lead, rows) = remember(home, live) { homeLead(home.hero, home.rows.orEmpty().drawn(live)) }
+    // More to watch, from the rows Home has. What it showed last is kept while Home is on screen, so a row that
+    // arrives later (another server's, Live TV once its channels are in) joins at the end and no card moves.
+    val stripShown = remember { arrayOf(emptyList<MoreToWatch>()) }
+    val strip = remember(lead, rows) { if (lead == null) emptyList() else moreToWatch(lead.title, rows, stripShown[0]).also { stripShown[0] = it } }
+    // The strip's card that had focus last, and the lead's button ▼ left from, for the way back each way.
+    var stripFocus by rememberSaveable { mutableStateOf<String?>(null) }
+    var leadButton by rememberSaveable { mutableStateOf<String?>(null) }
+    var inStrip by remember { mutableStateOf(false) }
     val pages = remember(lead != null, rows) { homePages(lead != null, rows) }
     val pager = rememberPagerState { pages.size }
     val available = liveChannels.filter { it.available }
@@ -132,9 +145,15 @@ internal fun ArrangedHomeContent(
     fun firstKey(row: ScreenRow): String? = if (row.style == RowStyle.Live) available.firstOrNull()?.let { "live:${it.id}" } else row.cardKey()
     fun focus(key: String?): Boolean = key != null && runCatching { memory.requester(key).requestFocus() }.getOrDefault(false)
 
-    /** Puts focus on [page]: the lead's main button, or the card its row last had, else the row's first. False while the page is not composed. */
-    fun focusPage(page: HomePage): Boolean = when (page) {
-        HomePage.Lead -> focus(leadKey)
+    /** More to watch's card it had last, else its first; false with none. */
+    fun focusStrip(): Boolean = strip.isNotEmpty() && (focus(stripFocus) || focus(strip.first().focusKey))
+
+    /**
+     * Puts focus on [page]: the lead's main button (coming up from the first row, [fromBelow], More to watch's card
+     * it left), or the card its row last had, else the row's first. False while the page is not composed.
+     */
+    fun focusPage(page: HomePage, fromBelow: Boolean = false): Boolean = when (page) {
+        HomePage.Lead -> (fromBelow && focusStrip()) || focus(leadKey)
         is HomePage.Row -> focus(lastFocus[page.row.id]) || focus(firstKey(page.row))
         HomePage.End -> focus("end:edit")
     }
@@ -148,9 +167,9 @@ internal fun ArrangedHomeContent(
      * pager follows it; a page too far away to be composed is scrolled to first and takes focus on arrival. One page
      * move at a time, unless [interrupting] (Back).
      */
-    fun pageTo(target: Int, interrupting: Boolean = false) {
+    fun pageTo(target: Int, interrupting: Boolean = false, fromBelow: Boolean = false) {
         if (target !in pages.indices || (pager.isScrollInProgress && !interrupting)) return
-        if (!focusPage(pages[target])) ask(pages[target])
+        if (!focusPage(pages[target], fromBelow)) ask(pages[target])
     }
 
     val currentPages by rememberUpdatedState(pages)
@@ -242,8 +261,25 @@ internal fun ArrangedHomeContent(
         Box(Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) goal = PageGoal(page.key, focus = false) }.stopBringIntoView()) {
             when (page) {
                 HomePage.Lead -> Box(Modifier.fillMaxSize()) {
-                    // ▼ from its buttons pages to the first row; ▲ has nowhere to go.
-                    lead?.let { LeadScreen(it, home, library, memory, actions, buttons = Modifier.pageKeys(up = null, down = { pageTo(index + 1) }), onRemoved = { afterRemove = true }) }
+                    // ▼ from its buttons goes into More to watch, or with none pages to the first row; ▲ has nowhere to go.
+                    val down = {
+                        leadButton = memory.key
+                        if (!focusStrip()) pageTo(index + 1)
+                    }
+                    val more: (@Composable () -> Unit)? = if (strip.isEmpty()) null else {
+                        {
+                            MoreToWatchStrip(
+                                strip, available, liveListings, library, memory, actions, onWatchLive,
+                                onFocusCard = { stripFocus = it },
+                                modifier = Modifier
+                                    .onFocusChanged { inStrip = it.hasFocus }
+                                    // The lead stays as it is while focus is here; Back goes to Resume before it leaves.
+                                    .onBack(enabled = inStrip) { focus(leadKey) }
+                                    .pageKeys(up = { focus(leadButton) || focus(leadKey) }, down = { pageTo(index + 1) }),
+                            )
+                        }
+                    }
+                    lead?.let { LeadScreen(it, home, library, memory, actions, buttons = Modifier.pageKeys(up = null, down = down), onRemoved = { afterRemove = true }, more = more) }
                     PeekLine(nextName(index), up = false, Modifier.align(Alignment.BottomStart))
                 }
                 is HomePage.Row -> {
@@ -256,7 +292,7 @@ internal fun ArrangedHomeContent(
                         if (focus != null) HomeFocusPanel(focus, Modifier.padding(start = ContentStart, top = place.panelTop).width(900.dp))
                         PrefetchNeighbours(row, focused, available, library, liveRepository, now, format)
                         Box(Modifier.padding(top = place.rowTop)) {
-                            RowBlock(row, Modifier.pageKeys(up = { pageTo(index - 1) }, down = { pageTo(index + 1) })) { focused = it }
+                            RowBlock(row, Modifier.pageKeys(up = { pageTo(index - 1, fromBelow = true) }, down = { pageTo(index + 1) })) { focused = it }
                         }
                         if (row.style == RowStyle.Live) LiveKeyHints(Modifier.align(Alignment.BottomEnd))
                         else PeekLine(nextName(index), up = false, Modifier.align(Alignment.BottomStart))

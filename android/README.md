@@ -506,6 +506,22 @@ opens on its first row. Movies and TV get their rows above the grid.
   ("See all TV shows", "By last aired", `CardTarget.Library`). OK opens TV
   Shows or Movies through the same request, and the screen puts focus on
   the grid's first card under All shows; Back comes back to the card.
+- **More to watch, on the TV**: Home's first screen has the lead (what
+  the person was watching, or the server's pick) under the clock, with one
+  line about it, and under that a card from each row Home draws, in the
+  person's order, up to eight (`moreToWatch` in `core/model`, beside
+  `CardFacts.kt`): each row's first title that isn't on screen already
+  (the lead, or an earlier card; a show counts once) and can be watched
+  from here, the Live TV row's first channel where it is drawn. Each card is
+  its row's card (`RowCard` in `tv/rows/TvRows.kt`), 16:9, with the row's
+  name on its picture and its own line under its title, and OK and Hold OK
+  do what they do in the row. The lead stays still while focus is there.
+  ▼ from the lead's buttons goes in, on the card it had; ▲ goes back to the
+  button used last, ▼ to the first row's screen, whose ▲ comes back to the
+  card; Back goes to Resume, then leaves. Focus keys are
+  `strip:<row id>:<card key>`. A row that arrives while Home is showing
+  (Live TV's channels, another server) adds its card at the end, so no card
+  moves; past eight it isn't added.
 - `rows.changed` and `lists.changed` read the screens again
   (`RowsRepository.changes`). The TV's Watch Next row follows the Continue
   row, or Continue watching asked for alone when Home has none.

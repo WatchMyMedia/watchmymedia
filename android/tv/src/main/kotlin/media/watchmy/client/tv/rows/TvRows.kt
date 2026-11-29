@@ -1,6 +1,11 @@
 package media.watchmy.client.tv.rows
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Immutable
 import media.watchmy.client.model.cardLine
 import media.watchmy.client.ui.imageFor
 import androidx.compose.foundation.layout.size
@@ -182,72 +187,11 @@ internal fun TvArrangedRow(
     Column(modifier) {
         SectionHeader(title, small = small, trailing = counter, modifier = if (named) Modifier.semantics(mergeDescendants = true) { heading() } else Modifier)
         CardRow(Modifier.then(if (named) Modifier.semantics { contentDescription = title } else Modifier), enter = enter) {
+            val card = @Composable { i: Int -> RowCard(row, i, library, actions, Modifier.rowCard(memory, row.cardKey(i)!!, i, onFocusItem), posterLines) }
             when (row.style) {
-                RowStyle.Continue -> itemsIndexed(row.continueItems, key = { _, it -> "${it.where.serverId}:${it.fileId}" }) { i, c ->
-                    MediaCard(
-                        title = c.title,
-                        subtitle = listOfNotNull(c.remainingLine, c.where.cardLine(resumes = true)).joinToString(" · "),
-                        imageUrl = library.imageFor(c.where, c.stillPath ?: c.backdropPath, ImageSize.W780),
-                        artWidth = WideCardWidth,
-                        artHeight = WideCardHeight,
-                        onClick = { actions.onPlay(c.playRequest()) },
-                        onLongClick = continueHold(c, actions),
-                        modifier = Modifier.rowCard(memory, if (c.where.serverId == null) "cw:${c.fileId}" else "cw:${c.where.serverId}:${c.fileId}", i, onFocusItem),
-                    ) {
-                        ArtProgress(c.progress)
-                    }
-                }
-                RowStyle.Episode -> itemsIndexed(row.episodes, key = { _, it -> "${it.where.serverId}:${it.episodeId}" }) { i, e ->
-                    MediaCard(
-                        title = e.showTitle,
-                        subtitle = e.airedLine(),
-                        imageUrl = library.imageFor(e.where, e.stillPath ?: e.showBackdropPath, ImageSize.W780),
-                        artWidth = WideCardWidth,
-                        artHeight = WideCardHeight,
-                        seed = e.showTitle,
-                        // Select opens the episode on its show, focused on Play; holding it plays at once. Another server's opens there, in place.
-                        onClick = { e.openEpisode(actions) },
-                        onLongClick = { e.playRequest()?.let(actions.onPlay) ?: e.openEpisode(actions) },
-                        modifier = Modifier.rowCard(memory, "${row.id}:e${e.where.serverId.orEmpty()}${e.episodeId}", i, onFocusItem),
-                    ) {
-                        if (e.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(10.dp), BadgeStyle.Gold)
-                        if (!e.hasFile) ArtBadge("Not in library", Modifier.align(Alignment.TopEnd).padding(10.dp), BadgeStyle.Warn)
-                        ArtBadge(e.codeBadge, Modifier.align(Alignment.BottomStart).padding(10.dp))
-                        ArtWatched(e.watched)
-                    }
-                }
-                RowStyle.Poster -> itemsIndexed(row.items, key = { _, it -> "${it.where.serverId}${it.kind}${it.id}" }) { i, item ->
-                    MediaCard(
-                        title = item.title,
-                        subtitle = if (posterLines) item.subtitle ?: item.year?.toString() else null,
-                        imageUrl = library.imageFor(item.where, item.posterPath, ImageSize.W342),
-                        artWidth = PosterWidth,
-                        artHeight = PosterHeight,
-                        onClick = { item.open(actions.onOpenShow, actions.onOpenMovie, actions.onPlay, actions.onNotMatched, actions.onOpenEpisode) },
-                        onLongClick = holdFor(item, actions.onToggleWatched),
-                        modifier = Modifier.rowCard(memory, "${row.id}:${item.where.serverId.orEmpty()}${item.kind}${item.id}", i, onFocusItem),
-                        subtitleLine = posterLines,
-                    ) {
-                        if (item.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(8.dp), BadgeStyle.Gold)
-                        ArtWatched(item.watched)
-                        ArtProgress(item.progress)
-                    }
-                }
-                RowStyle.Wide -> itemsIndexed(row.items, key = { _, it -> "${it.where.serverId}${it.kind}${it.id}" }) { i, m ->
-                    MediaCard(
-                        title = m.title,
-                        subtitle = null,
-                        imageUrl = library.imageFor(m.where, m.backdropPath, ImageSize.W780),
-                        artWidth = WideCardWidth,
-                        artHeight = WideCardHeight,
-                        onClick = { if (m.kind == ItemKind.Movie && m.where.serverId == null) actions.onOpenMovie(m.id) else m.open(actions.onOpenShow, actions.onOpenMovie, actions.onPlay, actions.onNotMatched) },
-                        onLongClick = holdFor(m, actions.onToggleWatched),
-                        modifier = Modifier.rowCard(memory, "${row.id}:${m.where.serverId.orEmpty()}${m.kind}${m.id}", i, onFocusItem),
-                    ) {
-                        formatDate(m.releaseDate)?.let { ArtBadge(it, Modifier.align(Alignment.BottomStart).padding(10.dp)) }
-                        ArtWatched(m.watched)
-                    }
-                }
+                RowStyle.Continue -> itemsIndexed(row.continueItems, key = { _, it -> "${it.where.serverId}:${it.fileId}" }) { i, _ -> card(i) }
+                RowStyle.Episode -> itemsIndexed(row.episodes, key = { _, it -> "${it.where.serverId}:${it.episodeId}" }) { i, _ -> card(i) }
+                RowStyle.Poster, RowStyle.Wide -> itemsIndexed(row.items, key = { _, it -> "${it.where.serverId}${it.kind}${it.id}" }) { i, _ -> card(i) }
                 RowStyle.Live -> Unit
             }
             if (elsewhere != null) item("elsewhere") { ElsewhereTile(elsewhere, wide = row.style != RowStyle.Poster, modifier = Modifier.rowCard(memory, "${row.id}:elsewhere", row.cardCount, onFocusItem)) }
@@ -255,6 +199,132 @@ internal fun TvArrangedRow(
                 item("see-all") { SeeAllCard(seeAll, wide = row.style != RowStyle.Poster, modifier = Modifier.rowCard(memory, "${row.id}:all", row.cardCount, onFocusItem)) }
             }
         }
+    }
+}
+
+/**
+ * What a card says where it is shown away from its row, in More to watch:
+ * its row's name on its picture ([label], with a red dot for [live]), and
+ * its own [line] under its title, as nothing above it speaks for it.
+ */
+@Immutable
+internal class StripCard(val label: String, val line: String? = null, val live: Boolean = false)
+
+/**
+ * The card at [index] of [row], as the row draws it, with what OK and Hold
+ * OK do there. [strip] draws it for More to watch: 16:9 whatever the row's
+ * style, with its row's name on the picture and its own line under it.
+ */
+@Composable
+internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, actions: TvRowActions, modifier: Modifier = Modifier, posterLines: Boolean = true, strip: StripCard? = null) {
+    when (row.style) {
+        RowStyle.Continue -> row.continueItems.getOrNull(index)?.let { c ->
+            MediaCard(
+                title = c.title,
+                subtitle = strip?.line ?: listOfNotNull(c.remainingLine, c.where.cardLine(resumes = true)).joinToString(" · "),
+                imageUrl = library.imageFor(c.where, c.stillPath ?: c.backdropPath, ImageSize.W780),
+                artWidth = WideCardWidth,
+                artHeight = WideCardHeight,
+                onClick = { actions.onPlay(c.playRequest()) },
+                onLongClick = continueHold(c, actions),
+                modifier = modifier,
+            ) {
+                strip?.let { StripLabel(it) }
+                ArtProgress(c.progress)
+            }
+        }
+        RowStyle.Episode -> row.episodes.getOrNull(index)?.let { e ->
+            MediaCard(
+                title = e.showTitle,
+                subtitle = strip?.line ?: e.airedLine(),
+                imageUrl = library.imageFor(e.where, e.stillPath ?: e.showBackdropPath, ImageSize.W780),
+                artWidth = WideCardWidth,
+                artHeight = WideCardHeight,
+                seed = e.showTitle,
+                // Select opens the episode on its show, focused on Play; holding it plays at once. Another server's opens there, in place.
+                onClick = { e.openEpisode(actions) },
+                onLongClick = { e.playRequest()?.let(actions.onPlay) ?: e.openEpisode(actions) },
+                modifier = modifier,
+            ) {
+                if (strip != null) {
+                    StripLabel(strip)
+                } else {
+                    if (e.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(10.dp), BadgeStyle.Gold)
+                    if (!e.hasFile) ArtBadge("Not in library", Modifier.align(Alignment.TopEnd).padding(10.dp), BadgeStyle.Warn)
+                    ArtBadge(e.codeBadge, Modifier.align(Alignment.BottomStart).padding(10.dp))
+                }
+                ArtWatched(e.watched)
+            }
+        }
+        RowStyle.Poster -> row.items.getOrNull(index)?.let { item ->
+            if (strip != null) {
+                // A poster row's title in More to watch is 16:9, as every card there is.
+                MediaCard(
+                    title = item.title,
+                    subtitle = strip.line,
+                    imageUrl = library.imageFor(item.where, item.backdropPath, ImageSize.W780),
+                    artWidth = WideCardWidth,
+                    artHeight = WideCardHeight,
+                    onClick = { item.open(actions.onOpenShow, actions.onOpenMovie, actions.onPlay, actions.onNotMatched, actions.onOpenEpisode) },
+                    onLongClick = holdFor(item, actions.onToggleWatched),
+                    modifier = modifier,
+                ) {
+                    StripLabel(strip)
+                    ArtProgress(item.progress)
+                }
+                return
+            }
+            MediaCard(
+                title = item.title,
+                subtitle = if (posterLines) item.subtitle ?: item.year?.toString() else null,
+                imageUrl = library.imageFor(item.where, item.posterPath, ImageSize.W342),
+                artWidth = PosterWidth,
+                artHeight = PosterHeight,
+                onClick = { item.open(actions.onOpenShow, actions.onOpenMovie, actions.onPlay, actions.onNotMatched, actions.onOpenEpisode) },
+                onLongClick = holdFor(item, actions.onToggleWatched),
+                modifier = modifier,
+                subtitleLine = posterLines,
+            ) {
+                if (item.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(8.dp), BadgeStyle.Gold)
+                ArtWatched(item.watched)
+                ArtProgress(item.progress)
+            }
+        }
+        RowStyle.Wide -> row.items.getOrNull(index)?.let { m ->
+            MediaCard(
+                title = m.title,
+                subtitle = strip?.line,
+                imageUrl = library.imageFor(m.where, m.backdropPath, ImageSize.W780),
+                artWidth = WideCardWidth,
+                artHeight = WideCardHeight,
+                onClick = { if (m.kind == ItemKind.Movie && m.where.serverId == null) actions.onOpenMovie(m.id) else m.open(actions.onOpenShow, actions.onOpenMovie, actions.onPlay, actions.onNotMatched) },
+                onLongClick = holdFor(m, actions.onToggleWatched),
+                modifier = modifier,
+            ) {
+                if (strip != null) StripLabel(strip) else formatDate(m.releaseDate)?.let { ArtBadge(it, Modifier.align(Alignment.BottomStart).padding(10.dp)) }
+                ArtWatched(m.watched)
+            }
+        }
+        RowStyle.Live -> Unit
+    }
+}
+
+/** The row's name on a card's picture in More to watch, dark over the picture, at its top-left; a red dot first for Live TV. */
+@Composable
+internal fun BoxScope.StripLabel(card: StripCard) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        Modifier
+            .align(Alignment.TopStart)
+            .padding(10.dp)
+            .background(WmmColors.Ground.copy(alpha = 0.86f), shape)
+            .border(1.dp, WmmColors.Text.copy(alpha = 0.18f), shape)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (card.live) Box(Modifier.size(16.dp).background(WmmColors.Record, CircleShape))
+        Text(card.label, style = TvType.Caption.copy(fontWeight = FontWeight.Bold), color = WmmColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

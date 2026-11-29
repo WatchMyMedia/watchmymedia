@@ -17,6 +17,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -254,10 +258,14 @@ private fun ScreenRow.seeAllFocus(headingTitle: String, libraryType: LibraryType
 /**
  * The focused card's panel over a row screen's picture: the kicker, the
  * title at 64, the episode at 34, the facts with time left in white, a
- * progress bar, a grey note, then two lines about it.
+ * progress bar, a grey note, then two lines about it. [short]: the lead over
+ * More to watch, which keeps its place under it: one line about it, and a
+ * title too long for one line at 64 takes two at 48 instead of that line.
  */
 @Composable
-internal fun HomeFocusPanel(focus: HomeFocus, modifier: Modifier = Modifier) {
+internal fun HomeFocusPanel(focus: HomeFocus, modifier: Modifier = Modifier, short: Boolean = false) {
+    // Found from the title's first layout: one at 64 that doesn't fit is drawn again at 48, over two lines.
+    var long by remember(focus.title, short) { mutableStateOf(false) }
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (focus.live) {
@@ -268,10 +276,11 @@ internal fun HomeFocusPanel(focus: HomeFocus, modifier: Modifier = Modifier) {
         Text(
             focus.title,
             modifier = Modifier.padding(top = 14.dp),
-            style = TvType.Display,
+            style = if (long) TvType.Title else TvType.Display,
             color = WmmColors.Text,
-            maxLines = 1,
+            maxLines = if (long) 2 else 1,
             overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (short && !long && it.hasVisualOverflow) long = true },
         )
         focus.episode?.let {
             Text(it, modifier = Modifier.padding(top = 10.dp), style = TvType.Heading, color = WmmColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -293,13 +302,13 @@ internal fun HomeFocusPanel(focus: HomeFocus, modifier: Modifier = Modifier) {
         focus.note?.let {
             Text(it, modifier = Modifier.padding(top = if (focus.progress != null) 16.dp else 10.dp), style = TvType.Second, color = if (focus.live) WmmColors.TextSoft else TvPalette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (focus.overview.isNotBlank()) {
+        if (focus.overview.isNotBlank() && !long) {
             Text(
                 focus.overview,
-                modifier = Modifier.padding(top = 22.dp).widthIn(max = 760.dp),
+                modifier = Modifier.padding(top = if (short) 18.dp else 22.dp).widthIn(max = if (short) 1100.dp else 760.dp),
                 style = TvType.Body,
                 color = WmmColors.TextSoft,
-                maxLines = 2,
+                maxLines = if (short) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

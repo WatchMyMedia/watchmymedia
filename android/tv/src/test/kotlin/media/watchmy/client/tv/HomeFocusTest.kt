@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import media.watchmy.client.fake.FakeData
 import media.watchmy.client.fake.fakeLatencyMs
+import media.watchmy.client.model.MORE_TO_WATCH
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.RowStart
 import media.watchmy.client.ui.LocalAppServices
@@ -33,7 +34,8 @@ import org.robolectric.annotation.Config
 
 /**
  * Moving around the TV app with the D-pad, on the fakes at a 1080p TV's
- * size: Home leads with what you were watching, the rail hands focus back
+ * size: Home leads with what you were watching, with More to watch under
+ * it, the rail hands focus back
  * to where it was, Home's screens page on
  * ▲ ▼ and restore each row's card, a key pressed
  * while a screen slides in acts on the row arriving, and Back from a page
@@ -73,10 +75,79 @@ class HomeFocusTest {
 
         press(Key.DirectionDown)
         val first = home.continueWatching[1].title
+        assertTrue("More to watch starts with Continue watching's next title", first in focusedTexts())
+        press(Key.DirectionDown)
         assertEquals("Continue watching follows, without the title on the card", first, focused())
         compose.onNodeWithText("Row 1 of ", substring = true, useUnmergedTree = true).assertIsDisplayed()
         press(Key.DirectionUp)
-        assertEquals("Up from the first row goes back to Resume", "Resume", focused())
+        assertTrue("Up from the first row goes back to More to watch's card", first in focusedTexts())
+        press(Key.DirectionUp)
+        assertEquals("And up from there to Resume", "Resume", focused())
+    }
+
+    @Test
+    fun `More to watch has a card from each row under the lead, each labelled with its row, and the lead stays put`() {
+        compose.onNodeWithText(MORE_TO_WATCH, useUnmergedTree = true).assertIsDisplayed()
+        press(Key.DirectionDown)
+        // Its title, its own line ("1 h 12 min left · ends 8:41 PM"), and its row's name on its picture.
+        val first = focusedTexts()
+        assertEquals(home.continueWatching[1].title, first[0])
+        assertTrue("${first[1]} says how long is left and when it ends", first[1].contains(" left · ends "))
+        assertTrue("Continue watching" in first)
+        press(Key.DirectionRight)
+        assertTrue("then what's on now, from the Live TV row", focused().startsWith("On now: "))
+        press(Key.DirectionRight)
+        val show = focusedTexts()
+        assertTrue("then Recently added's first show", "Recently added" in show)
+        assertTrue("not the lead's", show[0] in home.recentlyAddedShows.map { it.title } && show[0] != home.continueWatching[0].title)
+        // The lead doesn't follow focus: its title and its buttons stay.
+        compose.onNodeWithText("Resume", useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithText(home.continueWatching[0].title, useUnmergedTree = true).fetchSemanticsNodes().single { it.boundsInRoot.height > 0f }
+    }
+
+    @Test
+    fun `Back from More to watch goes to Resume first`() {
+        press(Key.DirectionDown)
+        press(Key.DirectionRight)
+        back()
+        assertEquals("Resume", focused())
+        compose.onNode(isFocused()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `Up from More to watch goes back to the lead's button used last, and down comes back to the card`() {
+        press(Key.DirectionRight)
+        assertEquals("Go to episode", focused())
+        press(Key.DirectionDown)
+        press(Key.DirectionRight)
+        val card = focused()
+        press(Key.DirectionUp)
+        assertEquals("Go to episode", focused())
+        press(Key.DirectionDown)
+        assertEquals("More to watch comes back to the card it had", card, focused())
+    }
+
+    @Test
+    fun `Left from More to watch's first card opens the rail, and right comes back to it`() {
+        press(Key.DirectionDown)
+        val first = focused()
+        press(Key.DirectionLeft)
+        assertEquals("Home", focused())
+        press(Key.DirectionRight)
+        assertEquals(first, focused())
+    }
+
+    @Test
+    fun `A show opened from More to watch puts focus back on its card`() {
+        press(Key.DirectionDown)
+        press(Key.DirectionRight)
+        press(Key.DirectionRight)
+        val card = focusedTexts()
+        press(Key.DirectionCenter)
+        assertNotEquals("The show page took focus", card, focusedTexts())
+        back()
+        assertEquals(card, focusedTexts())
+        compose.onNodeWithText(MORE_TO_WATCH, useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -89,12 +160,14 @@ class HomeFocusTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText(home.continueWatching[1].title, useUnmergedTree = true).fetchSemanticsNodes().any { it.boundsInRoot.height > 0f && it.boundsInRoot.top < 400f } }
         assertEquals("Remove keeps the focus, for the next one", media.watchmy.client.model.REMOVE_FROM_CONTINUE, focused())
         press(Key.DirectionDown)
+        assertTrue("Continue watching's card is the title after the new lead", home.continueWatching[2].title in focusedTexts())
+        press(Key.DirectionDown)
         assertEquals("Continue watching starts after the new lead", home.continueWatching[2].title, focused())
     }
 
     @Test
     fun `Right from the rail goes back to the card left, and a run of left stops at the first`() {
-        press(Key.DirectionDown)
+        toFirstRow()
         val first = home.continueWatching[1].title
         assertEquals(first, focused())
         press(Key.DirectionLeft)
@@ -119,7 +192,7 @@ class HomeFocusTest {
 
     @Test
     fun `Down at a row pages to the next row's screen, and up comes back to the card it had`() {
-        press(Key.DirectionDown) // Continue watching.
+        toFirstRow()
         assertEquals(home.continueWatching[1].title, focused())
         press(Key.DirectionDown) // The second row screen: Live TV, as the fakes arrange it.
         val channel = focused()
@@ -135,12 +208,14 @@ class HomeFocusTest {
         press(Key.DirectionUp)
         assertEquals("Up from the second row screen returns to the first row", home.continueWatching[1].title, focused())
         press(Key.DirectionUp)
-        assertEquals("And up from there to the lead", "Resume", focused())
+        assertTrue("And up from there to More to watch", home.continueWatching[1].title in focusedTexts())
+        press(Key.DirectionUp)
+        assertEquals("Then the lead", "Resume", focused())
     }
 
     @Test
     fun `Back from a row screen goes to the first screen before leaving Home`() {
-        repeat(4) { press(Key.DirectionDown) } // The lead, then four rows in: a list row.
+        repeat(5) { press(Key.DirectionDown) } // More to watch, then four rows in: a list row.
         compose.onNodeWithText("Row 4 of ", substring = true, useUnmergedTree = true).assertExists()
 
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -151,7 +226,7 @@ class HomeFocusTest {
 
     @Test
     fun `The last screen offers Edit rows and Back to the top`() {
-        repeat(16) { press(Key.DirectionDown) } // More presses than rows (the watchlists' too): the end screen swallows the rest.
+        repeat(17) { press(Key.DirectionDown) } // More presses than rows (the watchlists' too): the end screen swallows the rest.
         assertEquals("Edit rows", focused())
         compose.onNodeWithText("That's everything on Home").assertExists()
         press(Key.DirectionRight)
@@ -162,7 +237,7 @@ class HomeFocusTest {
 
     @Test
     fun `Back from a show puts focus back on its card`() {
-        press(Key.DirectionDown) // Continue watching.
+        toFirstRow()
         press(Key.DirectionDown) // Live TV sits below Continue watching.
         press(Key.DirectionDown)
         // Down from a wide card lands on the poster below it, which needn't be the row's first.
@@ -187,7 +262,7 @@ class HomeFocusTest {
 
     @Test
     fun `A row keeps its card while a page opened from the next row comes and goes`() {
-        press(Key.DirectionDown) // Continue watching.
+        toFirstRow()
         press(Key.DirectionDown) // Live TV.
         press(Key.DirectionRight)
         val channel = focused()
@@ -206,7 +281,7 @@ class HomeFocusTest {
 
     @Test
     fun `Left or right pressed while the next row slides in moves along that row`() {
-        press(Key.DirectionDown) // Continue watching.
+        toFirstRow()
         press(Key.DirectionDown) // Live TV.
         press(Key.DirectionDown) // Recently added shows: which cards ▼ and then ▶ land on.
         val first = focused()
@@ -235,7 +310,7 @@ class HomeFocusTest {
 
     @Test
     fun `OK pressed while the next row slides in opens that row's card`() {
-        press(Key.DirectionDown) // Continue watching.
+        toFirstRow()
         press(Key.DirectionDown) // Live TV.
         compose.mainClock.autoAdvance = false
         tap(Key.DirectionDown)
@@ -252,7 +327,7 @@ class HomeFocusTest {
 
     @Test
     fun `Left from a row still sliding in opens the rail, and right comes back to that row`() {
-        press(Key.DirectionDown) // Continue watching.
+        toFirstRow()
         press(Key.DirectionDown) // Live TV.
         compose.mainClock.autoAdvance = false
         tap(Key.DirectionDown)
@@ -269,7 +344,7 @@ class HomeFocusTest {
 
     @Test
     fun `Back while a row slides in goes to the first screen`() {
-        press(Key.DirectionDown)
+        toFirstRow()
         press(Key.DirectionDown)
         compose.mainClock.autoAdvance = false
         tap(Key.DirectionDown)
@@ -282,7 +357,7 @@ class HomeFocusTest {
 
     @Test
     fun `Up and down pressed against a slide leave focus on the screen showing`() {
-        press(Key.DirectionDown) // Continue watching.
+        toFirstRow()
         press(Key.DirectionDown) // Live TV.
         for (at in listOf(0L, 100L, 300L, 416L, 432L)) {
             compose.mainClock.autoAdvance = false
@@ -297,7 +372,7 @@ class HomeFocusTest {
 
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.waitForIdle()
-            press(Key.DirectionDown) // Back went to the lead: Continue watching, then Live TV.
+            toFirstRow() // Back went to the lead: More to watch, Continue watching, then Live TV.
             press(Key.DirectionDown)
             assertFocusShowing("Row 2 of ")
         }
@@ -367,7 +442,7 @@ class HomeFocusTest {
 
     /** Pages to Recently added shows' row screen; its titles, in the row's order. */
     private fun toRecentlyAddedShows(): List<String> {
-        press(Key.DirectionDown) // Continue watching.
+        toFirstRow()
         press(Key.DirectionDown) // Live TV.
         press(Key.DirectionDown)
         val shows = home.recentlyAddedShows.map { it.title }
@@ -380,6 +455,22 @@ class HomeFocusTest {
         compose.onNode(isFocused()).assertIsDisplayed()
         compose.onNodeWithText(counter, substring = true, useUnmergedTree = true).assertIsDisplayed()
     }
+
+    /** From Resume: ▼ into More to watch, and ▼ again to the first row's screen, Continue watching. */
+    private fun toFirstRow() {
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        compose.onNodeWithText("Row 1 of ", substring = true, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    private fun back() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    /** Every line of the focused element: a More to watch card's title, its line and its row's name. */
+    private fun focusedTexts(): List<String> =
+        compose.onNode(isFocused()).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }?.filter { it.isNotBlank() }.orEmpty()
 
     /** The focused element's title: a card's first line, a button's label or a rail item's name. */
     private fun focused(): String {
