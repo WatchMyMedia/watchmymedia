@@ -118,12 +118,14 @@ Mac app.
   an hour from everywhere together. Someone guessing from one place cannot lock the
   owner out from another. Unknown names are throttled like real ones, and a wrong name
   and a wrong password get the same answer in the same time. The address is the real
-  client's, so set `network.trusted_proxies` when a proxy sits in front. Without it,
-  the limits per address count the client the proxy's headers name, which nobody
-  vouches for: one visitor cannot lock out the others, but one that forges the header
-  escapes the address limits, leaving only the account's own. (A proxy that names no
-  client gets no address limit for sign-ins, and its visitors share one allowance of
-  TV pairings.) Signed-in devices then show no address, as watch history does.
+  client's, so set `network.trusted_proxies` when a proxy sits in front. Without it, a
+  proxy on this machine or your network counts its clients apart by the address its
+  headers name, which nobody vouches for, so one visitor cannot lock out the others;
+  and all of its clients together get five times one address's allowance, so a visitor
+  who names a new address in every request, or none, is still stopped there. A machine
+  on the internet that sends those headers itself counts as the one client it is,
+  whatever they say. Signed-in devices behind an unlisted proxy show no address, as
+  watch history does.
   At most two password checks run at once, and only one sign-in for a given
   account/address pair; the bot check runs before a sign-in takes one. Excess attempts
   receive 429 with `Retry-After` rather than accumulating password-hashing work in

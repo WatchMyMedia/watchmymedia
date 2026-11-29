@@ -24,13 +24,15 @@ import (
 //
 // The address is the real client's, which netguard resolves through trusted
 // proxies; IPv6 addresses count by /64, which one client usually holds whole.
-// Behind a forwarding proxy missing from network.trusted_proxies, every
-// client arrives from the proxy's address, so the per-address limits count
-// the client the proxy's headers name instead, kept apart per proxy, or do
-// not apply when no header names one (limitAddr); the per-name limit always
-// does. Docker Desktop's port forwarding, which sends no headers, still
-// gives every client one address, and the per-address limits apply to them
-// together.
+// Behind a forwarding proxy on a local network that is missing from
+// network.trusted_proxies, every client arrives from the proxy's address, so
+// the per-address limits count the client the proxy's headers name, kept
+// apart per proxy, and also all of that proxy's clients together with
+// viaShare times the allowance (viaPolicy, limitKeys); a peer on the
+// internet sending such headers counts by its own address. The per-name
+// limit always applies. Docker Desktop's port forwarding, which sends no
+// headers, still gives every client one address, and the per-address limits
+// apply to them together.
 type policy struct {
 	free int           // failures allowed before any wait
 	base time.Duration // first wait, doubled for each further failure
@@ -43,6 +45,8 @@ type policy struct {
 var (
 	pairPolicy = policy{free: 5, base: 30 * time.Second, max: 15 * time.Minute}
 	addrPolicy = policy{free: 20, base: 30 * time.Second, max: 15 * time.Minute}
+	// viaPolicy is addrPolicy for every client of one relaying proxy.
+	viaPolicy  = policy{free: addrPolicy.free * viaShare, base: addrPolicy.base, max: addrPolicy.max}
 	namePolicy = policy{free: 50, window: time.Hour}
 )
 

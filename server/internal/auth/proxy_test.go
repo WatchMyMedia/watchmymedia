@@ -88,8 +88,9 @@ func TestLoginBehindUntrustedProxy(t *testing.T) {
 	}
 }
 
-// A proxy that names no client gets no per-address limit, so one visitor's
-// failures lock out nobody else; the name's own limit still holds.
+// A proxy that names no client gets only the limit all of its visitors
+// share, so one visitor's few failures lock out nobody else; the name's own
+// limit still holds.
 func TestLoginBehindUntrustedProxyNamingNoClient(t *testing.T) {
 	s, _ := setup(t)
 	if _, err := s.CreateUser(context.Background(), "kid", "kidpass1", false); err != nil {
@@ -168,11 +169,100 @@ func TestPairingBehindUntrustedProxy(t *testing.T) {
 	if err := starts(from("127.0.0.1"), 1); err != nil {
 		t.Errorf("this machine -> %v", err)
 	}
-	// Without a named client, the proxy's visitors share one allowance.
-	if err := starts(viaProxy(""), pairStartsPerIP); err != nil {
+	// Without a named client, the proxy's visitors share its allowance
+	// for all of them, of which the two named above used eleven.
+	if err := starts(viaProxy(""), pairStartsPerIP*viaShare-pairStartsPerIP-1); err != nil {
 		t.Fatal(err)
 	}
 	if err := starts(viaProxy(""), 1); !errors.As(err, &te) {
 		t.Errorf("unnamed start over the limit -> %v", err)
+	}
+}
+
+// peer is a context for a request from a peer that sent forwarding
+// headers naming forwarded ("" for none): netguard counts its client as
+// unknown, whoever it is.
+func peer(ip, forwarded string) context.Context {
+	info := netguard.Info{IP: netip.MustParseAddr(ip), Proxied: true}
+	if forwarded != "" {
+		info.Forwarded = netip.MustParseAddr(forwarded)
+	}
+	return netguard.NewContext(context.Background(), info)
+}
+
+// A client that connects itself and names a new client in each request's
+// forwarding headers, or none, escaped every limit per address (the review
+// of 2026-11-29: 300 of 300 junk tokens reached the provider, and with
+// protection off 51 wrong passwords locked a name for its owner). From the
+// internet its headers are ignored; behind a proxy on a local network that
+// nobody listed, its requests also add up under the proxy.
+func TestRotatingForwardingHeadersAreThrottled(t *testing.T) {
+	ch := &fakeChallenge{err: fmt.Errorf("%w (test)", challenge.ErrRejected)}
+	var te *ThrottledError
+	for _, c := range []struct {
+		name    string
+		ctx     func(i int) context.Context
+		allowed int
+	}{
+		{"a peer on the internet naming a new client each time", func(i int) context.Context {
+			return peer("203.0.113.9", fmt.Sprintf("198.51.%d.%d", i/250, i%250+1))
+		}, addrPolicy.free + 1},
+		{"a peer on the internet naming none", func(int) context.Context { return peer("203.0.113.9", "") }, addrPolicy.free + 1},
+		{"through a local proxy, naming a new client each time", func(i int) context.Context {
+			return peer("127.0.0.1", fmt.Sprintf("198.51.%d.%d", i/250, i%250+1))
+		}, viaPolicy.free + 1},
+		{"through a local proxy, naming none", func(int) context.Context { return peer("172.17.0.1", "") }, viaPolicy.free + 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _ := setup(t)
+			s.SetChallenge(ch)
+			for i := range c.allowed {
+				if _, _, err := s.Login(c.ctx(i), Credentials{Name: fmt.Sprint("name", i), Password: "x", Challenge: "junk"}, Client{}); !errors.Is(err, challenge.ErrRejected) {
+					t.Fatalf("try %d -> %v", i+1, err)
+				}
+			}
+			if _, _, err := s.Login(c.ctx(c.allowed), Credentials{Name: "fresh", Password: "x", Challenge: "junk"}, Client{}); !errors.As(err, &te) {
+				t.Errorf("after %d rejected checks -> %v", c.allowed, err)
+			}
+		})
+	}
+
+	// Wrong passwords, with sign-in protection off: the peer on the
+	// internet is throttled long before the account's own hourly limit.
+	s, _ := setup(t)
+	if _, err := s.CreateUser(context.Background(), "kid", "kidpass1", false); err != nil {
+		t.Fatal(err)
+	}
+	for i := range pairPolicy.free + 1 {
+		if _, _, err := s.Login(peer("203.0.113.9", fmt.Sprintf("198.51.100.%d", i+1)), Credentials{Name: "kid", Password: "wrong"}, Client{}); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("wrong password %d -> %v", i+1, err)
+		}
+	}
+	if _, _, err := s.Login(peer("203.0.113.9", "198.51.100.99"), Credentials{Name: "kid", Password: "wrong"}, Client{}); !errors.As(err, &te) {
+		t.Errorf("after %d wrong passwords -> %v", pairPolicy.free+1, err)
+	}
+	if s.nameLimit.wait("kid") > 0 {
+		t.Error("the account's own limit was reached")
+	}
+	if _, _, err := s.Login(from("198.51.100.7"), Credentials{Name: "kid", Password: "kidpass1"}, Client{}); err != nil {
+		t.Errorf("the owner, elsewhere -> %v", err)
+	}
+
+	// Pairings and passkey ceremonies count the same way.
+	for i := range pairStartsPerIP {
+		if _, _, _, err := s.StartPairing(peer("203.0.113.9", fmt.Sprintf("198.51.100.%d", i+1)), Client{Name: "tv"}); err != nil {
+			t.Fatalf("pairing %d -> %v", i+1, err)
+		}
+	}
+	if _, _, _, err := s.StartPairing(peer("203.0.113.9", "198.51.100.99"), Client{Name: "tv"}); !errors.As(err, &te) {
+		t.Errorf("pairing over the limit -> %v", err)
+	}
+	for i := range startPolicy.free + 1 {
+		if _, _, err := s.StartPasskeySignIn(peer("203.0.113.10", fmt.Sprintf("198.51.100.%d", i+1)), "https://media.example.com"); err != nil {
+			t.Fatalf("passkey start %d -> %v", i+1, err)
+		}
+	}
+	if _, _, err := s.StartPasskeySignIn(peer("203.0.113.10", "198.51.100.99"), "https://media.example.com"); !errors.As(err, &te) {
+		t.Errorf("passkey start over the limit -> %v", err)
 	}
 }

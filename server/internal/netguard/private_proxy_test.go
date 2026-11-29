@@ -116,3 +116,42 @@ func TestUntrustedProxyForwardedClient(t *testing.T) {
 		}
 	})).ServeHTTP(httptest.NewRecorder(), req)
 }
+
+// Limits keyed on the client count a proxy's clients together only behind
+// a proxy that plausibly relays this server's clients: one on a local
+// network, or a trusted one that named no client. A peer on the internet
+// that sends forwarding headers is the client itself.
+func TestRelay(t *testing.T) {
+	trusted, _ := Parse([]string{"10.0.0.2"})
+	for _, c := range []struct {
+		name, remote, xff string
+		relay             string // "" for none
+	}{
+		{"a direct client", "198.51.100.7:1", "", ""},
+		{"a proxy on this machine", "127.0.0.1:1", "203.0.113.9", "127.0.0.1"},
+		{"a proxy on the LAN", "192.168.1.2:1", "203.0.113.9", "192.168.1.2"},
+		{"Docker's bridge", "172.17.0.1:1", "unknown", "172.17.0.1"},
+		{"a peer on the internet", "203.0.113.50:1", "198.51.100.7", ""},
+		{"a peer on the internet naming none", "203.0.113.50:1", "garbage", ""},
+		{"a trusted proxy naming its client", "10.0.0.2:1", "198.51.100.7", ""},
+		{"a trusted proxy naming none", "10.0.0.2:1", "garbage", "10.0.0.2"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/auth/login", nil)
+			req.RemoteAddr = c.remote
+			if c.xff != "" {
+				req.Header.Set("X-Forwarded-For", c.xff)
+			}
+			New(trusted, localPrefixes).Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				got, _ := From(r.Context())
+				relay := ""
+				if a := got.Relay(); a.IsValid() {
+					relay = a.String()
+				}
+				if relay != c.relay {
+					t.Errorf("relay %q, want %q (%+v)", relay, c.relay, got)
+				}
+			})).ServeHTTP(httptest.NewRecorder(), req)
+		})
+	}
+}

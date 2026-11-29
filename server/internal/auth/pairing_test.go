@@ -70,7 +70,7 @@ func TestPairing(t *testing.T) {
 
 func TestPairingLimits(t *testing.T) {
 	s, _ := setup(t)
-	ctx := context.Background()
+	ctx := from("192.0.2.1")
 	u, _ := s.CreateUser(ctx, "a", "pass1234", false)
 	approval, _ := pairingApprover(t, s, u)
 	for i := range pairStartsPerIP {

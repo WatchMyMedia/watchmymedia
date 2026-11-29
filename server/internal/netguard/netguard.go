@@ -207,7 +207,7 @@ type Info struct {
 	// clients of one proxy apart, for limits keyed on the client: it never
 	// grants anything, and it is not shown or recorded as the client's
 	// address. It is invalid when the client is not proxied or no header
-	// names an address.
+	// names an address. Limits use it only behind a Relay.
 	Forwarded   netip.Addr
 	unnamed     bool // a trusted proxy named no client: no admin, even over HTTPS
 	RemoteAdmin bool // snapshot of the switch for refusal wording
@@ -222,6 +222,25 @@ type Info struct {
 // Loopback reports whether the client is on this machine itself, not
 // relayed by a proxy here.
 func (i Info) Loopback() bool { return !i.Proxied && i.IP.IsLoopback() }
+
+// Relay is, for a request whose client is unknown (Proxied), the proxy that
+// relayed it, when it is one this server's clients plausibly come through:
+// a trusted proxy that named no client, or a forwarding peer on a local
+// network (a reverse proxy on this machine or the LAN that nobody listed in
+// trusted proxies). Limits keyed on the client count all of its clients
+// together under it, as well as apart by Forwarded, so that neither naming
+// a new client in each request nor naming none escapes them.
+//
+// It is invalid for every other request, including one from a peer on the
+// internet that sends forwarding headers: nobody set that up as this
+// server's proxy, so limits count it as the client it is, by IP, whatever
+// its headers say.
+func (i Info) Relay() netip.Addr {
+	if i.Proxied && (i.unnamed || Classify(i.IP) != NetRemote) {
+		return i.IP
+	}
+	return netip.Addr{}
+}
 
 type ctxKey struct{}
 

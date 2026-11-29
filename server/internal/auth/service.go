@@ -128,10 +128,11 @@ type Service struct {
 	deviceTTL time.Duration
 	secure    bool
 	// limit counts failures per name and client address, and wrong
-	// pairing codes per approver; addrLimit per address and nameLimit per
-	// name (see limiter.go).
+	// pairing codes per approver; addrLimit per address, viaLimit per
+	// relaying proxy (limitKeys) and nameLimit per name (see limiter.go).
 	limit     *limiter
 	addrLimit *limiter
+	viaLimit  *limiter
 	nameLimit *limiter
 	pair      *pairings
 	challenge Challenge
@@ -154,7 +155,7 @@ func New(q *db.Queries, ttl time.Duration, secure bool) *Service {
 		ttl = 30 * 24 * time.Hour
 	}
 	s := &Service{q: q, ttl: ttl, deviceTTL: DefaultDeviceTTL, secure: secure, pair: newPairings(),
-		limit: newLimiter(pairPolicy), addrLimit: newLimiter(addrPolicy), nameLimit: newLimiter(namePolicy), pk: newPasskeys()}
+		limit: newLimiter(pairPolicy), addrLimit: newLimiter(addrPolicy), viaLimit: newLimiter(viaPolicy), nameLimit: newLimiter(namePolicy), pk: newPasskeys()}
 	_ = s.SetMediaKey(NewMediaKey())
 	return s
 }
@@ -271,7 +272,7 @@ func (s *Service) CheckPassword(ctx context.Context, name, password string) (Use
 // checkPassword returns the account whose password was checked, as read
 // before checking it.
 func (s *Service) checkPassword(ctx context.Context, name, password string) (db.User, error) {
-	pair, addr, nm := throttleKeys(ctx, name)
+	pair, client, nm := throttleKeys(ctx, name)
 	row, err := s.q.GetUserByName(ctx, strings.TrimSpace(name))
 	if err == nil && VerifyPassword(row.PasswordHash, password) {
 		if pair != "" {
@@ -286,62 +287,110 @@ func (s *Service) checkPassword(ctx context.Context, name, password string) (db.
 	if pair != "" {
 		s.limit.fail(pair)
 	}
-	if addr != "" {
-		s.addrLimit.fail(addr)
-	}
+	s.addrFail(client)
 	s.nameLimit.fail(nm)
 	return db.User{}, ErrInvalidCredentials
 }
 
 // throttleKeys are the keys a sign-in counts under: the name with the
-// client's address, the address, and the name. pair and addr are "" when
-// the client is unknown (see limitAddr); then only the name's limit counts.
-func throttleKeys(ctx context.Context, name string) (pair, addr, nm string) {
+// client's own key, the client (limitKeys), and the name. pair is "" when
+// the client has no key of its own; then the name's limit and its proxy's
+// shared one count.
+func throttleKeys(ctx context.Context, name string) (pair string, client clientKeys, nm string) {
 	nm = limitKey(name)
-	addr, ok := limitAddr(ctx)
-	if ok {
-		pair = nm + "|" + addr
+	client = limitKeys(ctx)
+	if client.own != "" {
+		pair = nm + "|" + client.own
 	}
-	return pair, addr, nm
+	return pair, client, nm
 }
 
-// limitAddr is the key the client counts under in limits per address, and
-// whether there is one.
+// clientKeys are what a request's client counts under in limits per
+// address (limitKeys).
+type clientKeys struct {
+	// own is the client's own key: its address (IPv6 by its /64), or,
+	// behind a relaying proxy, the client its headers name, scoped to that
+	// proxy ("203.0.113.9 via 127.0.0.1"). "" when the headers name none.
+	own string
+	// shared, behind a relaying proxy, is what every client of that proxy
+	// counts under together ("via 127.0.0.1"), with viaShare times one
+	// address's allowance. "" for a client that came directly.
+	shared string
+}
+
+// viaShare is how many clients' allowance the clients of one relaying proxy
+// share between them, in every limit per address.
+const viaShare = 5
+
+// limitKeys are the keys the client counts under in limits per address.
 //
-// Behind a proxy missing from trusted proxies, netguard's IP is the proxy's
-// own address, the same for everyone the proxy serves, so failures counted
-// there would let one visitor lock every other one out. The client the
-// proxy's headers name (netguard's Forwarded) counts instead, scoped to
-// that proxy: "203.0.113.9 via 127.0.0.1". The headers are not verified,
-// so a visitor can put a new address in each request and spread its
-// failures over many keys; the name's own limit, which no address escapes,
-// still bounds guessing at each account. What a forged header cannot do is
-// count against someone else: the scope keeps it apart from that address
-// coming directly, and through a proxy that appends its client, as proxies
-// do, the last entry is the visitor's own, whatever it sent. When no header
-// names an address, ok is false and no per-address limit applies.
-func limitAddr(ctx context.Context) (key string, ok bool) {
+// A client that came directly counts by its address. So does a peer on the
+// internet that sends forwarding headers (netguard's Info.Relay is invalid
+// for it): nobody vouches for them, and a client naming a new address in
+// each request escaped every limit per address that way, 300 junk tokens
+// of 300 reaching the check's provider (the review of 2026-11-29).
+//
+// Behind a proxy that relays this server's clients without being trusted
+// to name them (Info.Relay), netguard's IP is the proxy's own address, the
+// same for everyone the proxy serves, so failures counted there alone would
+// let one visitor lock every other one out. The client the proxy's headers
+// name (Info.Forwarded) counts too, scoped to that proxy, and under its own
+// allowance. The headers are not verified, so a visitor can put a new
+// address in each request, or none, and spread its failures over many keys:
+// shared counts all of them together with a larger allowance. A forged
+// header cannot count against someone else: the scope keeps it apart from
+// that address coming directly, and through a proxy that appends its
+// client, as proxies do, the last entry is the visitor's own.
+func limitKeys(ctx context.Context) clientKeys {
 	info, _ := netguard.From(ctx)
-	if !info.Proxied {
-		return addrKey(info.IP), true
+	relay := info.Relay()
+	if !relay.IsValid() {
+		if a := addrKey(info.IP); a != "" {
+			return clientKeys{own: a}
+		}
+		// No address at all, as for a request the middleware never saw:
+		// such clients share one allowance.
+		return clientKeys{shared: "unknown"}
 	}
+	k := clientKeys{shared: "via " + relay.String()}
 	if f := addrKey(info.Forwarded); f != "" {
-		return f + " via " + info.IP.String(), true
+		k.own = f + " " + k.shared
 	}
-	return "", false
+	return k
+}
+
+// addrWait is how long the client must wait before trying again, by its
+// limits per address.
+func (s *Service) addrWait(k clientKeys) time.Duration {
+	var d time.Duration
+	if k.own != "" {
+		d = s.addrLimit.wait(k.own)
+	}
+	if k.shared != "" {
+		d = max(d, s.viaLimit.wait(k.shared))
+	}
+	return d
+}
+
+// addrFail counts a failure against the client's limits per address.
+func (s *Service) addrFail(k clientKeys) {
+	if k.own != "" {
+		s.addrLimit.fail(k.own)
+	}
+	if k.shared != "" {
+		s.viaLimit.fail(k.shared)
+	}
 }
 
 // throttled returns a *ThrottledError while any limit on this name or
 // client is in force.
 func (s *Service) throttled(ctx context.Context, name string) error {
-	pair, addr, nm := throttleKeys(ctx, name)
+	pair, client, nm := throttleKeys(ctx, name)
 	d := s.nameLimit.wait(nm)
 	if pair != "" {
 		d = max(d, s.limit.wait(pair))
 	}
-	if addr != "" {
-		d = max(d, s.addrLimit.wait(addr))
-	}
+	d = max(d, s.addrWait(client))
 	if d > 0 {
 		return &ThrottledError{RetryAfter: d}
 	}
@@ -365,9 +414,7 @@ func (s *Service) passChallenge(ctx context.Context, token string) error {
 	// the proxy's address as the visitor's.
 	err = s.challenge.Verify(ctx, token, clientIP(ctx))
 	if errors.Is(err, challenge.ErrRejected) {
-		if addr, _ := limitAddr(ctx); addr != "" {
-			s.addrLimit.fail(addr)
-		}
+		s.addrFail(limitKeys(ctx))
 	}
 	return err
 }

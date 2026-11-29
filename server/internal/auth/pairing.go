@@ -8,8 +8,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"watchmymedia/server/internal/netguard"
 )
 
 // Pairing signs a TV in without typing a password with a remote. The TV
@@ -126,20 +124,22 @@ func newPairCode() (string, error) {
 func (s *Service) StartPairing(ctx context.Context, c Client) (code, secret string, exp time.Time, err error) {
 	c.Kind = KindDevice
 	ip := clientIP(ctx)
-	key, ok := limitAddr(ctx)
-	if !ok {
-		// An untrusted proxy named no client: its visitors share one
-		// allowance, as they did before, since nothing else bounds starts.
-		info, _ := netguard.From(ctx)
-		key = "via " + info.IP.String()
-	}
+	k := limitKeys(ctx)
 	now := time.Now()
 	p := s.pair
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.pruneLocked(now)
-	if ts := p.starts[key]; len(ts) >= pairStartsPerIP {
-		return "", "", time.Time{}, &ThrottledError{RetryAfter: PairingTTL - now.Sub(ts[0]), What: "pairing attempts from this address"}
+	// The client's own starts, and those of every client of its relaying
+	// proxy together, which a client naming a new address each time or
+	// none at all can't spread past.
+	for _, lim := range []struct {
+		key string
+		max int
+	}{{k.own, pairStartsPerIP}, {k.shared, pairStartsPerIP * viaShare}} {
+		if ts := p.starts[lim.key]; lim.key != "" && len(ts) >= lim.max {
+			return "", "", time.Time{}, &ThrottledError{RetryAfter: PairingTTL - now.Sub(ts[len(ts)-lim.max]), What: "pairing attempts from this address"}
+		}
 	}
 	if len(p.byCode) >= maxPairings {
 		return "", "", time.Time{}, ErrPairingBusy
@@ -159,7 +159,11 @@ func (s *Service) StartPairing(ctx context.Context, c Client) (code, secret stri
 	x := &pairing{Code: code, Client: c, IP: ip, ExpiresAt: exp, secretHash: hashToken(secret)}
 	p.byCode[code] = x
 	p.bySecret[x.secretHash] = x
-	p.starts[key] = append(p.starts[key], now)
+	for _, key := range []string{k.own, k.shared} {
+		if key != "" {
+			p.starts[key] = append(p.starts[key], now)
+		}
+	}
 	return code, secret, exp, nil
 }
 
