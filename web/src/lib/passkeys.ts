@@ -177,6 +177,23 @@ export type PasskeyPlace = 'sign-in' | 'confirm' | 'password' | 'add'
 
 export type PasskeyMessage = { failure: PasskeyFailure; tone: 'info' | 'warn' | 'err'; title: string; body: string }
 
+const INSTEAD: Record<PasskeyPlace, string> = {
+  'sign-in': 'Sign in with your password.',
+  password: 'Use your current password.',
+  confirm: 'Use your password.',
+  add: '',
+}
+
+/**
+ * The server didn't answer before anything was made or chosen, or the
+ * page's own passkey code didn't load: nothing changed, and the person's
+ * other way in still works.
+ */
+export function unreachableMessage(place: PasskeyPlace): PasskeyMessage {
+  if (place === 'add') return { failure: 'unreachable', tone: 'err', title: 'Couldn’t save the passkey', body: 'The server didn’t answer, so nothing was added to your account. Check your connection and try again.' }
+  return { failure: 'unreachable', tone: 'err', title: 'Couldn’t reach the server', body: `Check your connection and try again. ${INSTEAD[place]}` }
+}
+
 /** "4 minutes", "1 minute", "30 seconds": how long a countdown has left, in whole units rounded up. */
 export function waitWords(seconds: number): string {
   if (seconds < 60) return seconds === 1 ? '1 second' : `${Math.max(0, Math.ceil(seconds))} seconds`
@@ -192,7 +209,7 @@ export function waitWords(seconds: number): string {
 export function passkeyMessage(error: unknown, place: PasskeyPlace, site = 'this address'): PasskeyMessage | null {
   const failure = passkeyFailure(error)
   const msg = (tone: PasskeyMessage['tone'], title: string, body: string): PasskeyMessage => ({ failure, tone, title, body })
-  const instead = place === 'sign-in' ? 'Sign in with your password.' : place === 'password' ? 'Use your current password.' : place === 'confirm' ? 'Use your password.' : ''
+  const instead = INSTEAD[place]
   const retry = error instanceof PasskeyCeremonyError && error.cause instanceof ApiError ? error.cause.retryAfter : error instanceof ApiError ? error.retryAfter : 30
   switch (failure) {
     case 'closed':
@@ -234,11 +251,9 @@ export function passkeyMessage(error: unknown, place: PasskeyPlace, site = 'this
     case 'unreachable':
       if (place === 'add') {
         const stage = error instanceof PasskeyCeremonyError ? error.stage : 'start'
-        return msg('err', 'Couldn’t save the passkey', stage === 'finish'
-          ? `The server didn’t answer, so nothing was added to your account. If your password manager now shows a new one for ${site}, delete it there, then try again.`
-          : 'The server didn’t answer, so nothing was added to your account. Check your connection and try again.')
+        if (stage === 'finish') return msg('err', 'Couldn’t save the passkey', `The server didn’t answer, so nothing was added to your account. If your password manager now shows a new one for ${site}, delete it there, then try again.`)
       }
-      return msg('err', 'Couldn’t reach the server', `Check your connection and try again. ${instead}`.trim())
+      return unreachableMessage(place)
     case 'browser':
       return msg('info', 'Your browser couldn’t use a passkey here', instead || 'Nothing was added to your account. Try again, or use another browser.')
     default:

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, UNAUTHORIZED_EVENT, unwrap } from '../api/client'
 import { confirmPasskey, startPasskeyConfirm } from '../api/passkeys'
+import { lazyLoad } from '../lib/lazyLoad'
 import { noteConfirmed } from '../lib/passwordGrant'
 import { passkeyFailure, passkeyMessage, passkeySupport, readIdList, waitWords, type PasskeyMessage, type PasskeyPlace, type PasskeySupport } from '../lib/passkeys'
 
@@ -8,8 +9,8 @@ import { passkeyFailure, passkeyMessage, passkeySupport, readIdList, waitWords, 
 // two ways to confirm it's you (the password again, or a passkey), and what
 // this browser remembers. The ceremony code loads only when one starts.
 
-/** The browser's passkey code, loaded on first use. */
-export const loadCeremony = () => import('../lib/passkeyCeremony')
+/** The browser's passkey code, loaded on first use, and again on the next use if that failed. */
+export const loadCeremony = lazyLoad(() => import('../lib/passkeyCeremony'))
 
 type Statics = { signalUnknownCredential?: unknown }
 

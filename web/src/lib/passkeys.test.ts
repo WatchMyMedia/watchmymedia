@@ -3,7 +3,7 @@ import { ApiError } from '../api/client'
 import { CONFIRM_PASSWORD_TYPE } from '../api/withConfirm'
 import {
   b64urlToBytes, bytesToB64url, forgetAfterSignIn, isAddressByNumber, optionsFresh, passkeyCount, passkeyFailure, passkeyMessage, PasskeyCeremonyError, passkeySupport,
-  readIdList, SIGN_IN_OPTIONS_MS, suggestPasskey, waitWords,
+  readIdList, SIGN_IN_OPTIONS_MS, suggestPasskey, unreachableMessage, waitWords,
 } from './passkeys'
 
 const problem = (name: string) => `https://watchmy.media/problems/${name}`
@@ -76,6 +76,14 @@ describe('failures', () => {
     expect(at(refusal(422, 'passkeys need an https:// address by name'))).toBe('address')
     expect(at(refusal(429, 'too many'))).toBe('throttled')
     expect(at(refusal(502, 'bad gateway'))).toBe('unreachable')
+  })
+  it('words passkey code that didn’t load as the server not answering, with the other way in', () => {
+    // The page's own chunk failing to load reaches the page as a TypeError, as a failed fetch does.
+    const lost = new TypeError('Failed to fetch dynamically imported module')
+    expect(unreachableMessage('sign-in')).toEqual(passkeyMessage(lost, 'sign-in'))
+    expect(unreachableMessage('sign-in')).toMatchObject({ tone: 'err', title: 'Couldn’t reach the server', body: 'Check your connection and try again. Sign in with your password.' })
+    expect(unreachableMessage('confirm').body).toBe('Check your connection and try again. Use your password.')
+    expect(unreachableMessage('add')).toEqual(passkeyMessage(new PasskeyCeremonyError('start', lost), 'add'))
   })
   it('reads a failed fetch as the server not answering, outside the browser’s window', () => {
     expect(passkeyFailure(new PasskeyCeremonyError('start', new TypeError('Failed to fetch')))).toBe('unreachable')
