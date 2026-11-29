@@ -3,10 +3,12 @@ import WMMFeatures
 import WMMModel
 import WMMUI
 
-/// Sign-in by pairing, for a server whose sign-in
-/// protection refuses app passwords: the code, the server's sign-in page in an
-/// in-app Safari, and the wait for approval. The phone signs itself in once
-/// the code is approved there.
+/// Sign-in by pairing on the server's own page, for a server whose sign-in
+/// protection refuses app passwords or after "Sign in with a passkey" (a
+/// passkey works only in a browser): the code, the server's sign-in page in
+/// an in-app Safari, and the wait for approval. The phone signs itself in
+/// once the code is approved there, and the page closes. After a passkey,
+/// "Use a password instead" goes back to the form.
 struct PairingCard: View {
     let model: SignInModel
     /// "iPhone" or "iPad".
@@ -20,7 +22,7 @@ struct PairingCard: View {
                     .font(.title3.weight(.bold))
                     .foregroundStyle(Palette.text)
                     .accessibilityAddTraits(.isHeader)
-                Text("This server checks sign-ins with a test only its web page can show. Sign in on the page that opens, check that it shows this code, and approve. This \(family) then signs in by itself.")
+                Text(model.serverPageLine(family: family))
                     .font(.subheadline)
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -40,9 +42,12 @@ struct PairingCard: View {
                     .foregroundStyle(Palette.muted)
                     .frame(maxWidth: .infinity)
                 }
-                Button(pairingNewCode) { model.newCode() }
-                    .buttonStyle(GoldTextButtonStyle())
-                    .frame(maxWidth: .infinity)
+                VStack(spacing: 0) {
+                    Button(pairingNewCode) { model.newCode() }
+                        .buttonStyle(GoldTextButtonStyle())
+                        .frame(maxWidth: .infinity)
+                    passwordInstead
+                }
             case .approved:
                 Label(pairingCodeAccepted, systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.semibold))
@@ -53,6 +58,7 @@ struct PairingCard: View {
                 if let problem = model.pairingProblem { ErrorLine(message: problem) }
                 Button(pairingNewCode) { model.newCode() }
                     .buttonStyle(PrimaryButtonStyle())
+                passwordInstead
             case .starting, nil:
                 CodeBoxes(code: "", dim: true)
                 HStack(spacing: 8) {
@@ -62,6 +68,7 @@ struct PairingCard: View {
                 .font(.footnote)
                 .foregroundStyle(Palette.muted)
                 .frame(maxWidth: .infinity, minHeight: 50)
+                passwordInstead
             }
         }
         .padding(16)
@@ -72,6 +79,16 @@ struct PairingCard: View {
         .inAppSafari(url: $page)
         .onChange(of: model.pairing) { _, state in
             if case .approved = state { page = nil }
+        }
+    }
+
+    /// Back to the password form, after "Sign in with a passkey".
+    @ViewBuilder private var passwordInstead: some View {
+        if model.offersPasswordInstead {
+            Button(PasskeyWords.usePassword) { model.usePassword() }
+                .buttonStyle(GoldTextButtonStyle())
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("signIn-usePassword")
         }
     }
 }

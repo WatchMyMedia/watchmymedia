@@ -31,6 +31,31 @@ struct ServerRepositoryTests {
         #expect(servers.current?.server.turnstile == true)
     }
 
+    @Test func aServerWithPasskeysAtThisAddressSaysSoAndOneWithoutTheFieldHasNone() async throws {
+        h.router.on("GET /api/server", .json(Fixtures.serverInfo(apiLevel: 36, passkeys: true)))
+        let found = try await servers.probe(host)
+        #expect(found.passkeys)
+        try await servers.select(found)
+        #expect(servers.current?.server.passkeys == true)
+
+        // A server below level 36 sends no passkeys field.
+        h.router.on("GET /api/server", .json(Fixtures.serverInfo(apiLevel: 35)))
+        #expect(try await servers.probe(host).passkeys == false)
+    }
+
+    /// Servers kept by an app from before passkeys have no passkeys field:
+    /// they are read as having none, not thrown away with every saved server.
+    @Test func aServerKeptBeforePasskeysStillReads() throws {
+        let kept = #"{"id":"srv","name":"Living room","baseURL":"http:\/\/192.168.1.20:27587","version":"0.9.3","apiLevel":35,"setupRequired":false,"turnstile":false}"#
+        let server = try JSONDecoder().decode(Server.self, from: Data(kept.utf8))
+        #expect(server.name == "Living room")
+        #expect(!server.passkeys)
+
+        var withPasskeys = server
+        withPasskeys.passkeys = true
+        #expect(try JSONDecoder().decode(Server.self, from: JSONEncoder().encode(withPasskeys)) == withPasskeys)
+    }
+
     @Test func probeRefusesAServerThatIsTooOld() async throws {
         h.router.on("GET /api/server", .json(Fixtures.serverInfo(apiLevel: 0)))
         let error = await #expect(throws: ServerTooOldError.self) { try await servers.probe(host) }

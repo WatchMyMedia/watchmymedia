@@ -115,7 +115,7 @@ final class RealServerRepository: ServerRepository {
         let info = try await withDeadline(timeout) { try await api.client.getServer().ok.body.json }
         return Server(
             id: info.id, name: info.name, baseURL: base, version: info.version, apiLevel: Int(info.apiLevel),
-            setupRequired: info.setupRequired, turnstile: info.turnstile
+            setupRequired: info.setupRequired, turnstile: info.turnstile, passkeys: info.passkeys ?? false
         )
     }
 
@@ -272,7 +272,7 @@ final class RealServerRepository: ServerRepository {
         reachability = (saved.id, true)
         let found = Server(
             id: info.id, name: info.name, baseURL: saved.baseURL, version: info.version, apiLevel: Int(info.apiLevel),
-            setupRequired: info.setupRequired, turnstile: info.turnstile
+            setupRequired: info.setupRequired, turnstile: info.turnstile, passkeys: info.passkeys ?? false
         )
         guard found.id == saved.id, !found.tooOld, found != saved else { return false }
         store.update { $0.updateServer(saved.id) { $0.server = found } }

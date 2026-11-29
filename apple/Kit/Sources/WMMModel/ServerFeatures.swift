@@ -70,6 +70,8 @@ public struct ServerFeatures: Hashable, Sendable {
         public static let redesign = 34
         /// Boost dialogue and Reduce loud sounds, Subtitle size, and subtitle timing per track.
         public static let dialogueAndSubtitles = 35
+        /// Passkeys, which work in a browser: the server says whether the address it was reached at has some.
+        public static let passkeys = 36
     }
 
     /// The server's API level; 0 when it isn't known.
@@ -149,6 +151,10 @@ public struct ServerFeatures: Hashable, Sendable {
     /// the sound it sends; Subtitle size; and subtitle timing per track, the
     /// person's own and an admin's for everyone.
     public var dialogueAndSubtitles: Bool { apiLevel >= Level.dialogueAndSubtitles }
+    /// 36: passkeys. They work only in a browser, so the apps sign in with one
+    /// through the server's own page (``Server/passkeys`` says this address has
+    /// some), and add or remove them on its web page.
+    public var passkeys: Bool { apiLevel >= Level.passkeys }
 }
 
 extension Server {

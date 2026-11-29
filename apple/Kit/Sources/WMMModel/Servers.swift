@@ -14,8 +14,12 @@ public struct Server: Hashable, Sendable, Codable, Identifiable {
     /// The server wants a browser check (Cloudflare Turnstile) before a
     /// password sign-in, which apps cannot show: sign in by pairing instead.
     public var turnstile: Bool
+    /// Someone has a passkey for the address the app reaches the server at
+    /// (API level 36). Passkeys work only in a browser, so the app offers
+    /// to sign in through the server's own page.
+    public var passkeys: Bool
 
-    public init(id: String, name: String, baseURL: URL, version: String, apiLevel: Int, setupRequired: Bool = false, turnstile: Bool = false) {
+    public init(id: String, name: String, baseURL: URL, version: String, apiLevel: Int, setupRequired: Bool = false, turnstile: Bool = false, passkeys: Bool = false) {
         self.id = id
         self.name = name
         self.baseURL = baseURL
@@ -23,6 +27,26 @@ public struct Server: Hashable, Sendable, Codable, Identifiable {
         self.apiLevel = apiLevel
         self.setupRequired = setupRequired
         self.turnstile = turnstile
+        self.passkeys = passkeys
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, baseURL, version, apiLevel, setupRequired, turnstile, passkeys
+    }
+
+    /// A server kept by an older version of the app has no `passkeys`: read
+    /// as false until the next look at the server, rather than failing and
+    /// forgetting every saved server.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        baseURL = try c.decode(URL.self, forKey: .baseURL)
+        version = try c.decode(String.self, forKey: .version)
+        apiLevel = try c.decode(Int.self, forKey: .apiLevel)
+        setupRequired = try c.decode(Bool.self, forKey: .setupRequired)
+        turnstile = try c.decode(Bool.self, forKey: .turnstile)
+        passkeys = try c.decodeIfPresent(Bool.self, forKey: .passkeys) ?? false
     }
 
     public var tooOld: Bool { !features.supported }

@@ -4,7 +4,8 @@ import WMMModel
 
 /// Signing in to the server in use:
 /// with a password, or by pairing when the server's sign-in protection
-/// (Turnstile) refuses app passwords. A server with no accounts yet sends the
+/// (Turnstile) refuses app passwords or the person chose a passkey, which
+/// works on the server's own page (``Passkeys``). A server with no accounts yet sends the
 /// person to its web page to make the first one. Success needs no event:
 /// ``AuthRepository/user`` changes and the root moves on
 /// (android/.../SignInViewModel.kt).
@@ -28,6 +29,10 @@ public final class SignInModel {
     /// iPhone and iPad: the person chose a code from a signed-in device over
     /// the password form ("Use a code from a signed-in device instead").
     public private(set) var usingCode = false
+
+    /// iPhone and iPad: the person chose "Sign in with a passkey": a code
+    /// that the server's own page approves, where the passkey works.
+    public private(set) var usingPasskey = false
 
     public var name = "" {
         didSet { if name != oldValue { error = nil } }
@@ -84,14 +89,51 @@ public final class SignInModel {
     /// check before a password sign-in, or (Apple TV) the password was not asked
     /// for. Not before the server has an account to approve it with.
     public var codeSignIn: Bool {
-        !setupRequired && (!passwordAllowed || usingCode || (pairsByDefault && !usingPassword))
+        !setupRequired && (!passwordAllowed || usingCode || usingPasskey || (pairsByDefault && !usingPassword))
     }
 
-    /// "Sign in with a password instead": the form, while the server allows passwords.
+    /// The code is approved on the server's own sign-in page, opened in the
+    /// in-app Safari: sign-in protection is on, or the person chose a
+    /// passkey. Otherwise a signed-in device approves it (Link a TV).
+    public var pairsOnServerPage: Bool { codeSignIn && (!passwordAllowed || usingPasskey) }
+
+    /// "Sign in with a passkey" under the password form: the server says
+    /// someone has a passkey at this address. Apple TV keeps its code.
+    public var offersPasskey: Bool {
+        !pairsByDefault && !setupRequired && passwordAllowed && Passkeys.offered(on: server)
+    }
+
+    /// "Sign in with a passkey": a fresh code, approved on the server's
+    /// page; the screen runs ``pair()`` keyed on ``pairingRun``.
+    public func usePasskey() {
+        guard offersPasskey else { return }
+        usingPasskey = true
+        usingCode = false
+        error = nil
+        newCode()
+    }
+
+    /// "Use a password instead" on the code a passkey sign-in shows.
+    public var offersPasswordInstead: Bool { usingPasskey && passwordAllowed }
+
+    /// The pairing card's words: why the server's page, and that a passkey
+    /// works there when this address has one. `family` is "iPhone" or "iPad".
+    public func serverPageLine(family: String) -> String {
+        let passkey = Passkeys.offered(on: server)
+        if passwordAllowed {
+            return "Sign in on the page that opens, with a passkey or your password. Check that it shows this code, then approve. This \(family) signs in by itself."
+        }
+        let how = passkey ? "Sign in on the page that opens, with a passkey or your password, check" : "Sign in on the page that opens, check"
+        return "This server checks sign-ins with a test only its web page can show. \(how) that it shows this code, and approve. This \(family) then signs in by itself."
+    }
+
+    /// "Sign in with a password instead", or "Use a password instead" after
+    /// a passkey: the form, while the server allows passwords.
     public func usePassword() {
         guard passwordAllowed else { return }
         usingPassword = true
         usingCode = false
+        usingPasskey = false
         pairing = nil
     }
 
@@ -101,6 +143,7 @@ public final class SignInModel {
     public func usePairingCode() {
         guard !setupRequired else { return }
         usingPassword = false
+        usingPasskey = false
         if !pairsByDefault { usingCode = true }
         error = nil
         newCode()

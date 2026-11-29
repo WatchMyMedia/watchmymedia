@@ -30,6 +30,12 @@ import WMMPlayback
 /// `-fakesManyNewEpisodes` makes it seven shows.
 /// `-fakesDialogue` puts it at API level 35: Boost dialogue and Reduce loud
 /// sounds, Subtitle size, and subtitle timing in the player.
+/// `-fakesPasskeys` puts it at API level 36, reached at
+/// https://media.example.com where someone has a passkey: sign-in offers
+/// Sign in with a passkey, and Account & devices has its Passkeys row;
+/// `-fakesPasskeys http` keeps its http address, where the row says why it
+/// can't be used. `-fakesPairingHolds` leaves a pairing code waiting rather
+/// than approving it after a few seconds, for a screenshot of the code.
 /// `-fakesRedesign` puts it at API level 34: the cast as people who open
 /// their titles, a card's counts, the library's totals and rating filter,
 /// and Remove from Continue watching (`-fakesServers` does too).
@@ -110,6 +116,11 @@ enum ServicesFactory {
             (services.library as? FakeLibraryRepository)?.denWaits = .seconds(6)
         }
         (services.library as? FakeLibraryRepository)?.firstRun = FakeFirstRunState.from(arguments)
+        if let i = arguments.firstIndex(of: "-fakesPasskeys") {
+            let http = arguments.indices.contains(i + 1) && arguments[i + 1] == "http"
+            (services.servers as? FakeServerRepository)?.offerPasskeys(atHTTPS: !http)
+        }
+        if arguments.contains("-fakesPairingHolds") { (services.auth as? FakeAuthRepository)?.pairingApproval = .seconds(3600) }
         if let i = arguments.firstIndex(of: "-fakesAudioLanguages"), arguments.indices.contains(i + 1), !arguments[i + 1].hasPrefix("-") {
             (services.preferences as? FakePreferencesRepository)?.seedLanguages(arguments[i + 1].split(separator: ",").map(String.init))
         }

@@ -5,7 +5,9 @@ import WMMUI
 
 /// Settings › Account & devices:
 /// the web's tab.
-/// This device's name opens Rename; Change password; Signed-in devices, which
+/// This device's name opens Rename; Change password, and from API level 36
+/// Passkeys, which opens the server's own page for them in an in-app Safari
+/// (passkeys work only in a browser); Signed-in devices, which
 /// says under the list what became of a device signed out; Link a TV; and
 /// Sign out of this iPhone as a red row apart at the bottom. Every sign-out
 /// asks first, in a dialog from the button that asked, naming the device
@@ -19,6 +21,8 @@ struct AccountSettingsPage: View {
     @Environment(Navigator.self) private var navigator
     @Environment(ServersModel.self) private var servers
     @State private var confirmingSignOut = false
+    /// The server's page for passkeys, open in an in-app Safari.
+    @State private var passkeysPage: URL?
 
     var body: some View {
         SettingsScroll(lede: model.accountLede) {
@@ -54,6 +58,7 @@ struct AccountSettingsPage: View {
         .sheet(isPresented: Binding(get: { flow.changePassword != nil }, set: { if !$0 { flow.changePassword = nil } })) {
             if let task = flow.changePassword { ChangePasswordSheet(task: task) }
         }
+        .inAppSafari(url: $passkeysPage)
     }
 
     // MARK: This device
@@ -76,14 +81,47 @@ struct AccountSettingsPage: View {
     // MARK: Password
 
     private var password: some View {
-        SettingsSection(title: SettingsWords.password) {
+        SettingsSection(title: model.passwordHeading) {
             Button { flow.changePassword = model.changePasswordTask() } label: {
                 LinkRowLabel(title: SettingsWords.changePassword)
             }
             .buttonStyle(SettingsRowStyle())
             .accessibilityIdentifier("account-changePassword")
+            passkeys
         } note: {
-            SectionNote(SettingsWords.changePasswordLine)
+            SectionNote(model.changePasswordLine)
+        }
+    }
+
+    /// Under Change password from API level 36: the server's page, where
+    /// passkeys are added and removed; at an address that can't have them,
+    /// why, and nothing to tap.
+    @ViewBuilder private var passkeys: some View {
+        switch model.passkeysRow {
+        case .opens(let page):
+            Button { passkeysPage = page } label: {
+                AdaptiveRow {
+                    RowTitle(title: PasskeyWords.title, line: .plain(PasskeyWords.rowLine))
+                } trailing: {
+                    Image(systemName: "arrow.up.forward.square")
+                        .font(.body)
+                        .foregroundStyle(Palette.faint)
+                        .accessibilityHidden(true)
+                }
+            }
+            .buttonStyle(SettingsRowStyle())
+            .accessibilityHint("Opens the server’s page in Safari")
+            .accessibilityIdentifier("account-passkeys")
+        case .unavailable(let why):
+            AdaptiveRow {
+                RowTitle(title: PasskeyWords.title, line: .plain(why), titleColor: Palette.muted)
+            } trailing: {
+                EmptyView()
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("account-passkeys")
+        case nil:
+            EmptyView()
         }
     }
 

@@ -6,9 +6,10 @@ import WMMFeatures
 import WMMModel
 import WMMUI
 
-/// Signing in to the chosen server: the password form, the
-/// pairing card when the server's sign-in protection is on,
-/// or the setup card when it has no accounts yet.
+/// Signing in to the chosen server: the password form (with Sign in with a
+/// passkey when the server has passkeys at this address), the pairing card
+/// when the server's sign-in protection is on or a passkey was chosen, or
+/// the setup card when it has no accounts yet.
 /// The root moves on by itself once signed in.
 struct SignInScreen: View {
     @Environment(AppServices.self) private var services
@@ -214,6 +215,11 @@ struct SignInContent: View {
             .buttonStyle(PrimaryButtonStyle())
             .disabled(model.busy)
             .padding(.top, 20)
+
+            if model.offersPasskey {
+                SignInWithPasskey(model: model, family: deviceFamily(model: services.client.model)) { focus = nil }
+                    .padding(.top, 12)
+            }
         }
     }
 
@@ -277,13 +283,47 @@ struct SignInContent: View {
 
     /// `-signInPairing` (DEBUG) chooses the remembered server whose sign-in
     /// protection is on, so the pairing card can be screenshotted;
+    /// `-signInPasskey` takes Sign in with a passkey (with `-fakesPasskeys`);
     /// `-chooseServer` opens the server picker over sign-in.
     private func debugPairing() async {
         guard !switchingServer else { return }
         if ScreenshotLaunch.has("-chooseServer") { flow.choosingServer = true }
+        if ScreenshotLaunch.has("-signInPasskey") { model.usePasskey() }
         guard ScreenshotLaunch.has("-signInPairing"), model.server?.turnstile != true,
               let remote = services.servers.saved.first(where: { $0.server.turnstile }) else { return }
         try? await services.servers.select(remote.server)
+    }
+}
+
+/// "Sign in with a passkey" under Sign in, and the line that says where it
+/// goes: the code, approved on the server's page in the in-app Safari. The
+/// sign-in screen and Add a server's sign-in step share it.
+struct SignInWithPasskey: View {
+    let model: SignInModel
+    /// "iPhone" or "iPad".
+    let family: String
+    /// Puts the keyboard away first.
+    var before: () -> Void = {}
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Button {
+                before()
+                model.usePasskey()
+            } label: {
+                Label(PasskeyWords.signIn, systemImage: "key")
+            }
+            .buttonStyle(GhostButtonStyle(height: 50))
+            .disabled(model.busy)
+            .accessibilityIdentifier("signIn-passkey")
+            Text(PasskeyWords.signInLine(family: family))
+                .font(.footnote)
+                .foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 4)
+        }
     }
 }
 

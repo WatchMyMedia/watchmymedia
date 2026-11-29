@@ -97,6 +97,36 @@ public final class FakeServerRepository: ServerRepository {
     /// How many times an address was asked which server it is (tests).
     public private(set) var probes = 0
 
+    /// Where Living room server is reached with passkeys (`-fakesPasskeys`): a
+    /// documentation name, no real server's.
+    public static let passkeyAddress = URL(string: "https://media.example.com")!
+
+    /// `-fakesPasskeys`: Living room server at API level 36, reached at
+    /// ``passkeyAddress``, where someone has a passkey; `atHTTPS` false
+    /// keeps its http address, where none can be. The remembered server
+    /// with sign-in protection (``FakeServers/remoteHome``, at https by
+    /// name) has passkeys too.
+    public func offerPasskeys(atHTTPS: Bool = true) {
+        let id = FakeServers.livingRoom.id
+        guard var entry = saved.first(where: { $0.server.id == id }) else { return }
+        entry.server.apiLevel = ServerFeatures.Level.passkeys
+        if atHTTPS {
+            entry.server.baseURL = Self.passkeyAddress
+            entry.server.passkeys = true
+        }
+        if let credential = credentials[id] { credentials[id] = Credential(user: credential.user, baseURL: entry.server.baseURL) }
+        saved = saved.map { saved in
+            if saved.server.id == id { return entry }
+            guard saved.server.id == FakeServers.remoteHome.id else { return saved }
+            var remote = saved
+            remote.server.apiLevel = ServerFeatures.Level.passkeys
+            remote.server.passkeys = true
+            return remote
+        }
+        if current?.server.id == id { current = entry }
+        accountRevision += 1
+    }
+
     /// Keeps `entry` among the remembered servers, over one with its id, and
     /// signs Sam in there when it says signed in: for a state choosing a
     /// server can't reach, such as one that became too old (tests).

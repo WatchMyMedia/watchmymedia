@@ -219,8 +219,10 @@ private struct AddChooseStep: View {
 // MARK: Step 2, Sign in
 
 /// Signing in to the chosen server: the system's name and password fields
-/// (so the keychain offers to fill them), the pairing card where the server
-/// takes no passwords from apps, or its setup card.
+/// (so the keychain offers to fill them) with Sign in with a passkey where
+/// the server has passkeys at this address, the pairing card where the
+/// server takes no passwords from apps or a passkey was chosen, or its
+/// setup card.
 private struct AddSignInStep: View {
     private enum Field { case name, password }
 
@@ -237,8 +239,8 @@ private struct AddSignInStep: View {
                   problem: problem, busy: model.busy) {
             if signIn.setupRequired {
                 SetupCard(model: signIn)
-            } else if signIn.codeSignIn && !signIn.passwordAllowed {
-                // The server takes no passwords from apps: its web page approves the code.
+            } else if signIn.pairsOnServerPage {
+                // No passwords from apps, or a passkey: the server's web page approves the code.
                 PairingCard(model: signIn, family: deviceFamily(model: services.client.model))
             } else if signIn.codeSignIn {
                 AddCodeCard(signIn: signIn, lede: model.codeLede)
@@ -283,6 +285,10 @@ private struct AddSignInStep: View {
                 .accessibilityIdentifier("add-sign-in")
                 if let reason = model.signInOffReason {
                     Text(reason).font(.footnote).foregroundStyle(Palette.faint)
+                }
+                if signIn.offersPasskey {
+                    SignInWithPasskey(model: signIn, family: deviceFamily(model: services.client.model)) { focus = nil }
+                        .disabled(model.busy)
                 }
             }
         }
