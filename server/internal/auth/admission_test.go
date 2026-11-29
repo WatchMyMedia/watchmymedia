@@ -16,6 +16,7 @@ type admissionGate struct {
 }
 
 func (*admissionGate) Required() bool { return true }
+func (*admissionGate) Metered() bool  { return false }
 func (g *admissionGate) Verify(ctx context.Context, _, _ string) error {
 	g.entered <- struct{}{}
 	select {

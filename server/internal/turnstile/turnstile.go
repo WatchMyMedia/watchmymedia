@@ -21,6 +21,9 @@ const (
 	// keys reject it, which is how a secret is checked without a widget.
 	DummyToken = "XXXX.DUMMY.TOKEN.XXXX"
 
+	// The shortest token Cloudflare gives is its test keys' DummyToken;
+	// real ones run to hundreds of characters.
+	minTokenLen = len(DummyToken)
 	maxTokenLen = 2048
 )
 
@@ -58,7 +61,7 @@ type Verifier struct {
 func New() *Verifier {
 	v := &Verifier{challenge.NewVerifier(VerifyURL)}
 	v.Errors = challenge.Errors{Rejected: ErrRejected, Unavailable: ErrUnavailable, BadSecret: ErrBadSecret}
-	v.MaxToken, v.Probe, v.Idempotent = maxTokenLen, DummyToken, true
+	v.MinToken, v.MaxToken, v.Probe, v.Idempotent = minTokenLen, maxTokenLen, DummyToken, true
 	v.Broken = []string{"internal-error"}
 	return v
 }

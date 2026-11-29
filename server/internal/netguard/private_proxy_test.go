@@ -155,3 +155,36 @@ func TestRelay(t *testing.T) {
 		})
 	}
 }
+
+// Home is a known client on admin networks that leave some address out:
+// admin networks of "any" make everyone trusted, and so nobody home.
+func TestHome(t *testing.T) {
+	local, deny, _ := ParseRules([]string{Local, "!192.168.65.0/24"})
+	anyAddr, _ := Parse([]string{Any})
+	for _, c := range []struct {
+		name, remote, xff string
+		g                 *Guard
+		home              bool
+	}{
+		{"the LAN", "192.168.1.5:1", "", New(nil, local, deny...), true},
+		{"the tailnet", "100.100.1.5:1", "", New(nil, local, deny...), true},
+		{"the internet", "198.51.100.7:1", "", New(nil, local, deny...), false},
+		{"an excluded range", "192.168.65.1:1", "", New(nil, local, deny...), false},
+		{"behind a proxy nobody listed", "127.0.0.1:1", "192.168.1.5", New(nil, local, deny...), false},
+		{"admin networks of any", "192.168.1.5:1", "", New(nil, anyAddr), false},
+		{"admin networks of any, behind a proxy", "127.0.0.1:1", "192.168.1.5", New(nil, anyAddr), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/login", nil)
+			req.RemoteAddr = c.remote
+			if c.xff != "" {
+				req.Header.Set("X-Forwarded-For", c.xff)
+			}
+			c.g.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				if got, _ := From(r.Context()); got.Home != c.home {
+					t.Errorf("home %v, want %v (%+v)", got.Home, c.home, got)
+				}
+			})).ServeHTTP(httptest.NewRecorder(), req)
+		})
+	}
+}

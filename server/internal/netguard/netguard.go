@@ -212,7 +212,13 @@ type Info struct {
 	unnamed     bool // a trusted proxy named no client: no admin, even over HTTPS
 	RemoteAdmin bool // snapshot of the switch for refusal wording
 	Trusted     bool // setup and password-free admin work here
-	Admin       bool // the client may use admin features from here
+	// Home is Trusted on admin networks that leave some address out: the
+	// client is known to be at home or on the tailnet, so limits meant
+	// for strangers (an account's hourly lock, the server's ceiling on
+	// failed sign-in checks) let it through. Admin networks that take
+	// every address ("any") make everyone Trusted, and nobody Home.
+	Home  bool
+	Admin bool // the client may use admin features from here
 	// HTTPS is true when the client connected over TLS: to this server, or
 	// to a proxy that says so in X-Forwarded-Proto and is either trusted or
 	// on a trusted network (see Guard.HTTPS).
@@ -484,6 +490,7 @@ func (g *Guard) Middleware(next http.Handler) http.Handler {
 			g.warnProxy(ip, unnamedWarning)
 		}
 		info.RemoteAdmin = g.RemoteAdmin()
+		info.Home = info.Trusted && !g.adminAll
 		// An untrusted proxy's client is an internet client: over HTTPS
 		// it gets what any admin away from home gets, never what Trusted
 		// gives. A trusted proxy that named no client is misconfigured,

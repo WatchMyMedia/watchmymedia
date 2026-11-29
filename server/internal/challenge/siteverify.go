@@ -155,8 +155,9 @@ type Verifier struct {
 	URL    string
 	Client *http.Client
 	Errors Errors
-	// MaxToken is the longest token worth sending.
-	MaxToken int
+	// MinToken and MaxToken are the shortest and longest tokens worth
+	// sending (Sendable).
+	MinToken, MaxToken int
 	// Broken are error codes that mean the provider failed rather than the
 	// visitor: the token could not be checked.
 	Broken []string
@@ -187,9 +188,9 @@ func (v *Verifier) Meter() *Meter { return v.Checks }
 // with secret. A failure is one of ErrRejected, ErrUnavailable or
 // ErrOverQuota, in the provider's words.
 func (v *Verifier) VerifyWith(ctx context.Context, secret, token, ip string) error {
-	token, ok := Sendable(token, v.MaxToken)
+	token, ok := Sendable(token, v.MinToken, v.MaxToken)
 	if !ok {
-		return v.Errors.Rejected // no need to ask the provider
+		return fmt.Errorf("%w (%w)", v.Errors.Rejected, ErrNotSent)
 	}
 	res, tries, err := v.siteverify(ctx, secret, token, ip)
 	if err != nil {

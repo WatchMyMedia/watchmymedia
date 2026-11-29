@@ -65,9 +65,13 @@ type Challenge interface {
 	// Required reports whether sign-ins need a token now.
 	Required() bool
 	// Verify checks a token from the client at ip. A bad or missing token
-	// is an error wrapping challenge.ErrRejected; any other error means it
-	// could not be checked.
+	// is an error wrapping challenge.ErrRejected (and challenge.ErrNotSent
+	// when the provider wasn't asked); any other error means it could not
+	// be checked.
 	Verify(ctx context.Context, token, ip string) error
+	// Metered reports whether the check on now has a free monthly limit,
+	// which tokens it rejects use up too.
+	Metered() bool
 }
 
 // Client describes what a new session belongs to.
@@ -128,14 +132,16 @@ type Service struct {
 	deviceTTL time.Duration
 	secure    bool
 	// limit counts failures per name and client address, and wrong
-	// pairing codes per approver; addrLimit per address, viaLimit per
-	// relaying proxy (limitKeys) and nameLimit per name (see limiter.go).
-	limit     *limiter
-	addrLimit *limiter
-	viaLimit  *limiter
-	nameLimit *limiter
-	pair      *pairings
-	challenge Challenge
+	// pairing codes per approver; addrLimit per client (limitKeys) and
+	// nameLimit per name; checkLimit a client's rejected sign-in checks,
+	// and rejected the server's from a metered provider (see limiter.go).
+	limit      *limiter
+	addrLimit  clientLimit
+	nameLimit  *limiter
+	checkLimit clientLimit
+	rejected   *limiter
+	pair       *pairings
+	challenge  Challenge
 	// setupMu makes checking for and creating the first account one step.
 	setupMu sync.Mutex
 	// grantMu orders session/grant issuance against revocation and deletion.
@@ -155,7 +161,8 @@ func New(q *db.Queries, ttl time.Duration, secure bool) *Service {
 		ttl = 30 * 24 * time.Hour
 	}
 	s := &Service{q: q, ttl: ttl, deviceTTL: DefaultDeviceTTL, secure: secure, pair: newPairings(),
-		limit: newLimiter(pairPolicy), addrLimit: newLimiter(addrPolicy), viaLimit: newLimiter(viaPolicy), nameLimit: newLimiter(namePolicy), pk: newPasskeys()}
+		limit: newLimiter(pairPolicy), addrLimit: newClientLimit(addrPolicy), nameLimit: newLimiter(namePolicy),
+		checkLimit: newClientLimit(checkPolicy), rejected: newLimiter(rejectedPolicy), pk: newPasskeys()}
 	_ = s.SetMediaKey(NewMediaKey())
 	return s
 }
@@ -287,7 +294,7 @@ func (s *Service) checkPassword(ctx context.Context, name, password string) (db.
 	if pair != "" {
 		s.limit.fail(pair)
 	}
-	s.addrFail(client)
+	s.addrLimit.fail(client)
 	s.nameLimit.fail(nm)
 	return db.User{}, ErrInvalidCredentials
 }
@@ -314,7 +321,8 @@ type clientKeys struct {
 	own string
 	// shared, behind a relaying proxy, is what every client of that proxy
 	// counts under together ("via 127.0.0.1"), with viaShare times one
-	// address's allowance. "" for a client that came directly.
+	// address's allowance (clientLimit). "" for a client that came
+	// directly.
 	shared string
 }
 
@@ -359,29 +367,6 @@ func limitKeys(ctx context.Context) clientKeys {
 	return k
 }
 
-// addrWait is how long the client must wait before trying again, by its
-// limits per address.
-func (s *Service) addrWait(k clientKeys) time.Duration {
-	var d time.Duration
-	if k.own != "" {
-		d = s.addrLimit.wait(k.own)
-	}
-	if k.shared != "" {
-		d = max(d, s.viaLimit.wait(k.shared))
-	}
-	return d
-}
-
-// addrFail counts a failure against the client's limits per address.
-func (s *Service) addrFail(k clientKeys) {
-	if k.own != "" {
-		s.addrLimit.fail(k.own)
-	}
-	if k.shared != "" {
-		s.viaLimit.fail(k.shared)
-	}
-}
-
 // throttled returns a *ThrottledError while any limit on this name or
 // client is in force.
 func (s *Service) throttled(ctx context.Context, name string) error {
@@ -390,7 +375,7 @@ func (s *Service) throttled(ctx context.Context, name string) error {
 	if pair != "" {
 		d = max(d, s.limit.wait(pair))
 	}
-	d = max(d, s.addrWait(client))
+	d = max(d, s.addrLimit.wait(client))
 	if d > 0 {
 		return &ThrottledError{RetryAfter: d}
 	}
@@ -398,12 +383,25 @@ func (s *Service) throttled(ctx context.Context, name string) error {
 }
 
 // passChallenge runs the bot check, when one is required. A failed check
-// counts against the client's address, so a bot that cannot pass it soon
-// stops reaching the check's provider at all (and, for one with a free
-// monthly limit, stops using it up).
+// counts against the client's address, and against its own allowance of
+// 20 a day, so a bot that cannot pass it soon stops reaching the check's
+// provider at all. For a provider with a free monthly limit, the checks it
+// rejects also count for the whole server: past the hour's ceiling, only
+// clients at home are let through to it, so junk from many addresses costs
+// an hour of waiting rather than the month's free checks.
 func (s *Service) passChallenge(ctx context.Context, token string) error {
 	if s.challenge == nil || !s.challenge.Required() {
 		return nil
+	}
+	k := limitKeys(ctx)
+	if d := s.checkLimit.wait(k); d > 0 {
+		return &ThrottledError{RetryAfter: d, What: "failed sign-in checks from this address"}
+	}
+	metered := s.challenge.Metered()
+	if info, _ := netguard.From(ctx); metered && !info.Home {
+		if d := s.rejected.wait(rejectedKey); d > 0 {
+			return &ThrottledError{RetryAfter: d, What: "failed sign-in checks on this server"}
+		}
 	}
 	release, err := s.admitChallenge()
 	if err != nil {
@@ -414,10 +412,17 @@ func (s *Service) passChallenge(ctx context.Context, token string) error {
 	// the proxy's address as the visitor's.
 	err = s.challenge.Verify(ctx, token, clientIP(ctx))
 	if errors.Is(err, challenge.ErrRejected) {
-		s.addrFail(limitKeys(ctx))
+		s.addrLimit.fail(k)
+		s.checkLimit.fail(k)
+		if metered && !errors.Is(err, challenge.ErrNotSent) {
+			s.rejected.fail(rejectedKey)
+		}
 	}
 	return err
 }
+
+// rejectedKey is the one key the server's ceiling counts under.
+const rejectedKey = "server"
 
 // Login checks the credentials and creates a session for the client. The
 // throttle is checked first, then the bot check, then the password.

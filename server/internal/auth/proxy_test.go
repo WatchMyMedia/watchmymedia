@@ -210,8 +210,8 @@ func TestRotatingForwardingHeadersAreThrottled(t *testing.T) {
 		{"a peer on the internet naming none", func(int) context.Context { return peer("203.0.113.9", "") }, addrPolicy.free + 1},
 		{"through a local proxy, naming a new client each time", func(i int) context.Context {
 			return peer("127.0.0.1", fmt.Sprintf("198.51.%d.%d", i/250, i%250+1))
-		}, viaPolicy.free + 1},
-		{"through a local proxy, naming none", func(int) context.Context { return peer("172.17.0.1", "") }, viaPolicy.free + 1},
+		}, newClientLimit(addrPolicy).shared.free + 1},
+		{"through a local proxy, naming none", func(int) context.Context { return peer("172.17.0.1", "") }, newClientLimit(addrPolicy).shared.free + 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, _ := setup(t)

@@ -44,12 +44,8 @@ var (
 // startPolicy bounds how many passkey ceremonies one address may start:
 // 60 in ten minutes (the limiter locks once the free ones are used up).
 // Every visit to the sign-in page starts one, for the name field's
-// autofill, so a household behind one address needs room. viaStartPolicy
-// is the same for every client of one relaying proxy (limitKeys).
-var (
-	startPolicy    = policy{free: 59, window: 10 * time.Minute}
-	viaStartPolicy = policy{free: (startPolicy.free+1)*viaShare - 1, window: startPolicy.window}
-)
+// autofill, so a household behind one address needs room.
+var startPolicy = policy{free: 59, window: 10 * time.Minute}
 
 type ceremonyKind int
 
@@ -72,17 +68,16 @@ type ceremony struct {
 }
 
 type passkeys struct {
-	off       bool
-	rp        passkey.RP
-	starts    *limiter
-	viaStarts *limiter
-	mu        sync.Mutex
-	pending   map[string]ceremony
-	sites     map[string]bool
+	off     bool
+	rp      passkey.RP
+	starts  clientLimit
+	mu      sync.Mutex
+	pending map[string]ceremony
+	sites   map[string]bool
 }
 
 func newPasskeys() passkeys {
-	return passkeys{starts: newLimiter(startPolicy), viaStarts: newLimiter(viaStartPolicy), pending: map[string]ceremony{}, sites: map[string]bool{}}
+	return passkeys{starts: newClientLimit(startPolicy), pending: map[string]ceremony{}, sites: map[string]bool{}}
 }
 
 // SetPasskeysOff turns passkeys off (config's auth.passkeys.disabled):
@@ -188,32 +183,20 @@ func (s *Service) site(origin string) (passkey.Site, error) {
 // sign-ins.
 func (s *Service) startAllowed(ctx context.Context) error {
 	k := limitKeys(ctx)
-	if d := s.addrWait(k); d > 0 {
+	if d := s.addrLimit.wait(k); d > 0 {
 		return &ThrottledError{RetryAfter: d}
 	}
-	d := time.Duration(0)
-	if k.own != "" {
-		d = s.pk.starts.wait(k.own)
-	}
-	if k.shared != "" {
-		d = max(d, s.pk.viaStarts.wait(k.shared))
-	}
-	if d > 0 {
+	if d := s.pk.starts.wait(k); d > 0 {
 		return &ThrottledError{RetryAfter: d, What: "passkey attempts from this address"}
 	}
-	if k.own != "" {
-		s.pk.starts.fail(k.own)
-	}
-	if k.shared != "" {
-		s.pk.viaStarts.fail(k.shared)
-	}
+	s.pk.starts.fail(k)
 	return nil
 }
 
 // failed counts a reply that didn't sign in against the client, as a wrong
 // password does.
 func (s *Service) failed(ctx context.Context) {
-	s.addrFail(limitKeys(ctx))
+	s.addrLimit.fail(limitKeys(ctx))
 }
 
 func (s *Service) putCeremony(c ceremony) (string, error) {
@@ -313,7 +296,7 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, origin, id string, re
 	if err != nil {
 		return User{}, Grant{}, PasskeyUse{}, err
 	}
-	if d := s.addrWait(limitKeys(ctx)); d > 0 {
+	if d := s.addrLimit.wait(limitKeys(ctx)); d > 0 {
 		return User{}, Grant{}, PasskeyUse{}, &ThrottledError{RetryAfter: d}
 	}
 	var key db.Passkey

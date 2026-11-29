@@ -196,8 +196,18 @@ Google then answers that every check passed, which would wave everyone through j
 when someone is using the checks up, so the server refuses password sign-in with a 503
 ("Google's free checks for this month are used up") and says so in its log and on the
 Security page, until a check passes again. Link billing in Google Cloud, wait for the
-month to turn, or switch to Turnstile. Empty and malformed tokens never reach Google,
-and a rejected token counts against the address's sign-in throttle.
+month to turn, or switch to Turnstile.
+
+Junk sent in place of a token could spend those checks too, so the server guards them:
+
+- A token that isn't shaped like one (too short, too long, or with characters no token
+  has) is refused without asking Google.
+- A rejected token counts against the address's sign-in throttle, and an address gets
+  20 rejected checks a day, for either check.
+- Past 10 rejected checks in an hour across the whole server, password sign-in from
+  away from home waits until the hour is up (429 with `Retry-After`), so junk sent
+  from many addresses costs an hour of waiting rather than the month's free checks.
+  Sign-in at home, passkeys and signed-in devices carry on.
 
 **For both**:
 

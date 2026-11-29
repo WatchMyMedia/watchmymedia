@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -374,5 +375,45 @@ func TestRejectedCheckIsLogged(t *testing.T) {
 	}
 	if got := logs.String(); !strings.Contains(got, "level=INFO") || !strings.Contains(got, "sign-in check did not pass") || !strings.Contains(got, "invalid-input-response") || !strings.Contains(got, "ip=127.0.0.1") {
 		t.Errorf("log:\n%s", got)
+	}
+}
+
+func (f *fakeGoogle) calls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.ips)
+}
+
+// Junk sent as a token, from one client naming a new address in each
+// request, spent one of Google's free checks every time: 300 of 300 (the
+// review of 2026-11-29). What isn't shaped like a token is not sent; what
+// is counts against the client and, past the hour's ceiling, waits.
+func TestJunkTokensSpendFewChecks(t *testing.T) {
+	t.Parallel()
+	srv, gate, _, google := newChallengeServer(t, nil)
+	useRecaptcha(gate, rcKnownSite, rcKnownSecret)
+	anon := &http.Client{}
+	statuses := map[int]int{}
+	for i := range 300 {
+		h := map[string]string{"X-Forwarded-For": fmt.Sprintf("198.51.%d.%d", i/250, i%250+1)}
+		res, _ := post(t, anon, srv.URL+"/api/auth/login", `{"name":"nobody","password":"password1","challengeToken":"junk"}`, h)
+		statuses[res.StatusCode]++
+	}
+	if n := google.calls(); n != 0 {
+		t.Errorf("%d junk tokens reached Google (%v)", n, statuses)
+	}
+	statuses = map[int]int{}
+	for i := range 300 {
+		h := map[string]string{"X-Forwarded-For": fmt.Sprintf("203.0.%d.%d", i/250, i%250+1)}
+		body := fmt.Sprintf(`{"name":"n%d","password":"password1","challengeToken":"a-token-google-rejects-%d"}`, i, i)
+		res, _ := post(t, anon, srv.URL+"/api/auth/login", body, h)
+		statuses[res.StatusCode]++
+	}
+	if n := google.calls(); n > 10 || statuses[http.StatusTooManyRequests] < 280 {
+		t.Errorf("%d shaped junk tokens reached Google: %v", n, statuses)
+	}
+	// The household, at home, still signs in.
+	if res, body := post(t, anon, srv.URL+"/api/auth/login", `{"name":"admin","password":"password1","challengeToken":"`+rcGoodToken+`"}`, nil); res.StatusCode != http.StatusOK {
+		t.Errorf("at home -> %d %s", res.StatusCode, body)
 	}
 }

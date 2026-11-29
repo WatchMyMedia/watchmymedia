@@ -17,7 +17,9 @@ import (
 //     is not held up.
 //   - per client address, across names (addrPolicy): 20 failures, then the
 //     same waits. This stops one address trying many names (password
-//     spraying, credential stuffing). Failed bot checks count here too.
+//     spraying, credential stuffing). Failed bot checks count here too,
+//     and on their own, 20 a day (checkPolicy), with a ceiling for the
+//     whole server on those a metered provider rejects (rejectedPolicy).
 //   - per name, across addresses (namePolicy): 50 failures in an hour, then
 //     nobody may try that name until the hour is up. This bounds guessing
 //     spread over many addresses; one address alone cannot reach it.
@@ -28,7 +30,7 @@ import (
 // network.trusted_proxies, every client arrives from the proxy's address, so
 // the per-address limits count the client the proxy's headers name, kept
 // apart per proxy, and also all of that proxy's clients together with
-// viaShare times the allowance (viaPolicy, limitKeys); a peer on the
+// viaShare times the allowance (clientLimit, limitKeys); a peer on the
 // internet sending such headers counts by its own address. The per-name
 // limit always applies. Docker Desktop's port forwarding, which sends no
 // headers, still gives every client one address, and the per-address limits
@@ -45,10 +47,25 @@ type policy struct {
 var (
 	pairPolicy = policy{free: 5, base: 30 * time.Second, max: 15 * time.Minute}
 	addrPolicy = policy{free: 20, base: 30 * time.Second, max: 15 * time.Minute}
-	// viaPolicy is addrPolicy for every client of one relaying proxy.
-	viaPolicy  = policy{free: addrPolicy.free * viaShare, base: addrPolicy.base, max: addrPolicy.max}
 	namePolicy = policy{free: 50, window: time.Hour}
+	// checkPolicy bounds a client's rejected sign-in checks: 20 a day, in a
+	// window that runs from the first and is not forgotten before it ends.
+	// Under addrPolicy alone, whose waits are forgotten an hour after the
+	// last failure, one address sending 20 junk tokens every 61 minutes was
+	// never refused, and reached the provider 14,400 times in 30 days (the
+	// review of 2026-11-29), more than Google's free month.
+	checkPolicy = policy{free: 20, window: 24 * time.Hour}
+	// rejectedPolicy is the server's ceiling on the sign-in checks a
+	// provider with a free monthly limit rejects: past 10 in an hour,
+	// clients away from home wait for the hour to end. A spread of
+	// addresses sending junk then costs an hour of 429s, never more than
+	// 7,200 of Google's 10,000 free checks in a month.
+	rejectedPolicy = policy{free: maxRejectedChecks - 1, window: time.Hour}
 )
+
+// maxRejectedChecks is how many rejected checks from a provider with a free
+// monthly limit the server lets through in an hour (rejectedPolicy).
+const maxRejectedChecks = 10
 
 const (
 	forgetAfter = time.Hour // a backoff record is dropped this long after its last failure
@@ -87,6 +104,39 @@ type limiter struct {
 
 func newLimiter(p policy) *limiter {
 	return &limiter{policy: p, byID: map[string]*attempt{}, now: time.Now}
+}
+
+// clientLimit is a limit per client (limitKeys): own counts each client's
+// own key under the policy, and shared what every client of one relaying
+// proxy counts under together, with viaShare times as many attempts.
+type clientLimit struct{ own, shared *limiter }
+
+func newClientLimit(p policy) clientLimit {
+	shared := p
+	shared.free = (p.free+1)*viaShare - 1
+	return clientLimit{own: newLimiter(p), shared: newLimiter(shared)}
+}
+
+// wait is how long the client must wait before trying again.
+func (c clientLimit) wait(k clientKeys) time.Duration {
+	var d time.Duration
+	if k.own != "" {
+		d = c.own.wait(k.own)
+	}
+	if k.shared != "" {
+		d = max(d, c.shared.wait(k.shared))
+	}
+	return d
+}
+
+// fail counts a failure, or an attempt, against the client.
+func (c clientLimit) fail(k clientKeys) {
+	if k.own != "" {
+		c.own.fail(k.own)
+	}
+	if k.shared != "" {
+		c.shared.fail(k.shared)
+	}
 }
 
 func limitKey(name string) string { return strings.ToLower(strings.TrimSpace(name)) }

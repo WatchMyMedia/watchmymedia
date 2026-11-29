@@ -20,7 +20,10 @@ const (
 	// FreeChecks is how many checks a calendar month Google gives free.
 	FreeChecks = 10000
 
-	// Google states no limit; real tokens run longer than Cloudflare's.
+	// Google states no limit; real tokens run longer than Cloudflare's, to
+	// hundreds of characters. The shortest sent is short enough not to turn
+	// a real one away, long enough to refuse junk.
+	minTokenLen = 20
 	maxTokenLen = 4096
 	// probeToken checks a secret without a widget: a secret Google knows
 	// rejects it as a bad response, one it doesn't as a bad secret.
@@ -57,7 +60,7 @@ type Verifier struct {
 func New(checks *challenge.Meter) *Verifier {
 	v := &Verifier{challenge.NewVerifier(VerifyURL)}
 	v.Errors = challenge.Errors{Rejected: ErrRejected, Unavailable: ErrUnavailable, OverQuota: ErrOverQuota, BadSecret: ErrBadSecret}
-	v.MaxToken, v.Probe, v.Checks = maxTokenLen, probeToken, checks
+	v.MinToken, v.MaxToken, v.Probe, v.Checks = minTokenLen, maxTokenLen, probeToken, checks
 	v.Broken = []string{"bad-request"}
 	return v
 }

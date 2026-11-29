@@ -205,14 +205,27 @@ func TestPublic(t *testing.T) {
 	}
 }
 
+// Only what is shaped like a token is sent: each call costs a check, and
+// junk sent as a token spent Google's free month (the review of
+// 2026-11-29).
 func TestSendable(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		token string
-		ok    bool
-	}{{"", false}, {"   ", false}, {" abc ", true}, {"abcd", true}, {"abcde", false}} {
-		if got, ok := Sendable(c.token, 4); ok != c.ok || ok && got != "abc" && got != "abcd" {
+		token, want string
+		ok          bool
+	}{
+		{"", "", false}, {"   ", "", false}, {"ab", "", false},
+		{" abc ", "abc", true}, {"abcdef", "abcdef", true}, {"abcdefg", "", false},
+		{"0.a_b-", "0.a_b-", true}, {"a b c", "", false}, {`"><x>`, "", false}, {"ab+/=", "", false}, {"ab\u00e9", "", false},
+	} {
+		if got, ok := Sendable(c.token, 3, 6); ok != c.ok || ok && got != c.want {
 			t.Errorf("%q -> %q %v", c.token, got, ok)
+		}
+	}
+	// Cloudflare's and Google's test keys' tokens are sent.
+	for _, token := range []string{"XXXX.DUMMY.TOKEN.XXXX", "03AFcWeA6Ff2D2bE1Q-g_mF8oK5yZ0Qm3xV4aR7c9JkL2pN"} {
+		if _, ok := Sendable(token, 20, 4096); !ok {
+			t.Errorf("%q refused", token)
 		}
 	}
 }
@@ -285,7 +298,7 @@ func TestSiteverifyFollowsNoRedirect(t *testing.T) {
 	t.Cleanup(redirect.Close)
 	v := NewVerifier(redirect.URL)
 	v.Errors = Errors{Rejected: ErrRejected, Unavailable: ErrUnavailable, BadSecret: ErrBadSecret}
-	v.MaxToken = 100
+	v.MinToken, v.MaxToken = 1, 100
 	if err := v.VerifyWith(t.Context(), "secret", "a-token-from-the-widget", ""); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("a redirect -> %v", err)
 	}

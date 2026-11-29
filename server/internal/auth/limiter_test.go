@@ -184,7 +184,7 @@ func TestLoginThrottledPerAddress(t *testing.T) {
 	// by the address limit; record its earlier failures directly rather than
 	// hash twenty passwords.
 	for i := 1; i < addrPolicy.free; i++ {
-		s.addrLimit.fail("2001:db8:1:2::/64")
+		s.addrLimit.own.fail("2001:db8:1:2::/64")
 	}
 	sprayer := from("2001:db8:1:2::77")
 	if _, _, err := s.Login(sprayer, Credentials{Name: "name20", Password: "wrong"}, Client{}); !errors.Is(err, ErrInvalidCredentials) {
@@ -225,13 +225,15 @@ func TestLoginThrottledPerName(t *testing.T) {
 }
 
 type fakeChallenge struct {
-	err   error // returned for any token but "ok"
-	mu    sync.Mutex
-	calls int
-	ips   []string
+	err     error // returned for any token but "ok"
+	metered bool  // as Google's is
+	mu      sync.Mutex
+	calls   int
+	ips     []string
 }
 
 func (f *fakeChallenge) Required() bool { return true }
+func (f *fakeChallenge) Metered() bool  { return f.metered }
 
 func (f *fakeChallenge) Verify(_ context.Context, token, ip string) error {
 	f.mu.Lock()
@@ -263,7 +265,7 @@ func TestChallengeBeforePassword(t *testing.T) {
 	if s.limit.wait("kid|198.51.100.7") != 0 || s.nameLimit.byID["kid"] != nil {
 		t.Error("a failed bot check counted against the name")
 	}
-	if a := s.addrLimit.byID["198.51.100.7"]; a == nil || a.failures != pairPolicy.free+2 {
+	if a := s.addrLimit.own.byID["198.51.100.7"]; a == nil || a.failures != pairPolicy.free+2 {
 		t.Errorf("address record = %+v", a)
 	}
 	if ch.ips[0] != "198.51.100.7" {
@@ -276,17 +278,17 @@ func TestChallengeBeforePassword(t *testing.T) {
 	// When Cloudflare cannot be reached, sign-in is refused (fails closed)
 	// and nobody's record grows.
 	ch.err = fmt.Errorf("%w (test)", challenge.ErrUnavailable)
-	before := s.addrLimit.byID["198.51.100.7"].failures
+	before := s.addrLimit.own.byID["198.51.100.7"].failures
 	if _, _, err := s.Login(ctx, Credentials{Name: "kid", Password: "kidpass1", Challenge: "x"}, Client{}); !errors.Is(err, challenge.ErrUnavailable) {
 		t.Errorf("unreachable -> %v", err)
 	}
-	if s.addrLimit.byID["198.51.100.7"].failures != before {
+	if s.addrLimit.own.byID["198.51.100.7"].failures != before {
 		t.Error("an unreachable check counted as a failure")
 	}
 
 	// A throttled client is refused before the check is made.
 	for i := 0; i <= addrPolicy.free; i++ {
-		s.addrLimit.fail("203.0.113.9")
+		s.addrLimit.own.fail("203.0.113.9")
 	}
 	calls := ch.calls
 	var te *ThrottledError
@@ -329,5 +331,86 @@ func TestSetupOnce(t *testing.T) {
 	}
 	if need, _ := s.SetupRequired(ctx); need {
 		t.Error("setup still required")
+	}
+}
+
+// One address sending 20 junk tokens every 61 minutes was never refused:
+// the waits after 20 failures were forgotten an hour after the last, and
+// 14,400 checks reached the provider in 30 days, more than Google's free
+// month (the review of 2026-11-29). Its rejected checks now have a window
+// of a day that runs out only at its end.
+func TestRejectedChecksPerDay(t *testing.T) {
+	s, _ := setup(t)
+	ch := &fakeChallenge{err: fmt.Errorf("%w (test)", challenge.ErrRejected)}
+	s.SetChallenge(ch)
+	now := time.Now()
+	clock := func() time.Time { return now }
+	for _, l := range []*limiter{s.addrLimit.own, s.addrLimit.shared, s.checkLimit.own, s.checkLimit.shared, s.limit, s.nameLimit} {
+		l.now = clock
+	}
+	ctx := from("203.0.113.9")
+	refused := 0
+	for range 24 * 30 {
+		for range 20 {
+			if _, _, err := s.Login(ctx, Credentials{Name: "nobody", Password: "x", Challenge: "junk"}, Client{}); errors.As(err, new(*ThrottledError)) {
+				refused++
+			}
+		}
+		now = now.Add(61 * time.Minute)
+	}
+	if limit := (checkPolicy.free + 1) * 31; ch.calls > limit || refused == 0 {
+		t.Errorf("%d checks reached the provider in 30 days (at most %d), %d refused", ch.calls, limit, refused)
+	}
+}
+
+// For a provider with a free monthly limit, checks it rejects count for the
+// whole server too: past the hour's ceiling, clients away from home wait
+// until the hour is up, and junk spread over many addresses costs an hour
+// of waiting rather than the month's free checks.
+func TestRejectedChecksCeiling(t *testing.T) {
+	s, _ := setup(t)
+	ch := &fakeChallenge{err: fmt.Errorf("%w (test)", challenge.ErrRejected), metered: true}
+	s.SetChallenge(ch)
+	now := time.Now()
+	s.rejected.now = func() time.Time { return now }
+	away := func(i int) context.Context { return from(fmt.Sprintf("198.51.100.%d", i+1)) }
+	home := netguard.NewContext(context.Background(), netguard.Info{IP: netip.MustParseAddr("192.168.1.5"), Trusted: true, Home: true})
+
+	// A token refused without asking the provider costs no check.
+	ch.err = fmt.Errorf("%w (%w)", challenge.ErrRejected, challenge.ErrNotSent)
+	for i := range maxRejectedChecks * 2 {
+		_, _, _ = s.Login(away(100+i), Credentials{Name: "nobody", Password: "x", Challenge: "junk"}, Client{})
+	}
+	ch.err = fmt.Errorf("%w (test)", challenge.ErrRejected)
+	for i := range maxRejectedChecks {
+		if _, _, err := s.Login(away(i), Credentials{Name: "nobody", Password: "x", Challenge: "junk"}, Client{}); !errors.Is(err, challenge.ErrRejected) {
+			t.Fatalf("rejected check %d -> %v", i+1, err)
+		}
+	}
+	calls := ch.calls
+	var te *ThrottledError
+	if _, _, err := s.Login(away(50), Credentials{Name: "nobody", Password: "x", Challenge: "ok"}, Client{}); !errors.As(err, &te) || te.RetryAfter <= 0 || te.RetryAfter > time.Hour {
+		t.Errorf("a new address past the ceiling -> %v", err)
+	}
+	if ch.calls != calls {
+		t.Error("the provider was asked past the ceiling")
+	}
+	// At home the check is still asked.
+	if _, _, err := s.Login(home, Credentials{Name: "nobody", Password: "x", Challenge: "ok"}, Client{}); !errors.Is(err, ErrInvalidCredentials) {
+		t.Errorf("at home past the ceiling -> %v", err)
+	}
+	now = now.Add(time.Hour)
+	if _, _, err := s.Login(away(50), Credentials{Name: "nobody", Password: "x", Challenge: "ok"}, Client{}); !errors.Is(err, ErrInvalidCredentials) {
+		t.Errorf("an hour on -> %v", err)
+	}
+
+	// A provider without a monthly limit has no ceiling.
+	s2, _ := setup(t)
+	free := &fakeChallenge{err: fmt.Errorf("%w (test)", challenge.ErrRejected)}
+	s2.SetChallenge(free)
+	for i := range maxRejectedChecks + 5 {
+		if _, _, err := s2.Login(away(i), Credentials{Name: "nobody", Password: "x", Challenge: "junk"}, Client{}); !errors.Is(err, challenge.ErrRejected) {
+			t.Fatalf("Turnstile-like check %d -> %v", i+1, err)
+		}
 	}
 }
