@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { CHECKS, renderCheck, widgetHeight, type CheckProvider, type Widget } from '../lib/signInCheck'
+import { CHECKS, widgetHeight, type CheckProvider } from '../lib/checkProviders'
+import { lazyLoad } from '../lib/lazyLoad'
+import type { Widget } from '../lib/signInCheck'
+
+// The code that loads the companies' scripts, only on a page that draws a
+// check; a load that failed is tried again by the next widget.
+const loadChecks = lazyLoad(() => import('../lib/signInCheck'))
 
 /**
  * Sign-in protection's check that the person is not a bot: Cloudflare
@@ -38,12 +44,13 @@ export function SignInCheck({
     // Keep the widget's height from the start, so the form doesn't jump.
     el.style.minHeight = `${widgetHeight(provider, el.clientWidth)}px`
     let cancelled = false
-    renderCheck(provider, el, {
-      siteKey,
-      action,
-      onToken: (token) => latest.current.onToken(token),
-      onError: (code) => latest.current.onError?.(code),
-    })
+    loadChecks()
+      .then(({ renderCheck }) => renderCheck(provider, el, {
+        siteKey,
+        action,
+        onToken: (token) => latest.current.onToken(token),
+        onError: (code) => latest.current.onError?.(code),
+      }))
       .then((w) => {
         if (cancelled) return w.remove()
         widget.current = w

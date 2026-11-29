@@ -3,11 +3,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import { addPasskey, renamePasskey, startPasskey } from '../../../api/passkeys'
 import { UNAUTHORIZED_EVENT } from '../../../api/client'
 import { useAuth } from '../../../authContext'
-import { loadCeremony, usePasskeyConfirm, usePasskeySupport, usePasswordConfirm } from '../../../components/passkeys'
+import { loadCeremony, passkeyWords, usePasskeyConfirm, usePasskeySupport, usePasswordConfirm } from '../../../components/passkeys'
 import { Button, Card, Field, Message, Outcome, Spinner, fieldInput } from '../../../components/settings/Frame'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { useGo } from '../../../components/settings/hooks'
-import { forgetAfterAdd, passkeyFailure, passkeyMessage, type PasskeyMessage } from '../../../lib/passkeys'
+import { forgetAfterAdd, passkeyFailure, type PasskeyMessage } from '../../../lib/passkeys'
 import { grantUntil, subscribeGrant } from '../../../lib/passwordGrant'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { ADD_PASSKEY_STEPS, cantUseHere, resolveAddPasskeyStep } from '../../../lib/youSettings'
@@ -169,7 +169,7 @@ function CreateStep() {
       const made = forgetAfterAdd(e)
       const told = made ? await loadCeremony().then((m) => m.forgetPasskey(made), () => false) : false
       if (signedOut(e)) return
-      setProblem(passkeyMessage(e, 'add', site, told))
+      setProblem(await passkeyWords(e, 'add', told))
       setBusy(false)
     }
   }

@@ -6,7 +6,7 @@ import { ApiError } from '../api/client'
 import { errorText } from '../components/settings/hooks'
 import { resolveStep, type FlowStep } from './flowSteps'
 import { settingsHref } from './settingsRoutes'
-import { CHECKS, checkProvider, otherCheck, type CheckProvider } from './signInCheck'
+import { CHECKS, checkProvider, otherCheck, type CheckProvider } from './checkProviders'
 
 /** Choose a check comes first; the rest follow for the check chosen. */
 export const PROTECTION_STEPS: readonly FlowStep[] = [

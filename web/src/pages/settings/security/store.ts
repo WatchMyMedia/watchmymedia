@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-import type { CheckProvider } from '../../../lib/signInCheck'
+import type { CheckProvider } from '../../../lib/checkProviders'
 
 // Turn on sign-in protection's progress in this visit, and the hub's banner
 // after protection is turned off. In memory only: saving the keys reloads

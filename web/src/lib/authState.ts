@@ -4,7 +4,7 @@
 
 import type { components } from '../api/schema'
 import type { AuthState, User } from '../authContext'
-import { checkProvider } from './signInCheck'
+import { checkProvider } from './checkProviders'
 
 type AuthStatus = components['schemas']['AuthStatus']
 

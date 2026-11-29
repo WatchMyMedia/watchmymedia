@@ -3,7 +3,7 @@ import { api, ApiError, UNAUTHORIZED_EVENT, unwrap } from '../api/client'
 import { confirmPasskey, startPasskeyConfirm } from '../api/passkeys'
 import { lazyLoad } from '../lib/lazyLoad'
 import { noteConfirmed } from '../lib/passwordGrant'
-import { passkeyFailure, passkeyMessage, passkeySupport, readIdList, waitWords, type PasskeyMessage, type PasskeyPlace, type PasskeySupport } from '../lib/passkeys'
+import { passkeyFailure, passkeySupport, readIdList, unreachableMessage, waitWords, type PasskeyMessage, type PasskeyPlace, type PasskeySupport } from '../lib/passkeys'
 
 // What the pages share for passkeys: whether this browser can use them, the
 // two ways to confirm it's you (the password again, or a passkey), and what
@@ -11,6 +11,15 @@ import { passkeyFailure, passkeyMessage, passkeySupport, readIdList, waitWords, 
 
 /** The browser's passkey code, loaded on first use, and again on the next use if that failed. */
 export const loadCeremony = lazyLoad(() => import('../lib/passkeyCeremony'))
+
+/**
+ * The words for a failed ceremony, which load with the ceremony code; when
+ * even that can't load, that the server couldn't be reached. `told` is
+ * whether the browser was told to drop a passkey it just made.
+ */
+export function passkeyWords(error: unknown, place: PasskeyPlace, told = false): Promise<PasskeyMessage | null> {
+  return loadCeremony().then((m) => m.passkeyMessage(error, place, location.hostname, told), () => unreachableMessage(place))
+}
 
 type Statics = { signalUnknownCredential?: unknown }
 
@@ -106,7 +115,10 @@ export function usePasskeyConfirm(place: PasskeyPlace) {
       return true
     } catch (e) {
       if (passkeyFailure(e) === 'signed-out') signedOut()
-      else if (alive.current) setProblem(passkeyMessage(e, place, location.hostname))
+      else {
+        const words = await passkeyWords(e, place)
+        if (alive.current) setProblem(words)
+      }
       return false
     } finally {
       if (alive.current) setBusy(false)

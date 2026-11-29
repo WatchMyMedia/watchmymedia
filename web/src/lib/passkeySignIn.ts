@@ -12,7 +12,8 @@
 
 import { finishPasskeySignIn, startPasskeySignIn } from '../api/passkeys'
 import { canAutofill, forgetPasskey, runCeremony, type CeremonyOptions, type CeremonyReply } from './passkeyCeremony'
-import { forgetAfterSignIn, optionsFresh, passkeyFailure, passkeyMessage, type PasskeyMessage } from './passkeys'
+import { passkeyMessage } from './passkeyMessages'
+import { forgetAfterSignIn, optionsFresh, passkeyFailure, type PasskeyMessage } from './passkeys'
 
 /** What the page shows: the button's waiting state, a problem, and the sign-in. */
 export type SignInView<U> = {

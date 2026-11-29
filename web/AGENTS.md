@@ -161,14 +161,17 @@ the user asks in this conversation; see Authority in the root file.
   through `withConfirm`. Removes use `ConfirmDialog`, never `window.confirm`.
 - **Passkeys** work only on a secure page at a name: https, or
   http on `localhost` (127.0.0.1 is a secure page, but no passkey can belong
-  to a number). The rules (where they work and why not, base64url, the
-  words for each failure, the suggestion card) are `src/lib/passkeys.ts`;
+  to a number). The rules (where they work and why not, base64url, which
+  failure an error is, the suggestion card) are `src/lib/passkeys.ts`;
   what Account & devices and Users say, and Add a passkey's steps, are with
   those pages' rules in `youSettings.ts` and `usersSettings.ts`. The
   browser's side of every ceremony (sign-in, Add a passkey, the password
   dialog, Change password) is `runCeremony` in `src/lib/passkeyCeremony.ts`,
   loaded with `loadCeremony()` from `src/components/passkeys.ts`, never
-  statically, so it stays out of the first bundle; so is the sign-in card's
+  statically, so it stays out of the first bundle, and with it the words
+  for each failure (`src/lib/passkeyMessages.ts`, which pages get through
+  `passkeyWords()`; only the words for code that didn't load,
+  `unreachableMessage`, are in the first bundle); so is the sign-in card's
   `src/lib/passkeySignIn.ts`, which fetches options once, keeps them in the
   name field's list and reuses them for the button, so a visit starts one
   ceremony (the server allows 60 starts an address in ten minutes). It
@@ -191,6 +194,14 @@ the user asks in this conversation; see Authority in the root file.
   their problem type first (`src/api/problems.ts`), then by status and
   words for servers without one. Say "passkey", lower case; never WebAuthn,
   FIDO or biometric.
+- **Sign-in protection's checks** (Cloudflare Turnstile, Google
+  reCAPTCHA): their names and widget sizes are `src/lib/checkProviders.ts`;
+  the code that loads the companies' scripts and draws a widget is
+  `src/lib/signInCheck.ts`, which `SignInCheck` loads only when it draws
+  one, so neither script loader is in the first bundle. A token goes only
+  with the check that gave it (`src/lib/checkToken.ts`), and a failed
+  sign-in asks for the status again, so a page left open while the check is
+  switched or given new keys keeps working.
 - **Wording by install**: how the server was installed
   changes what Settings says. `UpdateStatus.install` (admins) picks the
   update steps (`src/lib/updates.ts`) and the restore steps
