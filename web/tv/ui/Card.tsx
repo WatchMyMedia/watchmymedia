@@ -6,7 +6,8 @@ import { platform } from '../platform/current'
 
 export type CardVariant = 'poster' | 'wide' | 'episode' | 'continue' | 'live'
 
-export type CardBadge = { label: string; tone?: 'gold' | 'live' }
+/** Words on a card's picture: New in gold, Live in red, or the row a card is from (More to watch), with a red dot for Live TV's. */
+export type CardBadge = { label: string; tone?: 'gold' | 'live'; dot?: boolean }
 
 export type CardProps = {
   /** The data-focus id: stable across redraws (a row uses `<row>/<item>`). */
@@ -62,7 +63,7 @@ export function Card({ id, variant, title, subtitle, server, image, progress, ba
         {image && <Picture key={image} src={image}/>}
       </>}
       {done && <span className="tv-card__done" aria-hidden="true"><Icon name="check"/></span>}
-      {!!badges?.length && <span className="tv-card__badges">{badges.map((b) => <span key={b.label} className={`tv-badge${b.tone ? ` tv-badge--${b.tone}` : ''}`}>{b.label}</span>)}</span>}
+      {!!badges?.length && <span className="tv-card__badges">{badges.map((b) => <span key={b.label} className={`tv-badge${b.tone ? ` tv-badge--${b.tone}` : ''}${b.dot ? ' tv-badge--dot' : ''}`}>{b.label}</span>)}</span>}
       {progress !== undefined && progress > 0 && <span className="tv-card__progress"><span style={{ width: `${Math.min(100, Math.round(progress * 100))}%` }}/></span>}
     </span>
     <span className="tv-card__title">{live ? live.now ?? title : title}</span>

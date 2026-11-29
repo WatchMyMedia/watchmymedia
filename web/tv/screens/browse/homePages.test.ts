@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { END_EDIT, HERO_PLAY, endKicker, episodeTitleOf, headingLine, resumeHero, resumeLine, homeDrawable, homeIsEmpty, homePages, homeScreenRows, pageOfFocus, pageStep, peekLine, rowCounter, rowGroup, totalsLine } from './homePages'
-import { home, item, row } from './testData'
+import { END_EDIT, HERO_PLAY, STRIP, endKicker, episodeTitleOf, headingLine, longTitle, resumeHero, resumeLine, homeDrawable, homeIsEmpty, homePages, homeScreenRows, pageOfFocus, pageStep, peekLine, rowCounter, rowGroup, sameStrip, stripCardId, totalsLine, type HomePage } from './homePages'
+import { episode, home, item, resume, row } from './testData'
 
 const continueRow = row({ id: 'continue', style: 'continue', title: 'Continue watching', items: undefined, continue: [{ kind: 'movie', title: 'A', fileId: 1, positionMs: 1, durationMs: 2, updatedAt: '' }] })
 const shows = row({ id: 'recentlyAddedShows', title: 'Recently added · TV Shows', items: [item({ kind: 'show' })] })
 const live = row({ id: 'live', style: 'live', title: 'Live TV', items: undefined })
 const list = row({ id: 'list:3', title: 'Best of the 1980s' })
+const lead = resume({ fileId: 1, showId: 99, title: 'Copperline' })
+const strip = (pages: HomePage[]) => (pages[0].kind === 'start' ? pages[0].strip : [])
 
 describe('Home’s screens', () => {
   it('draws Live TV’s row only when there are channels, and what the web draws besides', () => {
@@ -22,18 +24,51 @@ describe('Home’s screens', () => {
     expect(homeIsEmpty(home({ hero: { kind: 'movie', title: 'A', kicker: '', facts: '', overview: '' } }), [])).toBe(false)
   })
 
-  it('puts the hero over the first row, a row a screen after it, and Edit rows last', () => {
-    expect(homePages(true, [continueRow, shows, list]).map((p) => p.key)).toEqual(['start', 'row-recentlyAddedShows', 'row-list:3', 'end'])
-    expect(homePages(true, [continueRow])[0]).toMatchObject({ kind: 'start', row: continueRow })
-    expect(homePages(true, []).map((p) => p.kind)).toEqual(['start', 'end'])
-    // Without a hero every row is a row screen.
-    expect(homePages(false, [continueRow, shows]).map((p) => p.key)).toEqual(['row-continue', 'row-recentlyAddedShows', 'end'])
+  it('puts the lead over More to watch, every row on a screen of its own after it, and Edit rows last', () => {
+    const pages = homePages(lead, [continueRow, shows, list])
+    expect(pages.map((p) => p.key)).toEqual(['start', 'row-continue', 'row-recentlyAddedShows', 'row-list:3', 'end'])
+    // The first row isn't under the lead any more: More to watch is, a card from each row.
+    expect(strip(pages).map((c) => c.key)).toEqual(['continue', 'recentlyAddedShows', 'list:3'])
+    expect(homePages(lead, []).map((p) => p.kind)).toEqual(['start', 'end'])
+    expect(strip(homePages(lead, []))).toEqual([])
+    // Without a lead every row is a row screen.
+    expect(homePages(undefined, [continueRow, shows]).map((p) => p.key)).toEqual(['row-continue', 'row-recentlyAddedShows', 'end'])
+  })
+
+  it('fills More to watch from the rows this TV draws, passing over the lead’s show', () => {
+    const aired = row({ id: 'recentlyAired', style: 'episode', title: 'Recently aired · Episodes', items: undefined, episodes: [episode({ showId: 99, showTitle: 'Copperline' }), episode({ showId: 7, episodeId: 71 })] })
+    const pages = homePages(lead, [aired, live, shows], { live: true })
+    expect(strip(pages).map((c) => c.key)).toEqual(['recentlyAired', 'live', 'recentlyAddedShows'])
+    expect(strip(pages)[0]).toMatchObject({ kind: 'episode', item: { showId: 7 } })
+    expect(strip(homePages(lead, [aired, live, shows])).map((c) => c.key)).toEqual(['recentlyAired', 'recentlyAddedShows'])
+    // The server's pick leads when nothing is in progress: no Continue watching card, and its show passed over too.
+    const pick = { kind: 'episode' as const, title: 'Harbor Lights', kicker: '', facts: '', overview: '', showId: 7 }
+    const picked = { ...aired, episodes: [episode({ showId: 7 }), episode({ showId: 8, episodeId: 81 })] }
+    expect(strip(homePages(pick, [picked, shows]))).toMatchObject([{ key: 'recentlyAired', item: { showId: 8 } }, { key: 'recentlyAddedShows' }])
+  })
+
+  it('keeps a strip that answered late in place, and knows when it is the same', () => {
+    const before = strip(homePages(lead, [shows]))
+    const late = row({ id: 'recentlyAddedMovies', title: 'Recently added · Movies', items: [item({ id: 40 })] })
+    expect(strip(homePages(lead, [late, shows], { kept: before })).map((c) => c.key)).toEqual(['recentlyAddedShows', 'recentlyAddedMovies'])
+    expect(sameStrip(before, strip(homePages(lead, [shows])))).toBe(true)
+    expect(sameStrip(before, strip(homePages(lead, [late, shows])))).toBe(false)
+    expect(sameStrip(before, strip(homePages(lead, [{ ...shows, items: [item({ kind: 'show', id: 2 })] }])))).toBe(false)
+    expect(sameStrip(undefined, before)).toBe(false)
+  })
+
+  it('gives each More to watch card a focus id by its row, on the first page', () => {
+    const pages = homePages(lead, [continueRow, shows])
+    expect(strip(pages).map(stripCardId)).toEqual([`${STRIP}/continue`, `${STRIP}/recentlyAddedShows`])
+    expect(pageOfFocus(pages, `${STRIP}/recentlyAddedShows`)).toBe('start')
+    // A card's id isn't a row's: the first row's own cards are on its own screen.
+    expect(pageOfFocus(pages, `${rowGroup(shows)}/show1`)).toBe('row-recentlyAddedShows')
   })
 
   it('finds the page a focus id is on', () => {
-    const pages = homePages(true, [continueRow, shows, list, row({ id: 'list:33', title: 'Other' })])
+    const pages = homePages(lead, [continueRow, shows, list, row({ id: 'list:33', title: 'Other' })])
     expect(pageOfFocus(pages, HERO_PLAY)).toBe('start')
-    expect(pageOfFocus(pages, `${rowGroup(continueRow)}/cw1`)).toBe('start')
+    expect(pageOfFocus(pages, `${rowGroup(continueRow)}/cw1`)).toBe('row-continue')
     expect(pageOfFocus(pages, 'row/list:3/movie1')).toBe('row-list:3')
     expect(pageOfFocus(pages, 'row/list:33/movie1')).toBe('row-list:33')
     expect(pageOfFocus(pages, END_EDIT)).toBe('end')
@@ -41,13 +76,22 @@ describe('Home’s screens', () => {
     expect(pageOfFocus(pages, undefined)).toBeUndefined()
   })
 
-  it('names the next row along the bottom, and the one before on the last page', () => {
-    const pages = homePages(true, [continueRow, shows, live])
-    expect(peekLine(pages, 0, true)).toEqual({ text: 'Recently added · TV Shows', up: false })
-    expect(peekLine(pages, 1, true)).toEqual({ text: 'Live TV · On now', up: false })
-    expect(peekLine(pages, 2, false)).toEqual({ text: 'End of Home', up: false })
-    expect(peekLine(pages, 3, false)).toEqual({ text: 'Live TV', up: true })
+  it('names the next row along the bottom, where the rows start on the first page, and the one before on the last page', () => {
+    const pages = homePages(lead, [continueRow, shows, live])
+    expect(peekLine(pages, 0, true)).toEqual({ text: 'Continue watching · Row 1 of 3', up: false })
+    expect(peekLine(pages, 1, true)).toEqual({ text: 'Recently added · TV Shows', up: false })
+    expect(peekLine(pages, 2, true)).toEqual({ text: 'Live TV · On now', up: false })
+    expect(peekLine(pages, 3, false)).toEqual({ text: 'End of Home', up: false })
+    expect(peekLine(pages, 4, false)).toEqual({ text: 'Live TV', up: true })
     expect(headingLine(list, false)).toBe('Best of the 1980s')
+    // The lead and nothing else: the first page's edge says Home ends there.
+    expect(peekLine(homePages(lead, []), 0, false)).toEqual({ text: 'End of Home', up: false })
+    expect(peekLine(homePages(lead, []), 1, false)).toEqual({ text: 'Home', up: true })
+  })
+
+  it('gives a long lead title two lines', () => {
+    expect(longTitle('Harbor Lights')).toBe(false)
+    expect(longTitle('The Lighthouse Keepers of the Northern Strait')).toBe(true)
   })
 
   it('counts rows and pages and words the totals', () => {
