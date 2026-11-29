@@ -105,21 +105,29 @@ Passkeys work only in a browser, at an https address with a name (or
 http on localhost), so the app never asks for one itself: it signs in
 through the server's own page, with the code sign-in it already has. On a
 server at API level 36 that says someone has a passkey for its address
-(`ServerInfo.passkeys`, read in the probe the app makes anyway),
-the phone's and tablet's sign-in has Sign in with a passkey under Sign in
-(`offersPasskeys`, `SignInViewModel.signInWithPasskey`). It starts a code
-and opens the server's `/link` page with it in a Custom Tab
-(`openServerPage`, `androidx.browser`), or in the browser where none offers
-Custom Tabs; the person signs in there with a passkey or the password and
-approves the device, and the poll signs it in. The card under it has Open
+(`ServerInfo.passkeys`, read in the probe the app makes anyway, and again
+by the sign-in screen when it shows and on each return to it, as a device
+signed out hears nothing else), at an address a browser takes a passkey at
+(`passkeysWorkAt`), the phone's and tablet's sign-in has Sign in with a
+passkey under Sign in (`offersPasskeys` in `core:model`,
+`SignInViewModel.signInWithPasskey`). It starts a code and opens the
+server's `/link` page with it in a Custom Tab (`openServerPage`,
+`androidx.browser`), or in the browser where none offers Custom Tabs; the
+person signs in there with a passkey or the password and approves the
+device, and the poll signs it in. The page the phone opens for itself
+carries `from=app` (`PairingCode.ownLinkUrl`), so the server signs that
+browser out again after approving when it signed in on that visit; what
+the TV shows another device (`linkUrl`) doesn't. The card under it has Open
 the sign-in page, Get a new code and Use a password instead. When the code
 is approved the app starts its activity again to come back over the page;
 Android may refuse that from the background, and then the page's Back to
 the app does it. A server that checks for a browser first opens its link
 page the same way, and says a passkey works there. Settings › Account &
-devices has Passkeys under Change password from level 36 (`passkeysRow`):
-the server's own Account & devices page in a Custom Tab, or, at an address
-passkeys don't work at, a row that says so and can't be tapped. On the fakes,
+devices has Passkeys under Change password from level 36, while the server
+says passkeys are on (`passkeysRow`, `AuthRepository.passkeysOn` from
+`GET /api/auth/status`): the server's own Account & devices page in a Custom
+Tab, or, at an address passkeys don't work at, a row that says so and can't
+be tapped. On the fakes,
 media.example.com in the server picker has passkeys, home.watchmy.media
 checks for a browser and has them, and old-nas.local is from before them. The
 TVs keep the code.
@@ -508,20 +516,35 @@ opens on its first row. Movies and TV get their rows above the grid.
   the grid's first card under All shows; Back comes back to the card.
 - **More to watch, on the TV**: Home's first screen has the lead (what
   the person was watching, or the server's pick) under the clock, with one
-  line about it, and under that a card from each row Home draws, in the
-  person's order, up to eight (`moreToWatch` in `core/model`, beside
-  `CardFacts.kt`): each row's first title that isn't on screen already
-  (the lead, or an earlier card; a show counts once) and can be watched
-  from here, the Live TV row's first channel where it is drawn. Each card is
+  line about it, and under that a card from each row Home has, in the
+  person's order, up to eight (`moreToWatch` in `core/model`): each row's
+  first title that isn't on screen already (the lead, or an earlier card;
+  a show counts once, and a title on several servers too) and can be
+  watched from here (not finished, never an unmatched file), the Live TV
+  row's first channel where it is drawn. The Samsung, LG and Apple TV apps
+  pick by the same rule, and all three run the cases in
+  `web/src/lib/moreToWatch.cases.json` (`MoreToWatchTest`): change the
+  rule there and in all three together. With no cards the lead stands in
+  the middle of the screen, as before; Home's skeleton takes the shape of
+  the first screen it drew last (`HomeShape`). Each card is
   its row's card (`RowCard` in `tv/rows/TvRows.kt`), 16:9, with the row's
   name on its picture and its own line under its title, and OK and Hold OK
   do what they do in the row. The lead stays still while focus is there.
   ▼ from the lead's buttons goes in, on the card it had; ▲ goes back to the
   button used last, ▼ to the first row's screen, whose ▲ comes back to the
   card; Back goes to Resume, then leaves. Focus keys are
-  `strip:<row id>:<card key>`. A row that arrives while Home is showing
-  (Live TV's channels, another server) adds its card at the end, so no card
-  moves; past eight it isn't added.
+  `strip:<row id>:<card key>` (`ScreenRow.cardKey`, a row card's one key).
+  A row that arrives while Home is showing (Live TV's channels, another
+  server) adds its card at the end, so no card moves; past eight it isn't
+  added. Rows moved or hidden in Edit rows start the strip again. A card
+  that changes while it has the focus (Mark watched, Remove from Continue
+  watching, a reload that makes its title the lead) hands the focus to the
+  card now in its row's place, else the first. Live TV's card doesn't poll
+  the channels; they are asked again when a programme ends.
+- **Rows empty on this server**: Home keeps the rows it is sent, empty ones
+  included (`toRows(keepEmpty = true)`), so another server's titles fill
+  them in `mergedWith`; the screens draw only rows with something in them
+  (`drawn`).
 - `rows.changed` and `lists.changed` read the screens again
   (`RowsRepository.changes`). The TV's Watch Next row follows the Continue
   row, or Continue watching asked for alone when Home has none.
