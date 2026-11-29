@@ -8,6 +8,7 @@ import { KeyIcon } from '../components/icons'
 import { usePasskeySupport } from '../components/passkeys'
 import { SignInCheck } from '../components/SignInCheck'
 import { usePasskeySignIn } from '../components/usePasskeySignIn'
+import { gaveToken, tokenToSend, type CheckToken } from '../lib/checkToken'
 
 /** Sign-in, or first-run admin creation when no account exists yet. */
 export function Login({ mode }: { mode: 'login' | 'setup' }) {
@@ -18,10 +19,12 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // Sign-in protection's check, while the server asks for one. A token
-  // works once, so every attempt gets a fresh check.
-  const [token, setToken] = useState<string | null>(null)
+  // works once, so every attempt gets a fresh check, and only with the
+  // check that gave it: one switched or given new keys since asks again.
+  const [held, setHeld] = useState<CheckToken | null>(null)
   const [widget, setWidget] = useState(0)
   const check = auth.challenge
+  const token = tokenToSend(held, check)
   const setup = mode === 'setup'
   // Reached from a TV's QR code or the app's link page: say why a sign-in comes first.
   const linking = useRouterState({ select: (s) => s.location.pathname }) === '/link'
@@ -76,13 +79,13 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
             else await auth.login(name, password, token ?? undefined)
           } catch (err) {
             setError(err instanceof Error ? err.message : String(err))
-            if (check) {
-              setToken(null)
-              setWidget((n) => n + 1)
-            } else {
-              // Protection may have been turned on since this page loaded.
-              void auth.refresh()
-            }
+            setHeld(null)
+            setWidget((n) => n + 1)
+            // Protection may have been turned on or off since this page
+            // loaded, switched to the other check, or given new keys: a new
+            // site key draws in place, and a new company's check, which this
+            // page's security policy doesn't let in yet, asks for a reload.
+            void auth.refresh()
           } finally {
             setBusy(false)
           }
@@ -121,7 +124,7 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
         )}
         {check && (
           <div className="flex flex-col gap-1.5">
-            <SignInCheck provider={check.provider} siteKey={check.siteKey} action={setup ? 'setup' : 'login'} onToken={setToken} resetKey={widget} />
+            <SignInCheck provider={check.provider} siteKey={check.siteKey} action={setup ? 'setup' : 'login'} onToken={(t) => setHeld(gaveToken(t, check))} resetKey={widget} />
             {passkeys && <p className="text-xs text-neutral-400">This check is for your password. A passkey doesn’t need it.</p>}
           </div>
         )}
