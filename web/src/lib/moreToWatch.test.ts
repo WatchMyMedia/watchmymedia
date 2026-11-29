@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '../api/schema'
 import shared from './moreToWatch.cases.json'
-import { moreToWatch, type MoreToWatchCard, type MoreToWatchLead, type MoreToWatchStrip } from './moreToWatch'
+import { moreToWatch, moreToWatchLine, type MoreToWatchCard, type MoreToWatchLead, type MoreToWatchStrip, type MoreToWatchTitle } from './moreToWatch'
 import type { ScreenRow } from './screenRows'
 
 type BrowseItem = components['schemas']['BrowseItem']
@@ -35,11 +35,14 @@ type Neutral = {
   airDate?: string
   durationMs?: number
   positionMs?: number
+  /** Not in the cases' shape: when a title was added, which the server sends (see `added`). */
+  addedAt?: string
 }
 type NeutralRow = { id: string; style: string; items?: Neutral[]; sort?: string; list?: boolean }
 type Named = { row: string; title: string }
 type Case = { name: string; lead: Neutral & { from: 'continue' | 'pick' }; live: boolean; rows: NeutralRow[]; before?: { rows: string[]; cards: Named[] }; expected: Named[] }
-type Cases = { about: string[]; server: string; cases: Case[] }
+type LineCase = { name: string; row: NeutralRow; item: Neutral; line: string }
+type Cases = { about: string[]; server: string; cases: Case[]; lines: { today: string; now: string; timeZone: string; locale: string; cases: LineCase[] } }
 
 const cases = shared as unknown as Cases
 const here = cases.server
@@ -62,7 +65,7 @@ const episodeCard = (n: Neutral): EpisodeCard => on({
   title: '', overview: '', hasFile: !!n.hasFile, watched: n.watched, isNew: false, airDate: n.airDate, runtimeMin: n.runtimeMin,
 }, n.server)
 const browseItem = (n: Neutral): BrowseItem => on({
-  id: n.id!, kind: n.type as BrowseItem['kind'], title: `${n.type} ${n.id}`, libraryId: 1, addedAt: '2026-11-29T12:00:00Z', genres: [], hdr: false, isNew: false, overview: '', totalSize: 0,
+  id: n.id!, kind: n.type as BrowseItem['kind'], title: `${n.type} ${n.id}`, libraryId: 1, addedAt: n.addedAt ?? '2026-11-29T12:00:00Z', genres: [], hdr: false, isNew: false, overview: '', totalSize: 0,
   tmdbId: n.tmdbId, watched: !!n.watched, progress: n.progress, newEpisodeCount: n.newEpisodeCount, subtitle: n.subtitle, runtimeMin: n.runtimeMin,
   releaseDate: n.releaseDate, year: n.year, seasonCount: n.seasonCount,
 }, n.server)
@@ -162,5 +165,57 @@ describe('More to watch, beyond the shared cases', () => {
   it('stops at the cap it is given', () => {
     const rows = Array.from({ length: 9 }, (_, i) => posters(`list:${i}`, movie(100 + i)))
     expect(moreToWatch(going(), rows, { max: 3 }).cards).toHaveLength(3)
+  })
+})
+
+const DAY = 86_400_000
+
+/**
+ * The cases give when a Recently added title arrived as its card says it
+ * ("added Tuesday"); the server sends the moment (`addedAt`), and its
+ * `subtitle` there is what arrived ("S03E07"). The day it names, at noon:
+ * today, yesterday, or the weekday within the last week.
+ */
+function added(words: string, today: string): string {
+  const day = words.replace(/^added /, '')
+  const noon = Date.parse(`${today}T12:00:00Z`)
+  const weekday = (at: number) => new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' }).format(at)
+  const back = day === 'today' ? 0 : day === 'yesterday' ? 1 : [2, 3, 4, 5, 6].find((d) => weekday(noon - d * DAY) === day)
+  if (back === undefined) throw new Error(`no day in “${words}”`)
+  return new Date(noon - back * DAY).toISOString()
+}
+
+describe('More to watch’s lines, as all three TV apps say them', () => {
+  const { lines } = cases
+  const clock = { now: Date.parse(lines.now), timeZone: lines.timeZone, locale: lines.locale }
+  const pickOne = (r: NeutralRow, n: Neutral) => {
+    const item = n.subtitle?.startsWith('added ') ? { ...n, subtitle: undefined, addedAt: added(n.subtitle, lines.today) } : n
+    const { cards } = moreToWatch(undefined, [screenRow({ ...r, items: [item] })])
+    expect(cards).toHaveLength(1)
+    return cards[0] as MoreToWatchTitle
+  }
+
+  it('reads the cases’ day and time in their time zone', () => {
+    expect(new Intl.DateTimeFormat('en-CA', { timeZone: lines.timeZone }).format(clock.now)).toBe(lines.today)
+  })
+
+  it.each(lines.cases.map((c) => [c.name, c] as const))('%s', (_, c) => {
+    expect(moreToWatchLine(pickOne(c.row, c.item), clock)).toBe(c.line)
+  })
+
+  it('ends a title on another server with its row’s words for it', () => {
+    const [aired] = lines.cases.filter((c) => c.row.style === 'episode')
+    expect(moreToWatchLine(pickOne(aired.row, aired.item), clock, 'On Cabin')).toBe(`${aired.line} · On Cabin`)
+  })
+
+  it('says what arrived of a show whose new episodes are watched, and older days by the date', () => {
+    const shows = { id: 'recentlyAddedShows', style: 'poster' }
+    expect(moreToWatchLine(pickOne(shows, { type: 'show', id: 3, subtitle: 'S03E07', addedAt: '2026-11-12T09:00:00Z' }), clock)).toBe('S03 E07 · added Nov 12')
+    expect(moreToWatchLine(pickOne(shows, { type: 'show', id: 3, subtitle: 'Season 1', addedAt: '2025-12-30T09:00:00Z' }), clock)).toBe('Season 1 · added Dec 30, 2025')
+    const released = { id: 'recentlyReleased', style: 'poster' }
+    expect(moreToWatchLine(pickOne(released, { type: 'movie', id: 6, releaseDate: '2025-07-04' }), clock)).toBe('Out Jul 4, 2025')
+    // A day in the TV's time zone: 01:00 UTC on the 29th is still the 28th in New York.
+    const west = { ...clock, now: Date.parse('2026-11-29T01:00:00Z'), timeZone: 'America/New_York' }
+    expect(moreToWatchLine(pickOne({ id: 'recentlyAired', style: 'episode' }, { showId: 9, seasonNumber: 1, episodeNumber: 2, airDate: '2026-11-28', hasFile: true }), west)).toBe('S01 E02 · aired today')
   })
 })
