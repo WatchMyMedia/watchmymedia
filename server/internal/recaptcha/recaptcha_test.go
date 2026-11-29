@@ -116,6 +116,15 @@ func TestVerifyReplies(t *testing.T) {
 		{"a duplicate after a retry", []reply{{502, ``}, {200, `{"success":false,"error-codes":["timeout-or-duplicate"]}`}}, challenge.ErrUnavailable, false},
 		{"two 5xx", []reply{{500, ``}, {500, ``}}, challenge.ErrUnavailable, false},
 		{"not JSON", []reply{{200, `<html>`}}, challenge.ErrUnavailable, false},
+		// What isn't an answer about the token says nothing about the
+		// visitor: it was counted against them as a rejection (the review
+		// of 2026-11-29).
+		{"a 4xx with JSON", []reply{{403, `{"error":"forbidden"}`}}, challenge.ErrUnavailable, false},
+		{"a 4xx with codes", []reply{{400, `{"success":false,"error-codes":["invalid-input-response"]}`}}, challenge.ErrUnavailable, false},
+		{"429 with Google's API error", []reply{{429, `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}`}}, challenge.ErrUnavailable, false},
+		{"an empty object", []reply{{200, `{}`}}, challenge.ErrUnavailable, false},
+		{"null", []reply{{200, `null`}}, challenge.ErrUnavailable, false},
+		{"codes only", []reply{{200, `{"error-codes":["invalid-input-response"]}`}}, challenge.ErrRejected, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

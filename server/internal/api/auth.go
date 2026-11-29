@@ -270,6 +270,10 @@ func signInError(ctx context.Context, deps Deps, err error) error {
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		return huma.Error401Unauthorized("invalid name or password")
 	case errors.Is(err, challenge.ErrRejected):
+		// The provider's codes say why (an expired or reused token, a
+		// widget for another site), which is how a wrong site key shows.
+		ip, network := clientForLog(ctx)
+		deps.Log.InfoContext(ctx, "sign-in check did not pass", "err", err, "ip", ip, "network", network)
 		return huma.Error403Forbidden(challenge.Public(err))
 	case errors.Is(err, challenge.ErrOverQuota):
 		// Fails closed, like an outage: a check that waves everyone through

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -356,5 +357,22 @@ func TestTryItSendsNoProxyAddress(t *testing.T) {
 	}
 	if ip := google.lastIP(); ip != "127.0.0.1" {
 		t.Errorf("Try it directly sent remoteip %q", ip)
+	}
+}
+
+// A token the provider rejects is logged with its codes, which is how a
+// site key for another site shows; nothing was logged before.
+func TestRejectedCheckIsLogged(t *testing.T) {
+	t.Parallel()
+	logs := &syncBuffer{}
+	srv, gate, _, _ := newChallengeServer(t, func(d *Deps) {
+		d.Log = slog.New(slog.NewTextHandler(logs, nil))
+	})
+	useRecaptcha(gate, rcKnownSite, rcKnownSecret)
+	if res, _ := post(t, &http.Client{}, srv.URL+"/api/auth/login", `{"name":"admin","password":"password1","challengeToken":"a-token-google-rejects"}`, nil); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("rejected token -> %d", res.StatusCode)
+	}
+	if got := logs.String(); !strings.Contains(got, "level=INFO") || !strings.Contains(got, "sign-in check did not pass") || !strings.Contains(got, "invalid-input-response") || !strings.Contains(got, "ip=127.0.0.1") {
+		t.Errorf("log:\n%s", got)
 	}
 }

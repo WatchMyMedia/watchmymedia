@@ -34,16 +34,17 @@ var siteNamed = []string{"hostname", "apk_package_name", "action"}
 // not pass every token either.
 func mentionsQuota(v any, top bool) bool {
 	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			siteChose := top && slices.Contains(siteNamed, k)
+			if mentionsQuota(k, false) || !siteChose && mentionsQuota(e, false) {
+				return true
+			}
+		}
 	case string:
 		return strings.Contains(strings.ToLower(x), "quota")
 	case []any:
 		return slices.ContainsFunc(x, func(e any) bool { return mentionsQuota(e, false) })
-	case map[string]any:
-		for k, e := range x {
-			if mentionsQuota(k, false) || !(top && slices.Contains(siteNamed, k)) && mentionsQuota(e, false) {
-				return true
-			}
-		}
 	}
 	return false
 }
@@ -102,14 +103,30 @@ func Siteverify(ctx context.Context, client *http.Client, endpoint string, form 
 			last = fmt.Errorf("siteverify: status %d", r.StatusCode)
 			continue
 		}
-		var all any
-		if json.Unmarshal(b, &res) != nil || json.Unmarshal(b, &all) != nil {
+		// Only a 200 with a result is an answer about the token. Anything
+		// else (a 4xx, a proxy's page, an empty object) says nothing about
+		// the visitor, so it must not count against them as a rejection.
+		if r.StatusCode != http.StatusOK {
+			return Reply{}, tries, fmt.Errorf("%w (status %d)", errNoResult, r.StatusCode)
+		}
+		var all map[string]any
+		if json.Unmarshal(b, &res) != nil || json.Unmarshal(b, &all) != nil || !answers(all) {
 			return Reply{}, tries, fmt.Errorf("%w (status %d)", errNoResult, r.StatusCode)
 		}
 		res.quota = mentionsQuota(all, true)
 		return res, tries, nil
 	}
 	return Reply{}, tries, last
+}
+
+// answers reports whether a decoded reply is siteverify's answer: it says
+// whether the token passed, or why it didn't.
+func answers(reply map[string]any) bool {
+	if _, ok := reply["success"].(bool); ok {
+		return true
+	}
+	codes, _ := reply["error-codes"].([]any)
+	return len(codes) > 0
 }
 
 // noRedirects is client, refusing redirects: the form carries the secret
