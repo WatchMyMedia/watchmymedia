@@ -19,7 +19,7 @@ struct ServerSettingsPage: View {
     /// The server whose page is pushed over this one.
     @State private var openServer: String?
 
-    private var device: String { deviceFamily(model: services.client.model) }
+    private var device: String { services.client.family }
 
     var body: some View {
         SettingsScroll(lede: model.serverLede) {
@@ -61,7 +61,7 @@ struct ServerSettingsPage: View {
         .navigationDestination(item: $openServer) { id in
             RegisteredServerPage(serverID: id) { if openServer == id { openServer = nil } }
         }
-        .task { await model.loadAdminAccess() }
+        .task { await model.loadAccountStatus() }
         .task {
             // `-addServer` (DEBUG) starts Add a server at launch; `-addServerAddress` connects to an address.
             guard ScreenshotLaunch.has("-addServer"), !flow.appliedAddLaunch else { return }
@@ -136,7 +136,7 @@ struct RegisteredServerPage: View {
     private static let removeRed = Color(hex: 0xFF6961)
 
     private var page: ServersModel.Page? {
-        servers.page(serverID, device: deviceFamily(model: services.client.model), showsDownloads: true)
+        servers.page(serverID, device: services.client.family, showsDownloads: true)
     }
 
     var body: some View {

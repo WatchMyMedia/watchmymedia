@@ -24,11 +24,16 @@ import WMMModel
         return SignInModel(servers: servers, auth: auth, pairsByDefault: pairsByDefault)
     }
 
-    private func settings(on server: Server) -> SettingsModel {
+    /// Account & devices on `server`, once it has said whether it has passkeys on.
+    private func settings(on server: Server, passkeysOn: Bool = true) async -> SettingsModel {
         let servers = TestServers()
         servers.current = SavedServer(server: server, userName: "Sam", signedIn: true, lastUsedAt: .now)
-        return SettingsModel(servers: servers, auth: ScriptedAuth(user: sam), preferences: FakePreferencesRepository(),
-                             facts: .init(model: "iPhone 16", system: "iOS 27.1", appVersion: "1.8.6", build: ""))
+        let auth = ScriptedAuth(user: sam)
+        auth.status = AccountStatus(admin: .home, passkeysOn: passkeysOn)
+        let model = SettingsModel(servers: servers, auth: auth, preferences: FakePreferencesRepository(),
+                                  facts: .init(model: "iPhone 16", system: "iOS 27.1", appVersion: "1.8.6", build: ""))
+        await model.loadAccountStatus()
+        return model
     }
 
     // MARK: When sign-in offers one
@@ -38,6 +43,17 @@ import WMMModel
         #expect(!Passkeys.offered(on: server(passkeys: false)), "nobody has one at this address")
         #expect(!Passkeys.offered(on: server(level: ServerFeatures.Level.dialogueAndSubtitles)), "below level 36 the field means nothing")
         #expect(!Passkeys.offered(on: nil))
+    }
+
+    /// The review of 2026-11-29: the server's answer goes by the host alone,
+    /// so a passkey made at https://media.example.com was offered at
+    /// http://media.example.com, where the page that opens can't use it.
+    @Test func notOfferedWhereABrowserCantUseOneWhateverTheServerSays() throws {
+        #expect(!Passkeys.offered(on: server(at: try #require(URL(string: "http://media.example.com")))))
+        #expect(!Passkeys.offered(on: server(at: try #require(URL(string: "http://media.example.com:27587")))))
+        #expect(!Passkeys.offered(on: server(at: Self.byNumber)))
+        #expect(!signIn(on: server(at: try #require(URL(string: "http://media.example.com")))).offersPasskey)
+        #expect(Passkeys.offered(on: server(at: try #require(URL(string: "https://media.example.com:8443")))))
     }
 
     @Test func theFormOffersAPasskeyUnderSignInWhereThereAreSome() {
@@ -64,16 +80,106 @@ import WMMModel
             == "Sign in on the page that opens, with a passkey or your password. Check that it shows this code, then approve. This iPhone signs in by itself.")
     }
 
-    @Test func usePasswordInsteadGoesBackToTheForm() {
-        let model = signIn(on: server())
+    @Test func usePasswordInsteadGoesBackToTheForm() async {
+        let auth = ScriptedAuth()
+        auth.pairingScripts = [.init(states: [.starting, .waiting(pairingCode("K7M4PQ"))], hangs: true)]
+        let model = signIn(on: server(), auth: auth)
+        model.followPairing()
         model.name = "sam"
         model.usePasskey()
+        #expect(await eventually { model.waitingCode != nil })
+        model.openServerPage()
+        #expect(model.serverPage != nil)
+
         model.usePassword()
         #expect(!model.usingPasskey)
         #expect(!model.codeSignIn)
         #expect(model.pairing == nil)
+        #expect(model.serverPage == nil, "the page for the code closes")
+        #expect(await eventually { auth.pairingsEnded == 1 }, "and the code given up stops being polled")
+        #expect(auth.pairingsStarted == 1)
         #expect(model.offersPasskey, "and the button is there again")
         #expect(model.name == "sam", "what was typed stays")
+    }
+
+    /// The review of 2026-11-29: resizing the iPad window or folding an
+    /// iPhone Duo swaps the sign-in screens, and the pairing each ran in its
+    /// own task ended with it: the page closed and the code was replaced.
+    @Test func theCodeAndItsPageOutliveTheScreensThatShowThem() async {
+        let auth = ScriptedAuth()
+        auth.pairingScripts = [.init(states: [.starting, .waiting(pairingCode("K7M4PQ"))], hangs: true)]
+        let model = signIn(on: server(), auth: auth)
+        model.followPairing()
+        model.usePasskey()
+        #expect(await eventually { model.waitingCode?.code == "K7M4PQ" })
+        model.openServerPage()
+
+        // The iPad's screen goes and the iPhone's comes, and asks again.
+        model.followPairing()
+        #expect(auth.pairingsStarted == 1, "the same pairing")
+        #expect(auth.pairingsEnded == 0)
+        #expect(model.waitingCode?.code == "K7M4PQ")
+        #expect(model.serverPage == URL(string: "https://home.watchmy.media/link?code=K7M4PQ&from=app"))
+
+        model.newCode()
+        #expect(model.serverPage == nil, "a new code closes the old one's page")
+        #expect(await eventually { auth.pairingsStarted == 2 && auth.pairingsEnded == 1 })
+    }
+
+    /// The phone's own page asks the server's page to sign the browser out
+    /// again once it approves this device; Apple TV's link, which another
+    /// device opens, doesn't.
+    @Test func onlyThePhonesOwnPageAsksToBeSignedOutAfterApproving() async throws {
+        let auth = ScriptedAuth()
+        auth.pairingScripts = [.init(states: [.starting, .waiting(pairingCode("K7M4PQ"))], hangs: true)]
+        let model = signIn(on: server(), auth: auth)
+        model.followPairing()
+        model.usePasskey()
+        #expect(await eventually { model.waitingCode != nil })
+        model.openServerPage()
+        let page = try #require(model.serverPage.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) })
+        #expect(page.queryItems == [URLQueryItem(name: "code", value: "K7M4PQ"), URLQueryItem(name: "from", value: "app")])
+        #expect(model.waitingCode?.linkURL == URL(string: "https://home.watchmy.media/link?code=K7M4PQ"), "the code's own link, as Apple TV shows it")
+    }
+
+    @Test func approvedThereThePageClosesAndThePhoneIsSignedIn() async {
+        let (release, approve) = AsyncStream.makeStream(of: Void.self)
+        let servers = FakeServerRepository(signedIn: false)
+        servers.offerPasskeys()
+        let auth = FakeAuthRepository(signedIn: false, servers: servers, pairingDelay: { for await _ in release { return } })
+        let form = SignInForm()
+        let model = form.model(servers: servers, auth: auth)
+        model.followPairing()
+        model.usePasskey()
+        #expect(await eventually { model.waitingCode != nil })
+        model.openServerPage()
+        #expect(form.current?.serverPage != nil, "the root shows the kept form's page")
+
+        approve.finish()
+        #expect(await eventually { model.pairing == .approved(User(id: 1, name: "Sam", isAdmin: true)) })
+        #expect(model.serverPage == nil)
+        #expect(auth.user?.name == "Sam")
+    }
+
+    @Test func aFormForgottenStopsItsPairingAndClosesItsPage() async {
+        let auth = ScriptedAuth()
+        auth.pairingScripts = [.init(states: [.starting, .waiting(pairingCode("K7M4PQ"))], hangs: true)]
+        let servers = TestServers()
+        servers.current = SavedServer(server: server(), userName: nil, signedIn: false, lastUsedAt: .now)
+        let form = SignInForm()
+        let model = form.model(servers: servers, auth: auth)
+        model.followPairing()
+        model.usePasskey()
+        #expect(await eventually { model.waitingCode != nil })
+        model.openServerPage()
+
+        // Another server chosen: its form is a new one.
+        servers.current = SavedServer(server: Server(id: "srv-2", name: "Cabin", baseURL: Self.named, version: "2.4.0", apiLevel: 36), userName: nil,
+                                      signedIn: false, lastUsedAt: .now)
+        #expect(form.model(servers: servers, auth: auth) !== model)
+        #expect(model.serverPage == nil)
+        #expect(await eventually { auth.pairingsEnded == 1 })
+        #expect(form.current?.serverPage == nil)
     }
 
     @Test func noPasskeyWhereNoneIsOffered() {
@@ -123,6 +229,11 @@ import WMMModel
     @Test func theButtonSaysWhereItGoes() {
         #expect(PasskeyWords.signIn == "Sign in with a passkey")
         #expect(PasskeyWords.signInLine(family: "iPad") == "Opens this server’s sign-in page, where your passkey works. Approve this iPad there.")
+        #expect(PasskeyWords.serverPageTitle == "Sign in on the server’s page")
+        #expect(PasskeyWords.openServerPage == "Open the sign-in page")
+        #expect(PasskeyWords.rowHint == "Opens the server’s page in Safari")
+        #expect(ClientInfo.fakePad.family == "iPad")
+        #expect(ClientInfo.fakePhone.family == "iPhone")
     }
 
     // MARK: Add a server
@@ -149,29 +260,55 @@ import WMMModel
 
     // MARK: Account & devices
 
-    @Test func theRowOpensTheServersPageAtAnHTTPSName() {
-        let model = settings(on: server())
+    @Test func theRowOpensTheServersPageAtAnHTTPSName() async {
+        let model = await settings(on: server())
         #expect(model.passkeysRow == .opens(URL(string: "https://media.example.com/settings/account")!))
         #expect(model.passwordHeading == "Password and passkeys")
         #expect(model.changePasswordLine == "Changing the password signs out every device but this one.")
     }
 
-    @Test func atAnHTTPAddressTheRowSaysWhyAndOpensNothing() {
-        let model = settings(on: server(at: Self.byNumber, passkeys: false))
+    @Test(arguments: [
+        ("https://media.example.com/wmm", "https://media.example.com/wmm/settings/account"),
+        ("https://media.example.com/wmm/", "https://media.example.com/wmm/settings/account"),
+    ])
+    func behindAPathTheRowOpensThePageUnderIt(_ address: String, _ page: String) async throws {
+        let model = await settings(on: server(at: try #require(URL(string: address))))
+        #expect(model.passkeysRow == .opens(try #require(URL(string: page))))
+    }
+
+    @Test func atAnHTTPAddressTheRowSaysWhyAndOpensNothing() async {
+        let model = await settings(on: server(at: Self.byNumber, passkeys: false))
         #expect(model.passkeysRow == .unavailable("Passkeys work when this server is opened at an https:// address by name."))
         #expect(model.passwordHeading == "Password and passkeys", "the row shows, so the heading names it")
     }
 
-    @Test func anOlderServerHasNoRow() {
-        let model = settings(on: server(level: 35, passkeys: false))
+    @Test func anOlderServerHasNoRow() async {
+        let model = await settings(on: server(level: 35, passkeys: false))
         #expect(model.passkeysRow == nil)
         #expect(model.passwordHeading == "Password")
         #expect(model.changePasswordLine == "Changing it signs out every device but this one.")
     }
 
-    @Test func theRowDoesNotWaitForSomeoneToHaveOne() {
+    @Test func theRowDoesNotWaitForSomeoneToHaveOne() async {
         // The row is where the first passkey is made, so an address with none yet still opens the page.
-        #expect(settings(on: server(passkeys: false)).passkeysRow == .opens(URL(string: "https://media.example.com/settings/account")!))
+        #expect(await settings(on: server(passkeys: false)).passkeysRow == .opens(URL(string: "https://media.example.com/settings/account")!))
+    }
+
+    /// The review of 2026-11-29: the row showed on a server whose admin had
+    /// turned passkeys off, and opened a page that offers none.
+    @Test func noRowWhileTheServerHasPasskeysOffOrHasntSaid() async {
+        let off = await settings(on: server(), passkeysOn: false)
+        #expect(off.passkeysRow == nil)
+        #expect(off.passwordHeading == "Password")
+        #expect(await settings(on: server(at: Self.byNumber), passkeysOn: false).passkeysRow == nil, "nor why it can't be used here")
+
+        let servers = TestServers()
+        servers.current = SavedServer(server: server(), userName: "Sam", signedIn: true, lastUsedAt: .now)
+        let unasked = SettingsModel(servers: servers, auth: ScriptedAuth(user: sam), preferences: FakePreferencesRepository(),
+                                    facts: .init(model: "iPhone 16", system: "iOS 27.1", appVersion: "1.8.6", build: ""))
+        #expect(unasked.passkeysRow == nil, "not until the server has said")
+        await unasked.loadAccountStatus()
+        #expect(unasked.passkeysRow == nil, "nor when it couldn't be asked")
     }
 
     @Test(arguments: [
@@ -184,6 +321,17 @@ import WMMModel
         ("http://192.168.1.20:27587", false),
         ("https://192.168.1.20", false),
         ("https://[fd00::1]:8443", false),
+        // Other forms a browser reads as an IPv4 address (the review of 2026-11-29).
+        ("https://2130706433", false),
+        ("https://127.1", false),
+        ("https://192.168.1.20.", false),
+        ("https://0x7f.0.0.1", false),
+        ("https://017.0.0.1", false),
+        ("https://3232235796:8443", false),
+        // A name with its final dot is still a name.
+        ("https://media.example.com.", true),
+        ("http://localhost.:27587", true),
+        ("https://2026.example.com", true),
     ])
     func aBrowserUsesPasskeysOnlyAtHTTPSByNameOrLocalhost(_ address: String, _ allowed: Bool) throws {
         #expect(Passkeys.browserAllows(try #require(URL(string: address))) == allowed, "\(address)")

@@ -51,6 +51,8 @@ enum ServicesFactory {
         if let services = fakes(arguments) { return services }
         #endif
         let data = DataServices.live()
+        // A sign-in that ends takes with it what the in-app Safari kept of the server's pages.
+        data.onSignInEnded { InAppSafari.forgetWebsiteData() }
         let profile = DeviceProfileProvider()
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
         // Downloads: made at launch so the background sessions reconnect.

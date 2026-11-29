@@ -83,16 +83,54 @@ public func parseDay(_ iso: String?) -> Date? {
     return isoDay.date(from: String(iso.prefix(10)))
 }
 
+/// An ISO date as midnight that day in `calendar`'s time zone, counted in
+/// the Gregorian calendar whatever calendar the device uses.
+func parseDay(_ iso: String?, in calendar: Calendar) -> Date? {
+    guard let iso, iso.count >= 10 else { return nil }
+    let parts = iso.prefix(10).split(separator: "-")
+    guard parts.count == 3, let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else { return nil }
+    var gregorian = Calendar(identifier: .gregorian)
+    gregorian.timeZone = calendar.timeZone
+    return gregorian.date(from: DateComponents(year: year, month: month, day: day))
+}
+
 /// "Oct 17, 2026".
 public func formatDate(_ iso: String?) -> String? {
     parseDay(iso)?.formatted(.dateTime.month(.abbreviated).day().year())
 }
 
+/// "Nov 21", without the year: when a film came out, beside "Out".
+public func formatMonthDay(_ iso: String?, calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String? {
+    guard let date = parseDay(iso, in: calendar) else { return nil }
+    var style = Date.FormatStyle.dateTime.month(.abbreviated).day().locale(locale)
+    style.timeZone = calendar.timeZone
+    return date.formatted(style)
+}
+
+/// When a title was added, after "added": "today", "yesterday", the
+/// weekday from two to six days ago ("Tuesday"), else the date ("Nov 12",
+/// with the year when it isn't this year). `date` is an instant, so the day
+/// is `calendar`'s, in its time zone.
+public func formatAddedDay(_ date: Date, today: Date = .now, calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String {
+    let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: today)).day ?? 0
+    var style: Date.FormatStyle
+    switch days {
+    case 0: return "today"
+    case 1: return "yesterday"
+    case 2...6: style = Date.FormatStyle.dateTime.weekday(.wide)
+    default:
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: today)
+        style = sameYear ? Date.FormatStyle.dateTime.month(.abbreviated).day() : Date.FormatStyle.dateTime.month(.abbreviated).day().year()
+    }
+    style.timeZone = calendar.timeZone
+    return date.formatted(style.locale(locale))
+}
+
 /// A day relative to `today`: "today", "yesterday", "3 days ago" in the last
 /// week, otherwise "Oct 21" (with the year when it is not this year). Future
-/// days read the same way: "Nov 4".
+/// days read the same way: "Nov 4". The day is `calendar`'s, in its time zone.
 public func formatDay(_ iso: String?, today: Date = .now, calendar: Calendar = .current) -> String? {
-    guard let date = parseDay(iso) else { return nil }
+    guard let date = parseDay(iso, in: calendar) else { return nil }
     let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: today)).day ?? 0
     switch days {
     case 0: return "today"
@@ -100,9 +138,9 @@ public func formatDay(_ iso: String?, today: Date = .now, calendar: Calendar = .
     case 2...6: return "\(days) days ago"
     default:
         let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: today)
-        return sameYear
-            ? date.formatted(.dateTime.month(.abbreviated).day())
-            : date.formatted(.dateTime.month(.abbreviated).day().year())
+        var style = sameYear ? Date.FormatStyle.dateTime.month(.abbreviated).day() : Date.FormatStyle.dateTime.month(.abbreviated).day().year()
+        style.timeZone = calendar.timeZone
+        return date.formatted(style)
     }
 }
 

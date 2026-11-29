@@ -50,8 +50,14 @@ struct AccountSettingsPage: View {
             }
         }
         .navigationTitle(SettingsWords.accountAndDevices)
-        .refreshable { await model.loadSessions() }
+        .refreshable {
+            async let status: Void = model.loadAccountStatus()
+            await model.loadSessions()
+            await status
+        }
         .task { await model.loadSessions() }
+        // Whether the server has passkeys on, for the Passkeys row.
+        .task { await model.loadAccountStatus() }
         .sheet(isPresented: Binding(get: { flow.rename != nil }, set: { if !$0 { flow.rename = nil } })) {
             if let task = flow.rename { RenameSheet(model: model, task: task) }
         }
@@ -110,7 +116,7 @@ struct AccountSettingsPage: View {
                 }
             }
             .buttonStyle(SettingsRowStyle())
-            .accessibilityHint("Opens the server’s page in Safari")
+            .accessibilityHint(PasskeyWords.rowHint)
             .accessibilityIdentifier("account-passkeys")
         case .unavailable(let why):
             AdaptiveRow {

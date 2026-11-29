@@ -88,7 +88,10 @@ final class RealLibraryRepository: LibraryRepository {
     /// older servers' do.
     func home() async throws -> HomeData {
         let arranged = features.rows
-        var home = try await call { try await $0.getHome(query: .init(arranged: arranged ? true : nil)).ok.body.json }.model
+        // emptyRows: also the built-in rows this server has nothing for right
+        // now, which Home fills from the other servers' titles; a server
+        // before it ignores the ask and leaves them out, as before.
+        var home = try await call { try await $0.getHome(query: .init(arranged: arranged ? true : nil, emptyRows: arranged ? true : nil)).ok.body.json }.model
         if !arranged {
             home.rows = nil
         } else if home.rows == nil && home.continueWatching.isEmpty && home.recentlyAddedShows.isEmpty && home.recentlyAired.isEmpty

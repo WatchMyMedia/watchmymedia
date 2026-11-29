@@ -53,9 +53,21 @@ public final class SignInModel {
     /// The pairing under way while ``codeSignIn``; nil before it starts.
     public private(set) var pairing: PairingState?
 
-    /// Changes whenever a pairing should (re)start: the screen runs ``pair()``
-    /// in a task keyed on it, which also stops polling when the screen goes.
+    /// Changes whenever a pairing should (re)start: Apple TV's screen runs
+    /// ``pair()`` in a task keyed on it, which also stops polling when the
+    /// screen goes; the phone's run it here (``followPairing()``).
     public private(set) var pairingRun = 0
+
+    /// The server's page for the code, open in the in-app Safari, where the
+    /// person signs in (with a passkey or the password) and approves this
+    /// device; nil while it isn't open. The phone's root shows it, not the
+    /// card, so the sign-in screens being swapped leaves it open; it closes
+    /// once the code is approved, or given up.
+    public var serverPage: URL?
+
+    /// The pairing this model runs itself, and the ``pairingRun`` it is for.
+    @ObservationIgnored private var follower: (run: Int, task: Task<Void, Never>)?
+    @ObservationIgnored private var follows = false
 
     /// The server refused a password sign-in (403) since it was chosen:
     /// sign-in protection was turned on, so sign in by pairing.
@@ -128,13 +140,27 @@ public final class SignInModel {
     }
 
     /// "Sign in with a password instead", or "Use a password instead" after
-    /// a passkey: the form, while the server allows passwords.
+    /// a passkey: the form, while the server allows passwords. The code is
+    /// given up: its page closes and its polling stops.
     public func usePassword() {
         guard passwordAllowed else { return }
         usingPassword = true
         usingCode = false
         usingPasskey = false
         pairing = nil
+        serverPage = nil
+        syncPairing()
+    }
+
+    /// "Open the sign-in page": the server's page for the code being waited
+    /// on, for this device's own sign-in. It says so (`from=app`), and the
+    /// page then signs the in-app Safari out again once it has approved this
+    /// device, if it signed in on that visit, so the next person to open it
+    /// isn't signed in as this one. Apple TV's code, which another device
+    /// opens, is ``PairingCode/linkURL`` as it is.
+    public func openServerPage() {
+        guard let code = waitingCode else { return }
+        serverPage = code.linkURL.appending(queryItems: [URLQueryItem(name: "from", value: "app")])
     }
 
     /// "Use a pairing code instead" on Apple TV, back to the code; "Use a
@@ -179,6 +205,7 @@ public final class SignInModel {
                 refusedPassword = true
                 pairing = nil
                 pairingRun += 1
+                syncPairing()
             } else {
                 self.error = signInMessage(error)
                 errorStatus = (error as? APIError)?.status
@@ -209,7 +236,8 @@ public final class SignInModel {
     }
 
     /// Follows a pairing until it is approved, runs out or fails; cancelling
-    /// the calling task stops it. Run it from the screen, keyed on ``pairingRun``.
+    /// the calling task stops it. Apple TV runs it from the screen, keyed on
+    /// ``pairingRun``; the phone through ``followPairing()``.
     /// On Apple TV a code that runs out is replaced by a new one at once.
     public func pair() async {
         guard codeSignIn else { return }
@@ -217,14 +245,51 @@ public final class SignInModel {
             pairing = .starting
             for await state in auth.pair() {
                 pairing = state
+                if case .approved = state { serverPage = nil }
             }
         } while pairsByDefault && pairing == .expired && !Task.isCancelled
     }
 
-    /// Starts over with a fresh code (after one ran out or failed, or on request).
+    /// From now on this model runs the pairing itself: a fresh one each
+    /// time ``pairingRun`` changes while ``codeSignIn``, none otherwise,
+    /// until ``stopPairing()``. The phone's sign-in screens call it as they
+    /// show and when the way in changes: a resized iPad window or a folded
+    /// iPhone Duo swaps the iPhone and iPad screens, and a pairing run in a
+    /// screen's task ended with the screen, replacing the code and throwing
+    /// away an approval on its way. Calling it again for the same run
+    /// leaves that pairing as it is.
+    public func followPairing() {
+        follows = true
+        syncPairing()
+    }
+
+    /// Stops the pairing this model runs, and closes its page: the form was
+    /// forgotten (signed in, or another server chosen).
+    public func stopPairing() {
+        follows = false
+        follower?.task.cancel()
+        follower = nil
+        // Only when open: the root may ask for another server's form while it draws,
+        // and a write, even of nil over nil, tells whatever read the page to draw again.
+        if serverPage != nil { serverPage = nil }
+    }
+
+    /// Starts the pairing ``pairingRun`` asks for, or stops one no longer wanted.
+    private func syncPairing() {
+        guard follows else { return }
+        let run = codeSignIn ? pairingRun : nil
+        guard run != follower?.run else { return }
+        follower?.task.cancel()
+        follower = run.map { run in (run, Task { [weak self] in await self?.pair() }) }
+    }
+
+    /// Starts over with a fresh code (after one ran out or failed, or on
+    /// request); the page of the one before closes.
     public func newCode() {
         pairing = nil
+        serverPage = nil
         pairingRun += 1
+        syncPairing()
     }
 
     /// The code being waited on, when there is one.
@@ -314,14 +379,22 @@ public final class SignInForm {
 
     public init() {}
 
-    /// The form for the server in use, the same one each time it is asked for.
+    /// The form for the server in use, the same one each time it is asked
+    /// for. Another server's form stops the last one's pairing.
     public func model(servers: any ServerRepository, auth: any AuthRepository) -> SignInModel {
         let serverID = servers.current?.server.id
         if let held, held.serverID == serverID { return held.model }
+        held?.model.stopPairing()
         let model = SignInModel(servers: servers, auth: auth)
         held = (serverID, model)
         return model
     }
 
-    public func forget() { held = nil }
+    /// The form being kept, if there is one; the root shows its server page.
+    public var current: SignInModel? { held?.model }
+
+    public func forget() {
+        held?.model.stopPairing()
+        held = nil
+    }
 }

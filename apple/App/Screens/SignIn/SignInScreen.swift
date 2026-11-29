@@ -47,7 +47,9 @@ struct SignInContent: View {
         Group {
             if pane { paneLayout } else { phoneLayout }
         }
-        .task(id: model.codeSignIn ? model.pairingRun : -1) { await model.pair() }
+        // The model runs the code's pairing, not this screen: a resized iPad window or a
+        // folded iPhone Duo swaps the iPhone and iPad screens, and the code and its page stay.
+        .onChange(of: model.codeSignIn ? model.pairingRun : -1, initial: true) { model.followPairing() }
         .task { await debugPairing() }
         .onDisappear { signInTask?.cancel() }
     }
@@ -72,7 +74,7 @@ struct SignInContent: View {
                         SetupCard(model: model)
                             .padding(.top, 16)
                     } else if model.codeSignIn {
-                        PairingCard(model: model, family: deviceFamily(model: services.client.model))
+                        PairingCard(model: model)
                             .padding(.top, 16)
                     } else {
                         passwordForm
@@ -112,7 +114,7 @@ struct SignInContent: View {
                 if model.setupRequired {
                     SetupCard(model: model)
                 } else if model.codeSignIn {
-                    PairingCard(model: model, family: deviceFamily(model: services.client.model))
+                    PairingCard(model: model)
                 } else {
                     if !switchingServer {
                         Text("Sign in")
@@ -217,7 +219,7 @@ struct SignInContent: View {
             .padding(.top, 20)
 
             if model.offersPasskey {
-                SignInWithPasskey(model: model, family: deviceFamily(model: services.client.model)) { focus = nil }
+                SignInWithPasskey(model: model) { focus = nil }
                     .padding(.top, 12)
             }
         }
@@ -300,10 +302,9 @@ struct SignInContent: View {
 /// sign-in screen and Add a server's sign-in step share it.
 struct SignInWithPasskey: View {
     let model: SignInModel
-    /// "iPhone" or "iPad".
-    let family: String
     /// Puts the keyboard away first.
     var before: () -> Void = {}
+    @Environment(AppServices.self) private var services
 
     var body: some View {
         VStack(spacing: 10) {
@@ -316,7 +317,7 @@ struct SignInWithPasskey: View {
             .buttonStyle(GhostButtonStyle(height: 50))
             .disabled(model.busy)
             .accessibilityIdentifier("signIn-passkey")
-            Text(PasskeyWords.signInLine(family: family))
+            Text(PasskeyWords.signInLine(family: services.client.family))
                 .font(.footnote)
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)

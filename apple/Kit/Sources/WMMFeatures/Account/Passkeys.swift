@@ -15,20 +15,34 @@ import WMMModel
 /// use a passkey.
 public enum Passkeys {
     /// Whether sign-in offers a passkey: the server says someone has one for
-    /// the address this device reaches it at. That answer comes with the
-    /// look at the server the app makes anyway (GET /api/server), so it asks
-    /// nothing more.
+    /// the address this device reaches it at, and a browser can use one
+    /// there. The server's answer comes with the look at the server the app
+    /// makes anyway (GET /api/server), so it asks nothing more; it goes by
+    /// the host alone, so at a plain-http address by name it can say yes
+    /// where the page that opens can't use the passkey.
     public static func offered(on server: Server?) -> Bool {
-        guard let server, server.features.passkeys else { return false }
+        guard let server, server.features.passkeys, browserAllows(server.baseURL) else { return false }
         return server.passkeys
     }
 
     /// A browser makes and uses passkeys at an https address by name, and on
-    /// localhost, which it trusts; never at an IP address or over plain http.
+    /// localhost, which it trusts; never at an IP address, in any of the
+    /// forms a browser reads as one, or over plain http.
     public static func browserAllows(_ address: URL) -> Bool {
-        guard let host = address.host()?.lowercased(), !host.isEmpty else { return false }
+        guard var host = address.host()?.lowercased() else { return false }
+        // A name may end in a dot ("192.168.1.20." is still the address).
+        while host.hasSuffix(".") { host.removeLast() }
+        guard !host.isEmpty else { return false }
         if host == "localhost" || host.hasSuffix(".localhost") { return true }
-        return address.scheme?.lowercased() == "https" && !isIPv4Address(host) && !host.contains(":")
+        return address.scheme?.lowercased() == "https" && !readsAsIPv4(host) && !host.contains(":")
+    }
+
+    /// A host a browser takes for an IPv4 address: anything `inet_aton`
+    /// reads, not only four decimal parts ("127.1", "2130706433",
+    /// "0x7f.0.0.1", "017.0.0.1").
+    static func readsAsIPv4(_ host: String) -> Bool {
+        var address = in_addr()
+        return host.withCString { inet_aton($0, &address) } != 0
     }
 
     /// The Passkeys row in Account & devices, under Change password.
@@ -39,9 +53,11 @@ public enum Passkeys {
         case unavailable(String)
     }
 
-    /// The row for `server`; nil below API level 36, which has no passkeys.
-    public static func row(for server: Server?) -> Row? {
-        guard let server, server.features.passkeys else { return nil }
+    /// The row for `server`; nil below API level 36, which has no passkeys,
+    /// and unless the server says it has them on (`on`, its account status'
+    /// `passkeysOn`): an admin can turn them off.
+    public static func row(for server: Server?, on: Bool) -> Row? {
+        guard let server, server.features.passkeys, on else { return nil }
         guard browserAllows(server.baseURL) else { return .unavailable(PasskeyWords.needsName) }
         return .opens(server.baseURL.appending(path: "settings/account"))
     }
@@ -60,9 +76,14 @@ public enum PasskeyWords {
     /// Back from the code to the password form.
     public static let usePassword = "Use a password instead"
 
-    /// The Passkeys row.
+    /// The Passkeys row, and what it does, spoken.
     public static let title = "Passkeys"
     public static let rowLine = "Add or remove them on the server’s page"
+    public static let rowHint = "Opens the server’s page in Safari"
+
+    /// The card that pairs on the server's page: its heading and its button.
+    public static let serverPageTitle = "Sign in on the server’s page"
+    public static let openServerPage = "Open the sign-in page"
     public static let needsName = "Passkeys work when this server is opened at an https:// address by name."
 
     /// The heading over Change password and Passkeys.
@@ -73,8 +94,9 @@ public enum PasskeyWords {
 
 extension SettingsModel {
     /// Account & devices' Passkeys row, under Change password; nil on a
-    /// server below API level 36.
-    public var passkeysRow: Passkeys.Row? { Passkeys.row(for: server) }
+    /// server below API level 36, and until the server has said it has
+    /// passkeys on (``loadAccountStatus()``).
+    public var passkeysRow: Passkeys.Row? { Passkeys.row(for: server, on: passkeysOn == true) }
 
     /// The heading over Change password: "Password and passkeys" while the
     /// Passkeys row shows, else "Password".

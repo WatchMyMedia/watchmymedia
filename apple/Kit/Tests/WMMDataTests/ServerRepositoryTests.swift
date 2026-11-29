@@ -322,6 +322,24 @@ struct ServerRepositoryTests {
         #expect(h.reopen().servers.current?.server.apiLevel == 3)
     }
 
+    /// Signed out, the phone still learns that this address has passkeys
+    /// now: the root refreshes the server in use at launch, on coming back to
+    /// the app and whenever the sign-in changes (a sign-out shows sign-in),
+    /// signed in or not, and GET /api/server needs no sign-in.
+    @Test func aSignedOutRefreshLearnsThatThisAddressHasPasskeysNow() async throws {
+        var before = h.testServer
+        before.id = "2321341d1a4a571c275b88b68f88d3c5"
+        before.apiLevel = 36
+        try await servers.select(before)
+        #expect(h.services.auth.user == nil)
+        #expect(servers.current?.server.passkeys == false)
+        h.router.on("GET /api/server", .json(Fixtures.serverInfo(apiLevel: 36, passkeys: true)))
+        h.clock.now = h.clock.now.addingTimeInterval(60)
+        await servers.refreshCurrent()
+        #expect(servers.current?.server.passkeys == true)
+        #expect(try h.router.last("GET /api/server").value(forHTTPHeaderField: "Authorization") == nil)
+    }
+
     @Test func aRefreshLeavesTheServerAsItWasWhenAnotherAnswersOrNoneDoes() async throws {
         try await servers.select(h.testServer)
         // Another server at the address.

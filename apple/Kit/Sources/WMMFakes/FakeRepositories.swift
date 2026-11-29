@@ -271,7 +271,8 @@ public final class FakeAuthRepository: AuthRepository {
                 continuation.yield(.waiting(code))
                 if let waitForPairingApproval { await waitForPairingApproval() }
                 else { try? await Task.sleep(for: pairingApproval) }
-                guard keep(account, context: context) else { return continuation.finish() }
+                // A code given up (another way in, another server) signs nobody in.
+                guard !Task.isCancelled, keep(account, context: context) else { return continuation.finish() }
                 continuation.yield(.approved(account))
                 continuation.finish()
             }
@@ -366,6 +367,15 @@ public final class FakeAuthRepository: AuthRepository {
         await FakeLatency.wait()
         guard let user else { return nil }
         return access ?? (user.isAdmin ? .home : .member)
+    }
+
+    /// Whether the fake server has passkeys on; by default, whether it is
+    /// at the passkeys' API level (`-fakesPasskeys`).
+    public var passkeysOn: Bool?
+
+    public func accountStatus() async -> AccountStatus? {
+        guard let admin = await adminAccess() else { return nil }
+        return AccountStatus(admin: admin, passkeysOn: passkeysOn ?? (servers?.current?.server.features.passkeys == true))
     }
 }
 

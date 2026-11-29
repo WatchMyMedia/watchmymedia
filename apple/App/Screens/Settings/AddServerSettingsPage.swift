@@ -64,7 +64,7 @@ private struct AddServerSteps: View {
 
     private var added: some View {
         TaskFrame(title: AddServerModel.title, steps: model.flowStep) {
-            if let words = model.finished(device: deviceFamily(model: services.client.model), signedIn: services.servers.signedInCount) {
+            if let words = model.finished(device: services.client.family, signedIn: services.servers.signedInCount) {
                 TaskDone(words: words)
             }
         } actions: {
@@ -241,7 +241,7 @@ private struct AddSignInStep: View {
                 SetupCard(model: signIn)
             } else if signIn.pairsOnServerPage {
                 // No passwords from apps, or a passkey: the server's web page approves the code.
-                PairingCard(model: signIn, family: deviceFamily(model: services.client.model))
+                PairingCard(model: signIn)
             } else if signIn.codeSignIn {
                 AddCodeCard(signIn: signIn, lede: model.codeLede)
             } else {
@@ -287,12 +287,14 @@ private struct AddSignInStep: View {
                     Text(reason).font(.footnote).foregroundStyle(Palette.faint)
                 }
                 if signIn.offersPasskey {
-                    SignInWithPasskey(model: signIn, family: deviceFamily(model: services.client.model)) { focus = nil }
+                    SignInWithPasskey(model: signIn) { focus = nil }
                         .disabled(model.busy)
                 }
             }
         }
         .task(id: signIn.codeSignIn ? signIn.pairingRun : -1) { await signIn.pair() }
+        // The pairing card's page, for the code on the server's page.
+        .inAppSafari(url: $signIn.serverPage)
         .onAppear { if !signIn.codeSignIn && !signIn.setupRequired { focus = signIn.name.isEmpty ? .name : .password } }
     }
 

@@ -156,10 +156,18 @@ look at the server the app makes anyway), iPhone and iPad sign-in offer
 **Sign in with a passkey**: it gets a pairing code and the card opens the
 server's sign-in page in the in-app Safari, where the person signs in with
 the passkey (or the password) and approves the device; the poll signs it in
-and the page closes. Account & devices has a Passkeys row under Change
-password that opens the server's own page for them; at an address a browser
-can't use them at, it says why and opens nothing. `Passkeys` in the Kit
-holds the rules. Apple TV keeps its code. On the fakes, `-fakesPasskeys` puts
+and the page closes. The phone opens that page with `from=app`, so a browser
+that signed in on that visit is signed out again once it approves; Apple
+TV's QR code, which another device opens, has no such mark. Account & devices has a Passkeys row under Change
+password that opens the server's own page for them, once the server has said
+it has passkeys on (`passkeysOn` in GET /api/auth/status, which Settings
+already asks); at an address a browser can't use them at, it says why and
+opens nothing. `Passkeys` in the Kit
+holds the rules. Whenever a sign-in on the device ends (signed out, a
+session the server refused, a server removed) the app clears what the
+in-app Safari keeps of the pages it opened (`DataServices.onSignInEnded`,
+`InAppSafari.forgetWebsiteData()`), so the next person on a shared iPad
+isn't offered the last one's account there. Apple TV keeps its code. On the fakes, `-fakesPasskeys` puts
 Living room server at level 36 at https://media.example.com with a passkey
 there (and the remembered server with sign-in protection too), and
 `-fakesPasskeys http` keeps its http address; `-signInPasskey` takes the
@@ -452,8 +460,17 @@ pick when nothing is in progress; `HomeLead`), and Home opens with focus on
 it. Under it, More to watch has a card from each row Home draws, in the
 person's order, labelled with its row's name and doing what it does there
 (`MoreToWatch`: never the large card's title or one an earlier card shows,
-nothing finished, eight at most, and a row that fills in later, such as
-Live TV's channels, joins at the end). `-fakesHome pick`, `long` or
+nothing finished and no unmatched file, eight at most; while Home's rows
+stay the same the cards keep their places and their titles, and a row that
+fills in later, such as Live TV's channels, joins at the end; when the rows
+change, Continue watching coming back too, it starts again in the person's
+order). Each card's line says what it is as the other TV apps word it
+("S02 E04 · 12 min left · ends 8:24 PM", "Out Nov 21 · 1 h 48 min"), and a
+title on another server ends with the words its row's card has ("On
+Cabin", `HomeModel.line(of:)`). The Samsung, LG and Android TV apps pick
+and word them by the same rule, and `MoreToWatchTests` runs the cases they
+share, `web/src/lib/moreToWatch.cases.json`, through the Kit's code:
+change the rule there and in all three together. `-fakesHome pick`, `long` or
 `loading` shows the first screen with nothing in progress, with a long
 title, or still loading. Every screen after it is a row with the focused card's words above it
 (`TVFocusWords`: what it is, time left and "Ends at", never the file's
@@ -580,7 +597,11 @@ each device.
     Play on Apple TV, list every copy grouped by server. No other server's
     copy offers a download.
   - Home asks each other server for its Home and fills Continue watching
-    and the Recently rows from all of them (`HomeMerge`); the libraries
+    and the Recently rows from all of them (`HomeMerge`). It keeps the rows
+    a server sends empty, so a row with nothing on the server in use is
+    still filled from the others, and draws only the rows with something in
+    them (`HomeData.drawnRows`): no screen, count or More to watch card for
+    one empty everywhere. The libraries
     merge every server's pages in the sort (`MergedGrid`), with counts that
     read "about" until every server has answered. A server still out, or
     one that didn't answer (with Try again), ends the merged rows and the

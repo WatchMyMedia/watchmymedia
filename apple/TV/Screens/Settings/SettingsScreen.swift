@@ -111,7 +111,7 @@ private struct SettingsView: View {
         .onChange(of: focus) { old, new in focusMoved(from: old, to: new) }
         .task { await model.loadSessions() }
         .task { await model.loadPreferences() }
-        .task { await model.loadAdminAccess() }
+        .task { await model.loadAccountStatus() }
         .task(id: services.rows.available) { if services.rows.available { await homeRows.load() } }
         .task(id: services.requests.options.hasYourRequests) { if services.requests.options.hasYourRequests { await requests.run() } }
         .task(id: extras.available) { if extras.available { await extras.refresh() } }

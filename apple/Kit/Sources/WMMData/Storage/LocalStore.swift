@@ -60,6 +60,7 @@ final class LocalStore {
     /// Run before a sign-in is ended on its server (``beforeSignOut(_:)``).
     @ObservationIgnored private var signOutHooks: [SignOutHook] = []
     @ObservationIgnored private var signInRemovedListeners: [() -> Void] = []
+    @ObservationIgnored private var signInEndedListeners: [@MainActor () -> Void] = []
 
     /// What runs before `serverID`'s sign-in ends, with the sign-in that is ending.
     typealias SignOutHook = @MainActor @Sendable (_ server: Server, _ credential: StoredCredential) async -> Void
@@ -196,6 +197,14 @@ final class LocalStore {
         if credential == nil, previous != nil, revision == before {
             for listener in signInRemovedListeners { listener() }
         }
+        if credential == nil, previous != nil { signInEnded() }
+    }
+
+    /// A sign-in on this device ended (signed out, a session the server
+    /// refused, a server removed), or a server was removed: what the app
+    /// keeps of it outside the store goes too (``onSignInEnded(_:)``).
+    func signInEnded() {
+        for listener in signInEndedListeners { listener() }
     }
 
     /// The sign-in kept for `serverID` (also from before a reinstall), loading it from storage once.
@@ -229,6 +238,12 @@ final class LocalStore {
     /// which ``onSessionChange(_:)`` doesn't report.
     func onSignInRemoved(_ listener: @escaping () -> Void) {
         signInRemovedListeners.append(listener)
+    }
+
+    /// Calls `listener` whenever a sign-in on this device ends, on any
+    /// server, and whenever a server is removed (``signInEnded()``).
+    func onSignInEnded(_ listener: @escaping @MainActor () -> Void) {
+        signInEndedListeners.append(listener)
     }
 
     /// Runs `hook` before a sign-in is ended on its server, while the server

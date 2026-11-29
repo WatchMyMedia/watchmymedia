@@ -73,7 +73,7 @@ final class RealAuthRepository: AuthRepository {
             return emit(.failed(error.displayMessage))
         }
         let interval = min(max(Duration.milliseconds(start.intervalMs), minimumPoll), Self.maximumPoll)
-        let link = URL(string: server.baseURL.absoluteString + start.linkPath) ?? server.baseURL
+        let link = Self.pairingLink(baseURL: server.baseURL, linkPath: start.linkPath, code: start.code)
         emit(.waiting(PairingCode(code: start.code, expiresAt: start.expiresAt, linkURL: link, pollInterval: interval)))
         let claim = Components.Schemas.ClaimPairingInputBody(secret: start.secret)
         while true {
@@ -85,7 +85,12 @@ final class RealAuthRepository: AuthRepository {
             if now() >= start.expiresAt { return emit(.expired) }
             let reply: Components.Schemas.PairingClaim
             do {
-                reply = try await api.call { try await $0.claimPairing(body: .json(claim)).ok.body.json }
+                // Not cancelled with the pairing: the server hands an approved
+                // code's sign-in out once, in this reply, so a reply on its way
+                // is always read, and one the pairing no longer wants is ended
+                // below rather than left on the server.
+                let claimed = Task { try await api.call { try await $0.claimPairing(body: .json(claim)).ok.body.json } }
+                reply = try await claimed.value
             } catch is CancellationError {
                 return
             } catch let error as APIError {
@@ -102,7 +107,16 @@ final class RealAuthRepository: AuthRepository {
             } catch {
                 return emit(.failed(error.displayMessage))
             }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else {
+                // Approved as the code was given up (another way in, another
+                // server): its sign-in is ended quietly, as keep() ends one it
+                // can't keep, rather than left signed in with nobody holding it.
+                if reply.status == .approved, let token = reply.token {
+                    let store = store
+                    Task { await store.signOutQuietly(serverID: server.id, baseURL: server.baseURL, token: token) }
+                }
+                return
+            }
             guard reply.status == .approved else { continue }
             guard let token = reply.token, let account = reply.user else {
                 return emit(.failed("The server approved the code but sent no sign-in. Update the server."))
@@ -166,11 +180,19 @@ final class RealAuthRepository: AuthRepository {
     /// Server settings' state from GET /api/auth/status, which also says
     /// who is signed in; nil offline or when the reply has no user.
     func adminAccess() async -> AdminAccess? {
+        await accountStatus()?.admin
+    }
+
+    /// GET /api/auth/status: Server settings' state, and whether passkeys
+    /// are on (`passkeysOn`, left out while they are off and by servers from
+    /// before passkeys).
+    func accountStatus() async -> AccountStatus? {
         guard store.currentCredential != nil,
               let status = try? await store.call({ try await $0.getAuthStatus().ok.body.json }),
               let user = status.user else { return nil }
-        return AdminAccess(isAdmin: user.isAdmin, adminAllowed: status.adminAllowed,
-                           onAdminNetwork: status.onAdminNetwork, adminLimit: status.adminLimit?.rawValue)
+        let admin = AdminAccess(isAdmin: user.isAdmin, adminAllowed: status.adminAllowed,
+                                onAdminNetwork: status.onAdminNetwork, adminLimit: status.adminLimit?.rawValue)
+        return AccountStatus(admin: admin, passkeysOn: status.passkeysOn == true)
     }
 
     /// Refreshes the signed-in user from GET /api/auth/me (a renamed account, a
@@ -200,6 +222,23 @@ final class RealAuthRepository: AuthRepository {
             Task { await store.signOutQuietly(serverID: server.id, baseURL: server.baseURL, token: replaced.token) }
         }
         return true
+    }
+
+    /// The approval page for a code: the server's `linkPath` taken relative
+    /// to its address (under its path, if it has one), as long as that stays
+    /// on the same host; otherwise the server's own link page with `code`.
+    /// Joined as text, a linkPath such as "@evil.example/" made
+    /// "https://media.example.com@evil.example/", which opened another host
+    /// in the in-app Safari and in the QR code (android/.../RealAuthRepository.kt's pairingLink).
+    static func pairingLink(baseURL: URL, linkPath: String, code: String) -> URL {
+        let text = baseURL.absoluteString
+        let folder = URL(string: text.hasSuffix("/") ? text : text + "/") ?? baseURL
+        if let given = URL(string: String(linkPath.drop { $0 == "/" }), relativeTo: folder)?.absoluteURL,
+           given.scheme?.lowercased() == folder.scheme?.lowercased(), given.host()?.lowercased() == folder.host()?.lowercased(),
+           given.port == folder.port, given.user == nil, given.password == nil {
+            return given
+        }
+        return folder.appending(path: "link").appending(queryItems: [URLQueryItem(name: "code", value: code)])
     }
 
     /// "abc-234" → "ABC234"; the server is as forgiving, this keeps the path tidy.

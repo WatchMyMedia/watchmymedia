@@ -171,6 +171,21 @@ public enum AdminAccess: Hashable, Sendable {
     public var isAdmin: Bool { self != .member }
 }
 
+/// What GET /api/auth/status says of the signed-in account here: what it
+/// may do with the server's settings, and whether the server has passkeys
+/// on, so Account & devices offers them.
+public struct AccountStatus: Hashable, Sendable {
+    public var admin: AdminAccess
+    /// Passkeys are on on this server (`passkeysOn`); false while an admin
+    /// has turned them off, which the reply says by leaving it out.
+    public var passkeysOn: Bool
+
+    public init(admin: AdminAccess, passkeysOn: Bool) {
+        self.admin = admin
+        self.passkeysOn = passkeysOn
+    }
+}
+
 /// Signing in on the server in use. Methods throw ``APIError``: a wrong
 /// password is status 401, throttling 429.
 @MainActor
@@ -210,6 +225,10 @@ public protocol AuthRepository: AnyObject, Observable {
     /// server couldn't be asked.
     func adminAccess() async -> AdminAccess?
 
+    /// The same answer with whether the server has passkeys on, from the
+    /// same call; nil when nobody is signed in or the server couldn't be asked.
+    func accountStatus() async -> AccountStatus?
+
     /// Changes the signed-in account's password (PUT /api/auth/password).
     /// The server signs out every other device of the account and keeps
     /// this one. Throws ``APIError``: 401 when `current` is wrong, 429 after
@@ -221,6 +240,11 @@ extension AuthRepository {
     /// From the account alone, for repositories that can't ask the server.
     public func adminAccess() async -> AdminAccess? {
         user.map { $0.isAdmin ? .home : .member }
+    }
+
+    /// From ``adminAccess()``, for repositories that can't ask: no passkeys.
+    public func accountStatus() async -> AccountStatus? {
+        await adminAccess().map { AccountStatus(admin: $0, passkeysOn: false) }
     }
 
     /// Refuses, for repositories that can't change a password.

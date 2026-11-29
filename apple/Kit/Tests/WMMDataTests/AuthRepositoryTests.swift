@@ -101,6 +101,27 @@ struct AuthRepositoryTests {
         #expect(await eventually { auth.user == nil })
     }
 
+    /// The review of 2026-11-29: nothing cleared what the in-app Safari
+    /// kept of the server's pages, so on a shared iPad the next person was
+    /// offered the last one's account there. Every sign-in that ends, and
+    /// every server removed, says so, and the app clears it then.
+    @Test func everySignInThatEndsSaysSoForTheAppToForgetTheServersPages() async throws {
+        var ended = 0
+        h.services.onSignInEnded { ended += 1 }
+        try await h.signIn()
+        #expect(ended == 0)
+        await auth.signOut()
+        #expect(ended == 1, "signed out here")
+
+        try await h.signIn()
+        h.router.on("GET /api/home", .problem(401, "session revoked"))
+        await #expect(throws: SignedOutError()) { try await h.services.library.home() }
+        #expect(ended == 2, "a session the server refused")
+
+        await h.services.servers.forget(serverID: h.testServer.id)
+        #expect(ended == 3, "a server removed, signed in to or not")
+    }
+
     @Test func aRejectedOldTokenDoesNotSignOutANewerSignIn() async throws {
         try await h.signIn()
         let old = try h.services.store.signedIn()
@@ -142,6 +163,29 @@ struct AuthRepositoryTests {
         h.router.on("GET /api/auth/sessions", .json(Fixtures.sessions))
         _ = try await auth.sessions(all: false)
         #expect(try h.router.last("GET /api/auth/sessions").value(forHTTPHeaderField: "Authorization") == "Bearer tok-paired")
+    }
+
+    /// The review of 2026-11-29: the link page's address was the server's
+    /// address and its linkPath joined as text, so a linkPath starting with
+    /// "@" or "." sent the in-app Safari, and the QR code, to another host.
+    @Test(arguments: [
+        ("https://media.example.com", "/link?code=BPEULY", "https://media.example.com/link?code=BPEULY"),
+        ("https://media.example.com/wmm", "/link?code=BPEULY", "https://media.example.com/wmm/link?code=BPEULY"),
+        ("https://media.example.com/wmm/", "link?code=BPEULY", "https://media.example.com/wmm/link?code=BPEULY"),
+        ("http://192.168.1.20:27587", "/link?code=BPEULY", "http://192.168.1.20:27587/link?code=BPEULY"),
+        // Kept on the server: a path under it, however odd.
+        ("https://media.example.com", "@evil.example/", "https://media.example.com/@evil.example/"),
+        ("https://media.example.com", "//evil.example/link", "https://media.example.com/evil.example/link"),
+        ("https://media.example.com", "\\evil.example", "https://media.example.com/%5Cevil.example"),
+        // Anywhere else: the server's own link page.
+        ("https://media.example.com", "https://evil.example/link?code=BPEULY", "https://media.example.com/link?code=BPEULY"),
+        ("https://media.example.com/wmm", "https:evil.example", "https://media.example.com/wmm/link?code=BPEULY"),
+        ("https://media.example.com:8443", "https://media.example.com/link", "https://media.example.com:8443/link?code=BPEULY"),
+        ("https://media.example.com", "https://sam@media.example.com/link", "https://media.example.com/link?code=BPEULY"),
+    ])
+    func theLinkPageIsAlwaysOnTheServer(_ base: String, _ linkPath: String, _ expected: String) throws {
+        let link = RealAuthRepository.pairingLink(baseURL: try #require(URL(string: base)), linkPath: linkPath, code: "BPEULY")
+        #expect(link.absoluteString == expected)
     }
 
     @Test func pairingReportsACodeThatRanOutAsExpired() async throws {
@@ -212,6 +256,37 @@ struct AuthRepositoryTests {
         try await Task.sleep(for: .milliseconds(200))
         #expect(h.router.requests("POST /api/auth/pair/claim").count == after, "no polls after cancelling")
         #expect(auth.user == nil)
+    }
+
+    /// The review of 2026-11-29: a claim that came back approved after the
+    /// pairing was given up (a resized iPad window swapped the sign-in
+    /// screens) was dropped, and its sign-in stayed on the server with
+    /// nobody holding it. The claim on its way is read, and its sign-in ended.
+    @Test func aCodeApprovedAsThePairingIsGivenUpIsSignedOutOnTheServer() async throws {
+        try await h.select()
+        h.clock.now = Date(timeIntervalSince1970: 1_793_294_000)
+        let gate = ReplyGate()
+        let approved = #"{"status":"approved","user":{"id":2,"name":"viewer","isAdmin":false},"sessionId":"9b4","token":"tok-paired"}"#
+        h.server.respondAsync { request in
+            switch "\(request.httpMethod ?? "GET") \(request.url?.path ?? "")" {
+            case "POST /api/auth/pair": return (200, Data(Fixtures.pairStart.utf8))
+            case "POST /api/auth/pair/claim":
+                await gate.wait()
+                return (200, Data(approved.utf8))
+            case "POST /api/auth/logout": return (204, Data())
+            default: return (404, Data())
+            }
+        }
+        let watching = Task { for await _ in auth.pair() {} }
+        #expect(await eventually { h.router.requests("POST /api/auth/pair/claim").count == 1 })
+        watching.cancel()
+        await watching.value
+        await gate.release()
+
+        #expect(await eventually { h.router.requests("POST /api/auth/logout").count == 1 })
+        #expect(try h.router.last("POST /api/auth/logout").value(forHTTPHeaderField: "Authorization") == "Bearer tok-paired")
+        #expect(auth.user == nil, "this device isn't signed in by it")
+        #expect(h.router.requests("POST /api/auth/pair/claim").count == 1, "and asks no more")
     }
 
     @Test func thePhoneLooksUpAndApprovesACode() async throws {
