@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/db/dbtest"
@@ -232,5 +234,13 @@ func TestPasskeySignInDatabaseError(t *testing.T) {
 	}
 	if a := s.addrLimit.own.byID["192.168.1.20"]; a != nil {
 		t.Errorf("counted against the client: %+v", a)
+	}
+}
+
+func TestClipRunes(t *testing.T) {
+	for in, want := range map[string]int{" 鍵鍵 ": 2, strings.Repeat("鍵", 64): 64, strings.Repeat("鍵", 70): 64, strings.Repeat("é", 100): 64} {
+		if got := clipRunes(in, maxPasskeyName); utf8.RuneCountInString(got) != want {
+			t.Errorf("%.10q -> %d characters, want %d", in, utf8.RuneCountInString(got), want)
+		}
 	}
 }

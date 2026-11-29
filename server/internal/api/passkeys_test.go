@@ -620,3 +620,21 @@ func TestPasskeyConfirmationEndsWithThePasskey(t *testing.T) {
 		})
 	}
 }
+
+// A name is cut by characters when a passkey is added, as renaming counts
+// them: cut by bytes, 40 characters of Chinese kept 21 (the review of
+// 2026-11-29).
+func TestPasskeyNameCutByCharacters(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	admin := e.browser(t, "admin")
+	e.confirm(t, admin)
+	name := strings.Repeat("鍵", 40) // 40 characters, 120 bytes
+	got := e.add(t, admin, newAuthenticator(), name)
+	if got["name"] != name {
+		t.Errorf("added as %q", got["name"])
+	}
+	renamed := e.want(t, e.call(t, admin, http.MethodPatch, "/api/auth/passkeys/"+got["id"].(string), map[string]any{"name": strings.Repeat("名", 64)}, pkOrigin), http.StatusOK)
+	if n := len([]rune(renamed["name"].(string))); n != 64 {
+		t.Errorf("renamed to %d characters", n)
+	}
+}

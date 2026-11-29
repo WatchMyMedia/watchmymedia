@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/netguard"
@@ -21,6 +22,18 @@ import (
 
 // MaxPasskeys is how many passkeys one account can hold.
 const MaxPasskeys = 10
+
+// maxPasskeyName is the longest a passkey's name may be, in characters.
+const maxPasskeyName = 64
+
+// clipRunes trims s and cuts it to at most n characters.
+func clipRunes(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return strings.TrimSpace(string([]rune(s)[:n]))
+}
 
 const (
 	// maxCeremonies is how many passkey ceremonies wait for a reply at
@@ -548,7 +561,9 @@ func (s *Service) FinishPasskeyAdd(ctx context.Context, u User, origin, id strin
 	if err != nil {
 		return db.Passkey{}, err
 	}
-	name = clip(strings.TrimSpace(name), 64)
+	// Cut by characters, as renaming counts them: cut by bytes, a name in
+	// Chinese or Japanese kept a third of the 64 it may have.
+	name = clipRunes(name, maxPasskeyName)
 	if name == "" {
 		name = "Passkey"
 	}
@@ -665,8 +680,8 @@ func (s *Service) RenamePasskey(ctx context.Context, u User, id, name string) (d
 	}
 	userID := u.ID
 	name = strings.TrimSpace(name)
-	if name == "" || len([]rune(name)) > 64 {
-		return db.Passkey{}, &InvalidError{Reason: "a passkey's name is 1 to 64 characters"}
+	if name == "" || utf8.RuneCountInString(name) > maxPasskeyName {
+		return db.Passkey{}, &InvalidError{Reason: fmt.Sprintf("a passkey's name is 1 to %d characters", maxPasskeyName)}
 	}
 	n, err := s.q.RenamePasskey(ctx, db.RenamePasskeyParams{Name: name, PublicID: id, UserID: userID})
 	if err != nil {
