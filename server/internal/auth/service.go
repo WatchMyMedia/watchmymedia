@@ -69,9 +69,11 @@ type Challenge interface {
 	// when the provider wasn't asked); any other error means it could not
 	// be checked.
 	Verify(ctx context.Context, token, ip string) error
-	// Metered reports whether the check on now has a free monthly limit,
-	// which tokens it rejects use up too.
-	Metered() bool
+	// Scarce reports whether the check on now has a free monthly limit,
+	// which tokens it rejects use up too, and this month's checks have used
+	// most of it: from then on rejected checks have a ceiling for the whole
+	// server.
+	Scarce() bool
 }
 
 // Client describes what a new session belongs to.
@@ -134,7 +136,8 @@ type Service struct {
 	// limit counts failures per name and client address, and wrong
 	// pairing codes per approver; addrLimit per client (limitKeys) and
 	// nameLimit per name; checkLimit a client's rejected sign-in checks,
-	// and rejected the server's from a metered provider (see limiter.go).
+	// and rejected the server's once a metered provider's checks are
+	// scarce (see limiter.go).
 	limit      *limiter
 	addrLimit  clientLimit
 	nameLimit  *limiter
@@ -411,10 +414,14 @@ func (s *Service) throttled(ctx context.Context, name string) error {
 // passChallenge runs the bot check, when one is required. A failed check
 // counts against the client's address, and against its own allowance of
 // 20 a day, so a bot that cannot pass it soon stops reaching the check's
-// provider at all. For a provider with a free monthly limit, the checks it
-// rejects also count for the whole server: past the hour's ceiling, only
-// clients at home are let through to it, so junk from many addresses costs
-// an hour of waiting rather than the month's free checks.
+// provider at all. Once a provider with a free monthly limit has used most
+// of this month's (Challenge.Scarce), the checks it rejects also count for
+// the whole server: past the hour's ceiling only clients at home are let
+// through to it, so junk from many addresses costs waiting rather than
+// the rest of the month's checks. Before that point the ceiling doesn't
+// apply: from the month's first rejection, ten junk tokens an hour from a
+// handful of addresses would have refused every password sign-in away
+// from home, a lockout far easier to cause than the one it guards against.
 func (s *Service) passChallenge(ctx context.Context, token string) error {
 	if s.challenge == nil || !s.challenge.Required() {
 		return nil
@@ -423,8 +430,8 @@ func (s *Service) passChallenge(ctx context.Context, token string) error {
 	if d := s.checkLimit.wait(k); d > 0 {
 		return &ThrottledError{RetryAfter: d, What: "failed sign-in checks from this address"}
 	}
-	metered := s.challenge.Metered()
-	if info, _ := netguard.From(ctx); metered && !info.Home {
+	scarce := s.challenge.Scarce()
+	if info, _ := netguard.From(ctx); scarce && !info.Home {
 		if d := s.rejected.wait(rejectedKey); d > 0 {
 			return &ThrottledError{RetryAfter: d, What: "failed sign-in checks on this server"}
 		}
@@ -440,7 +447,7 @@ func (s *Service) passChallenge(ctx context.Context, token string) error {
 	if errors.Is(err, challenge.ErrRejected) {
 		s.addrLimit.fail(k)
 		s.checkLimit.fail(k)
-		if metered && !errors.Is(err, challenge.ErrNotSent) {
+		if scarce && !errors.Is(err, challenge.ErrNotSent) {
 			s.rejected.fail(rejectedKey)
 		}
 	}

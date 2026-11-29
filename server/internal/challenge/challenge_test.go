@@ -357,3 +357,56 @@ func TestSiteverifyFollowsNoRedirect(t *testing.T) {
 		t.Error("followed the redirect with the secret key")
 	}
 }
+
+// metered is a check with a monthly count, as Google's is.
+type metered struct {
+	check
+	m *Meter
+}
+
+func (c metered) Meter() *Meter { return c.m }
+
+// The checks are scarce once this month's have used 80% of the free ones,
+// counted by the provider's own meter, read back after a restart; a check
+// without a monthly limit never is.
+func TestGateScarce(t *testing.T) {
+	t.Parallel()
+	s := &store{}
+	clock := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	m := NewMeter(10000, "auth.recaptcha.checks", s)
+	m.now = func() time.Time { return clock }
+	g := NewGate(first, metered{second, m})
+	g.Set(g.Provider("recaptcha"), "site", "secret")
+	for range 7999 {
+		m.Add()
+	}
+	if g.Scarce() {
+		t.Error("scarce at 7,999 of 10,000")
+	}
+	m.Add()
+	if !g.Scarce() {
+		t.Error("not scarce at 8,000 of 10,000")
+	}
+	if err := m.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	again := NewMeter(10000, "auth.recaptcha.checks", s)
+	again.now = m.now
+	if err := again.Load(t.Context()); err != nil || !again.Scarce() {
+		t.Errorf("after a restart: %d, %v", again.Count(), err)
+	}
+	// A new month has plenty again.
+	clock = clock.AddDate(0, 1, 0)
+	if g.Scarce() {
+		t.Error("scarce in a new month")
+	}
+	g.Set(first, "site", "secret")
+	if g.Scarce() {
+		t.Error("a check without a monthly limit is scarce")
+	}
+	g.Disabled = true
+	g.Set(g.Provider("recaptcha"), "site", "secret")
+	if g.Scarce() {
+		t.Error("scarce while sign-in protection is off")
+	}
+}

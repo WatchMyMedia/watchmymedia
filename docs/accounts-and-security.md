@@ -214,10 +214,14 @@ Junk sent in place of a token could spend those checks too, so the server guards
   has) is refused without asking Google.
 - A rejected token counts against the address's sign-in throttle, and an address gets
   20 rejected checks a day, for either check.
-- Past 10 rejected checks in an hour across the whole server, password sign-in from
-  away from home waits until the hour is up (429 with `Retry-After`), so junk sent
-  from many addresses costs an hour of waiting rather than the month's free checks.
-  Sign-in at home, passkeys and signed-in devices carry on.
+- Once this month's checks pass 8,000 (80% of the free 10,000, as Security counts them,
+  across restarts), the rest are kept from junk too: past 10 rejected checks in an hour
+  across the whole server, password sign-in from away from home waits until the hour is
+  up (429 with `Retry-After`). Junk from many addresses can then spend at most 240 checks
+  a day, so the last 2,000 last at least eight days of it rather than an afternoon.
+  Sign-in at home, passkeys and signed-in devices carry on. Before 8,000 there is no
+  ceiling for the server, only the limits per address, so a few rejected tokens can't
+  hold everyone's sign-in up.
 
 **For both**:
 

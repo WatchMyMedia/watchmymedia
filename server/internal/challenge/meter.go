@@ -139,6 +139,18 @@ func (m *Meter) Count() int {
 	return m.count
 }
 
+// ScarcePercent is the share of the free monthly checks past which what is
+// left is scarce (Scarce).
+const ScarcePercent = 80
+
+// Scarce reports whether this month's checks have used ScarcePercent of the
+// free ones: from there the server keeps what is left from junk (the
+// ceiling on rejected checks in auth). A restart reads the saved count
+// (Load), so it holds across one.
+func (m *Meter) Scarce() bool {
+	return m != nil && m.Free > 0 && m.Count()*100 >= m.Free*ScarcePercent
+}
+
 // OverQuota reports whether the provider's last answer said this month's
 // free checks are used up.
 func (m *Meter) OverQuota() bool { return m != nil && m.over.Load() }

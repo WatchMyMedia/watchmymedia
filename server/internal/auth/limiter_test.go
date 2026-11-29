@@ -225,15 +225,15 @@ func TestLoginThrottledPerName(t *testing.T) {
 }
 
 type fakeChallenge struct {
-	err     error // returned for any token but "ok"
-	metered bool  // as Google's is
-	mu      sync.Mutex
-	calls   int
-	ips     []string
+	err    error // returned for any token but "ok"
+	scarce bool  // as Google's is past most of its free month
+	mu     sync.Mutex
+	calls  int
+	ips    []string
 }
 
 func (f *fakeChallenge) Required() bool { return true }
-func (f *fakeChallenge) Metered() bool  { return f.metered }
+func (f *fakeChallenge) Scarce() bool   { f.mu.Lock(); defer f.mu.Unlock(); return f.scarce }
 
 func (f *fakeChallenge) Verify(_ context.Context, token, ip string) error {
 	f.mu.Lock()
@@ -363,34 +363,51 @@ func TestRejectedChecksPerDay(t *testing.T) {
 	}
 }
 
-// For a provider with a free monthly limit, checks it rejects count for the
-// whole server too: past the hour's ceiling, clients away from home wait
-// until the hour is up, and junk spread over many addresses costs an hour
-// of waiting rather than the month's free checks.
+// Once a provider with a free monthly limit has used most of this month's
+// checks, the checks it rejects count for the whole server too: past the
+// hour's ceiling, clients away from home wait until the hour is up. Below
+// that point the ceiling doesn't apply: from the month's first rejection,
+// ten junk tokens an hour refused every password sign-in away from home.
 func TestRejectedChecksCeiling(t *testing.T) {
 	s, _ := setup(t)
-	ch := &fakeChallenge{err: fmt.Errorf("%w (test)", challenge.ErrRejected), metered: true}
+	ch := &fakeChallenge{err: fmt.Errorf("%w (test)", challenge.ErrRejected)}
 	s.SetChallenge(ch)
 	now := time.Now()
 	s.rejected.now = func() time.Time { return now }
-	away := func(i int) context.Context { return from(fmt.Sprintf("198.51.100.%d", i+1)) }
+	away := func(i int) context.Context { return from(fmt.Sprintf("198.51.%d.%d", i/250, i%250+1)) }
 	home := netguard.NewContext(context.Background(), netguard.Info{IP: netip.MustParseAddr("192.168.1.5"), Trusted: true, Home: true})
+	var te *ThrottledError
 
-	// A token refused without asking the provider costs no check.
+	// Plenty of the month left: 50 rejected checks from 50 clients in an
+	// hour, and the next client is still asked.
+	for i := range 50 {
+		if _, _, err := s.Login(away(i), Credentials{Name: "nobody", Password: "x", Challenge: "junk"}, Client{}); !errors.Is(err, challenge.ErrRejected) {
+			t.Fatalf("rejected check %d, checks not scarce -> %v", i+1, err)
+		}
+	}
+	if _, _, err := s.Login(away(60), Credentials{Name: "nobody", Password: "x", Challenge: "ok"}, Client{}); !errors.Is(err, ErrInvalidCredentials) {
+		t.Errorf("past 50 rejected checks, checks not scarce -> %v", err)
+	}
+
+	// Most of the month used: a token refused without asking the provider
+	// costs no check and counts for nothing; ten rejected ones from ten
+	// clients, and the eleventh client waits.
+	ch.mu.Lock()
+	ch.scarce = true
+	ch.mu.Unlock()
 	ch.err = fmt.Errorf("%w (%w)", challenge.ErrRejected, challenge.ErrNotSent)
 	for i := range maxRejectedChecks * 2 {
 		_, _, _ = s.Login(away(100+i), Credentials{Name: "nobody", Password: "x", Challenge: "junk"}, Client{})
 	}
 	ch.err = fmt.Errorf("%w (test)", challenge.ErrRejected)
 	for i := range maxRejectedChecks {
-		if _, _, err := s.Login(away(i), Credentials{Name: "nobody", Password: "x", Challenge: "junk"}, Client{}); !errors.Is(err, challenge.ErrRejected) {
-			t.Fatalf("rejected check %d -> %v", i+1, err)
+		if _, _, err := s.Login(away(200+i), Credentials{Name: "nobody", Password: "x", Challenge: "junk"}, Client{}); !errors.Is(err, challenge.ErrRejected) {
+			t.Fatalf("rejected check %d, checks scarce -> %v", i+1, err)
 		}
 	}
 	calls := ch.calls
-	var te *ThrottledError
-	if _, _, err := s.Login(away(50), Credentials{Name: "nobody", Password: "x", Challenge: "ok"}, Client{}); !errors.As(err, &te) || te.RetryAfter <= 0 || te.RetryAfter > time.Hour {
-		t.Errorf("a new address past the ceiling -> %v", err)
+	if _, _, err := s.Login(away(300), Credentials{Name: "nobody", Password: "x", Challenge: "ok"}, Client{}); !errors.As(err, &te) || te.RetryAfter <= 0 || te.RetryAfter > time.Hour {
+		t.Errorf("the eleventh client, checks scarce -> %v", err)
 	}
 	if ch.calls != calls {
 		t.Error("the provider was asked past the ceiling")
@@ -400,18 +417,8 @@ func TestRejectedChecksCeiling(t *testing.T) {
 		t.Errorf("at home past the ceiling -> %v", err)
 	}
 	now = now.Add(time.Hour)
-	if _, _, err := s.Login(away(50), Credentials{Name: "nobody", Password: "x", Challenge: "ok"}, Client{}); !errors.Is(err, ErrInvalidCredentials) {
+	if _, _, err := s.Login(away(300), Credentials{Name: "nobody", Password: "x", Challenge: "ok"}, Client{}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Errorf("an hour on -> %v", err)
-	}
-
-	// A provider without a monthly limit has no ceiling.
-	s2, _ := setup(t)
-	free := &fakeChallenge{err: fmt.Errorf("%w (test)", challenge.ErrRejected)}
-	s2.SetChallenge(free)
-	for i := range maxRejectedChecks + 5 {
-		if _, _, err := s2.Login(away(i), Credentials{Name: "nobody", Password: "x", Challenge: "junk"}, Client{}); !errors.Is(err, challenge.ErrRejected) {
-			t.Fatalf("Turnstile-like check %d -> %v", i+1, err)
-		}
 	}
 }
 

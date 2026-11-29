@@ -19,7 +19,8 @@ import (
 //     same waits. This stops one address trying many names (password
 //     spraying, credential stuffing). Failed bot checks count here too,
 //     and on their own, 20 a day (checkPolicy), with a ceiling for the
-//     whole server on those a metered provider rejects (rejectedPolicy).
+//     whole server on those a metered provider rejects once most of its
+//     free month is used (rejectedPolicy).
 //   - per name, across addresses (namePolicy): 50 failures in an hour, then
 //     nobody may try that name until the hour is up. This bounds guessing
 //     spread over many addresses; one address alone cannot reach it.
@@ -56,15 +57,19 @@ var (
 	// review of 2026-11-29), more than Google's free month.
 	checkPolicy = policy{free: 20, window: 24 * time.Hour}
 	// rejectedPolicy is the server's ceiling on the sign-in checks a
-	// provider with a free monthly limit rejects: past 10 in an hour,
-	// clients away from home wait for the hour to end. A spread of
-	// addresses sending junk then costs an hour of 429s, never more than
-	// 7,200 of Google's 10,000 free checks in a month.
+	// provider with a free monthly limit rejects, once this month's checks
+	// have used challenge.ScarcePercent of the free ones (8,000 of Google's
+	// 10,000): past 10 in an hour, clients away from home wait for the hour
+	// to end. Below that, rejected checks are bounded by the limits per
+	// client alone. Above it, junk from a spread of addresses can spend at
+	// most 240 checks a day, so the last 2,000 last at least eight days of
+	// it, and the household at home signs in throughout.
 	rejectedPolicy = policy{free: maxRejectedChecks - 1, window: time.Hour}
 )
 
 // maxRejectedChecks is how many rejected checks from a provider with a free
-// monthly limit the server lets through in an hour (rejectedPolicy).
+// monthly limit the server lets through in an hour once its checks are
+// scarce (rejectedPolicy).
 const maxRejectedChecks = 10
 
 const (
