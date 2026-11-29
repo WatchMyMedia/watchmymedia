@@ -19,6 +19,33 @@ import (
 type Reply struct {
 	Success    bool     `json:"success"`
 	ErrorCodes []string `json:"error-codes"`
+	// quota is whether the reply says "quota" anywhere (mentionsQuota).
+	quota bool
+}
+
+// siteNamed are the reply's fields whose values the site chose itself (its
+// host name, Android package and action): a name such as
+// quota.example.com there says nothing about the provider's quota.
+var siteNamed = []string{"hostname", "apk_package_name", "action"}
+
+// mentionsQuota reports whether any key or string in v, at any depth, says
+// "quota", leaving out the values of siteNamed at the top. Google puts
+// "Over free quota" in error-codes; a reply that says it anywhere else must
+// not pass every token either.
+func mentionsQuota(v any, top bool) bool {
+	switch x := v.(type) {
+	case string:
+		return strings.Contains(strings.ToLower(x), "quota")
+	case []any:
+		return slices.ContainsFunc(x, func(e any) bool { return mentionsQuota(e, false) })
+	case map[string]any:
+		for k, e := range x {
+			if mentionsQuota(k, false) || !(top && slices.Contains(siteNamed, k)) && mentionsQuota(e, false) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Has reports whether the reply carries any of codes.
@@ -75,9 +102,11 @@ func Siteverify(ctx context.Context, client *http.Client, endpoint string, form 
 			last = fmt.Errorf("siteverify: status %d", r.StatusCode)
 			continue
 		}
-		if err := json.Unmarshal(b, &res); err != nil {
+		var all any
+		if json.Unmarshal(b, &res) != nil || json.Unmarshal(b, &all) != nil {
 			return Reply{}, tries, fmt.Errorf("%w (status %d)", errNoResult, r.StatusCode)
 		}
+		res.quota = mentionsQuota(all, true)
 		return res, tries, nil
 	}
 	return Reply{}, tries, last
@@ -186,15 +215,9 @@ func (v *Verifier) CheckSecret(ctx context.Context, secret string) error {
 }
 
 // overQuota reports whether the reply says the free checks are used up.
-// Google says so in error-codes ("Over free quota"), beside a success.
-func overQuota(r Reply) bool {
-	for _, c := range r.ErrorCodes {
-		if strings.Contains(strings.ToLower(c), "quota") {
-			return true
-		}
-	}
-	return false
-}
+// Google says so in error-codes ("Over free quota"), beside a success; any
+// other place in the reply counts too (mentionsQuota).
+func overQuota(r Reply) bool { return r.quota }
 
 // siteverify posts a token to the provider and counts the answer.
 func (v *Verifier) siteverify(ctx context.Context, secret, token, ip string) (Reply, int, error) {

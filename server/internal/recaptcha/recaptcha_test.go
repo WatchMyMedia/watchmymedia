@@ -104,6 +104,13 @@ func TestVerifyReplies(t *testing.T) {
 		// Over Google's free limit without billing, every token "passes".
 		{"over free quota", []reply{{200, `{"success":true,"score":0.9,"error-codes":["Over free quota"]}`}}, challenge.ErrOverQuota, true},
 		{"over free quota, failing", []reply{{200, `{"success":false,"error-codes":["Over free quota"]}`}}, challenge.ErrOverQuota, true},
+		// Said anywhere else in the reply, it must not pass every token
+		// either (the review of 2026-11-29).
+		{"over free quota outside error-codes", []reply{{200, `{"success":true,"score":0.9,"reasons":["Over free quota"]}`}}, challenge.ErrOverQuota, true},
+		{"over free quota as a message", []reply{{200, `{"success":true,"error-message":"Over free quota."}`}}, challenge.ErrOverQuota, true},
+		{"over free quota as a key", []reply{{200, `{"success":true,"details":{"quota_exceeded":true}}`}}, challenge.ErrOverQuota, true},
+		// The site's own names say nothing about Google's quota.
+		{"a site named quota", []reply{{200, `{"success":true,"hostname":"quota.example.com","action":"quota"}`}}, nil, false},
 		{"a 5xx, then success", []reply{{503, `unavailable`}, {200, `{"success":true}`}}, nil, false},
 		// The first try may have used the token before its answer was lost.
 		{"a duplicate after a retry", []reply{{502, ``}, {200, `{"success":false,"error-codes":["timeout-or-duplicate"]}`}}, challenge.ErrUnavailable, false},
