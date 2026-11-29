@@ -261,6 +261,10 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 	var hardwareMu sync.Mutex
 	var remoteAdminMu sync.Mutex
 	var uploadSettingsMu sync.Mutex
+	// challengeMu makes each change of sign-in protection one step, from
+	// reading the check that is on to saving the new one: two at once could
+	// leave Settings holding one check's keys while the other is in force.
+	var challengeMu sync.Mutex
 	huma.Register(h, adminOp(h, huma.Operation{
 		OperationID: "getSettings",
 		Method:      http.MethodGet,
@@ -422,7 +426,10 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 			}
 		}
 		if protection != nil {
-			if err := saveChallenge(ctx, deps, *protection); err != nil {
+			challengeMu.Lock()
+			err := saveChallenge(ctx, deps, *protection)
+			challengeMu.Unlock()
+			if err != nil {
 				return nil, err
 			}
 		}

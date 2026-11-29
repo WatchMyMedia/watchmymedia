@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/netguard"
@@ -31,6 +32,9 @@ type fakeGoogle struct {
 	mu        sync.Mutex
 	ips       []string
 	overQuota bool
+	// held, when set, is told of each request, which then waits for
+	// release.
+	held, release chan struct{}
 }
 
 func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +42,12 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.ips = append(f.ips, r.PostForm.Get("remoteip"))
 	over := f.overQuota
+	held, release := f.held, f.release
 	f.mu.Unlock()
+	if held != nil {
+		held <- struct{}{}
+		<-release
+	}
 	out := map[string]any{"success": false, "error-codes": []string{"invalid-input-response"}}
 	switch secret := r.PostForm.Get("secret"); {
 	case over:
@@ -415,5 +424,47 @@ func TestJunkTokensSpendFewChecks(t *testing.T) {
 	// The household, at home, still signs in.
 	if res, body := post(t, anon, srv.URL+"/api/auth/login", `{"name":"admin","password":"password1","challengeToken":"`+rcGoodToken+`"}`, nil); res.StatusCode != http.StatusOK {
 		t.Errorf("at home -> %d %s", res.StatusCode, body)
+	}
+}
+
+// Changes of sign-in protection are made one at a time: while one waits on
+// Google to check its secret, another waits for it. Two at once could
+// leave Settings with one check's keys and the other in force (the review
+// of 2026-11-29).
+func TestChallengeChangesOneAtATime(t *testing.T) {
+	t.Parallel()
+	srv, gate, cloudflare, google := newChallengeServer(t, nil)
+	held, release := make(chan struct{}, 1), make(chan struct{})
+	google.mu.Lock()
+	google.held, google.release = held, release
+	google.mu.Unlock()
+	first := make(chan int, 1)
+	go func() {
+		code, _, _ := putSettings(t, srv, `{"challenge":{"provider":"recaptcha","siteKey":"`+rcKnownSite+`","secretKey":"`+rcKnownSecret+`"}}`)
+		first <- code
+	}()
+	<-held // the first change is asking Google about its secret
+
+	// A second change, meanwhile, waits for it: it doesn't even reach
+	// Cloudflare before giving up.
+	quick := &http.Client{Transport: srv.client.Transport, Jar: srv.client.Jar, Timeout: 500 * time.Millisecond}
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPut, srv.URL+"/api/settings", strings.NewReader(`{"challenge":{"provider":"turnstile","siteKey":"`+tsPassSite+`","secretKey":"`+tsPassSecret+`"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	if res, err := quick.Do(req); err == nil {
+		_ = res.Body.Close()
+		t.Errorf("a second change went ahead beside the first: %d", res.StatusCode)
+	}
+	cloudflare.mu.Lock()
+	asked := len(cloudflare.ips)
+	cloudflare.mu.Unlock()
+	if asked != 0 {
+		t.Errorf("the second change asked Cloudflare %d times", asked)
+	}
+	close(release)
+	if code := <-first; code != http.StatusOK {
+		t.Fatalf("the first change -> %d", code)
+	}
+	if p, _ := gate.On(); p == nil || p.Name() != "recaptcha" {
+		t.Errorf("in force: %v", p)
 	}
 }
