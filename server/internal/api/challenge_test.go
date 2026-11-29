@@ -331,3 +331,30 @@ func TestContentSecurityPolicyChecks(t *testing.T) {
 		t.Errorf("Turnstile: %q", got)
 	}
 }
+
+// Try it tells the provider the visitor's address as sign-in does: none for
+// an admin behind a proxy the server doesn't trust. It sent the proxy's
+// own address as the visitor's (the review of 2026-11-29).
+func TestTryItSendsNoProxyAddress(t *testing.T) {
+	t.Parallel()
+	srv, gate, _, google := newChallengeServer(t, func(d *Deps) {
+		admin, _ := netguard.Parse([]string{"local"})
+		d.Net = netguard.New(nil, admin)
+	})
+	useRecaptcha(gate, rcKnownSite, rcKnownSecret)
+	viaProxy := []string{"X-Forwarded-For", "203.0.113.9", "X-Forwarded-Proto", "https"}
+	var check TestResult
+	if res := doJSON(t, srv.client, http.MethodPost, srv.URL+"/api/settings/challenge/check", `{"token":"`+rcGoodToken+`"}`, &check, viaProxy...); res.StatusCode != http.StatusOK || !check.OK {
+		t.Fatalf("Try it -> %d %+v", res.StatusCode, check)
+	}
+	if ip := google.lastIP(); ip != "" {
+		t.Errorf("Try it sent remoteip %q, want none", ip)
+	}
+	// Directly, the visitor's own address is sent.
+	if res := doJSON(t, srv.client, http.MethodPost, srv.URL+"/api/settings/challenge/check", `{"token":"`+rcGoodToken+`"}`, &check); res.StatusCode != http.StatusOK || !check.OK {
+		t.Fatalf("Try it directly -> %d %+v", res.StatusCode, check)
+	}
+	if ip := google.lastIP(); ip != "127.0.0.1" {
+		t.Errorf("Try it directly sent remoteip %q", ip)
+	}
+}

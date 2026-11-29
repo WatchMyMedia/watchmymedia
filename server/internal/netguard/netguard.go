@@ -223,6 +223,27 @@ type Info struct {
 // relayed by a proxy here.
 func (i Info) Loopback() bool { return !i.Proxied && i.IP.IsLoopback() }
 
+// Client is the client's own address, as it may be shown, recorded or sent
+// on: invalid when the client is unknown (Proxied), since IP is then a
+// proxy's, the same for everyone it serves.
+func (i Info) Client() netip.Addr {
+	if i.Proxied {
+		return netip.Addr{}
+	}
+	return i.IP
+}
+
+// ClientIP is the request's Client as text: the address sessions record,
+// history shows and the sign-in check's provider is told. It is "" when the
+// client is unknown or the request did not pass through the middleware.
+func ClientIP(ctx context.Context) string {
+	i, _ := From(ctx)
+	if a := i.Client(); a.IsValid() {
+		return a.String()
+	}
+	return ""
+}
+
 // Relay is, for a request whose client is unknown (Proxied), the proxy that
 // relayed it, when it is one this server's clients plausibly come through:
 // a trusted proxy that named no client, or a forwarding peer on a local

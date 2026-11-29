@@ -34,11 +34,7 @@ func adminAuditLogger(log *slog.Logger) func(http.Handler) http.Handler {
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			next.ServeHTTP(ww, r.WithContext(ctx))
 			if a.message != "" {
-				i, _ := netguard.From(ctx)
-				ip, network := "", netguard.NetRemote
-				if !i.Proxied && i.IP.IsValid() {
-					ip, network = i.IP.String(), netguard.Classify(i.IP)
-				}
+				ip, network := clientForLog(ctx)
 				log.Log(ctx, a.level, a.message, "user", a.user.Name, "user_id", a.user.ID,
 					"operation", a.operation, "target", a.target, "ip", ip, "network", network, "status", ww.Status())
 			}

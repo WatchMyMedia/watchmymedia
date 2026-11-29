@@ -128,13 +128,10 @@ func logPasskey(ctx context.Context, deps Deps, level slog.Level, msg string, u 
 }
 
 // clientForLog is the client's address and network class, or none for a
-// client behind a proxy the server doesn't trust.
+// client behind a proxy the server doesn't trust (netguard.ClientIP).
 func clientForLog(ctx context.Context) (ip, network string) {
 	i, _ := netguard.From(ctx)
-	if !i.Proxied && i.IP.IsValid() {
-		return i.IP.String(), netguard.Classify(i.IP)
-	}
-	return "", netguard.NetRemote
+	return netguard.ClientIP(ctx), netguard.Classify(i.Client())
 }
 
 // passkeyOp refuses the operation with a 503 when the server has no

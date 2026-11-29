@@ -734,14 +734,8 @@ func newID() (string, error) {
 // as sessions (lastIp), pairings and the bot check record it. It is ""
 // when the client is unknown: behind a proxy missing from trusted proxies,
 // the address netguard has is the proxy's, and like history, sessions show
-// no address rather than the proxy's.
-func clientIP(ctx context.Context) string {
-	info, _ := netguard.From(ctx)
-	if info.Proxied || !info.IP.IsValid() {
-		return ""
-	}
-	return info.IP.String()
-}
+// no address rather than the proxy's (netguard.ClientIP).
+func clientIP(ctx context.Context) string { return netguard.ClientIP(ctx) }
 
 // clip trims s and cuts it to at most n bytes without splitting a
 // character (discovery's instanceName cuts names the same way).

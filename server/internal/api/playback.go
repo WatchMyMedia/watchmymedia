@@ -577,10 +577,8 @@ func sessionSpec(row db.MediaFile, userID int64, d playback.Decision, maxBitrate
 func autoStep(ctx context.Context, deps Deps, in *PlaybackInput, row db.MediaFile, info *probe.MediaInfo) (playback.Step, string) {
 	// Behind a proxy that is not trusted the client is unknown, and counts as
 	// remote, as its play does in activity.
-	var ip netip.Addr
-	if n, ok := netguard.From(ctx); ok && !n.Proxied {
-		ip = n.IP
-	}
+	n, _ := netguard.From(ctx)
+	ip := n.Client()
 	var h activity.AutoHint
 	if user, ok := auth.UserFrom(ctx); ok && deps.Activity != nil {
 		h = deps.Activity.AutoHintForSwitch(in.Body.PlayID, user.ID, row.ID, clientDevice(requestFrom(ctx), in.Body.Client).Key, ip, in.Body.SwitchGeneration)
