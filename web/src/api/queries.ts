@@ -41,6 +41,16 @@ export const homeQuery = queryOptions({
   queryFn: async () => unwrap(await api.GET('/api/home', { params: { query: { arranged: true } } })),
 })
 
+/**
+ * Home as the TV app asks for it: also the built-in rows this server has
+ * nothing for right now, which the TV fills from its other servers' Homes
+ * (a server before this ignores the ask and leaves them out, as before).
+ */
+export const tvHomeQuery = queryOptions({
+  queryKey: ['home', 'emptyRows'],
+  queryFn: async () => unwrap(await api.GET('/api/home', { params: { query: { arranged: true, emptyRows: true } } })),
+})
+
 /** A library's Overview rows, in the person's order. */
 export const rowsQuery = (id: number) =>
   queryOptions({

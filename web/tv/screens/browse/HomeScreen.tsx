@@ -11,7 +11,7 @@ import { MERGED_ROWS, mergeHomeRows, notOnHome, oneCardWords, rowOrder, stillAsk
 import { movieCopiesQuery, showCopiesQuery } from '../../../src/api/copies'
 import { bareName } from '../search/crossSearch'
 import type { components } from '../../../src/api/schema'
-import { homeQuery, librariesQuery, liveTVCapabilitiesQuery, liveTVChannelsQuery } from '../../../src/api/queries'
+import { librariesQuery, liveTVCapabilitiesQuery, liveTVChannelsQuery, tvHomeQuery } from '../../../src/api/queries'
 import type { LiveChannel } from '../../../src/api/liveTV'
 import { showListings } from '../../../src/lib/liveGuide'
 import type { MoreToWatchCard, MoreToWatchStrip } from '../../../src/lib/moreToWatch'
@@ -443,7 +443,7 @@ function usePeerHomes(on: boolean) {
     queries: asked.map((peer) => ({
       queryKey: peerHomeKey(peer.id),
       queryFn: async ({ signal }: { signal: AbortSignal }) =>
-        (await within(COPY_MS, signal, (s) => askAt34(peer, s, async (api, s2) => unwrap(await api.GET('/api/home', { params: { query: { arranged: true } }, signal: s2 }))))) ?? null,
+        (await within(COPY_MS, signal, (s) => askAt34(peer, s, async (api, s2) => unwrap(await api.GET('/api/home', { params: { query: { arranged: true, emptyRows: true } }, signal: s2 }))))) ?? null,
       retry: false,
       staleTime: 30_000,
     })),
@@ -464,7 +464,7 @@ function usePeerHomes(on: boolean) {
 }
 
 export function HomeScreen() {
-  const home = useQuery(homeQuery)
+  const home = useQuery(tvHomeQuery)
   const libraries = useQuery(librariesQuery)
   const live = useLive()
   const session = useSession()
