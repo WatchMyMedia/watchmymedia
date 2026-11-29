@@ -70,6 +70,7 @@ class RowsRepositoryTest {
         h.server.on("GET /api/home", json(ARRANGED_HOME))
         val home = h.services.library.arrangedHome()
         assertEquals("true", h.server.last("GET /api/home").requestUrl!!.queryParameter("arranged"))
+        assertEquals("true", h.server.last("GET /api/home").requestUrl!!.queryParameter("emptyRows"))
 
         // The empty Recently aired stays, for another server's episodes to fill; it isn't drawn while empty.
         assertEquals(listOf("live", "list:7", "continue", "recentlyAired", "recentlyAddedMovies"), home.rows!!.map { it.id })
