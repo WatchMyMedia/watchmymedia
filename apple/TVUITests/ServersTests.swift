@@ -193,11 +193,14 @@ final class ServersTests: XCTestCase {
         let office = app.buttons["add-server-srv-office"]
         XCTAssertTrue(office.waitUntilExists(timeout: 10), "a server on this network that isn't added yet is offered")
         XCTAssertFalse(app.buttons["add-server-srv-living"].exists, "the ones added already aren't offered again")
-        // Menu from the first step goes back to Servers, where it was started.
+        // Menu from the first step goes back to Servers, where it was started. The tabs are
+        // built again under it and focus comes to the account tab after them, most of a second
+        // after the page shows: a Down pressed before that is lost.
         XCTAssertTrue(app.waitForFocusedButton { _ in true })
         remote.press(.menu)
         XCTAssertTrue(app.descendants(matching: .any)["servers-panel"].waitUntilExists(timeout: 10), "Menu goes back to Servers")
-        XCTAssertTrue(move(.down, to: add, in: app, presses: 5))
+        XCTAssertTrue(accountTab(app).waitForFocus(), "with focus on the account tab: \(app.focusedButton.label)")
+        XCTAssertTrue(move(.down, to: add, in: app, presses: 5), "Down from the tab reaches Add a server: \(app.focusedButton.label)")
         remote.press(.select)
         XCTAssertTrue(office.waitUntilExists(timeout: 10))
         // The step gives focus to its first server once it is up; a press before that goes nowhere.
