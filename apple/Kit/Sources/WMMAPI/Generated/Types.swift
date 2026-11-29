@@ -63,7 +63,7 @@ public protocol APIProtocol: Sendable {
     func getPairing(_ input: Operations.GetPairing.Input) async throws -> Operations.GetPairing.Output
     /// Sign the device behind a code in as yourself
     ///
-    /// The device receives its token on its next poll. Wrong codes count like failed sign-ins.
+    /// The device receives its token on its next poll. Wrong codes count like failed sign-ins. With endSession, this browser is signed out once the device is.
     ///
     /// - Remark: HTTP `POST /api/auth/pair/{code}/approve`.
     /// - Remark: Generated from `#/paths//api/auth/pair/{code}/approve/post(approvePairing)`.
@@ -795,17 +795,19 @@ extension APIProtocol {
     }
     /// Sign the device behind a code in as yourself
     ///
-    /// The device receives its token on its next poll. Wrong codes count like failed sign-ins.
+    /// The device receives its token on its next poll. Wrong codes count like failed sign-ins. With endSession, this browser is signed out once the device is.
     ///
     /// - Remark: HTTP `POST /api/auth/pair/{code}/approve`.
     /// - Remark: Generated from `#/paths//api/auth/pair/{code}/approve/post(approvePairing)`.
     public func approvePairing(
         path: Operations.ApprovePairing.Input.Path,
-        headers: Operations.ApprovePairing.Input.Headers = .init()
+        headers: Operations.ApprovePairing.Input.Headers = .init(),
+        body: Operations.ApprovePairing.Input.Body? = nil
     ) async throws -> Operations.ApprovePairing.Output {
         try await approvePairing(Operations.ApprovePairing.Input(
             path: path,
-            headers: headers
+            headers: headers,
+            body: body
         ))
     }
     /// Change your own password (signs out other devices)

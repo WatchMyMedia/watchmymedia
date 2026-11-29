@@ -10068,6 +10068,23 @@ extension Components {
                 case trusted
             }
         }
+        /// - Remark: Generated from `#/components/schemas/PairingApproval`.
+        public struct PairingApproval: Codable, Hashable, Sendable {
+            /// For a page an app opened on the same device to sign itself in: sign this browser out once the device is signed in, or when the code runs out unclaimed, so it doesn't stay signed in as you. Browsers only: 403 from a device's token.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PairingApproval/endSession`.
+            public var endSession: Swift.Bool?
+            /// Creates a new `PairingApproval`.
+            ///
+            /// - Parameters:
+            ///   - endSession: For a page an app opened on the same device to sign itself in: sign this browser out once the device is signed in, or when the code runs out unclaimed, so it doesn't stay signed in as you. Browsers only: 403 from a device's token.
+            public init(endSession: Swift.Bool? = nil) {
+                self.endSession = endSession
+            }
+            public enum CodingKeys: String, CodingKey {
+                case endSession
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/PairingClaim`.
         public struct PairingClaim: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/PairingClaim/expiresAt`.
@@ -12399,7 +12416,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/RowLayoutEntry/owner`.
             public var owner: Swift.String?
-            /// It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something.
+            /// It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something, unless getHome is asked for emptyRows.
             ///
             /// - Remark: Generated from `#/components/schemas/RowLayoutEntry/shown`.
             public var shown: Swift.Bool
@@ -12418,7 +12435,7 @@ extension Components {
             ///   - listId:
             ///   - note: Why a row that is not hidden is not shown.
             ///   - owner: Lists: me (the person's own) or everyone (the household's).
-            ///   - shown: It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something.
+            ///   - shown: It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something, unless getHome is asked for emptyRows.
             ///   - style: As ScreenRow.style.
             ///   - title:
             public init(
