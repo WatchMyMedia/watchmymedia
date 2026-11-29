@@ -37,8 +37,9 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param name
  * @param password
+ * @param challengeToken The token of the check /auth/status reports in challenge (Cloudflare Turnstile or Google reCAPTCHA), required while it reports one. Single use: get a new one for every attempt.
  * @param client
- * @param turnstileToken The Cloudflare Turnstile widget's token, required while /auth/status reports a turnstileSiteKey. Single use: get a new one for every attempt.
+ * @param turnstileToken The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. Single use: get a new one for every attempt.
  */
 @Serializable
 
@@ -50,10 +51,14 @@ data class CredentialsInputBody (
     @SerialName(value = "password")
     val password: kotlin.String,
 
+    /* The token of the check /auth/status reports in challenge (Cloudflare Turnstile or Google reCAPTCHA), required while it reports one. Single use: get a new one for every attempt. */
+    @SerialName(value = "challengeToken")
+    val challengeToken: kotlin.String? = null,
+
     @SerialName(value = "client")
     val client: Client? = null,
 
-    /* The Cloudflare Turnstile widget's token, required while /auth/status reports a turnstileSiteKey. Single use: get a new one for every attempt. */
+    /* The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. Single use: get a new one for every attempt. */
     @SerialName(value = "turnstileToken")
     val turnstileToken: kotlin.String? = null
 

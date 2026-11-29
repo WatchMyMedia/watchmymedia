@@ -47,6 +47,35 @@ class ServerRepositoryTest {
     }
 
     @Test
+    fun `a server with passkeys at the address asked says so, and is remembered that way`() = runBlocking {
+        server.on("GET /api/server", json(INFO.format(36).replace("\"turnstile\":false", "\"turnstile\":false,\"passkeys\":true")))
+        val found = servers.probe("127.0.0.1:${server.web.port}")
+        assertTrue(found.passkeys)
+        servers.select(found)
+        assertTrue(servers.current.value!!.server.passkeys)
+
+        // A server older than passkeys, or one with none here, leaves the field out.
+        server.on("GET /api/server", json(INFO.format(35)))
+        assertFalse(servers.probe("127.0.0.1:${server.web.port}").passkeys)
+    }
+
+    @Test
+    fun `the probe the app makes at each sign-in brings passkeys up to date, with no request of its own`() = runBlocking {
+        server.always("GET /api/server", json(TEST_INFO.format(36)))
+        h.signIn()
+        withTimeout(5_000) { servers.current.first { it?.server?.apiLevel == 36 } }
+        h.services.awaitIdle()
+        assertFalse(servers.current.value!!.server.passkeys)
+        val asked = server.requests("GET /api/server").size
+
+        // Someone added a passkey on the web since: the next refresh of the level reads it too.
+        server.always("GET /api/server", json(TEST_INFO.format(36).replace("}", ",\"passkeys\":true}")))
+        (servers as RealServerRepository).refreshCurrent()
+        assertTrue(servers.current.value!!.server.passkeys)
+        assertEquals("one probe, as before", asked + 1, server.requests("GET /api/server").size)
+    }
+
+    @Test
     fun `probe refuses a server that is too old`() = runBlocking {
         server.on("GET /api/server", json(INFO.format(0)))
         try {

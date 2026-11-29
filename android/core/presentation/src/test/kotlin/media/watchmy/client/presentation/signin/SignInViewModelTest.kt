@@ -8,12 +8,14 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import media.watchmy.client.fake.FakeServerRepository
+import media.watchmy.client.fake.MediaServer
 import media.watchmy.client.fake.OfficeMini
 import media.watchmy.client.fake.RemoteHome
 import media.watchmy.client.presentation.MainDispatcherRule
 import media.watchmy.client.presentation.TestAuth
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.DiscoveredServer
+import media.watchmy.client.model.PASSKEYS_API_LEVEL
 import media.watchmy.client.model.PairingState
 import media.watchmy.client.model.SavedServer
 import media.watchmy.client.model.Server
@@ -171,6 +173,107 @@ class SignInViewModelTest {
         assertFalse(vm.state.value.setupRequired)
         assertFalse(vm.state.value.checking)
         assertFalse("the saved server knows too", servers.current.value!!.server.setupRequired)
+    }
+
+    @Test fun `a server with passkeys at this address offers Sign in with a passkey under the form`() = runTest {
+        val servers = FakeServerRepository(signedIn = false)
+        val vm = SignInViewModel(auth, servers)
+        assertFalse("the Living room server has none", vm.state.value.passkeyButton)
+        servers.select(MediaServer)
+        assertTrue(vm.state.value.passkeyButton)
+        assertFalse(vm.state.value.codeSignIn)
+        vm.setName("sam")
+        vm.setPassword("password")
+        assertTrue("the password still signs in", vm.state.value.canSubmit)
+    }
+
+    @Test fun `passkeys show only where the server can say so, and has accounts to sign in to`() {
+        assertTrue(offersPasskeys(MediaServer))
+        assertFalse("no passkey here", offersPasskeys(MediaServer.copy(passkeys = false)))
+        assertFalse("a server below their level can't say", offersPasskeys(MediaServer.copy(apiLevel = PASSKEYS_API_LEVEL - 1)))
+        assertFalse("its first account is made on its page first", offersPasskeys(MediaServer.copy(setupRequired = true)))
+        assertFalse(offersPasskeys(null))
+    }
+
+    @Test fun `Sign in with a passkey signs in by code, opening the server's page once the code is in`() = runTest {
+        val servers = FakeServerRepository(signedIn = false)
+        val vm = SignInViewModel(auth, servers)
+        servers.select(MediaServer)
+        vm.setName("sam")
+        vm.signInWithPasskey()
+        val s = vm.state.value
+        assertTrue(s.codeSignIn)
+        assertTrue(s.onServerPage)
+        assertFalse("the form gives way to the code", s.passkeyButton)
+        assertEquals("KQ7F2W", (s.pairing as PairingState.Waiting).code.code)
+        assertTrue("the page waits to be opened", s.openPage)
+        assertFalse(s.signedInOnPage)
+        vm.pageOpened()
+        assertFalse(vm.state.value.openPage)
+        assertTrue(vm.state.value.pageShown)
+
+        advanceUntilIdle()
+        assertTrue("the app comes back in front of the page", vm.state.value.signedInOnPage)
+        assertEquals("Sam", auth.user.value?.name)
+    }
+
+    @Test fun `Use a password instead goes back to the form and stops asking`() = runTest {
+        val servers = FakeServerRepository(signedIn = false)
+        val vm = SignInViewModel(auth, servers)
+        servers.select(MediaServer)
+        vm.signInWithPasskey()
+        vm.usePassword()
+        val s = vm.state.value
+        assertFalse(s.codeSignIn)
+        assertFalse(s.onServerPage)
+        assertFalse(s.openPage)
+        assertFalse(s.pageShown)
+        assertNull(s.pairing)
+        assertTrue(s.passkeyButton)
+        advanceUntilIdle()
+        assertNull("the code it stopped isn't approved", auth.user.value)
+    }
+
+    @Test fun `a new code doesn't open the page again by itself`() = runTest {
+        val servers = FakeServerRepository(signedIn = false)
+        val vm = SignInViewModel(auth, servers)
+        servers.select(MediaServer)
+        vm.signInWithPasskey()
+        vm.pageOpened()
+        vm.newCode()
+        assertTrue(vm.state.value.onServerPage)
+        assertFalse(vm.state.value.openPage)
+    }
+
+    @Test fun `a server that checks for a browser keeps its code, and its passkeys are said to work on its page`() = runTest {
+        val servers = FakeServerRepository(signedIn = false)
+        val vm = SignInViewModel(auth, servers)
+        servers.select(RemoteHome)
+        val s = vm.state.value
+        assertTrue(s.codeSignIn)
+        assertTrue(s.passkeys)
+        assertFalse("no second button: the code is the way in", s.passkeyButton)
+        assertFalse("the server's rule, not the person's choice", s.onServerPage)
+        vm.signInWithPasskey()
+        assertFalse(vm.state.value.onServerPage)
+
+        // Its link page opened over the app: the app comes back in front once the code is approved there.
+        vm.pageOpened()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.signedInOnPage)
+    }
+
+    @Test fun `the server saying it has passkeys now keeps what was typed`() = runTest {
+        val servers = FakeServerRepository(signedIn = false)
+        val vm = SignInViewModel(auth, servers)
+        servers.select(MediaServer.copy(passkeys = false))
+        vm.setName("sam")
+        vm.setPassword("secret")
+        assertFalse(vm.state.value.passkeyButton)
+        servers.select(MediaServer)
+        assertTrue(vm.state.value.passkeyButton)
+        assertEquals("sam", vm.state.value.name)
+        assertEquals("secret", vm.state.value.password)
     }
 
     @Test fun `starting the form over moves the revision on, so the screen's fields take the new text`() = runTest {

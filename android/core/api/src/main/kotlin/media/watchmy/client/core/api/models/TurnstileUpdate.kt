@@ -34,14 +34,14 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * @param siteKey The widget's site key; empty turns Turnstile off and forgets both keys.
+ * @param siteKey The widget's site key; empty turns sign-in protection off and forgets the keys.
  * @param secretKey The widget's secret key, checked with Cloudflare before it is saved. Omit to keep the saved one.
  */
 @Serializable
 
 data class TurnstileUpdate (
 
-    /* The widget's site key; empty turns Turnstile off and forgets both keys. */
+    /* The widget's site key; empty turns sign-in protection off and forgets the keys. */
     @SerialName(value = "siteKey")
     val siteKey: kotlin.String,
 

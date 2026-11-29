@@ -24,6 +24,12 @@ openApiGenerate {
     packageName.set("media.watchmy.client.core.api")
     // Quality and playlist enums include "", which has no name of its own.
     enumNameMappings.set(mapOf("" to "none"))
+    // A schema the server leaves open (any JSON: a passkey's WebAuthn options
+    // and reply, an event's data) as kotlinx.serialization's own JSON value.
+    // As kotlin.Any, an object of them (Map<String, Any>) has no serializer
+    // and the client doesn't compile.
+    typeMappings.set(mapOf("AnyType" to "JsonElement"))
+    importMappings.set(mapOf("JsonElement" to "kotlinx.serialization.json.JsonElement"))
     generateApiTests.set(false)
     generateModelTests.set(false)
     generateApiDocumentation.set(false)

@@ -31,6 +31,7 @@ class ServerFeaturesTest {
             "tokenWithDecision" to (28 to { it.tokenWithDecision }),
             "liveStatusWaits" to (28 to { it.liveStatusWaits }),
             "pcmProfile" to (31 to { it.pcmProfile }),
+            "passkeys" to (36 to { it.passkeys }),
         )
         for ((name, entry) in features) {
             val (level, has) = entry

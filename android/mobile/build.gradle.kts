@@ -15,6 +15,8 @@ dependencies {
     implementation(project(":core:presentation"))
     implementation(project(":core:ui"))
     implementation(libs.androidx.activity.compose)
+    // Custom Tabs: the server's sign-in and account pages open over the app, where a passkey works.
+    implementation(libs.androidx.browser)
     implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
     implementation(libs.androidx.media3.cast)
     implementation(libs.androidx.media3.ui.compose)

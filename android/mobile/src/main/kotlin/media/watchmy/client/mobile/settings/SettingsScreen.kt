@@ -60,6 +60,7 @@ import media.watchmy.client.mobile.components.ListRow
 import media.watchmy.client.mobile.components.MainTopBar
 import media.watchmy.client.mobile.components.MobileTab
 import media.watchmy.client.mobile.components.PhoneIcons
+import media.watchmy.client.mobile.components.openServerPage
 import media.watchmy.client.mobile.live.rememberReminderSettings
 import media.watchmy.client.mobile.navigation.MobileRoutes
 import media.watchmy.client.mobile.navigation.OnTabReselected
@@ -135,6 +136,9 @@ fun SettingsScreen(
     // ACTION_VIEW in the browser; a device with none says so rather than crashing.
     var noBrowser by remember { mutableStateOf<String?>(null) }
     val openWeb = { url: String -> if (runCatching { uri.openUri(url) }.isFailure) noBrowser = url }
+    // The server's own account page, over the app in a Custom Tab, where a passkey works.
+    val context = LocalContext.current
+    val openOnServer = { url: String -> if (!openServerPage(context, url)) noBrowser = url }
     val twoPane = rememberTabletLayout().isTablet
     val device = deviceWord()
     val reminders = rememberReminderSettings()
@@ -221,7 +225,7 @@ fun SettingsScreen(
                 modifier = pageModifier,
             )
             SettingsGroup.Account -> when (servers) {
-                null -> AccountPage(twoPane, onChangePassword = { onChangePassword(twoPane) }, onLinkTv = onLinkTv, onServers = { onOpenServers(null) }, modifier = pageModifier)
+                null -> AccountPage(twoPane, onChangePassword = { onChangePassword(twoPane) }, onLinkTv = onLinkTv, onServers = { onOpenServers(null) }, onOpenServerPage = openOnServer, modifier = pageModifier)
                 ServersPage.List -> ServersListPage(twoPane, onOpenServer = onOpenServers, onAdd = onAddServer, modifier = pageModifier)
                 is ServersPage.Server -> ServerPage(servers.id, twoPane, onGone = onBack, modifier = pageModifier)
             }

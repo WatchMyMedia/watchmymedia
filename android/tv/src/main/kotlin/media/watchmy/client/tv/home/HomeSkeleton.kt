@@ -21,7 +21,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Text
+import media.watchmy.client.tv.components.CardGap
+import media.watchmy.client.tv.components.ContentEnd
 import media.watchmy.client.tv.components.ContentStart
+import media.watchmy.client.tv.components.SafeY
+import media.watchmy.client.tv.components.TvPalette
+import media.watchmy.client.tv.components.TvType
+import media.watchmy.client.tv.components.WideCardHeight
+import media.watchmy.client.tv.components.WideCardWidth
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.Sheen
 import media.watchmy.client.ui.components.SkeletonColors
@@ -30,16 +38,15 @@ import media.watchmy.client.ui.components.rememberSheen
 import media.watchmy.client.ui.components.skeletonBlock
 import media.watchmy.client.ui.components.skeletonLine
 
-/** The lines under each wide card. */
-private val WideLines = listOf(230.dp to 160.dp, 190.dp to 120.dp, 250.dp to 150.dp, 170.dp to 130.dp, 210.dp to 110.dp, 200.dp to 140.dp)
-
 /**
- * Home loading on the TV: a dim backdrop,
- * the hero's lines and buttons, a row of wide cards and a row of posters,
- * in place of a spinner, beside the rail. TalkBack hears "Loading Home".
+ * Home loading on the TV, in the shape of its first screen: a dim backdrop,
+ * the lead's lines and buttons under the clock, then More to watch's heading
+ * and five 16:9 cards, in place of a spinner, beside the rail, and along the
+ * foot which server it is getting Home from ([serverName]). TalkBack hears
+ * "Loading Home".
  */
 @Composable
-fun HomeSkeleton(modifier: Modifier = Modifier, sheen: Sheen = rememberSheen(1_800)) {
+fun HomeSkeleton(modifier: Modifier = Modifier, sheen: Sheen = rememberSheen(1_800), serverName: String? = null) {
     Box(modifier.fillMaxSize().clipToBounds().loadingSemantics("Loading Home")) {
         Box(
             Modifier
@@ -53,29 +60,29 @@ fun HomeSkeleton(modifier: Modifier = Modifier, sheen: Sheen = rememberSheen(1_8
                 },
         )
 
-        Column(Modifier.padding(start = ContentStart, top = 112.dp).width(900.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Box(Modifier.skeletonLine(sheen, 340.dp, 18.dp))
-            Box(Modifier.skeletonLine(sheen, 540.dp, 64.dp, SkeletonColors.Block, radius = 12.dp))
-            Box(Modifier.skeletonLine(sheen, 470.dp, 22.dp))
-            Box(Modifier.padding(top = 6.dp).skeletonLine(sheen, 760.dp, 20.dp))
-            Box(Modifier.skeletonLine(sheen, 600.dp, 20.dp))
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Box(Modifier.skeletonLine(sheen, 150.dp, 64.dp, SkeletonColors.Brand, radius = 14.dp))
-                Box(Modifier.skeletonLine(sheen, 210.dp, 64.dp, SkeletonColors.Block, radius = 14.dp))
+        Column(Modifier.padding(start = ContentStart, top = SafeY + 36.dp).width(900.dp)) {
+            Box(Modifier.skeletonLine(sheen, 300.dp, 22.dp))
+            Box(Modifier.padding(top = 20.dp).skeletonLine(sheen, 620.dp, 64.dp, SkeletonColors.Block, radius = 12.dp))
+            Box(Modifier.padding(top = 16.dp).skeletonLine(sheen, 420.dp, 30.dp))
+            Box(Modifier.padding(top = 24.dp).skeletonLine(sheen, 520.dp, 26.dp))
+            Box(Modifier.padding(top = 30.dp).skeletonLine(sheen, 760.dp, 22.dp))
+            Row(Modifier.padding(top = 36.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Box(Modifier.skeletonLine(sheen, 200.dp, 72.dp, SkeletonColors.Brand, radius = 16.dp))
+                Box(Modifier.skeletonLine(sheen, 250.dp, 72.dp, SkeletonColors.Block, radius = 16.dp))
             }
         }
 
-        SkeletonRow(sheen, heading = 300.dp, Modifier.padding(start = ContentStart, top = 490.dp)) {
-            WideLines.forEach { (w1, w2) ->
-                Column(Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(320.dp, 180.dp).skeletonBlock(sheen, RoundedCornerShape(12.dp)))
-                    Box(Modifier.padding(top = 4.dp).skeletonLine(sheen, w1, 18.dp))
-                    Box(Modifier.skeletonLine(sheen, w2, 14.dp))
-                }
-            }
+        SkeletonRow(sheen, heading = 240.dp, Modifier.padding(start = ContentStart, top = 560.dp)) {
+            repeat(5) { Box(Modifier.size(WideCardWidth, WideCardHeight).skeletonBlock(sheen, RoundedCornerShape(14.dp))) }
         }
-        SkeletonRow(sheen, heading = 360.dp, Modifier.padding(start = ContentStart, top = 782.dp)) {
-            repeat(10) { Box(Modifier.size(160.dp, 240.dp).skeletonBlock(sheen, RoundedCornerShape(12.dp))) }
+        serverName?.let {
+            Text(
+                "Getting your Home from $it…",
+                style = TvType.Second,
+                color = TvPalette.Muted,
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = ContentStart, end = ContentEnd, bottom = SafeY),
+            )
         }
     }
 }
@@ -85,6 +92,6 @@ fun HomeSkeleton(modifier: Modifier = Modifier, sheen: Sheen = rememberSheen(1_8
 private fun SkeletonRow(sheen: Sheen, heading: Dp, modifier: Modifier = Modifier, cards: @Composable () -> Unit) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Box(Modifier.skeletonLine(sheen, heading, 28.dp, radius = 10.dp))
-        Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(24.dp)) { cards() }
+        Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(CardGap)) { cards() }
     }
 }

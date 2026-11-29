@@ -140,7 +140,7 @@ fun HomeScreen(
 
     TvScaffold(RailSection.Home, onNavigate) {
         when {
-            state.loading && state.home == null -> HomeSkeleton()
+            state.loading && state.home == null -> HomeSkeleton(serverName = server?.server?.name)
             state.home == null && state.error != null -> ErrorState(state.error.orEmpty(), vm::retry, title = "Couldn't load Home")
             state.home != null -> {
                 val home = state.home!!

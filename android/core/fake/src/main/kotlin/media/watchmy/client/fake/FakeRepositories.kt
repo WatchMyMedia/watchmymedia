@@ -76,7 +76,7 @@ private suspend fun latency() {
  * feature. A fake server at a lower level hides what its level lacks, as a
  * real one does.
  */
-const val FAKE_SERVER_API_LEVEL = 35
+const val FAKE_SERVER_API_LEVEL = 36
 
 /** The asset URL of one of the fakes' fictional backdrops ([FakeData.backdrop]); null for any other path. */
 fun fakeArtUrl(path: String?): String? =
@@ -84,8 +84,18 @@ fun fakeArtUrl(path: String?): String? =
 
 val LivingRoom = Server("srv-living", "Living room server", "http://192.168.1.20:27587", "0.9.3", FAKE_SERVER_API_LEVEL)
 val OfficeMini = Server("srv-office", "Office Mac mini", "http://office-mini.local:27587", "0.9.1", FAKE_SERVER_API_LEVEL)
-/** Open to the internet, so password sign-in needs a browser check: the phone pairs instead. */
-val RemoteHome = Server("srv-remote", "home.watchmy.media", "https://home.watchmy.media", "0.9.3", FAKE_SERVER_API_LEVEL, turnstile = true)
+/** Open to the internet, so password sign-in needs a browser check: the phone pairs instead. Someone has a passkey for it, which works on its page. */
+val RemoteHome = Server("srv-remote", "home.watchmy.media", "https://home.watchmy.media", "0.9.3", FAKE_SERVER_API_LEVEL, turnstile = true, passkeys = true)
+
+/**
+ * At an https name with passkeys and no browser check: sign-in offers Sign in
+ * with a passkey beside the password. Not on the list; the server picker
+ * finds it at media.example.com.
+ */
+val MediaServer = Server("srv-media", "Media server", "https://media.example.com", "0.9.3", FAKE_SERVER_API_LEVEL, passkeys = true)
+
+/** A server from before passkeys, which offers none. Not on the list; the server picker finds it at old-nas.local. */
+val OldNas = Server("srv-old-nas", "Old NAS", "http://old-nas.local:27587", "0.9.0", media.watchmy.client.model.PASSKEYS_API_LEVEL - 1)
 
 /** Registered and signed in, with a small library of its own ([FakeCabin]). */
 val Cabin = Server("srv-cabin", "Cabin server", "http://192.168.4.31:27587", "0.9.3", FAKE_SERVER_API_LEVEL)
@@ -181,7 +191,7 @@ class FakeServerRepository(signedIn: Boolean = true, several: Boolean = true) : 
         latency()
         val a = address.trim()
         if (a.isEmpty() || a.contains(' ')) throw ApiException(null, "That doesn't look like a server address.")
-        val found = listOf(LivingRoom, OfficeMini, RemoteHome, Cabin, Den).firstOrNull { a in it.baseUrl } ?: LivingRoom
+        val found = listOf(LivingRoom, OfficeMini, RemoteHome, Cabin, Den, MediaServer, OldNas).firstOrNull { a in it.baseUrl } ?: LivingRoom
         if (found.id in unreachable) throw ApiException(null, "Couldn't reach $a. Check the address and that the server is running.")
         return found
     }
@@ -245,7 +255,9 @@ class FakeAuthRepository(signedIn: Boolean = true, private val servers: FakeServ
     override fun pair(): Flow<PairingState> = flow {
         emit(PairingState.Starting)
         latency()
-        val code = PairingCode("KQ7F2W", System.currentTimeMillis() + 10 * 60_000L, "http://192.168.1.20:27587/link?code=KQ7F2W", 2_000)
+        // The link page of the server in use, as the real one sends its own.
+        val base = servers?.current?.value?.server?.baseUrl ?: LivingRoom.baseUrl
+        val code = PairingCode("KQ7F2W", System.currentTimeMillis() + 10 * 60_000L, "$base/link?code=KQ7F2W", 2_000)
         emit(PairingState.Waiting(code))
         delay(8_000)
         signedIn(sam)

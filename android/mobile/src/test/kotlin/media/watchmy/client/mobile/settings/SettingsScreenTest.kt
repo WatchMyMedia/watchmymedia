@@ -1,5 +1,6 @@
 package media.watchmy.client.mobile.settings
 
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsEnabled
@@ -14,10 +15,16 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import media.watchmy.client.fake.FakeAppServices
 import media.watchmy.client.fake.FakePreferencesRepository
+import media.watchmy.client.fake.MediaServer
+import media.watchmy.client.fake.OldNas
 import media.watchmy.client.fake.fakeLatencyMs
+import kotlinx.coroutines.runBlocking
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.AppServices
+import media.watchmy.client.model.PasskeyWords
 import media.watchmy.client.model.PreferencesRepository
+import media.watchmy.client.model.Server
+import media.watchmy.client.model.User
 import media.watchmy.client.model.ServerFeatures
 import media.watchmy.client.model.SettingsGroup
 import media.watchmy.client.model.settingsTheServerLacks
@@ -31,6 +38,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Settings as groups on a phone. */
@@ -152,6 +160,43 @@ class SettingsScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText("Sam's Pixel is signed out").assertExists()
         compose.onNodeWithText("Sign out Sam's Pixel?").assertDoesNotExist()
+    }
+
+    @Test fun `Passkeys sits under Change password and opens the server's account page at an https name`() {
+        val services = Services()
+        on(services, MediaServer)
+        show(services, open = SettingsGroup.Account)
+        val password = compose.onNodeWithText("Change password").getUnclippedBoundsInRoot().top
+        val row = compose.onNode(hasText(PasskeyWords.ROW) and hasClickAction())
+        assertTrue("under Change password", row.getUnclippedBoundsInRoot().top > password)
+        compose.onNodeWithText(PasskeyWords.ROW_LINE).assertExists()
+        row.performScrollTo().performClick()
+        // No browser with Custom Tabs here, so it opens as a link does: the server's own Account & devices.
+        val opened = shadowOf(compose.activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, opened.action)
+        assertEquals("https://media.example.com/settings/account", opened.dataString)
+    }
+
+    @Test fun `at an address by number Passkeys says why it can't be used, and can't be tapped`() {
+        show(open = SettingsGroup.Account)
+        compose.onNodeWithText(PasskeyWords.ROW_UNUSABLE).assertExists()
+        compose.onNode(hasText(PasskeyWords.ROW) and hasClickAction()).assertDoesNotExist()
+        compose.onNodeWithText(PasskeyWords.ROW_LINE).assertDoesNotExist()
+    }
+
+    @Test fun `a server from before passkeys has no Passkeys row`() {
+        val services = Services()
+        on(services, OldNas)
+        show(services, open = SettingsGroup.Account)
+        compose.onNodeWithText("Change password").assertExists()
+        compose.onNodeWithText(PasskeyWords.ROW).assertDoesNotExist()
+        compose.onNodeWithText(PasskeyWords.ROW_UNUSABLE).assertDoesNotExist()
+    }
+
+    /** Puts [server] in use on the fakes, signed in. */
+    private fun on(services: Services, server: Server) {
+        runBlocking { services.fake.servers.select(server) }
+        services.fake.servers.signIn(User(1, "Sam", true))
     }
 
     @Test fun `About says which settings an older server is too old for`() {

@@ -45,7 +45,7 @@ internal class RealServerRepository(
             val base = queue.removeFirst()
             try {
                 val info = SystemApi(base, http.probeClient).getServer()
-                val server = Server(info.id, info.name, base, info.version, info.apiLevel.toInt(), info.setupRequired, info.turnstile)
+                val server = Server(info.id, info.name, base, info.version, info.apiLevel.toInt(), info.setupRequired, info.turnstile, info.passkeys == true)
                 if (server.tooOld) throw ServerTooOldException(server)
                 return server
             } catch (e: CancellationException) {
@@ -84,6 +84,7 @@ internal class RealServerRepository(
                 apiLevel = server.apiLevel,
                 setupRequired = server.setupRequired,
                 turnstile = server.turnstile,
+                passkeys = server.passkeys,
                 lastUsedAtMs = now,
             )
             s.copy(servers = listOf(entry) + s.servers.filter { it.id != server.id }, currentId = server.id)
@@ -93,7 +94,8 @@ internal class RealServerRepository(
     /**
      * Brings the server in use's version and API level up to date (GET
      * /api/server), so a server upgraded since it was chosen gets what its
-     * new level brings, such as Automatic quality. Throws when it can't be reached.
+     * new level brings, such as Automatic quality, and whether it has
+     * passkeys now, for the next sign-in. Throws when it can't be reached.
      * The answer is dropped when something newer came first: another
      * sign-in (which asks again), or choosing the server again with what a
      * fresh probe said. An older answer must not put back an older level.
@@ -106,7 +108,7 @@ internal class RealServerRepository(
         store.update { s ->
             s.withServer(current.id) {
                 val changed = store.revision != revision || it.name != current.name || it.version != current.version || it.apiLevel != current.apiLevel
-                if (changed) it else it.copy(name = info.name, version = info.version, apiLevel = info.apiLevel.toInt())
+                if (changed) it else it.copy(name = info.name, version = info.version, apiLevel = info.apiLevel.toInt(), passkeys = info.passkeys == true)
             }
         }
     }
@@ -124,6 +126,7 @@ internal class RealServerRepository(
         var name = target.name
         var version = target.version
         var apiLevel = target.apiLevel
+        var passkeys = target.passkeys
         if (ask) {
             val info = withTimeoutOrNull(SWITCH_ASK_MS) {
                 try {
@@ -138,6 +141,7 @@ internal class RealServerRepository(
             name = info.name
             version = info.version
             apiLevel = info.apiLevel.toInt()
+            passkeys = info.passkeys == true
         } else if (target.toServer().tooOld) {
             return ServerSwitch.TooOld
         }
@@ -151,7 +155,7 @@ internal class RealServerRepository(
                 return@updateAndSave s
             }
             signedIn = kept.account != null
-            val entry = kept.copy(name = name, version = version, apiLevel = apiLevel, lastUsedAtMs = now)
+            val entry = kept.copy(name = name, version = version, apiLevel = apiLevel, passkeys = passkeys, lastUsedAtMs = now)
             s.copy(servers = listOf(entry) + s.servers.filter { it.id != serverId }, currentId = serverId)
         }
         // Another server is in use: what the others said was for the search this one left.

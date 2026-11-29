@@ -24,6 +24,7 @@
 package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.ActivitySettings
+import media.watchmy.client.core.api.models.ChallengeUpdate
 import media.watchmy.client.core.api.models.SubtitlesUpdate
 import media.watchmy.client.core.api.models.TurnstileUpdate
 import media.watchmy.client.core.api.models.UploadUpdate
@@ -40,6 +41,7 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param activity
  * @param backupKeep
+ * @param challenge
  * @param hwDevice Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index.
  * @param hwaccel
  * @param listsMdblistKey New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22).
@@ -62,6 +64,9 @@ data class UpdateSettingsInputBody (
 
     @SerialName(value = "backupKeep")
     val backupKeep: kotlin.Long? = null,
+
+    @SerialName(value = "challenge")
+    val challenge: ChallengeUpdate? = null,
 
     /* Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index. */
     @SerialName(value = "hwDevice")

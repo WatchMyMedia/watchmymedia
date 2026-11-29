@@ -35,6 +35,7 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param password The new password; the account's existing password is not needed.
+ * @param removePasskeys Also remove the account's passkeys, for an account someone else may have got into. Absent keeps them.
  */
 @Serializable
 
@@ -42,7 +43,11 @@ data class ResetUserPasswordInputBody (
 
     /* The new password; the account's existing password is not needed. */
     @SerialName(value = "password")
-    val password: kotlin.String
+    val password: kotlin.String,
+
+    /* Also remove the account's passkeys, for an account someone else may have got into. Absent keeps them. */
+    @SerialName(value = "removePasskeys")
+    val removePasskeys: kotlin.Boolean? = null
 
 ) {
 

@@ -37,6 +37,9 @@ object PhoneIcons {
     val Lines = stroke("M4 6h16M4 12h16M4 18h10")
     /** Change password: a padlock. */
     val Lock = stroke("M6 11h12v9H6z", "M8 11V8a4 4 0 0 1 8 0v3")
+    /** A passkey: a key's ring, and its shaft with two teeth. */
+    val Passkey = stroke("M3 15.5a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0", "M10.8 12.2 20 3M16 7l2.5 2.5M19 4l2.5 2.5")
+
     /** Sign out: an arrow leaving a door. */
     val SignOut = stroke("M15 4h4v16h-4", "M10 8l-4 4 4 4M6 12h10")
 

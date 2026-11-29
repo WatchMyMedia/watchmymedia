@@ -34,18 +34,19 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * @param current
  * @param new
+ * @param current Your current password. Leave it out within ten minutes of confirming it's you with a passkey (confirmPasskey).
  */
 @Serializable
 
 data class ChangePasswordInputBody (
 
-    @SerialName(value = "current")
-    val current: kotlin.String,
-
     @SerialName(value = "new")
-    val new: kotlin.String
+    val new: kotlin.String,
+
+    /* Your current password. Leave it out within ten minutes of confirming it's you with a passkey (confirmPasskey). */
+    @SerialName(value = "current")
+    val current: kotlin.String? = null
 
 ) {
 

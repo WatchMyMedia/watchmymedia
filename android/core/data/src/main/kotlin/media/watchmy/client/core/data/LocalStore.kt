@@ -69,6 +69,8 @@ internal data class StoredServer(
     val apiLevel: Int,
     val setupRequired: Boolean = false,
     val turnstile: Boolean = false,
+    /** Someone has a passkey for this address ([media.watchmy.client.model.Server.passkeys]), as the server said last. */
+    val passkeys: Boolean = false,
     val lastUsedAtMs: Long = 0,
     /** Who signed in here last; kept after signing out for the server list. */
     val lastUserName: String? = null,
@@ -89,7 +91,7 @@ internal data class StoredServer(
      */
     val newEpisodesOff: List<Long> = emptyList(),
 ) {
-    fun toServer() = Server(id, name, baseUrl, version, apiLevel, setupRequired, turnstile)
+    fun toServer() = Server(id, name, baseUrl, version, apiLevel, setupRequired, turnstile, passkeys)
 
     fun toSaved() = SavedServer(toServer(), account?.userName ?: lastUserName, account != null, lastUsedAtMs, account?.userId)
 }

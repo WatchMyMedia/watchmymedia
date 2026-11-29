@@ -1,6 +1,9 @@
 package media.watchmy.client.tv.home
 
+import media.watchmy.client.model.BrowseItem
 import media.watchmy.client.model.ContinueItem
+import media.watchmy.client.model.ItemKind
+import media.watchmy.client.model.moreToWatch
 import media.watchmy.client.model.Hero
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
@@ -8,12 +11,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** What Home leads with, and the rows that follow it. */
+/** What Home leads with, the rows that follow it, and More to watch under it. */
 class HomeLeadTest {
     private fun item(id: Long) = ContinueItem(
         ContinueItem.Kind.Movie, "Film $id", null, null, null, null, fileId = id, movieId = id, showId = null, episodeId = null,
         season = null, episode = null, positionMs = 600_000, durationMs = 6_000_000,
     )
+
+    private fun film(id: Long) = BrowseItem(ItemKind.Movie, id, 1, "Film $id", 2025, "", emptyList(), null, null, null, null, false, false, null, false, null, null, 112, null)
 
     private val hero = Hero(Hero.Kind.Movie, "Recently added", "The Salt Road", "2025 · 1 h 52 min", "", null, null, null, 9, null, 90)
     private val added = ScreenRow("added", RowStyle.Wide, "Recently added")
@@ -43,6 +48,24 @@ class HomeLeadTest {
         assertEquals("The Long Dark", episodeName("The Long Dark"))
         assertNull(episodeName("S02E01"))
         assertNull(episodeName(null))
+    }
+
+    @Test
+    fun `More to watch under the lead starts with Continue watching's next title, and leaves the lead out`() {
+        val cw = ScreenRow("cw", RowStyle.Continue, "Continue watching", continueItems = listOf(item(1), item(2)))
+        val again = ScreenRow("again", RowStyle.Continue, "Watch again", continueItems = listOf(item(1), item(3)))
+        val (lead, rows) = homeLead(hero, listOf(cw, again))
+        val cards = moreToWatch(lead!!.title, rows)
+        assertEquals(listOf("cw" to 0, "again" to 1), cards.map { it.row.id to it.index })
+        assertEquals(2L, cards[0].row.continueItems[cards[0].index].fileId)
+        assertEquals("strip:cw::f2", cards[0].focusKey)
+    }
+
+    @Test
+    fun `under the server's pick, its title is left out too`() {
+        val films = ScreenRow("films", RowStyle.Wide, "Recently released", items = listOf(film(9), film(10)))
+        val (lead, rows) = homeLead(hero, listOf(films))
+        assertEquals(listOf(1), moreToWatch(lead!!.title, rows).map { it.index })
     }
 
     @Test

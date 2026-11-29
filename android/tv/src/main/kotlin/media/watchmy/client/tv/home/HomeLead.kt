@@ -1,5 +1,6 @@
 package media.watchmy.client.tv.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -15,7 +17,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import media.watchmy.client.model.ContinueItem
@@ -23,25 +30,47 @@ import media.watchmy.client.model.DeepLink
 import media.watchmy.client.model.Hero
 import media.watchmy.client.model.HomeData
 import media.watchmy.client.model.ImageSize
+import media.watchmy.client.model.HomeTitle
 import media.watchmy.client.model.LibraryRepository
+import media.watchmy.client.model.LiveChannel
+import media.watchmy.client.model.LiveClockFormat
+import media.watchmy.client.model.MORE_TO_WATCH
+import media.watchmy.client.model.MoreToWatch
 import media.watchmy.client.model.REMOVE_FROM_CONTINUE
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
+import media.watchmy.client.model.cardLine
 import media.watchmy.client.model.episodeCards
+import media.watchmy.client.model.homeTitle
+import media.watchmy.client.model.moreToWatchLine
 import media.watchmy.client.model.playRequest
+import media.watchmy.client.model.remainingLine
+import media.watchmy.client.tv.components.CardRow
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.FocusMemory
+import media.watchmy.client.tv.components.SafeY
+import media.watchmy.client.tv.components.SectionHeader
+import media.watchmy.client.tv.components.WideCardWidth
+import media.watchmy.client.tv.components.endsAt
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.focusMemory
 import media.watchmy.client.tv.components.rememberNow
+import media.watchmy.client.tv.live.TvOnNowCard
+import media.watchmy.client.tv.rows.OnFocusItem
+import media.watchmy.client.tv.rows.RowCard
+import media.watchmy.client.tv.rows.StripCard
 import media.watchmy.client.tv.rows.TvRowActions
+import media.watchmy.client.tv.rows.rowCard
 import media.watchmy.client.ui.InPlace
+import media.watchmy.client.ui.ShowsLiveChannels
+import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.imageFor
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
+import media.watchmy.client.ui.components.rememberLiveNow
 
 /**
  * What Home's first screen leads with, on its own, before the rows: the
@@ -54,12 +83,17 @@ internal sealed interface HomeLead {
     /** The focus key of the main button, where Home's focus starts. */
     val key: String
 
+    /** What it is of, which More to watch leaves out. */
+    val title: HomeTitle
+
     data class Resume(val item: ContinueItem) : HomeLead {
         override val key: String get() = LEAD_RESUME
+        override val title: HomeTitle get() = item.homeTitle
     }
 
     data class Pick(val hero: Hero) : HomeLead {
         override val key: String get() = if (hero.fileId != null) "hero:play" else "hero:open"
+        override val title: HomeTitle get() = hero.homeTitle
     }
 }
 
@@ -88,13 +122,19 @@ internal fun homeLead(hero: Hero?, rows: List<ScreenRow>): LeadAndRows {
 /** The lead for Home from servers without rows: Continue watching's first title, else the server's pick. */
 internal fun HomeData.fixedLead(): HomeLead? = continueWatching.firstOrNull()?.let(HomeLead::Resume) ?: hero?.let(HomeLead::Pick)
 
-/** Where the lead's words start from the top, so it sits in the middle of the screen with the next row's name below. */
-internal val LeadTop = 286.dp
+/** Where the lead's words start from the top: under the clock. */
+private val LeadColumnTop = SafeY + 36.dp
+
+/** Where More to watch starts from the top, under the lead's buttons. */
+private val MoreTop = 560.dp
 
 /**
  * Home's first screen: the lead's picture filling the screen, faded from the
- * left and the bottom, and over it what the lead is ([LeadPanel]). The
- * caller draws the next row's name along the foot.
+ * left and the bottom, and over it what the lead is ([LeadPanel]), under the
+ * clock. [more] is More to watch under it, over plain ground: the picture
+ * fades into it by the middle of the screen, and the lead says one line
+ * about itself so the cards keep their place. The caller draws the next
+ * row's name along the foot.
  */
 @Composable
 internal fun LeadScreen(
@@ -106,6 +146,7 @@ internal fun LeadScreen(
     modifier: Modifier = Modifier,
     buttons: Modifier = Modifier,
     onRemoved: () -> Unit = {},
+    more: (@Composable () -> Unit)? = null,
 ) {
     val picture = when (lead) {
         is HomeLead.Resume -> lead.item.let { library.imageFor(it.where, it.stillPath ?: it.backdropPath, ImageSize.W1280) }
@@ -117,8 +158,61 @@ internal fun LeadScreen(
     }
     Box(modifier.fillMaxSize()) {
         RowBackdrop(picture, seed)
-        LeadPanel(lead, home, memory, actions, Modifier.padding(start = ContentStart, top = LeadTop).width(1100.dp), buttons, onRemoved)
+        if (more != null) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.26f to Color.Transparent, 0.46f to WmmColors.Ground.copy(alpha = 0.86f), 0.58f to WmmColors.Ground)))
+        LeadPanel(lead, home, memory, actions, Modifier.padding(start = ContentStart, top = LeadColumnTop).width(1100.dp), buttons, onRemoved, short = more != null)
+        if (more != null) Box(Modifier.padding(top = MoreTop)) { more() }
     }
+}
+
+/** A card's focus key in More to watch: `strip:<row id>:<card key>`, so focus comes back to it in its place. */
+internal val MoreToWatch.focusKey: String get() = "strip:${row.id}:$key"
+
+/**
+ * More to watch: a card from each of Home's rows ([moreToWatch]), each as
+ * its row draws it and doing what it does there, OK and Hold OK alike, with
+ * its row's name on its picture and its own line under its title, since the
+ * lead above stays as it is. Live TV's card is its first [channels] (those
+ * available). [onFocusCard] hears the focus key of the card that takes focus.
+ */
+@Composable
+internal fun MoreToWatchStrip(
+    cards: List<MoreToWatch>,
+    channels: List<LiveChannel>,
+    liveListings: Boolean,
+    library: LibraryRepository,
+    memory: FocusMemory,
+    actions: TvRowActions,
+    onWatchLive: (LiveChannel) -> Unit,
+    onFocusCard: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val now = rememberLiveNow()
+    val format = rememberLiveClockFormat()
+    if (cards.any { it.row.style == RowStyle.Live }) ShowsLiveChannels()
+    val onFocusItem: OnFocusItem = remember(onFocusCard) { { _, key -> onFocusCard(key) } }
+    Column(modifier) {
+        SectionHeader(MORE_TO_WATCH, modifier = Modifier.semantics(mergeDescendants = true) { heading() })
+        CardRow(Modifier.semantics { contentDescription = MORE_TO_WATCH }) {
+            itemsIndexed(cards, key = { _, card -> card.focusKey }) { i, card ->
+                val focus = Modifier.rowCard(memory, card.focusKey, i, onFocusItem)
+                if (card.row.style == RowStyle.Live) {
+                    channels.firstOrNull()?.let { channel ->
+                        TvOnNowCard(channel, now, { onWatchLive(channel) }, focus.width(WideCardWidth), strip = StripCard(if (liveListings) "On now" else "Live TV", live = true))
+                    }
+                } else {
+                    RowCard(card.row, card.index, library, actions, focus, strip = StripCard(card.label, card.line(now, format)))
+                }
+            }
+        }
+    }
+}
+
+/** What a card says under its title in More to watch. */
+private fun MoreToWatch.line(now: Long, format: LiveClockFormat): String? = when (row.style) {
+    RowStyle.Continue -> row.continueItems[index].let { c -> listOfNotNull(c.remainingLine, endsAt(c.remainingMs, now, format), c.where.cardLine(resumes = true)).joinToString(" · ") }
+    RowStyle.Episode -> row.episodes[index].moreToWatchLine()
+    RowStyle.Poster, RowStyle.Wide -> row.items[index].moreToWatchLine(row)
+    RowStyle.Live -> null
 }
 
 /**
@@ -137,24 +231,26 @@ internal fun LeadPanel(
     modifier: Modifier = Modifier,
     buttons: Modifier = Modifier,
     onRemoved: () -> Unit = {},
+    /** Over More to watch: the short panel ([HomeFocusPanel]), its buttons a little closer. */
+    short: Boolean = false,
 ) {
     Column(modifier) {
         when (lead) {
-            is HomeLead.Resume -> ResumeLead(lead.item, memory, actions, onRemoved, buttons)
-            is HomeLead.Pick -> PickLead(lead.hero, home, memory, actions, buttons)
+            is HomeLead.Resume -> ResumeLead(lead.item, memory, actions, onRemoved, buttons, short)
+            is HomeLead.Pick -> PickLead(lead.hero, home, memory, actions, buttons, short)
         }
     }
 }
 
 /** [modifier] is the buttons' row's, which takes the page's ▲ ▼. */
 @Composable
-private fun ResumeLead(item: ContinueItem, memory: FocusMemory, actions: TvRowActions, onRemoved: () -> Unit, modifier: Modifier = Modifier) {
+private fun ResumeLead(item: ContinueItem, memory: FocusMemory, actions: TvRowActions, onRemoved: () -> Unit, modifier: Modifier = Modifier, short: Boolean = false) {
     val now by rememberNow()
     val format = rememberLiveClockFormat()
     val focus = remember(item, now, format) { continueFocus(item, now, format) }
     var removeFocused by remember { mutableStateOf(false) }
-    HomeFocusPanel(focus)
-    Row(modifier.padding(top = 36.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+    HomeFocusPanel(focus, short = short)
+    Row(modifier.padding(top = if (short) 30.dp else 36.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         TvButton("Resume", { actions.onPlay(item.playRequest()) }, Modifier.focusMemory(memory, LEAD_RESUME), style = TvButtonStyle.Primary, icon = WmmIcons.Play, growFrom = TransformOrigin(0f, 0.5f))
         TvButton(if (item.movieId != null && item.showId == null) "Go to movie" else "Go to episode", { item.openLeadPage(actions) }, Modifier.focusMemory(memory, LEAD_OPEN))
         actions.onHideContinue?.let { hide ->
@@ -170,7 +266,7 @@ private fun ResumeLead(item: ContinueItem, memory: FocusMemory, actions: TvRowAc
     }
     // What Remove does, while it has the focus: the place is kept, and the next title takes the card.
     // Nothing is below it, so nothing moves as it comes and goes.
-    if (removeFocused) Text(LEAD_REMOVE_NOTE, style = TvType.Second, color = TvPalette.Muted, maxLines = 1, modifier = Modifier.padding(top = 18.dp))
+    if (removeFocused) Text(LEAD_REMOVE_NOTE, style = TvType.Second, color = TvPalette.Muted, maxLines = 1, modifier = Modifier.padding(top = if (short) 14.dp else 18.dp))
 }
 
 /** What Remove from Continue watching does, under the buttons while it has the focus. */
@@ -178,7 +274,7 @@ internal const val LEAD_REMOVE_NOTE = "Your place in it is kept. The next title 
 
 /** [modifier] is the buttons' row's, as [ResumeLead]'s. */
 @Composable
-private fun PickLead(hero: Hero, home: HomeData, memory: FocusMemory, actions: TvRowActions, modifier: Modifier = Modifier) {
+private fun PickLead(hero: Hero, home: HomeData, memory: FocusMemory, actions: TvRowActions, modifier: Modifier = Modifier, short: Boolean = false) {
     val focus = remember(hero) {
         HomeFocus(
             kicker = hero.kicker,
@@ -187,8 +283,8 @@ private fun PickLead(hero: Hero, home: HomeData, memory: FocusMemory, actions: T
             overview = hero.overview,
         )
     }
-    HomeFocusPanel(focus)
-    Row(modifier.padding(top = 36.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+    HomeFocusPanel(focus, short = short)
+    Row(modifier.padding(top = if (short) 30.dp else 36.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         val play = hero.playRequest(home.episodeCards)
         if (play != null) {
             TvButton("Play", { actions.onPlay(play) }, Modifier.focusMemory(memory, "hero:play"), style = TvButtonStyle.Primary, icon = WmmIcons.Play, growFrom = TransformOrigin(0f, 0.5f))

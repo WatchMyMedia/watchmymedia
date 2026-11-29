@@ -37,4 +37,5 @@ object TestTags {
     const val SIGN_IN_NAME = "sign-in-name"
     const val SIGN_IN_PASSWORD = "sign-in-password"
     const val SIGN_IN = "sign-in"
+    const val SIGN_IN_PASSKEY = "sign-in-passkey"
 }
