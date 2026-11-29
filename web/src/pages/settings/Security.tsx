@@ -10,7 +10,7 @@ import { SignInProtectionFlow } from './security/SignInFlow'
  */
 export function SecuritySettings() {
   const page = useSettingsPage()
-  if (page?.kind === 'flow') return <SignInProtectionFlow step={page.params.step} />
+  if (page?.kind === 'flow') return <SignInProtectionFlow step={page.params.step} rest={page.params.rest} />
   return (
     <ServerOnly tab="security">
       <SecurityHub />

@@ -4,12 +4,11 @@ import { settingsQuery, useUpdateSettings } from '../../../api/settings'
 import { visibleConfirmationError } from '../../../api/withConfirm'
 import { Button, Card, HubPage, ItemRow, LoadingRows, Message, Pill, SaveNote, Section, Switch } from '../../../components/settings/Frame'
 import { errorText, useAway, useGo, useInstantSave } from '../../../components/settings/hooks'
-import { remoteAdminRefusal, whereYouAre } from '../../../lib/securitySettings'
-import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
+import { checksUsed, protectionHref, remoteAdminRefusal, whereYouAre } from '../../../lib/securitySettings'
+import { settingsCrumbs } from '../../../lib/settingsRoutes'
+import { CHECKS, checkProvider, otherCheck, type CheckProvider } from '../../../lib/signInCheck'
 import { noteTurnedOff, setLeavingFlow, useTurnedOffNotice } from './store'
 import { TurnOffProtectionDialog, TurnOffRemoteAdminDialog } from './TurnOffDialogs'
-
-const flowHref = (step: string) => settingsHref('security', 'sign-in-protection', step)
 
 /**
  * Settings › Security: where this browser is and what that means,
@@ -26,8 +25,8 @@ export function SecurityHub() {
       title="Security"
       lede="Who can sign in, and where admins can change the server’s settings from."
       banner={turnedOff && (
-        <Message tone="ok" title="Sign-in protection is off" actions={<Button small variant="quiet" onClick={() => noteTurnedOff(false)}>Dismiss</Button>}>
-          The sign-in page no longer shows the Cloudflare check, and TV and phone apps can sign in with a password again.
+        <Message tone="ok" title="Sign-in protection is off" actions={<Button small variant="quiet" onClick={() => noteTurnedOff(null)}>Dismiss</Button>}>
+          The sign-in page no longer shows the {CHECKS[turnedOff].company} check, and TV and phone apps can sign in with a password again.
         </Message>
       )}
     >
@@ -65,47 +64,63 @@ function WhereYouAre() {
 function SignInProtection() {
   const go = useGo()
   const settings = useQuery(settingsQuery)
-  const ts = settings.data!.turnstile
+  const ch = settings.data!.challenge ?? { enabled: false, fromConfig: false, disabled: false }
+  const check = checkProvider(ch.provider)
   const [turningOff, setTurningOff] = useState(false)
-  const open = (step: string) => { noteTurnedOff(false); go(flowHref(step)) }
-  const pill = ts.disabled ? <Pill tone="warn">Off in config</Pill> : ts.enabled ? <Pill tone="ok">On</Pill> : <Pill>Off</Pill>
-  const control = ts.fromConfig ? null : ts.enabled ? (
-    <>
-      <Button small onClick={() => open('try')}>Try it</Button>
-      <Button small guarded onClick={() => open('keys')}>Change keys</Button>
+  const open = (to: CheckProvider | null, step: string) => { noteTurnedOff(null); go(protectionHref(to, step)) }
+  const used = ch.enabled ? checksUsed(ch) : null
+  const pill = ch.disabled ? <Pill tone="warn">Off in config</Pill> : ch.enabled ? <Pill tone="ok">On</Pill> : <Pill>Off</Pill>
+  // While a check is on, its four actions sit on a line of their own under
+  // the description, which beside them would be squeezed to a narrow column.
+  const actions = !ch.fromConfig && ch.enabled && check && (
+    <div className="mt-3 flex flex-wrap gap-2">
+      <Button small onClick={() => open(check, 'try')}>Try it</Button>
+      <Button small guarded onClick={() => open(check, 'keys')}>Change keys</Button>
+      <Button small guarded onClick={() => open(otherCheck(check), 'get')}>Switch to {CHECKS[otherCheck(check)].title}</Button>
       <Button small variant="danger" guarded onClick={() => setTurningOff(true)}>Turn off</Button>
-    </>
-  ) : ts.disabled ? (
-    ts.siteKey ? <Button small variant="danger" guarded onClick={() => setTurningOff(true)}>Remove keys</Button> : null
+    </div>
+  )
+  const control = ch.fromConfig || actions ? null : ch.disabled ? (
+    ch.siteKey ? <Button small variant="danger" guarded onClick={() => setTurningOff(true)}>Remove keys</Button> : null
   ) : (
-    <Button small guarded onClick={() => open('get')}>Turn on</Button>
+    <Button small guarded onClick={() => open(null, 'choose')}>Turn on</Button>
   )
   return (
     <Card>
       <ItemRow
-        title="Cloudflare Turnstile"
+        title={check ? CHECKS[check].title : 'Sign-in protection'}
         pill={pill}
         detail={<>
           A check on the sign-in page that keeps scripts from guessing passwords. Worth having if this server can be reached from the internet.
-          {ts.enabled && ' While it’s on, TV and phone apps sign in by linking with a code rather than a password.'}
+          {ch.enabled && ' While it’s on, TV and phone apps sign in by linking with a code rather than a password.'}
+          {used && <span className={`mt-1 block ${used.warn ? 'text-warn' : ''}`}>{used.text} Only this server’s are counted: other sites in your Google organisation share the limit.</span>}
         </>}
         control={control}
-      />
-      {ts.fromConfig && (
+      >
+        {actions}
+      </ItemRow>
+      {ch.enabled && ch.overQuota && check && (
+        <div className="px-5 py-3">
+          <Message tone="warn" title={`${CHECKS[check].company}’s free checks for this month are used up`}>
+            Password sign-in is refused until a check passes. Link billing in Google Cloud, wait for the month to turn, or switch to {CHECKS[otherCheck(check)].title}. People already signed in, and signed-in TVs and phones, aren’t affected.
+          </Message>
+        </div>
+      )}
+      {ch.fromConfig && (
         <div className="px-5 py-3">
           <Message title="Set in config.yaml">
-            The keys come from <code>auth.turnstile</code> in config.yaml or the environment. Change them there and restart the server.
+            The keys come from <code>auth.{check ?? 'turnstile'}</code> in config.yaml or the environment. Change them there and restart the server.
           </Message>
         </div>
       )}
-      {ts.disabled && (
+      {ch.disabled && (
         <div className="px-5 py-3">
           <Message tone="warn" title="Turned off in config.yaml">
-            <code>auth.turnstile.disabled</code> is set in config.yaml or the environment, so sign-in protection stays off whatever keys are saved.
+            <code>auth.turnstile.disabled</code> or <code>auth.recaptcha.disabled</code> is set in config.yaml or the environment, so sign-in protection stays off whatever keys are saved.
           </Message>
         </div>
       )}
-      {turningOff && <TurnOffProtectionDialog onClose={() => setTurningOff(false)} onDone={() => { setTurningOff(false); noteTurnedOff(true) }} />}
+      {turningOff && check && <TurnOffProtectionDialog check={check} onClose={() => setTurningOff(false)} onDone={() => { setTurningOff(false); noteTurnedOff(check) }} />}
     </Card>
   )
 }
@@ -117,7 +132,7 @@ const GUARDED = [
   'Adding an admin, resetting a password, deleting a person',
   'Any change to a Radarr, Sonarr or Seerr connection',
   'Signing in to Plex, connecting or disconnecting a Plex server',
-  'Turning sign-in protection on or off, or changing its keys',
+  'Turning sign-in protection on or off, changing its keys, or switching which check it uses',
   'Turning admin settings away from home off',
   'The remote upload limit',
   'Backing up now, or downloading a backup',

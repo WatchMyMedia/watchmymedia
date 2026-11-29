@@ -3,25 +3,26 @@ import { visibleConfirmationError } from '../../../api/withConfirm'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { errorText } from '../../../components/settings/hooks'
 import { turnOffRefusal } from '../../../lib/securitySettings'
+import { CHECKS, type CheckProvider } from '../../../lib/signInCheck'
 
 /**
- * Turn sign-in protection off. Asks for the password away
- * from home. `onDone` runs even if the page under it has moved on, as Try
- * it's does once protection is off.
+ * Turn sign-in protection off, whichever check is on. Asks for the password
+ * away from home. `onDone` runs even if the page under it has moved on, as
+ * Try it's does once protection is off.
  */
-export function TurnOffProtectionDialog({ onClose, onStart, onDone, onFailed }: { onClose: () => void; onStart?: () => void; onDone: () => void; onFailed?: () => void }) {
+export function TurnOffProtectionDialog({ check, onClose, onStart, onDone, onFailed }: { check: CheckProvider; onClose: () => void; onStart?: () => void; onDone: () => void; onFailed?: () => void }) {
   const update = useUpdateSettings()
   return (
     <ConfirmDialog
       title="Turn off sign-in protection?"
-      lede="The sign-in page stops showing the Cloudflare check. People already signed in aren’t affected. You can turn it on again any time."
+      lede={`The sign-in page stops showing the ${CHECKS[check].company} check. People already signed in aren’t affected. You can turn it on again any time.`}
       confirmLabel="Turn off"
       guarded
       busy={update.isPending}
       error={update.isError && visibleConfirmationError(update.error) ? turnOffRefusal(update.error) : undefined}
       onConfirm={() => {
         onStart?.()
-        update.mutateAsync({ turnstile: { siteKey: '' } }).then(onDone, () => onFailed?.())
+        update.mutateAsync({ challenge: { siteKey: '' } }).then(onDone, () => onFailed?.())
       }}
       onClose={onClose}
     />

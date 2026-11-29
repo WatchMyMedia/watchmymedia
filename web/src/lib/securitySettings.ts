@@ -1,64 +1,130 @@
 // The rules of Settings › Security: where this
-// browser is, the steps of Turn on sign-in protection, and the words for
-// every refusal the server can give.
+// browser is, the steps of Turn on sign-in protection with either check, and
+// the words for every refusal the server can give.
 
 import { ApiError } from '../api/client'
 import { errorText } from '../components/settings/hooks'
 import { resolveStep, type FlowStep } from './flowSteps'
+import { settingsHref } from './settingsRoutes'
+import { CHECKS, checkProvider, otherCheck, type CheckProvider } from './signInCheck'
 
-export const TURNSTILE_STEPS: readonly FlowStep[] = [
+/** Choose a check comes first; the rest follow for the check chosen. */
+export const PROTECTION_STEPS: readonly FlowStep[] = [
+  { key: 'choose', label: 'Choose a check' },
   { key: 'get', label: 'Get keys' },
   { key: 'keys', label: 'Enter keys', guarded: true },
   { key: 'try', label: 'Try it' },
   { key: 'on', label: 'On' },
 ]
 
-export type TurnstileFlowState = {
-  /** Keys are saved (from an earlier visit, or this one). */
-  hasKeys: boolean
+export type ProtectionAddress = { check: CheckProvider | null; step?: string }
+
+/**
+ * What a sign-in protection address asks for. It is
+ * `sign-in-protection/<check>/<step>`; addresses from before there were two
+ * checks, `sign-in-protection/<step>`, name no check. `step` and `rest` are
+ * the address's first segment after sign-in-protection and the remainder.
+ */
+export function protectionAddress(step: string | undefined, rest: string | undefined): ProtectionAddress {
+  const check = checkProvider(step)
+  if (!check) return { check: null, step }
+  return { check, step: rest?.split('/')[0] || undefined }
+}
+
+/** The address of a step: Choose names no check, the others name theirs. */
+export function protectionHref(check: CheckProvider | null, step: string) {
+  if (step === 'choose' || !check) return settingsHref('security', 'sign-in-protection', 'choose')
+  return settingsHref('security', 'sign-in-protection', check, step)
+}
+
+export type ProtectionState = {
+  /** The check whose keys are saved, from an earlier visit or this one. */
+  saved: CheckProvider | null
   /** Protection is on now. */
   enabled: boolean
-  /** "I have my keys" was pressed in this visit. */
-  gotKeys: boolean
+  /** The check "I have my keys" was pressed for in this visit. */
+  gotKeys: CheckProvider | null
   /** The check turned green and "It works, finish" was pressed. */
   tried: boolean
 }
 
 /**
- * The step a sign-in protection address opens. Get keys is done once keys
- * are saved or the admin said they have them; Enter keys once protection is
- * on; Try it once the check passed. A later step whose earlier ones aren't
- * done opens the first that isn't.
+ * The check and step a sign-in protection address opens. An address without
+ * a check opens the one whose keys are saved, or Choose a check while there
+ * are none. For a check: Get keys is done once its keys are saved or the
+ * admin said they have them; Enter keys once it's on; Try it once the check
+ * passed. A later step whose earlier ones aren't done opens the first that
+ * isn't, so a switch to the other check starts at its Get keys.
  */
-export function resolveTurnstileStep(requested: string | undefined, s: TurnstileFlowState): FlowStep {
-  return resolveStep(TURNSTILE_STEPS, requested, (key) => {
-    if (key === 'get') return s.hasKeys || s.gotKeys
-    if (key === 'keys') return s.enabled
-    if (key === 'try') return s.enabled && s.tried
+export function resolveProtection(address: ProtectionAddress, s: ProtectionState): { check: CheckProvider | null; step: FlowStep } {
+  const check = address.check ?? s.saved
+  if (!check) return { check: null, step: PROTECTION_STEPS[0] }
+  const mine = s.saved === check
+  const step = resolveStep(PROTECTION_STEPS, address.step, (key) => {
+    if (key === 'choose') return true
+    if (key === 'get') return mine || s.gotKeys === check
+    if (key === 'keys') return mine && s.enabled
+    if (key === 'try') return mine && s.enabled && s.tried
     return false
   })
+  return { check, step }
 }
 
 export type KeysRefusal = { field?: 'site' | 'secret'; title?: string; text: string }
 
+/** Where each check's keys are copied from, and how they start. */
+const KEYS_FROM: Record<CheckProvider, { keys: string; secret: string; start: string }> = {
+  turnstile: { keys: 'the site key and the secret key from the widget’s page in Cloudflare', secret: 'Copy the secret key again from the widget’s page.', start: '0x' },
+  recaptcha: { keys: 'the site key and the legacy secret key from the key’s Integration tab in Google Cloud (Use legacy key)', secret: 'Copy the legacy secret key again from the key’s Integration tab › Use legacy key.', start: '6L' },
+}
+
 /**
- * Saving the keys was refused. Nothing is saved in any of these, so each
- * says that sign-in works as before.
+ * Saving the keys for `check` was refused. Nothing is saved in any of these,
+ * so each says that sign-in works as before.
  */
-export function keysRefusal(error: unknown): KeysRefusal {
+export function keysRefusal(error: unknown, check: CheckProvider): KeysRefusal {
+  const { company, product, title } = CHECKS[check]
+  const from = KEYS_FROM[check]
   if (error instanceof ApiError) {
     const m = error.message
+    const other = /look like (turnstile|recaptcha) keys/i.exec(m)
     if (error.status === 422 && /secret key was refused/i.test(m))
-      return { field: 'secret', title: 'Cloudflare didn’t accept the secret key', text: 'Nothing was saved, and sign-in works as before. Copy the secret key again from the widget’s page. It starts with 0x.' }
+      return { field: 'secret', title: `${company} didn’t accept the secret key`, text: `Nothing was saved, and sign-in works as before. ${from.secret} It starts with ${from.start}.` }
     if (error.status === 422 && /enter the secret key/i.test(m)) return { field: 'secret', text: 'Enter the secret key too.' }
-    if (error.status === 422 && /look like a turnstile key/i.test(m))
-      return { title: 'Those don’t look like Turnstile keys', text: 'Nothing was saved, and sign-in works as before. Copy the site key and the secret key from the widget’s page in Cloudflare. Both start with 0x.' }
-    if (error.status === 503 && /reach cloudflare/i.test(m))
-      return { title: 'Couldn’t reach Cloudflare to check the keys', text: 'Nothing was saved. Check the server’s internet connection and try again.' }
+    if (error.status === 422 && other) {
+      const theirs = checkProvider(other[1].toLowerCase()) ?? otherCheck(check)
+      return {
+        title: `Those look like ${CHECKS[theirs].product} keys`,
+        text: `Nothing was saved, and sign-in works as before. You chose ${title}: copy ${from.keys}. Or go back and choose ${CHECKS[theirs].title}.`,
+      }
+    }
+    if (error.status === 422 && /look like an? (turnstile|recaptcha) key/i.test(m))
+      return { title: `Those don’t look like ${product} keys`, text: `Nothing was saved, and sign-in works as before. Copy ${from.keys}. Both start with ${from.start}.` }
+    if (error.status === 503 && /could not reach/i.test(m))
+      return { title: `Couldn’t reach ${company} to check the keys`, text: 'Nothing was saved. Check the server’s internet connection and try again.' }
     if (error.status === 503) return { title: 'Sign-in protection isn’t available on this server', text: 'Nothing was saved.' }
-    if (error.status === 409) return { title: 'Set in config.yaml', text: 'The keys come from auth.turnstile in config.yaml or the environment. Change them there and restart the server.' }
+    if (error.status === 409) return { title: 'Set in config.yaml', text: 'Sign-in protection is set in config.yaml or the environment. Change it there and restart the server.' }
   }
   return { title: 'The keys weren’t saved', text: errorText(error, 'Something went wrong, and nothing was saved. Sign-in works as before. Try again.') }
+}
+
+/** The share of a check's free monthly checks past which the hub warns. */
+export const FREE_CHECKS_WARN_AT = 0.8
+
+/**
+ * The month's count of a check with a free monthly limit, for the hub:
+ * "About 1,240 of Google's 10,000 free checks used this month". It warns
+ * past 80% (8,000 of Google's 10,000). Null for a check without a limit.
+ */
+export function checksUsed(c: { provider?: string; checksThisMonth?: number; freeChecks?: number }): { text: string; warn: boolean } | null {
+  const check = checkProvider(c.provider)
+  if (!check || !c.freeChecks) return null
+  const used = c.checksThisMonth ?? 0
+  const n = (v: number) => v.toLocaleString('en-US')
+  return {
+    text: `About ${n(used)} of ${CHECKS[check].company}’s ${n(c.freeChecks)} free checks used this month.`,
+    warn: used > c.freeChecks * FREE_CHECKS_WARN_AT,
+  }
 }
 
 /** Turning protection off was refused. */

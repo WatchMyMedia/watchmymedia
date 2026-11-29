@@ -4,6 +4,7 @@ import { api, UNAUTHORIZED_EVENT, unwrap } from './api/client'
 import { AuthContext, type AuthState, type User } from './authContext'
 import { PasswordConfirmationHost } from './components/ConfirmPasswordDialog'
 import { changeAuthScope } from './lib/authScope'
+import { checkProvider } from './lib/signInCheck'
 import { forgetOnSignOut, noteSignedIn } from './lib/newEpisodes'
 import { forgetGrant, grantUntil, parseGrant, setGrantUntil } from './lib/passwordGrant'
 
@@ -17,8 +18,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Another tab may have confirmed; take the later end.
       const until = parseGrant(s.confirmedUntil ?? s.adminConfirmedUntil)
       if (until > grantUntil()) setGrantUntil(until, s.confirmedWith ?? 'password')
+      const provider = checkProvider(s.challenge?.provider)
+      const challenge = provider && s.challenge ? { provider, siteKey: s.challenge.siteKey } : undefined
       const common = {
-        adminAllowed: s.adminAllowed, adminLimit: s.adminLimit, onAdminNetwork: s.onAdminNetwork, turnstileSiteKey: s.turnstileSiteKey,
+        adminAllowed: s.adminAllowed, adminLimit: s.adminLimit, onAdminNetwork: s.onAdminNetwork, challenge,
         passkeys: s.passkeys ?? false, passkeysHere: s.passkeysHere ?? 0,
       }
       // Who this browser is signed in as now, for the other tabs' new-episode checks.
@@ -40,7 +43,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Signed out: the next sign-in starts new episodes from now.
       forgetOnSignOut()
       setState((s) => (s.status === 'ready' ? { ...s, status: 'login', user: null, signedInWith: undefined } : s))
-      // Sign-in may need Turnstile now, if it was turned on since.
+      // Sign-in may need a check now, if protection was turned on since.
       void refresh()
     }
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
@@ -63,14 +66,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [qc, refresh],
   )
   const login = useCallback(
-    async (name: string, password: string, turnstileToken?: string) => {
-      await enter(unwrap(await api.POST('/api/auth/login', { body: { name, password, turnstileToken } })), 'password')
+    async (name: string, password: string, challengeToken?: string) => {
+      await enter(unwrap(await api.POST('/api/auth/login', { body: { name, password, challengeToken } })), 'password')
     },
     [enter],
   )
   const setup = useCallback(
-    async (name: string, password: string, turnstileToken?: string) => {
-      await enter(unwrap(await api.POST('/api/setup', { body: { name, password, turnstileToken } })), 'setup')
+    async (name: string, password: string, challengeToken?: string) => {
+      await enter(unwrap(await api.POST('/api/setup', { body: { name, password, challengeToken } })), 'setup')
     },
     [enter],
   )

@@ -6,7 +6,7 @@ import { useAuth } from '../authContext'
 import { BrandLockup } from '../components/BrandMark'
 import { KeyIcon } from '../components/icons'
 import { usePasskeySupport } from '../components/passkeys'
-import { Turnstile } from '../components/Turnstile'
+import { SignInCheck } from '../components/SignInCheck'
 import { usePasskeySignIn } from '../components/usePasskeySignIn'
 
 /** Sign-in, or first-run admin creation when no account exists yet. */
@@ -17,16 +17,16 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  // Cloudflare Turnstile, while the server asks for it. A token works once,
-  // so every attempt gets a fresh widget.
+  // Sign-in protection's check, while the server asks for one. A token
+  // works once, so every attempt gets a fresh check.
   const [token, setToken] = useState<string | null>(null)
   const [widget, setWidget] = useState(0)
-  const siteKey = auth.turnstileSiteKey
+  const check = auth.challenge
   const setup = mode === 'setup'
   // Reached from a TV's QR code or the app's link page: say why a sign-in comes first.
   const linking = useRouterState({ select: (s) => s.location.pathname }) === '/link'
   // Passkeys show once someone has made one at this address, in a browser
-  // that can use them here. The passkey path doesn't wait for Turnstile.
+  // that can use them here. The passkey path doesn't wait for the check.
   const { support } = usePasskeySupport()
   const passkeys = !setup && !!auth.passkeys && support.ok
   const passkey = usePasskeySignIn(passkeys, auth.signedIn)
@@ -76,11 +76,11 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
             else await auth.login(name, password, token ?? undefined)
           } catch (err) {
             setError(err instanceof Error ? err.message : String(err))
-            if (siteKey) {
+            if (check) {
               setToken(null)
               setWidget((n) => n + 1)
             } else {
-              // Turnstile may have been turned on since this page loaded.
+              // Protection may have been turned on since this page loaded.
               void auth.refresh()
             }
           } finally {
@@ -119,9 +119,9 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
             <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required className={inputClass} />
           </label>
         )}
-        {siteKey && (
+        {check && (
           <div className="flex flex-col gap-1.5">
-            <Turnstile siteKey={siteKey} action={setup ? 'setup' : 'login'} onToken={setToken} resetKey={widget} />
+            <SignInCheck provider={check.provider} siteKey={check.siteKey} action={setup ? 'setup' : 'login'} onToken={setToken} resetKey={widget} />
             {passkeys && <p className="text-xs text-neutral-400">This check is for your password. A passkey doesn’t need it.</p>}
           </div>
         )}
@@ -131,7 +131,7 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
             {error}
           </p>
         )}
-        <button type="submit" disabled={busy || passkey.waiting || (!!siteKey && !token)} className="btn btn-primary btn-lg w-full">
+        <button type="submit" disabled={busy || passkey.waiting || (!!check && !token)} className="btn btn-primary btn-lg w-full">
           {busy ? '…' : setup ? 'Create admin and continue' : 'Sign in'}
         </button>
       </form>

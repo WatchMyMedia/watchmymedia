@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { components } from './api/schema'
+import type { CheckProvider } from './lib/signInCheck'
 
 export type User = components['schemas']['User']
 
@@ -10,8 +11,8 @@ export type AuthState = {
   adminAllowed: boolean
   adminLimit?: 'network' | 'https'
   onAdminNetwork?: boolean
-  /** Set while sign-in and setup need Cloudflare Turnstile. */
-  turnstileSiteKey?: string
+  /** Set while sign-in and setup need a check: which one, and its widget's site key. */
+  challenge?: { provider: CheckProvider; siteKey: string }
   /** Someone has a passkey at this address, so sign-in offers passkeys. */
   passkeys?: boolean
   /** How many of the signed-in person's passkeys work at this address. */
@@ -22,8 +23,8 @@ export type AuthState = {
 
 export type AuthContextValue = AuthState & {
   refresh: () => Promise<void>
-  login: (name: string, password: string, turnstileToken?: string) => Promise<void>
-  setup: (name: string, password: string, turnstileToken?: string) => Promise<void>
+  login: (name: string, password: string, challengeToken?: string) => Promise<void>
+  setup: (name: string, password: string, challengeToken?: string) => Promise<void>
   /** After a passkey sign-in, which the server answers as a password sign-in. */
   signedIn: (user: User) => Promise<void>
   logout: () => Promise<void>
