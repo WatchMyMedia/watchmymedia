@@ -35,7 +35,6 @@ type Neutral = {
   airDate?: string
   durationMs?: number
   positionMs?: number
-  /** Not in the cases' shape: when a title was added, which the server sends (see `added`). */
   addedAt?: string
 }
 type NeutralRow = { id: string; style: string; items?: Neutral[]; sort?: string; list?: boolean }
@@ -163,29 +162,11 @@ describe('More to watch, beyond the shared cases', () => {
   })
 })
 
-const DAY = 86_400_000
-
-/**
- * The cases give when a Recently added title arrived as its card says it
- * ("added Tuesday"); the server sends the moment (`addedAt`), and its
- * `subtitle` there is what arrived ("S03E07"). The day it names, at noon:
- * today, yesterday, or the weekday within the last week.
- */
-function added(words: string, today: string): string {
-  const day = words.replace(/^added /, '')
-  const noon = Date.parse(`${today}T12:00:00Z`)
-  const weekday = (at: number) => new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' }).format(at)
-  const back = day === 'today' ? 0 : day === 'yesterday' ? 1 : [2, 3, 4, 5, 6].find((d) => weekday(noon - d * DAY) === day)
-  if (back === undefined) throw new Error(`no day in “${words}”`)
-  return new Date(noon - back * DAY).toISOString()
-}
-
 describe('More to watch’s lines, as all three TV apps say them', () => {
   const { lines } = cases
   const clock = { now: Date.parse(lines.now), timeZone: lines.timeZone, locale: lines.locale }
   const pickOne = (r: NeutralRow, n: Neutral) => {
-    const item = n.subtitle?.startsWith('added ') ? { ...n, subtitle: undefined, addedAt: added(n.subtitle, lines.today) } : n
-    const { cards } = moreToWatch(undefined, [screenRow({ ...r, items: [item] })])
+    const { cards } = moreToWatch(undefined, [screenRow({ ...r, items: [n] })])
     expect(cards).toHaveLength(1)
     return cards[0] as MoreToWatchTitle
   }
@@ -203,9 +184,17 @@ describe('More to watch’s lines, as all three TV apps say them', () => {
     expect(moreToWatchLine(pickOne(aired.row, aired.item), clock, 'On Cabin')).toBe(`${aired.line} · On Cabin`)
   })
 
-  it('says what arrived of a show whose new episodes are watched, and older days by the date', () => {
+  it('knows a row of additions or releases by how its See all sorts, whatever its id', () => {
+    const added = { id: 'library:2:latest', style: 'poster', sort: 'added' }
+    expect(moreToWatchLine(pickOne(added, { type: 'movie', id: 12, runtimeMin: 95, addedAt: '2026-11-28T23:30:00Z' }), clock)).toBe('1 h 35 min · added yesterday')
+    const out = { id: 'library:2:out', style: 'poster', sort: 'released' }
+    expect(moreToWatchLine(pickOne(out, { type: 'movie', id: 6, releaseDate: '2026-11-21', runtimeMin: 108 }), clock)).toBe('Out Nov 21 · 1 h 48 min')
+    // Sorted another way, it is a row like any other: the year and the length.
+    expect(moreToWatchLine(pickOne({ ...added, sort: 'title' }, { type: 'movie', id: 12, year: 2024, runtimeMin: 95 }), clock)).toBe('2024 · 1 h 35 min')
+  })
+
+  it('words a day in another year with its year, and a day by the TV’s time zone', () => {
     const shows = { id: 'recentlyAddedShows', style: 'poster' }
-    expect(moreToWatchLine(pickOne(shows, { type: 'show', id: 3, subtitle: 'S03E07', addedAt: '2026-11-12T09:00:00Z' }), clock)).toBe('S03 E07 · added Nov 12')
     expect(moreToWatchLine(pickOne(shows, { type: 'show', id: 3, subtitle: 'Season 1', addedAt: '2025-12-30T09:00:00Z' }), clock)).toBe('Season 1 · added Dec 30, 2025')
     const released = { id: 'recentlyReleased', style: 'poster' }
     expect(moreToWatchLine(pickOne(released, { type: 'movie', id: 6, releaseDate: '2025-07-04' }), clock)).toBe('Out Jul 4, 2025')

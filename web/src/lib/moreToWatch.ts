@@ -241,10 +241,12 @@ function timeOfDay(at: number, clock: LineClock): string {
 const episodeCode = (season: number, episode: number) => spacedCode(seCode(season, episode))!
 const runtime = (min: number | undefined) => (min ? formatRuntime(min) : '')
 
-/** The rows of what arrived lately, whose cards say when. */
 const ADDED_ROWS = new Set(['recentlyAddedShows', 'recentlyAddedMovies', 'recentlyAdded'])
 
-/** A row of releases: Recently released, or a row sorted by release. */
+/** A row of what arrived lately, whose cards say when: Recently added, or a row whose See all sorts by when added. */
+const additions = (row: ScreenRow) => ADDED_ROWS.has(row.id) || row.seeAll?.sort === 'added'
+
+/** A row of releases: Recently released, or a row whose See all sorts by release. */
 const releases = (row: ScreenRow) => row.id === 'recentlyReleased' || row.seeAll?.sort === 'released'
 
 /** "S02 E04 · 12 min left · ends 8:24 PM", "1 h 5 min left · ends 9:17 PM": where you are, what is left and when it would end. */
@@ -273,7 +275,7 @@ function itemLine(row: ScreenRow, i: BrowseItem, clock: LineClock): string[] {
     const out = calendarDay(i.releaseDate)
     return [out ? `Out ${shortDate(out, clock)}` : '', length]
   }
-  if (ADDED_ROWS.has(row.id)) {
+  if (additions(row)) {
     const at = i.addedAt ? Date.parse(i.addedAt) : NaN
     const added = Number.isNaN(at) ? '' : `added ${dayWords(dayAt(at, clock), clock)}`
     // A show says how many of its new episodes are still to watch, else what the server says arrived ("S03 E07", "Season 1").
