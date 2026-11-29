@@ -87,6 +87,28 @@ import WMMModel
         #expect(navigator.path(for: .home) == [.onServer(cabin, .movie(id: 804))], "opened in place, from Cabin server")
     }
 
+    /// The review of 2026-11-29: More to watch's card of another server's
+    /// title said nothing of the server, where its row's card does.
+    @Test func moreToWatchsCardsOfAnotherServersTitlesSayWhereAsTheirRowsCardsDo() async throws {
+        let model = await home()
+        #expect(await eventually { row(model, "recentlyAddedMovies")?.items.contains { $0.title == "The Harbor Choir" } == true })
+        let movies = try #require(row(model, "recentlyAddedMovies"))
+        let choir = try #require(movies.items.first { $0.title == "The Harbor Choir" })
+        let card = MoreToWatchCard(row: movies, label: "Recently added", title: .item(choir))
+        #expect(model.line(of: card) == card.line() + " · On Cabin")
+        #expect(model.line(of: card).hasSuffix(try #require(model.whereLine(row: movies, card: choir.cardID))), "the words its row's card has")
+
+        let continuing = try #require(row(model, "continue"))
+        let fathoms = try #require(continuing.continueItems.first { $0.title == "Ninety Fathoms" })
+        #expect(await eventually { model.whereLine(fathoms) == "from Cabin" })
+        let now = Date()
+        #expect(model.line(of: MoreToWatchCard(row: continuing, label: "Continue watching", title: .continuing(fathoms)), now: now).hasSuffix(" · from Cabin"))
+
+        let here = try #require(movies.items.first { $0.server == nil })
+        let mine = MoreToWatchCard(row: movies, label: "Recently added", title: .item(here))
+        #expect(model.line(of: mine) == mine.line(), "the server in use's title says nothing more")
+    }
+
     @Test func aServerThatDoesntAnswerEndsTheRowsWithTryAgain() async throws {
         let model = await home()
         #expect(await eventually { model.unanswered.map(\.server.id) == [den] })

@@ -42,7 +42,7 @@ public enum MoreToWatch {
             guard cards.count < most else { break }
             guard let title = firstTitle(in: row, live: live, keeping: kept, notIn: shown) else { continue }
             shown.formUnion(title.keys)
-            cards.append(MoreToWatchCard(rowID: row.id, label: row.style == .live ? liveTitle : row.heading.title, title: title))
+            cards.append(MoreToWatchCard(row: row, label: row.style == .live ? liveTitle : row.heading.title, title: title))
         }
         return cards
     }
@@ -136,11 +136,17 @@ public struct MoreToWatchCard: Hashable, Sendable, Identifiable {
     /// The row's name, on the card: "Continue watching", "On now", "Recently added", a list's name.
     public let label: String
     public let title: Title
+    /// The row is a list's, whose cards say the year first.
+    private let fromList: Bool
+    /// The row is of films by when they came out, whose cards say when.
+    private let fromReleases: Bool
 
-    public init(rowID: String, label: String, title: Title) {
-        self.rowID = rowID
+    public init(row: ScreenRow, label: String, title: Title) {
+        rowID = row.id
         self.label = label
         self.title = title
+        fromList = row.isList
+        fromReleases = if case .library(_, .released?, _, _, _) = row.seeAll { true } else { row.id == "recentlyReleased" }
     }
 
     /// One card a row, so the row and the title name it.
@@ -159,44 +165,75 @@ public struct MoreToWatchCard: Hashable, Sendable, Identifiable {
         }
     }
 
-    /// What it is, in a line under the title: "S02 E04 · 23 min left",
-    /// "S04 E01 · aired yesterday", "1 h 58 min · added today", "Released
-    /// Nov 21, 2026 · 1 h 48 min", "7.1 KBAY · 18 min left".
-    public func line(now: Date = .now) -> String {
+    /// What it is, in a line under the title, as the other TV apps word it:
+    /// "S02 E04 · 12 min left · ends 8:24 PM", "S04 E01 · aired yesterday ·
+    /// 48 min", "2 new episodes · added today", "1 h 58 min · added
+    /// Tuesday", "Out Nov 21 · 1 h 48 min", "2024 · 1 h 41 min" and "2019 ·
+    /// 3 seasons" from a list, "7.1 KBAY · 18 min left". A title on another
+    /// server says so after it (``HomeModel/line(of:now:)``).
+    public func line(now: Date = .now, clock: LiveClock = .device) -> String {
+        let parts: [String?]
         switch title {
         case .continuing(let item):
-            return item.remainingLine
+            parts = [item.remainingLine, endsLine(remainingMs: item.remainingMs, now: now, clock: clock)]
         case .episode(let episode):
-            return [episodeCode(season: episode.season, episode: episode.episode), formatDay(episode.airDate, today: now).map { "aired \($0)" }]
-                .compactMap { $0 }.joined(separator: " · ")
+            parts = [episodeCode(season: episode.season, episode: episode.episode),
+                     formatDay(episode.airDate, today: now, calendar: clock.calendar).map { "aired \($0)" }, runtime(episode.runtimeMin)]
         case .item(let item):
-            return Self.line(item, released: rowID == "recentlyReleased").joined(separator: " · ")
+            parts = itemLine(item, now: now, clock: clock)
         case .channel(let channel):
             let place = "\(channel.number) \(channel.name)"
-            guard let programme = channel.programme(at: now) else { return place }
-            return "\(place) · \(liveTimeLeft(programme, now: now))"
+            parts = [place, channel.programme(at: now).map { liveTimeLeft($0, now: now) }]
         }
+        return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private static func line(_ item: BrowseItem, released: Bool) -> [String] {
+    private func itemLine(_ item: BrowseItem, now: Date, clock: LiveClock) -> [String?] {
         let rowLine = item.subtitle.flatMap { $0.isEmpty ? nil : $0 }
         switch item.kind {
         case .show:
-            if let rowLine { return [rowLine] }
-            if let new = item.newEpisodeCount, new > 0 { return [plural(new, "new episode")] }
-            return [item.year.map(String.init), item.episodeCount.map { plural($0, "episode") }].compactMap { $0 }
+            if fromList { return [item.year.map(String.init), item.seasonCount.map { plural($0, "season") }] }
+            let count = item.newEpisodeCount.flatMap { $0 > 0 ? plural($0, "new episode") : nil }
+                ?? item.episodesLeftLine(today: now, calendar: clock.calendar)
+            if count == nil && rowLine == nil { return [item.year.map(String.init), item.episodeCount.map { plural($0, "episode") }] }
+            return [count, rowLine]
         case .movie:
-            let runtime = item.runtimeMin.map { formatDuration(ms: $0 * 60_000) }
-            if released, let date = formatDate(item.releaseDate) { return ["Released \(date)", runtime].compactMap { $0 } }
-            return [runtime, rowLine ?? item.year.map(String.init)].compactMap { $0 }
+            if fromList { return [item.year.map(String.init), runtime(item.runtimeMin)] }
+            if fromReleases, let day = formatMonthDay(item.releaseDate, calendar: clock.calendar, locale: clock.locale) {
+                return ["Out \(day)", runtime(item.runtimeMin)]
+            }
+            return [runtime(item.runtimeMin), rowLine ?? item.year.map(String.init)]
         case .unmatched:
-            return [item.fileName ?? item.gridSubtitle].compactMap { $0 }
+            return [item.fileName ?? item.gridSubtitle]
         }
     }
 
-    /// "On now: The Evening Report, 7.1 KBAY · 18 min left".
-    public func accessibilityLabel(now: Date = .now) -> String {
-        "\(label): \(name(now: now)), \(line(now: now))"
+    private func runtime(_ minutes: Int?) -> String? {
+        minutes.flatMap { $0 > 0 ? formatDuration(ms: $0 * 60_000) : nil }
+    }
+
+    /// Spoken, with its whole line: "On now: The Evening Report, 7.1 KBAY · 18 min left".
+    public func accessibilityLabel(line: String, now: Date = .now) -> String {
+        "\(label): \(name(now: now)), \(line)"
+    }
+}
+
+extension HomeModel {
+    /// A More to watch card's line, ending for a title on another server
+    /// with the words its card in the row has (``whereLine(row:card:)``):
+    /// "S02 E04 · 12 min left · ends 8:24 PM · from Cabin", "1 h 58 min ·
+    /// added today · On Cabin".
+    public func line(of card: MoreToWatchCard, now: Date = .now) -> String {
+        [card.line(now: now), whereLine(of: card)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func whereLine(of card: MoreToWatchCard) -> String? {
+        switch card.title {
+        case .continuing(let item): whereLine(item)
+        case .item(let item): whereLine(item)
+        case .episode(let episode): whereLine(episode)
+        case .channel: nil
+        }
     }
 }
 

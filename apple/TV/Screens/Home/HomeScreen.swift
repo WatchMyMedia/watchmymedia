@@ -555,25 +555,27 @@ private struct MoreToWatchStrip: View {
     var body: some View {
         let row = TVRowCards(actions: TVRowActions(model), library: services.library)
         ShelfRow(title: MoreToWatch.heading, items: cards) { card in
-            strip(card, row)
-                .accessibilityLabel(card.accessibilityLabel())
+            let line = model.line(of: card)
+            strip(card, line: line, row)
+                .accessibilityLabel(card.accessibilityLabel(line: line))
                 .accessibilityIdentifier("homeMore-\(card.rowID)")
         }
     }
 
-    @ViewBuilder private func strip(_ card: MoreToWatchCard, _ row: TVRowCards) -> some View {
+    /// The card, with its line: what it is, and for a title on another server the words its row's card has.
+    @ViewBuilder private func strip(_ card: MoreToWatchCard, line: String, _ row: TVRowCards) -> some View {
         let tag = CardTag(text: card.label, live: card.live)
         switch card.title {
         case .continuing(let item):
-            row.continueCard(item, tag: tag)
+            row.continueCard(item, tag: tag, line: line)
         case .item(let item):
-            row.wideCard(item, tag: tag, line: card.line())
+            row.wideCard(item, tag: tag, line: line)
         case .episode(let episode):
-            row.episodeCard(episode, tag: tag, line: card.line())
+            row.episodeCard(episode, tag: tag, line: line)
         case .channel(let channel):
             Button { navigator.playLive(.init(channel: channel)) } label: {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
-                    TVLiveOnNowCard(channel: channel, now: context.date, width: TVCardWidth.wide, tag: tag, tagLine: card.line(now: context.date))
+                    TVLiveOnNowCard(channel: channel, now: context.date, width: TVCardWidth.wide, tag: tag, tagLine: model.line(of: card, now: context.date))
                 }
             }
             .buttonStyle(TVLiveCardButtonStyle())

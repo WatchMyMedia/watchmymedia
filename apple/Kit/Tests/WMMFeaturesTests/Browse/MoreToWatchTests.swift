@@ -17,10 +17,21 @@ import WMMModel
         #expect(cards.map(SharedCases.expected) == shared.expected, "\(shared.name)")
     }
 
+    @Test(arguments: SharedCases.shared.lines.cases)
+    func sayWhatEachCardIsAsEveryTVAppSaysIt(_ shared: SharedCases.LineCase) throws {
+        let lines = SharedCases.shared.lines
+        let card = MoreToWatchCard(row: SharedCases.row(shared.row), label: "Row", title: SharedCases.title(shared.item, style: shared.row.style))
+        // A clock's AM and PM can come after a narrow space; the cases write a plain one.
+        let line = card.line(now: try lines.instant(), clock: try lines.clock()).replacingOccurrences(of: "\u{202F}", with: " ")
+        #expect(line == shared.line, "\(shared.name)")
+    }
+
     @Test func theSharedCasesAreThere() throws {
         let file = try SharedCases.read()
         #expect(file.cases.count >= 16, "the cases file was found and read")
+        #expect(file.lines.cases.count >= 8)
         #expect(Set(file.cases.map(\.name)).count == file.cases.count)
+        #expect(try file.lines.instant().formatted(.iso8601.year().month().day()) == file.lines.today, "now is on the day the cases call today")
     }
 
     // MARK: On Apple TV's Home
@@ -150,6 +161,33 @@ enum SharedCases {
     struct File: Decodable, Sendable {
         var server: String
         var cases: [Case]
+        var lines: Lines
+    }
+
+    struct Lines: Decodable, Sendable {
+        var today: String
+        var now: String
+        var timeZone: String
+        var locale: String
+        var cases: [LineCase]
+
+        func instant() throws -> Date {
+            try #require(ISO8601DateFormatter().date(from: now))
+        }
+
+        func clock() throws -> LiveClock {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try #require(TimeZone(identifier: timeZone))
+            return LiveClock(locale: Locale(identifier: locale), calendar: calendar)
+        }
+    }
+
+    struct LineCase: Decodable, Sendable, CustomTestStringConvertible {
+        var name: String
+        var row: Row
+        var item: Item
+        var line: String
+        var testDescription: String { name }
     }
 
     struct Case: Decodable, Sendable, CustomTestStringConvertible {
@@ -190,6 +228,17 @@ enum SharedCases {
         var watched: Bool?
         var progress: Double?
         var server: String?
+        var newEpisodeCount: Int?
+        var subtitle: String?
+        var runtimeMin: Int?
+        var releaseDate: String?
+        var year: Int?
+        var seasonCount: Int?
+        var seasonNumber: Int?
+        var episodeNumber: Int?
+        var airDate: String?
+        var durationMs: Int?
+        var positionMs: Int?
     }
 
     struct Before: Decodable, Sendable {
@@ -217,7 +266,7 @@ enum SharedCases {
     }
 
     /// Read once, for `@Test(arguments:)`; ``MoreToWatchTests/theSharedCasesAreThere()`` fails when it can't be.
-    static let shared: File = (try? read()) ?? File(server: "", cases: [])
+    static let shared: File = (try? read()) ?? File(server: "", cases: [], lines: Lines(today: "", now: "", timeZone: "UTC", locale: "en_US", cases: []))
 
     private static var here: String { shared.server }
 
@@ -242,31 +291,52 @@ enum SharedCases {
         let listID = row.list == true ? 3 : nil
         switch row.style {
         case "continue":
-            return ScreenRow(id: row.id, style: .continue, title: continueWatchingTitle, continueItems: items.enumerated().map { n, item in
-                var card = ContinueItem(kind: item.type == "movie" ? .movie : .episode, title: "Title", fileID: 1000 + n, movieID: item.movieId,
-                                        showID: item.showId, positionMs: 600_000, durationMs: 2_400_000, tmdbID: item.tmdbId)
-                card.server = server(item.server)
-                return card
-            }, seeAll: link, listID: listID)
+            return ScreenRow(id: row.id, style: .continue, title: continueWatchingTitle,
+                             continueItems: items.enumerated().map { n, item in continuing(item, file: 1000 + n) }, seeAll: link, listID: listID)
         case "episode":
-            return ScreenRow(id: row.id, style: .episode, title: "Recently aired · Episodes", episodes: items.enumerated().map { n, item in
-                var card = EpisodeCard(episodeID: 2000 + n, showID: item.showId ?? 0, showTitle: "Show", season: 1, episode: 1, title: "Episode",
-                                       hasFile: item.hasFile ?? true, fileID: item.hasFile == false ? nil : 2000 + n, isNew: false,
-                                       watched: item.watched ?? false, showTMDBID: item.showTmdbId)
-                card.server = server(item.server)
-                return card
-            }, seeAll: link, listID: listID)
+            return ScreenRow(id: row.id, style: .episode, title: "Recently aired · Episodes",
+                             episodes: items.enumerated().map { n, item in episode(item, id: 2000 + n) }, seeAll: link, listID: listID)
         case "live":
             return ScreenRow(id: row.id, style: .live, title: "Live TV")
         default:
-            return ScreenRow(id: row.id, style: row.style == "wide" ? .wide : .poster, title: "\(row.id) · Library", items: items.map { item in
-                let kind: ItemKind = switch item.type ?? "" { case "movie": .movie; case "show": .show; default: .unmatched }
-                var card = BrowseItem(kind: kind, id: item.id ?? 0, libraryID: 1, title: "Title", watched: item.watched ?? false, progress: item.progress,
-                                      tmdbID: item.tmdbId)
-                card.server = server(item.server)
-                return card
-            }, seeAll: link, listID: listID)
+            return ScreenRow(id: row.id, style: row.style == "wide" ? .wide : .poster, title: "\(row.id) · Library", items: items.map(browse),
+                             seeAll: link, listID: listID)
         }
+    }
+
+    /// The title a line case's item is, by its row's style.
+    static func title(_ item: Item, style: String) -> MoreToWatchCard.Title {
+        switch style {
+        case "continue": .continuing(continuing(item, file: 1000))
+        case "episode": .episode(episode(item, id: 2000))
+        default: .item(browse(item))
+        }
+    }
+
+    private static func continuing(_ item: Item, file: Int) -> ContinueItem {
+        let movie = item.type == "movie"
+        var card = ContinueItem(kind: movie ? .movie : .episode, title: "Title", fileID: file, movieID: item.movieId, showID: item.showId,
+                                season: item.seasonNumber ?? (movie ? nil : 1), episode: item.episodeNumber ?? (movie ? nil : 1),
+                                positionMs: item.positionMs ?? 600_000, durationMs: item.durationMs ?? 2_400_000, tmdbID: item.tmdbId)
+        card.server = server(item.server)
+        return card
+    }
+
+    private static func episode(_ item: Item, id: Int) -> EpisodeCard {
+        var card = EpisodeCard(episodeID: id, showID: item.showId ?? 0, showTitle: "Show", season: item.seasonNumber ?? 1, episode: item.episodeNumber ?? 1,
+                               title: "Episode", airDate: item.airDate, hasFile: item.hasFile ?? true, fileID: item.hasFile == false ? nil : id, isNew: false,
+                               watched: item.watched ?? false, showTMDBID: item.showTmdbId, runtimeMin: item.runtimeMin)
+        card.server = server(item.server)
+        return card
+    }
+
+    private static func browse(_ item: Item) -> BrowseItem {
+        let kind: ItemKind = switch item.type ?? "" { case "movie": .movie; case "show": .show; default: .unmatched }
+        var card = BrowseItem(kind: kind, id: item.id ?? 0, libraryID: 1, title: "Title", year: item.year, subtitle: item.subtitle, watched: item.watched ?? false,
+                              progress: item.progress, runtimeMin: item.runtimeMin, releaseDate: item.releaseDate, tmdbID: item.tmdbId,
+                              newEpisodeCount: item.newEpisodeCount, seasonCount: item.seasonCount)
+        card.server = server(item.server)
+        return card
     }
 
     static func strip(_ before: Before) -> MoreToWatch.Strip {

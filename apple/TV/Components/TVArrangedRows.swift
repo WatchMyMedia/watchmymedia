@@ -167,9 +167,9 @@ struct TVRowCards {
         .contextMenu { watchMenu(item) }
     }
 
-    func continueCard(_ item: ContinueItem, tag: CardTag? = nil) -> some View {
+    func continueCard(_ item: ContinueItem, tag: CardTag? = nil, line: String? = nil) -> some View {
         Button { actions.resume(item) } label: {
-            WideCard(title: item.title, line: item.remainingLine, imageURL: url(item.stillPath ?? item.backdropPath, .w780, on: item.server), seed: item.title) {
+            WideCard(title: item.title, line: line ?? item.remainingLine, imageURL: url(item.stillPath ?? item.backdropPath, .w780, on: item.server), seed: item.title) {
                 tag?.badge
                 TVProgressBar(progress: item.progress).pinned(.bottom, padding: 14)
             }

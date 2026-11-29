@@ -9,6 +9,11 @@ public func endsAtLine(remainingMs: Int, now: Date, clock: LiveClock = .device) 
     "Ends at \(clock.time(endTime(remainingMs: remainingMs, now: now)))"
 }
 
+/// "ends 9:41 PM", at the end of a card's line: "12 min left · ends 9:41 PM".
+public func endsLine(remainingMs: Int, now: Date, clock: LiveClock = .device) -> String {
+    "ends \(clock.time(endTime(remainingMs: remainingMs, now: now)))"
+}
+
 /// "Start now and it ends at 10:20 PM": a film or episode not begun, `durationMs` long.
 public func startNowEndsLine(durationMs: Int, now: Date, clock: LiveClock = .device) -> String {
     "Start now and it ends at \(clock.time(endTime(remainingMs: durationMs, now: now)))"

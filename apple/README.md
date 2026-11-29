@@ -456,10 +456,13 @@ nothing finished and no unmatched file, eight at most; while Home's rows
 stay the same the cards keep their places and their titles, and a row that
 fills in later, such as Live TV's channels, joins at the end; when the rows
 change, Continue watching coming back too, it starts again in the person's
-order). The Samsung, LG and Android TV apps pick by the same rule, and
-`MoreToWatchTests` runs the cases they share,
-`web/src/lib/moreToWatch.cases.json`, through the Kit's code: change the
-rule there and in all three together. `-fakesHome pick`, `long` or
+order). Each card's line says what it is as the other TV apps word it
+("S02 E04 · 12 min left · ends 8:24 PM", "Out Nov 21 · 1 h 48 min"), and a
+title on another server ends with the words its row's card has ("On
+Cabin", `HomeModel.line(of:)`). The Samsung, LG and Android TV apps pick
+and word them by the same rule, and `MoreToWatchTests` runs the cases they
+share, `web/src/lib/moreToWatch.cases.json`, through the Kit's code:
+change the rule there and in all three together. `-fakesHome pick`, `long` or
 `loading` shows the first screen with nothing in progress, with a long
 title, or still loading. Every screen after it is a row with the focused card's words above it
 (`TVFocusWords`: what it is, time left and "Ends at", never the file's
