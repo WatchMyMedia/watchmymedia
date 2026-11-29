@@ -2,13 +2,16 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
 	"time"
 
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/db/dbtest"
 	"watchmymedia/server/internal/passkey"
+	"watchmymedia/server/internal/passkey/passkeytest"
 )
 
 // Options are answered once, within five minutes, at the site they were
@@ -194,5 +197,40 @@ func TestPasskeySiteAnswerAfterAnOverlappingAdd(t *testing.T) {
 	}
 	if !s.SiteHasPasskeys(ctx, host) {
 		t.Error("the overlapping lookup's \"none\" was kept")
+	}
+}
+
+// A database error looking a passkey up is the server's: it was answered
+// as an unknown passkey, telling the browser to forget a good one, and
+// counted against the client (the review of 2026-11-29).
+func TestPasskeySignInDatabaseError(t *testing.T) {
+	conn, q := dbtest.Open(t)
+	s := New(q, time.Hour, false)
+	ctx := from("192.168.1.20")
+	const origin = "https://media.example.com"
+	a := &passkeytest.Authenticator{Origin: origin, RPID: "media.example.com"}
+	if _, err := a.Create(map[string]any{"rp": map[string]any{"id": "media.example.com"}, "user": map[string]any{"id": "AAAA"}, "challenge": "AAAA"}); err != nil {
+		t.Fatal(err)
+	}
+	id, opts, err := s.StartPasskeySignIn(ctx, origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var options map[string]any
+	if err := json.Unmarshal(opts, &options); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := a.Get(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(reply)
+	_ = conn.Close()
+	_, _, _, err = s.FinishPasskeySignIn(ctx, origin, id, b, Client{})
+	if err == nil || errors.Is(err, ErrInvalidCredentials) {
+		t.Errorf("a database error -> %v", err)
+	}
+	if a := s.addrLimit.own.byID["192.168.1.20"]; a != nil {
+		t.Errorf("counted against the client: %+v", a)
 	}
 }

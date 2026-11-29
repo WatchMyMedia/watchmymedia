@@ -394,9 +394,22 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, origin, id string, re
 		return User{}, Grant{}, PasskeyUse{}, &ThrottledError{RetryAfter: d}
 	}
 	var key db.Passkey
+	// dbErr is a database error looking the passkey up, which is the
+	// server's, not the reply's: it is returned as it is (a 500), not
+	// counted against the client, as validateSessionHash does for sessions.
+	var dbErr error
+	lookupFailed := func(err error) error {
+		if !errors.Is(err, sql.ErrNoRows) {
+			dbErr = err
+		}
+		return ErrInvalidCredentials
+	}
 	_, used, err := s.pk.rp.FinishSignIn(site, cer.data, reply, func(credID, handle []byte) (passkey.Account, error) {
 		p, err := s.q.GetPasskeyByCredential(ctx, credID)
-		if err != nil || p.RpID != site.ID {
+		if err != nil {
+			return passkey.Account{}, lookupFailed(err)
+		}
+		if p.RpID != site.ID {
 			return passkey.Account{}, ErrInvalidCredentials
 		}
 		// A passkey belongs to the host name, so the browser offers it on
@@ -409,15 +422,21 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, origin, id string, re
 		}
 		u, err := s.q.GetUser(ctx, p.UserID)
 		if err != nil {
-			return passkey.Account{}, ErrInvalidCredentials
+			return passkey.Account{}, lookupFailed(err)
 		}
 		h, err := s.q.GetPasskeyHandle(ctx, p.UserID)
-		if err != nil || !bytes.Equal(h, handle) {
+		if err != nil {
+			return passkey.Account{}, lookupFailed(err)
+		}
+		if !bytes.Equal(h, handle) {
 			return passkey.Account{}, ErrInvalidCredentials
 		}
 		key = p
 		return passkey.Account{Handle: h, Name: u.Name, Passkeys: []db.Passkey{p}}, nil
 	})
+	if dbErr != nil {
+		return User{}, Grant{}, PasskeyUse{}, dbErr
+	}
 	if err != nil {
 		s.failed(ctx)
 		return User{}, Grant{}, PasskeyUse{}, fmt.Errorf("%w: %w", ErrInvalidCredentials, err)
