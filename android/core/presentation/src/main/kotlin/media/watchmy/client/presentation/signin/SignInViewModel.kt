@@ -35,7 +35,9 @@ import media.watchmy.client.model.offersPasskeys
  *   Where the server has passkeys at this address ([offersPasskeys]), the
  *   form offers Sign in with a passkey ([signInWithPasskey]): the same code
  *   sign-in, on the server's own page, which a passkey works on and the app
- *   can't ask for one itself. The page opens once the code is in. A device signed out learns of passkeys added since it signed in
+ *   can't ask for one itself. The page opens once the code is in. The code
+ *   says how many minutes it lasts ([State.codeMinutes]) and doesn't count
+ *   down. A device signed out learns of passkeys added since it signed in
  *   when the screen shows ([checkServer]).
  *
  * A server with no accounts yet sends the person to its web page to make the
@@ -59,8 +61,10 @@ class SignInViewModel(
         val codeSignIn: Boolean = false,
         /** The code sign-in under way, while [codeSignIn]. */
         val pairing: PairingState? = null,
-        /** Until the code shown runs out. */
+        /** Until the code shown runs out, counted down only with [codeFirst] (the TV), which shows it. */
         val codeRemainingMs: Long = 0,
+        /** How many minutes the code shown lasts, read when it came: "the code lasts 10 minutes". */
+        val codeMinutes: Long = 0,
         /** The server has no accounts yet: its first one is made on its web page, not here. */
         val setupRequired: Boolean = false,
         /** Asking the server again whether it is set up. */
@@ -215,8 +219,9 @@ class SignInViewModel(
                             expired = true
                             return@collect
                         }
-                        _state.update { it.copy(pairing = p) }
-                        if (p is PairingState.Waiting) ticker = launch { countDown(p.code) }
+                        _state.update { it.copy(pairing = p, codeMinutes = if (p is PairingState.Waiting) minutesLeft(p.code) else it.codeMinutes) }
+                        // Only the TV shows the countdown, so only the TV ticks it.
+                        if (p is PairingState.Waiting && codeFirst) ticker = launch { countDown(p.code) }
                     }
                     ticker?.cancel()
                     if (!expired) break
@@ -233,6 +238,9 @@ class SignInViewModel(
             }
         }
     }
+
+    /** The code's whole life, to the nearest minute and at least one: the server says when it runs out. */
+    private fun minutesLeft(code: PairingCode): Long = ((code.expiresAtMs - now() + 30_000L) / 60_000L).coerceAtLeast(1L)
 
     private suspend fun countDown(code: PairingCode) {
         while (true) {

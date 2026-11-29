@@ -99,10 +99,14 @@ class SignInPasskeyTest {
 
     @Test fun `a server that checks for a browser keeps its own words, and says a passkey works on its page`() {
         show(RemoteHome)
-        compose.onNodeWithText("Approve this phone with a code instead", substring = true).assertExists()
+        compose.onNodeWithText(PasskeyWords.codeBody("phone")).assertExists()
         compose.onNodeWithText(PasskeyWords.PROTECTED_NOTE).assertExists()
         compose.onNodeWithTag(TestTags.SIGN_IN_PASSKEY).assertDoesNotExist()
         compose.onNodeWithText(PasskeyWords.USE_PASSWORD).assertDoesNotExist()
+        // Where to approve it, as people read the address, without the code's query; the phone's own page says it's the app's.
+        compose.onNodeWithText(PasskeyWords.openWhere("home.watchmy.media/link", "phone")).assertExists()
+        compose.onNodeWithText(PasskeyWords.OPEN_LINK_PAGE).performScrollTo().performClick()
+        assertEquals("https://home.watchmy.media/link?code=KQ7F2W&from=app", shadowOf(compose.activity).nextStartedActivity.dataString)
     }
 
     @Test fun `a passkey added since this phone signed out shows when the screen comes up`() {

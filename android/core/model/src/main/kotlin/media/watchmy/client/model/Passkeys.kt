@@ -63,7 +63,7 @@ fun passkeysRow(server: Server?, on: Boolean?): PasskeysRow = when {
     else -> PasskeysRow.Unusable
 }
 
-/** The words the phone and the tablet use for passkeys. */
+/** The words the phone and the tablet use for passkeys, and their code panel's. */
 object PasskeyWords {
     const val SIGN_IN = "Sign in with a passkey"
 
@@ -85,6 +85,24 @@ object PasskeyWords {
 
     /** The last line of the code panel on a server that checks for a browser first. */
     const val PROTECTED_NOTE = "If the page asks you to sign in, a passkey or your password works there."
+
+    /** The code panel on a server that checks for a browser first, which the person didn't choose: "Approve this phone with a code instead." */
+    fun codeBody(device: String) = "This server checks for a browser before a password sign-in, which the app can't show. Approve this $device with a code instead."
+
+    const val GETTING_CODE = "Getting a code…"
+
+    /** Under the code there: where to approve it, as "192.168.1.20:27587/link" ([displayAddress]). */
+    fun openWhere(address: String, device: String) = "Open $address where you're signed in and enter the code. This $device signs in by itself."
+
+    const val OPEN_LINK_PAGE = "Open the link page"
+
+    /** Nothing on the device opens a web page. */
+    fun noBrowser(address: String) = "No browser here opens it. Open $address where you're signed in."
+
+    const val CODE_ACCEPTED = "Code accepted. Signing in…"
+    const val CODE_RAN_OUT = "The code ran out."
+    const val NO_CODE = "Couldn't get a code."
+    const val TRY_AGAIN = "Try again"
 
     /** Settings › Account & devices' row, which opens the server's Account & devices page. */
     const val ROW = "Passkeys"

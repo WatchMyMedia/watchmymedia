@@ -250,6 +250,21 @@ class SignInViewModelTest {
         assertFalse(vm.state.value.signedInOnPage)
     }
 
+    @Test fun `the phone's code says how long it lasts, and nothing counts it down`() = runTest {
+        var clock = 1_000_000L
+        val servers = FakeServerRepository(signedIn = false)
+        val vm = SignInViewModel(auth, servers, now = { clock })
+        servers.select(MediaServer)
+        clock = System.currentTimeMillis()
+        vm.signInWithPasskey()
+        val waiting = vm.state.value.pairing as PairingState.Waiting
+        assertEquals(10L, vm.state.value.codeMinutes)
+        assertEquals("no countdown on the phone", 0L, vm.state.value.codeRemainingMs)
+        clock = waiting.code.expiresAtMs - 90_000
+        testScheduler.advanceTimeBy(5_000)
+        assertEquals("still none a moment later", 0L, vm.state.value.codeRemainingMs)
+    }
+
     @Test fun `Sign in with a passkey signs in by code, opening the server's page once the code is in`() = runTest {
         val servers = FakeServerRepository(signedIn = false)
         val vm = SignInViewModel(auth, servers)
