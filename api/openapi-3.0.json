@@ -1815,6 +1815,10 @@
             ],
             "type": "string"
           },
+          "challenge": {
+            "$ref": "#/components/schemas/ChallengeStatus",
+            "description": "Set while password sign-in and setup need a check: render the provider's widget with siteKey and send its token as challengeToken. Absent while sign-in protection is off, and on older servers."
+          },
           "confirmedUntil": {
             "description": "For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out.",
             "format": "date-time",
@@ -1840,12 +1844,16 @@
             "format": "int64",
             "type": "integer"
           },
+          "passkeysOn": {
+            "description": "Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off.",
+            "type": "boolean"
+          },
           "setupRequired": {
             "description": "True until the first admin account is created.",
             "type": "boolean"
           },
           "turnstileSiteKey": {
-            "description": "Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken.",
+            "description": "Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge.",
             "type": "string"
           },
           "user": {
@@ -2341,6 +2349,103 @@
         ],
         "type": "object"
       },
+      "ChallengeSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "checksThisMonth": {
+            "description": "Google reCAPTCHA: the checks this server sent Google this calendar month (UTC), about. Other sites in the same Google organisation share Google's free limit.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "disabled": {
+            "description": "auth.turnstile.disabled or auth.recaptcha.disabled (or their WATCHMYMEDIA_AUTH_*_DISABLED variables) turns sign-in protection off, whichever check is on.",
+            "type": "boolean"
+          },
+          "enabled": {
+            "description": "Password sign-in and setup need the check now.",
+            "type": "boolean"
+          },
+          "freeChecks": {
+            "description": "Google reCAPTCHA: the checks a month Google gives free. Absent for a check without a monthly limit.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "fromConfig": {
+            "description": "The keys come from config.yaml or the environment (auth.turnstile or auth.recaptcha), so they can't be changed here, nor the check switched.",
+            "type": "boolean"
+          },
+          "overQuota": {
+            "description": "Google's last answer said this month's free checks are used up, so password sign-in is refused until a check passes (billing linked, the month turning, or the check switched).",
+            "type": "boolean"
+          },
+          "provider": {
+            "description": "The check whose keys are saved or set in config: Cloudflare Turnstile or Google reCAPTCHA. Absent while there are none.",
+            "enum": [
+              "turnstile",
+              "recaptcha"
+            ],
+            "type": "string"
+          },
+          "secretKeyHint": {
+            "description": "Last four characters of the secret key.",
+            "type": "string"
+          },
+          "siteKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "fromConfig",
+          "disabled"
+        ],
+        "type": "object"
+      },
+      "ChallengeStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "description": "turnstile (Cloudflare Turnstile) or recaptcha (Google reCAPTCHA's \"I'm not a robot\" checkbox). A plain string: a client that doesn't know the value can't show the check.",
+            "type": "string"
+          },
+          "siteKey": {
+            "description": "The site key to render the provider's widget with.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "siteKey"
+        ],
+        "type": "object"
+      },
+      "ChallengeUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "description": "The check to use; needed with a site key. Saving one check's keys forgets the other's.",
+            "enum": [
+              "turnstile",
+              "recaptcha"
+            ],
+            "type": "string"
+          },
+          "secretKey": {
+            "description": "Its secret key (reCAPTCHA's legacy secret key), checked with the check's provider before anything is saved. Omit to keep the saved one of the check that's on.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "siteKey": {
+            "description": "The check's site key; empty turns sign-in protection off and forgets the keys.",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "siteKey"
+        ],
+        "type": "object"
+      },
       "ChangePasswordInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -2357,6 +2462,20 @@
         },
         "required": [
           "new"
+        ],
+        "type": "object"
+      },
+      "CheckChallengeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
         ],
         "type": "object"
       },
@@ -2746,6 +2865,11 @@
       "CredentialsInputBody": {
         "additionalProperties": false,
         "properties": {
+          "challengeToken": {
+            "description": "The token of the check /auth/status reports in challenge (Cloudflare Turnstile or Google reCAPTCHA), required while it reports one. Single use: get a new one for every attempt.",
+            "maxLength": 4096,
+            "type": "string"
+          },
           "client": {
             "$ref": "#/components/schemas/Client",
             "description": "Native apps: sign in as this device and receive a bearer token instead of a cookie."
@@ -2761,7 +2885,7 @@
             "type": "string"
           },
           "turnstileToken": {
-            "description": "The Cloudflare Turnstile widget's token, required while /auth/status reports a turnstileSiteKey. Single use: get a new one for every attempt.",
+            "description": "The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. Single use: get a new one for every attempt.",
             "maxLength": 2048,
             "type": "string"
           }
@@ -9808,6 +9932,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "credentialId": {
+            "description": "The passkey's credential ID, base64url, as the browser knows it.",
+            "type": "string"
+          },
           "here": {
             "description": "It works at the address this request came to.",
             "type": "boolean"
@@ -9834,6 +9962,7 @@
         },
         "required": [
           "id",
+          "credentialId",
           "name",
           "site",
           "here",
@@ -13788,6 +13917,10 @@
             "description": "The server issues cast tokens (POST /auth/cast-token), so apps may offer casting.",
             "type": "boolean"
           },
+          "challenge": {
+            "description": "Which check turnstile is: turnstile or recaptcha. A plain string; ignore values you don't know. Absent while sign-in protection is off, and on older servers.",
+            "type": "string"
+          },
           "host": {
             "description": "The platform a container install runs on, when the server can tell: unraid. Settings word updates and GPU setup for it. Absent otherwise and on older servers.",
             "type": "string"
@@ -13817,7 +13950,7 @@
             "type": "boolean"
           },
           "turnstile": {
-            "description": "Password sign-in needs a Cloudflare Turnstile check, which only the web page can show: sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone).",
+            "description": "Password sign-in needs a check that only the web page can show (sign-in protection: Cloudflare Turnstile or Google reCAPTCHA, whichever is on): sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone).",
             "type": "boolean"
           },
           "version": {
@@ -13984,6 +14117,10 @@
           "cast": {
             "$ref": "#/components/schemas/CastSettings"
           },
+          "challenge": {
+            "$ref": "#/components/schemas/ChallengeSettings",
+            "description": "Sign-in protection, whichever check it uses. Absent on older servers."
+          },
           "configFile": {
             "description": "Where this server reads its config file, when that is not config.yaml in the data folder (WATCHMYMEDIA_CONFIG, as the Linux packages set it). A backup holds it as config.yaml, and after a restore it goes back there. Absent otherwise and on older servers.",
             "type": "string"
@@ -14097,6 +14234,11 @@
       "SetupInputBody": {
         "additionalProperties": false,
         "properties": {
+          "challengeToken": {
+            "description": "The token of the check /auth/status reports in challenge, required while it reports one.",
+            "maxLength": 4096,
+            "type": "string"
+          },
           "client": {
             "$ref": "#/components/schemas/Client",
             "description": "Native apps: sign in as this device and receive a bearer token instead of a cookie."
@@ -14112,7 +14254,7 @@
             "type": "string"
           },
           "turnstileToken": {
-            "description": "The Cloudflare Turnstile widget's token, required while /auth/status reports a turnstileSiteKey.",
+            "description": "The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens.",
             "maxLength": 2048,
             "type": "string"
           }
@@ -15352,15 +15494,15 @@
         "additionalProperties": false,
         "properties": {
           "disabled": {
-            "description": "auth.turnstile.disabled (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED) turns it off whatever keys are set.",
+            "description": "auth.turnstile.disabled or auth.recaptcha.disabled (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED, WATCHMYMEDIA_AUTH_RECAPTCHA_DISABLED) turns sign-in protection off whatever keys are set.",
             "type": "boolean"
           },
           "enabled": {
-            "description": "Password sign-in and setup need the check now.",
+            "description": "Password sign-in and setup need Cloudflare Turnstile now.",
             "type": "boolean"
           },
           "fromConfig": {
-            "description": "The keys come from config.yaml or the environment (auth.turnstile) and cannot be changed here.",
+            "description": "Sign-in protection's keys come from config.yaml or the environment (auth.turnstile or auth.recaptcha) and cannot be changed here.",
             "type": "boolean"
           },
           "secretKeyHint": {
@@ -15387,7 +15529,7 @@
             "type": "string"
           },
           "siteKey": {
-            "description": "The widget's site key; empty turns Turnstile off and forgets both keys.",
+            "description": "The widget's site key; empty turns sign-in protection off and forgets the keys.",
             "maxLength": 100,
             "type": "string"
           }
@@ -15715,6 +15857,10 @@
             "maximum": 365,
             "minimum": 0,
             "type": "integer"
+          },
+          "challenge": {
+            "$ref": "#/components/schemas/ChallengeUpdate",
+            "description": "Sign-in protection, whichever check: send this or turnstile, not both."
           },
           "hwDevice": {
             "description": "Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index.",
@@ -16676,7 +16822,7 @@
     },
     "/api/auth/login": {
       "post": {
-        "description": "401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While Turnstile is on (/auth/status has a turnstileSiteKey) every password sign-in needs turnstileToken: 403 when it does not pass, 503 when Cloudflare cannot be reached. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).",
+        "description": "401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check's provider cannot be reached or, for reCAPTCHA, Google's free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).",
         "operationId": "login",
         "parameters": [
           {
@@ -27030,7 +27176,7 @@
         ]
       },
       "put": {
-        "description": "Stored values take effect immediately. Remote admin and Turnstile configured in config.yaml or the environment cannot be changed here.",
+        "description": "Stored values take effect immediately. Remote admin and sign-in protection configured in config.yaml or the environment cannot be changed here.",
         "operationId": "updateSettings",
         "requestBody": {
           "content": {
@@ -27156,6 +27302,48 @@
           }
         },
         "summary": "List folders on the server for picking a library path (admin)",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/challenge/check": {
+      "post": {
+        "description": "For trying the widget from Settings: verifies a token as sign-in would, with whichever check is on, without signing in.",
+        "operationId": "checkChallenge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckChallengeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Check a sign-in check's token with the saved keys (admin)",
         "tags": [
           "settings"
         ]
@@ -27963,7 +28151,7 @@
     },
     "/api/settings/turnstile/check": {
       "post": {
-        "description": "For trying the widget from Settings: verifies a token as sign-in would, without signing in.",
+        "description": "checkChallenge, for clients that know only Turnstile; it checks with whichever check is on.",
         "operationId": "checkTurnstile",
         "requestBody": {
           "content": {
@@ -27997,7 +28185,7 @@
             "description": "Error"
           }
         },
-        "summary": "Check a Turnstile token with the saved keys (admin)",
+        "summary": "Check a sign-in check's token with the saved keys (admin)",
         "tags": [
           "settings"
         ]
@@ -28069,7 +28257,7 @@
     },
     "/api/setup": {
       "post": {
-        "description": "Only while no account exists, and only from an admin network. Needs turnstileToken while Turnstile is on.",
+        "description": "Only while no account exists, and only from an admin network. Needs challengeToken while sign-in protection is on (/auth/status has a challenge).",
         "operationId": "setup",
         "parameters": [
           {

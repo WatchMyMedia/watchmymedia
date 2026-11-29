@@ -30,11 +30,12 @@ const (
 	KeyActivityRetention = "activity.retention_days"
 	KeyActivityTrimStats = "activity.trim_stats"
 	KeyActivityHousehold = "activity.household"
-	// Cloudflare Turnstile on sign-in: on while both keys are set.
-	KeyRemoteAdmin        = "network.remote_admin"
-	KeyUpload             = "network.upload"
-	KeyTurnstileSiteKey   = "auth.turnstile.site_key"
-	KeyTurnstileSecretKey = "auth.turnstile.secret_key" //nolint:gosec // G101: a setting's name, not its value
+	KeyRemoteAdmin       = "network.remote_admin"
+	KeyUpload            = "network.upload"
+	// KeyRecaptchaChecks is this month's count of the server's checks with
+	// Google reCAPTCHA, "2026-11 1240", against Google's free limit.
+	// Sign-in protection's keys are named by ChallengeKeys.
+	KeyRecaptchaChecks = "auth.recaptcha.checks"
 	// Online subtitles: the OpenSubtitles account downloads count against,
 	// the languages searched (comma separated), and who may download
 	// ("everyone" or "admins").
@@ -55,6 +56,14 @@ const (
 	// after which the configured library folders are never added again.
 	KeyLibrariesSeeded = "libraries.seeded"
 )
+
+// ChallengeKeys names the settings that hold a sign-in check's keys:
+// auth.turnstile.site_key and .secret_key for Cloudflare Turnstile,
+// auth.recaptcha.site_key and .secret_key for Google reCAPTCHA. The check
+// is on while both of its keys are set, and at most one check's are.
+func ChallengeKeys(check string) (site, secret string) {
+	return "auth." + check + ".site_key", "auth." + check + ".secret_key"
+}
 
 type Store struct{ q *db.Queries }
 
@@ -120,6 +129,25 @@ func (s *Store) Set(ctx context.Context, key, value string) error {
 		return s.q.DeleteSetting(ctx, key)
 	}
 	return s.q.SetSetting(ctx, db.SetSettingParams{Key: key, Value: value})
+}
+
+// SetMany stores several values in one transaction, so readers see all of
+// them or none. An empty value removes its key, as in Set.
+func (s *Store) SetMany(ctx context.Context, values map[string]string) error {
+	return s.q.Transaction(ctx, func(q *db.Queries) error {
+		for key, value := range values {
+			var err error
+			if value == "" {
+				err = q.DeleteSetting(ctx, key)
+			} else {
+				err = q.SetSetting(ctx, db.SetSettingParams{Key: key, Value: value})
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // IsSet reports whether a value is stored (as opposed to defaulted).

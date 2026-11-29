@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/netguard"
-	"watchmymedia/server/internal/turnstile"
 )
 
 func TestLimiterBackoff(t *testing.T) {
@@ -249,14 +249,14 @@ func TestChallengeBeforePassword(t *testing.T) {
 	if _, err := s.CreateUser(context.Background(), "kid", "kidpass1", false); err != nil {
 		t.Fatal(err)
 	}
-	ch := &fakeChallenge{err: fmt.Errorf("%w (test)", turnstile.ErrRejected)}
+	ch := &fakeChallenge{err: fmt.Errorf("%w (test)", challenge.ErrRejected)}
 	s.SetChallenge(ch)
 	ctx := from("198.51.100.7")
 
 	// Without a passing token the password is not tried, and the failure
 	// counts against the address but not the name.
 	for i := 0; i < pairPolicy.free+2; i++ {
-		if _, _, err := s.Login(ctx, Credentials{Name: "kid", Password: "kidpass1"}, Client{}); !errors.Is(err, turnstile.ErrRejected) {
+		if _, _, err := s.Login(ctx, Credentials{Name: "kid", Password: "kidpass1"}, Client{}); !errors.Is(err, challenge.ErrRejected) {
 			t.Fatalf("no token -> %v", err)
 		}
 	}
@@ -275,9 +275,9 @@ func TestChallengeBeforePassword(t *testing.T) {
 
 	// When Cloudflare cannot be reached, sign-in is refused (fails closed)
 	// and nobody's record grows.
-	ch.err = fmt.Errorf("%w (test)", turnstile.ErrUnavailable)
+	ch.err = fmt.Errorf("%w (test)", challenge.ErrUnavailable)
 	before := s.addrLimit.byID["198.51.100.7"].failures
-	if _, _, err := s.Login(ctx, Credentials{Name: "kid", Password: "kidpass1", Challenge: "x"}, Client{}); !errors.Is(err, turnstile.ErrUnavailable) {
+	if _, _, err := s.Login(ctx, Credentials{Name: "kid", Password: "kidpass1", Challenge: "x"}, Client{}); !errors.Is(err, challenge.ErrUnavailable) {
 		t.Errorf("unreachable -> %v", err)
 	}
 	if s.addrLimit.byID["198.51.100.7"].failures != before {
@@ -304,10 +304,10 @@ func TestChallengeBeforePassword(t *testing.T) {
 
 func TestSetupOnce(t *testing.T) {
 	s, _ := setup(t)
-	ch := &fakeChallenge{err: turnstile.ErrRejected}
+	ch := &fakeChallenge{err: challenge.ErrRejected}
 	s.SetChallenge(ch)
 	ctx := context.Background()
-	if _, _, err := s.Setup(ctx, Credentials{Name: "admin", Password: "password1"}, Client{}); !errors.Is(err, turnstile.ErrRejected) {
+	if _, _, err := s.Setup(ctx, Credentials{Name: "admin", Password: "password1"}, Client{}); !errors.Is(err, challenge.ErrRejected) {
 		t.Fatalf("setup without token -> %v", err)
 	}
 	if _, _, err := s.Setup(ctx, Credentials{Name: "admin", Password: "short", Challenge: "ok"}, Client{}); !errors.As(err, new(*InvalidError)) {

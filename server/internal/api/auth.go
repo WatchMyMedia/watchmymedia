@@ -15,6 +15,7 @@ import (
 
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/auth"
+	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/livetv/guide/art"
 	"watchmymedia/server/internal/netguard"
@@ -31,14 +32,25 @@ type AuthStatus struct {
 	// AdminConfirmedUntil lets the web say how long risky actions away from
 	// home go ahead without asking for the password again.
 	AdminConfirmedUntil *time.Time `json:"adminConfirmedUntil,omitempty" required:"false" doc:"For a signed-in admin who entered their password again (confirmPassword) on this sign-in: when that confirmation runs out. Absent when there is none."`
-	// TurnstileSiteKey is set while sign-in needs Cloudflare Turnstile.
-	TurnstileSiteKey string `json:"turnstileSiteKey,omitempty" doc:"Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken."`
-	Passkeys         bool   `json:"passkeys,omitempty" required:"false" doc:"Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off."`
-	PasskeysHere     int    `json:"passkeysHere,omitempty" required:"false" doc:"For a signed-in person: how many of their passkeys work at this address. Absent when none."`
+	// TurnstileSiteKey is set while sign-in needs Cloudflare Turnstile, and
+	// never for another check, so nothing renders Cloudflare's widget with
+	// Google's key.
+	TurnstileSiteKey string `json:"turnstileSiteKey,omitempty" doc:"Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge."`
+	// Challenge is the check sign-in needs now, whichever it is.
+	Challenge    *ChallengeStatus `json:"challenge,omitempty" required:"false" doc:"Set while password sign-in and setup need a check: render the provider's widget with siteKey and send its token as challengeToken. Absent while sign-in protection is off, and on older servers."`
+	Passkeys     bool             `json:"passkeys,omitempty" required:"false" doc:"Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off."`
+	PasskeysHere int              `json:"passkeysHere,omitempty" required:"false" doc:"For a signed-in person: how many of their passkeys work at this address. Absent when none."`
+	PasskeysOn   bool             `json:"passkeysOn,omitempty" required:"false" doc:"Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off."`
 	// ConfirmedUntil is AdminConfirmedUntil for anyone signed in, so the
 	// web can skip the step that asks again before adding a passkey.
 	ConfirmedUntil *time.Time `json:"confirmedUntil,omitempty" required:"false" doc:"For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out."`
 	ConfirmedWith  string     `json:"confirmedWith,omitempty" required:"false" enum:"password,passkey" doc:"How confirmedUntil's confirmation was made. A passkey's lets changePassword go without the current password."`
+}
+
+// ChallengeStatus is the sign-in check a browser shows.
+type ChallengeStatus struct {
+	Provider string `json:"provider" doc:"turnstile (Cloudflare Turnstile) or recaptcha (Google reCAPTCHA's \"I'm not a robot\" checkbox). A plain string: a client that doesn't know the value can't show the check."`
+	SiteKey  string `json:"siteKey" doc:"The site key to render the provider's widget with."`
 }
 
 type AuthStatusOutput struct{ Body AuthStatus }
@@ -49,7 +61,8 @@ type CredentialsInput struct {
 		Name string `json:"name" minLength:"1" maxLength:"64"`
 		// Older passwords may be shorter than new ones must be.
 		Password       string `json:"password" minLength:"4" maxLength:"256"`
-		TurnstileToken string `json:"turnstileToken,omitempty" maxLength:"2048" doc:"The Cloudflare Turnstile widget's token, required while /auth/status reports a turnstileSiteKey. Single use: get a new one for every attempt."`
+		TurnstileToken string `json:"turnstileToken,omitempty" maxLength:"2048" doc:"The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. Single use: get a new one for every attempt."`
+		ChallengeToken string `json:"challengeToken,omitempty" required:"false" maxLength:"4096" doc:"The token of the check /auth/status reports in challenge (Cloudflare Turnstile or Google reCAPTCHA), required while it reports one. Single use: get a new one for every attempt."`
 		// Client is sent by native apps. It signs in as a device: the session
 		// token comes back in the body (for the Authorization: Bearer header)
 		// instead of a cookie, and the session lasts much longer.
@@ -62,7 +75,8 @@ type SetupInput struct {
 	Body      struct {
 		Name           string           `json:"name" minLength:"1" maxLength:"64"`
 		Password       string           `json:"password" minLength:"8" maxLength:"256"`
-		TurnstileToken string           `json:"turnstileToken,omitempty" maxLength:"2048" doc:"The Cloudflare Turnstile widget's token, required while /auth/status reports a turnstileSiteKey."`
+		TurnstileToken string           `json:"turnstileToken,omitempty" maxLength:"2048" doc:"The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens."`
+		ChallengeToken string           `json:"challengeToken,omitempty" required:"false" maxLength:"4096" doc:"The token of the check /auth/status reports in challenge, required while it reports one."`
 		Client         *playback.Client `json:"client,omitempty" doc:"Native apps: sign in as this device and receive a bearer token instead of a cookie."`
 	}
 }
@@ -255,16 +269,30 @@ func signInError(ctx context.Context, deps Deps, err error) error {
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		return huma.Error401Unauthorized("invalid name or password")
-	case errors.Is(err, turnstile.ErrRejected):
-		return huma.Error403Forbidden(turnstile.ErrRejected.Error())
-	case errors.Is(err, turnstile.ErrUnavailable):
-		// Fails closed: without Cloudflare's answer the check cannot pass.
-		deps.Log.WarnContext(ctx, "turnstile check failed", "err", err)
-		return huma.Error503ServiceUnavailable(turnstile.ErrUnavailable.Error())
+	case errors.Is(err, challenge.ErrRejected):
+		return huma.Error403Forbidden(challenge.Public(err))
+	case errors.Is(err, challenge.ErrOverQuota):
+		// Fails closed, like an outage: a check that waves everyone through
+		// once its free checks are used up would be no check under attack.
+		deps.Log.WarnContext(ctx, "sign-in check over its free monthly limit: password sign-in is refused until a check passes; link billing with the provider, or switch the check", "err", err)
+		return huma.Error503ServiceUnavailable(challenge.Public(err))
+	case errors.Is(err, challenge.ErrUnavailable):
+		// Fails closed: without the provider's answer the check cannot pass.
+		deps.Log.WarnContext(ctx, "sign-in check failed", "err", err)
+		return huma.Error503ServiceUnavailable(challenge.Public(err))
 	case errors.As(err, &ie):
 		return huma.Error422UnprocessableEntity(ie.Reason)
 	}
 	return throttled(err)
+}
+
+// challengeToken is the check's token from either field: challengeToken,
+// else turnstileToken, which released clients send for either check.
+func challengeToken(token, turnstileToken string) string {
+	if token != "" {
+		return token
+	}
+	return turnstileToken
 }
 
 // inputError shows an *auth.InvalidError as a 422 and passes other errors
@@ -324,7 +352,7 @@ func registerAuth(h huma.API, deps Deps) {
 					out.Body.ConfirmedWith = "passkey"
 				}
 			}
-			here, err := deps.Auth.PasskeysAt(ctx, u.ID, host(ctx))
+			here, err := deps.Auth.PasskeysAt(ctx, u.ID, host(ctx, deps))
 			if err != nil {
 				return nil, err
 			}
@@ -344,8 +372,14 @@ func registerAuth(h huma.API, deps Deps) {
 				}
 			}
 		}
-		out.Body.TurnstileSiteKey = deps.Turnstile.SiteKey()
-		out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, host(ctx))
+		if p, site := deps.Challenge.On(); p != nil {
+			out.Body.Challenge = &ChallengeStatus{Provider: p.Name(), SiteKey: site}
+			if p.Name() == turnstile.Name {
+				out.Body.TurnstileSiteKey = site
+			}
+		}
+		out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, host(ctx, deps))
+		out.Body.PasskeysOn = deps.Auth.PasskeysOn()
 		return out, nil
 	})
 
@@ -354,7 +388,7 @@ func registerAuth(h huma.API, deps Deps) {
 		Method:        http.MethodPost,
 		Path:          Prefix + "/setup",
 		Summary:       "Create the first admin account and sign in",
-		Description:   "Only while no account exists, and only from an admin network. Needs turnstileToken while Turnstile is on.",
+		Description:   "Only while no account exists, and only from an admin network. Needs challengeToken while sign-in protection is on (/auth/status has a challenge).",
 		Tags:          []string{"auth"},
 		DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, in *SetupInput) (*UserOutput, error) {
@@ -373,7 +407,7 @@ func registerAuth(h huma.API, deps Deps) {
 		if !netguard.Trusted(ctx) {
 			return nil, huma.Error403Forbidden("finish setup from your home network or tailnet")
 		}
-		cr := auth.Credentials{Name: in.Body.Name, Password: in.Body.Password, Challenge: in.Body.TurnstileToken}
+		cr := auth.Credentials{Name: in.Body.Name, Password: in.Body.Password, Challenge: challengeToken(in.Body.ChallengeToken, in.Body.TurnstileToken)}
 		user, grant, err := deps.Auth.Setup(ctx, cr, sessionClient(in.Body.Client, in.UserAgent))
 		if errors.Is(err, auth.ErrSetupDone) {
 			return nil, huma.Error409Conflict("setup already completed")
@@ -390,14 +424,14 @@ func registerAuth(h huma.API, deps Deps) {
 		Path:        Prefix + "/auth/login",
 		Summary:     "Sign in",
 		Description: "401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. " +
-			"While Turnstile is on (/auth/status has a turnstileSiteKey) every password sign-in needs turnstileToken: 403 when it does not pass, 503 when Cloudflare cannot be reached. " +
+			"While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check's provider cannot be reached or, for reCAPTCHA, Google's free checks for the month are used up. " +
 			"Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).",
 		Tags: []string{"auth"},
 	}, func(ctx context.Context, in *CredentialsInput) (*UserOutput, error) {
 		if deps.Auth == nil {
 			return nil, huma.Error503ServiceUnavailable("auth not configured")
 		}
-		cr := auth.Credentials{Name: in.Body.Name, Password: in.Body.Password, Challenge: in.Body.TurnstileToken}
+		cr := auth.Credentials{Name: in.Body.Name, Password: in.Body.Password, Challenge: challengeToken(in.Body.ChallengeToken, in.Body.TurnstileToken)}
 		user, grant, err := deps.Auth.Login(ctx, cr, sessionClient(in.Body.Client, in.UserAgent))
 		if err != nil {
 			return nil, signInError(ctx, deps, err)

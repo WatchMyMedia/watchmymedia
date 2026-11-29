@@ -201,7 +201,7 @@ func TestPasskeyAddAndSignIn(t *testing.T) {
 
 	e.confirm(t, admin)
 	p := e.add(t, admin, a, "")
-	if p["name"] != "Safari on macOS" || p["site"] != pkSite || p["here"] != true || p["synced"] != false {
+	if p["name"] != "Safari on macOS" || p["site"] != pkSite || p["here"] != true || p["synced"] != false || p["credentialId"] == "" {
 		t.Fatalf("passkey %v", p)
 	}
 
@@ -242,7 +242,7 @@ func TestPasskeyAddAndSignIn(t *testing.T) {
 		t.Fatalf("list %v", list)
 	}
 	status := e.want(t, e.call(t, admin, http.MethodGet, "/api/auth/status", nil, pkOrigin), http.StatusOK)
-	if status["passkeysHere"] != float64(1) || status["confirmedWith"] != "password" {
+	if status["passkeysHere"] != float64(1) || status["confirmedWith"] != "password" || status["passkeysOn"] != true {
 		t.Fatalf("status %v", status)
 	}
 
@@ -495,12 +495,15 @@ func TestPasskeysOff(t *testing.T) {
 	if got := e.want(t, e.call(t, c, http.MethodGet, "/api/server", nil, ""), http.StatusOK); got["passkeys"] == true {
 		t.Fatal("passkeys while off")
 	}
+	if got := e.want(t, e.call(t, c, http.MethodGet, "/api/auth/status", nil, pkOrigin), http.StatusOK); got["passkeysOn"] == true {
+		t.Fatal("status says passkeys are on while off")
+	}
 }
 
 func TestPasskeyStartsThrottled(t *testing.T) {
 	e := newPasskeyServer(t, nil)
 	c := e.browser(t, "")
-	for i := range 30 {
+	for i := range 60 {
 		if r := e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin); r.StatusCode != http.StatusOK {
 			t.Fatalf("start %d: %d %s", i, r.StatusCode, r.Body)
 		}
