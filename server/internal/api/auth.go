@@ -324,7 +324,7 @@ func registerAuth(h huma.API, deps Deps) {
 					out.Body.ConfirmedWith = "passkey"
 				}
 			}
-			here, err := deps.Auth.PasskeysAt(ctx, u.ID, host(ctx))
+			here, err := deps.Auth.PasskeysAt(ctx, u.ID, host(ctx, deps))
 			if err != nil {
 				return nil, err
 			}
@@ -345,7 +345,7 @@ func registerAuth(h huma.API, deps Deps) {
 			}
 		}
 		out.Body.TurnstileSiteKey = deps.Turnstile.SiteKey()
-		out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, host(ctx))
+		out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, host(ctx, deps))
 		return out, nil
 	})
 

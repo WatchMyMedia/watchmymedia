@@ -106,10 +106,11 @@ func origin(ctx context.Context) string {
 	return ""
 }
 
-// host is the address the request came to, by name.
-func host(ctx context.Context) string {
+// host is the address the request came to, by name: behind a proxy that
+// rewrites Host, the one it forwarded (netguard.Guard.Host).
+func host(ctx context.Context, deps Deps) string {
 	if r := requestFrom(ctx); r != nil {
-		return r.Host
+		return deps.Net.Host(r)
 	}
 	return ""
 }
@@ -205,7 +206,7 @@ func registerPasskeys(h huma.API, deps Deps) {
 		}
 		out := &PasskeyListOutput{Body: PasskeyList{Items: make([]auth.Passkey, 0, len(rows)), Max: auth.MaxPasskeys}}
 		for _, p := range rows {
-			out.Body.Items = append(out.Body.Items, auth.PasskeyFrom(p, host(ctx)))
+			out.Body.Items = append(out.Body.Items, auth.PasskeyFrom(p, host(ctx, deps)))
 		}
 		return out, nil
 	})
@@ -248,7 +249,7 @@ func registerPasskeys(h huma.API, deps Deps) {
 			return nil, passkeyError(ctx, deps, err)
 		}
 		logPasskey(ctx, deps, slog.LevelInfo, "passkey added", u, "passkey", p.Name, "site", p.RpID)
-		return &PasskeyOutput{Status: http.StatusCreated, Body: auth.PasskeyFrom(p, host(ctx))}, nil
+		return &PasskeyOutput{Status: http.StatusCreated, Body: auth.PasskeyFrom(p, host(ctx, deps))}, nil
 	})
 
 	huma.Register(h, passkeyOp(h, deps, huma.Operation{
@@ -264,7 +265,7 @@ func registerPasskeys(h huma.API, deps Deps) {
 			return nil, passkeyError(ctx, deps, err)
 		}
 		logPasskey(ctx, deps, slog.LevelInfo, "passkey renamed", u, "passkey", p.Name)
-		return &PasskeyOutput{Status: http.StatusOK, Body: auth.PasskeyFrom(p, host(ctx))}, nil
+		return &PasskeyOutput{Status: http.StatusOK, Body: auth.PasskeyFrom(p, host(ctx, deps))}, nil
 	})
 
 	huma.Register(h, passkeyOp(h, deps, huma.Operation{

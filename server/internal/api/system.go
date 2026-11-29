@@ -264,7 +264,7 @@ func registerSystem(h huma.API, deps Deps) {
 		}
 		out.Body.Turnstile = deps.Turnstile.Required()
 		if deps.Auth != nil {
-			out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, host(ctx))
+			out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, host(ctx, deps))
 		}
 		if deps.Cast.Enabled {
 			out.Body.Casting, out.Body.CastAppID = true, deps.Cast.AppID

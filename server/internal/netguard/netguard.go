@@ -307,15 +307,34 @@ func (g *Guard) HTTPS(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
 	}
-	remote := remoteAddr(r.RemoteAddr)
-	if !remote.IsValid() {
-		return false
-	}
-	if !contains(g.trusted, remote) && (!g.untrustedProxy(r) || !g.onTrustedNetwork(remote)) {
+	if !g.believesForwarding(r) {
 		return false
 	}
 	proto, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
 	return strings.EqualFold(strings.TrimSpace(proto), "https")
+}
+
+// Host is the address the client asked for: the request's Host, or, from
+// a peer whose X-Forwarded-Proto HTTPS believes, its X-Forwarded-Host, for
+// proxies that rewrite Host to the server's own address.
+func (g *Guard) Host(r *http.Request) string {
+	if g != nil && g.believesForwarding(r) {
+		if h, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ","); strings.TrimSpace(h) != "" {
+			return strings.TrimSpace(h)
+		}
+	}
+	return r.Host
+}
+
+// believesForwarding reports whether r's forwarding headers are believed:
+// it came from a trusted proxy, or from a forwarding peer on an admin
+// network (see HTTPS).
+func (g *Guard) believesForwarding(r *http.Request) bool {
+	remote := remoteAddr(r.RemoteAddr)
+	if !remote.IsValid() {
+		return false
+	}
+	return contains(g.trusted, remote) || (g.untrustedProxy(r) && g.onTrustedNetwork(remote))
 }
 
 // onTrustedNetwork reports whether a is on the admin networks.
