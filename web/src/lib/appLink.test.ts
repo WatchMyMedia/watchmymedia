@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  appLinkCode, forgetSignedInForApp, forgetSignedOutAfterLink, linkSearch, noteSignedInForApp, noteSignedOutAfterLink, signedInForApp, signedOutAfterLink, signsOutAfterApproval,
+  appLinkCode, forgetSignedInForApp, linkSearch, noteSignedInForApp, signedInForApp, signsOutAfterApproval,
 } from './appLink'
 
 afterEach(() => {
   forgetSignedInForApp()
-  forgetSignedOutAfterLink()
 })
 
 describe('the link page’s address', () => {
@@ -28,8 +27,8 @@ describe('the link page’s address', () => {
   })
 })
 
-describe('signing out after approving an app', () => {
-  it('signs out when this page signed in on the app’s own link, for that code', () => {
+describe('ending the session after approving an app', () => {
+  it('ends it when this page signed in on the app’s own link, for that code', () => {
     noteSignedInForApp('abc234')
     expect(signsOutAfterApproval({ fromApp: true, code: 'ABC234', signedInFor: signedInForApp() })).toBe(true)
   })
@@ -42,13 +41,9 @@ describe('signing out after approving an app', () => {
     expect(signsOutAfterApproval({ fromApp: false, code: 'ABC234', signedInFor: signedInForApp() })).toBe(false)
     expect(signsOutAfterApproval({ fromApp: true, code: 'XYZ789', signedInFor: signedInForApp() })).toBe(false)
   })
-  it('forgets the sign-in once used, and names the app on the sign-in page once', () => {
+  it('forgets the sign-in when told to', () => {
     noteSignedInForApp('ABC234')
     forgetSignedInForApp()
     expect(signedInForApp()).toBeNull()
-    noteSignedOutAfterLink({ name: 'Robin’s Pixel', platform: 'android' })
-    expect(signedOutAfterLink()).toEqual({ name: 'Robin’s Pixel', platform: 'android' })
-    forgetSignedOutAfterLink()
-    expect(signedOutAfterLink()).toBeNull()
   })
 })

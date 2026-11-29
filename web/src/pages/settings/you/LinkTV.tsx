@@ -8,7 +8,7 @@ import { Button, Card, Field, LoadingRows, Message, Outcome, fieldInput } from '
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { errorText, useGo } from '../../../components/settings/hooks'
 import type { FlowStep } from '../../../lib/flowSteps'
-import { forgetSignedInForApp, forgetSignedOutAfterLink, linkSearch, noteSignedOutAfterLink, signedInForApp, signsOutAfterApproval } from '../../../lib/appLink'
+import { linkSearch } from '../../../lib/appLink'
 import { APP_LINK, isCode, normalizeCode, onAppPlatform, pairingKind } from '../../../lib/pairing'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { approveError, codeHint, linkHref, linkStep, lookupError, type LinkProblem, type LinkStep } from '../../../lib/youSettings'
@@ -41,7 +41,7 @@ export function LinkTVFlow({ params }: { params: Record<string, string> }) {
     if (want !== path) go(linkHref(step, code, from), { replace: true })
   }, [want, path, go, step, code, from])
   if (step === 'code' || !code) return <CodeStep />
-  return <CodeFlow key={code} code={code} step={step} fromApp={from === 'app'} />
+  return <CodeFlow key={code} code={code} step={step} />
 }
 
 function stepHref(code?: string) {
@@ -101,7 +101,7 @@ function CodeStep({ initial = '', problem, onSame }: { initial?: string; problem
   )
 }
 
-function CodeFlow({ code, step, fromApp }: { code: string; step: 'check' | 'done'; fromApp: boolean }) {
+function CodeFlow({ code, step }: { code: string; step: 'check' | 'done' }) {
   const auth = useAuth()
   const qc = useQueryClient()
   const go = useGo()
@@ -109,24 +109,9 @@ function CodeFlow({ code, step, fromApp }: { code: string; step: 'check' | 'done
   const [problem, setProblem] = useState<LinkProblem | null>(null)
   const approve = useMutation({
     mutationFn: () => approvePairing(code),
-    onSuccess: async (device) => {
+    onSuccess: (device) => {
       approved.set(code, device)
       void qc.invalidateQueries({ queryKey: ['sessions'] })
-      // This browser signed in here only for the app: it signs out, and the
-      // sign-in page says the app is signing in. The address goes home, so
-      // whoever signs in next doesn't land on this code.
-      if (signsOutAfterApproval({ fromApp, code, signedInFor: signedInForApp() })) {
-        forgetSignedInForApp()
-        noteSignedOutAfterLink(device)
-        try {
-          await auth.logout()
-          go('/', { replace: true })
-          return
-        } catch {
-          // The server didn't hear it: this browser is still signed in, and Linked says what is true.
-          forgetSignedOutAfterLink()
-        }
-      }
       go(linkHref('done', code))
     },
     onError: (e) => {

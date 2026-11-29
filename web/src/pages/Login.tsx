@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
 import { serverQuery } from '../api/queries'
@@ -8,9 +8,8 @@ import { KeyIcon } from '../components/icons'
 import { usePasskeySupport } from '../components/passkeys'
 import { SignInCheck } from '../components/SignInCheck'
 import { usePasskeySignIn } from '../components/usePasskeySignIn'
-import { appLinkCode, forgetSignedInForApp, forgetSignedOutAfterLink, linkSearch, noteSignedInForApp, signedOutAfterLink } from '../lib/appLink'
+import { appLinkCode, forgetSignedInForApp, linkSearch, noteSignedInForApp } from '../lib/appLink'
 import { gaveToken, tokenToSend, type CheckToken } from '../lib/checkToken'
-import { APP_LINK, onAppPlatform } from '../lib/pairing'
 
 /** Sign-in, or first-run admin creation when no account exists yet. */
 export function Login({ mode }: { mode: 'login' | 'setup' }) {
@@ -30,17 +29,14 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   const setup = mode === 'setup'
   // Reached from a TV's QR code or the app's link page: say why a sign-in comes first.
   const linking = useRouterState({ select: (s) => s.location.pathname }) === '/link'
-  // An app's link for its own sign-in: this page signs out again once the
-  // app is approved, so the browser isn't left signed in (lib/appLink.ts).
+  // An app's link for its own sign-in: remember that this page signed in
+  // here for that code (lib/appLink.ts).
   const appCode = useRouterState({ select: (s) => appLinkCode(linkSearch(s.location.search)) })
   const forApp = linking ? appCode : null
-  // That sign-out happened: say the app is signing in, once.
-  const [linkedApp, setLinkedApp] = useState(signedOutAfterLink)
-  useEffect(() => { forgetSignedOutAfterLink() }, [])
   // Passkeys show once someone has made one at this address, in a browser
-  // that can use them here, with the form. The passkey path doesn't wait for the check.
+  // that can use them here. The passkey path doesn't wait for the check.
   const { support } = usePasskeySupport()
-  const passkeys = !setup && !linkedApp && !!auth.passkeys && support.ok
+  const passkeys = !setup && !!auth.passkeys && support.ok
   const { signedIn: passkeySignedIn } = auth
   const signedIn = useCallback(async (user: User) => {
     if (forApp) noteSignedInForApp(forApp)
@@ -58,8 +54,6 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
       </Card>
     )
   }
-
-  if (linkedApp) return <SignedOutAfterLink serverName={serverName} app={linkedApp} onSignIn={() => setLinkedApp(null)} />
 
   const title = setup ? 'Create the first admin' : linking ? 'Sign in to link a device' : 'Sign in'
   const sub = setup
@@ -174,23 +168,6 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
           )}
         </>
       )}
-    </Card>
-  )
-}
-
-/**
- * After approving an app whose link this page signed in on, it signed out:
- * the app is signing in, and this browser isn't left signed in for the next
- * person. Back to the app where it can open; Sign in for anyone else.
- */
-function SignedOutAfterLink({ serverName, app, onSignIn }: { serverName?: string; app: { name?: string; platform?: string }; onSignIn: () => void }) {
-  const here = onAppPlatform(app.platform, navigator.userAgent, navigator.maxTouchPoints)
-  return (
-    <Card serverName={serverName} title={`${app.name || 'The app'} is signed in`} sub="The app is signing in now, and this page has signed out.">
-      <div className="flex flex-col gap-3">
-        {here && <a href={APP_LINK} className="btn btn-primary btn-lg w-full">Back to the app</a>}
-        <button type="button" onClick={onSignIn} className={`btn btn-lg w-full${here ? '' : ' btn-primary'}`}>Sign in</button>
-      </div>
     </Card>
   )
 }

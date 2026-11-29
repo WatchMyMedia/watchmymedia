@@ -3,10 +3,12 @@
 // Custom Tab, the iPhone's in-app Safari); a TV's QR code never says
 // from=app. Someone who signs in there only to approve the app shouldn't
 // leave that browser signed in for 30 days: on a shared tablet the next
-// person would be offered "Sign in as" them. So when this page signed in on
-// that visit, for that link, it signs out once the code is approved, and the
-// sign-in page then says the app is signing in. A browser that was signed in
-// when it arrived stays signed in, and without from=app nothing changes.
+// person would be offered "Sign in as" them. The page carries from=app to
+// Check it's yours and remembers whether it signed in on that visit, for
+// that code. It never signs itself out on approving: the app's claim of its
+// code is refused once the session that approved it has ended, and the app
+// claims it a moment after approval. A browser that was signed in when it
+// arrived, and any link without from=app, change nothing.
 
 import { isCode, normalizeCode } from './pairing'
 
@@ -29,8 +31,11 @@ export function appLinkCode(s: LinkSearch): string | null {
 }
 
 /**
- * Whether approving `code` signs this browser out: only on an app's own
- * link, when this page signed in on the link page for that code.
+ * Whether approving `code` should end this browser's session: only on an
+ * app's own link, when this page signed in on the link page for that code.
+ * The page doesn't sign out by itself, which would make the server refuse
+ * the app's claim of the code: the server ends the approving session once
+ * the app has claimed it, when the approval asks it to.
  */
 export function signsOutAfterApproval(s: { fromApp: boolean; code: string; signedInFor: string | null }): boolean {
   return s.fromApp && s.signedInFor !== null && s.signedInFor === normalizeCode(s.code)
@@ -53,23 +58,4 @@ export function signedInForApp(): string | null {
 
 export function forgetSignedInForApp() {
   signedInFor = null
-}
-
-/** The app that was approved before this page signed out, for the sign-in page to name. */
-export type LinkedApp = { name?: string; platform?: string }
-
-let linked: LinkedApp | null = null
-
-export function noteSignedOutAfterLink(app: LinkedApp) {
-  linked = { name: app.name, platform: app.platform }
-}
-
-/** The app approved before this page signed out, which the sign-in page names the next time it is drawn. */
-export function signedOutAfterLink(): LinkedApp | null {
-  return linked
-}
-
-/** The sign-in page has said it: it isn't said again. */
-export function forgetSignedOutAfterLink() {
-  linked = null
 }
