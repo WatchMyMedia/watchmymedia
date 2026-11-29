@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { airedDay, cardPanel, panelHint } from './cardPanel'
-import { channelCard, continueCard, holdHint, holdWords, itemActions, posterLine, rowCards, rowHeading, rowVariant, seeAllRoute, spacedCode, timeLeft, type RowContext } from './rowCards'
+import { moreToWatch } from '../../../src/lib/moreToWatch'
+import { channelCard, continueCard, holdHint, holdWords, itemActions, posterLine, rowCards, rowHeading, rowVariant, seeAllRoute, spacedCode, stripCard, timeLeft, type RowContext } from './rowCards'
 import { channel, episode, item, libraries, resume, row } from './testData'
 
 const NOW = Date.UTC(2026, 10, 19, 20, 30)
@@ -185,5 +186,44 @@ describe('a Continue watching card', () => {
   it('opens its actions on Hold OK from level 34, Remove from Continue watching among them', () => {
     expect(continueCard(movie, true).hold).toEqual({ kind: 'continueMenu', item: movie })
     expect(holdHint(continueCard(movie, true).hold)).toBe('Its menu')
+  })
+})
+
+describe('More to watch’s cards', () => {
+  const cont = row({ id: 'continue', style: 'continue', title: 'Continue watching', items: undefined, continue: [resume({ fileId: 31, showId: 31, title: 'Copperline', stillPath: '/still.jpg' })] })
+  const shows = row({ id: 'recentlyAddedShows', title: 'Recently added · TV Shows', items: [item({ kind: 'show', id: 7, title: 'Harbor Lights', subtitle: 'S03E07', episodeId: 70, seasonNumber: 3, posterPath: '/p.jpg', backdropPath: '/b.jpg', isNew: true, tmdbId: 607 })] })
+  const aired = row({ id: 'recentlyAired', style: 'episode', title: 'Recently aired · Episodes', items: undefined, episodes: [episode({ showId: 8, showTitle: 'Saltmarsh', fileId: 801 })] })
+  const list = row({ id: 'list:3', title: 'Weekend list', items: [item({ id: 4, title: 'Paper Moons', year: 2024 })] })
+  const live = row({ id: 'live', style: 'live', title: 'Live TV', items: undefined })
+  const on = channel({ number: '7.1', name: 'KBAY', now: { id: 'p', title: 'The Evening Report', start: new Date(NOW - 12 * 60_000).toISOString(), end: new Date(NOW + 18 * 60_000).toISOString(), categories: [] } })
+  const cards = (c: Partial<RowContext> = {}) => moreToWatch(undefined, [cont, live, shows, aired, list], { live: true }).flatMap((p) => stripCard(p, ctx({ channels: [on], listings: true, menu: true, continueMenu: true, ...c })) ?? [])
+
+  it('labels each card with its row’s name, a red dot before On now, as 16:9 cards keyed by their rows', () => {
+    const all = cards()
+    expect(all.map((c) => c.key)).toEqual(['continue', 'live', 'recentlyAddedShows', 'recentlyAired', 'list:3'])
+    expect(all.map((c) => c.badges)).toEqual([
+      [{ label: 'Continue watching', dot: false }], [{ label: 'On now', dot: true }], [{ label: 'Recently added', dot: false }], [{ label: 'Recently aired', dot: false }], [{ label: 'Weekend list', dot: false }],
+    ])
+    expect(new Set(all.map((c) => c.variant))).toEqual(new Set(['wide']))
+    expect(all[2].label).toBe('Recently added, Harbor Lights, S03 E07 · added yesterday')
+  })
+
+  it('does what the card does in its row, Hold OK included', () => {
+    const [resumes, tunes, show, episodeCard, film] = cards()
+    expect(resumes).toMatchObject({ subtitle: 'S01 E09 · 8 min left', image: { path: '/still.jpg', size: 'w780' }, press: { kind: 'play', request: { fileId: 31, startMs: 40 * 60_000 } }, hold: { kind: 'continueMenu' } })
+    expect(resumes.progress).toBeCloseTo(40 / 48)
+    expect(tunes).toMatchObject({ title: 'The Evening Report', subtitle: '7.1 KBAY · 18 min left', press: { kind: 'play', request: { kind: 'live', channelId: 'c7' } } })
+    expect(tunes.live).toBeUndefined()
+    expect(tunes.progress).toBeUndefined()
+    // A poster's title shows its backdrop on the 16:9 card.
+    expect(show).toMatchObject({ image: { path: '/b.jpg', size: 'w780' }, press: { kind: 'open', route: { name: 'show', id: 7, episodeId: 70 } }, hold: { kind: 'menu' } })
+    expect(episodeCard).toMatchObject({ press: { kind: 'open', route: { name: 'show', id: 8, episodeId: 70 } }, hold: { kind: 'play' } })
+    expect(film).toMatchObject({ subtitle: '2024', press: { kind: 'open', route: { name: 'movie', id: 4 } } })
+    expect(film.image).toBeUndefined()
+  })
+
+  it('says which channel when there are no listings, and gives Live TV none without a channel', () => {
+    expect(cards({ listings: false })[1]).toMatchObject({ title: 'KBAY', subtitle: '7.1 · Watch live', badges: [{ label: 'Live TV', dot: true }] })
+    expect(cards({ channels: [] }).map((c) => c.key)).not.toContain('live')
   })
 })

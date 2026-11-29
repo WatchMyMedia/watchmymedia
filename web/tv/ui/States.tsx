@@ -15,14 +15,14 @@ export function SkeletonText({ width = '12rem' }: { width?: string }) {
 }
 
 /** A row of cards while it loads, the size of the real one. */
-export function SkeletonRow({ variant, title = true }: { variant: CardVariant; title?: boolean }) {
+export function SkeletonRow({ variant, title = true, count = CARDS_IN_VIEW[variant] }: { variant: CardVariant; title?: boolean; count?: number }) {
   const poster = variant === 'poster'
   const w = poster ? 'var(--poster-w)' : 'var(--wide-w)'
   const h = poster ? 'var(--poster-h)' : 'var(--wide-h)'
   return <div className="tv-row" aria-hidden="true">
     {title && <div className="tv-row__head"><SkeletonText width="16rem"/></div>}
     <div className="tv-row__viewport"><div className="tv-row__track" style={{ '--cell-w': w } as CSSProperties}>
-      {Array.from({ length: CARDS_IN_VIEW[variant] }, (_, i) => <span key={i} style={{ display: 'flex', flexDirection: 'column', gap: '.75rem' }}>
+      {Array.from({ length: count }, (_, i) => <span key={i} style={{ display: 'flex', flexDirection: 'column', gap: '.75rem' }}>
         <Skeleton width={w} height={h}/><SkeletonText width="70%"/>
       </span>)}
     </div></div>

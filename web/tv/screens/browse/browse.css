@@ -13,23 +13,32 @@
 /* The scrim behind the text: dark at the left and the bottom, the picture clear at the top right. */
 .home-backdrop__fade { position: absolute; inset: 0; background: linear-gradient(90deg, var(--ground) 0%, rgba(15, 15, 16, .94) 30%, rgba(15, 15, 16, .55) 62%, rgba(15, 15, 16, .12) 100%), linear-gradient(0deg, var(--ground) 4%, rgba(15, 15, 16, .72) 34%, rgba(15, 15, 16, 0) 62%); }
 @keyframes home-fade { from { opacity: 0; } }
+/* The first screen's: ground by the middle of the screen, so More to watch sits on plain ground. */
+.home-backdrop--first .home-backdrop__fade { background: linear-gradient(180deg, rgba(15, 15, 16, 0) 30%, rgba(15, 15, 16, .88) 46%, var(--ground) 56%), linear-gradient(90deg, var(--ground) 0%, rgba(15, 15, 16, .94) 30%, rgba(15, 15, 16, .55) 62%, rgba(15, 15, 16, .12) 100%); }
 
-/* The first screen: what you were watching (or the server's pick) over the first row. */
-.home-hero { position: absolute; left: var(--content-left); top: 8rem; width: 61.25rem; display: flex; flex-direction: column; align-items: flex-start; }
-.home-hero > .tv-kicker { margin-bottom: .875rem; }
+/* The first screen: what you were watching (or the server's pick), from under the clock, with More to watch under it. */
+.home-hero { position: absolute; left: var(--content-left); top: 6rem; width: 61.25rem; display: flex; flex-direction: column; align-items: flex-start; }
+.home-hero > .tv-kicker { margin-bottom: .75rem; }
 .home-hero__title { max-width: 100%; font-size: var(--t-display); font-weight: 700; letter-spacing: -.02em; line-height: 1.06; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.home-hero__line { margin-top: .875rem; font-size: var(--t-body); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.home-hero__progress { display: flex; align-items: center; gap: 1.375rem; margin-top: 1.75rem; font-size: var(--t-body); white-space: nowrap; }
+/* A long title: two lines at the title size, so More to watch keeps its place. */
+.home-hero__title--long { font-size: var(--t-title); letter-spacing: -.01em; line-height: 1.12; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.home-hero__line { margin-top: .625rem; font-size: var(--t-body); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.home-hero__progress { display: flex; align-items: center; gap: 1.375rem; margin-top: 1.25rem; font-size: var(--t-body); white-space: nowrap; }
 .home-hero__progress b { font-weight: 600; }
 .home-hero__bar { width: 26.25rem; }
-.home-hero__overview { margin-top: 1rem; max-width: 51.25rem; font-size: var(--t-body); line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.home-hero .home-facts { margin-top: 1rem; }
-.home-hero__actions { margin-top: 2.375rem; gap: 1.5rem; flex-wrap: nowrap; }
+.home-hero__overview { margin-top: .875rem; max-width: 62.5rem; font-size: var(--t-body); line-height: 1.35; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-hero .home-facts { margin-top: .875rem; }
+.home-hero__actions { margin-top: 1.875rem; gap: 1.5rem; flex-wrap: nowrap; }
 .home-facts { display: flex; align-items: center; gap: .875rem; min-width: 0; max-width: 100%; font-size: var(--t-body); color: var(--text-2); white-space: nowrap; }
 .home-facts__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .home-facts__sep { color: var(--dim); }
 
-.home-start-row { position: absolute; left: var(--content-left); top: 38.25rem; }
+/* More to watch: under the lead, a card from each row. The pointer's ▼ beside its heading goes to the first row's screen. */
+.home-strip { position: absolute; left: var(--content-left); top: 30.375rem; }
+/* Beside the heading, outside the flow: it shows only with the pointer, and the cards mustn't move when it does. */
+.home-strip__down { position: absolute; z-index: 3; right: var(--safe-x); top: -.8125rem; width: 4rem; height: 4rem; align-items: center; justify-content: center; border-radius: 50%; border: .125rem solid var(--line-2); background: var(--raised); color: var(--text); }
+.tv-pointer .home-strip__down { display: flex; }
+.home-strip__down svg { width: 1.75rem; height: 1.75rem; }
 .home-page-row { position: absolute; left: var(--content-left); top: 30rem; }
 /* A row's screen: the focused card's kicker, title, facts and two lines over its picture. */
 .home-panel { position: absolute; left: var(--content-left); top: 7rem; width: 62.5rem; display: flex; flex-direction: column; align-items: flex-start; gap: .875rem; }
@@ -47,8 +56,7 @@
 .home-end .tv-actions { margin-top: 2.75rem; }
 
 .home-skeleton .home-hero { gap: 1.375rem; }
-.home-skeleton__wait { display: flex; align-items: center; gap: 1.25rem; margin-top: 1.625rem; font-size: var(--t-body); color: var(--muted); }
-.home-skeleton__rows { position: absolute; left: var(--content-left); top: 38.25rem; }
+.home-skeleton__wait { position: absolute; left: var(--content-left); bottom: var(--safe-y); display: flex; align-items: center; gap: 1.25rem; font-size: var(--t-body); color: var(--muted); }
 .home-address { font-size: var(--t-body); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 
 /* A row's last card: See all, or Live TV's Full guide. */

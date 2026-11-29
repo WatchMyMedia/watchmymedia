@@ -5,6 +5,7 @@ import { posterLinks, type CardTarget } from '../../../src/lib/cardLinks'
 import { formatDate, formatRuntime, seCode } from '../../../src/lib/format'
 import type { ImageSize } from '../../../src/lib/images'
 import { nowAndNext, progress, timeRange } from '../../../src/lib/liveGuide'
+import type { MoreToWatchCard } from '../../../src/lib/moreToWatch'
 import { resumeLine } from './homePages'
 import { attribution, isListRow, posterSubtitle, seeAllTarget, seeAllWords, titleParts, type ScreenRow, type SeeAllTarget } from '../../../src/lib/screenRows'
 import { watchlistTitle } from '../../../src/lib/watchlists'
@@ -284,6 +285,39 @@ export function rowCards(row: ScreenRow, ctx: RowContext): RowCard[] {
   const all = seeAllCard(row, ctx)
   const tail = ctx.tail?.(row) ?? []
   return [...cards, ...tail, ...(all ? [all] : [])]
+}
+
+/**
+ * A card of More to watch, on Home's first screen: the card its row draws,
+ * as a 16:9 card with its row's name on the picture (a red dot before
+ * Live TV's), doing what it does in its row, Hold OK included. A poster's
+ * title shows its backdrop; Live TV's is the first channel, and says which
+ * one, since its number and name aren't on the picture here. None for Live
+ * TV without a channel.
+ */
+export function stripCard(pick: MoreToWatchCard, ctx: RowContext): RowCard | undefined {
+  const [name] = rowHeading(pick.row, ctx.listings)
+  let card: RowCard
+  switch (pick.kind) {
+    case 'continue': card = continueCard(pick.item, ctx.continueMenu); break
+    case 'episode': card = episodeCard(pick.item); break
+    case 'item': {
+      card = itemCard(pick.row, pick.item, ctx.menu)
+      const path = pick.item.backdropPath
+      card = { ...card, image: path ? { path, size: 'w780' } : undefined }
+      break
+    }
+    case 'live': {
+      const channel = ctx.channels[0]
+      if (!channel) return undefined
+      const live = channelCard(channel, ctx.listings, ctx.now)
+      const on = ctx.listings ? nowAndNext(channel, ctx.now).now : undefined
+      const station = `${channel.number} ${channel.name}`
+      card = { ...live, live: undefined, progress: undefined, subtitle: on ? `${station} · ${timeLeft(Date.parse(on.end) - ctx.now)}` : `${channel.number} · Watch live` }
+      break
+    }
+  }
+  return { ...card, key: pick.key, variant: 'wide', badges: [{ label: name, dot: pick.kind === 'live' }], label: spoken(name, card.label) }
 }
 
 /** A row's heading and the muted words beside it: a list's "18 of 50 · From TMDB", Live TV's "Watch a channel". */

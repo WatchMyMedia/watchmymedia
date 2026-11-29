@@ -23,6 +23,8 @@ export type RowProps<T> = {
   renderItem(item: T, focusId: string, index: number): ReactNode
   /** Dims the cards before the focused one, as Home's row screens do. */
   dimPast?: boolean
+  /** Drawn at the right of the heading (Home's More to watch: the pointer's way down to the rows). */
+  end?: ReactNode
 }
 
 function indexOf(target: EventTarget) {
@@ -37,7 +39,7 @@ function indexOf(target: EventTarget) {
  * rail. The track moves with a transform and draws only the cards near the
  * view. Coming back to the screen, the row starts at the card it remembers.
  */
-export function Row<T>({ id, title, subtitle, counter, items, itemKey, variant, renderItem, dimPast }: RowProps<T>) {
+export function Row<T>({ id, title, subtitle, counter, items, itemKey, variant, renderItem, dimPast, end }: RowProps<T>) {
   const remembered = useGroupMemory(id)
   const [focus, setFocus] = useState(() => Math.max(0, items.findIndex((item, i) => `${id}/${itemKey(item, i)}` === remembered)))
   // Where the row was when the pointer moved focus: it holds still there while the card is in view.
@@ -75,6 +77,7 @@ export function Row<T>({ id, title, subtitle, counter, items, itemKey, variant, 
     {(title || counter) && <div className="tv-row__head">
       {title && <h2 className="tv-h2">{title}{subtitle && <small>{subtitle}</small>}</h2>}
       {counter && <span className="tv-row__count">{counter}</span>}
+      {end}
     </div>}
     <div className="tv-row__viewport" data-clip>
       <div className="tv-row__track" data-row onFocus={onFocus} style={{ '--cell-w': cell, transform: `translateX(calc(${-start} * ${step}))` } as CSSProperties}>

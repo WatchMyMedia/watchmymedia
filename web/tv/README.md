@@ -64,8 +64,9 @@ Built on 2026-11-19 and checked in the browser preview; the first TV session (be
 
 The screens:
 
-- Home, one row a screen with the hero and Continue watching, Edit rows and
-  the totals; Movies and TV Shows with their rows, sort, filters, chips, the
+- Home, one row a screen: first what you were watching (or the server's
+  pick) with More to watch under it, a card from each row in your order,
+  then each row on a screen of its own, Edit rows and the totals; Movies and TV Shows with their rows, sort, filters, chips, the
   eight-poster grid and the A–Z strip; See all and list pages.
 - The movie page (versions, tracks, cast, the collection and More like this,
   Report a problem) and the one show page (the episode on top, season tabs,
@@ -160,7 +161,9 @@ answers, for one card across servers (search, Home, Movies and TV Shows, a
 title's versions on each server); `?fakes=old`, `?fakes=setup` and
 `?fakes=expire` show the start problems. `?fakes=member` signs in a member
 instead of an admin; `?fakes=empty`, `scanning` and `unreadable` give Home's
-empty states; `?fakes=player` makes the player step down in Automatic, stop
+empty states; `?fakes=pick` has nothing in progress, so the server's pick
+leads Home, `?fakes=longtitle` leads with a title too long for one line, and
+`?fakes=homeloading` never answers for Home; `?fakes=player` makes the player step down in Automatic, stop
 one play for the administrator, fail another and ask Still watching early;
 `?fakes=nolistings` and `?fakes=notv` give Live TV without listings and
 without access, and `?fakes=notuner` one whose channels can't play; `?fakes=savefail` refuses every change to the account's
