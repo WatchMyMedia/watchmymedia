@@ -84,7 +84,9 @@ writes a browser makes for another site, which the session cookie would
 sign in. Three kinds pass: from the Cast receiver origins while casting is
 on; any request with an `Authorization: Bearer` token, as the Samsung TV
 app sends from its `file://` page; and starting and claiming a pairing,
-which carry no credentials. The bearer exemption is safe only because such
+which carry no credentials (a start from another site's page counts apart
+from the address's own, `fromOtherSitesPage`, so a page can't use up its
+visitors' starts). The bearer exemption is safe only because such
 a request is signed in by its token alone (`auth.TokenFrom`): a bad bearer
 is a 401, never the cookie's user. Keep it so, and keep other schemes
 (a proxy's Basic sign-in, which browsers repeat on their own) under the

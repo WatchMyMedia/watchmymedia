@@ -91,6 +91,25 @@ const (
 	pairClaimPath = Prefix + "/auth/pair/claim"
 )
 
+// crossSite tells a browser's request from another site's page from the
+// rest, by the browser's Sec-Fetch-Site or, without it, Origin against
+// Host, as sameOrigin does.
+var crossSite = http.NewCrossOriginProtection()
+
+// fromOtherSitesPage reports whether r is a pairing start a web page on
+// another site made. Starting a pairing is let through from any origin
+// (sameOrigin), since it carries no credentials, so such a page can start
+// them for whoever visits it, from the visitor's address; they count apart
+// from the address's own (auth.FromOtherSite). The apps send neither
+// header and the packaged TV apps' pages are packagedAppOrigin: both count
+// as the address's own, as before.
+func fromOtherSitesPage(r *http.Request) bool {
+	if r == nil || r.Header.Get("Origin") == packagedAppOrigin {
+		return false
+	}
+	return crossSite.Check(r) != nil
+}
+
 func registerPairing(h huma.API, deps Deps) {
 	huma.Register(h, huma.Operation{
 		OperationID: "startPairing",
@@ -104,6 +123,9 @@ func registerPairing(h huma.API, deps Deps) {
 			return nil, huma.Error503ServiceUnavailable("auth not configured")
 		}
 		c := sessionClient(&in.Body.Client, in.UserAgent)
+		if fromOtherSitesPage(requestFrom(ctx)) {
+			ctx = auth.FromOtherSite(ctx)
+		}
 		code, secret, exp, err := deps.Auth.StartPairing(ctx, c)
 		if err != nil {
 			return nil, pairingError(err)

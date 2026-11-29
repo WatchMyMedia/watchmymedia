@@ -124,12 +124,37 @@ func newPairCode() (string, error) {
 	return string(b), nil
 }
 
+type otherSiteKey struct{}
+
+// FromOtherSite marks ctx as a pairing start made by a web page on another
+// site, which a browser sends for whoever visits that page. StartPairing
+// counts such starts apart from the address's own: before, a page anywhere
+// could use up its visitors' ten starts, and their TV got no code for ten
+// minutes (the review of 2026-11-29).
+func FromOtherSite(ctx context.Context) context.Context {
+	return context.WithValue(ctx, otherSiteKey{}, true)
+}
+
+func fromOtherSite(ctx context.Context) bool {
+	v, _ := ctx.Value(otherSiteKey{}).(bool)
+	return v
+}
+
 // StartPairing registers a device and returns its code and the secret it
-// polls with. Each client address may start a few pairings per PairingTTL.
+// polls with. Each client address may start a few pairings per PairingTTL,
+// and as many again from other sites' pages (FromOtherSite).
 func (s *Service) StartPairing(ctx context.Context, c Client) (code, secret string, exp time.Time, err error) {
 	c.Kind = KindDevice
 	ip := clientIP(ctx)
 	k := limitKeys(ctx)
+	otherSite := fromOtherSite(ctx)
+	if otherSite {
+		for _, key := range []*string{&k.own, &k.shared} {
+			if *key != "" {
+				*key = "page " + *key
+			}
+		}
+	}
 	now := time.Now()
 	p := s.pair
 	p.mu.Lock()
@@ -146,8 +171,9 @@ func (s *Service) StartPairing(ctx context.Context, c Client) (code, secret stri
 			return "", "", time.Time{}, &ThrottledError{RetryAfter: PairingTTL - now.Sub(ts[len(ts)-lim.max]), What: "pairing attempts from this address"}
 		}
 	}
+	// Another site's page is no device at home, wherever its visitor is.
 	room := maxPairings
-	if info, _ := netguard.From(ctx); !info.Home {
+	if info, _ := netguard.From(ctx); !info.Home || otherSite {
 		room -= pairingsKeptForHome
 	}
 	if len(p.byCode) >= room {
