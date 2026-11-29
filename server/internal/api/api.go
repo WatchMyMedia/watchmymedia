@@ -376,7 +376,9 @@ func schemaName(t reflect.Type, hint string) string {
 //     and a browser sends the header only when a page's own script sets
 //     it, with a token the page already holds. Other schemes, such as the
 //     Basic sign-in a browser repeats for a proxy, are checked as usual;
-//   - starting and claiming a pairing, which carry no credentials.
+//   - starting and claiming a pairing, which carry no credentials; starts
+//     from another site's page count apart from the address's own
+//     (fromOtherSitesPage), so such a page can't use up its visitors'.
 func sameOrigin(trusted []string) func(http.Handler) http.Handler {
 	p := http.NewCrossOriginProtection()
 	for _, o := range trusted {

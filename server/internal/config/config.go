@@ -20,6 +20,8 @@ import (
 
 	"watchmymedia/server/internal/hwdevice"
 	"watchmymedia/server/internal/netguard"
+	"watchmymedia/server/internal/recaptcha"
+	"watchmymedia/server/internal/turnstile"
 )
 
 const (
@@ -166,9 +168,10 @@ type AuthConfig struct {
 	Passkeys PasskeysConfig `yaml:"passkeys"`
 }
 
-// PasskeysConfig turns passkeys off. Off, the server refuses every passkey
-// operation and says it has none; saved passkeys are kept for when they
-// are turned back on.
+// PasskeysConfig turns passkeys off. Off, signing in with a passkey,
+// adding one and confirming with one are refused, and the server says it
+// has none; people can still list, rename and remove theirs, and nothing
+// is deleted, so they work again when passkeys are turned back on.
 type PasskeysConfig struct {
 	Disabled bool `yaml:"disabled"`
 }
@@ -191,9 +194,9 @@ type ChallengeConfig struct {
 func (a AuthConfig) Challenge() (check, site, secret string) {
 	switch {
 	case a.Turnstile.SiteKey != "":
-		return "turnstile", a.Turnstile.SiteKey, a.Turnstile.SecretKey
+		return turnstile.Name, a.Turnstile.SiteKey, a.Turnstile.SecretKey
 	case a.Recaptcha.SiteKey != "":
-		return "recaptcha", a.Recaptcha.SiteKey, a.Recaptcha.SecretKey
+		return recaptcha.Name, a.Recaptcha.SiteKey, a.Recaptcha.SecretKey
 	}
 	return "", "", ""
 }
@@ -511,7 +514,7 @@ func (c *Config) finalize() error {
 	for _, ch := range []struct {
 		name string
 		c    *ChallengeConfig
-	}{{"turnstile", &c.Auth.Turnstile}, {"recaptcha", &c.Auth.Recaptcha}} {
+	}{{turnstile.Name, &c.Auth.Turnstile}, {recaptcha.Name, &c.Auth.Recaptcha}} {
 		ch.c.SiteKey, ch.c.SecretKey = strings.TrimSpace(ch.c.SiteKey), strings.TrimSpace(ch.c.SecretKey)
 		if (ch.c.SiteKey == "") != (ch.c.SecretKey == "") {
 			return fmt.Errorf("auth.%s needs both site_key and secret_key, or neither", ch.name)

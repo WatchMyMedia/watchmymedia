@@ -4,13 +4,7 @@
 package turnstile
 
 import (
-	"context"
-	"crypto/rand"
-	"fmt"
-	"net/http"
-	"net/url"
 	"regexp"
-	"time"
 
 	"watchmymedia/server/internal/challenge"
 )
@@ -27,13 +21,16 @@ const (
 	// keys reject it, which is how a secret is checked without a widget.
 	DummyToken = "XXXX.DUMMY.TOKEN.XXXX"
 
+	// The shortest token Cloudflare gives is its test keys' DummyToken;
+	// real ones run to hundreds of characters.
+	minTokenLen = len(DummyToken)
 	maxTokenLen = 2048
 )
 
 var (
 	// ErrRejected means the token was missing, expired, used already or
 	// not from a person: the visitor should try the check again.
-	ErrRejected = challenge.NewFailure(challenge.ErrRejected, "the check that you are not a bot did not pass; try it again")
+	ErrRejected = challenge.ErrRejected
 	// ErrUnavailable means the token could not be checked: Cloudflare was
 	// unreachable, failed, or refused the secret key. Sign-ins are refused
 	// until it can be checked again.
@@ -52,15 +49,21 @@ var ownPattern = regexp.MustCompile(`^[0-9]x`)
 // ValidKey reports whether s looks like a Turnstile site or secret key.
 func ValidKey(s string) bool { return keyPattern.MatchString(s) }
 
-// Verifier checks tokens against Cloudflare.
+// Verifier checks tokens against Cloudflare. A retry after a network error
+// or a 5xx carries the same idempotency key, so a token Cloudflare already
+// saw is not reported as a duplicate. Turnstile has no monthly limit, so it
+// counts nothing.
 type Verifier struct {
-	URL    string
-	Client *http.Client
+	challenge.Verifier
 }
 
 // New returns a verifier for Cloudflare's siteverify.
 func New() *Verifier {
-	return &Verifier{URL: VerifyURL, Client: &http.Client{Timeout: 8 * time.Second}}
+	v := &Verifier{challenge.NewVerifier(VerifyURL)}
+	v.Errors = challenge.Errors{Rejected: ErrRejected, Unavailable: ErrUnavailable, BadSecret: ErrBadSecret}
+	v.MinToken, v.MaxToken, v.Probe, v.Idempotent = minTokenLen, maxTokenLen, DummyToken, true
+	v.Broken = []string{"internal-error"}
+	return v
 }
 
 func (v *Verifier) Name() string { return Name }
@@ -75,70 +78,4 @@ func (v *Verifier) Recognizes(key string) bool { return ValidKey(key) && ownPatt
 
 func (v *Verifier) Sources() challenge.Sources {
 	return challenge.Sources{Script: []string{Origin}, Frame: []string{Origin}}
-}
-
-// Meter is nil: Turnstile has no monthly limit.
-func (v *Verifier) Meter() *challenge.Meter { return nil }
-
-// VerifyWith checks a token with the given secret. It returns an error
-// wrapping ErrRejected for a bad token and one wrapping ErrUnavailable when
-// the token could not be checked.
-func (v *Verifier) VerifyWith(ctx context.Context, secret, token, ip string) error {
-	token, ok := challenge.Sendable(token, maxTokenLen)
-	if !ok {
-		return ErrRejected // no need to ask Cloudflare
-	}
-	res, err := v.siteverify(ctx, secret, token, ip)
-	if err != nil {
-		return err
-	}
-	switch {
-	case res.Success:
-		return nil
-	case res.Has("invalid-input-secret", "missing-input-secret"):
-		return fmt.Errorf("%w (the secret key was refused: %s)", ErrUnavailable, res.Codes())
-	case res.Has("internal-error"):
-		return fmt.Errorf("%w (%s)", ErrUnavailable, res.Codes())
-	}
-	return fmt.Errorf("%w (%s)", ErrRejected, res.Codes())
-}
-
-// CheckSecret asks Cloudflare whether it knows a secret key, by verifying
-// the dummy token with it: a known secret only rejects the token.
-func (v *Verifier) CheckSecret(ctx context.Context, secret string) error {
-	res, err := v.siteverify(ctx, secret, DummyToken, "")
-	if err != nil {
-		return err
-	}
-	if res.Has("invalid-input-secret", "missing-input-secret") {
-		return ErrBadSecret
-	}
-	if res.Has("internal-error") {
-		return fmt.Errorf("%w (%s)", ErrUnavailable, res.Codes())
-	}
-	return nil
-}
-
-// siteverify posts a token to Cloudflare. A retry after a network error or
-// a 5xx carries the same idempotency key, so a token Cloudflare already saw
-// is not reported as a duplicate.
-func (v *Verifier) siteverify(ctx context.Context, secret, token, ip string) (challenge.Reply, error) {
-	form := url.Values{"secret": {secret}, "response": {token}, "idempotency_key": {newUUID()}}
-	if ip != "" {
-		form.Set("remoteip", ip)
-	}
-	res, _, err := challenge.Siteverify(ctx, v.Client, v.URL, form)
-	if err != nil {
-		return challenge.Reply{}, fmt.Errorf("%w (%w)", ErrUnavailable, err)
-	}
-	return res, nil
-}
-
-// newUUID makes a random (version 4) UUID for the idempotency key.
-func newUUID() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }

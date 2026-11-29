@@ -303,7 +303,7 @@ export interface paths {
         put?: never;
         /**
          * Sign the device behind a code in as yourself
-         * @description The device receives its token on its next poll. Wrong codes count like failed sign-ins.
+         * @description The device receives its token on its next poll. Wrong codes count like failed sign-ins. With endSession, this browser is signed out once the device is.
          */
         post: operations["approvePairing"];
         delete?: never;
@@ -7965,6 +7965,10 @@ export interface components {
             /** @description From a trusted uploader. */
             trusted: boolean;
         };
+        PairingApproval: {
+            /** @description For a page an app opened on the same device to sign itself in: sign this browser out once the device is signed in, or when the code runs out unclaimed, so it doesn't stay signed in as you. Browsers only: 403 from a device's token. */
+            endSession?: boolean;
+        };
         PairingClaim: {
             /** Format: date-time */
             expiresAt?: string;
@@ -9188,7 +9192,7 @@ export interface components {
             note?: string;
             /** @description Lists: me (the person's own) or everyone (the household's). */
             owner?: string;
-            /** @description It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something. */
+            /** @description It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something, unless getHome is asked for emptyRows. */
             shown: boolean;
             /** @description As ScreenRow.style. */
             style: string;
@@ -11140,7 +11144,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PairingApproval"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -12712,6 +12720,8 @@ export interface operations {
             query?: {
                 /** @description Send rows in the person's order instead of continueWatching and the four fixed arrays, which come back empty (API level 22). */
                 arranged?: boolean;
+                /** @description With arranged=true: also send each built-in row the person shows that this server has nothing for right now, with its id, style, title and seeAll and no items, for an app that fills them from its other servers. Rows the person hid stay out. Off, a row with nothing in it is left out, as before. */
+                emptyRows?: boolean;
             };
             header?: never;
             path?: never;

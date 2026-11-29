@@ -2,10 +2,13 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/netguard"
@@ -29,6 +32,9 @@ type fakeGoogle struct {
 	mu        sync.Mutex
 	ips       []string
 	overQuota bool
+	// held, when set, is told of each request, which then waits for
+	// release.
+	held, release chan struct{}
 }
 
 func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -36,7 +42,12 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.ips = append(f.ips, r.PostForm.Get("remoteip"))
 	over := f.overQuota
+	held, release := f.held, f.release
 	f.mu.Unlock()
+	if held != nil {
+		held <- struct{}{}
+		<-release
+	}
 	out := map[string]any{"success": false, "error-codes": []string{"invalid-input-response"}}
 	switch secret := r.PostForm.Get("secret"); {
 	case over:
@@ -329,5 +340,134 @@ func TestContentSecurityPolicyChecks(t *testing.T) {
 	}
 	if got := contentSecurityPolicy(cloudflare, false, false); strings.Count(got, "frame-src") != 1 || !strings.Contains(got, "connect-src 'self';") {
 		t.Errorf("Turnstile: %q", got)
+	}
+}
+
+// Try it tells the provider the visitor's address as sign-in does: none for
+// an admin behind a proxy the server doesn't trust. It sent the proxy's
+// own address as the visitor's (the review of 2026-11-29).
+func TestTryItSendsNoProxyAddress(t *testing.T) {
+	t.Parallel()
+	srv, gate, _, google := newChallengeServer(t, func(d *Deps) {
+		admin, _ := netguard.Parse([]string{"local"})
+		d.Net = netguard.New(nil, admin)
+	})
+	useRecaptcha(gate, rcKnownSite, rcKnownSecret)
+	viaProxy := []string{"X-Forwarded-For", "203.0.113.9", "X-Forwarded-Proto", "https"}
+	var check TestResult
+	if res := doJSON(t, srv.client, http.MethodPost, srv.URL+"/api/settings/challenge/check", `{"token":"`+rcGoodToken+`"}`, &check, viaProxy...); res.StatusCode != http.StatusOK || !check.OK {
+		t.Fatalf("Try it -> %d %+v", res.StatusCode, check)
+	}
+	if ip := google.lastIP(); ip != "" {
+		t.Errorf("Try it sent remoteip %q, want none", ip)
+	}
+	// Directly, the visitor's own address is sent.
+	if res := doJSON(t, srv.client, http.MethodPost, srv.URL+"/api/settings/challenge/check", `{"token":"`+rcGoodToken+`"}`, &check); res.StatusCode != http.StatusOK || !check.OK {
+		t.Fatalf("Try it directly -> %d %+v", res.StatusCode, check)
+	}
+	if ip := google.lastIP(); ip != "127.0.0.1" {
+		t.Errorf("Try it directly sent remoteip %q", ip)
+	}
+}
+
+// A token the provider rejects is logged with its codes, which is how a
+// site key for another site shows; nothing was logged before.
+func TestRejectedCheckIsLogged(t *testing.T) {
+	t.Parallel()
+	logs := &syncBuffer{}
+	srv, gate, _, _ := newChallengeServer(t, func(d *Deps) {
+		d.Log = slog.New(slog.NewTextHandler(logs, nil))
+	})
+	useRecaptcha(gate, rcKnownSite, rcKnownSecret)
+	if res, _ := post(t, &http.Client{}, srv.URL+"/api/auth/login", `{"name":"admin","password":"password1","challengeToken":"a-token-google-rejects"}`, nil); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("rejected token -> %d", res.StatusCode)
+	}
+	if got := logs.String(); !strings.Contains(got, "level=INFO") || !strings.Contains(got, "sign-in check did not pass") || !strings.Contains(got, "invalid-input-response") || !strings.Contains(got, "ip=127.0.0.1") {
+		t.Errorf("log:\n%s", got)
+	}
+}
+
+func (f *fakeGoogle) calls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.ips)
+}
+
+// Junk sent as a token, from one client naming a new address in each
+// request, spent one of Google's free checks every time: 300 of 300 (the
+// review of 2026-11-29). What isn't shaped like a token is not sent; what
+// is counts against the client, and all of its proxy's clients together,
+// so the rest wait. (Past most of the month's checks, a ceiling for the
+// whole server applies too: auth's TestRejectedChecksCeiling.)
+func TestJunkTokensSpendFewChecks(t *testing.T) {
+	t.Parallel()
+	send := func(srv *testEnv, token func(i int) string) map[int]int {
+		statuses := map[int]int{}
+		for i := range 300 {
+			h := map[string]string{"X-Forwarded-For": fmt.Sprintf("198.51.%d.%d", i/250, i%250+1)}
+			res, _ := post(t, &http.Client{}, srv.URL+"/api/auth/login", fmt.Sprintf(`{"name":"n%d","password":"password1","challengeToken":"%s"}`, i, token(i)), h)
+			statuses[res.StatusCode]++
+		}
+		return statuses
+	}
+
+	srv, gate, _, google := newChallengeServer(t, nil)
+	useRecaptcha(gate, rcKnownSite, rcKnownSecret)
+	if statuses := send(srv, func(int) string { return "junk" }); google.calls() != 0 {
+		t.Errorf("%d junk tokens reached Google (%v)", google.calls(), statuses)
+	}
+
+	srv, gate, _, google = newChallengeServer(t, nil)
+	useRecaptcha(gate, rcKnownSite, rcKnownSecret)
+	statuses := send(srv, func(i int) string { return fmt.Sprintf("a-token-google-rejects-%d", i) })
+	// The proxy's clients share five clients' 21 a day.
+	if n := google.calls(); n > 5*21 || statuses[http.StatusTooManyRequests] < 300-5*21 {
+		t.Errorf("%d shaped junk tokens reached Google: %v", n, statuses)
+	}
+	// The household, at home, still signs in.
+	if res, body := post(t, &http.Client{}, srv.URL+"/api/auth/login", `{"name":"admin","password":"password1","challengeToken":"`+rcGoodToken+`"}`, nil); res.StatusCode != http.StatusOK {
+		t.Errorf("at home -> %d %s", res.StatusCode, body)
+	}
+}
+
+// Changes of sign-in protection are made one at a time: while one waits on
+// Google to check its secret, another waits for it. Two at once could
+// leave Settings with one check's keys and the other in force (the review
+// of 2026-11-29).
+func TestChallengeChangesOneAtATime(t *testing.T) {
+	t.Parallel()
+	srv, gate, cloudflare, google := newChallengeServer(t, nil)
+	held, release := make(chan struct{}, 1), make(chan struct{})
+	google.mu.Lock()
+	google.held, google.release = held, release
+	google.mu.Unlock()
+	first := make(chan int, 1)
+	go func() {
+		code, _, _ := putSettings(t, srv, `{"challenge":{"provider":"recaptcha","siteKey":"`+rcKnownSite+`","secretKey":"`+rcKnownSecret+`"}}`)
+		first <- code
+	}()
+	<-held // the first change is asking Google about its secret
+
+	// A second change, meanwhile, waits for it: it doesn't even reach
+	// Cloudflare before giving up.
+	quick := &http.Client{Transport: srv.client.Transport, Jar: srv.client.Jar, Timeout: 500 * time.Millisecond}
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPut, srv.URL+"/api/settings", strings.NewReader(`{"challenge":{"provider":"turnstile","siteKey":"`+tsPassSite+`","secretKey":"`+tsPassSecret+`"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	if res, err := quick.Do(req); err == nil {
+		_ = res.Body.Close()
+		t.Errorf("a second change went ahead beside the first: %d", res.StatusCode)
+	}
+	cloudflare.mu.Lock()
+	asked := len(cloudflare.ips)
+	cloudflare.mu.Unlock()
+	if asked != 0 {
+		t.Errorf("the second change asked Cloudflare %d times", asked)
+	}
+	close(release)
+	if code := <-first; code != http.StatusOK {
+		t.Fatalf("the first change -> %d", code)
+	}
+	if p, _ := gate.On(); p == nil || p.Name() != "recaptcha" {
+		t.Errorf("in force: %v", p)
 	}
 }

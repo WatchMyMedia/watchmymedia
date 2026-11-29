@@ -60,6 +60,13 @@ func SiteFromOrigin(origin string) (Site, error) {
 	if host == "" {
 		return Site{}, ErrSite
 	}
+	// The library takes as a site only what WebAuthn calls a valid domain:
+	// localhost, or a name of two labels or more in ASCII. A name it would
+	// refuse, such as https://nas, is a page where passkeys can't be used,
+	// not the server's error (it was a 500).
+	if protocol.ValidateRPID(host) != nil {
+		return Site{}, ErrSite
+	}
 	switch u.Scheme {
 	case "https":
 	case "http":
@@ -89,6 +96,10 @@ func HostName(hostport string) string {
 	}
 	return h
 }
+
+// Localhost reports whether the site is localhost, which names whichever
+// machine the browser is on.
+func (s Site) Localhost() bool { return isLocalhost(s.ID) }
 
 func isLocalhost(host string) bool {
 	return host == "localhost" || strings.HasSuffix(host, ".localhost")
@@ -272,6 +283,16 @@ func (rp RP) BeginConfirm(site Site, acc Account) (json.RawMessage, Ceremony, er
 	}
 	b, err := json.Marshal(a.Response)
 	return b, *s, err
+}
+
+// CredentialID is the ID of the passkey a sign-in or confirmation reply
+// names, and whether the reply could be read.
+func CredentialID(reply []byte) ([]byte, bool) {
+	parsed, err := protocol.ParseCredentialRequestResponseBytes(reply)
+	if err != nil || len(parsed.RawID) == 0 {
+		return nil, false
+	}
+	return parsed.RawID, true
 }
 
 // FinishConfirm checks the browser's reply to BeginConfirm.

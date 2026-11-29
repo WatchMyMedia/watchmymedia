@@ -615,8 +615,10 @@ func signedInUser(ctx context.Context) *auth.User {
 
 // homeRows is Home's arranged rows from the fixed rows in h, which were
 // filled for wants, and the person's followed episodes. While Continue
-// watching is drawn, the watchlists' rows leave out what it shows.
-func homeRows(ctx context.Context, deps Deps, c screenCat, rows []placedRow, entries []RowLayoutEntry, h HomeData, followed []EpisodeCard, data listData) ([]ScreenRow, error) {
+// watching is drawn, the watchlists' rows leave out what it shows. A
+// built-in row with nothing in it is left out, unless empty asks for it
+// (HomeInput.EmptyRows), for an app that fills it from other servers.
+func homeRows(ctx context.Context, deps Deps, c screenCat, rows []placedRow, entries []RowLayoutEntry, h HomeData, followed []EpisodeCard, data listData, empty bool) ([]ScreenRow, error) {
 	for _, e := range entries {
 		if e.ID == rowContinue && e.Kind == rowKindBuiltin && e.Shown {
 			var ls []*db.MediaList
@@ -632,19 +634,19 @@ func homeRows(ctx context.Context, deps Deps, c screenCat, rows []placedRow, ent
 	return arrangedRows(ctx, deps, c, rows, entries, data, func(id string) (ScreenRow, bool) {
 		switch id {
 		case rowContinue:
-			return ScreenRow{Continue: h.ContinueWatching}, len(h.ContinueWatching) > 0
+			return ScreenRow{Continue: h.ContinueWatching}, empty || len(h.ContinueWatching) > 0
 		case rowFollowed:
-			return ScreenRow{Episodes: followed}, len(followed) > 0
+			return ScreenRow{Episodes: followed}, empty || len(followed) > 0
 		case rowLive:
 			return ScreenRow{}, true
 		case rowRecentlyAddedShows:
-			return ScreenRow{Items: h.RecentlyAddedShows}, len(h.RecentlyAddedShows) > 0
+			return ScreenRow{Items: h.RecentlyAddedShows}, empty || len(h.RecentlyAddedShows) > 0
 		case rowRecentlyAired:
-			return ScreenRow{Episodes: h.RecentlyAired}, len(h.RecentlyAired) > 0
+			return ScreenRow{Episodes: h.RecentlyAired}, empty || len(h.RecentlyAired) > 0
 		case rowRecentlyAddedMovies:
-			return ScreenRow{Items: h.RecentlyAddedMovies}, len(h.RecentlyAddedMovies) > 0
+			return ScreenRow{Items: h.RecentlyAddedMovies}, empty || len(h.RecentlyAddedMovies) > 0
 		case rowRecentlyReleased:
-			return ScreenRow{Items: h.RecentlyReleased}, len(h.RecentlyReleased) > 0
+			return ScreenRow{Items: h.RecentlyReleased}, empty || len(h.RecentlyReleased) > 0
 		}
 		return ScreenRow{}, false
 	})

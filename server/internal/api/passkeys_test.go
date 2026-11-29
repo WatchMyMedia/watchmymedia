@@ -17,6 +17,7 @@ import (
 
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/passkey/passkeytest"
 )
 
@@ -206,9 +207,18 @@ func TestPasskeyAddAndSignIn(t *testing.T) {
 	}
 
 	// The probe apps read, and the web's status, now say so, at this
-	// address only.
-	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/server", nil, ""), http.StatusOK); got["passkeys"] != true {
+	// address only, and only where a browser could use one: over HTTPS
+	// (here through a proxy on this machine), not plain HTTP, where the
+	// Host is whatever the caller names.
+	https := []string{"X-Forwarded-For", "192.168.1.5", "X-Forwarded-Proto", "https"}
+	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/server", nil, "", https...), http.StatusOK); got["passkeys"] != true {
 		t.Fatalf("server %v", got)
+	}
+	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/server", nil, ""), http.StatusOK); got["passkeys"] == true {
+		t.Fatalf("over plain HTTP the server says it has passkeys: %v", got)
+	}
+	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/auth/status", nil, pkOrigin, https...), http.StatusOK); got["passkeys"] != true {
+		t.Fatalf("status %v", got)
 	}
 	if got := e.want(t, e.call(t, e.browser(t, ""), http.MethodGet, "/api/auth/status", nil, "https://other.example.com"), http.StatusOK); got["passkeys"] == true {
 		t.Fatalf("another address says it has passkeys: %v", got)
@@ -319,7 +329,9 @@ func TestPasskeyBelongsToItsSite(t *testing.T) {
 
 	// Addresses where browsers allow no passkey, and a request with no
 	// Origin, as an app or a script sends.
-	for _, o := range []string{"http://media.example.com", "https://192.168.1.20:27587", "http://192.168.1.20:27587", "https://[fd00::1]"} {
+	// A name of one label, which the WebAuthn library refuses as a site,
+	// is the same answer, not a 500.
+	for _, o := range []string{"http://media.example.com", "https://192.168.1.20:27587", "http://192.168.1.20:27587", "https://[fd00::1]", "https://nas", "https://nas:8443"} {
 		e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, o), http.StatusUnprocessableEntity)
 	}
 	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, ""), http.StatusUnprocessableEntity)
@@ -362,18 +374,31 @@ func TestPasskeySignsInOnlyItsOwner(t *testing.T) {
 	opts = e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusOK)
 	cred, _ = unknown.Get(opts["publicKey"].(map[string]any))
 	stranger := e.call(t, c, http.MethodPost, "/api/auth/passkey/login", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, pkOrigin)
-	if bad.StatusCode != http.StatusUnauthorized || stranger.StatusCode != http.StatusUnauthorized || !bytes.Equal(bad.Body, stranger.Body) {
-		t.Fatalf("bad signature %d %s, unknown passkey %d %s", bad.StatusCode, bad.Body, stranger.StatusCode, stranger.Body)
+	// The same words; the type says only whether the browser may forget
+	// the passkey.
+	badBody, strangerBody := e.want(t, bad, http.StatusUnauthorized), e.want(t, stranger, http.StatusUnauthorized)
+	if badBody["detail"] != strangerBody["detail"] || badBody["type"] != passkeyRefusedType || strangerBody["type"] != passkeyUnknownType {
+		t.Fatalf("bad signature %s, unknown passkey %s", bad.Body, stranger.Body)
 	}
 }
 
+// A device's token neither adds, renames nor removes a passkey: renaming
+// was let through (the review of 2026-11-29).
 func TestPasskeyOnlyFromABrowser(t *testing.T) {
 	e := newPasskeyServer(t, nil)
+	admin := e.browser(t, "admin")
+	e.confirm(t, admin)
+	id := e.add(t, admin, newAuthenticator(), "Phone")["id"].(string)
 	token := deviceToken(t, e.testEnv, e.auth, "admin")
 	tv := e.browser(t, "")
 	auth := []string{"Authorization", "Bearer " + token}
 	e.want(t, e.call(t, tv, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "password1"}, pkOrigin, auth...), http.StatusNoContent)
 	e.want(t, e.call(t, tv, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin, auth...), http.StatusForbidden)
+	e.want(t, e.call(t, tv, http.MethodPatch, "/api/auth/passkeys/"+id, map[string]any{"name": "renamed by a TV"}, "", auth...), http.StatusForbidden)
+	e.want(t, e.call(t, tv, http.MethodDelete, "/api/auth/passkeys/"+id, nil, "", auth...), http.StatusForbidden)
+	if list := e.want(t, e.call(t, admin, http.MethodGet, "/api/auth/passkeys", nil, pkOrigin), http.StatusOK); list["items"].([]any)[0].(map[string]any)["name"] != "Phone" {
+		t.Errorf("list %v", list)
+	}
 }
 
 func TestPasskeyConfirmAndChangePassword(t *testing.T) {
@@ -472,6 +497,10 @@ func TestPasskeyRenameRemoveAndLimit(t *testing.T) {
 
 	e.want(t, e.call(t, admin, http.MethodDelete, "/api/auth/passkeys/"+id, nil, pkOrigin), http.StatusNoContent)
 	e.want(t, e.signIn(t, e.browser(t, ""), a), http.StatusUnauthorized)
+	// Removing a passkey ends every confirmation of the account's, which
+	// that passkey may have made.
+	e.want(t, e.call(t, admin, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin), http.StatusForbidden)
+	e.confirm(t, admin)
 
 	// An authenticator that already holds one for this account here is
 	// told so by the options, as browsers are.
@@ -509,4 +538,159 @@ func TestPasskeyStartsThrottled(t *testing.T) {
 		}
 	}
 	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, pkOrigin), http.StatusTooManyRequests)
+}
+
+// A passkey belongs to its host name, so the browser offers it on every
+// port there; it answers only for the address it was made at. One made at
+// https://media.example.com signed in, confirmed and changed the password
+// from a page at :8443 (the review of 2026-11-29).
+func TestPasskeyAnswersOnlyForItsOrigin(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	admin := e.browser(t, "admin")
+	a := newAuthenticator()
+	e.confirm(t, admin)
+	e.add(t, admin, a, "")
+
+	const other = "https://media.example.com:8443"
+	a.Origin = other // the browser is on the other port; the host name is the same
+	c := e.browser(t, "")
+	e.want(t, e.signIn(t, c, a), http.StatusUnauthorized)
+
+	// Signed in with the password there, the passkey doesn't stand in for
+	// it: there is none to confirm with at that address.
+	signedIn := e.browser(t, "admin")
+	e.want(t, e.call(t, signedIn, http.MethodPost, "/api/auth/confirm/passkey/options", nil, other), http.StatusNotFound)
+	e.want(t, e.call(t, signedIn, http.MethodPut, "/api/auth/password", map[string]any{"new": "a-new-password-1"}, other), http.StatusUnauthorized)
+
+	// Options for its own address, answered from the other port, don't
+	// confirm either.
+	opts := e.want(t, e.call(t, signedIn, http.MethodPost, "/api/auth/confirm/passkey/options", nil, pkOrigin), http.StatusOK)
+	cred, err := a.Get(opts["publicKey"].(map[string]any))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.want(t, e.call(t, signedIn, http.MethodPost, "/api/auth/confirm/passkey", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, other), http.StatusConflict)
+
+	// At its own address it still works.
+	a.Origin = pkOrigin
+	e.want(t, e.signIn(t, e.browser(t, ""), a), http.StatusOK)
+}
+
+// http://localhost names whichever machine the browser is on, so passkeys
+// there work only from the server's own machine.
+func TestPasskeyLocalhostFromAnotherMachine(t *testing.T) {
+	e := newPasskeyServer(t, func(d *Deps) {
+		trusted, _ := netguard.Parse([]string{"127.0.0.1", "::1"})
+		admin, _ := netguard.Parse([]string{"local"})
+		d.Net = netguard.New(trusted, admin)
+	})
+	c := e.browser(t, "")
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, "http://localhost:27587"), http.StatusOK)
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, "http://localhost:27587", "X-Forwarded-For", "192.168.1.5"), http.StatusUnprocessableEntity)
+
+	// The sign-in page there is told of passkeys at localhost only on this
+	// machine.
+	admin := e.browser(t, "admin")
+	local := &passkeytest.Authenticator{Origin: "http://localhost:27587", RPID: "localhost"}
+	e.want(t, e.call(t, admin, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "password1"}, local.Origin), http.StatusNoContent)
+	e.add(t, admin, local, "")
+	if got := e.want(t, e.call(t, c, http.MethodGet, "/api/auth/status", nil, local.Origin), http.StatusOK); got["passkeys"] != true {
+		t.Errorf("on this machine: %v", got)
+	}
+	if got := e.want(t, e.call(t, c, http.MethodGet, "/api/auth/status", nil, local.Origin, "X-Forwarded-For", "192.168.1.5"), http.StatusOK); got["passkeys"] == true {
+		t.Errorf("from another machine: %v", got)
+	}
+}
+
+// A confirmation made with a passkey ended with neither the passkey's
+// removal by its owner nor an admin's: whoever held it could still add a
+// passkey and set a new password without the current one (the review of
+// 2026-11-29).
+func TestPasskeyConfirmationEndsWithThePasskey(t *testing.T) {
+	for _, by := range []string{"its owner", "an admin"} {
+		t.Run(by, func(t *testing.T) {
+			e := newPasskeyServer(t, nil)
+			admin, alex := e.browser(t, "admin"), e.browser(t, "alex")
+			a := newAuthenticator()
+			e.want(t, e.call(t, alex, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "password1"}, pkOrigin), http.StatusNoContent)
+			id := e.add(t, alex, a, "rogue")["id"].(string)
+			alexRow, _ := e.q.GetUserByName(t.Context(), "alex")
+
+			// Whoever holds the passkey signs in and confirms with it.
+			thief := e.browser(t, "")
+			e.want(t, e.signIn(t, thief, a), http.StatusOK)
+			opts := e.want(t, e.call(t, thief, http.MethodPost, "/api/auth/confirm/passkey/options", nil, pkOrigin), http.StatusOK)
+			cred, _ := a.Get(opts["publicKey"].(map[string]any))
+			e.want(t, e.call(t, thief, http.MethodPost, "/api/auth/confirm/passkey", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, pkOrigin), http.StatusNoContent)
+			// And starts adding another, to finish later.
+			addOpts := e.want(t, e.call(t, thief, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin), http.StatusOK)
+
+			if by == "its owner" {
+				e.want(t, e.call(t, alex, http.MethodDelete, "/api/auth/passkeys/"+id, nil, pkOrigin), http.StatusNoContent)
+			} else {
+				e.want(t, e.call(t, admin, http.MethodDelete, fmt.Sprintf("/api/users/%d/passkeys", alexRow.ID), nil, pkOrigin), http.StatusNoContent)
+			}
+
+			if st := e.want(t, e.call(t, thief, http.MethodGet, "/api/auth/status", nil, pkOrigin), http.StatusOK); st["confirmedWith"] != nil {
+				t.Errorf("still confirmed with %v", st["confirmedWith"])
+			}
+			e.want(t, e.call(t, thief, http.MethodPut, "/api/auth/password", map[string]any{"new": "thief-password"}, pkOrigin), http.StatusUnauthorized)
+			b := newAuthenticator()
+			made, err := b.Create(addOpts["publicKey"].(map[string]any))
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.want(t, e.call(t, thief, http.MethodPost, "/api/auth/passkeys", map[string]any{"ceremony": addOpts["ceremony"], "credential": made}, pkOrigin), http.StatusConflict)
+			e.want(t, e.call(t, thief, http.MethodPost, "/api/auth/passkeys/options", nil, pkOrigin), http.StatusForbidden)
+		})
+	}
+}
+
+// A name is cut by characters when a passkey is added, as renaming counts
+// them: cut by bytes, 40 characters of Chinese kept 21 (the review of
+// 2026-11-29).
+func TestPasskeyNameCutByCharacters(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	admin := e.browser(t, "admin")
+	e.confirm(t, admin)
+	name := strings.Repeat("鍵", 40) // 40 characters, 120 bytes
+	got := e.add(t, admin, newAuthenticator(), name)
+	if got["name"] != name {
+		t.Errorf("added as %q", got["name"])
+	}
+	renamed := e.want(t, e.call(t, admin, http.MethodPatch, "/api/auth/passkeys/"+got["id"].(string), map[string]any{"name": strings.Repeat("名", 64)}, pkOrigin), http.StatusOK)
+	if n := len([]rune(renamed["name"].(string))); n != 64 {
+		t.Errorf("renamed to %d characters", n)
+	}
+}
+
+// The documentation promised that removing passkeys and using one in place
+// of the password are in the log; a reset that removed them, at home, and
+// a password set after a passkey confirmation weren't (the review of
+// 2026-11-29).
+func TestPasskeyResetAndPasswordChangeAreLogged(t *testing.T) {
+	e := newPasskeyServer(t, nil)
+	admin, alex := e.browser(t, "admin"), e.browser(t, "alex")
+	a := newAuthenticator()
+	e.want(t, e.call(t, alex, http.MethodPost, "/api/auth/confirm", map[string]any{"password": "password1"}, pkOrigin), http.StatusNoContent)
+	e.add(t, alex, a, "")
+	e.add(t, alex, newAuthenticator(), "")
+
+	// A passkey in place of the current password.
+	c := e.browser(t, "")
+	e.want(t, e.signIn(t, c, a), http.StatusOK)
+	opts := e.want(t, e.call(t, c, http.MethodPost, "/api/auth/confirm/passkey/options", nil, pkOrigin), http.StatusOK)
+	cred, _ := a.Get(opts["publicKey"].(map[string]any))
+	e.want(t, e.call(t, c, http.MethodPost, "/api/auth/confirm/passkey", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, pkOrigin), http.StatusNoContent)
+	e.want(t, e.call(t, c, http.MethodPut, "/api/auth/password", map[string]any{"new": "a-new-password"}, pkOrigin), http.StatusNoContent)
+	if logs := e.log.String(); !strings.Contains(logs, "password changed with a passkey in place of the current one") || !strings.Contains(logs, "user=alex") {
+		t.Errorf("no line for the password set by passkey:\n%s", logs)
+	}
+
+	// An admin's reset that removes them, from the home network.
+	alexRow, _ := e.q.GetUserByName(t.Context(), "alex")
+	e.want(t, e.call(t, admin, http.MethodPut, fmt.Sprintf("/api/users/%d/password", alexRow.ID), map[string]any{"password": "reset-password-1", "removePasskeys": true}, pkOrigin), http.StatusNoContent)
+	if logs := e.log.String(); !strings.Contains(logs, "passkeys removed by an admin's password reset") || !strings.Contains(logs, "target=alex") || !strings.Contains(logs, "removed=2") {
+		t.Errorf("no line for the reset's removal:\n%s", logs)
+	}
 }

@@ -72,7 +72,8 @@ auth:
     # (WATCHMYMEDIA_AUTH_RECAPTCHA_DISABLED=true).
     disabled: false
   # Passkeys are on: people add them in a browser at an https:// address by
-  # name. true refuses every passkey operation and keeps the saved passkeys
+  # name. true refuses signing in, adding and confirming with a passkey;
+  # people can still list, rename and remove theirs, and nothing is deleted
   # (WATCHMYMEDIA_AUTH_PASSKEYS_DISABLED=true).
   # passkeys:
   #   disabled: false

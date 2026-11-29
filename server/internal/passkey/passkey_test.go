@@ -21,6 +21,14 @@ func TestSiteFromOrigin(t *testing.T) {
 		"file://":                        {},
 		"android:apk-key-hash:abcdef":    {},
 		"https://media.example.com.":     {ID: "media.example.com", Origin: "https://media.example.com."},
+		"https://xn--mnchen-3ya.example": {ID: "xn--mnchen-3ya.example", Origin: "https://xn--mnchen-3ya.example"},
+		// Names the WebAuthn library refuses as a site: one label, a number
+		// last, a hyphen at an edge, not ASCII.
+		"https://nas":                {},
+		"https://nas:8443":           {},
+		"https://host.123":           {},
+		"https://-media.example.com": {},
+		"https://münchen.example":    {},
 	} {
 		got, err := SiteFromOrigin(origin)
 		if (err != nil) != (want == Site{}) || got != want {

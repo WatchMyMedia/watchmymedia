@@ -261,6 +261,10 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 	var hardwareMu sync.Mutex
 	var remoteAdminMu sync.Mutex
 	var uploadSettingsMu sync.Mutex
+	// challengeMu makes each change of sign-in protection one step, from
+	// reading the check that is on to saving the new one: two at once could
+	// leave Settings holding one check's keys while the other is in force.
+	var challengeMu sync.Mutex
 	huma.Register(h, adminOp(h, huma.Operation{
 		OperationID: "getSettings",
 		Method:      http.MethodGet,
@@ -422,7 +426,10 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 			}
 		}
 		if protection != nil {
-			if err := saveChallenge(ctx, deps, *protection); err != nil {
+			challengeMu.Lock()
+			err := saveChallenge(ctx, deps, *protection)
+			challengeMu.Unlock()
+			if err != nil {
 				return nil, err
 			}
 		}
@@ -879,7 +886,10 @@ func checkSignInToken(ctx context.Context, deps Deps, token string) *TestOutput 
 		return &TestOutput{Body: TestResult{OK: false, Message: "Sign-in protection is off."}}
 	}
 	company := p.Words().Company
-	if err := deps.Challenge.Verify(ctx, token, clientIPFrom(ctx)); err != nil {
+	// The provider is told the client's address as sign-in tells it: none
+	// for a client behind a proxy the server doesn't trust, never the
+	// proxy's own.
+	if err := deps.Challenge.Verify(ctx, token, netguard.ClientIP(ctx)); err != nil {
 		deps.Log.WarnContext(ctx, "sign-in check from settings failed", "challenge", p.Name(), "err", err)
 		msg := company + " did not accept the token. If the widget showed an error, the site key may be wrong or not allow this host name."
 		switch {
@@ -891,14 +901,6 @@ func checkSignInToken(ctx context.Context, deps Deps, token string) *TestOutput 
 		return &TestOutput{Body: TestResult{OK: false, Message: msg}}
 	}
 	return &TestOutput{Body: TestResult{OK: true, Message: company + " accepted the check. Sign-in is protected."}}
-}
-
-// clientIPFrom is the request's client address, or "" when unknown.
-func clientIPFrom(ctx context.Context) string {
-	if i, ok := netguard.From(ctx); ok && i.IP.IsValid() {
-		return i.IP.String()
-	}
-	return ""
 }
 
 // libraryPath cleans and validates a folder for a library.
