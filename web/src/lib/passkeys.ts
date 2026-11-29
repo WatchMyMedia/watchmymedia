@@ -6,6 +6,7 @@
 // is with those pages' rules, in youSettings.ts and usersSettings.ts.
 
 import { ApiError } from '../api/client'
+import { problemOf, type Problem } from '../api/problems'
 import { CONFIRM_PASSWORD_TYPE } from '../api/withConfirm'
 import type { components } from '../api/schema'
 
@@ -91,8 +92,15 @@ export type PasskeyFailure =
   | 'closed'
   /** The browser already holds a passkey for this account here. */
   | 'exists'
-  /** The server doesn't know the passkey here, or its reply didn't check out. */
+  /**
+   * The server doesn't know the passkey here. A server without problem
+   * types says this for a reply that didn't check out too.
+   */
   | 'unknown'
+  /** The server knows the passkey, but its reply didn't check out. */
+  | 'refused'
+  /** The passkey the browser gave is on an account here already. */
+  | 'taken'
   /** The passkey didn't ask for a fingerprint, face or PIN where the step needs one. */
   | 'not-verified'
   /** The options ran out, or were answered already. */
@@ -119,17 +127,37 @@ function errorName(e: unknown): string | undefined {
   return typeof e === 'object' && e !== null && 'name' in e && typeof e.name === 'string' ? e.name : undefined
 }
 
-/** Which failure an error is, from the browser's error name or the server's refusal. */
+/** The failure each of the server's passkey problem types is. */
+const BY_PROBLEM: Partial<Record<Problem, PasskeyFailure>> = {
+  'passkey-unknown': 'unknown',
+  'passkey-refused': 'refused',
+  'passkey-ceremony-gone': 'expired',
+  'passkeys-off': 'off',
+  'passkey-limit': 'limit',
+  'passkey-taken': 'taken',
+  'passkey-not-verified': 'not-verified',
+  'passkey-address': 'address',
+  'passkey-browser-only': 'other',
+  'confirm-password': 'confirm',
+}
+
+/**
+ * Which failure an error is: from the browser's error name, or from the
+ * server's problem type, or without one (older servers) its status and words.
+ */
 export function passkeyFailure(error: unknown): PasskeyFailure {
   const stage = error instanceof PasskeyCeremonyError ? error.stage : undefined
   const e = error instanceof PasskeyCeremonyError ? error.cause : error
   if (e instanceof ApiError) {
+    const problem = problemOf(e)
+    const typed = problem && BY_PROBLEM[problem]
+    if (typed) return typed
     const m = e.message
     switch (e.status) {
       case 401: return m === 'sign in required' ? 'signed-out' : 'unknown'
       case 403: return e.type === CONFIRM_PASSWORD_TYPE ? 'confirm' : 'other'
       case 404: return /turned off/i.test(m) ? 'off' : 'none-here'
-      case 409: return /too long/i.test(m) ? 'expired' : /can hold/i.test(m) ? 'limit' : 'other'
+      case 409: return /too long/i.test(m) ? 'expired' : /can hold/i.test(m) ? 'limit' : /already on an account/i.test(m) ? 'taken' : 'other'
       case 422: return /fingerprint|face|PIN/i.test(m) ? 'not-verified' : /https/i.test(m) ? 'address' : 'other'
       case 429: return 'throttled'
     }
@@ -176,6 +204,11 @@ export function passkeyMessage(error: unknown, place: PasskeyPlace, site = 'this
     case 'unknown':
       if (place === 'add') return msg('err', 'Couldn’t save the passkey', `The server didn’t accept it, so nothing was added to your account. If your password manager now shows a new one for ${site}, delete it there, then try again.`)
       return msg('err', place === 'sign-in' ? 'This server doesn’t know that passkey.' : 'This server doesn’t know that passkey', `It was removed here, or made at another address. ${instead}`)
+    case 'refused':
+      if (place === 'add') return msg('err', 'Couldn’t save the passkey', `The server didn’t accept it, so nothing was added to your account. If your password manager now shows a new one for ${site}, delete it there, then try again.`)
+      return msg('err', place === 'sign-in' ? 'That passkey didn’t work.' : 'That passkey didn’t work', `The server couldn’t confirm it. Try again, or ${instead[0].toLowerCase()}${instead.slice(1)}`)
+    case 'taken':
+      return msg('info', 'That passkey is already on an account here', 'Nothing was added to your account. Try again, and keep the new one somewhere else, such as your phone.')
     case 'not-verified':
       return msg('warn', 'That passkey didn’t ask for your fingerprint, face or PIN', place === 'password'
         ? 'Changing your password needs one. Use another passkey, or your current password.'
@@ -225,13 +258,32 @@ export function optionsFresh(fetchedAt: number | undefined, now: number): boolea
   return fetchedAt !== undefined && now - fetchedAt < SIGN_IN_OPTIONS_MS
 }
 
+/** The passkey the browser gave, once a ceremony failed after it gave one. */
+function givenPasskey(error: unknown): string | undefined {
+  return error instanceof PasskeyCeremonyError && error.stage === 'finish' ? error.credentialId : undefined
+}
+
 /**
- * Whether the browser should be told a passkey it offered is gone, so the
- * password manager drops it: only when the server refused it for certain,
- * never when the reply may have been saved and its answer lost.
+ * The passkey to tell the browser is gone after a sign-in failed, so the
+ * password manager drops it, or undefined to tell it nothing. Only when the
+ * server said it has no passkey with that credential at this site: a known
+ * passkey whose reply didn't sign in still works, and a server without
+ * problem types says the same words for both, so it is never told then.
  */
-export function shouldForget(error: unknown): boolean {
-  return error instanceof PasskeyCeremonyError && error.stage === 'finish' && !!error.credentialId && passkeyFailure(error) === 'unknown'
+export function forgetAfterSignIn(error: unknown): string | undefined {
+  const id = givenPasskey(error)
+  const e = error instanceof PasskeyCeremonyError ? error.cause : undefined
+  return id && problemOf(e) === 'passkey-unknown' ? id : undefined
+}
+
+/**
+ * The passkey the browser just made to tell it is gone after Add a passkey
+ * failed, or undefined: only when the server refused it for certain, never
+ * when the reply may have been saved and its answer lost.
+ */
+export function forgetAfterAdd(error: unknown): string | undefined {
+  const id = givenPasskey(error)
+  return id && passkeyFailure(error) === 'unknown' ? id : undefined
 }
 
 /** "1 passkey", "3 passkeys". */

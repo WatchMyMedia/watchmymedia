@@ -178,7 +178,12 @@ the user asks in this conversation; see Authority in the root file.
   leave out. Remove tells the browser (`signalUnknownCredential`, with the
   list's `credentialId`) about a passkey made at this address; a browser
   without that call (Firefox) gets words to delete it in the password
-  manager. Say "passkey", lower case; never WebAuthn, FIDO or biometric.
+  manager. Sign-in tells it only when the server's refusal is the
+  `passkey-unknown` problem type: a known passkey whose reply didn't sign
+  in still works, and older servers send no type. Refusals are read by
+  their problem type first (`src/api/problems.ts`), then by status and
+  words for servers without one. Say "passkey", lower case; never WebAuthn,
+  FIDO or biometric.
 - **Wording by install**: how the server was installed
   changes what Settings says. `UpdateStatus.install` (admins) picks the
   update steps (`src/lib/updates.ts`) and the restore steps

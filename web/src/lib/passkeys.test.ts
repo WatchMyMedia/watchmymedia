@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import { CONFIRM_PASSWORD_TYPE } from '../api/withConfirm'
 import {
-  b64urlToBytes, bytesToB64url, isAddressByNumber, optionsFresh, passkeyCount, passkeyFailure, passkeyMessage, PasskeyCeremonyError, passkeySupport,
-  readIdList, shouldForget, SIGN_IN_OPTIONS_MS, suggestPasskey, waitWords,
+  b64urlToBytes, bytesToB64url, forgetAfterSignIn, isAddressByNumber, optionsFresh, passkeyCount, passkeyFailure, passkeyMessage, PasskeyCeremonyError, passkeySupport,
+  readIdList, SIGN_IN_OPTIONS_MS, suggestPasskey, waitWords,
 } from './passkeys'
 
+const problem = (name: string) => `https://watchmy.media/problems/${name}`
 const refusal = (status: number, detail: string, extra: { type?: string; retryAfter?: number } = {}) =>
   new ApiError(new Response(null, { status, headers: extra.retryAfter ? { 'Retry-After': String(extra.retryAfter) } : {} }), { detail, ...(extra.type ? { type: extra.type } : {}) })
 const dom = (name: string) => new DOMException('the browser said no', name)
@@ -108,12 +109,42 @@ describe('failures', () => {
     expect(passkeyMessage(new PasskeyCeremonyError('start', refusal(403, 'x', { type: CONFIRM_PASSWORD_TYPE })), 'add')?.title).toBe('That took more than 10 minutes')
     expect(passkeyMessage(new PasskeyCeremonyError('start', refusal(429, 'x', { retryAfter: 240 })), 'add')?.title).toBe('Too many tries. Try again in 4 minutes.')
   })
-  it('tells the browser to forget only a passkey the server refused for certain', () => {
-    expect(shouldForget(new PasskeyCeremonyError('finish', refusal(401, 'that passkey didn\'t work here'), 'cred'))).toBe(true)
+  it('tells the browser to forget a passkey at sign-in only when the server has none with that credential here', () => {
+    const at = (e: unknown) => forgetAfterSignIn(new PasskeyCeremonyError('finish', e, 'cred'))
+    expect(at(refusal(401, 'that passkey didn\'t work here', { type: problem('passkey-unknown') }))).toBe('cred')
+    // A passkey the server knows still works, whatever went wrong with this reply.
+    expect(at(refusal(401, 'that passkey didn\'t work here', { type: problem('passkey-refused') }))).toBeUndefined()
+    // A server without problem types says the same words for both, so the browser is never told.
+    expect(at(refusal(401, 'that passkey didn\'t work here'))).toBeUndefined()
+    expect(at(refusal(409, 'that took too long; try again', { type: problem('passkey-ceremony-gone') }))).toBeUndefined()
     // The reply may have been saved and its answer lost.
-    expect(shouldForget(new PasskeyCeremonyError('finish', new TypeError('Failed to fetch'), 'cred'))).toBe(false)
-    expect(shouldForget(new PasskeyCeremonyError('finish', refusal(409, 'that took too long; try again'), 'cred'))).toBe(false)
-    expect(shouldForget(new PasskeyCeremonyError('browser', dom('NotAllowedError')))).toBe(false)
+    expect(at(new TypeError('Failed to fetch'))).toBeUndefined()
+    expect(at(refusal(502, 'bad gateway'))).toBeUndefined()
+    // Before the browser gave a passkey there is nothing to forget.
+    expect(forgetAfterSignIn(new PasskeyCeremonyError('browser', dom('NotAllowedError')))).toBeUndefined()
+    expect(forgetAfterSignIn(new PasskeyCeremonyError('start', refusal(401, 'x', { type: problem('passkey-unknown') })))).toBeUndefined()
+  })
+  it('reads the server’s problem type before its status and words', () => {
+    const at = (status: number, name: string, detail = 'words this page doesn’t know') => passkeyFailure(new PasskeyCeremonyError('finish', refusal(status, detail, { type: problem(name) }), 'cred'))
+    expect(at(401, 'passkey-unknown')).toBe('unknown')
+    expect(at(401, 'passkey-refused')).toBe('refused')
+    expect(at(409, 'passkey-ceremony-gone')).toBe('expired')
+    expect(at(404, 'passkeys-off')).toBe('off')
+    expect(at(409, 'passkey-limit')).toBe('limit')
+    expect(at(409, 'passkey-taken')).toBe('taken')
+    expect(at(422, 'passkey-not-verified')).toBe('not-verified')
+    expect(at(422, 'passkey-address')).toBe('address')
+    expect(at(403, 'passkey-browser-only')).toBe('other')
+    expect(at(403, 'confirm-password')).toBe('confirm')
+    // A type this page doesn't know falls back to the status and words.
+    expect(at(409, 'something-new', 'that took too long; try again')).toBe('expired')
+    // So does one from somewhere else.
+    expect(passkeyFailure(refusal(409, 'that took too long; try again', { type: 'https://example.com/problems/passkey-limit' }))).toBe('expired')
+  })
+  it('words a known passkey whose reply didn’t sign in, without blaming the passkey', () => {
+    const refused = new PasskeyCeremonyError('finish', refusal(401, 'that passkey didn\'t work here', { type: problem('passkey-refused') }), 'cred')
+    expect(passkeyMessage(refused, 'sign-in')).toMatchObject({ tone: 'err', title: 'That passkey didn’t work.', body: 'The server couldn’t confirm it. Try again, or sign in with your password.' })
+    expect(passkeyMessage(refused, 'confirm')?.body).toBe('The server couldn’t confirm it. Try again, or use your password.')
   })
   it('words a countdown in whole units, rounded up', () => {
     expect(waitWords(1)).toBe('1 second')

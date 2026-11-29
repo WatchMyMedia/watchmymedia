@@ -9,11 +9,22 @@ import { PasskeySignIn, type SignInDeps } from './passkeySignIn'
 
 type Run = Parameters<typeof runCeremony>[0]
 
+const refused = (status: number, detail: string, type?: string) =>
+  new ApiError(new Response(null, { status }), { detail, ...(type ? { type: `https://watchmy.media/problems/${type}` } : {}) })
+// What the server can answer a reply with; today's servers send no type.
+const refusals = {
+  unknown: refused(401, 'that passkey didn\'t work here', 'passkey-unknown'),
+  refused: refused(401, 'that passkey didn\'t work here', 'passkey-refused'),
+  untyped: refused(401, 'that passkey didn\'t work here'),
+  gone: refused(409, 'that took too long; try again', 'passkey-ceremony-gone'),
+}
+type Refusal = keyof typeof refusals
+
 function setup(o: { autofill?: boolean } = {}) {
   let clock = 1_000
   let n = 0
   const start = vi.fn(async (): Promise<CeremonyOptions> => ({ ceremony: `c${++n}`, publicKey: { challenge: 'AQID' } }))
-  const asked: { run: Run; options: CeremonyOptions; answer: (how: 'pick' | 'close' | 'unknown') => Promise<void> }[] = []
+  const asked: { run: Run; options: CeremonyOptions; answer: (how: 'pick' | 'close' | Refusal) => Promise<void> }[] = []
   const run = vi.fn(async (c: Run) => {
     const options = c.options ?? await c.start()
     return new Promise((resolve, reject) => {
@@ -23,7 +34,7 @@ function setup(o: { autofill?: boolean } = {}) {
         answer: async (how) => {
           if (how === 'close') return reject(new PasskeyCeremonyError('browser', new DOMException('closed', 'NotAllowedError')))
           c.onChosen?.()
-          if (how === 'unknown') finish.mockRejectedValueOnce(new ApiError(new Response(null, { status: 401 }), { detail: 'that passkey didn\'t work here' }))
+          if (how !== 'pick') finish.mockRejectedValueOnce(refusals[how])
           try {
             resolve({ result: await c.finish({ ceremony: options.ceremony, credential: { id: 'cred-1' } }), credentialId: 'cred-1' })
           } catch (e) {
@@ -109,6 +120,25 @@ describe('signing in with a passkey', () => {
     expect(t.forget).toHaveBeenCalledWith('cred-1')
     expect(t.asked).toHaveLength(2)
     expect(t.asked[1].options.ceremony).toBe('c2')
+  })
+  it('keeps a passkey the server knows when its reply didn’t sign in', async () => {
+    const t = setup()
+    await t.s.listen()
+    await t.settle()
+    await t.asked[0].answer('refused')
+    await t.settle()
+    expect(t.view.problem).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'That passkey didn’t work.' }))
+    expect(t.forget).not.toHaveBeenCalled()
+  })
+  it('never tells the browser to forget a passkey on a refusal without a problem type', async () => {
+    const t = setup({ autofill: false })
+    const pressing = t.s.signIn()
+    await t.settle()
+    await t.asked[0].answer('untyped')
+    await pressing
+    // Today's words, from today's server, without telling the password manager anything.
+    expect(t.view.problem).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'This server doesn’t know that passkey.' }))
+    expect(t.forget).not.toHaveBeenCalled()
   })
   it('fetches options again once they have been held four minutes, only when the page is looked at', async () => {
     const t = setup()

@@ -5,12 +5,13 @@
 // The server keeps options five minutes, so a page left open fetches them
 // again when it is looked at. A window the person closes says nothing; a
 // passkey the server doesn't know is said, and the browser is told so the
-// password manager can drop it. Loaded with the ceremony code, on the
+// password manager can drop it, but only when the server names that refusal
+// (passkey-unknown): any other refusal leaves it. Loaded with the ceremony code, on the
 // sign-in page only while passkeys are offered there.
 
 import { finishPasskeySignIn, startPasskeySignIn } from '../api/passkeys'
 import { canAutofill, forgetPasskey, runCeremony, type CeremonyOptions, type CeremonyReply } from './passkeyCeremony'
-import { optionsFresh, passkeyFailure, passkeyMessage, shouldForget, type PasskeyMessage } from './passkeys'
+import { forgetAfterSignIn, optionsFresh, passkeyFailure, passkeyMessage, type PasskeyMessage } from './passkeys'
 
 /** What the page shows: the button's waiting state, a problem, and the sign-in. */
 export type SignInView<U> = {
@@ -66,7 +67,7 @@ export class PasskeySignIn<U> {
   }
 
   private failed(e: unknown) {
-    const credential = shouldForget(e) ? (e as { credentialId?: string }).credentialId : undefined
+    const credential = forgetAfterSignIn(e)
     if (credential) this.deps.forget(credential)
     if (!this.stopped) this.view.problem(passkeyMessage(e, 'sign-in', this.deps.site))
   }

@@ -7,7 +7,7 @@ import { loadCeremony, usePasskeyConfirm, usePasskeySupport, usePasswordConfirm 
 import { Button, Card, Field, Message, Outcome, Spinner, fieldInput } from '../../../components/settings/Frame'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { useGo } from '../../../components/settings/hooks'
-import { passkeyFailure, passkeyMessage, shouldForget, type PasskeyCeremonyError, type PasskeyMessage } from '../../../lib/passkeys'
+import { forgetAfterAdd, passkeyFailure, passkeyMessage, type PasskeyMessage } from '../../../lib/passkeys'
 import { grantUntil, subscribeGrant } from '../../../lib/passwordGrant'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { ADD_PASSKEY_STEPS, cantUseHere, resolveAddPasskeyStep } from '../../../lib/youSettings'
@@ -167,12 +167,13 @@ function CreateStep() {
     } catch (e) {
       if (signedOut(e)) return
       // Refused for certain: the password manager can drop what it just made.
-      if (shouldForget(e)) void loadCeremony().then((m) => m.forgetPasskey((e as PasskeyCeremonyError).credentialId!))
+      const made = forgetAfterAdd(e)
+      if (made) void loadCeremony().then((m) => m.forgetPasskey(made))
       setProblem(passkeyMessage(e, 'add', site))
       setBusy(false)
     }
   }
-  const again = problem && ['closed', 'exists', 'unknown', 'unreachable', 'expired', 'browser', 'other', 'throttled'].includes(problem.failure)
+  const again = problem && ['closed', 'exists', 'unknown', 'refused', 'taken', 'unreachable', 'expired', 'browser', 'other', 'throttled'].includes(problem.failure)
   return (
     <Frame
       current="create"
