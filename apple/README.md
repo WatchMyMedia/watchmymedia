@@ -452,8 +452,14 @@ pick when nothing is in progress; `HomeLead`), and Home opens with focus on
 it. Under it, More to watch has a card from each row Home draws, in the
 person's order, labelled with its row's name and doing what it does there
 (`MoreToWatch`: never the large card's title or one an earlier card shows,
-nothing finished, eight at most, and a row that fills in later, such as
-Live TV's channels, joins at the end). `-fakesHome pick`, `long` or
+nothing finished and no unmatched file, eight at most; while Home's rows
+stay the same the cards keep their places and their titles, and a row that
+fills in later, such as Live TV's channels, joins at the end; when the rows
+change, Continue watching coming back too, it starts again in the person's
+order). The Samsung, LG and Android TV apps pick by the same rule, and
+`MoreToWatchTests` runs the cases they share,
+`web/src/lib/moreToWatch.cases.json`, through the Kit's code: change the
+rule there and in all three together. `-fakesHome pick`, `long` or
 `loading` shows the first screen with nothing in progress, with a long
 title, or still loading. Every screen after it is a row with the focused card's words above it
 (`TVFocusWords`: what it is, time left and "Ends at", never the file's

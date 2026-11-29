@@ -211,7 +211,7 @@ struct TVLiveHomeRow: View {
             TVLiveOnNowRow(counter: counter, focusedChannel: focusedChannel)
         } else if services.liveTV.capabilities?.available == true {
             VStack(alignment: .leading, spacing: 0) {
-                RowHeading(title: "Live TV", counter: counter)
+                RowHeading(title: liveRowTitle(services.liveTV.capabilities), counter: counter)
                     .padding(.horizontal, TVLayout.gutter)
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: TVLayout.cardSpacing) {
@@ -298,7 +298,7 @@ private struct TVLiveOnNowRow: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 0) {
-                RowHeading(title: liveOnNowTitle, counter: counter)
+                RowHeading(title: liveRowTitle(services.liveTV.capabilities), counter: counter)
                     .padding(.horizontal, TVLayout.gutter)
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: TVLayout.cardSpacing) {

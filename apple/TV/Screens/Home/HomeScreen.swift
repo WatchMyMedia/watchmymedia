@@ -115,7 +115,8 @@ private struct HomeView: View {
     private func screenStack(_ home: HomeData, lead: HomeLead?, rows: [ScreenRow]) -> some View {
         VStack(spacing: 0) {
             if let lead {
-                HomeLeadScreen(lead: lead, rows: rows, nextName: rows.first?.screenName ?? HomeEndScreen.name, model: model)
+                HomeLeadScreen(lead: lead, rows: home.moreToWatchRows, liveDrawn: liveAvailable,
+                               nextName: rows.first?.screenName ?? HomeEndScreen.name, model: model)
                     .modifier(ScreenFocus(page: .start, paging: paging))
                     .id(HomePage.start)
             }
@@ -426,13 +427,16 @@ private struct HomeRowScreen: View {
 /// at launch.
 private struct HomeLeadScreen: View {
     let lead: HomeLead
-    /// The rows Home draws under the card, for More to watch.
+    /// Every row Home has (``HomeData/moreToWatchRows``), for More to watch.
     let rows: [ScreenRow]
+    /// Home draws Live TV's row, so More to watch has its card.
+    let liveDrawn: Bool
     let nextName: String
     let model: HomeModel
     @Environment(AppServices.self) private var services
-    /// Where More to watch's cards were, so a row that fills in later joins at the end.
-    @State private var places = MoreToWatch.Places()
+    /// More to watch as it was, so its cards stay put while Home's rows do
+    /// and a row that fills in later joins at the end.
+    @State private var strip: MoreToWatch.Strip?
 
     /// A 16:9 card, small enough that More to watch fits under it.
     static let cardWidth: CGFloat = 720
@@ -473,16 +477,16 @@ private struct HomeLeadScreen: View {
         .screen()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeLead")
-        .onChange(of: MoreToWatch.Places(rows: rows, cards: cards), initial: true) { _, now in places = now }
+        .onChange(of: MoreToWatch.Strip(rows: rows, cards: cards), initial: true) { _, now in strip = now }
     }
 
-    /// One card from each row, built from the rows Home has and the channels
-    /// Live TV's row shows (read here, so a channel's update redraws this
-    /// screen alone).
+    /// One card from each row, built from the rows Home has and the first
+    /// channel Live TV's row shows (read here, so a channel's update redraws
+    /// this screen alone).
     private var moreToWatch: [MoreToWatchCard] {
         let live = services.liveTV
-        return MoreToWatch.cards(lead: lead, rows: rows, channels: live.channels.filter(\.available),
-                                 liveTitle: live.capabilities?.listings == true ? liveOnNowTitle : "Live TV", after: places)
+        return MoreToWatch.cards(lead: lead, rows: rows, live: liveDrawn ? live.channels.first(where: \.available) : nil,
+                                 liveTitle: liveRowTitle(live.capabilities), before: strip)
     }
 
     private func url(_ size: ImageSize) -> URL? {

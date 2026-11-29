@@ -514,6 +514,13 @@ public let liveUnavailableTitle = "Live TV isn't available"
 public let liveOnNowTitle = "On now"
 public let liveWatchesLiveHint = "Watches live"
 
+/// Live TV's row on Home, by its name: "On now", what is on each channel,
+/// where the server has listings; "Live TV", the channels, where it has
+/// none. More to watch's Live TV card carries the same name.
+public func liveRowTitle(_ capabilities: LiveTVCapabilities?) -> String {
+    capabilities?.listings == true ? liveOnNowTitle : "Live TV"
+}
+
 /// Why the listings failed, under the error: "The server is busy. Channels still play."
 public func liveListingsFailed(_ error: String) -> String { "\(error) Channels still play." }
 
