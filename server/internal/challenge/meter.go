@@ -10,14 +10,16 @@ import (
 	"time"
 )
 
-// meterWriteEvery is how often at most the count is written to Settings.
+// meterWriteEvery is how often Run writes the count to Settings.
 const meterWriteEvery = time.Minute
 
 // Meter counts one provider's checks by calendar month (UTC), for a
 // provider with a free monthly limit, and remembers whether its last reply
 // said the limit is used up. The count is only this server's: other sites
-// can share the provider's limit. It is kept in Settings as "2026-11 1240"
-// and written at most once a minute, so a restart loses at most a minute's.
+// can share the provider's limit. It is kept in Settings as "2026-11 1240",
+// written by Run once a minute while it changes and by Flush at shutdown,
+// never by the sign-in that counted a check, which would wait on the
+// database for it. A crash loses at most a minute's.
 type Meter struct {
 	// Free is how many checks a month the provider gives free.
 	Free int
@@ -26,11 +28,14 @@ type Meter struct {
 	store Store
 	now   func() time.Time
 
-	mu      sync.Mutex
-	month   string
-	count   int
-	written time.Time
-	over    atomic.Bool
+	mu    sync.Mutex
+	month string
+	count int
+	dirty bool // counted since last written
+	over  atomic.Bool
+	// writeMu keeps writes in order, so an older count never lands after
+	// a newer one.
+	writeMu sync.Mutex
 }
 
 // NewMeter returns a meter of free checks a month, kept in Settings under
@@ -63,29 +68,62 @@ func (m *Meter) Load(ctx context.Context) error {
 	return nil
 }
 
-// Add counts one check the provider answered, and saves the count when it
-// was last saved a minute or more ago.
-func (m *Meter) Add(ctx context.Context) {
+// Add counts one check the provider answered.
+func (m *Meter) Add() {
 	if m == nil {
 		return
 	}
-	now := m.now()
-	month := monthOf(now)
+	month := monthOf(m.now())
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.month != month {
 		m.month, m.count = month, 0
 	}
 	m.count++
-	save := m.store != nil && now.Sub(m.written) >= meterWriteEvery
-	if save {
-		m.written = now
+	m.dirty = true
+}
+
+// Run writes the count to Settings once a minute while it has changed,
+// until ctx ends. Flush writes what is left.
+func (m *Meter) Run(ctx context.Context) {
+	if m == nil || m.store == nil {
+		return
 	}
+	t := time.NewTicker(meterWriteEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			_ = m.Flush(ctx)
+		}
+	}
+}
+
+// Flush writes the count to Settings if it changed since it was last
+// written.
+func (m *Meter) Flush(ctx context.Context) error {
+	if m == nil || m.store == nil {
+		return nil
+	}
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
+	m.mu.Lock()
+	if !m.dirty {
+		m.mu.Unlock()
+		return nil
+	}
+	m.dirty = false
 	value := m.month + " " + strconv.Itoa(m.count)
 	m.mu.Unlock()
-	if save {
-		// The visitor may give up on the sign-in; the count still stands.
-		_ = m.store.Set(context.WithoutCancel(ctx), m.key, value)
+	if err := m.store.Set(ctx, m.key, value); err != nil {
+		m.mu.Lock()
+		m.dirty = true
+		m.mu.Unlock()
+		return err
 	}
+	return nil
 }
 
 // Count is this month's checks so far.

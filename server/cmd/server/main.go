@@ -352,6 +352,10 @@ func serve() error {
 	if err := googleChecks.Load(ctx); err != nil {
 		log.Warn("could not read this month's reCAPTCHA check count; counting from zero", "err", err)
 	}
+	// The count is written in the background, not by the sign-in that
+	// counted a check, and once more after the last request at shutdown.
+	checksDone := make(chan struct{})
+	go func() { defer close(checksDone); googleChecks.Run(ctx) }()
 	bot := challenge.NewGate(turnstile.New(), recaptcha.New(googleChecks))
 	bot.Disabled = cfg.Auth.ChallengeDisabled()
 	if check, site, secret := cfg.Auth.Challenge(); check != "" {
@@ -542,6 +546,10 @@ func serve() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	err = srv.Shutdown(shutdownCtx)
+	<-checksDone
+	if ferr := googleChecks.Flush(shutdownCtx); ferr != nil {
+		log.Warn("could not save this month's reCAPTCHA check count", "err", ferr)
+	}
 	select {
 	case <-plexDone:
 	case <-shutdownCtx.Done():

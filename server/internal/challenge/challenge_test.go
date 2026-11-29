@@ -7,9 +7,11 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -72,6 +74,12 @@ func (s *store) SetMany(_ context.Context, values map[string]string) error {
 		}
 	}
 	return nil
+}
+
+func (s *store) writes() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sets
 }
 
 func (s *store) snapshot() map[string]string {
@@ -230,8 +238,8 @@ func TestSendable(t *testing.T) {
 	}
 }
 
-// The month's count is saved at most once a minute and starts again each
-// calendar month.
+// The month's count starts again each calendar month, and is written by
+// Flush (and Run), never by the check that counted it.
 func TestMeter(t *testing.T) {
 	t.Parallel()
 	s := &store{}
@@ -239,15 +247,26 @@ func TestMeter(t *testing.T) {
 	m := NewMeter(10000, "auth.recaptcha.checks", s)
 	m.now = func() time.Time { return clock }
 	for range 3 {
-		m.Add(t.Context())
+		m.Add()
 	}
-	if m.Count() != 3 || s.sets != 1 || s.snapshot()["auth.recaptcha.checks"] != "2026-11 1" {
-		t.Errorf("count %d, %d writes, saved %q", m.Count(), s.sets, s.snapshot()["auth.recaptcha.checks"])
+	if m.Count() != 3 || s.sets != 0 {
+		t.Errorf("count %d, %d writes while counting", m.Count(), s.sets)
 	}
-	clock = clock.Add(time.Minute)
-	m.Add(t.Context())
-	if s.snapshot()["auth.recaptcha.checks"] != "2026-11 4" || s.sets != 2 {
-		t.Errorf("a minute on: saved %q in %d writes", s.snapshot()["auth.recaptcha.checks"], s.sets)
+	if err := m.Flush(t.Context()); err != nil || s.sets != 1 || s.snapshot()["auth.recaptcha.checks"] != "2026-11 3" {
+		t.Errorf("flush: %v, %d writes, saved %q", err, s.sets, s.snapshot()["auth.recaptcha.checks"])
+	}
+	if err := m.Flush(t.Context()); err != nil || s.sets != 1 {
+		t.Errorf("a flush with nothing new wrote: %d writes", s.sets)
+	}
+	m.Add()
+	// A write that fails is tried again by the next flush.
+	s.fail = errors.New("database is locked")
+	if err := m.Flush(t.Context()); err == nil {
+		t.Error("a failed write reported success")
+	}
+	s.fail = nil
+	if err := m.Flush(t.Context()); err != nil || s.snapshot()["auth.recaptcha.checks"] != "2026-11 4" || s.sets != 2 {
+		t.Errorf("after a failed write: saved %q in %d writes, %v", s.snapshot()["auth.recaptcha.checks"], s.sets, err)
 	}
 	// A restart reads it back.
 	again := NewMeter(10000, "auth.recaptcha.checks", s)
@@ -256,16 +275,16 @@ func TestMeter(t *testing.T) {
 		t.Errorf("loaded %d, %v", again.Count(), err)
 	}
 	// December starts from nothing, read or counted.
-	clock = clock.Add(2 * time.Minute)
+	clock = clock.Add(3 * time.Minute)
 	if m.Count() != 0 {
 		t.Errorf("December's count = %d", m.Count())
 	}
 	if err := again.Load(t.Context()); err != nil || again.Count() != 0 {
 		t.Errorf("November's count read in December: %d, %v", again.Count(), err)
 	}
-	m.Add(t.Context())
-	if m.Count() != 1 || s.snapshot()["auth.recaptcha.checks"] != "2026-12 1" {
-		t.Errorf("December: %d, saved %q", m.Count(), s.snapshot()["auth.recaptcha.checks"])
+	m.Add()
+	if err := m.Flush(t.Context()); err != nil || m.Count() != 1 || s.snapshot()["auth.recaptcha.checks"] != "2026-12 1" {
+		t.Errorf("December: %d, saved %q, %v", m.Count(), s.snapshot()["auth.recaptcha.checks"], err)
 	}
 	if err := NewMeter(1, "k", &store{values: map[string]string{"k": "garbage"}}).Load(t.Context()); err == nil {
 		t.Error("read a garbled count")
@@ -275,11 +294,43 @@ func TestMeter(t *testing.T) {
 		t.Error("over quota not kept")
 	}
 	var none *Meter
-	none.Add(t.Context())
+	none.Add()
 	none.SetOverQuota(true)
-	if none.Count() != 0 || none.OverQuota() || none.Load(t.Context()) != nil {
+	none.Run(t.Context())
+	if none.Count() != 0 || none.OverQuota() || none.Load(t.Context()) != nil || none.Flush(t.Context()) != nil {
 		t.Error("a nil meter counts")
 	}
+}
+
+// Run writes the count once a minute while it changes, off the requests
+// that count it.
+func TestMeterRun(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := &store{}
+		m := NewMeter(10000, "auth.recaptcha.checks", s)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { defer close(done); m.Run(ctx) }()
+		m.Add()
+		m.Add()
+		synctest.Wait()
+		if s.writes() != 0 {
+			t.Fatalf("%d writes before the minute", s.writes())
+		}
+		time.Sleep(meterWriteEvery)
+		synctest.Wait()
+		if s.writes() != 1 || !strings.HasSuffix(s.snapshot()["auth.recaptcha.checks"], " 2") {
+			t.Errorf("after a minute: %d writes, saved %q", s.writes(), s.snapshot()["auth.recaptcha.checks"])
+		}
+		time.Sleep(meterWriteEvery)
+		synctest.Wait()
+		if s.writes() != 1 {
+			t.Errorf("wrote %d times with nothing new", s.writes())
+		}
+		cancel()
+		<-done
+	})
 }
 
 // siteverify is asked with the secret key in the form, and answers where it

@@ -250,7 +250,7 @@ func (v *Verifier) siteverify(ctx context.Context, secret, token, ip string) (Re
 	if err != nil {
 		return Reply{}, tries, fmt.Errorf("%w (%w)", v.Errors.Unavailable, err)
 	}
-	v.Checks.Add(ctx)
+	v.Checks.Add()
 	return res, tries, nil
 }
 
