@@ -42,6 +42,7 @@ import media.watchmy.client.mobile.components.GoldTextButton
 import media.watchmy.client.mobile.components.ListRow
 import media.watchmy.client.mobile.components.RowValue
 import media.watchmy.client.mobile.live.rememberLiveDevice
+import media.watchmy.client.model.SettingsAnchor
 import media.watchmy.client.model.FOLLOWS_EMPTY
 import media.watchmy.client.model.FOLLOWS_FAILED_TITLE
 import media.watchmy.client.model.FollowedShow
@@ -127,34 +128,40 @@ internal fun NotificationsPage(
         Text(NOTIFICATIONS_LEDE, style = LedeStyle, modifier = Modifier.padding(horizontal = if (tablet) 4.dp else 16.dp).padding(top = 4.dp, bottom = 2.dp))
         PageHeading(onThisDevice(device), tablet)
         SettingsRows(tablet) {
-            ListRow(
-                NEW_EPISODES_SWITCH,
-                subtitle = NEW_EPISODES_SWITCH_LINE,
-                modifier = Modifier.toggleable(value = state.notifyHere, role = Role.Switch, onValueChange = vm::setNotifyHere),
-                trailing = { Switch(checked = state.notifyHere, onCheckedChange = null, colors = SettingSwitchColors) },
-            )
-            ListRow(
-                "Notifications",
-                subtitle = NEW_EPISODES_ROW_LINE,
-                modifier = Modifier.clickable { openNotifications(context, NEW_EPISODES_CHANNEL) },
-                trailing = { RowValue(if (showing) "Allowed" else "Off") },
-            )
+            SettingAnchor(SettingsAnchor.NEW_EPISODES) {
+                ListRow(
+                    NEW_EPISODES_SWITCH,
+                    subtitle = NEW_EPISODES_SWITCH_LINE,
+                    modifier = Modifier.toggleable(value = state.notifyHere, role = Role.Switch, onValueChange = vm::setNotifyHere),
+                    trailing = { Switch(checked = state.notifyHere, onCheckedChange = null, colors = SettingSwitchColors) },
+                )
+            }
+            SettingAnchor(SettingsAnchor.NEW_EPISODES_NOTIFICATIONS) {
+                ListRow(
+                    "Notifications",
+                    subtitle = NEW_EPISODES_ROW_LINE,
+                    modifier = Modifier.clickable { openNotifications(context, NEW_EPISODES_CHANNEL) },
+                    trailing = { RowValue(if (showing) "Allowed" else "Off") },
+                )
+            }
         }
         FootNote(newEpisodesLimits(rememberLiveDevice()), tablet = tablet)
         if (remindersShown) RemindersPointer(tablet, onOpenPlayback)
-        PageHeading(SHOWS_YOU_FOLLOW, tablet)
-        when (val list = state.list) {
-            Load.Loading -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.CenterStart) {
-                CircularProgressIndicator(Modifier.size(20.dp), color = WmmColors.TextMuted, strokeWidth = 2.dp)
-            }
-            is Load.Failed -> ListFailed(list.message, tablet, onRetry = vm::retry)
-            is Load.Ready -> if (list.data.isEmpty()) {
-                Text(FOLLOWS_EMPTY, style = LedeStyle, modifier = Modifier.padding(horizontal = if (tablet) 4.dp else 16.dp).padding(top = 4.dp))
-            } else {
-                SettingsRows(tablet) {
-                    list.data.forEach { show ->
-                        FollowRow(show, onOpen = onOpenShow, onStop = { vm.stop(show) })
-                        if (show.tmdbId in state.refused) FailureLine(stopRefused(show.title), onRetry = { vm.stop(show) })
+        SettingAnchor(SettingsAnchor.FOLLOWING) {
+            PageHeading(SHOWS_YOU_FOLLOW, tablet)
+            when (val list = state.list) {
+                Load.Loading -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.CenterStart) {
+                    CircularProgressIndicator(Modifier.size(20.dp), color = WmmColors.TextMuted, strokeWidth = 2.dp)
+                }
+                is Load.Failed -> ListFailed(list.message, tablet, onRetry = vm::retry)
+                is Load.Ready -> if (list.data.isEmpty()) {
+                    Text(FOLLOWS_EMPTY, style = LedeStyle, modifier = Modifier.padding(horizontal = if (tablet) 4.dp else 16.dp).padding(top = 4.dp))
+                } else {
+                    SettingsRows(tablet) {
+                        list.data.forEach { show ->
+                            FollowRow(show, onOpen = onOpenShow, onStop = { vm.stop(show) })
+                            if (show.tmdbId in state.refused) FailureLine(stopRefused(show.title), onRetry = { vm.stop(show) })
+                        }
                     }
                 }
             }

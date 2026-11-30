@@ -19,6 +19,7 @@ import media.watchmy.client.mobile.live.LiveRemindersBlock
 import media.watchmy.client.model.ON_EVERY_DEVICE
 import media.watchmy.client.model.SKIP_KINDS
 import media.watchmy.client.model.SKIP_SEEK_NOTE
+import media.watchmy.client.model.SettingsAnchor
 import media.watchmy.client.model.SkipMode
 import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.model.label
@@ -48,42 +49,48 @@ internal fun PlaybackPage(tablet: Boolean, online: Boolean, modifier: Modifier =
         AccountLoadCard(state, online, tablet, onRetry = vm::reloadAccount, held = "the settings under Your account can’t be changed yet. The ones on this $device still work.")
         PageHeading(onThisDevice(device), tablet)
         SettingsRows(tablet) {
-            ValueRow(
-                "Default quality",
-                line = when (state.quality) {
-                    StreamQuality.Auto -> AUTO_NOTE
-                    StreamQuality.Original -> "Direct play when the $device can"
-                    else -> "Converts anything above this"
-                },
-                value = if (state.quality == StreamQuality.Original) "Original" else state.quality.label,
-                state = state, key = SettingKey.Quality, still = state.quality.shortLabel, onRetry = vm::retry,
-                onClick = { dialog = DIALOG_QUALITY },
-            )
-            ValueRow(
-                "On mobile data",
-                line = "When this $device isn’t on Wi-Fi",
-                value = state.device.mobileQuality?.shortLabel ?: SAME_AS_WIFI,
-                state = state, key = SettingKey.MobileQuality, still = state.device.mobileQuality?.shortLabel ?: SAME_AS_WIFI.lowercase(), onRetry = vm::retry,
-                onClick = { dialog = DIALOG_MOBILE },
-            )
+            SettingAnchor(SettingsAnchor.QUALITY) {
+                ValueRow(
+                    "Default quality",
+                    line = when (state.quality) {
+                        StreamQuality.Auto -> AUTO_NOTE
+                        StreamQuality.Original -> "Direct play when the $device can"
+                        else -> "Converts anything above this"
+                    },
+                    value = if (state.quality == StreamQuality.Original) "Original" else state.quality.label,
+                    state = state, key = SettingKey.Quality, still = state.quality.shortLabel, onRetry = vm::retry,
+                    onClick = { dialog = DIALOG_QUALITY },
+                )
+            }
+            SettingAnchor(SettingsAnchor.MOBILE_QUALITY) {
+                ValueRow(
+                    "On mobile data",
+                    line = "When this $device isn’t on Wi-Fi",
+                    value = state.device.mobileQuality?.shortLabel ?: SAME_AS_WIFI,
+                    state = state, key = SettingKey.MobileQuality, still = state.device.mobileQuality?.shortLabel ?: SAME_AS_WIFI.lowercase(), onRetry = vm::retry,
+                    onClick = { dialog = DIALOG_MOBILE },
+                )
+            }
         }
         PageHeading(ON_EVERY_DEVICE, tablet)
         AccountRows(ready) {
             SettingsRows(tablet) {
-                AutoplayRow(state, ready, onChange = vm::setAutoplayNext, onRetry = vm::retry)
+                SettingAnchor(SettingsAnchor.AUTOPLAY) { AutoplayRow(state, ready, onChange = vm::setAutoplayNext, onRetry = vm::retry) }
                 if (!tablet) SubHeading("Skipping")
                 SKIP_KINDS.forEach { kind ->
                     val key = SettingKey.Skip(kind)
-                    SkipRow(
-                        if (tablet) kind.skipRowLabel else kind.settingsLabel,
-                        state.playback.skipMode(kind),
-                        onChange = { vm.setSkip(kind, it) },
-                        enabled = ready,
-                        tablet = tablet,
-                        saving = key in state.saving,
-                        failure = state.failed[key],
-                        onRetry = { vm.retry(key) },
-                    )
+                    SettingAnchor(SettingsAnchor.skip(kind)) {
+                        SkipRow(
+                            if (tablet) kind.skipRowLabel else kind.settingsLabel,
+                            state.playback.skipMode(kind),
+                            onChange = { vm.setSkip(kind, it) },
+                            enabled = ready,
+                            tablet = tablet,
+                            saving = key in state.saving,
+                            failure = state.failed[key],
+                            onRetry = { vm.retry(key) },
+                        )
+                    }
                     SavedAnnouncement(state, key)
                 }
             }

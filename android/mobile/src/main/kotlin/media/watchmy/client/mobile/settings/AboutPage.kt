@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import media.watchmy.client.mobile.components.ListRow
 import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.components.RowValue
+import media.watchmy.client.model.SettingsAnchor
 import media.watchmy.client.model.ServerFeatures
 import media.watchmy.client.model.TMDB_NOTICE
 import media.watchmy.client.model.displayAddress
@@ -54,19 +55,25 @@ internal fun AboutPage(tablet: Boolean, onOpenWeb: (String) -> Unit, modifier: M
         }
         if (!tablet) Rule()
         SettingsRows(tablet, Modifier.padding(top = if (tablet) 16.dp else 0.dp)) {
-            ListRow(
-                "Privacy policy",
-                modifier = Modifier.clickable { onOpenWeb(PRIVACY_POLICY_URL) },
-                trailing = { RowValue("watchmy.media", icon = PhoneIcons.External) },
-            )
+            SettingAnchor(SettingsAnchor.PRIVACY) {
+                ListRow(
+                    "Privacy policy",
+                    modifier = Modifier.clickable { onOpenWeb(PRIVACY_POLICY_URL) },
+                    trailing = { RowValue("watchmy.media", icon = PhoneIcons.External) },
+                )
+            }
             // The app's last exits and why, for a bug report.
-            ListRow(
-                "Copy diagnostics",
-                subtitle = "The app’s last exits and why, for a bug report",
-                modifier = Modifier.clickable { dialog = DIALOG_DIAGNOSTICS },
-                trailing = { RowValue("") },
-            )
-            ListRow("Open-source licences", modifier = Modifier.clickable { dialog = DIALOG_LICENCES }, trailing = { RowValue("") })
+            SettingAnchor(SettingsAnchor.DIAGNOSTICS) {
+                ListRow(
+                    "Copy diagnostics",
+                    subtitle = "The app’s last exits and why, for a bug report",
+                    modifier = Modifier.clickable { dialog = DIALOG_DIAGNOSTICS },
+                    trailing = { RowValue("") },
+                )
+            }
+            SettingAnchor(SettingsAnchor.LICENCES) {
+                ListRow("Open-source licences", modifier = Modifier.clickable { dialog = DIALOG_LICENCES }, trailing = { RowValue("") })
+            }
         }
         // TMDB's terms ask apps that use its API to say so.
         FootNote(TMDB_NOTICE, Modifier.padding(top = 6.dp), tablet = tablet)

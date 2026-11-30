@@ -30,12 +30,14 @@ import media.watchmy.client.mobile.components.RowValue
 import media.watchmy.client.mobile.settings.FailureLine
 import media.watchmy.client.mobile.settings.FootNote
 import media.watchmy.client.mobile.settings.NoteTone
+import media.watchmy.client.mobile.settings.SettingAnchor
 import media.watchmy.client.mobile.settings.StatusCard
 import media.watchmy.client.mobile.settings.SubHeading
 import media.watchmy.client.mobile.settings.cardInset
 import media.watchmy.client.mobile.settings.notificationsAllowed
 import media.watchmy.client.mobile.settings.openNotifications
 import media.watchmy.client.mobile.settings.rememberChannelsAllowed
+import media.watchmy.client.model.SettingsAnchor
 import media.watchmy.client.model.LIVE_REMINDERS_ROW_LINE
 import media.watchmy.client.model.LIVE_REMINDER_CHANNEL
 import media.watchmy.client.model.NotificationsBlocked
@@ -111,33 +113,37 @@ internal fun LiveRemindersBlock(enabled: Boolean, tablet: Boolean, modifier: Mod
                 onAction = { openNotifications(context, LIVE_REMINDER_CHANNEL) },
             )
         }
-        ListRow("Reminder time", subtitle = "How long before a programme starts", minHeight = 44.dp)
-        SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-            LIVE_REMINDER_LEADS.forEachIndexed { index, minutes ->
-                SegmentedButton(
-                    selected = minutes == state.leadMinutes,
-                    onClick = { pick(minutes) },
-                    enabled = enabled,
-                    shape = SegmentedButtonDefaults.itemShape(index, LIVE_REMINDER_LEADS.size),
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = WmmColors.Accent.copy(alpha = .18f), activeContentColor = WmmColors.Accent, activeBorderColor = WmmColors.TextFaint,
-                        inactiveContainerColor = Color.Transparent, inactiveContentColor = WmmColors.TextSoft, inactiveBorderColor = WmmColors.TextFaint,
-                        disabledActiveContainerColor = WmmColors.Accent.copy(alpha = .18f), disabledActiveContentColor = WmmColors.Accent, disabledActiveBorderColor = WmmColors.TextFaint,
-                        disabledInactiveContainerColor = Color.Transparent, disabledInactiveContentColor = WmmColors.TextSoft, disabledInactiveBorderColor = WmmColors.TextFaint,
-                    ),
-                    icon = { if (minutes == state.leadMinutes) Icon(WmmIcons.Check, contentDescription = null) },
-                ) { Text(liveLeadShort(minutes), fontSize = 12.sp, maxLines = 1, softWrap = false) }
+        SettingAnchor(SettingsAnchor.REMINDER_TIME) {
+            ListRow("Reminder time", subtitle = "How long before a programme starts", minHeight = 44.dp)
+            SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                LIVE_REMINDER_LEADS.forEachIndexed { index, minutes ->
+                    SegmentedButton(
+                        selected = minutes == state.leadMinutes,
+                        onClick = { pick(minutes) },
+                        enabled = enabled,
+                        shape = SegmentedButtonDefaults.itemShape(index, LIVE_REMINDER_LEADS.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = WmmColors.Accent.copy(alpha = .18f), activeContentColor = WmmColors.Accent, activeBorderColor = WmmColors.TextFaint,
+                            inactiveContainerColor = Color.Transparent, inactiveContentColor = WmmColors.TextSoft, inactiveBorderColor = WmmColors.TextFaint,
+                            disabledActiveContainerColor = WmmColors.Accent.copy(alpha = .18f), disabledActiveContentColor = WmmColors.Accent, disabledActiveBorderColor = WmmColors.TextFaint,
+                            disabledInactiveContainerColor = Color.Transparent, disabledInactiveContentColor = WmmColors.TextSoft, disabledInactiveBorderColor = WmmColors.TextFaint,
+                        ),
+                        icon = { if (minutes == state.leadMinutes) Icon(WmmIcons.Check, contentDescription = null) },
+                    ) { Text(liveLeadShort(minutes), fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                }
             }
+            val error = state.error
+            val retry = tried?.takeIf { it != state.leadMinutes }
+            if (retry != null && error != null) FailureLine("Couldn’t save, so it’s still ${liveLeadShort(state.leadMinutes)}. $error", onRetry = { pick(retry) })
         }
-        val error = state.error
-        val retry = tried?.takeIf { it != state.leadMinutes }
-        if (retry != null && error != null) FailureLine("Couldn’t save, so it’s still ${liveLeadShort(state.leadMinutes)}. $error", onRetry = { pick(retry) })
-        ListRow(
-            "Notifications",
-            subtitle = LIVE_REMINDERS_ROW_LINE,
-            modifier = Modifier.clickable { openNotifications(context, LIVE_REMINDER_CHANNEL) },
-            trailing = { RowValue(if (reminders.allowed) "Allowed" else "Off") },
-        )
+        SettingAnchor(SettingsAnchor.REMINDER_NOTIFICATIONS) {
+            ListRow(
+                "Notifications",
+                subtitle = LIVE_REMINDERS_ROW_LINE,
+                modifier = Modifier.clickable { openNotifications(context, LIVE_REMINDER_CHANNEL) },
+                trailing = { RowValue(if (reminders.allowed) "Allowed" else "Off") },
+            )
+        }
         FootNote(liveReminderSettingsNote(state.leadMinutes))
     }
 }

@@ -157,8 +157,8 @@ fun passwordChangedNotice(signedOut: Int) = SettingsNotice(
     },
 )
 
-/** The web app's Settings on [baseUrl], which Server settings opens. */
-fun serverSettingsUrl(baseUrl: String): String = baseUrl.trimEnd('/') + "/settings"
+/** The web app's Settings on [baseUrl], which Server settings opens; at one of its tabs ([tab], `libraries`) when search found that tab's name. */
+fun serverSettingsUrl(baseUrl: String, tab: String? = null): String = baseUrl.trimEnd('/') + "/settings" + (tab?.let { "/$it" } ?: "")
 
 /** The web app's Account & devices on [baseUrl], where a TV sends someone to change their password. */
 fun accountSettingsUrl(baseUrl: String): String = baseUrl.trimEnd('/') + "/settings/account"

@@ -101,6 +101,25 @@ doesn't save stays on its row with Try again; the account's rows wait until its
 settings have loaded. Signing out, signing another device out and Remove all
 downloads ask first.
 
+Search settings is the first thing in the list on a phone and at the top of
+the tablet's list pane. Typing filters the list where it is, from the first
+letter: a group whose name matches keeps its row, a setting that matches is
+listed under its group with the typed letters marked, and everything else
+goes. On a phone a tap makes the bar the field, with a back arrow; a match
+opens its page over the list, scrolled so the setting is in the middle,
+inside a gold ring for two seconds, and Back returns to the matches with the
+text kept, then closes the search. On a tablet the page beside the list
+changes only when a match is tapped. What can be found is `settingsIndex`
+in `core:model` (`SettingsIndex.kt`): the groups the menu shows, from the
+same facts (`SettingsShown`, which the screen draws its groups from), and on
+each page the settings and tasks with the page's own words, each with an id
+its row is wrapped in (`SettingAnchor` in `mobile/settings`). The web app's
+Server tab names are other words for Server settings, which then opens the
+web app on that tab. The matching rules (`searchGroups`) are the web app's,
+held to `web/src/lib/settingsSearch.cases.json` (`SettingsSearchTest`):
+change a rule there and in every app together. The text lasts while Settings
+is open and goes when another tab is chosen. Android TV has no search yet.
+
 Passkeys work only in a browser, at an https address with a name (or
 http on localhost), so the app never asks for one itself: it signs in
 through the server's own page, with the code sign-in it already has. On a

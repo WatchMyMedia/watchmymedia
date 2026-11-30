@@ -39,6 +39,7 @@ import media.watchmy.client.mobile.components.IconTile
 import media.watchmy.client.mobile.components.ListRow
 import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.downloads.DangerText
+import media.watchmy.client.model.SettingsAnchor
 import media.watchmy.client.model.DeviceSession
 import media.watchmy.client.model.PasskeyWords
 import media.watchmy.client.model.PasskeysRow
@@ -125,26 +126,32 @@ internal fun AccountPage(
             }
         }
         SettingsRows(tablet, Modifier.padding(top = if (tablet) 12.dp else 0.dp)) {
-            ListRow(
-                "Change password",
-                subtitle = "Signs your other devices out",
-                minHeight = 60.dp,
-                modifier = Modifier.clickable(onClick = onChangePassword),
-                leading = { IconTile(PhoneIcons.Lock, background = WmmColors.Surface2, tint = WmmColors.TextSoft) },
-                trailing = { Chevron() },
-            )
-            PasskeysListRow(state.passkeys, onOpen = { server?.let { onOpenServerPage(accountSettingsUrl(it.baseUrl)) } })
+            SettingAnchor(SettingsAnchor.PASSWORD) {
+                ListRow(
+                    "Change password",
+                    subtitle = "Signs your other devices out",
+                    minHeight = 60.dp,
+                    modifier = Modifier.clickable(onClick = onChangePassword),
+                    leading = { IconTile(PhoneIcons.Lock, background = WmmColors.Surface2, tint = WmmColors.TextSoft) },
+                    trailing = { Chevron() },
+                )
+            }
+            SettingAnchor(SettingsAnchor.PASSKEYS) {
+                PasskeysListRow(state.passkeys, onOpen = { server?.let { onOpenServerPage(accountSettingsUrl(it.baseUrl)) } })
+            }
         }
 
         PageHeading("This $device", tablet)
         SettingsRows(tablet) {
-            ValueRow(
-                "Device name",
-                line = listOfNotNull(Build.MODEL, Build.VERSION.RELEASE?.let { "Android $it" }, "app ${services.client.version}").joinToString(" · "),
-                value = state.deviceName,
-                state = state, key = SettingKey.DeviceName, still = state.deviceName, onRetry = vm::retry,
-                onClick = { dialog = DIALOG_NAME },
-            )
+            SettingAnchor(SettingsAnchor.DEVICE_NAME) {
+                ValueRow(
+                    "Device name",
+                    line = listOfNotNull(Build.MODEL, Build.VERSION.RELEASE?.let { "Android $it" }, "app ${services.client.version}").joinToString(" · "),
+                    value = state.deviceName,
+                    state = state, key = SettingKey.DeviceName, still = state.deviceName, onRetry = vm::retry,
+                    onClick = { dialog = DIALOG_NAME },
+                )
+            }
         }
 
         PageHeading("Signed-in devices", tablet)
@@ -166,56 +173,68 @@ internal fun AccountPage(
                 onAction = vm::loadSessions,
             )
         }
-        SettingsRows(tablet) {
-            when (sessions) {
-                is Load.Ready -> sessions.data.forEach { d ->
-                    DeviceRow(d, device, revoking = state.revoking == d.id, onSignOut = {
-                        vm.clearConfirmation()
-                        revokeId = d.id
-                        revokeName = d.name
-                    })
+        SettingAnchor(SettingsAnchor.DEVICES) {
+            SettingsRows(tablet) {
+                when (sessions) {
+                    is Load.Ready -> sessions.data.forEach { d ->
+                        DeviceRow(d, device, revoking = state.revoking == d.id, onSignOut = {
+                            vm.clearConfirmation()
+                            revokeId = d.id
+                            revokeName = d.name
+                        })
+                    }
+                    Load.Loading -> DevicePlaceholders()
+                    is Load.Failed -> Unit
                 }
-                Load.Loading -> DevicePlaceholders()
-                is Load.Failed -> Unit
+                SettingAnchor(SettingsAnchor.LINK_TV) {
+                    ListRow(
+                        "Link a TV",
+                        subtitle = "Enter the code shown on your TV",
+                        minHeight = 64.dp,
+                        modifier = Modifier.clickable(onClick = onLinkTv),
+                        leading = { IconTile(WmmIcons.Tv, background = WmmColors.Line2, tint = WmmColors.Accent) },
+                        trailing = { Chevron() },
+                    )
+                }
             }
-            ListRow(
-                "Link a TV",
-                subtitle = "Enter the code shown on your TV",
-                minHeight = 64.dp,
-                modifier = Modifier.clickable(onClick = onLinkTv),
-                leading = { IconTile(WmmIcons.Tv, background = WmmColors.Line2, tint = WmmColors.Accent) },
-                trailing = { Chevron() },
-            )
         }
 
         val heldLine = if (downloads.all.isEmpty()) null else "Deletes the ${plural(downloads.all.size, "download")} on this $device"
         if (tablet) {
             // The tablet board's foot: Switch server beside Sign out, apart from the panels.
             Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onServers) {
-                    Text(SERVERS, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = WmmColors.TextSoft))
-                    if (server != null) Text(" · ${servers.summary}", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = WmmColors.TextMuted))
+                SettingAnchor(SettingsAnchor.SERVERS, fill = false) {
+                    TextButton(onClick = onServers) {
+                        Text(SERVERS, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = WmmColors.TextSoft))
+                        if (server != null) Text(" · ${servers.summary}", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = WmmColors.TextMuted))
+                    }
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { dialog = DIALOG_SIGN_OUT }) {
-                    Icon(PhoneIcons.SignOut, contentDescription = null, tint = DangerText, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Sign out of this $device…", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = DangerText))
+                SettingAnchor(SettingsAnchor.SIGN_OUT, fill = false) {
+                    TextButton(onClick = { dialog = DIALOG_SIGN_OUT }) {
+                        Icon(PhoneIcons.SignOut, contentDescription = null, tint = DangerText, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sign out of this $device…", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = DangerText))
+                    }
                 }
             }
         } else {
             PageHeading("Server", tablet = false)
-            ListRow(
-                SERVERS,
-                // Before the list is in, the server in use by its name.
-                subtitle = if (servers.rows.isEmpty()) server?.name else servers.summary,
-                minHeight = 60.dp,
-                modifier = Modifier.clickable(onClick = onServers),
-                leading = { IconTile(WmmIcons.Server, background = WmmColors.Surface2, tint = WmmColors.TextSoft) },
-                trailing = { Chevron() },
-            )
+            SettingAnchor(SettingsAnchor.SERVERS) {
+                ListRow(
+                    SERVERS,
+                    // Before the list is in, the server in use by its name.
+                    subtitle = if (servers.rows.isEmpty()) server?.name else servers.summary,
+                    minHeight = 60.dp,
+                    modifier = Modifier.clickable(onClick = onServers),
+                    leading = { IconTile(WmmIcons.Server, background = WmmColors.Surface2, tint = WmmColors.TextSoft) },
+                    trailing = { Chevron() },
+                )
+            }
             Rule(Modifier.padding(top = 4.dp))
-            DangerRow("Sign out of this $device…", PhoneIcons.SignOut, onClick = { dialog = DIALOG_SIGN_OUT }, subtitle = heldLine)
+            SettingAnchor(SettingsAnchor.SIGN_OUT) {
+                DangerRow("Sign out of this $device…", PhoneIcons.SignOut, onClick = { dialog = DIALOG_SIGN_OUT }, subtitle = heldLine)
+            }
         }
     }
 
