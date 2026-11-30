@@ -5,11 +5,16 @@ public struct User: Hashable, Sendable, Codable, Identifiable {
     public var id: Int
     public var name: String
     public var isAdmin: Bool
+    /// The highest quality an admin lets this person play ("SD", "720p",
+    /// "1080p", "4K"; API level 38); nil for any. Read it through
+    /// ``StreamQuality/cap(of:apiLevel:)``.
+    public var maxQuality: String?
 
-    public init(id: Int, name: String, isAdmin: Bool) {
+    public init(id: Int, name: String, isAdmin: Bool, maxQuality: String? = nil) {
         self.id = id
         self.name = name
         self.isAdmin = isAdmin
+        self.maxQuality = maxQuality
     }
 }
 

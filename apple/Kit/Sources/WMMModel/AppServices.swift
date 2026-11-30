@@ -62,6 +62,13 @@ public final class AppServices {
         self.scope = scope
     }
 
+    /// The highest quality the person may play on the server in use
+    /// (``StreamQuality/cap(of:apiLevel:)``); nil for any. Settings' quality
+    /// lists stop there; a play and a download ask their own server.
+    public var qualityCap: StreamQuality? {
+        StreamQuality.cap(of: auth.user?.maxQuality, apiLevel: servers.current?.server.apiLevel)
+    }
+
     /// The services for `serverID`: these, for the server in use (or nil);
     /// for another server signed in to, a set that talks to it alone, with
     /// its own address and sign-in, which a title opened in place and a copy

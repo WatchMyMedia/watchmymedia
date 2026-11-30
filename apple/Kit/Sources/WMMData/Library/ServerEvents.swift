@@ -179,6 +179,10 @@ final class ServerEvents {
     /// Runs when a connection comes back after another, before listeners are
     /// told: DataServices asks the server's level again.
     var onReconnect: (@MainActor () async -> Void)?
+    /// Runs on library.changed for every library (id 0), which the server
+    /// sends a person whose viewing limits an admin has just saved:
+    /// DataServices reads their account and Live TV again.
+    var onAccessChange: (@MainActor () async -> Void)?
     private var pathWatch: Task<Void, Never>?
 
     /// 1 s, 2 s, 4 s … up to a minute.
@@ -420,6 +424,7 @@ final class ServerEvents {
             // what this person may see (an admin saved their limits), which
             // reaches every library.
             let id = Self.decode(Components.Schemas.LibraryChanged.self, event.data).map { Int($0.libraryId) }
+            if id == 0 { Task { [weak self] in await self?.onAccessChange?() } }
             notify(.library(id: id == 0 ? nil : id))
         case "scan.started", "scan.finished", "scan.failed":
             received[.library, default: 0] += 1

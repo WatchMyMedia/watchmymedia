@@ -48,7 +48,7 @@ public struct CastLoadData: Codable, Sendable {
         self.live = live.map { .init(channelId: $0.channel.id, quality: $0.quality.rawValue) }
         startMs = request?.startMs.map { max(0, $0) }; audioIndex = request?.audioIndex; subtitleId = request?.subtitleID
         subtitleMode = request?.subtitleMode.rawValue
-        self.quality = live == nil ? (request?.qualityOverride ?? quality).playable(apiLevel: grant.capability.apiLevel).rawValue : nil
+        self.quality = live == nil ? (request?.qualityOverride ?? quality).playable(apiLevel: grant.capability.apiLevel).within(grant.capability.qualityCap).rawValue : nil
         device = Device(id: deviceID, name: deviceName); sender = Sender(name: senderName)
     }
 }
@@ -144,7 +144,7 @@ public struct CastReceiverState: Decodable, Sendable {
     public var deviceName: String?
     public var live: Live?
 
-    public func playerState(status: CastMediaStatus?, request: PlayRequest?, apiLevel: Int?) -> PlayerState {
+    public func playerState(status: CastMediaStatus?, request: PlayRequest?, apiLevel: Int?, qualityCap: StreamQuality? = nil) -> PlayerState {
         let maximumMs = 7 * 24 * 3_600_000
         var state = PlayerState()
         state.status = phase == "loading" ? .loading : phase == "ended" ? .ended : phase == "error" || phase == "stopped" ? .error : status?.status ?? .buffering
@@ -154,7 +154,7 @@ public struct CastReceiverState: Decodable, Sendable {
         let offset = min(maximumMs, max(0, offsetMs ?? 0)), position = min(maximumMs, max(0, status?.positionMs ?? 0))
         state.positionMs = min(maximumMs, offset + position)
         state.quality = quality.flatMap(StreamQuality.init(rawValue:)) ?? .original
-        state.qualities = StreamQuality.offered(apiLevel: apiLevel)
+        state.qualities = StreamQuality.offered(apiLevel: apiLevel, cap: qualityCap)
         state.autoStep = autoStep.flatMap(StreamQuality.init(rawValue:))
         state.mode = mode == "audio" ? .audioTranscode : mode.flatMap(PlaybackMode.init(rawValue:))
         state.segments = (segments ?? []).prefix(500).compactMap { s in

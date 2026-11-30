@@ -44,6 +44,30 @@ public enum DownloadQuality: String, CaseIterable, Hashable, Sendable, Codable {
         case .p480: 2_000_000
         }
     }
+
+    /// The step's height; nil for Original.
+    public var maxHeight: Int? {
+        switch self {
+        case .original: nil
+        case .p1080: 1080
+        case .p720: 720
+        case .p480: 480
+        }
+    }
+
+    /// This quality for someone who may play nothing above `cap`
+    /// (``StreamQuality/cap(of:apiLevel:)``): a step above it is the highest
+    /// one under it. Original stays, as the server keeps it within the
+    /// person's quality.
+    public func within(_ cap: StreamQuality?) -> DownloadQuality {
+        guard let most = cap?.maxHeight, let height = maxHeight, height > most else { return self }
+        return Self.allCases.first { $0.maxHeight.map { $0 <= most } ?? false } ?? .p480
+    }
+
+    /// What Settings › Downloads › Quality offers: nothing above `cap`.
+    public static func offered(cap: StreamQuality?) -> [DownloadQuality] {
+        allCases.filter { $0.within(cap) == $0 }
+    }
 }
 
 /// What a download is of: a snapshot the server took when it was made, so it reads after the file goes.
@@ -210,8 +234,23 @@ public struct DownloadPlan: Hashable, Sendable {
         self.subtitles = subtitles
     }
 
+    /// The option at `quality`; else the best below it (the person's highest
+    /// quality left it out, ``within(_:)``); else the first.
     public func option(_ quality: DownloadQuality) -> DownloadOption? {
-        options.first { $0.quality == quality } ?? options.first
+        let ranks = DownloadQuality.allCases
+        let wanted = ranks.firstIndex(of: quality) ?? 0
+        return options.first { $0.quality == quality }
+            ?? options.first { (ranks.firstIndex(of: $0.quality) ?? 0) > wanted }
+            ?? options.first
+    }
+
+    /// This plan with no option above `cap`, the person's highest quality
+    /// (nil for any): the sheet offers nothing above it.
+    public func within(_ cap: StreamQuality?) -> DownloadPlan {
+        guard cap != nil else { return self }
+        var plan = self
+        plan.options = options.filter { $0.quality.within(cap) == $0.quality }
+        return plan
     }
 
     public var imageSubtitles: [SubtitleOption] { subtitles.filter(\.burnInOnly) }
