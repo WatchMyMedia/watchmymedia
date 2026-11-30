@@ -12,21 +12,42 @@ import (
 	"watchmymedia/server/internal/db"
 )
 
+// The lists the leak walk reads by id, made with these ids so its paths
+// can name them.
+const (
+	limitsListID           = 9901 // the household's list on Home
+	limitsWatchlistID      = 9902 // the member's watchlist
+	limitsAdminWatchlistID = 9903 // the admin's own watchlist
+)
+
 // limitsRowReads are the walk's reads of what seedLimitsRows makes, which
 // it can't make up from the API's description: the new-episode feed from
-// its start.
+// its start, the movie library's arranged rows and the lists' pages.
 var limitsRowReads = []string{
 	"/api/me/new-episodes?after=0",
+	"/api/libraries/1/rows?arranged=true",
+	fmt.Sprintf("/api/lists/%d", limitsListID),
+	fmt.Sprintf("/api/lists/%d/entries", limitsListID),
+	fmt.Sprintf("/api/lists/%d/entries?mediaType=movie&sort=title", limitsListID),
+	fmt.Sprintf("/api/lists/%d", limitsWatchlistID),
+	fmt.Sprintf("/api/lists/%d/entries", limitsWatchlistID),
+	fmt.Sprintf("/api/lists/%d/entries", limitsAdminWatchlistID),
 }
 
 // seedLimitsRows adds to limitsWorld, before the member's limits are saved,
 // what rows are made of, on both sides of the limits:
 //
+//   - a household list on Home holding the hidden film and show, the
+//     visible film, a film the library doesn't have and one TMDB couldn't
+//     find;
+//   - the member's watchlist, with the hidden film, a film the library
+//     doesn't have and the visible film;
 //   - a second episode of the hidden show, which the member hasn't
 //     finished, and new arrivals for it and for the visible show, both of
 //     which the member follows;
-//   - the admin's own rows (Continue watching, a follow) with the hidden
-//     film and show, which seeing the server as the member leaves out.
+//   - the admin's own rows (Continue watching, a follow, a watchlist) with
+//     the hidden film and show, which seeing the server as the member
+//     leaves out.
 func seedLimitsRows(t *testing.T, srv *testEnv, w limitsWorld) {
 	t.Helper()
 	ctx := t.Context()
@@ -50,6 +71,42 @@ func seedLimitsRows(t *testing.T, srv *testEnv, w limitsWorld) {
 	now := time.Now()
 	at := func(d time.Duration) string { return db.FormatTime(now.Add(-d)) }
 	admin := one(`SELECT id FROM users WHERE name = 'admin'`)
+
+	// A household list on Home.
+	exec(`INSERT INTO media_lists (id, owner_id, created_by, screen, name, source_kind, params, media_type, fetched_at)
+		VALUES (?, NULL, ?, 'home', 'Weekend picks', 'import', '{"format":"lines"}', 'all', ?)`, limitsListID, admin, at(time.Hour))
+	for _, e := range []struct {
+		rank      int
+		mediaType string
+		tmdb      any
+		title     string
+		poster    string
+	}{
+		{1, "movie", w.hiddenTMDB, "Zebrahidden Night", "/" + leakMarker + ".jpg"},
+		{2, "tv", w.hiddenShowTMDB, "Zebrahidden Harbour", "/" + leakMarker + "-show.jpg"},
+		{3, "movie", int64(9601), "Lantern Kite", "/vis.jpg"},
+		{4, "movie", int64(9998), "Zebrahidden Missing", "/" + leakMarker + "-missing.jpg"},
+		{5, "movie", nil, "Zebrahidden Unknown", ""},
+	} {
+		exec(`INSERT INTO media_list_entries (list_id, rank, media_type, tmdb_id, title, year, poster_path) VALUES (?, ?, ?, ?, ?, 2001, NULLIF(?, ''))`,
+			limitsListID, e.rank, e.mediaType, e.tmdb, e.title, e.poster)
+	}
+
+	// Watchlists: the member's, and the admin's own.
+	watchlist := func(id, owner int64, name string, entries ...[3]any) {
+		exec(`INSERT INTO media_lists (id, owner_id, created_by, screen, name, source_kind, media_type, entry_limit, remove_watched, fetched_at)
+			VALUES (?, ?, ?, 'home', ?, 'watchlist', 'all', 500, 1, ?)`, id, owner, owner, name, at(time.Hour))
+		for i, e := range entries {
+			exec(`INSERT INTO media_list_entries (list_id, rank, media_type, tmdb_id, title, year, poster_path, added_at) VALUES (?, ?, 'movie', ?, ?, 2001, ?, ?)`,
+				id, i+1, e[0], e[1], e[2], at(time.Duration(i+1)*time.Hour))
+		}
+	}
+	watchlist(limitsWatchlistID, w.memberID, "Watchlist",
+		[3]any{w.hiddenTMDB, "Zebrahidden Night", "/" + leakMarker + ".jpg"},
+		[3]any{int64(9997), "Zebrahidden Wish", "/" + leakMarker + "-wish.jpg"},
+		[3]any{int64(9601), "Lantern Kite", "/vis.jpg"})
+	watchlist(limitsAdminWatchlistID, admin, "Admin's picks",
+		[3]any{w.hiddenTMDB, "Zebrahidden Night", "/" + leakMarker + ".jpg"})
 
 	// A second episode of the hidden show, and what arrived this hour.
 	season := one(`SELECT id FROM seasons WHERE show_id = ?`, w.hiddenShow)
@@ -277,6 +334,116 @@ func TestLimitsFollows(t *testing.T) {
 		missing := doJSON(t, w.member, method, srv.URL+"/api/shows/999999/follow", "", nil)
 		if hidden.StatusCode != missing.StatusCode || string(hidden.Body) != string(missing.Body) {
 			t.Errorf("%s follow: a hidden show answers %d %s, a missing one %d %s", method, hidden.StatusCode, hidden.Body, missing.StatusCode, missing.Body)
+		}
+	}
+}
+
+// A list or watchlist holds, for someone with limits, only what they can
+// see: a hidden library title is left out (never shown as missing), its
+// counts leave it out, and with a rating limit nothing from outside the
+// library is on it at all.
+func TestLimitsLists(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	w := seedLimitsWorld(t, srv)
+	entries := func(c *http.Client, id int64, header ...string) (MediaListEntries, []string) {
+		var out MediaListEntries
+		doJSON(t, c, http.MethodGet, fmt.Sprintf("%s/api/lists/%d/entries", srv.URL, id), "", &out, header...)
+		var titles []string
+		for _, e := range out.Items {
+			titles = append(titles, fmt.Sprintf("%d %s", e.Rank, e.Title))
+		}
+		return out, titles
+	}
+	listRows := func(c *http.Client) map[string][]string {
+		var home HomeData
+		doJSON(t, c, http.MethodGet, srv.URL+"/api/home?arranged=true", "", &home)
+		out := map[string][]string{}
+		for _, r := range home.Rows {
+			if strings.HasPrefix(r.ID, listRowPrefix) {
+				for _, it := range r.Items {
+					out[r.ID] = append(out[r.ID], it.Title)
+				}
+				out[r.ID] = append(out[r.ID], r.Subtitle)
+			}
+		}
+		return out
+	}
+	watchlists := func(c *http.Client, header ...string) []Watchlist {
+		var out WatchlistList
+		doJSON(t, c, http.MethodGet, srv.URL+"/api/me/watchlists", "", &out, header...)
+		return out.Items
+	}
+
+	// Older kids: only the visible film, everywhere.
+	out, titles := entries(w.member, limitsListID)
+	if !slices.Equal(titles, []string{"1 Lantern Kite"}) || out.Total != 1 || out.InLibrary != 1 {
+		t.Errorf("the list's page with a rating limit: %v, total %d, in library %d", titles, out.Total, out.InLibrary)
+	}
+	var list MediaList
+	doJSON(t, w.member, http.MethodGet, fmt.Sprintf("%s/api/lists/%d", srv.URL, limitsListID), "", &list)
+	if list.Entries != 1 || list.InLibrary != 1 || list.NotFound != 0 {
+		t.Errorf("the list with a rating limit counts %d entries, %d in the library, %d not found", list.Entries, list.InLibrary, list.NotFound)
+	}
+	_, titles = entries(w.member, limitsWatchlistID)
+	if !slices.Equal(titles, []string{"1 Lantern Kite"}) {
+		t.Errorf("the watchlist's page with a rating limit: %v", titles)
+	}
+	if wl := watchlists(w.member); len(wl) != 1 || wl[0].Titles != 1 || wl[0].InLibrary != 1 || !slices.Equal(wl[0].Posters, []string{"/vis.jpg"}) {
+		t.Errorf("the watchlist with a rating limit: %+v", wl)
+	}
+	// The watchlist's one title is in Continue watching, which Home's
+	// watchlist rows leave out, so its row isn't drawn.
+	rows := listRows(w.member)
+	if got := rows[listRowID(limitsListID)]; len(got) != 2 || got[0] != "Lantern Kite" || !strings.HasPrefix(got[1], "1 of 1 ") {
+		t.Errorf("the list's row with a rating limit: %v", got)
+	}
+	var preview MediaListPreview
+	doJSON(t, w.member, http.MethodPost, srv.URL+"/api/lists/preview", `{"mediaType":"movie","source":{"kind":"library","libraryId":1,"sort":"title"}}`, &preview)
+	if preview.Total != 1 || len(preview.Items) != 1 || preview.Items[0].Title != "Lantern Kite" {
+		t.Errorf("a library list's preview with a rating limit: %+v", preview)
+	}
+
+	// No rating limit, the hidden film hidden by name: titles outside the
+	// library are on the list again, the hidden film still isn't.
+	limits := fmt.Sprintf("%s/api/users/%d/limits", srv.URL, w.memberID)
+	body := fmt.Sprintf(`{"allFolders":false,"folderIds":[%d,%d],"titles":[{"type":"movie","tmdbId":%d,"allow":false}],"version":1}`, w.kidsFolder, w.tvFolder, w.hiddenTMDB)
+	if r := doJSON(t, srv.client, http.MethodPut, limits, body, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("saving a name rule: %d %s", r.StatusCode, r.Body)
+	}
+	out, titles = entries(w.member, limitsListID)
+	if want := []string{"1 Zebrahidden Harbour", "2 Lantern Kite", "3 Zebrahidden Missing", "4 Zebrahidden Unknown"}; !slices.Equal(titles, want) || out.InLibrary != 2 {
+		t.Errorf("the list's page with a name rule: %v (in library %d), want %v", titles, out.InLibrary, want)
+	}
+	list = MediaList{}
+	doJSON(t, w.member, http.MethodGet, fmt.Sprintf("%s/api/lists/%d", srv.URL, limitsListID), "", &list)
+	if list.Entries != 4 || list.InLibrary != 2 || list.NotFound != 1 {
+		t.Errorf("the list with a name rule counts %d entries, %d in the library, %d not found", list.Entries, list.InLibrary, list.NotFound)
+	}
+	_, titles = entries(w.member, limitsWatchlistID)
+	if !slices.Equal(titles, []string{"1 Zebrahidden Wish", "2 Lantern Kite"}) {
+		t.Errorf("the watchlist's page with a name rule: %v", titles)
+	}
+	if wl := watchlists(w.member); len(wl) != 1 || wl[0].Titles != 2 || wl[0].InLibrary != 1 || len(wl[0].Posters) != 2 || slices.Contains(wl[0].Posters, "/"+leakMarker+".jpg") {
+		t.Errorf("the watchlist with a name rule: %+v", wl)
+	}
+
+	// The admin sees their own watchlist, and not while seeing as the member.
+	if _, titles = entries(srv.client, limitsAdminWatchlistID); !slices.Equal(titles, []string{"1 Zebrahidden Night"}) {
+		t.Errorf("the admin's own watchlist: %v", titles)
+	}
+	as := []string{viewAsHeader, strconv.FormatInt(w.memberID, 10)}
+	if r := doJSON(t, srv.client, http.MethodGet, fmt.Sprintf("%s/api/lists/%d/entries", srv.URL, limitsAdminWatchlistID), "", nil, as...); r.StatusCode != http.StatusNotFound {
+		t.Errorf("the admin's watchlist seen as the member: %d", r.StatusCode)
+	}
+	if wl := watchlists(srv.client, as...); len(wl) != 0 {
+		t.Errorf("watchlists seen as the member: %+v", wl)
+	}
+	var all MediaListsOutput
+	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/lists", "", &all.Body, as...)
+	for _, l := range all.Body.Items {
+		if l.Owner == "me" {
+			t.Errorf("lists seen as the member include the admin's own %q", l.Name)
 		}
 	}
 }

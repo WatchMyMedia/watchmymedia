@@ -197,7 +197,7 @@ func (w limitsWorld) extraReads() []string {
 		fmt.Sprintf("/api/libraries/%d/rows", w.tvLib),
 		"/api/home?arranged=true",
 		fmt.Sprintf("/api/requests/lookup?type=movie&tmdbId=%d", w.hiddenTMDB),
-		limitsRowReads[0],
+		limitsRowReads[0], limitsRowReads[1], limitsRowReads[2], limitsRowReads[3], limitsRowReads[4], limitsRowReads[5], limitsRowReads[6], limitsRowReads[7],
 	}
 }
 
