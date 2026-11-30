@@ -36,9 +36,9 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param allFolders Every folder, now and later. False: only the folders in folderIds, and a folder added later starts kept back.
- * @param folderIds The folders ticked (library folder ids), when allFolders is false.
  * @param titles Titles allowed or hidden by name; they win over the rating, never over the folders or quality.
  * @param convertAbove Offer files above maxQuality, converted down as they play. Absent: they are left out, and a title only above it is hidden.
+ * @param folderIds The folders ticked (library folder ids), when allFolders is false.
  * @param hideUnrated Hide titles with no US rating, unmatched files and recordings. Absent: they are shown.
  * @param highestMovieRating custom only: the highest US movie rating allowed (G, PG, PG-13, R, NC-17). Absent: no limit on movies.
  * @param highestShowRating custom only: the highest US TV rating allowed (TV-Y, TV-Y7, TV-G, TV-PG, TV-14, TV-MA). Absent: no limit on shows.
@@ -59,10 +59,6 @@ data class UserLimits (
     @SerialName(value = "allFolders")
     val allFolders: kotlin.Boolean,
 
-    /* The folders ticked (library folder ids), when allFolders is false. */
-    @SerialName(value = "folderIds")
-    val folderIds: kotlin.collections.List<kotlin.Long>,
-
     /* Titles allowed or hidden by name; they win over the rating, never over the folders or quality. */
     @SerialName(value = "titles")
     val titles: kotlin.collections.List<LimitTitle>,
@@ -70,6 +66,10 @@ data class UserLimits (
     /* Offer files above maxQuality, converted down as they play. Absent: they are left out, and a title only above it is hidden. */
     @SerialName(value = "convertAbove")
     val convertAbove: kotlin.Boolean? = null,
+
+    /* The folders ticked (library folder ids), when allFolders is false. */
+    @SerialName(value = "folderIds")
+    val folderIds: kotlin.collections.List<kotlin.Long>? = null,
 
     /* Hide titles with no US rating, unmatched files and recordings. Absent: they are shown. */
     @SerialName(value = "hideUnrated")
