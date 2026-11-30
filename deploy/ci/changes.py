@@ -46,8 +46,9 @@ TV = ['web/tv/', 'web/vite.tv.config.ts', 'web/vite.tizen-core.config.ts']
 # Apple Kit's. A change to them runs all three.
 PICK_CASES = 'web/src/lib/moreToWatch.cases.json'
 
-# The cases of Search settings, which the web's matcher and the Apple Kit's
-# both run. A change to them runs the Kit's tests too.
+# The cases of Search settings, the rules every app's settings search
+# follows: the web's tests read them, and so do the apps' that search their
+# own Settings. A change to them runs each of those.
 SEARCH_CASES = 'web/src/lib/settingsSearch.cases.json'
 
 # What each area is built or tested from: a name ending in / is a folder and
