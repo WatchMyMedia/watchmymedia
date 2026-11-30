@@ -23,7 +23,7 @@ import { Backdrop, NoticeBanner, PeopleRow, RelatedSection, WatchBar } from './D
 import { markedMessage, reportSent, useNotice } from './detailWords'
 import { titleQuality, trackLine, versionsLine } from './fileWords'
 import { moviePlay, movieVersions, partway, trailerPlay } from './movieLabels'
-import { versionChoice } from './versions'
+import { titleVersions } from '../../../src/lib/titlePage'
 import { AudioPanel, FileDetailsPanel, MorePanelRows, ReportPanel, VersionsPanel } from './TitlePanels'
 import { movieFactLine, movieShortLine, movieWatch } from './titleWords'
 import { planProfile } from './planProfile'
@@ -113,7 +113,7 @@ function MoviePage({ m, source }: { m: MovieDetail; source: Source }) {
   const options = useQuery({ ...requestOptionsQuery, enabled: own })
   const [chosenId, setChosenId] = useState<number>()
   const p = partway(m)
-  const { versions, resume, chosen } = versionChoice(m.files, p?.fileId, chosenId)
+  const { versions, resume, selected: chosen } = titleVersions(m.files, chosenId, p?.fileId)
   const plans = useQuery(plansOn(source, versions.map((v) => v.id), planProfile()))
   const related = useQuery(movieRelatedOn(source, m.id))
   const rows = relatedPosterRows(related.data)

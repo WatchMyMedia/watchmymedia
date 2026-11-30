@@ -6,7 +6,7 @@ import { episodeOnTop, missingActions, seasonRequested, type Arrival, type Missi
 import type { PlayRequest, Route } from '../../app/routes'
 import { codecWords } from '../../player'
 import { channelsText } from './movieLabels'
-import { versionChoice } from './versions'
+import { titleVersions } from '../../../src/lib/titlePage'
 
 // The one show page on the TV (the Android TV app's ShowPage*.kt and
 // ShowPageViewModel): which episode is on top, what its parts say, and what
@@ -108,7 +108,8 @@ export function playLabel(e: Pick<Episode, 'aired' | 'airDate' | 'hasFile' | 'fi
  * is partway, else the first, as Resume plays it.
  */
 export function episodeVersions(e: Pick<Episode, 'files' | 'hasFile' | 'watch'> | undefined, pickedId?: number) {
-  return versionChoice(e?.hasFile ? e.files : [], e && isPartlyWatched(e) ? e.watch?.fileId : undefined, pickedId)
+  const { versions, resume, selected } = titleVersions(e?.hasFile ? e.files : [], pickedId, e && isPartlyWatched(e) ? e.watch?.fileId : undefined)
+  return { versions, resume, chosen: selected }
 }
 
 /**

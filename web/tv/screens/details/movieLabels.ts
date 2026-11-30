@@ -3,7 +3,7 @@ import { formatBytes, formatRuntime, knownLanguage, languageName, resolutionLabe
 import { firstTrailer, type PlayableTrailer } from '../../../src/lib/trailers'
 import type { PlayRequest } from '../../app/routes'
 import { codecWords } from '../../player'
-import { presentVersions } from './versions'
+import { titleVersions } from '../../../src/lib/titlePage'
 
 // What the movie page says,
 // worded as the Android TV app words it (core/model MediaLabels.kt,
@@ -18,7 +18,7 @@ const SEP = ' · '
 
 /** The versions a movie can play: its files on disk, the default first, as the server lists them. */
 export function movieVersions(m: Pick<MovieDetail, 'files'>): MediaFileDetail[] {
-  return presentVersions(m.files)
+  return titleVersions(m.files).versions
 }
 
 /** Partway through: a saved position past the start and short of the end. */

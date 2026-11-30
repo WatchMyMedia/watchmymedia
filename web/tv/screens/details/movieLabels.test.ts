@@ -4,7 +4,7 @@ import {
   castLabel, channelsText, fileName, mainLabel, movieFacts, movieTags, moviePlay, movieVersions, partway, planLine, progressOf, remaining,
   trailerPlay, versionLine, versionTags, versionTitle, versionTracks,
 } from './movieLabels'
-import { versionChoice } from './versions'
+import { titleVersions } from '../../../src/lib/titlePage'
 
 type MediaFileDetail = components['schemas']['MediaFileDetail']
 type MovieDetail = components['schemas']['MovieDetail']
@@ -123,8 +123,8 @@ describe('how a version would play', () => {
 describe('playing', () => {
   it('resumes the version the position is on, with no start, so the server resumes a little before', () => {
     const m = movie({ watch: watch(5000, 90_000, false, 2) })
-    expect(versionChoice(m.files, partway(m)?.fileId).resume?.id).toBe(2)
-    expect(versionChoice(movie().files, partway(movie())?.fileId).resume?.id).toBe(1)
+    expect(titleVersions(m.files, null, partway(m)?.fileId).resume?.id).toBe(2)
+    expect(titleVersions(movie().files, null, partway(movie())?.fileId).resume?.id).toBe(1)
     expect(moviePlay(m, { id: 2 })).toEqual({ kind: 'file', fileId: 2, startMs: undefined, title: 'Dead Reckoning Bay', subtitle: '2026', backdropPath: undefined })
     expect(moviePlay(m, { id: 2 }, 0)).toMatchObject({ startMs: 0 })
   })
