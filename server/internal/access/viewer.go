@@ -18,10 +18,13 @@ type Viewer struct {
 	movies   map[int64]struct{}
 	shows    map[int64]struct{}
 	episodes map[int64]struct{}
+	// files are the present files the person can play, so counts of a
+	// whole library ask by id rather than read every file's row.
+	files map[int64]struct{}
 }
 
 func newViewer(userID int64, l *Limits, lib *Library, d *Decision) *Viewer {
-	v := &Viewer{UserID: userID, limits: l, movies: d.Movies, shows: d.Shows, episodes: d.Episodes}
+	v := &Viewer{UserID: userID, limits: l, movies: d.Movies, shows: d.Shows, episodes: d.Episodes, files: playable(lib, l, d)}
 	if !l.AllFolders {
 		v.folders = []string{}
 		for _, fo := range lib.Folders {
@@ -31,6 +34,29 @@ func newViewer(userID int64, l *Limits, lib *Library, d *Decision) *Viewer {
 		}
 	}
 	return v
+}
+
+// playable are the files of lib that File allows under l, given what d
+// decided of their titles.
+func playable(lib *Library, l *Limits, d *Decision) map[int64]struct{} {
+	lib.index()
+	out := make(map[int64]struct{}, len(lib.Files))
+	for _, f := range lib.Files {
+		if !l.folderAllows(lib.folderOf[f.ID]) || !l.qualityAllows(QualityOf(f.Height)) {
+			continue
+		}
+		ok := !l.HideUnrated
+		switch {
+		case f.MovieID != 0:
+			_, ok = d.Movies[f.MovieID]
+		case f.EpisodeID != 0:
+			_, ok = d.Episodes[f.EpisodeID]
+		}
+		if ok {
+			out[f.ID] = struct{}{}
+		}
+	}
+	return out
 }
 
 // Limited reports whether the viewer has limits at all.
@@ -128,6 +154,17 @@ func (v *Viewer) File(path string, height *int64, movieID, episodeID int64) bool
 		return v.Episode(episodeID)
 	}
 	return !v.limits.HideUnrated
+}
+
+// PresentFile reports, by id, whether a file that was present when the
+// person's view was last worked out is one File allows. A file found since
+// is not, until the view is worked out again, as a title found since isn't.
+func (v *Viewer) PresentFile(id int64) bool {
+	if v == nil {
+		return true
+	}
+	_, ok := v.files[id]
+	return ok
 }
 
 // MaxQuality is the highest quality the person can play, "" for any.

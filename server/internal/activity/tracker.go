@@ -688,33 +688,14 @@ func (t *Tracker) Live(v Viewer) ([]LivePlay, Summary) {
 		}
 	}
 	out := make([]LivePlay, 0, len(ps))
-	var sum Summary
 	for _, p := range ps {
 		lp := p.view(now)
 		if !v.Admin && p.userID != v.UserID {
 			lp.IP = ""
 		}
 		out = append(out, lp)
-		sum.Streams++
-		switch playback.Mode(p.stream.Mode) {
-		case playback.ModeDirect:
-			sum.Direct++
-		case playback.ModeRemux:
-			sum.Remux++
-		case playback.ModeAudio:
-			sum.Audio++
-		case playback.ModeTranscode:
-			sum.Transcode++
-		}
-		switch p.network {
-		case netguard.NetLocal:
-			sum.Bandwidth.Local += lp.Bandwidth
-		case netguard.NetTailnet:
-			sum.Bandwidth.Tailnet += lp.Bandwidth
-		default:
-			sum.Bandwidth.Remote += lp.Bandwidth
-		}
 	}
+	sum := Summarize(out)
 	t.mu.Unlock()
 	for i := range out {
 		if sid := ps[i].stream.SessionID; sid != "" && t.sessions != nil {

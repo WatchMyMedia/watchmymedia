@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"strings"
 )
 
 const countOpenProblems = `-- name: CountOpenProblems :one
@@ -247,6 +248,106 @@ func (q *Queries) GetRequest(ctx context.Context, id int64) (GetRequestRow, erro
 		&i.UserName,
 	)
 	return i, err
+}
+
+const listLibraryMovieCopiesByTMDB = `-- name: ListLibraryMovieCopiesByTMDB :many
+SELECT m.id, m.tmdb_id
+FROM movies m INDEXED BY movies_tmdb_idx
+WHERE m.tmdb_id IN (/*SLICE:tmdb_ids*/?)
+  AND EXISTS (SELECT 1 FROM media_files f WHERE f.movie_id = m.id AND f.status = 'present')
+ORDER BY m.id
+`
+
+type ListLibraryMovieCopiesByTMDBRow struct {
+	ID     int64 `json:"id"`
+	TmdbID int64 `json:"tmdb_id"`
+}
+
+// Every library's copy with a present file of some movies, by TMDB id,
+// lowest first: what tells a title someone with limits can't see from one
+// the library doesn't have, when they search for something to request.
+func (q *Queries) ListLibraryMovieCopiesByTMDB(ctx context.Context, tmdbIds []int64) ([]ListLibraryMovieCopiesByTMDBRow, error) {
+	query := listLibraryMovieCopiesByTMDB
+	var queryParams []interface{}
+	if len(tmdbIds) > 0 {
+		for _, v := range tmdbIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:tmdb_ids*/?", strings.Repeat(",?", len(tmdbIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:tmdb_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLibraryMovieCopiesByTMDBRow{}
+	for rows.Next() {
+		var i ListLibraryMovieCopiesByTMDBRow
+		if err := rows.Scan(&i.ID, &i.TmdbID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLibraryShowCopiesByTMDB = `-- name: ListLibraryShowCopiesByTMDB :many
+SELECT s.id, s.tmdb_id
+FROM shows s INDEXED BY shows_tmdb_idx
+WHERE s.tmdb_id IN (/*SLICE:tmdb_ids*/?)
+  AND EXISTS (SELECT 1 FROM episodes e
+      CROSS JOIN episode_files ef ON ef.episode_id = e.id
+      CROSS JOIN media_files f ON f.id = ef.media_file_id
+      WHERE e.show_id = s.id AND f.status = 'present')
+ORDER BY s.id
+`
+
+type ListLibraryShowCopiesByTMDBRow struct {
+	ID     int64 `json:"id"`
+	TmdbID int64 `json:"tmdb_id"`
+}
+
+// ListLibraryMovieCopiesByTMDB for shows: a copy with an episode with a
+// present file.
+func (q *Queries) ListLibraryShowCopiesByTMDB(ctx context.Context, tmdbIds []int64) ([]ListLibraryShowCopiesByTMDBRow, error) {
+	query := listLibraryShowCopiesByTMDB
+	var queryParams []interface{}
+	if len(tmdbIds) > 0 {
+		for _, v := range tmdbIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:tmdb_ids*/?", strings.Repeat(",?", len(tmdbIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:tmdb_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLibraryShowCopiesByTMDBRow{}
+	for rows.Next() {
+		var i ListLibraryShowCopiesByTMDBRow
+		if err := rows.Scan(&i.ID, &i.TmdbID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listOpenProblems = `-- name: ListOpenProblems :many

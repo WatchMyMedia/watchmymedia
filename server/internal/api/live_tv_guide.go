@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
+	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/livetv"
 	"watchmymedia/server/internal/livetv/guide"
 )
@@ -97,7 +98,7 @@ func registerLiveTVGuide(h huma.API, r chi.Router, deps Deps) {
 		if deps.LiveTV == nil {
 			return nil, huma.Error503ServiceUnavailable("Live TV is unavailable")
 		}
-		if !deps.LiveTV.Allowed(ctx, u.IsAdmin) {
+		if !deps.LiveTV.Allowed(ctx, liveAdmin(ctx, deps, u)) {
 			return nil, liveError(livetv.ErrDisabled)
 		}
 		start := in.Start
@@ -197,6 +198,16 @@ func registerLiveTVGuide(h huma.API, r chi.Router, deps Deps) {
 		return nil, guideError(deps.Guide.SetChannelListings(ctx, in.ID, in.Body.Listings))
 	})
 	if deps.Guide != nil {
-		r.Get(Prefix+"/live-tv/art/{id}", deps.Guide.Art.Handler())
+		pictures := deps.Guide.Art.Handler()
+		// The listings' pictures are Live TV too: none for someone it is off
+		// for, by the household's switch or their own.
+		r.Get(Prefix+"/live-tv/art/{id}", func(w http.ResponseWriter, req *http.Request) {
+			u, _ := auth.UserFrom(req.Context())
+			if deps.LiveTV == nil || !deps.LiveTV.Allowed(req.Context(), liveAdmin(req.Context(), deps, u)) {
+				http.Error(w, "Live TV is unavailable to this account", http.StatusForbidden)
+				return
+			}
+			pictures.ServeHTTP(w, req)
+		})
 	}
 }

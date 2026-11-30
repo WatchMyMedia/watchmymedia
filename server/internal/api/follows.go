@@ -12,6 +12,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
 )
@@ -145,9 +146,9 @@ func registerFollows(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			show, err := deps.Queries.GetShow(ctx, in.ID)
+			show, err := writableShow(ctx, deps, in.ID)
 			if err != nil {
-				return nil, notFound(err, "show not found")
+				return nil, err
 			}
 			added := false
 			err = deps.Queries.Transaction(ctx, func(q *db.Queries) error {
@@ -184,9 +185,9 @@ func registerFollows(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			show, err := deps.Queries.GetShow(ctx, in.ID)
+			show, err := writableShow(ctx, deps, in.ID)
 			if err != nil {
-				return nil, notFound(err, "show not found")
+				return nil, err
 			}
 			return nil, unfollow(ctx, deps, u.ID, show.TmdbID)
 		})
@@ -196,12 +197,24 @@ func registerFollows(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			rows, err := deps.Queries.ListShowFollows(ctx, u.ID)
+			out := &FollowListOutput{Body: FollowList{Follows: []Follow{}}}
+			// The admin's own follows aren't the person's they see the
+			// server as.
+			if !personal(ctx) {
+				return out, nil
+			}
+			rows, err := deps.Queries.ListShowFollows(ctx, db.ListShowFollowsParams{Viewer: viewerParam(ctx), UserID: u.ID})
 			if err != nil {
 				return nil, err
 			}
-			out := &FollowListOutput{Body: FollowList{Follows: make([]Follow, 0, len(rows))}}
+			v := access.From(ctx)
 			for _, r := range rows {
+				// A follow of a show the person can't see is absent, as the
+				// show is; one of a show that has left the library stays,
+				// unless they get nothing from outside the library.
+				if v.Limited() && r.ShowID == nil && (r.InLibrary || noOutsideTitles(v)) {
+					continue
+				}
 				f := Follow{TMDBID: r.TmdbID, Title: r.Title, FollowedAt: db.ParseTime(r.CreatedAt)}
 				if r.ShowID != nil {
 					f.Show = &FollowedShow{ID: *r.ShowID, Title: deref(r.ShowTitle), PosterPath: deref(r.ShowPosterPath)}
@@ -229,7 +242,13 @@ func registerFollows(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			out, err := newEpisodes(ctx, deps.Queries, u.ID, in.After, time.Now())
+			// Seeing the server as someone, the admin's own feed starts
+			// from now and lists nothing.
+			after := in.After
+			if !personal(ctx) {
+				after = ""
+			}
+			out, err := newEpisodes(ctx, deps.Queries, u.ID, after, time.Now())
 			if err != nil {
 				return nil, err
 			}
@@ -259,7 +278,8 @@ func publishFollowsChanged(deps Deps, userID, tmdbID int64, following bool) {
 }
 
 // newEpisodes is the feed a device checks at
-// now: what arrived for userID's followed shows after the cursor after.
+// now: what arrived for userID's followed shows after the cursor after,
+// leaving out what the request's viewer can see in no library.
 func newEpisodes(ctx context.Context, q *db.Queries, userID int64, after string, now time.Time) (NewEpisodes, error) {
 	out := NewEpisodes{Shows: []NewEpisodeGroup{}}
 	// Arrivals made while this runs are left for the next check.
@@ -270,7 +290,8 @@ func newEpisodes(ctx context.Context, q *db.Queries, userID int64, after string,
 	waitFrom := now.Add(-arrivalWait)
 	if after == "" {
 		// A device starts from now, short of an arrival still waiting.
-		waiting, err := q.ListFollowedArrivals(ctx, db.ListFollowedArrivalsParams{UserID: userID, Upto: upto, Since: db.FormatTime(waitFrom), MaxRows: 1})
+		waiting, err := q.ListFollowedArrivals(ctx, db.ListFollowedArrivalsParams{UserID: userID, Upto: upto, Since: db.FormatTime(waitFrom),
+			Viewer: viewerParam(ctx), MaxRows: 1})
 		if err != nil {
 			return out, err
 		}
@@ -290,7 +311,7 @@ func newEpisodes(ctx context.Context, q *db.Queries, userID int64, after string,
 		return out, nil
 	}
 	rows, err := q.ListFollowedArrivals(ctx, db.ListFollowedArrivalsParams{UserID: userID, After: cursor, Upto: upto,
-		Since: db.FormatTime(now.Add(-newWindow)), MaxRows: feedMaxArrivals + 1})
+		Since: db.FormatTime(now.Add(-newWindow)), Viewer: viewerParam(ctx), MaxRows: feedMaxArrivals + 1})
 	if err != nil {
 		return out, err
 	}
@@ -353,10 +374,11 @@ func seasonOrder(n int64) int64 {
 // followedEpisodes is Home's row "New from shows you follow":
 // what arrived for the person's followed shows
 // in the last 7 days, by the feed's rules but without its wait, newest
-// first.
+// first. What the request's viewer can see in no library is left out
+// before the row is cut to size.
 func followedEpisodes(ctx context.Context, q *db.Queries, userID int64, now time.Time) ([]EpisodeCard, error) {
 	rows, err := q.ListNewestFollowedArrivals(ctx, db.ListNewestFollowedArrivalsParams{UserID: userID,
-		Since: db.FormatTime(now.Add(-newWindow)), MaxRows: followedRowLength})
+		Since: db.FormatTime(now.Add(-newWindow)), Viewer: viewerParam(ctx), MaxRows: followedRowLength})
 	if err != nil {
 		return nil, err
 	}
@@ -376,4 +398,23 @@ func followedEpisodes(ctx context.Context, q *db.Queries, userID int64, now time
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+// writableShow is a show a write by id may be about: one the request's
+// viewer can see. One they can't is
+// not found, as one that doesn't exist.
+func writableShow(ctx context.Context, deps Deps, id int64) (db.Show, error) {
+	if !access.From(ctx).Show(id) {
+		return db.Show{}, huma.Error404NotFound("show not found")
+	}
+	show, err := deps.Queries.GetShow(ctx, id)
+	return show, notFound(err, "show not found")
+}
+
+// noOutsideTitles reports whether the viewer gets no titles from outside the
+// library: someone with a rating limit, since what isn't in the library
+// has no rating here to judge it by.
+func noOutsideTitles(v *access.Viewer) bool {
+	l := v.Limits()
+	return l != nil && (l.MovieRatings != nil || l.ShowRatings != nil)
 }

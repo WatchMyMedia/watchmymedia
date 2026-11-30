@@ -113,3 +113,56 @@ WHERE id = ?;
 UPDATE library_folders
 SET last_scan_error = ?, last_scan_error_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE id = ?;
+
+-- name: ListFileStatusKeys :many
+-- Every library's files (trailers apart) by id and status, for a person
+-- with limits to count the ones they can see: a present file by its id in
+-- their view, a missing one, which their view doesn't hold, by its row. The
+-- library index holds every column, so no row is read here.
+SELECT id, library_id, status FROM media_files INDEXED BY media_files_library_status_idx
+WHERE extra_kind IS NULL;
+
+-- name: ListFilesToMatchKeys :many
+-- CountMediaFilesByMatch's files by id, for a person with limits to count
+-- the ones they can see.
+SELECT id, library_id, match_status
+FROM media_files INDEXED BY media_files_match_idx
+WHERE match_status IN ('pending', 'unmatched', 'failed') AND extra_kind IS NULL AND status = 'present' AND match_ignored = 0;
+
+-- name: ListPresentFileFolders :many
+-- ListLibraryPresentPaths for every library with each file's id, for a
+-- person with limits to count the files of each folder they can see.
+SELECT id, library_id, path FROM media_files INDEXED BY media_files_library_status_idx
+WHERE status = 'present' AND extra_kind IS NULL;
+
+-- name: ListLibraryFileKeys :many
+-- ListMediaFiles' files by id and status without the page cut, for a person
+-- with limits: their page is cut once the files they can't see are left
+-- out, so it stays full. Only the path is read from each row, which comes
+-- before the probe.
+SELECT f.id, f.status
+FROM media_files f
+WHERE f.library_id = sqlc.arg('library_id') AND f.extra_kind IS NULL
+  AND (sqlc.narg('status') IS NULL OR f.status = sqlc.narg('status'))
+  AND (sqlc.narg('match_status') IS NULL OR f.match_status = sqlc.narg('match_status'))
+  AND (sqlc.narg(path_like) IS NULL OR f.path LIKE CAST(sqlc.narg(path_like) AS TEXT) OR f.path LIKE CAST(sqlc.narg(path_like_nfd) AS TEXT))
+ORDER BY f.path;
+
+-- name: ListUnreadableFileKeys :many
+-- ListLibraryFileKeys for the files ffprobe could not read, through their
+-- own small index, as ListUnreadableMediaFiles reads them.
+SELECT f.id, f.status
+FROM media_files f INDEXED BY media_files_unreadable_idx
+WHERE f.library_id = sqlc.arg('library_id') AND f.probe_error IS NOT NULL AND f.extra_kind IS NULL
+  AND (sqlc.narg('status') IS NULL OR f.status = sqlc.narg('status'))
+  AND (sqlc.narg('match_status') IS NULL OR f.match_status = sqlc.narg('match_status'))
+  AND (sqlc.narg(path_like) IS NULL OR f.path LIKE CAST(sqlc.narg(path_like) AS TEXT) OR f.path LIKE CAST(sqlc.narg(path_like_nfd) AS TEXT))
+ORDER BY f.path;
+
+-- name: ListFileRefsByIDs :many
+-- What a person's limits read from some files: their path for the folder,
+-- their height for the quality, their movie or first episode for the title.
+SELECT f.id, f.path, f.height, f.movie_id,
+    CAST(COALESCE((SELECT MIN(ef.episode_id) FROM episode_files ef WHERE ef.media_file_id = f.id), 0) AS INTEGER) AS episode_id
+FROM media_files f
+WHERE f.id IN (sqlc.slice(ids));

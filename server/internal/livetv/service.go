@@ -163,6 +163,7 @@ func (s *Service) Access(ctx context.Context) string {
 	}
 	return access
 }
+
 // Allowed reports whether the household's switch lets someone watch Live
 // TV, and, on a request, whether the person's own switch does: an admin can
 // turn it off for one person beside the household's.

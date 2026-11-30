@@ -92,7 +92,9 @@ func registerPlans(h huma.API, deps Deps) {
 				}
 				languages = tracks.audio
 			}
-			req, why := withPreferredAudio(playback.Request{Profile: in.Body.Profile, Effects: effects}, info, languages)
+			// What starting would do, at the person's quality.
+			profile := capToViewer(ctx, deref(row.Height), in.Body.Profile)
+			req, why := withPreferredAudio(playback.Request{Profile: profile, Effects: effects}, info, languages)
 			d := playback.Decide(info, filepath.Ext(row.Path), req, sidecars, caps)
 			if why != "" {
 				d.Reasons = append(d.Reasons, why)

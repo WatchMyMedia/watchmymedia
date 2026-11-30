@@ -14,6 +14,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
@@ -220,6 +221,10 @@ func registerMediaLists(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// The admin's own lists aren't the person's they see the server as.
+		if !personal(ctx) {
+			all = slices.DeleteFunc(all, func(l db.MediaList) bool { return l.OwnerID != nil })
+		}
 		counts, err := listCountsOf(ctx, deps, all)
 		if err != nil {
 			return nil, err
@@ -346,13 +351,20 @@ func registerMediaLists(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		have, err := libraryItemsByTMDB(ctx, deps, res.Entries, marks)
+		have, hidden, err := libraryItemsByTMDB(ctx, deps, res.Entries, marks)
 		if err != nil {
 			return nil, err
 		}
-		out.Total, out.Format = len(res.Entries), res.Format
+		out.Format = res.Format
+		noOutside := noOutsideTitles(access.From(ctx))
 		for _, e := range res.Entries {
 			it, ok := have[entryKey(e)]
+			// A title the person can't see isn't on the list for them, nor
+			// is anything outside the library for someone who gets none.
+			if hidden[entryKey(e)] || noOutside && (!ok || !e.Found()) {
+				continue
+			}
+			out.Total++
 			if ok && e.Found() {
 				out.InLibrary++
 			}
@@ -363,6 +375,11 @@ func registerMediaLists(h huma.API, deps Deps) {
 				v := apiEntry(e)
 				if ok && e.Found() {
 					v.Item = &it
+				}
+				// Numbered without what was left out, so no gap says it
+				// is there.
+				if access.From(ctx).Limited() {
+					v.Rank = out.Total
 				}
 				out.Items = append(out.Items, v)
 			}
@@ -639,9 +656,17 @@ func registerMediaLists(h huma.API, deps Deps) {
 			}
 			// A watchlist's own order is its row's: where each entry goes.
 			at, places := savedPlaces(data.ranks[l.ID]), map[int]string{}
+			noOutside := noOutsideTitles(access.From(ctx))
 			for _, e := range entries {
+				it, ok := byRank[int64(e.Rank)]
+				// A title the person can't see is left out, never shown as
+				// missing, and so is anything outside the library for
+				// someone who gets none.
+				if data.hidden[l.ID][int64(e.Rank)] || noOutside && !ok {
+					continue
+				}
 				v := apiEntry(e)
-				if it, ok := byRank[int64(e.Rank)]; ok {
+				if ok {
 					v.Item = &it
 				}
 				v.Watchlisted = marks.watchlisted.has(e.MediaType, e.TMDBID)
@@ -650,6 +675,13 @@ func registerMediaLists(h huma.API, deps Deps) {
 			}
 			if lists.IsWatchlist(l) && (in.Sort == "" || in.Sort == "added") {
 				sortSaved(all, func(e MediaListEntry) (string, int64) { return places[e.Rank], int64(e.Rank) })
+			}
+		}
+		// Numbered again without what the person can't see, so no gap says
+		// it is there. A watchlist's are numbered below, as ever.
+		if !lists.IsWatchlist(l) && access.From(ctx).Limited() {
+			for i := range all {
+				all[i].Rank = i + 1
 			}
 		}
 		all = sortEntries(entriesOfType(all, in.MediaType), in.Sort)
@@ -862,14 +894,15 @@ func mediaOf(it BrowseItem) string {
 }
 
 // visibleList is a list the signed-in person sees: their own or the
-// household's. Admins don't see members' own lists.
+// household's. Admins don't see members' own lists, nor their own while
+// they see the server as someone else.
 func visibleList(ctx context.Context, deps Deps, id int64) (auth.User, db.MediaList, error) {
 	u, err := currentUser(ctx)
 	if err != nil {
 		return u, db.MediaList{}, err
 	}
 	l, err := deps.Queries.GetMediaList(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && l.OwnerID != nil && *l.OwnerID != u.ID) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && l.OwnerID != nil && (*l.OwnerID != u.ID || !personal(ctx))) {
 		return u, db.MediaList{}, huma.Error404NotFound("list not found")
 	}
 	return u, l, err

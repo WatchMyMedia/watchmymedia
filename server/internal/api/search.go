@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 )
@@ -108,7 +109,17 @@ func searchLibrary(ctx context.Context, deps Deps, typed string, limit int64) (*
 	if err != nil {
 		return nil, err
 	}
+	// A person with limits plays the newest file they can see.
+	var playable map[int64]int64
+	if v := access.From(ctx); v.Limited() && len(ids) > 0 {
+		if playable, err = episodeFilesSeen(ctx, deps, v, ids); err != nil {
+			return nil, err
+		}
+	}
 	for _, e := range inOrder(ids, episodes, func(e db.ListSearchEpisodesByIDsRow) int64 { return e.ID }) {
+		if playable != nil {
+			e.FileID = playable[e.ID]
+		}
 		if e.FileID == 0 {
 			continue // its file went missing since it was found
 		}
@@ -202,6 +213,28 @@ func markSearch(ctx context.Context, deps Deps, out *SearchResults) error {
 		}
 	}
 	return nil
+}
+
+// hitsInLimits leaves out the hits the viewer can't see, before they are
+// counted toward a full list or cut to one, so the list stays full.
+func hitsInLimits(v *access.Viewer, kind string, hits []searchHit) []searchHit {
+	return access.Filter(v, hits, func(h searchHit) (string, int64) { return kind, h.id })
+}
+
+// episodeFilesSeen is, for each of some episodes, the newest present file v
+// can play; an episode with none is absent.
+func episodeFilesSeen(ctx context.Context, deps Deps, v *access.Viewer, episodeIDs []int64) (map[int64]int64, error) {
+	refs, err := deps.Queries.ListEpisodeFileRefs(ctx, episodeIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]int64{}
+	for _, r := range refs {
+		if v.File(r.Path, r.Height, 0, r.EpisodeID) {
+			out[r.EpisodeID] = max(out[r.EpisodeID], r.ID)
+		}
+	}
+	return out, nil
 }
 
 // searchHit is a title that matches a search, with what orders it among
@@ -336,13 +369,14 @@ func (s *searchQuery) hits(limit int64, indexed func(words string) ([]searchHit,
 }
 
 func searchMovieHits(ctx context.Context, q *db.Queries, s *searchQuery, limit int64) ([]searchHit, error) {
+	v := access.From(ctx)
 	return s.hits(limit, func(words string) ([]searchHit, error) {
 		found, err := q.SearchMovieTitles(ctx, db.SearchMovieTitlesParams{Legacy: s.legacy, Words: words})
 		rows := make([]searchTitleRow, len(found))
 		for i, r := range found {
 			rows[i] = searchTitleRow(r)
 		}
-		return s.titleHits(rows), err
+		return hitsInLimits(v, access.KindMovie, s.titleHits(rows)), err
 	}, func() ([]searchHit, error) {
 		one, two, three, marks := s.scanPatterns()
 		found, err := q.ScanMovieTitles(ctx, db.ScanMovieTitlesParams{Legacy: s.legacy, Word1: one, Word2: two, Word3: three, Marks: marks})
@@ -350,18 +384,19 @@ func searchMovieHits(ctx context.Context, q *db.Queries, s *searchQuery, limit i
 		for i, r := range found {
 			rows[i] = searchTitleRow(r)
 		}
-		return s.titleHits(rows), err
+		return hitsInLimits(v, access.KindMovie, s.titleHits(rows)), err
 	})
 }
 
 func searchShowHits(ctx context.Context, q *db.Queries, s *searchQuery, limit int64) ([]searchHit, error) {
+	v := access.From(ctx)
 	return s.hits(limit, func(words string) ([]searchHit, error) {
 		found, err := q.SearchShowTitles(ctx, db.SearchShowTitlesParams{Legacy: s.legacy, Words: words})
 		rows := make([]searchTitleRow, len(found))
 		for i, r := range found {
 			rows[i] = searchTitleRow(r)
 		}
-		return s.titleHits(rows), err
+		return hitsInLimits(v, access.KindShow, s.titleHits(rows)), err
 	}, func() ([]searchHit, error) {
 		one, two, three, marks := s.scanPatterns()
 		found, err := q.ScanShowTitles(ctx, db.ScanShowTitlesParams{Legacy: s.legacy, Word1: one, Word2: two, Word3: three, Marks: marks})
@@ -369,16 +404,20 @@ func searchShowHits(ctx context.Context, q *db.Queries, s *searchQuery, limit in
 		for i, r := range found {
 			rows[i] = searchTitleRow(r)
 		}
-		return s.titleHits(rows), err
+		return hitsInLimits(v, access.KindShow, s.titleHits(rows)), err
 	})
 }
 
 // searchEpisodeHits finds episodes by their own titles. A year after the
 // words is only a word here: an episode has no year of its own.
 func searchEpisodeHits(ctx context.Context, q *db.Queries, s *searchQuery, limit int64) ([]searchHit, error) {
+	v := access.From(ctx)
 	hits := func(rows []db.SearchEpisodeTitlesRow) []searchHit {
 		out := make([]searchHit, 0, len(rows))
 		for _, r := range rows {
+			if !v.Episode(r.ID) {
+				continue
+			}
 			if rank, ok := s.rank(r.Title, "", 0, r.Legacy != 0); ok {
 				out = append(out, searchHit{id: r.ID, rank: rank, title: r.ShowTitle, season: r.SeasonNumber, number: r.Number})
 			}
