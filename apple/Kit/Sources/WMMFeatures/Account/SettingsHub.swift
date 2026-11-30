@@ -84,6 +84,10 @@ public struct SettingsHubFacts: Hashable, Sendable {
     public var notificationsOff: Bool
     /// Next steps the person said Not now to.
     public var dismissedSteps: Set<SettingsNextStep.Kind>
+    /// Account & devices shows its Passkeys row (``SettingsModel/passkeysRow``).
+    public var passkeysShown: Bool
+    /// Server shows Server settings: an admin, once the server has said where they stand (``SettingsModel/serverSettingsRow``).
+    public var serverSettingsShown: Bool
 
     public init(user: User?, server: Server?, device: String, appVersion: String,
                 quality: StreamQuality = .auto, autoplayNext: Bool = true,
@@ -94,7 +98,7 @@ public struct SettingsHubFacts: Hashable, Sendable {
                 signedInDevices: Int? = nil, requests: RequestOptions = .none, requestsWaiting: Int? = nil,
                 downloadsEnabled: Bool = false, downloadCount: Int = 0, downloadBytes: Int64 = 0,
                 remindersAvailable: Bool = false, reminderCount: Int = 0, notificationsOff: Bool = false,
-                dismissedSteps: Set<SettingsNextStep.Kind> = []) {
+                dismissedSteps: Set<SettingsNextStep.Kind> = [], passkeysShown: Bool = false, serverSettingsShown: Bool = false) {
         self.user = user
         self.server = server
         self.device = device
@@ -120,6 +124,8 @@ public struct SettingsHubFacts: Hashable, Sendable {
         self.reminderCount = reminderCount
         self.notificationsOff = notificationsOff
         self.dismissedSteps = dismissedSteps
+        self.passkeysShown = passkeysShown
+        self.serverSettingsShown = serverSettingsShown
     }
 
     var features: ServerFeatures { ServerFeatures(apiLevel: server?.apiLevel) }
@@ -350,7 +356,7 @@ extension SettingsModel {
             signedInDevices: accountDeviceCount, requests: requests, requestsWaiting: requestsWaiting,
             downloadsEnabled: downloadsEnabled, downloadCount: downloadCount, downloadBytes: downloadBytes,
             remindersAvailable: remindersAvailable, reminderCount: reminderCount, notificationsOff: notificationsOff,
-            dismissedSteps: dismissedSteps
+            dismissedSteps: dismissedSteps, passkeysShown: passkeysRow != nil, serverSettingsShown: serverSettingsRow != nil
         )
     }
 

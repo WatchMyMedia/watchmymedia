@@ -46,6 +46,10 @@ TV = ['web/tv/', 'web/vite.tv.config.ts', 'web/vite.tizen-core.config.ts']
 # Apple Kit's. A change to them runs all three.
 PICK_CASES = 'web/src/lib/moreToWatch.cases.json'
 
+# The cases of Search settings, which the web's matcher and the Apple Kit's
+# both run. A change to them runs the Kit's tests too.
+SEARCH_CASES = 'web/src/lib/settingsSearch.cases.json'
+
 # What each area is built or tested from: a name ending in / is a folder and
 # everything under it, any other a file. deploy/ci/changes_test.py holds
 # every job to one of these, and every name to something that is there.
@@ -94,10 +98,11 @@ AREAS = {
     # api/. Not apple/Tools, the generator apple-api builds. Not the scripts
     # only a release or a person runs (version.sh, generate.sh,
     # live-tv-fixture.py): version.sh's test is in the scripts job. The
-    # Kit's tests, which apple runs, read the pick's cases.
+    # Kit's tests, which apple runs, read the pick's cases and Search
+    # settings' cases.
     'apple': ['apple/App/', 'apple/UITests/', 'apple/Kit/', 'apple/project.yml', 'apple/scripts/select-xcode.sh',
               'apple/scripts/install-xcodegen.sh', 'apple/scripts/simulator.sh', 'apple/scripts/check-release-binary.sh',
-              PICK_CASES],
+              PICK_CASES, SEARCH_CASES],
     'apple-tv': ['apple/TV/', 'apple/TVUITests/', 'apple/TopShelf/', 'apple/Kit/', 'apple/project.yml',
                  'apple/scripts/select-xcode.sh', 'apple/scripts/install-xcodegen.sh', 'apple/scripts/simulator.sh',
                  'apple/scripts/check-release-binary.sh', 'apple/scripts/tv-ui-shard.py'],

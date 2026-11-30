@@ -127,6 +127,13 @@ public final class Navigator {
     /// ⌘F asked for Search: the Search screen puts the cursor in its field, then clears this.
     public var searchFieldRequested = false
 
+    /// ⌘F asked for Search settings: Settings' root puts the cursor in its field, then clears this.
+    public var settingsFieldRequested = false
+
+    /// Settings' root, with its Search settings field, is on screen (the
+    /// iPad's sidebar, or the iPhone's root with no page pushed over it).
+    @ObservationIgnored public var settingsFieldShown = false
+
     /// Where a switch to another server is headed, kept until the screens
     /// have been rebuilt on it (``land(on:)``).
     public var arrival: ServerArrival?
@@ -160,6 +167,16 @@ public final class Navigator {
         liveIntent += 1
         tab = .search
         searchFieldRequested = true
+    }
+
+    /// ⌘F: in Settings, with its root on screen, the cursor in Search
+    /// settings; anywhere else the Search tab (``findInSearch()``).
+    public func find() {
+        if tab == .settings, settingsFieldShown, playbackPresentation == nil {
+            settingsFieldRequested = true
+        } else {
+            findInSearch()
+        }
     }
 
     public func path(for tab: AppTab) -> [Route] { paths[tab] ?? [] }

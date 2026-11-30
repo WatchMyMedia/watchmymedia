@@ -466,6 +466,17 @@ public enum SettingsWords {
     /// "Right opens Playback · Menu goes to the top bar", for a group in the list.
     public static func tvHintGroup(_ title: String) -> String { "Right opens \(title) · Menu goes to the top bar" }
 
+    // MARK: Downloads and About
+
+    /// The heading over Downloads' own settings: its Quality, Wi-Fi only and Remove all downloads.
+    public static let downloadSettings = "Download settings"
+    public static let wifiOnly = "Wi-Fi only"
+    public static let removeAllDownloadsTitle = "Remove all downloads"
+    public static let privacyPolicy = "Privacy policy"
+    /// About's heading over Diagnostics.
+    public static let help = "Help"
+    public static let diagnostics = "Diagnostics"
+
     // MARK: Elsewhere
 
     /// Remove all downloads asks first, with the count on its button and what stays.

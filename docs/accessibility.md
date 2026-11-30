@@ -26,6 +26,11 @@ size", "dialogue", "loud"). Choosing a match opens its page at the setting, with
 control focused. With a keyboard, Down and Up move through the matches, Enter opens one and
 Escape clears the search.
 
+On iPhone and iPad, **Search settings** is the search field at the top of Settings and works
+the same way: a match opens its page scrolled to the setting, with VoiceOver on it, and Back
+on iPhone comes back to the matches. On iPad, ⌘F puts the cursor in the field and Return opens
+the first match.
+
 ## Boost dialogue and Reduce loud sounds
 
 - **Boost dialogue** makes voices clearer over music and effects.

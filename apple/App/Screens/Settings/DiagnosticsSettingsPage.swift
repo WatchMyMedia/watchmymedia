@@ -21,13 +21,14 @@ struct DiagnosticsAboutSection: View {
                 LabeledContent {
                     if let count { Text(count).foregroundStyle(Palette.muted) }
                 } label: {
-                    Text("Diagnostics").font(.body.weight(.medium)).foregroundStyle(Palette.text)
+                    Text(SettingsWords.diagnostics).font(.body.weight(.medium)).foregroundStyle(Palette.text)
                 }
             }
             .accountRow()
             .accessibilityIdentifier("settings-diagnostics")
+            .settingAnchor(.diagnostics, inList: true)
         } header: {
-            GroupHeading("Help")
+            GroupHeading(SettingsWords.help)
         } footer: {
             GroupFootnote("Shows what the app can copy for a bug report. Nothing is sent.")
         }
@@ -127,7 +128,7 @@ struct DiagnosticsSettingsPage: View {
             .padding(.vertical, 12)
         }
         .groundBackground()
-        .navigationTitle("Diagnostics")
+        .navigationTitle(SettingsWords.diagnostics)
         .navigationBarTitleDisplayMode(.inline)
         .overlay {
             if model?.showsCopiedNote == true { CopiedNote().transition(.opacity) }

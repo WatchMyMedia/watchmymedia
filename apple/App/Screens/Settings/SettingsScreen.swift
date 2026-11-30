@@ -21,6 +21,30 @@ enum SettingsPage: String, Hashable, CaseIterable {
         default: self.init(rawValue: launchName)
         }
     }
+
+    /// The page a root row opens; nil for Home rows, which is a sheet.
+    init?(_ destination: SettingsDestination) {
+        switch destination {
+        case .playback: self = .playback
+        case .languages: self = .subtitles
+        case .notifications: self = .notifications
+        case .homeRows: return nil
+        case .account: self = .account
+        case .requests: self = .requests
+        case .downloads: self = .downloads
+        case .server: self = .server
+        case .inbox: self = .inbox
+        case .about: self = .about
+        }
+    }
+}
+
+/// A page pushed on iPhone without its row's link: by `-settingsPage`, from
+/// outside Settings, or by a match in Search settings, which opens it at a setting.
+private struct SettingsOpening: Hashable, Identifiable {
+    let page: SettingsPage
+    var mark: SettingsMark?
+    var id: Self { self }
 }
 
 /// Settings: the root is
@@ -52,6 +76,9 @@ struct SettingsScreen: View {
 
 /// `-settingsPage playback` (DEBUG) opens a page at launch, for screenshots.
 private let launchPage = ScreenshotLaunch.value(after: "-settingsPage").flatMap(SettingsPage.init(launchName:))
+
+/// `-settingsSearch sub` (DEBUG) opens Settings with that typed in Search settings, for screenshots.
+private let launchQuery = ScreenshotLaunch.value(after: "-settingsSearch")
 
 /// The tasks Settings starts, presented here so that both widths share them
 /// and a window resized in the middle of one keeps its place: their models
@@ -99,6 +126,8 @@ private struct SettingsTasks: ViewModifier {
 private struct SettingsSplit: View {
     @State private var model: SettingsModel
     @State private var selection: SettingsPage? = launchPage ?? .playback
+    /// The setting a match in Search settings opened the page at.
+    @State private var mark: SettingsMark?
     @State private var columns = NavigationSplitViewVisibility.all
     @Environment(Navigator.self) private var navigator
     @Environment(AppFlow.self) private var flow
@@ -110,7 +139,7 @@ private struct SettingsSplit: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            SettingsRoot(model: model, selection: $selection, rows: services.rows)
+            SettingsRoot(model: model, selection: $selection, mark: $mark, rows: services.rows)
                 .disabled(flow.addingServer != nil)
                 .navigationBarTitleDisplayMode(.large)
                 .navigationSplitViewColumnWidth(min: 320, ideal: 372, max: 420)
@@ -120,6 +149,7 @@ private struct SettingsSplit: View {
                     AddServerSettingsPage(model: adding)
                 } else if let selection {
                     SettingsPageView(page: selection, model: model)
+                        .environment(\.settingsMark, mark)
                 }
             }
             // A page of the sidebar's choosing starts at its root: a server's page
@@ -169,6 +199,13 @@ struct SettingsPageView: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
+        // Search settings opens a page at a setting (`settingAnchor`), which scrolls through this.
+        ScrollViewReader { proxy in
+            content.environment(\.settingsScroller, proxy)
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         switch page {
         case .playback: PlaybackSettingsPage(model: model)
         case .subtitles:
@@ -213,11 +250,17 @@ struct DownloadsPage: View {
 
 /// The root. On iPhone its rows push their pages; given a `selection` (the
 /// iPad's sidebar) they select them instead, and the selected row is gold.
+/// Search settings sits at the top, always shown: typing filters the root
+/// to the matching groups, each a card with its matching settings, and a
+/// match opens its page at the setting.
 private struct SettingsRoot: View {
     @State private var model: SettingsModel
     private let selection: Binding<SettingsPage?>?
-    /// The page pushed without a tap: `-settingsPage` at launch, or one asked for from outside Settings.
-    @State private var openPage = launchPage
+    /// The iPad's: the setting a match opened the page beside the list at.
+    private let markBinding: Binding<SettingsMark?>?
+    /// The page pushed without a tap on its row: `-settingsPage` at launch,
+    /// one asked for from outside Settings, or a match's.
+    @State private var openPage = launchPage.map { SettingsOpening(page: $0) }
     @State private var editingRows = false
     /// Home's rows, for the row's "7 shown · 4 hidden".
     @State private var homeRows: RowEditorModel
@@ -225,6 +268,13 @@ private struct SettingsRoot: View {
     @State private var myRequests: MyRequestsModel?
     /// Add language from the Next step card.
     @State private var addingLanguage = false
+    /// What is typed in Search settings. It stays while a match's page is
+    /// open, so Back comes back to the matches, and goes on leaving Settings.
+    @State private var query = launchQuery ?? ""
+    @State private var searching = false
+    @FocusState private var fieldFocused: Bool
+    /// The match last opened, still marked among the matches.
+    @State private var lastOpened: String?
     @Environment(Navigator.self) private var navigator
     @Environment(AppFlow.self) private var flow
     @Environment(AppServices.self) private var services
@@ -233,53 +283,76 @@ private struct SettingsRoot: View {
     @Environment(FollowsStore.self) private var follows
     @Environment(\.openURL) private var openURL
 
-    init(model: SettingsModel, selection: Binding<SettingsPage?>? = nil, rows: any RowsRepository) {
+    init(model: SettingsModel, selection: Binding<SettingsPage?>? = nil, mark: Binding<SettingsMark?>? = nil, rows: any RowsRepository) {
         _model = State(initialValue: model)
         _homeRows = State(initialValue: RowEditorModel(rows: rows, screen: .home, screenName: "Home"))
         self.selection = selection
+        markBinding = mark
     }
 
     var body: some View {
         let facts = hubFacts
+        // Nothing searchable typed (nothing, or only spaces and punctuation): the whole root.
+        let found = SettingsSearch.typedWords(query).isEmpty
+            ? nil
+            : settingsIndex(facts).matches(query, serverSettingsOpen: model.serverSettingsRow?.enabled == true)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                accountCard
-
-                // One Next step, only when there is something to do.
-                if let step = settingsNextStep(facts) { nextStepCard(step) }
-                // The server can't be reached: what shows is what was last saved.
-                if let banner = model.banner {
-                    SettingsBanner(kind: .problem, title: banner.title, message: banner.body,
-                                   action: (SettingsWords.tryAgain, { Task { await model.retry() } }))
-                        .accessibilityIdentifier("settings-banner")
+                if let found {
+                    matches(found.groups, count: found.count)
+                } else {
+                    hub(facts)
                 }
-
-                // The web's groups and order, each row with how it stands (SettingsHub in the Kit).
-                ForEach(settingsHub(facts)) { group in
-                    self.group(group.title) {
-                        ForEach(group.rows) { row in hubRow(row) }
-                    }
-                }
-
-                Text(settingsFooter(deviceName: model.deviceName, user: displayedUser, serverName: displayedServer?.name))
-                    .font(.caption)
-                    .foregroundStyle(Palette.faint)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, selection == nil ? 16 : 0)
             .padding(.bottom, 16)
         }
         .contentMargins(.horizontal, selection == nil ? 0 : 24, for: .scrollContent)
         .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
         .groundBackground()
         .navigationTitle("Settings")
-        .navigationDestination(item: selection == nil ? $openPage : .constant(nil)) { SettingsPageView(page: $0, model: model) }
+        .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: SettingsSearchWords.prompt)
+        .searchFocused($fieldFocused)
+        .autocorrectionDisabled()
+        .textInputAutocapitalization(.never)
+        // Return opens the first match.
+        .onSubmit(of: .search) {
+            guard let first = found?.groups.first else { return }
+            if first.matched { openGroup(first.row) } else if let setting = first.settings.first { open(setting) }
+        }
+        // The count is a status: VoiceOver says it as it changes.
+        .onChange(of: found?.count) { _, count in
+            guard let count else { return }
+            AccessibilityNotification.Announcement(SettingsSearchWords.count(count)).post()
+        }
+        .onChange(of: found == nil) { _, cleared in if cleared { lastOpened = nil } }
+        // Leaving Settings forgets what was typed.
+        .onChange(of: navigator.tab) { _, tab in
+            guard tab != .settings else { return }
+            query = ""
+            searching = false
+        }
+        // ⌘F: the cursor in Search settings while this root shows.
+        .onAppear { navigator.settingsFieldShown = true }
+        .onDisappear { navigator.settingsFieldShown = false }
+        .onChange(of: navigator.settingsFieldRequested, initial: true) { _, requested in
+            guard requested else { return }
+            navigator.settingsFieldRequested = false
+            searching = true
+            fieldFocused = true
+        }
+        .task { if launchQuery != nil { searching = true } }
+        .navigationDestination(item: selection == nil ? $openPage : .constant(nil)) { opening in
+            SettingsPageView(page: opening.page, model: model)
+                .environment(\.settingsMark, opening.mark)
+        }
         // A page asked for from outside Settings (Manage servers, in Servers).
         .onChange(of: flow.settingsPage, initial: true) { _, page in
             guard let page else { return }
             flow.settingsPage = nil
-            if let selection { selection.wrappedValue = page } else { openPage = page }
+            show(page, mark: nil)
         }
         .task(id: flow.addingServer != nil) {
             if flow.addingServer == nil { await model.loadSessions() }
@@ -289,6 +362,10 @@ private struct SettingsRoot: View {
         }
         .task(id: flow.addingServer != nil) {
             if flow.addingServer == nil { await model.loadPreferences() }
+        }
+        // Whether this admin may open Server settings and the server has passkeys, so search finds them.
+        .task(id: flow.addingServer != nil) {
+            if flow.addingServer == nil { await model.loadAccountStatus() }
         }
         .task(id: services.rows.available) {
             if services.rows.available { await homeRows.load() }
@@ -303,6 +380,33 @@ private struct SettingsRoot: View {
         // The Notifications row's "3 shows".
         .task(id: follows.available) { if follows.available { await follows.refresh() } }
         .sheet(isPresented: $addingLanguage) { AddLanguageSheet(model: model, list: .audio) }
+    }
+
+    /// The root at rest: the account, a Next step, the banner, the groups and the footer.
+    @ViewBuilder private func hub(_ facts: SettingsHubFacts) -> some View {
+        accountCard
+
+        // One Next step, only when there is something to do.
+        if let step = settingsNextStep(facts) { nextStepCard(step) }
+        // The server can't be reached: what shows is what was last saved.
+        if let banner = model.banner {
+            SettingsBanner(kind: .problem, title: banner.title, message: banner.body,
+                           action: (SettingsWords.tryAgain, { Task { await model.retry() } }))
+                .accessibilityIdentifier("settings-banner")
+        }
+
+        // The web's groups and order, each row with how it stands (SettingsHub in the Kit).
+        ForEach(settingsHub(facts)) { group in
+            self.group(group.title) {
+                ForEach(group.rows) { row in hubRow(row) }
+            }
+        }
+
+        Text(settingsFooter(deviceName: model.deviceName, user: displayedUser, serverName: displayedServer?.name))
+            .font(.caption)
+            .foregroundStyle(Palette.faint)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
     }
 
     /// What the hub needs that the model doesn't hold itself.
@@ -321,32 +425,199 @@ private struct SettingsRoot: View {
         )
     }
 
-    /// A hub row: Home rows opens its sheet, every other row its page.
-    @ViewBuilder private func hubRow(_ row: SettingsHubRow) -> some View {
-        switch row.destination {
-        case .homeRows:
-            // Home rows, from API level 22: the same sheet as Edit Home.
-            Button { editingRows = true } label: {
-                SettingsRow(icon: "rectangle.grid.1x2", style: .neutral, title: row.title, value: row.value)
-            }
-            .buttonStyle(SettingsRowStyle())
-            .accessibilityIdentifier("settings-homeRows")
-        case .playback: link(.playback, icon: "play.fill", style: .burgundy, row: row)
-        case .languages: link(.subtitles, icon: "captions.bubble", style: .burgundy, row: row)
-        case .notifications: link(.notifications, icon: "bell", style: .neutral, row: row)
-        case .account: link(.account, icon: "person.crop.circle", style: .neutral, row: row)
-        case .requests: link(.requests, icon: "tray.and.arrow.down", style: .neutral, row: row)
-        case .downloads: link(.downloads, icon: "arrow.down.to.line", style: .gold, row: row)
-        // While a server is being added the row names the server it started on.
-        case .server: link(.server, icon: "server.rack", style: .neutral, title: row.title, value: displayedServer?.name ?? row.value)
-        case .inbox: link(.inbox, icon: "tray.full", style: .gold, row: row)
-        case .about: link(.about, icon: "info.circle", style: .neutral, row: row)
+    /// The icon tile each root row has.
+    private func icon(_ destination: SettingsDestination) -> (String, RowIcon.Style) {
+        switch destination {
+        case .playback: ("play.fill", .burgundy)
+        case .languages: ("captions.bubble", .burgundy)
+        case .notifications: ("bell", .neutral)
+        case .homeRows: ("rectangle.grid.1x2", .neutral)
+        case .account: ("person.crop.circle", .neutral)
+        case .requests: ("tray.and.arrow.down", .neutral)
+        case .downloads: ("arrow.down.to.line", .gold)
+        case .server: ("server.rack", .neutral)
+        case .inbox: ("tray.full", .gold)
+        case .about: ("info.circle", .neutral)
         }
     }
 
-    private func link(_ target: SettingsPage, icon: String, style: RowIcon.Style, row: SettingsHubRow) -> some View {
-        link(target, icon: icon, style: style, title: row.title, value: row.value, gold: row.highlighted)
+    /// A row's value; while a server is being added the Server row names the server it started on.
+    private func value(_ row: SettingsHubRow) -> String? {
+        row.destination == .server ? displayedServer?.name ?? row.value : row.value
     }
+
+    /// A hub row: Home rows opens its sheet, every other row its page.
+    @ViewBuilder private func hubRow(_ row: SettingsHubRow) -> some View {
+        let (icon, style) = icon(row.destination)
+        if let page = SettingsPage(row.destination) {
+            link(page, icon: icon, style: style, title: row.title, value: value(row), gold: row.highlighted)
+        } else {
+            // Home rows, from API level 22: the same sheet as Edit Home.
+            Button { editingRows = true } label: {
+                SettingsRow(icon: icon, style: style, title: row.title, value: row.value)
+            }
+            .buttonStyle(SettingsRowStyle())
+            .accessibilityIdentifier("settings-homeRows")
+        }
+    }
+
+    // MARK: Search settings
+
+    /// While filtering: how many matched, then a card per group with its
+    /// matching settings under it; or nothing matched, said the system's way,
+    /// with Server settings offered to an admin.
+    @ViewBuilder private func matches(_ groups: [SettingsSearchGroupMatch], count: Int) -> some View {
+        if groups.isEmpty {
+            noMatches
+        } else {
+            Text(SettingsSearchWords.count(count))
+                .font(.footnote)
+                .foregroundStyle(Palette.muted)
+                .padding(.horizontal, 16)
+                .accessibilityAddTraits(.updatesFrequently)
+                .accessibilityIdentifier("settings-search-count")
+            ForEach(groups) { group in
+                RoundedGroup {
+                    groupMatch(group)
+                    ForEach(group.settings) { setting in settingMatch(setting, in: group) }
+                }
+            }
+        }
+    }
+
+    /// A group's row while filtering: its letters marked when its own name
+    /// matched, as it is at rest when it is there for its settings.
+    private func groupMatch(_ group: SettingsSearchGroupMatch) -> some View {
+        let (icon, style) = icon(group.row.destination)
+        let marked = lastOpened == "group-\(group.id.rawValue)"
+        return Button { openGroup(group.row) } label: {
+            AdaptiveRow {
+                HStack(spacing: 12) {
+                    RowIcon(systemImage: icon, style: style, size: 30)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(group.name.attributed)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(marked ? Palette.gold : Palette.text)
+                        if let line = group.line {
+                            Text(line.attributed).font(.footnote).foregroundStyle(Palette.muted)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.leading)
+                }
+            } trailing: {
+                RowValue(value: value(group.row), gold: group.row.highlighted)
+            }
+            .background(marked ? Palette.gold.opacity(0.12) : .clear)
+        }
+        .buttonStyle(SettingsRowStyle())
+        .accessibilityLabel([group.row.title, group.line?.text].compactMap(\.self).joined(separator: ", "))
+        .accessibilityValue(value(group.row) ?? "")
+        .accessibilityAddTraits(marked ? .isSelected : [])
+        .accessibilityIdentifier("settings-search-group-\(group.id.rawValue)")
+    }
+
+    /// A setting or task under its group, its name lined up with the group's,
+    /// with the heading or other word that matched under it when its name
+    /// doesn't hold the letters.
+    private func settingMatch(_ setting: SettingsSearchMatch, in group: SettingsSearchGroupMatch) -> some View {
+        let marked = lastOpened == setting.id
+        return Button { open(setting) } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(setting.name.attributed)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(marked ? Palette.gold : Palette.text)
+                    if let line = setting.line {
+                        Text(line.attributed).font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.leading)
+                if setting.opensWebApp {
+                    Image(systemName: "arrow.up.right.square")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.faint)
+                        .accessibilityHidden(true)
+                } else {
+                    RowChevron()
+                }
+            }
+            .padding(.leading, 56)
+            .padding(.trailing, 14)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .background(marked ? Palette.gold.opacity(0.12) : .clear)
+        }
+        .buttonStyle(SettingsRowStyle())
+        // Read with its place: "Subtitle size, in Audio & subtitles".
+        .accessibilityLabel([SettingsSearchWords.spoken(setting.entry.name, in: group.row.title), setting.line?.text]
+            .compactMap(\.self).joined(separator: ", "))
+        .accessibilityHint(setting.opensWebApp ? SettingsSearchWords.opensWebApp : "")
+        .accessibilityAddTraits(marked ? .isSelected : [])
+        .accessibilityIdentifier("settings-search-\(setting.id)")
+    }
+
+    /// Nothing matched: the system's words, and for an admin Server settings,
+    /// since what they typed may be there.
+    @ViewBuilder private var noMatches: some View {
+        ContentUnavailableView.search(text: query)
+            .accessibilityIdentifier("settings-search-none")
+        if let row = model.serverSettingsRow, let server = model.server {
+            SettingsSection(title: SettingsSearchWords.serverHeading) {
+                Button { openURL(serverSettingsURL(server)) } label: {
+                    AdaptiveRow {
+                        HStack(spacing: 12) {
+                            RowIcon(systemImage: "server.rack", style: .neutral, size: 30)
+                            RowTitle(title: row.title, line: .plain(row.detail))
+                        }
+                    } trailing: {
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.faint)
+                            .accessibilityHidden(true)
+                    }
+                    .opacity(row.enabled ? 1 : 0.45)
+                }
+                .buttonStyle(SettingsRowStyle())
+                .disabled(!row.enabled)
+                .accessibilityHint(row.enabled ? SettingsSearchWords.opensWebApp : row.note)
+                .accessibilityIdentifier("settings-search-server-pointer")
+            } note: {
+                SectionNote(row.enabled ? .plain(SettingsSearchWords.opensWebApp) : .failed(row.note))
+            }
+        }
+    }
+
+    private func openGroup(_ row: SettingsHubRow) {
+        lastOpened = "group-\(row.destination.rawValue)"
+        if let page = SettingsPage(row.destination) { show(page, mark: nil) } else { editingRows = true }
+    }
+
+    private func open(_ setting: SettingsSearchMatch) {
+        lastOpened = setting.id
+        switch setting.target {
+        case .webSettings(let tab):
+            if let server = model.server { openURL(serverSettingsURL(server, tab: tab)) }
+        case .setting(let destination, let anchor):
+            if let page = SettingsPage(destination) { show(page, mark: SettingsMark(anchor: anchor)) }
+        }
+    }
+
+    /// Opens a page: pushed on iPhone; beside the list on iPad, where the
+    /// keyboard goes down and the matches stay.
+    private func show(_ page: SettingsPage, mark: SettingsMark?) {
+        if let selection {
+            selection.wrappedValue = page
+            markBinding?.wrappedValue = mark
+            fieldFocused = false
+        } else {
+            openPage = SettingsOpening(page: page, mark: mark)
+        }
+    }
+
+    // MARK: Next step
 
     /// The Next step card (Settings2Root's `language` and `notifications`).
     private func nextStepCard(_ step: SettingsNextStep) -> some View {
@@ -447,8 +718,8 @@ private struct SettingsRoot: View {
         .contentShape(RoundedRectangle(cornerRadius: 14))
 
         Group {
-            if let selection {
-                Button { selection.wrappedValue = .account } label: { card }
+            if selection != nil {
+                Button { select(.account) } label: { card }
             } else {
                 NavigationLink { SettingsPageView(page: .account, model: model) } label: { card }
             }
@@ -460,11 +731,17 @@ private struct SettingsRoot: View {
         .accessibilityIdentifier("settings-accountCard")
     }
 
+    /// The iPad's sidebar choosing a page by its row: at its top, not at a setting.
+    private func select(_ page: SettingsPage) {
+        selection?.wrappedValue = page
+        markBinding?.wrappedValue = nil
+    }
+
     @ViewBuilder
     private func link(_ target: SettingsPage, icon: String, style: RowIcon.Style, title: String, value: String?, gold: Bool = false) -> some View {
         if let selection {
             let selected = selection.wrappedValue == target
-            Button { selection.wrappedValue = target } label: {
+            Button { select(target) } label: {
                 SettingsRow(icon: icon, style: style, title: title, value: value, selected: selected, gold: gold)
             }
             .buttonStyle(SettingsRowStyle())

@@ -173,6 +173,15 @@ server, and on iPad in both a regular and a compact width.
   rather than a page-wide error. A new such control gets a `SettingKey`, a
   Saved line that says what the change did and a failed line that names
   what it is still, with a test that moves the save's sleep.
+- **Search settings finds what the index holds** (README, Settings). A
+  setting or task people look for by name has an entry in
+  `settingsEntries(_:_:)` (`Kit/Sources/WMMFeatures/Account/SettingsIndex.swift`)
+  under the same condition its page draws it, and its row carries
+  `.settingAnchor(_:)` with the entry's `SettingsAnchor`, so a match opens the
+  page there. `SettingsAnchor.all` lists every anchor, and
+  `SettingsIndexTests` fails when it and the index differ. The matching rules
+  are the web app's: change `web/src/lib/settingsSearch.cases.json`, the
+  web's matcher and `SettingsSearch` together.
 - **Notifications have one delegate**, `NotificationRouter`
   (`App/Shell/NotificationRouter.swift`): it hands each category to its
   owner (`LiveReminderNotifier`, `NewEpisodeNotifier`) and registers every

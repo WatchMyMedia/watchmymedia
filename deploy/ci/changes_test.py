@@ -58,6 +58,8 @@ class RulesTest(unittest.TestCase):
                 # tests read too.
                 (['web/src/lib/moreToWatch.cases.json'], {'web', 'docker', 'samsung', 'lg', 'android', 'apple'}),
                 (['web/src/lib/moreToWatch.ts'], {'web', 'docker', 'samsung', 'lg'}),
+                # Search settings' cases, which the Apple Kit's tests read too.
+                (['web/src/lib/settingsSearch.cases.json'], {'web', 'docker', 'samsung', 'lg', 'apple'}),
                 (['web/src/api/schema.d.ts'], {'web', 'docker', 'contract', 'samsung', 'lg'}),
                 (['web/pnpm-lock.yaml'], {'web', 'docker', 'contract', 'samsung', 'lg'}),
                 (['web/tv/app/App.tsx', 'web/src/App.tsx'], {'web', 'docker', 'samsung', 'lg'}),
