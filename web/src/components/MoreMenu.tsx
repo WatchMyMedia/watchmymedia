@@ -134,7 +134,11 @@ export function MoreMenu({
 
   if (items.length === 0) return null
   const onMenuKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Tab') setOpen(false)
+    if (e.key === 'Tab') {
+      // Tab then moves on from the button, in the page's own order, not from an item that is gone.
+      trigger.current?.focus()
+      setOpen(false)
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
     const all = [...(box.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])]
@@ -190,7 +194,7 @@ export function MoreMenu({
                   </svg>
                 )}
                 {it.detail ? <span className="font-medium">{it.label}</span> : it.label}
-                {it.detail && <span className={`text-[13px] [overflow-wrap:anywhere] text-neutral-400 ${it.detailMono ? 'font-mono text-xs' : ''}`}>{it.detail}</span>}
+                {it.detail && <span className={`[overflow-wrap:anywhere] text-neutral-400 ${it.detailMono ? 'font-mono text-xs' : 'text-[13px]'}`}>{it.detail}</span>}
               </button>
             ))
             const line = i > 0 && (b.items[0].divider || b.group !== undefined || all[i - 1].group !== undefined)
