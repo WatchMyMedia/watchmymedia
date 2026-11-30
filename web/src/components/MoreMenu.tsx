@@ -146,7 +146,7 @@ export function MoreMenu({
     all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus()
   }
   const button = text !== undefined
-    ? `inline-flex min-h-[44px] items-center justify-center rounded-md border px-3.5 text-sm text-neutral-100 ${open ? 'border-accent bg-surface-2' : 'border-line-2 hover:bg-surface-2'}`
+    ? `inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-md border px-3.5 text-sm text-neutral-100 ${open ? 'border-accent bg-surface-2' : 'border-line-2 hover:bg-surface-2'}`
     : look === 'hero'
     ? `ib ib-lg border-white/15 bg-ground/55 ${open ? 'border-accent' : ''}`
     : look === 'small'

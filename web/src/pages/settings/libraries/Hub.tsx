@@ -172,8 +172,8 @@ function LibraryGroup({ lib, libraries, held, onHold, over, onOver, draggable }:
 
   return (
     <section aria-labelledby={id} {...drop} className={`rounded-xl border ${outline}`}>
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-1 px-5 py-3.5">
-        <div className="min-w-0 flex-1 basis-60">
+      <div className="flex items-start gap-x-3 px-5 py-3.5">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h4 id={id} className="min-w-0 font-semibold break-words">{lib.name}</h4>
             <Pill tone={state.tone}>{state.label}</Pill>
