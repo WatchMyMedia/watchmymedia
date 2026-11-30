@@ -1,7 +1,8 @@
 import { liveTVSetupPlan, type LiveSetupStep } from './liveTVSettingsRules'
 
 export type LibraryType = 'movie' | 'tv'
-export type FolderDraft = { name: string; path: string }
+/** A card's typed folders: `path` makes the library, and each of `more` is another folder of it. */
+export type FolderDraft = { name: string; path: string; more?: string[] }
 export type FolderDrafts = Record<LibraryType, FolderDraft>
 
 /** Movies first, as the cards are laid out. */
@@ -15,27 +16,75 @@ export function emptyDrafts(): FolderDrafts {
   return { movie: { name: libraryLabel('movie'), path: '' }, tv: { name: libraryLabel('tv'), path: '' } }
 }
 
+/** Two ways of writing one folder: a slash at the end makes no difference. */
+export function samePath(a: string, b: string) {
+  const clean = (p: string) => p.trim().replace(/[/\\]+$/, '') || p.trim()
+  return clean(a) === clean(b)
+}
+
 /** The library a draft becomes; a cleared name falls back to the card's. */
 export function draftBody(type: LibraryType, draft: FolderDraft) {
   return { type, name: draft.name.trim() || libraryLabel(type), path: draft.path.trim() }
 }
 
-/** Cards with a folder typed or picked whose type has no library yet. */
-export function draftsToAdd(saved: LibraryType[], drafts: FolderDrafts): LibraryType[] {
-  return libraryTypes.filter((type) => !saved.includes(type) && drafts[type].path.trim() !== '')
+/** The other folders typed on a card, without the empty ones, the repeats and the first folder again. */
+export function moreFolders(draft: FolderDraft): string[] {
+  const out: string[] = []
+  for (const path of (draft.more ?? []).map((p) => p.trim())) {
+    if (path && !samePath(path, draft.path) && !out.some((p) => samePath(p, path))) out.push(path)
+  }
+  return out
+}
+
+/** A library as step one needs to know it: the folders it reads already. */
+export type SetupLibrary = { path: string; folders?: { path: string }[] }
+
+/**
+ * What step one still has to add for a card. A type with no library is made
+ * from the card's first folder, and every other folder typed joins it. A type
+ * that has its library takes only the other folders it doesn't read yet: its
+ * first folder is hidden once it is a library, so it is never added again.
+ */
+export function setupWork(type: LibraryType, draft: FolderDraft, library?: SetupLibrary): { create: ReturnType<typeof draftBody> | null; folders: string[] } {
+  const more = moreFolders(draft)
+  if (library) {
+    const has = [library.path, ...(library.folders ?? []).map((f) => f.path)]
+    return { create: null, folders: more.filter((p) => !has.some((h) => samePath(h, p))) }
+  }
+  // A card whose first field was left empty is made from the first folder that was typed.
+  if (draft.path.trim() === '') return more.length ? { create: draftBody(type, { ...draft, path: more[0] }), folders: more.slice(1) } : { create: null, folders: [] }
+  return { create: draftBody(type, draft), folders: more }
+}
+
+/** Cards with something to add: a folder for a type with no library yet, or another folder for one that has it. */
+export function draftsToAdd(saved: LibraryType[], drafts: FolderDrafts, libraries: Partial<Record<LibraryType, SetupLibrary>> = {}): LibraryType[] {
+  return libraryTypes.filter((type) => {
+    const work = setupWork(type, drafts[type], saved.includes(type) ? libraries[type] ?? { path: '' } : undefined)
+    return work.create !== null || work.folders.length > 0
+  })
 }
 
 /**
  * What step one's Next does. A folder left in a card is added, never
  * dropped, so the setup path is the one after
  * adding: a typed folder on a tuner-only server brings Metadata back.
+ * `libraries` are the ones the server has, by type, for the folders they
+ * read already.
  */
-export function sourcesNext(saved: LibraryType[], drafts: FolderDrafts, tunerSaved: boolean) {
-  const toAdd = draftsToAdd(saved, drafts)
-  const plan = liveTVSetupPlan(saved.length + toAdd.length, tunerSaved)
+export function sourcesNext(saved: LibraryType[], drafts: FolderDrafts, tunerSaved: boolean, libraries: Partial<Record<LibraryType, SetupLibrary>> = {}) {
+  const toAdd = draftsToAdd(saved, drafts, libraries)
+  const made = toAdd.filter((type) => !saved.includes(type))
+  const folders = toAdd.reduce((n, type) => {
+    const work = setupWork(type, drafts[type], saved.includes(type) ? libraries[type] ?? { path: '' } : undefined)
+    return n + (work.create ? 1 : 0) + work.folders.length
+  }, 0)
+  const plan = liveTVSetupPlan(saved.length + made.length, tunerSaved)
+  // One folder a card, each making its library, is named for what it makes; anything more is counted.
   const label = toAdd.length === 0
     ? `Next: ${plan.hasLibraries ? 'metadata' : 'transcoding'}`
-    : `Add ${toAdd.length === 1 ? libraryLabel(toAdd[0]) : 'folders'} and continue`
+    : folders === made.length
+      ? `Add ${toAdd.length === 1 ? libraryLabel(toAdd[0]) : 'folders'} and continue`
+      : `Add ${folders.toLocaleString()} folder${folders === 1 ? '' : 's'} and continue`
   return { toAdd, plan, label, enabled: plan.canContinue }
 }
 
@@ -43,6 +92,11 @@ export function sourcesNext(saved: LibraryType[], drafts: FolderDrafts, tunerSav
 export function addFailedHint(added: LibraryType[], failed: LibraryType) {
   const fix = `Fix the ${libraryLabel(failed)} folder, or clear it to carry on without one.`
   return added.length ? `${added.map(libraryLabel).join(' and ')} ${added.length === 1 ? 'was' : 'were'} added. ${fix}` : fix
+}
+
+/** Said under Next when a library was made but one of its other folders couldn't be added. */
+export function folderFailedHint(type: LibraryType) {
+  return `${libraryLabel(type)} was added. Fix its other folder, or remove it to carry on without it.`
 }
 
 const steps: LiveSetupStep[] = ['sources', 'tmdb', 'subtitles', 'transcode', 'done']
@@ -70,6 +124,7 @@ export function readDrafts(): FolderDrafts {
       const d = saved?.[type]
       if (typeof d?.name === 'string') drafts[type].name = d.name
       if (typeof d?.path === 'string') drafts[type].path = d.path
+      if (Array.isArray(d?.more) && d.more.every((p) => typeof p === 'string')) drafts[type].more = d.more
     }
   } catch {
     // Private windows and blocked storage: start with empty cards.
