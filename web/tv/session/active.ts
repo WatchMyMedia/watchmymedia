@@ -7,6 +7,7 @@ import { bearerClient } from './client'
 import { MediaTokens, MediaUrls, tokenedUrl } from './media'
 import { PlayerError } from '../player'
 import { EventStream } from './events'
+import { invalidateEverythingTheySee } from './viewer'
 import type { Account } from './servers'
 import type { ClientInfo } from './device'
 
@@ -58,6 +59,7 @@ export class ActiveSession {
         let parsed: unknown
         try { parsed = JSON.parse(data) } catch { return }
         invalidate[event]?.(parsed)
+        invalidateEverythingTheySee(this.queryClient, event, parsed)
         this.listeners.get(event)?.forEach((l) => l(parsed))
       },
     })

@@ -27,3 +27,15 @@ export const LEVEL_35 = SOUND_LEVEL
 export function from35(apiLevel: number | undefined): boolean {
   return (apiLevel ?? 0) >= LEVEL_35
 }
+
+/**
+ * API level 38: an admin can limit what a person watches. The app gets no
+ * screen for it: what is outside the limits is absent, and `auth/me` says
+ * the person's highest quality (`maxQuality`), where the player's Quality
+ * and Settings' Default quality stop. Below it the app asks nothing.
+ */
+export const LEVEL_38 = 38
+
+export function from38(apiLevel: number | undefined): boolean {
+  return (apiLevel ?? 0) >= LEVEL_38
+}
