@@ -6,6 +6,7 @@ import { episodeOnTop, missingActions, seasonRequested, type Arrival, type Missi
 import type { PlayRequest, Route } from '../../app/routes'
 import { codecWords } from '../../player'
 import { channelsText } from './movieLabels'
+import { titleVersions } from '../../../src/lib/titlePage'
 
 // The one show page on the TV (the Android TV app's ShowPage*.kt and
 // ShowPageViewModel): which episode is on top, what its parts say, and what
@@ -101,12 +102,29 @@ export function playLabel(e: Pick<Episode, 'aired' | 'airDate' | 'hasFile' | 'fi
   return isPartlyWatched(e) ? primary.label : 'Play'
 }
 
-/** What the player route gets for an episode: [start] 0 from the start; none resumes where the server says. */
-export function episodePlay(show: Pick<ShowDetail, 'title' | 'backdropPath'>, season: number, e: Episode, start?: 0): PlayRequest | undefined {
+/**
+ * The episode's versions on disk and the one its page uses: the one picked
+ * in Choose a version, else the version the saved position is on while it
+ * is partway, else the first, as Resume plays it.
+ */
+export function episodeVersions(e: Pick<Episode, 'files' | 'hasFile' | 'watch'> | undefined, pickedId?: number) {
+  const { versions, resume, selected } = titleVersions(e?.hasFile ? e.files : [], pickedId, e && isPartlyWatched(e) ? e.watch?.fileId : undefined)
+  return { versions, resume, chosen: selected }
+}
+
+/**
+ * What the player route gets for an episode: [start] 0 from the start;
+ * none resumes where the server says. [version] plays another of its
+ * versions than Resume's from the saved place, which the server keeps
+ * for the version it was on.
+ */
+export function episodePlay(show: Pick<ShowDetail, 'title' | 'backdropPath'>, season: number, e: Episode, start?: 0, version?: Pick<MediaFile, 'id'>): PlayRequest | undefined {
   const { primary } = episodeActions(e)
   if (primary.kind !== 'play') return undefined
+  const fileId = version?.id ?? primary.fileId
+  const from = start ?? (fileId !== primary.fileId && e.watch && isPartlyWatched(e) ? e.watch.positionMs : undefined)
   return {
-    kind: 'file', fileId: primary.fileId, startMs: start, title: show.title,
+    kind: 'file', fileId, startMs: from, title: show.title,
     subtitle: `${season === 0 ? 'SP' : `S${String(season).padStart(2, '0')}`} E${String(e.number).padStart(2, '0')}${SEP}${e.title || `Episode ${e.number}`}`,
     backdropPath: e.stillPath ?? show.backdropPath,
   }

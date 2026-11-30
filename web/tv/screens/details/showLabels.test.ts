@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { components } from '../../../src/api/schema'
 import { formatDate } from '../../../src/lib/format'
 import {
-  abilities, arrivalOf, cardLine, dayWords, deleteWhere, replaceBody, replacedMessage, unansweredLines, episodeFacts, episodeKicker, episodeMore, episodePlay, episodeProgress, episodeTech, missingOf, onTopFor,
+  abilities, arrivalOf, cardLine, dayWords, deleteWhere, replaceBody, replacedMessage, unansweredLines, episodeFacts, episodeKicker, episodeMore, episodePlay, episodeProgress, episodeTech, episodeVersions, missingOf, onTopFor,
   playLabel, seasonActions, seasonLine, seasonMark, showFacts, showMark, showStatus, tabCount, topActions, zoneOffset, type Selection,
 } from './showLabels'
 
@@ -105,6 +105,28 @@ describe('the episode on top', () => {
     expect(episodePlay(show(), 3, ep(7), 0)).toMatchObject({ startMs: 0 })
     expect(episodeProgress(ep(2, { watch: watch(26 * 60_000) }))).toBeCloseTo(0.5)
     expect(episodeProgress(ep(2))).toBeUndefined()
+  })
+
+  it('chooses between an episode’s versions: the saved position’s, else the first, else the one picked', () => {
+    const two = (over: Partial<Episode> = {}) => ep(7, { files: [mediaFile(71), mediaFile(72, { width: 1920, height: 1080 }), mediaFile(73, { status: 'missing' })], ...over })
+    expect(episodeVersions(two()).versions.map((f) => f.id)).toEqual([71, 72])
+    expect(episodeVersions(two()).chosen?.id).toBe(71)
+    expect(episodeVersions(two({ watch: { ...watch(10 * 60_000), fileId: 72 } })).chosen?.id).toBe(72)
+    // A watched episode has no saved place to follow.
+    expect(episodeVersions(two({ watch: { ...watch(10 * 60_000, true), fileId: 72 } })).chosen?.id).toBe(71)
+    expect(episodeVersions(two(), 72).chosen?.id).toBe(72)
+    expect(episodeVersions(ep(4, { hasFile: false, files: [] })).chosen).toBeUndefined()
+    expect(episodeVersions(undefined).versions).toEqual([])
+  })
+
+  it('plays the chosen version: Resume’s resumes where the server says, another from the saved place', () => {
+    const partly = ep(7, { files: [mediaFile(71), mediaFile(72)], watch: { ...watch(10 * 60_000), fileId: 72 } })
+    expect(episodePlay(show(), 3, partly)).toMatchObject({ fileId: 72, startMs: undefined })
+    expect(episodePlay(show(), 3, partly, undefined, { id: 72 })).toMatchObject({ fileId: 72, startMs: undefined })
+    expect(episodePlay(show(), 3, partly, undefined, { id: 71 })).toMatchObject({ fileId: 71, startMs: 10 * 60_000 })
+    expect(episodePlay(show(), 3, partly, 0, { id: 71 })).toMatchObject({ fileId: 71, startMs: 0 })
+    const fresh = ep(7, { files: [mediaFile(71), mediaFile(72)] })
+    expect(episodePlay(show(), 3, fresh, undefined, { id: 72 })).toMatchObject({ fileId: 72, startMs: undefined })
   })
 })
 
