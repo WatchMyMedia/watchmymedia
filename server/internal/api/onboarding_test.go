@@ -150,10 +150,10 @@ func TestLibraryOverlapComposesAccents(t *testing.T) {
 	}
 	deps := Deps{Queries: srv.q}
 	var se huma.StatusError
-	if err := overlapping(t.Context(), deps, 0, decomposed); !errors.As(err, &se) || se.GetStatus() != http.StatusConflict {
+	if err := overlapping(t.Context(), deps, "", decomposed); !errors.As(err, &se) || se.GetStatus() != http.StatusConflict {
 		t.Errorf("same folder, decomposed -> %v", err)
 	}
-	if err := overlapping(t.Context(), deps, 0, decomposed+"/Extras"); !errors.As(err, &se) || se.GetStatus() != http.StatusConflict {
+	if err := overlapping(t.Context(), deps, "", decomposed+"/Extras"); !errors.As(err, &se) || se.GetStatus() != http.StatusConflict {
 		t.Errorf("inside it, decomposed -> %v", err)
 	}
 }

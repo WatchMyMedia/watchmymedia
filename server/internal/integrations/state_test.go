@@ -45,7 +45,7 @@ func TestSlowAppCostsAPageOneWait(t *testing.T) {
 		page := func() time.Duration {
 			t.Helper()
 			start := time.Now()
-			if st := s.Series(t.Context(), Item{LibraryPath: lib, TMDBID: 800001}); st == nil {
+			if st := s.Series(t.Context(), Item{LibraryPaths: []string{lib}, TMDBID: 800001}); st == nil {
 				t.Fatal("no Sonarr state for the show")
 			}
 			return time.Since(start)

@@ -1568,6 +1568,21 @@
         ],
         "type": "object"
       },
+      "AddLibraryFolderInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "A folder on the server, as checkPath and browseFolders give it.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
       "AddPasskeyInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -4910,6 +4925,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "folders": {
+            "description": "The folders the library reads, the first (path) first. A title with files in more than one is one title. From API level 37.",
+            "items": {
+              "$ref": "#/components/schemas/LibraryFolder"
+            },
+            "type": "array"
+          },
           "id": {
             "description": "Library ID.",
             "format": "int64",
@@ -4941,7 +4963,7 @@
             "type": "string"
           },
           "path": {
-            "description": "Root folder of the library on the server.",
+            "description": "The library's folder on the server: its first, when it has several (folders).",
             "type": "string"
           },
           "pendingCount": {
@@ -5122,6 +5144,173 @@
         ],
         "type": "object"
       },
+      "LibraryFolder": {
+        "additionalProperties": false,
+        "properties": {
+          "fileCount": {
+            "description": "Video files present in it, without trailers. Only with folderCounts.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Folder ID.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastScanError": {
+            "description": "Why the last scan of this folder failed, such as a drive that is not mounted. Its files stay as they were, and the library's other folders are scanned all the same.",
+            "type": "string"
+          },
+          "lastScanErrorAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastScannedAt": {
+            "description": "When a whole scan of this folder last finished.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "path": {
+            "description": "The folder on the server.",
+            "type": "string"
+          },
+          "watch": {
+            "$ref": "#/components/schemas/WatchStatus",
+            "description": "How much of this folder the watcher covers."
+          }
+        },
+        "required": [
+          "id",
+          "path"
+        ],
+        "type": "object"
+      },
+      "LibraryFolderMove": {
+        "additionalProperties": false,
+        "properties": {
+          "arrive": {
+            "description": "Movies or shows only the moving folders have, which move as they are.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "episodesGone": {
+            "description": "With reread: episodes that lose a file.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "description": "Files that change library. Nothing on disk is moved or renamed, and each file keeps its downloads, subtitles and skip markers.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "folders": {
+            "description": "The folders that move.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "inBoth": {
+            "description": "Movies or shows both libraries have, which become one with the files of both.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "layouts": {
+            "description": "People who arranged rows on a removed library's page. The library moved into keeps its own.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "library": {
+            "$ref": "#/components/schemas/LibraryRef",
+            "description": "The library the folders move into."
+          },
+          "marksGone": {
+            "description": "With reread: watched marks and resume points on the titles that are removed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "peopleLosing": {
+            "description": "With reread: people those marks belong to.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "peopleWithBoth": {
+            "description": "People with a watched mark or resume point on both copies of a title in inBoth. The one further along is kept: finished over unfinished, then the later.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "removed": {
+            "description": "Libraries left with no folder, which are removed with their name, the rows people arranged on their pages and where their requests go.",
+            "items": {
+              "$ref": "#/components/schemas/LibraryRef"
+            },
+            "type": "array"
+          },
+          "reread": {
+            "description": "A folder comes from a library of the other type: its files are read again as this library's type, and wait to be matched.",
+            "type": "boolean"
+          },
+          "titlesGone": {
+            "description": "With reread: movies or shows no file is left of, which are removed.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "library",
+          "folders",
+          "files",
+          "inBoth",
+          "arrive",
+          "peopleWithBoth",
+          "removed",
+          "layouts",
+          "reread",
+          "titlesGone",
+          "episodesGone",
+          "marksGone",
+          "peopleLosing"
+        ],
+        "type": "object"
+      },
+      "LibraryFolderRemoval": {
+        "additionalProperties": false,
+        "properties": {
+          "episodes": {
+            "description": "TV: episodes that lose a file.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "description": "Video files indexed from the folder. The files on disk are not touched.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "marks": {
+            "description": "Watched marks and resume points on the titles that are removed, everyone's.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "people": {
+            "description": "People those marks belong to.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "titles": {
+            "description": "Movies or shows no file is left of once the folder is gone, which are removed. A title with a file in another of the library's folders stays.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "titles",
+          "episodes",
+          "marks",
+          "people"
+        ],
+        "type": "object"
+      },
       "LibraryList": {
         "additionalProperties": false,
         "properties": {
@@ -5134,6 +5323,31 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "LibraryRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "tv"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type"
         ],
         "type": "object"
       },
@@ -8598,6 +8812,26 @@
         "required": [
           "season",
           "monitored"
+        ],
+        "type": "object"
+      },
+      "MoveLibraryFoldersInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "folders": {
+            "description": "Folder IDs.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "folders"
         ],
         "type": "object"
       },
@@ -13023,6 +13257,10 @@
         "additionalProperties": false,
         "properties": {
           "error": {
+            "type": "string"
+          },
+          "folder": {
+            "description": "The one of the library's folders that could not be read. The library's other folders are scanned all the same.",
             "type": "string"
           },
           "libraryId": {
@@ -21494,6 +21732,18 @@
     "/api/libraries": {
       "get": {
         "operationId": "listLibraries",
+        "parameters": [
+          {
+            "description": "Also count each folder's files (folders[].fileCount), for the page that lists folders. From API level 37.",
+            "explode": false,
+            "in": "query",
+            "name": "folderCounts",
+            "schema": {
+              "description": "Also count each folder's files (folders[].fileCount), for the page that lists folders. From API level 37.",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -21685,7 +21935,7 @@
             "description": "Error"
           }
         },
-        "summary": "Rename a library or move its folder (admin)",
+        "summary": "Rename a library or move its first folder (admin)",
         "tags": [
           "libraries"
         ]
@@ -21977,6 +22227,282 @@
         "summary": "List the video files in a library",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/api/libraries/{id}/folders": {
+      "post": {
+        "description": "The folder is read as a root of its own: a show's folder is the top-level folder under it. A title with a file in it and in another of the library's folders is one title. Away from home it needs the password entered again (confirmPassword). From API level 37.",
+        "operationId": "addLibraryFolder",
+        "parameters": [
+          {
+            "description": "Library ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Library ID.",
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddLibraryFolderInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Library"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add a folder to a library (admin)",
+        "tags": [
+          "libraries"
+        ]
+      }
+    },
+    "/api/libraries/{id}/folders/move": {
+      "get": {
+        "description": "Counts for the review before moveLibraryFolders. Nothing changes. Folders move together or not at all. From a library of the same type, every folder of it has to move (409 otherwise): its titles join this library's, a title both have becoming one, and it is removed. From a library of the other type, the folder's files are read again as this library's type. From API level 37.",
+        "operationId": "planLibraryFolderMove",
+        "parameters": [
+          {
+            "description": "The library the folders would move into.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The library the folders would move into.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Folder IDs, comma separated.",
+            "explode": false,
+            "in": "query",
+            "name": "folders",
+            "required": true,
+            "schema": {
+              "description": "Folder IDs, comma separated.",
+              "items": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "maxItems": 64,
+              "minItems": 1,
+              "nullable": true,
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFolderMove"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What moving folders into a library would do (admin)",
+        "tags": [
+          "libraries"
+        ]
+      },
+      "post": {
+        "description": "Folders move together or not at all. From a library of the same type, every folder of it has to move (409 otherwise): its titles join this library's, a title both have becoming one, and it is removed. From a library of the other type, the folder's files are read again as this library's type. From API level 37. 409 while a library involved is being scanned or matched. Away from home it needs the password entered again (confirmPassword).",
+        "operationId": "moveLibraryFolders",
+        "parameters": [
+          {
+            "description": "The library the folders move into.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The library the folders move into.",
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveLibraryFoldersInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFolderMove"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Move folders into a library (admin)",
+        "tags": [
+          "libraries"
+        ]
+      }
+    },
+    "/api/libraries/{id}/folders/{folderId}": {
+      "delete": {
+        "description": "Files on disk are untouched. The folder's files leave the library; a title with no file in another of its folders is removed, with the watch history on it. 409 for the library's only folder: remove the library instead. Away from home it needs the password entered again (confirmPassword). From API level 37.",
+        "operationId": "removeLibraryFolder",
+        "parameters": [
+          {
+            "description": "Library ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Library ID.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Folder ID, as the library's folders list it.",
+            "in": "path",
+            "name": "folderId",
+            "required": true,
+            "schema": {
+              "description": "Folder ID, as the library's folders list it.",
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a folder from a library (admin)",
+        "tags": [
+          "libraries"
+        ]
+      }
+    },
+    "/api/libraries/{id}/folders/{folderId}/removal": {
+      "get": {
+        "description": "Counts for the dialog before removeLibraryFolder. Nothing changes. 409 for the library's only folder. From API level 37.",
+        "operationId": "getLibraryFolderRemoval",
+        "parameters": [
+          {
+            "description": "Library ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Library ID.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Folder ID, as the library's folders list it.",
+            "in": "path",
+            "name": "folderId",
+            "required": true,
+            "schema": {
+              "description": "Folder ID, as the library's folders list it.",
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFolderRemoval"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What removing a folder from a library would remove (admin)",
+        "tags": [
+          "libraries"
         ]
       }
     },

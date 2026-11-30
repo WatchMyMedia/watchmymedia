@@ -37,7 +37,7 @@ Under `internal/`:
 |---|---|
 | `api` | Every HTTP route: huma operations registered per area (`registerActivity`, …), their input and output types, and the OpenAPI document |
 | `db` | Connection, embedded goose migrations, sqlc queries (`internal/db/queries/*.sql` → `*.sql.go`) |
-| `library`, `scanner`, `parser`, `probe`, `metadata`, `tmdb`, `images` | Finding files, naming them, matching them on TMDB, artwork. Season line-ups, for seasons TMDB numbers differently from the files, are in `internal/metadata/seasonmap.go`; episodes named after files, for a known show's episodes TMDB does not list, in `internal/metadata/filenamed.go` |
+| `library`, `scanner`, `parser`, `probe`, `metadata`, `tmdb`, `images` | Finding files, naming them, matching them on TMDB, artwork. A library's folders, a library as read from one of them, and moving and removing a folder (`internal/library/folders.go`, `move.go`). Season line-ups, for seasons TMDB numbers differently from the files, are in `internal/metadata/seasonmap.go`; episodes named after files, for a known show's episodes TMDB does not list, in `internal/metadata/filenamed.go` |
 | `artwork` | The pictures admins chose in place of TMDB's posters: uploads and links copied once, re-encoded as JPEG and named `c-<hash>.jpg` under `<data_dir>/artwork`, the address check on links, and the sweep. `images` serves them scaled on the TMDB image route; the routes are `internal/api/posters.go`. `poster_path` stays the poster to show: change it only through `SetMoviePoster`, `SetShowPoster` and `SetSeasonPoster`, and keep the upserts' `poster_source` guard, or a refresh overwrites an admin's choice |
 | `trailers` | Movies' YouTube trailers from TMDB: choosing the best three, `movies.trailers`, the background refresh (`Refresher`) and whether the Trailers from YouTube setting is on |
 | `related` | Related titles at the end of movie and show pages: each title's tags from TMDB (`movie_tags`, `show_tags`: recommendations, keywords, genres, billed cast, director or creator, language) and a movie's collection, written when the matcher stores a title (`StoreMovie`, `StoreShow`, in its transaction); the scoring (`Similar`, weights in `score.go`); and the background job (`Refresher`) that fills in titles matched before and refetches a title whose page was opened with data older than 30 or 90 days. Pages never wait on TMDB. The routes are `internal/api/related.go` |
@@ -194,13 +194,35 @@ SQLite plans joins without statistics, and a plan that looks fine after
   letters, a common word, a full title and words that match nothing, alone
   and ten at once, checks the title queries' plans, and times
   `GET /api/server` while ten searches run;
-  `internal/activity`'s speed test seeds plays; `internal/livetv/dvr` measures list and guide-mark bursts over 10,000 recordings without statistics. `make bench` fails over budget;
+  `TestMoveSpeed` (`internal/library/move_speed_test.go`) combines two movie libraries and two TV libraries with every title in both, and times asking what the move would do and the move, both of which hold the write lock; `internal/activity`'s speed test seeds plays; `internal/livetv/dvr` measures list and guide-mark bursts over 10,000 recordings without statistics. `make bench` fails over budget;
   plain `go test` runs smaller versions with looser budgets. Name such a
   test `Test...Speed`: CI's `server` and `windows-server` jobs skip `Speed$` in the
   main test step and run those tests in a step of their own, one package at
   a time. Beside the other packages on a three-core runner,
   `TestHistorySpeed` went over its budget (PR #16, 2026-11-12) though alone
   it has six times the room.
+
+**A library's folders.** A library reads one or more folders
+(`library_folders`); `libraries.path` is its first, kept in step by
+triggers and by `nameFirstFolder`, and is what released apps read. Never
+measure a file against `lib.Path` of a library as it comes from the
+database: its file may be in another folder, and its path relative to the
+first begins with `..`. Take `library.Roots` and `library.RootOf`, or the
+library as read from the file's folder (`library.At`; `libraryAt` in the
+API, `Matcher.rooted` in the matcher, `Service.libraryAt` for recordings),
+which is what the matcher, the title and file pages, playback's check that
+a file is inside its library, and the Radarr and Sonarr lookups do. A
+show's or movie's folder is the top-level folder under the folder the file
+is in, so `match_overrides` and `season_maps` are by that name and shared
+by a show on two drives. A scan reads each folder as its own root
+(`scanFolder`), and one that can't be reached fails alone. Folders move
+between libraries only through `library.Move`
+(`internal/library/move.go`), which folds a title two libraries both have
+into one; a table that holds a library's, movie's, show's, season's or
+episode's id has to be carried there, and
+`TestMoveKnowsEveryColumnThatNamesATitle` fails until a new one is listed.
+An id kept inside JSON (a recording's library, a library list's) is not
+seen by that test: carry it in the same file.
 
 **Matching and a busy database.** The matcher's writes of a result
 (`record`, `storeMovie`, `storeShow`, `storeSeason`, `linkFileNamed`) go

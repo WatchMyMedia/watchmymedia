@@ -88,6 +88,18 @@ func (q *Queries) CountOwnedMediaLists(ctx context.Context, ownerID *int64) (int
 	return count, err
 }
 
+const countUserPreferencesByKey = `-- name: CountUserPreferencesByKey :one
+SELECT COUNT(*) FROM user_preferences WHERE key = ?
+`
+
+// How many people have a layout of a library's screen, which goes with it.
+func (q *Queries) CountUserPreferencesByKey(ctx context.Context, key string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUserPreferencesByKey, key)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createMediaList = `-- name: CreateMediaList :one
 INSERT INTO media_lists (owner_id, created_by, screen, name, source_kind, params, media_type, entry_limit, source_url,
     fetched_at, next_fetch_at, wanted_at)

@@ -14,6 +14,7 @@ import (
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/library"
 	"watchmymedia/server/internal/livetv"
 )
 
@@ -62,8 +63,53 @@ func (s *Service) SetSettings(ctx context.Context, v Settings) error {
 	s.signal()
 	return nil
 }
-func (s *Service) validateFolder(ctx context.Context, id int64, path, kind string) error {
+
+// libraryAt is a library as read from the one of its folders that holds
+// path: recordings are kept in a folder of their library, and everything
+// written or deleted has to stay inside that folder.
+func (s *Service) libraryAt(ctx context.Context, id int64, path string) (db.Library, error) {
 	lib, err := s.q.GetLibrary(ctx, id)
+	if err != nil {
+		return lib, err
+	}
+	roots, err := library.Roots(ctx, s.q, lib)
+	if err != nil {
+		return lib, err
+	}
+	return library.At(lib, roots, path), nil
+}
+
+// validateFolder accepts a folder for recordings when it is one of the
+// library's own folders.
+// LibraryMoved points the recording settings at the library a recordings
+// folder is in now, after the library it was in became part of another.
+// The folder itself is the same, so nothing else changes.
+func (s *Service) LibraryMoved(ctx context.Context, from, to int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.Settings(ctx)
+	if err != nil || (v.TVLibraryID != from && v.MovieLibraryID != from) {
+		return err
+	}
+	if v.TVLibraryID == from {
+		v.TVLibraryID = to
+	}
+	if v.MovieLibraryID == from {
+		v.MovieLibraryID = to
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if err = s.store.Set(ctx, settingsKey, string(b)); err != nil {
+		return err
+	}
+	s.signal()
+	return nil
+}
+
+func (s *Service) validateFolder(ctx context.Context, id int64, path, kind string) error {
+	lib, err := s.libraryAt(ctx, id, path)
 	if err != nil {
 		return ErrInvalid
 	}
@@ -83,8 +129,8 @@ func (s *Service) Available(ctx context.Context) bool {
 	if err != nil || !v.Enabled || v.TVLibraryID == 0 {
 		return false
 	}
-	lib, err := s.q.GetLibrary(ctx, v.TVLibraryID)
-	if err != nil || lib.Type != "tv" || lib.Path != v.TVPath {
+	lib, err := s.libraryAt(ctx, v.TVLibraryID, v.TVPath)
+	if err != nil || lib.Type != "tv" || lib.Path != filepath.Clean(v.TVPath) {
 		return false
 	}
 	sources, err := s.live.Sources(ctx)

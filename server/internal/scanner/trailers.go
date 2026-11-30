@@ -35,10 +35,16 @@ func LinkTrailers(ctx context.Context, q *db.Queries, lib db.Library) (int, erro
 	if err != nil || len(trailers) == 0 {
 		return 0, err
 	}
-	l := linker{q: q, root: filepath.Clean(lib.Path), found: map[string]*int64{}}
+	roots, err := library.Roots(ctx, q, lib)
+	if err != nil {
+		return 0, err
+	}
+	l := linker{q: q, found: map[string]*int64{}}
 	changed := 0
 	for _, t := range trailers {
 		var movie *int64
+		// A trailer is named against the folder it is in.
+		l.root = library.RootOf(roots, t.Path)
 		if rel, ok := below(l.root, t.Path); ok {
 			if x, ok := parser.ParseExtra(filepath.ToSlash(rel)); ok {
 				if movie, err = l.movieFor(ctx, x); err != nil {

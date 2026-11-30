@@ -4341,6 +4341,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Library/fileCount`.
             public var fileCount: Swift.Int64
+            /// The folders the library reads, the first (path) first. A title with files in more than one is one title. From API level 37.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Library/folders`.
+            public var folders: [Components.Schemas.LibraryFolder]?
             /// Library ID.
             ///
             /// - Remark: Generated from `#/components/schemas/Library/id`.
@@ -4363,7 +4367,7 @@ extension Components {
             public var missingCount: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/Library/name`.
             public var name: Swift.String
-            /// Root folder of the library on the server.
+            /// The library's folder on the server: its first, when it has several (folders).
             ///
             /// - Remark: Generated from `#/components/schemas/Library/path`.
             public var path: Swift.String
@@ -4430,6 +4434,7 @@ extension Components {
             /// - Parameters:
             ///   - createdAt:
             ///   - fileCount: Video files currently present.
+            ///   - folders: The folders the library reads, the first (path) first. A title with files in more than one is one title. From API level 37.
             ///   - id: Library ID.
             ///   - lastScanError: Why the last scan failed, such as an unmounted or unreadable folder; gone once a full scan succeeds.
             ///   - lastScanErrorAt: When the last scan failed.
@@ -4437,7 +4442,7 @@ extension Components {
             ///   - match:
             ///   - missingCount: Files seen before that are gone now.
             ///   - name:
-            ///   - path: Root folder of the library on the server.
+            ///   - path: The library's folder on the server: its first, when it has several (folders).
             ///   - pendingCount: Present files not yet matched to TMDB.
             ///   - scan:
             ///   - _type: Kind of content in the library.
@@ -4447,6 +4452,7 @@ extension Components {
             public init(
                 createdAt: Foundation.Date,
                 fileCount: Swift.Int64,
+                folders: [Components.Schemas.LibraryFolder]? = nil,
                 id: Swift.Int64,
                 lastScanError: Swift.String? = nil,
                 lastScanErrorAt: Foundation.Date? = nil,
@@ -4464,6 +4470,7 @@ extension Components {
             ) {
                 self.createdAt = createdAt
                 self.fileCount = fileCount
+                self.folders = folders
                 self.id = id
                 self.lastScanError = lastScanError
                 self.lastScanErrorAt = lastScanErrorAt
@@ -4482,6 +4489,7 @@ extension Components {
             public enum CodingKeys: String, CodingKey {
                 case createdAt
                 case fileCount
+                case folders
                 case id
                 case lastScanError
                 case lastScanErrorAt
@@ -4511,6 +4519,71 @@ extension Components {
             }
             public enum CodingKeys: String, CodingKey {
                 case libraryId
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/LibraryFolder`.
+        public struct LibraryFolder: Codable, Hashable, Sendable {
+            /// Video files present in it, without trailers. Only with folderCounts.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryFolder/fileCount`.
+            public var fileCount: Swift.Int64?
+            /// Folder ID.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryFolder/id`.
+            public var id: Swift.Int64
+            /// Why the last scan of this folder failed, such as a drive that is not mounted. Its files stay as they were, and the library's other folders are scanned all the same.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryFolder/lastScanError`.
+            public var lastScanError: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/LibraryFolder/lastScanErrorAt`.
+            public var lastScanErrorAt: Foundation.Date?
+            /// When a whole scan of this folder last finished.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryFolder/lastScannedAt`.
+            public var lastScannedAt: Foundation.Date?
+            /// The folder on the server.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryFolder/path`.
+            public var path: Swift.String
+            /// How much of this folder the watcher covers.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryFolder/watch`.
+            public var watch: Components.Schemas.WatchStatus?
+            /// Creates a new `LibraryFolder`.
+            ///
+            /// - Parameters:
+            ///   - fileCount: Video files present in it, without trailers. Only with folderCounts.
+            ///   - id: Folder ID.
+            ///   - lastScanError: Why the last scan of this folder failed, such as a drive that is not mounted. Its files stay as they were, and the library's other folders are scanned all the same.
+            ///   - lastScanErrorAt:
+            ///   - lastScannedAt: When a whole scan of this folder last finished.
+            ///   - path: The folder on the server.
+            ///   - watch: How much of this folder the watcher covers.
+            public init(
+                fileCount: Swift.Int64? = nil,
+                id: Swift.Int64,
+                lastScanError: Swift.String? = nil,
+                lastScanErrorAt: Foundation.Date? = nil,
+                lastScannedAt: Foundation.Date? = nil,
+                path: Swift.String,
+                watch: Components.Schemas.WatchStatus? = nil
+            ) {
+                self.fileCount = fileCount
+                self.id = id
+                self.lastScanError = lastScanError
+                self.lastScanErrorAt = lastScanErrorAt
+                self.lastScannedAt = lastScannedAt
+                self.path = path
+                self.watch = watch
+            }
+            public enum CodingKeys: String, CodingKey {
+                case fileCount
+                case id
+                case lastScanError
+                case lastScanErrorAt
+                case lastScannedAt
+                case path
+                case watch
             }
         }
         /// - Remark: Generated from `#/components/schemas/LibraryList`.
@@ -12515,22 +12588,30 @@ extension Components {
         public struct ScanFailed: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ScanFailed/error`.
             public var error: Swift.String
+            /// The one of the library's folders that could not be read. The library's other folders are scanned all the same.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ScanFailed/folder`.
+            public var folder: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ScanFailed/libraryId`.
             public var libraryId: Swift.Int64
             /// Creates a new `ScanFailed`.
             ///
             /// - Parameters:
             ///   - error:
+            ///   - folder: The one of the library's folders that could not be read. The library's other folders are scanned all the same.
             ///   - libraryId:
             public init(
                 error: Swift.String,
+                folder: Swift.String? = nil,
                 libraryId: Swift.Int64
             ) {
                 self.error = error
+                self.folder = folder
                 self.libraryId = libraryId
             }
             public enum CodingKeys: String, CodingKey {
                 case error
+                case folder
                 case libraryId
             }
         }

@@ -454,7 +454,7 @@ func (s *Service) deleteOwned(ctx context.Context, r record, recordAgain bool) e
 	if errors.Is(err, os.ErrNotExist) {
 		// Already gone counts as deleted only while the library folder is
 		// there: an unmounted drive's files must stay owned for its return.
-		lib, e := s.q.GetLibrary(ctx, r.LibraryID)
+		lib, e := s.libraryAt(ctx, r.LibraryID, r.Path)
 		if e != nil {
 			return e
 		}
@@ -581,7 +581,7 @@ func (s *Service) transferProgress(ctx context.Context, r record) error {
 }
 
 func (s *Service) validateOwned(ctx context.Context, r record, path string, finished bool) error {
-	lib, err := s.q.GetLibrary(ctx, r.LibraryID)
+	lib, err := s.libraryAt(ctx, r.LibraryID, path)
 	if err != nil {
 		return err
 	}

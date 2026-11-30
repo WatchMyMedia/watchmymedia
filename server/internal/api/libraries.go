@@ -13,15 +13,17 @@ import (
 )
 
 type Library struct {
-	ID             int64      `json:"id" doc:"Library ID."`
-	Type           string     `json:"type" enum:"movie,tv" doc:"Kind of content in the library."`
-	Name           string     `json:"name" example:"Movies"`
-	Path           string     `json:"path" doc:"Root folder of the library on the server."`
-	FileCount      int64      `json:"fileCount" doc:"Video files currently present."`
-	MissingCount   int64      `json:"missingCount" doc:"Files seen before that are gone now."`
-	PendingCount   int64      `json:"pendingCount" doc:"Present files not yet matched to TMDB."`
-	UnmatchedCount int64      `json:"unmatchedCount" doc:"Present files with no confident TMDB match, or whose lookup failed."`
-	LastScannedAt  *time.Time `json:"lastScannedAt,omitempty"`
+	ID   int64  `json:"id" doc:"Library ID."`
+	Type string `json:"type" enum:"movie,tv" doc:"Kind of content in the library."`
+	Name string `json:"name" example:"Movies"`
+	Path string `json:"path" doc:"The library's folder on the server: its first, when it has several (folders)."`
+	// Folders is from API level 37.
+	Folders        []LibraryFolder `json:"folders,omitempty" required:"false" nullable:"false" doc:"The folders the library reads, the first (path) first. A title with files in more than one is one title. From API level 37."`
+	FileCount      int64           `json:"fileCount" doc:"Video files currently present."`
+	MissingCount   int64           `json:"missingCount" doc:"Files seen before that are gone now."`
+	PendingCount   int64           `json:"pendingCount" doc:"Present files not yet matched to TMDB."`
+	UnmatchedCount int64           `json:"unmatchedCount" doc:"Present files with no confident TMDB match, or whose lookup failed."`
+	LastScannedAt  *time.Time      `json:"lastScannedAt,omitempty"`
 	// LastScanError says why the last scan failed (the folder is missing or
 	// can't be read) until a full scan succeeds.
 	LastScanError   *string    `json:"lastScanError,omitempty" required:"false" doc:"Why the last scan failed, such as an unmounted or unreadable folder; gone once a full scan succeeds."`
@@ -75,7 +77,7 @@ func registerLibraries(h huma.API, deps Deps) {
 		Path:        Prefix + "/libraries",
 		Summary:     "List libraries",
 		Tags:        []string{"libraries"},
-	}, func(ctx context.Context, _ *struct{}) (*ListLibrariesOutput, error) {
+	}, func(ctx context.Context, in *ListLibrariesInput) (*ListLibrariesOutput, error) {
 		rows, err := deps.Queries.ListLibraries(ctx)
 		if err != nil {
 			return nil, err
@@ -84,10 +86,25 @@ func registerLibraries(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// Every library's folders in one query.
+		all, err := deps.Queries.ListFolders(ctx)
+		if err != nil {
+			return nil, err
+		}
+		folders := map[int64][]db.LibraryFolder{}
+		for _, f := range all {
+			folders[f.LibraryID] = append(folders[f.LibraryID], f)
+		}
 		out := &ListLibrariesOutput{}
 		out.Body.Items = make([]Library, 0, len(rows))
 		for _, r := range rows {
-			out.Body.Items = append(out.Body.Items, libraryFromDB(deps, r, counts[r.ID]))
+			var perFolder map[string]int64
+			if in.FolderCounts {
+				if perFolder, err = folderFileCounts(ctx, deps, r, folders[r.ID], counts[r.ID].present); err != nil {
+					return nil, err
+				}
+			}
+			out.Body.Items = append(out.Body.Items, libraryFromDB(deps, r, counts[r.ID], libraryFolders(deps, folders[r.ID], perFolder)))
 		}
 		return out, nil
 	})
@@ -103,11 +120,11 @@ func registerLibraries(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		counts, err := fileCounts(ctx, deps)
+		body, err := libraryReply(ctx, deps, row)
 		if err != nil {
 			return nil, err
 		}
-		return &GetLibraryOutput{Body: libraryFromDB(deps, row, counts[row.ID])}, nil
+		return &GetLibraryOutput{Body: body}, nil
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{
@@ -194,12 +211,13 @@ func fileCounts(ctx context.Context, deps Deps) (map[int64]statusCounts, error) 
 	return out, nil
 }
 
-func libraryFromDB(deps Deps, r db.Library, c statusCounts) Library {
+func libraryFromDB(deps Deps, r db.Library, c statusCounts, folders []LibraryFolder) Library {
 	lib := Library{
 		ID:             r.ID,
 		Type:           r.Type,
 		Name:           r.Name,
 		Path:           r.Path,
+		Folders:        folders,
 		FileCount:      c.present,
 		MissingCount:   c.missing,
 		PendingCount:   c.pending,

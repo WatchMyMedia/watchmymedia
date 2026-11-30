@@ -126,7 +126,7 @@ func (m *Matcher) RematchShow(ctx context.Context, lib db.Library, show db.Show,
 		rows = append(rows, row)
 	}
 	if remember {
-		if folder := sharedFolder(lib, rows); folder != "" {
+		if folder := sharedFolder(lib, m.roots(ctx, lib), rows); folder != "" {
 			if err := m.q.UpsertMatchOverride(ctx, db.UpsertMatchOverrideParams{LibraryID: lib.ID, Folder: folder, TmdbID: int64(tmdbID)}); err != nil {
 				return res, err
 			}
@@ -244,7 +244,7 @@ func (m *Matcher) RematchMovie(ctx context.Context, lib db.Library, movie db.Mov
 	}
 	res.MovieID = &id
 	if remember {
-		if folder := sharedFolder(lib, files); folder != "" {
+		if folder := sharedFolder(lib, m.roots(ctx, lib), files); folder != "" {
 			if err := m.q.UpsertMatchOverride(ctx, db.UpsertMatchOverrideParams{LibraryID: lib.ID, Folder: folder, TmdbID: int64(tmdbID)}); err != nil {
 				return res, err
 			}

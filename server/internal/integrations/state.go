@@ -149,11 +149,11 @@ func (s *Service) forget(c *conn, seriesID int) {
 }
 
 // Item names a library movie or show for the lookups below: its library's
-// folder, its TMDB ID and some of its files.
+// folders, its TMDB ID and some of its files.
 type Item struct {
-	LibraryPath string
-	TMDBID      int
-	Files       []string
+	LibraryPaths []string
+	TMDBID       int
+	Files        []string
 }
 
 // find returns the app and item ID that manage a library movie or show: the
@@ -167,13 +167,16 @@ func (s *Service) find(kind arr.Kind, it Item) (*conn, int) {
 			continue
 		}
 		for _, id := range c.idx.byTMDB[it.TMDBID] {
-			if folder := c.idx.folder(c.maps, id); folder != "" && inside(it.LibraryPath, folder) {
+			if folder := c.idx.folder(c.maps, id); folder != "" && insideAny(it.LibraryPaths, folder) {
 				return c, id
 			}
 		}
 	}
-	root := localKey(it.LibraryPath)
 	for _, f := range it.Files {
+		root := rootKey(it.LibraryPaths, f)
+		if root == "" {
+			continue
+		}
 		for _, c := range s.sorted() {
 			if c.arr == nil || c.arr.Kind != kind || c.idx == nil {
 				continue

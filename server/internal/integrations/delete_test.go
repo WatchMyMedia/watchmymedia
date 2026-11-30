@@ -125,7 +125,7 @@ func TestDeleteMovieUnmonitorsDeletesClosesRequestsThenScans(t *testing.T) {
 	pending := e.request(t, "movie", 700001, "pending", "[]")
 	approved := e.request(t, "movie", 700001, "approved", "[]")
 	done := e.request(t, "movie", 700001, "available", "[]")
-	target := DeleteTarget{Type: "movie", Title: "Quiet Field (2019)", LibraryID: e.movies.ID, LibraryPath: e.movies.Path, TMDBID: 700001, Files: []string{file}}
+	target := DeleteTarget{Type: "movie", Title: "Quiet Field (2019)", LibraryID: e.movies.ID, LibraryPaths: []string{e.movies.Path}, TMDBID: 700001, Files: []string{file}}
 
 	p := e.s.PreviewDelete(e.ctx, target)
 	if !p.Managed || p.Files != 1 || p.Size != 1000 || p.Kept != 0 || len(p.Apps) != 1 {
@@ -176,7 +176,7 @@ func TestDeleteMovieUnmonitorsDeletesClosesRequestsThenScans(t *testing.T) {
 			t.Errorf("request %d = %s %v, want %s", id, r.Status, r.Note, want)
 		}
 	}
-	if e.s.Managed("movie", Item{LibraryPath: e.movies.Path, TMDBID: 700001, Files: []string{file}}) {
+	if e.s.Managed("movie", Item{LibraryPaths: []string{e.movies.Path}, TMDBID: 700001, Files: []string{file}}) {
 		t.Error("the removed movie is still in the index")
 	}
 	if res.Seerr != nil || p.Seerr != "" {
@@ -188,7 +188,7 @@ func TestDeleteMovieKeptUnmonitoredDeletesOnlyItsFile(t *testing.T) {
 	e := setupDelete(t)
 	file := quietField(t, e.radarr, 5, "/movies", e.movies.Path, 1000)
 	e.s.refreshAll(e.ctx)
-	target := DeleteTarget{Type: "movie", LibraryID: e.movies.ID, LibraryPath: e.movies.Path, TMDBID: 700001, Files: []string{file}}
+	target := DeleteTarget{Type: "movie", LibraryID: e.movies.ID, LibraryPaths: []string{e.movies.Path}, TMDBID: 700001, Files: []string{file}}
 	if _, err := e.s.DeleteMedia(e.ctx, e.admin, target, DeleteOptions{Keep: true, Exclude: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestRescanWaitsUntilThePathIsGone(t *testing.T) {
 		still, gone := filepath.Join(lib, "Still (2001)"), filepath.Join(lib, "Gone (2002)")
 		_ = os.MkdirAll(still, 0o755)
 
-		s.rescanWhenGone(1, lib, []string{gone, still, filepath.Join(t.TempDir(), "outside")})
+		s.rescanWhenGone(1, []string{lib}, []string{gone, still, filepath.Join(t.TempDir(), "outside")})
 		if got := sc.got(); !slices.Equal(got, []string{gone}) {
 			t.Fatalf("scanned %v at once, want only what is gone", got)
 		}
@@ -250,7 +250,7 @@ func TestRescanStopsOnShutdown(t *testing.T) {
 		lib := t.TempDir()
 		still := filepath.Join(lib, "Still (2001)")
 		_ = os.MkdirAll(still, 0o755)
-		s.rescanWhenGone(1, lib, []string{still})
+		s.rescanWhenGone(1, []string{lib}, []string{still})
 		synctest.Sleep(3 * goneEvery)
 		shutdown()
 		synctest.Wait() // Test fails if the loop is still running when it returns
@@ -274,7 +274,7 @@ func TestDeleteMovieInTwoRadarrs(t *testing.T) {
 	// A copy someone put in the library by hand stays.
 	loose := filepath.Join(e.movies.Path, "Loose", "Quiet Field.mkv")
 	e.s.refreshAll(e.ctx)
-	target := DeleteTarget{Type: "movie", LibraryID: e.movies.ID, LibraryPath: e.movies.Path, TMDBID: 700001, Files: []string{hd, four, loose}}
+	target := DeleteTarget{Type: "movie", LibraryID: e.movies.ID, LibraryPaths: []string{e.movies.Path}, TMDBID: 700001, Files: []string{hd, four, loose}}
 
 	p := e.s.PreviewDelete(e.ctx, target)
 	if len(p.Apps) != 2 || p.Files != 2 || p.Size != 6000 || p.Kept != 1 {
@@ -338,7 +338,7 @@ func TestDeleteShowRemovesTheSeries(t *testing.T) {
 	}
 	e.s.refreshAll(e.ctx)
 	open := e.request(t, "tv", 800001, "approved", "[1,2]")
-	target := DeleteTarget{Type: "show", LibraryID: e.tv.ID, LibraryPath: e.tv.Path, TMDBID: 800001,
+	target := DeleteTarget{Type: "show", LibraryID: e.tv.ID, LibraryPaths: []string{e.tv.Path}, TMDBID: 800001,
 		Files: []string{e.local("/tv/Harbor Lights/Season 01/Harbor Lights S01E01-E02.mkv")}}
 	p := e.s.PreviewDelete(e.ctx, target)
 	if p.Files != 2 || p.Size != 500 || p.Apps[0].Folder != "/tv/Harbor Lights" || p.Apps[0].RecycleBin != "" || p.Apps[0].Extra != 1 || p.Apps[0].Error != "" {
@@ -378,7 +378,7 @@ func TestDeleteSeasonStillAiringKeepsTheSeasonMonitored(t *testing.T) {
 	only := e.request(t, "tv", 800001, "pending", "[2]")
 	other := e.request(t, "tv", 800001, "approved", "[1]")
 	file := e.local("/tv/Harbor Lights/Season 02/Harbor Lights S02E01.mkv")
-	target := DeleteTarget{Type: "season", LibraryID: e.tv.ID, LibraryPath: e.tv.Path, TMDBID: 800001, Files: []string{file}, Season: 2, Airing: true}
+	target := DeleteTarget{Type: "season", LibraryID: e.tv.ID, LibraryPaths: []string{e.tv.Path}, TMDBID: 800001, Files: []string{file}, Season: 2, Airing: true}
 
 	p := e.s.PreviewDelete(e.ctx, target)
 	if !p.Choices.KeepMonitored || !p.Choices.Airing || p.Files != 1 || p.Size != 200 || p.Apps[0].Folder != "/tv/Harbor Lights/Season 02" {
@@ -424,7 +424,7 @@ func TestDeleteSeasonUnmonitorsIt(t *testing.T) {
 	e := setupDelete(t)
 	harborLights(e)
 	e.s.refreshAll(e.ctx)
-	target := DeleteTarget{Type: "season", LibraryID: e.tv.ID, LibraryPath: e.tv.Path, TMDBID: 800001, Season: 1,
+	target := DeleteTarget{Type: "season", LibraryID: e.tv.ID, LibraryPaths: []string{e.tv.Path}, TMDBID: 800001, Season: 1,
 		Files: []string{e.local("/tv/Harbor Lights/Season 01/Harbor Lights S01E01-E02.mkv")}}
 	if p := e.s.PreviewDelete(e.ctx, target); p.Choices.KeepMonitored {
 		t.Errorf("an ended season keeps getting episodes by default")
@@ -452,7 +452,7 @@ func TestDeleteEpisodeWhoseFileHoldsTwo(t *testing.T) {
 	harborLights(e)
 	e.s.refreshAll(e.ctx)
 	file := e.local("/tv/Harbor Lights/Season 01/Harbor Lights S01E01-E02.mkv")
-	target := DeleteTarget{Type: "episode", LibraryID: e.tv.ID, LibraryPath: e.tv.Path, TMDBID: 800001, Files: []string{file}, Season: 1, Episode: 1}
+	target := DeleteTarget{Type: "episode", LibraryID: e.tv.ID, LibraryPaths: []string{e.tv.Path}, TMDBID: 800001, Files: []string{file}, Season: 1, Episode: 1}
 	p := e.s.PreviewDelete(e.ctx, target)
 	if p.Files != 1 || p.Size != 300 || !slices.Equal(p.Apps[0].OtherEpisodes, []int{2}) || p.Apps[0].Extra != 0 {
 		t.Errorf("preview = %+v", p)
@@ -474,7 +474,7 @@ func TestDeleteEpisodeWhoseFileHoldsTwo(t *testing.T) {
 func TestNothingToDeleteWithoutAnApp(t *testing.T) {
 	e := setupDelete(t)
 	e.s.refreshAll(e.ctx)
-	target := DeleteTarget{Type: "movie", LibraryID: e.movies.ID, LibraryPath: e.movies.Path, TMDBID: 700001,
+	target := DeleteTarget{Type: "movie", LibraryID: e.movies.ID, LibraryPaths: []string{e.movies.Path}, TMDBID: 700001,
 		Files: []string{filepath.Join(e.movies.Path, "Quiet Field (2019)", "q.mkv")}}
 	if p := e.s.PreviewDelete(e.ctx, target); p.Managed || len(p.Apps) != 0 || p.Kept != 1 {
 		t.Errorf("preview = %+v", p)
@@ -494,7 +494,7 @@ func TestDeleteWhenAnAppIsDown(t *testing.T) {
 	file := quietField(t, e.radarr, 5, "/movies", e.movies.Path, 1000)
 	e.s.refreshAll(e.ctx)
 	open := e.request(t, "movie", 700001, "approved", "[]")
-	target := DeleteTarget{Type: "movie", LibraryID: e.movies.ID, LibraryPath: e.movies.Path, TMDBID: 700001, Files: []string{file}}
+	target := DeleteTarget{Type: "movie", LibraryID: e.movies.ID, LibraryPaths: []string{e.movies.Path}, TMDBID: 700001, Files: []string{file}}
 
 	// Refusing the delete: nothing else happens.
 	e.radarr.Lock()
@@ -535,7 +535,7 @@ func TestReplaceMovieFileBlocklistsDeletesAndSearches(t *testing.T) {
 		{"id": 800, "movieId": 6, "eventType": "grabbed", "downloadId": "other"},
 	}
 	e.s.refreshAll(e.ctx)
-	res, err := e.s.ReplaceFile(e.ctx, e.admin, ReplaceTarget{Type: "movie", LibraryID: e.movies.ID, LibraryPath: e.movies.Path, TMDBID: 700001, Path: file})
+	res, err := e.s.ReplaceFile(e.ctx, e.admin, ReplaceTarget{Type: "movie", LibraryID: e.movies.ID, LibraryPaths: []string{e.movies.Path}, TMDBID: 700001, Path: file})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -563,7 +563,7 @@ func TestReplaceEpisodeFileImportedByHand(t *testing.T) {
 	harborLights(e)
 	e.s.refreshAll(e.ctx)
 	file := e.local("/tv/Harbor Lights/Season 01/Harbor Lights S01E01-E02.mkv")
-	res, err := e.s.ReplaceFile(e.ctx, e.admin, ReplaceTarget{Type: "episode", LibraryID: e.tv.ID, LibraryPath: e.tv.Path, TMDBID: 800001, Path: file})
+	res, err := e.s.ReplaceFile(e.ctx, e.admin, ReplaceTarget{Type: "episode", LibraryID: e.tv.ID, LibraryPaths: []string{e.tv.Path}, TMDBID: 800001, Path: file})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -581,7 +581,7 @@ func TestReplaceEpisodeFileImportedByHand(t *testing.T) {
 	}
 
 	// A file Sonarr doesn't list can't be replaced.
-	_, err = e.s.ReplaceFile(e.ctx, e.admin, ReplaceTarget{Type: "episode", LibraryID: e.tv.ID, LibraryPath: e.tv.Path, TMDBID: 800001,
+	_, err = e.s.ReplaceFile(e.ctx, e.admin, ReplaceTarget{Type: "episode", LibraryID: e.tv.ID, LibraryPaths: []string{e.tv.Path}, TMDBID: 800001,
 		Path: e.local("/tv/Harbor Lights/Season 01/sample.mkv")})
 	if _, ok := IsInvalid(err); !ok {
 		t.Errorf("an unlisted file: %v", err)
@@ -638,7 +638,7 @@ func TestDeleteTellsSeerrOnceTheRequestsCloseAndBeforeTheScan(t *testing.T) {
 			t.Error("scanned before Seerr was told")
 		}
 	}
-	target := DeleteTarget{Type: "movie", LibraryID: e.movies.ID, LibraryPath: e.movies.Path, TMDBID: 700001, Files: []string{file}}
+	target := DeleteTarget{Type: "movie", LibraryID: e.movies.ID, LibraryPaths: []string{e.movies.Path}, TMDBID: 700001, Files: []string{file}}
 	if p := e.s.PreviewDelete(e.ctx, target); p.Seerr != "Seerr" {
 		t.Errorf("preview names Seerr as %q", p.Seerr)
 	}
@@ -665,7 +665,7 @@ func TestDeleteSeasonHasSeerrRebuildTheShow(t *testing.T) {
 	harborLights(e)
 	app, _ := e.withSeerr(t, nil)
 	e.s.refreshAll(e.ctx)
-	target := DeleteTarget{Type: "episode", LibraryID: e.tv.ID, LibraryPath: e.tv.Path, TMDBID: 800001, Season: 2, Episode: 1,
+	target := DeleteTarget{Type: "episode", LibraryID: e.tv.ID, LibraryPaths: []string{e.tv.Path}, TMDBID: 800001, Season: 2, Episode: 1,
 		Files: []string{e.local("/tv/Harbor Lights/Season 02/Harbor Lights S02E01.mkv")}}
 	res, err := e.s.DeleteMedia(e.ctx, e.admin, target, DeleteOptions{})
 	if err != nil {
@@ -687,7 +687,7 @@ func TestDeleteGoesAheadWhenSeerrRefusesOrIsDown(t *testing.T) {
 	e.s.refreshAll(e.ctx)
 	open := e.request(t, "tv", 800001, "approved", "[1]")
 	season := func(n int) DeleteTarget {
-		return DeleteTarget{Type: "season", LibraryID: e.tv.ID, LibraryPath: e.tv.Path, TMDBID: 800001, Season: n}
+		return DeleteTarget{Type: "season", LibraryID: e.tv.ID, LibraryPaths: []string{e.tv.Path}, TMDBID: 800001, Season: n}
 	}
 
 	// A new key in Seerr: refused.

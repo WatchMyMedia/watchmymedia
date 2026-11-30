@@ -690,6 +690,10 @@ func playableFile(ctx context.Context, deps Deps, id int64) (db.MediaFile, db.Li
 	if err != nil {
 		return row, lib, nil, err
 	}
+	// The file has to be inside the one of its library's folders it is in.
+	if lib, err = libraryAt(ctx, deps.Queries, lib, row.Path); err != nil {
+		return row, lib, nil, err
+	}
 	if err := playback.ValidateLibraryPath(lib.Path, row.Path); err != nil {
 		return row, lib, nil, huma.Error403Forbidden("file is outside its library")
 	}
@@ -727,6 +731,9 @@ func streamFile(deps Deps) http.HandlerFunc {
 		markServerPaced(deps, r.Context(), play)
 		defer done()
 		lib, err := deps.Queries.GetLibrary(r.Context(), row.LibraryID)
+		if err == nil {
+			lib, err = libraryAt(r.Context(), deps.Queries, lib, row.Path)
+		}
 		if err != nil {
 			http.NotFound(w, r)
 			return
@@ -776,6 +783,9 @@ func writeSubtitle(w http.ResponseWriter, r *http.Request, deps Deps, row db.Med
 		return
 	}
 	lib, err := deps.Queries.GetLibrary(r.Context(), row.LibraryID)
+	if err == nil {
+		lib, err = libraryAt(r.Context(), deps.Queries, lib, row.Path)
+	}
 	if err != nil || playback.ValidateLibraryPath(lib.Path, row.Path) != nil {
 		http.NotFound(w, r)
 		return

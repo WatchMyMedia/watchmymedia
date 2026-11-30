@@ -33,8 +33,10 @@ type ScanFinished struct {
 }
 
 type ScanFailed struct {
-	LibraryID int64  `json:"libraryId"`
-	Error     string `json:"error"`
+	LibraryID int64 `json:"libraryId"`
+	// Folder is from API level 37.
+	Folder string `json:"folder,omitempty" required:"false" doc:"The one of the library's folders that could not be read. The library's other folders are scanned all the same."`
+	Error  string `json:"error"`
 }
 
 // WatchStatus is how much of a library the filesystem watcher covers.

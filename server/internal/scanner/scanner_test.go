@@ -52,6 +52,17 @@ func setup(t *testing.T) (*Scanner, *db.Queries, *fakeProber, string, db.Library
 	return s, q, fp, root, lib
 }
 
+// moveLibrary points a library at another folder, as changing its folder in
+// Settings does.
+func moveLibrary(t *testing.T, q *db.Queries, lib db.Library, path string) db.Library {
+	t.Helper()
+	row, err := q.UpdateLibrary(context.Background(), db.UpdateLibraryParams{Name: lib.Name, Path: path, ID: lib.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+
 // writeOld creates a file whose mtime is well in the past so it counts as stable.
 func writeOld(t *testing.T, path, content string) {
 	t.Helper()
@@ -163,7 +174,7 @@ func TestScanUnavailableRootDoesNotMarkMissing(t *testing.T) {
 	if _, err := s.Scan(ctx, lib); err != nil {
 		t.Fatal(err)
 	}
-	gone := db.Library{ID: lib.ID, Type: lib.Type, Path: filepath.Join(root, "unmounted")}
+	gone := moveLibrary(t, q, lib, filepath.Join(root, "unmounted"))
 	if _, err := s.Scan(ctx, gone); err == nil {
 		t.Fatal("expected error for unavailable root")
 	}
@@ -383,8 +394,7 @@ func TestDolbyVisionProfile(t *testing.T) {
 func TestScanKeepsLastError(t *testing.T) {
 	s, q, _, root, lib := setup(t)
 	ctx := context.Background()
-	gone := filepath.Join(root, "unmounted")
-	lib.Path = gone
+	lib = moveLibrary(t, q, lib, filepath.Join(root, "unmounted"))
 	if _, err := s.Scan(ctx, lib); err == nil {
 		t.Fatal("scan of a missing folder succeeded")
 	}
@@ -394,7 +404,7 @@ func TestScanKeepsLastError(t *testing.T) {
 	}
 
 	writeOld(t, filepath.Join(root, "Heat (1995).mp4"), "a")
-	lib.Path = root
+	lib = moveLibrary(t, q, lib, root)
 	if _, err := s.Scan(ctx, lib); err != nil {
 		t.Fatal(err)
 	}

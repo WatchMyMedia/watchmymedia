@@ -1014,3 +1014,63 @@ func TestMigrationRecordingFacts(t *testing.T) {
 		t.Errorf("down left %s", data)
 	}
 }
+
+// A library from before a library could hold several folders comes up with
+// one folder, its own, carrying when it was last scanned and why a scan
+// failed. From then on every new library gets its first folder, which
+// follows the library's path. Going back leaves the libraries as they were.
+func TestMigrationLibraryFolders(t *testing.T) {
+	ctx := t.Context()
+	p, q := migrateTo(t, 54)
+	conn := q.db
+	for _, s := range []string{
+		`INSERT INTO libraries (id, type, name, path, last_scanned_at) VALUES (1, 'movie', 'Movies', '/media/movies', '2026-11-01T10:00:00.000Z')`,
+		`INSERT INTO libraries (id, type, name, path, last_scan_error, last_scan_error_at) VALUES (2, 'tv', 'TV Shows', '/mnt/disk2/tv', 'library root is not accessible', '2026-11-02T10:00:00.000Z')`,
+		`INSERT INTO media_files (library_id, path, size, mtime, status, parsed, first_seen_at, added_at, last_seen_at)
+		 VALUES (1, '/media/movies/Heat.mkv', 1, 'x', 'present', '{}', 'x', 'x', 'x')`,
+	} {
+		if _, err := conn.ExecContext(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.UpTo(ctx, 55); err != nil {
+		t.Fatal(err)
+	}
+	folders, err := q.ListFolders(ctx)
+	if err != nil || len(folders) != 2 {
+		t.Fatalf("folders = %+v, %v", folders, err)
+	}
+	movies, tv := folders[0], folders[1]
+	if movies.LibraryID != 1 || movies.Path != "/media/movies" || movies.LastScannedAt == nil || *movies.LastScannedAt != "2026-11-01T10:00:00.000Z" || movies.LastScanError != nil {
+		t.Errorf("Movies' folder: %+v", movies)
+	}
+	if tv.LibraryID != 2 || tv.Path != "/mnt/disk2/tv" || tv.LastScannedAt != nil || tv.LastScanError == nil || tv.LastScanErrorAt == nil {
+		t.Errorf("TV Shows' folder: %+v", tv)
+	}
+
+	// A library made after it, and one whose path is changed.
+	made, err := q.CreateLibrary(ctx, CreateLibraryParams{Type: "movie", Name: "Films", Path: "/media/films"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.UpdateLibrary(ctx, UpdateLibraryParams{Name: "Films", Path: "/media/films-2", ID: made.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := q.ListLibraryFolders(ctx, made.ID); len(got) != 1 || got[0].Path != "/media/films-2" {
+		t.Errorf("a new library's folder after its path changed: %+v", got)
+	}
+
+	if _, err := p.DownTo(ctx, 54); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM libraries`).Scan(&n); err != nil || n != 3 {
+		t.Errorf("libraries after going back: %d, %v", n, err)
+	}
+	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM media_files WHERE library_id = 1`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("files after going back: %d, %v", n, err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO libraries (type, name, path) VALUES ('tv', 'More', '/mnt/disk3/tv')`); err != nil {
+		t.Errorf("adding a library after going back: %v", err)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"watchmymedia/server/internal/library"
 	"watchmymedia/server/internal/parser"
 )
 
@@ -25,9 +27,26 @@ func (s *Scanner) WatchStatus(libraryID int64) WatchStatus {
 	return WatchStatus{State: "off"}
 }
 
-func (s *Scanner) setWatch(libraryID int64, w WatchStatus) {
+// FolderWatchStatus returns how much of one of a library's folders the
+// filesystem watcher covers.
+func (s *Scanner) FolderWatchStatus(path string) WatchStatus {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if w, ok := s.folderWatch[filepath.Clean(path)]; ok {
+		return w
+	}
+	return WatchStatus{State: "off"}
+}
+
+// setWatch stores a library's watch coverage and that of each of its
+// folders that is watched. gone are folders no longer watched at all.
+func (s *Scanner) setWatch(libraryID int64, w WatchStatus, folders map[string]WatchStatus, gone []string) {
 	s.mu.Lock()
 	s.watch[libraryID] = w
+	for _, root := range gone {
+		delete(s.folderWatch, root)
+	}
+	maps.Copy(s.folderWatch, folders)
 	s.mu.Unlock()
 	select {
 	case s.watchChanged <- struct{}{}:
@@ -47,16 +66,21 @@ type watcher struct {
 	budget int
 	// blocked is set when the budget ran out or the system refused a watch;
 	// a watched folder going away clears it.
-	blocked   bool
-	warned    bool
-	dirs      map[string]watched
-	roots     map[int64]string
-	unwatched map[int64]int
+	blocked bool
+	warned  bool
+	dirs    map[string]watched
+	// roots are the library folders being watched, each with the library
+	// it belongs to; unwatched counts the folders below a root that are
+	// not watched. want is how many folders each library has, so a library
+	// with one that cannot be reached is not called fully watched.
+	roots     map[string]int64
+	unwatched map[string]int
+	want      map[int64]int
 }
 
 type watched struct {
-	library int64
-	cost    int
+	root string
+	cost int
 }
 
 // runWatcher subscribes to filesystem events under every library root and
@@ -73,7 +97,7 @@ func (s *Scanner) runWatcher(ctx context.Context) {
 	if s.watchLimit > 0 {
 		budget = s.watchLimit
 	}
-	wt := &watcher{s: s, w: fw, budget: budget, dirs: map[string]watched{}, roots: map[int64]string{}, unwatched: map[int64]int{}}
+	wt := &watcher{s: s, w: fw, budget: budget, dirs: map[string]watched{}, roots: map[string]int64{}, unwatched: map[string]int{}, want: map[int64]int{}}
 
 	changes := newDebouncer(s.opts.Debounce, maxDebounce)
 
@@ -104,7 +128,7 @@ func (s *Scanner) runWatcher(ctx context.Context) {
 			if strings.HasPrefix(base, ".") {
 				continue // .DS_Store and friends churn constantly
 			}
-			id := wt.libraryFor(ev.Name)
+			root, id := wt.rootFor(ev.Name)
 			if id == 0 {
 				continue
 			}
@@ -120,10 +144,10 @@ func (s *Scanner) runWatcher(ctx context.Context) {
 			case fi.IsDir():
 				// Changes inside a folder arrive as events of their own; a new
 				// folder (made, or moved in with files) is read whole.
-				if !ev.Has(fsnotify.Create) || skipDir(wt.roots[id], ev.Name) {
+				if !ev.Has(fsnotify.Create) || skipDir(root, ev.Name) {
 					continue
 				}
-				wt.addTree(id, ev.Name)
+				wt.addTree(root, ev.Name)
 				wt.publish(id)
 			case !parser.IsVideo(base):
 				continue // artwork, subtitles and .nfo files are not scanned
@@ -133,66 +157,95 @@ func (s *Scanner) runWatcher(ctx context.Context) {
 	}
 }
 
-// addRoots watches every library root that is reachable. After startup, a
-// root that becomes reachable (a drive was mounted) is scanned right away;
-// at startup the scheduler already queues the first scan of everything.
-// A library that moved folders is watched at its new one, and a library
-// with folders left unwatched gets another try once watches have freed up.
+// addRoots watches every folder of every library that is reachable. After
+// startup, a folder that becomes reachable (a drive was mounted) is scanned
+// right away; at startup the scheduler already queues the first scan of
+// everything. A folder that left its library is no longer watched, one
+// that moved to another library keeps its watches under the new one, and a
+// folder with folders below it left unwatched gets another try once
+// watches have freed up.
 func (wt *watcher) addRoots(ctx context.Context, startup bool) {
 	libs, err := wt.s.q.ListLibraries(ctx)
 	if err != nil {
 		wt.s.log.Error("watcher: list libraries", "err", err)
 		return
 	}
-	current := map[int64]bool{}
+	type folder struct {
+		root    string
+		library int64
+	}
+	var folders []folder
+	current := map[string]int64{}
+	want := map[int64]int{}
 	for _, lib := range libs {
-		current[lib.ID] = true
-		root := filepath.Clean(lib.Path)
-		if old, ok := wt.roots[lib.ID]; ok && old != root {
-			wt.forget(old)
-			delete(wt.roots, lib.ID)
+		roots, err := library.Roots(ctx, wt.s.q, lib)
+		if err != nil {
+			wt.s.log.Error("watcher: list folders", "library", lib.ID, "err", err)
+			return
 		}
-		_, known := wt.roots[lib.ID]
-		if known && (wt.unwatched[lib.ID] == 0 || wt.blocked) {
+		want[lib.ID] = len(roots)
+		for _, root := range roots {
+			current[root] = lib.ID
+			folders = append(folders, folder{root, lib.ID})
+		}
+	}
+	wt.want = want
+	changed := map[int64]bool{}
+	var gone []string
+	for root, id := range wt.roots {
+		switch owner, ok := current[root]; {
+		case !ok:
+			wt.forget(root)
+			delete(wt.roots, root)
+			delete(wt.unwatched, root)
+			gone = append(gone, root)
+			changed[id] = true
+		case owner != id:
+			wt.roots[root] = owner
+			changed[id], changed[owner] = true, true
+		}
+	}
+	for _, f := range folders {
+		_, known := wt.roots[f.root]
+		if known && (wt.unwatched[f.root] == 0 || wt.blocked) {
 			continue
 		}
-		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
-			wt.s.setWatch(lib.ID, WatchStatus{State: "off"})
+		changed[f.library] = true
+		if fi, err := os.Stat(f.root); err != nil || !fi.IsDir() {
 			continue
 		}
-		wt.roots[lib.ID] = root
-		wt.unwatched[lib.ID] = 0
-		wt.addTree(lib.ID, root)
-		st := wt.publish(lib.ID)
+		wt.roots[f.root] = f.library
+		wt.unwatched[f.root] = 0
+		wt.addTree(f.root, f.root)
 		if !known {
-			wt.s.log.Info("watching library", "library", lib.ID, "path", root, "dirs", st.Folders, "unwatched", st.Unwatched)
+			st := wt.folderStatus(f.root)
+			wt.s.log.Info("watching library", "library", f.library, "path", f.root, "dirs", st.Folders, "unwatched", st.Unwatched)
 			if !startup {
-				wt.s.Request(lib.ID)
+				wt.s.Request(f.library)
 			}
 		}
 	}
-	for id, root := range wt.roots {
-		if !current[id] {
-			wt.forget(root)
-			delete(wt.roots, id)
-			delete(wt.unwatched, id)
+	for id := range changed {
+		if _, ok := want[id]; ok {
+			wt.publishGone(id, gone)
 		}
 	}
 }
 
-func (wt *watcher) libraryFor(p string) int64 {
-	bestID, bestLen := int64(0), 0
-	for id, root := range wt.roots {
-		if (p == root || within(root, p)) && len(root) > bestLen {
-			bestID, bestLen = id, len(root)
+// rootFor is the watched library folder p is in, and its library.
+func (wt *watcher) rootFor(p string) (string, int64) {
+	best := ""
+	for root := range wt.roots {
+		if (p == root || within(root, p)) && len(root) > len(best) {
+			best = root
 		}
 	}
-	return bestID
+	return best, wt.roots[best]
 }
 
 // addTree watches dir and every folder below it that scans read, as far as
 // the budget goes, and counts the folders left unwatched.
-func (wt *watcher) addTree(id int64, dir string) {
+func (wt *watcher) addTree(root, dir string) {
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == dir {
@@ -203,14 +256,14 @@ func (wt *watcher) addTree(id int64, dir string) {
 		if !d.IsDir() {
 			return nil
 		}
-		if p != dir && skipDir(wt.roots[id], p) {
+		if p != dir && skipDir(root, p) {
 			return filepath.SkipDir
 		}
 		if _, ok := wt.dirs[p]; ok {
 			return nil
 		}
 		if wt.blocked {
-			wt.unwatched[id]++
+			wt.unwatched[root]++
 			return nil
 		}
 		cost := 1
@@ -220,17 +273,17 @@ func (wt *watcher) addTree(id int64, dir string) {
 		}
 		if cost > wt.budget {
 			wt.block(errOpenFiles)
-			wt.unwatched[id]++
+			wt.unwatched[root]++
 			return nil
 		}
 		if err := wt.w.Add(p); err != nil {
 			if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) {
 				wt.block(err)
-				wt.unwatched[id]++
+				wt.unwatched[root]++
 			}
 			return nil // unreadable folder: the scheduled scan still covers it
 		}
-		wt.dirs[p] = watched{library: id, cost: cost}
+		wt.dirs[p] = watched{root: root, cost: cost}
 		wt.budget -= cost
 		return nil
 	})
@@ -268,7 +321,9 @@ func (wt *watcher) forget(p string) {
 			_ = wt.w.Remove(d) // already gone when the folder was deleted
 			wt.budget += w.cost
 			delete(wt.dirs, d)
-			libs[w.library] = true
+			if id, ok := wt.roots[w.root]; ok {
+				libs[id] = true
+			}
 		}
 	}
 	wt.blocked = false
@@ -277,11 +332,11 @@ func (wt *watcher) forget(p string) {
 	}
 }
 
-// publish stores the library's watch coverage for the API.
-func (wt *watcher) publish(id int64) WatchStatus {
-	st := WatchStatus{State: "watching", Unwatched: wt.unwatched[id]}
+// folderStatus is how much of one watched library folder is covered.
+func (wt *watcher) folderStatus(root string) WatchStatus {
+	st := WatchStatus{State: "watching", Unwatched: wt.unwatched[root]}
 	for _, w := range wt.dirs {
-		if w.library == id {
+		if w.root == root {
 			st.Folders++
 		}
 	}
@@ -291,6 +346,36 @@ func (wt *watcher) publish(id int64) WatchStatus {
 	case st.Folders == 0:
 		st.State = "off"
 	}
-	wt.s.setWatch(id, st)
+	return st
+}
+
+// publish stores the library's watch coverage, and each of its folders',
+// for the API.
+func (wt *watcher) publish(id int64) WatchStatus { return wt.publishGone(id, nil) }
+
+// publishGone is publish for a library when the folders in gone have just
+// stopped being watched.
+func (wt *watcher) publishGone(id int64, gone []string) WatchStatus {
+	st := WatchStatus{State: "watching"}
+	folders := map[string]WatchStatus{}
+	for root, owner := range wt.roots {
+		if owner != id {
+			continue
+		}
+		f := wt.folderStatus(root)
+		folders[root] = f
+		st.Folders += f.Folders
+		st.Unwatched += f.Unwatched
+	}
+	switch {
+	case st.Unwatched > 0:
+		st.State = "partial"
+	case st.Folders == 0:
+		st.State = "off"
+	case len(folders) < wt.want[id]:
+		// One of the library's folders can't be reached.
+		st.State = "partial"
+	}
+	wt.s.setWatch(id, st, folders, gone)
 	return st
 }

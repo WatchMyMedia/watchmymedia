@@ -339,7 +339,8 @@ func kindFor(libraryType string) arr.Kind {
 
 // Hint returns the TMDB (or, for a Sonarr series without one, the TVDB) ID of
 // the movie or series whose folder holds the file, for the matcher. Zero
-// when no app has the folder.
+// when no app has the folder. lib.Path is the one of the library's folders
+// the file is in.
 func (s *Service) Hint(lib db.Library, filePath string) (tmdbID, tvdbID int) {
 	kind := kindFor(lib.Type)
 	root := localKey(lib.Path)

@@ -26,8 +26,29 @@ func RelPath(libraryRoot, path string) string {
 	return filepath.ToSlash(rel)
 }
 
+// roots are a library's folders. When they can't be read, its first stands
+// in, as for a library of one folder.
+func (m *Matcher) roots(ctx context.Context, lib db.Library) []string {
+	roots, err := library.Roots(ctx, m.q, lib)
+	if err != nil || len(roots) == 0 {
+		return []string{filepath.Clean(lib.Path)}
+	}
+	return roots
+}
+
+// rooted returns lib as read from the folder that holds the first of files
+// (library.At), and the library's folders.
+func (m *Matcher) rooted(ctx context.Context, lib db.Library, files []db.MediaFile) (db.Library, []string) {
+	roots := m.roots(ctx, lib)
+	if len(files) > 0 {
+		lib = library.At(lib, roots, files[0].Path)
+	}
+	return lib, roots
+}
+
 // Folder is the folder that names a file's show or movie, or "" (see
-// parser.MatchFolder).
+// parser.MatchFolder). lib.Path is the one of the library's folders the
+// file is in (library.At).
 func Folder(lib db.Library, f db.MediaFile) string {
 	return parser.MatchFolder(lib.Type, RelPath(lib.Path, f.Path))
 }
@@ -105,6 +126,7 @@ func (m *Matcher) getTV(ctx context.Context, id int) (*tmdb.TVShow, error) {
 // each season's episode count, so a person can tell same-name shows apart
 // before choosing. Movies always line up.
 func (m *Matcher) LineUp(ctx context.Context, lib db.Library, files []db.MediaFile, tmdbID int) (LineUp, error) {
+	lib, _ = m.rooted(ctx, lib, files)
 	out := LineUp{Total: len(files), Seasons: []LineUpSeason{}}
 	if lib.Type != library.TypeTV {
 		out.Found = len(files)
@@ -187,8 +209,9 @@ type GroupResult struct {
 // for it, so files added there later match without a search.
 func (m *Matcher) ApplyGroup(ctx context.Context, lib db.Library, files []db.MediaFile, tmdbID int, remember bool) (GroupResult, error) {
 	var res GroupResult
+	lib, roots := m.rooted(ctx, lib, files)
 	if remember {
-		if folder := sharedFolder(lib, files); folder != "" {
+		if folder := sharedFolder(lib, roots, files); folder != "" {
 			if err := m.q.UpsertMatchOverride(ctx, db.UpsertMatchOverrideParams{LibraryID: lib.ID, Folder: folder, TmdbID: int64(tmdbID)}); err != nil {
 				return res, err
 			}
@@ -241,11 +264,13 @@ func (m *Matcher) ApplyGroup(ctx context.Context, lib db.Library, files []db.Med
 	return res, nil
 }
 
-// sharedFolder is the one folder every file is in, or "".
-func sharedFolder(lib db.Library, files []db.MediaFile) string {
+// sharedFolder is the one folder every file is in, or "". Each file's is
+// measured from the one of the library's folders (roots) it is in, so files
+// of one show folder on two drives share it.
+func sharedFolder(lib db.Library, roots []string, files []db.MediaFile) string {
 	folder := ""
 	for i, f := range files {
-		fo := Folder(lib, f)
+		fo := Folder(library.At(lib, roots, f.Path), f)
 		if fo == "" || (i > 0 && fo != folder) {
 			return ""
 		}

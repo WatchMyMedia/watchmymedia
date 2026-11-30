@@ -77,6 +77,45 @@ func (q *Queries) CountLibraryWatchState(ctx context.Context, libraryID int64) (
 	return i, err
 }
 
+const createLibraryFolder = `-- name: CreateLibraryFolder :one
+INSERT INTO library_folders (library_id, path, position)
+VALUES (?1, ?2,
+    (SELECT COALESCE(MAX(f.position), -1) + 1 FROM library_folders AS f WHERE f.library_id = ?1))
+RETURNING id, library_id, path, position, last_scanned_at, last_scan_error, last_scan_error_at, created_at, updated_at
+`
+
+type CreateLibraryFolderParams struct {
+	LibraryID int64  `json:"library_id"`
+	Path      string `json:"path"`
+}
+
+// Adds a folder after the library's others.
+func (q *Queries) CreateLibraryFolder(ctx context.Context, arg CreateLibraryFolderParams) (LibraryFolder, error) {
+	row := q.db.QueryRowContext(ctx, createLibraryFolder, arg.LibraryID, arg.Path)
+	var i LibraryFolder
+	err := row.Scan(
+		&i.ID,
+		&i.LibraryID,
+		&i.Path,
+		&i.Position,
+		&i.LastScannedAt,
+		&i.LastScanError,
+		&i.LastScanErrorAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const deleteLibraryFolder = `-- name: DeleteLibraryFolder :exec
+DELETE FROM library_folders WHERE id = ?
+`
+
+func (q *Queries) DeleteLibraryFolder(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteLibraryFolder, id)
+	return err
+}
+
 const getLibrary = `-- name: GetLibrary :one
 SELECT id, type, name, path, created_at, updated_at, last_scanned_at, last_scan_error, last_scan_error_at FROM libraries WHERE id = ?
 `
@@ -98,6 +137,27 @@ func (q *Queries) GetLibrary(ctx context.Context, id int64) (Library, error) {
 	return i, err
 }
 
+const getLibraryFolder = `-- name: GetLibraryFolder :one
+SELECT id, library_id, path, position, last_scanned_at, last_scan_error, last_scan_error_at, created_at, updated_at FROM library_folders WHERE id = ?
+`
+
+func (q *Queries) GetLibraryFolder(ctx context.Context, id int64) (LibraryFolder, error) {
+	row := q.db.QueryRowContext(ctx, getLibraryFolder, id)
+	var i LibraryFolder
+	err := row.Scan(
+		&i.ID,
+		&i.LibraryID,
+		&i.Path,
+		&i.Position,
+		&i.LastScannedAt,
+		&i.LastScanError,
+		&i.LastScanErrorAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const hasLibraries = `-- name: HasLibraries :one
 SELECT EXISTS (SELECT 1 FROM libraries)
 `
@@ -107,6 +167,44 @@ func (q *Queries) HasLibraries(ctx context.Context) (bool, error) {
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const listFolders = `-- name: ListFolders :many
+SELECT id, library_id, path, position, last_scanned_at, last_scan_error, last_scan_error_at, created_at, updated_at FROM library_folders ORDER BY library_id, position, id
+`
+
+// Every library's folders, each library's in order.
+func (q *Queries) ListFolders(ctx context.Context) ([]LibraryFolder, error) {
+	rows, err := q.db.QueryContext(ctx, listFolders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LibraryFolder{}
+	for rows.Next() {
+		var i LibraryFolder
+		if err := rows.Scan(
+			&i.ID,
+			&i.LibraryID,
+			&i.Path,
+			&i.Position,
+			&i.LastScannedAt,
+			&i.LastScanError,
+			&i.LastScanErrorAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listLibraries = `-- name: ListLibraries :many
@@ -144,6 +242,126 @@ func (q *Queries) ListLibraries(ctx context.Context) ([]Library, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const listLibraryFolders = `-- name: ListLibraryFolders :many
+SELECT id, library_id, path, position, last_scanned_at, last_scan_error, last_scan_error_at, created_at, updated_at FROM library_folders WHERE library_id = ? ORDER BY position, id
+`
+
+// A library's folders, the first (libraries.path) first.
+func (q *Queries) ListLibraryFolders(ctx context.Context, libraryID int64) ([]LibraryFolder, error) {
+	rows, err := q.db.QueryContext(ctx, listLibraryFolders, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LibraryFolder{}
+	for rows.Next() {
+		var i LibraryFolder
+		if err := rows.Scan(
+			&i.ID,
+			&i.LibraryID,
+			&i.Path,
+			&i.Position,
+			&i.LastScannedAt,
+			&i.LastScanError,
+			&i.LastScanErrorAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const moveLibraryFolder = `-- name: MoveLibraryFolder :exec
+UPDATE library_folders
+SET library_id = ?1,
+    position = (SELECT COALESCE(MAX(f.position), -1) + 1 FROM library_folders AS f WHERE f.library_id = ?1),
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE library_folders.id = ?2
+`
+
+type MoveLibraryFolderParams struct {
+	LibraryID int64 `json:"library_id"`
+	ID        int64 `json:"id"`
+}
+
+// Puts a folder in another library, after that library's own.
+func (q *Queries) MoveLibraryFolder(ctx context.Context, arg MoveLibraryFolderParams) error {
+	_, err := q.db.ExecContext(ctx, moveLibraryFolder, arg.LibraryID, arg.ID)
+	return err
+}
+
+const setLibraryFolderScanError = `-- name: SetLibraryFolderScanError :exec
+UPDATE library_folders
+SET last_scan_error = ?, last_scan_error_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE id = ?
+`
+
+type SetLibraryFolderScanErrorParams struct {
+	LastScanError   *string `json:"last_scan_error"`
+	LastScanErrorAt *string `json:"last_scan_error_at"`
+	ID              int64   `json:"id"`
+}
+
+func (q *Queries) SetLibraryFolderScanError(ctx context.Context, arg SetLibraryFolderScanErrorParams) error {
+	_, err := q.db.ExecContext(ctx, setLibraryFolderScanError, arg.LastScanError, arg.LastScanErrorAt, arg.ID)
+	return err
+}
+
+const setLibraryFolderScannedAt = `-- name: SetLibraryFolderScannedAt :exec
+UPDATE library_folders
+SET last_scanned_at = ?, last_scan_error = NULL, last_scan_error_at = NULL,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE id = ?
+`
+
+type SetLibraryFolderScannedAtParams struct {
+	LastScannedAt *string `json:"last_scanned_at"`
+	ID            int64   `json:"id"`
+}
+
+// A full scan of a folder that finished clears its last error.
+func (q *Queries) SetLibraryFolderScannedAt(ctx context.Context, arg SetLibraryFolderScannedAtParams) error {
+	_, err := q.db.ExecContext(ctx, setLibraryFolderScannedAt, arg.LastScannedAt, arg.ID)
+	return err
+}
+
+const setLibraryFolderUnscanned = `-- name: SetLibraryFolderUnscanned :exec
+UPDATE library_folders
+SET last_scanned_at = NULL, last_scan_error = NULL, last_scan_error_at = NULL,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE id = ?
+`
+
+// A folder that is to be read from the start: its first scan comes again.
+func (q *Queries) SetLibraryFolderUnscanned(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, setLibraryFolderUnscanned, id)
+	return err
+}
+
+const setLibraryPath = `-- name: SetLibraryPath :exec
+UPDATE libraries SET path = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?
+`
+
+type SetLibraryPathParams struct {
+	Path string `json:"path"`
+	ID   int64  `json:"id"`
+}
+
+// Names the library's first folder after its folders changed.
+func (q *Queries) SetLibraryPath(ctx context.Context, arg SetLibraryPathParams) error {
+	_, err := q.db.ExecContext(ctx, setLibraryPath, arg.Path, arg.ID)
+	return err
 }
 
 const setLibraryScanError = `-- name: SetLibraryScanError :exec

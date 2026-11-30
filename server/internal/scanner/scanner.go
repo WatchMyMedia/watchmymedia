@@ -73,12 +73,14 @@ type Scanner struct {
 	// probes holds a slot for each ffprobe running, Workers at most.
 	probes chan struct{}
 
-	mu       sync.Mutex
-	ctx      context.Context
-	states   map[int64]*state
-	watch    map[int64]WatchStatus
-	interval time.Duration
-	retimed  chan struct{}
+	mu     sync.Mutex
+	ctx    context.Context
+	states map[int64]*state
+	watch  map[int64]WatchStatus
+	// folderWatch is the same for each watched folder of a library, by its path.
+	folderWatch map[string]WatchStatus
+	interval    time.Duration
+	retimed     chan struct{}
 	// watchLimit overrides the system's limit on watches, for tests.
 	watchLimit int
 	// watchChanged is signalled when a library's watch status changes, for
@@ -166,7 +168,7 @@ func New(q *db.Queries, p probe.Interface, bus *events.Bus, log *slog.Logger, op
 		opts.Debounce = 5 * time.Second
 	}
 	return &Scanner{q: q, probe: p, bus: bus, log: log, opts: opts, probes: make(chan struct{}, opts.Workers), ctx: context.Background(), states: map[int64]*state{},
-		watch: map[int64]WatchStatus{}, interval: opts.Interval, retimed: make(chan struct{}, 1),
+		watch: map[int64]WatchStatus{}, folderWatch: map[string]WatchStatus{}, interval: opts.Interval, retimed: make(chan struct{}, 1),
 		watchChanged: make(chan struct{}, 1), now: time.Now, after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }}
 }
 
@@ -416,10 +418,65 @@ func (s *Scanner) ScanPaths(ctx context.Context, lib db.Library, paths []string)
 	return s.scan(ctx, lib, pathsScope(paths))
 }
 
+// scan reads each of lib's folders in turn, as a root of its own. A folder
+// that cannot be reached fails alone: its error is kept, its files stay as
+// they are, and the others are read. The scan fails when none could be.
 func (s *Scanner) scan(ctx context.Context, lib db.Library, sc *scope) (ScanFinished, error) {
+	folders, err := library.Folders(ctx, s.q, lib)
+	if err != nil {
+		return ScanFinished{}, err
+	}
+	if len(folders) == 1 {
+		return s.scanFolder(ctx, lib, folders[0], nil, sc)
+	}
+	roots := make([]string, len(folders))
+	for i, f := range folders {
+		roots[i] = filepath.Clean(f.Path)
+	}
+	total := ScanFinished{LibraryID: lib.ID, Partial: true}
+	var firstErr error
+	read := 0
+	for i, f := range folders {
+		sum, err := s.scanFolder(ctx, lib, f, slices.Concat(roots[:i], roots[i+1:]), sc)
+		if ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		read++
+		total.add(sum)
+	}
+	if read == 0 {
+		return total, firstErr
+	}
+	return total, nil
+}
+
+// add counts another folder's scan into a library's.
+func (t *ScanFinished) add(o ScanFinished) {
+	t.Added += o.Added
+	t.Updated += o.Updated
+	t.Unchanged += o.Unchanged
+	t.Reparsed += o.Reparsed
+	t.Missing += o.Missing
+	t.Skipped += o.Skipped
+	t.Failed += o.Failed
+	t.Restored += o.Restored
+	t.DurationMs += o.DurationMs
+	t.Partial = t.Partial && o.Partial
+	t.Announced = t.Announced || o.Announced
+}
+
+// scanFolder reads one of lib's folders. others are the library's other
+// folders, whose files a whole scan of this one leaves alone.
+func (s *Scanner) scanFolder(ctx context.Context, lib db.Library, folder db.LibraryFolder, others []string, sc *scope) (ScanFinished, error) {
 	start := time.Now()
 	token := start.UnixNano() // identifies this scan in media_files.seen_in_scan
-	root := filepath.Clean(lib.Path)
+	root := filepath.Clean(folder.Path)
 	full := sc.full
 	var paths []string
 	if !full {
@@ -438,7 +495,7 @@ func (s *Scanner) scan(ctx context.Context, lib db.Library, sc *scope) (ScanFini
 			return ScanFinished{LibraryID: lib.ID, Partial: true}, nil
 		}
 	}
-	log := s.log.With("library", lib.ID, "path", lib.Path)
+	log := s.log.With("library", lib.ID, "path", root)
 
 	if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
 		msg := "library root is not accessible"
@@ -446,8 +503,8 @@ func (s *Scanner) scan(ctx context.Context, lib db.Library, sc *scope) (ScanFini
 			msg = fmt.Sprintf("library root is not accessible: %v", err)
 		}
 		log.Warn("scan skipped", "reason", msg)
-		s.bus.Publish(events.Event{Type: "scan.failed", Data: ScanFailed{LibraryID: lib.ID, Error: msg}})
-		s.setScanError(ctx, lib.ID, msg)
+		s.bus.Publish(events.Event{Type: "scan.failed", Data: ScanFailed{LibraryID: lib.ID, Folder: root, Error: msg}})
+		s.setScanError(ctx, lib.ID, folder.ID, msg)
 		return ScanFinished{}, errors.New(msg)
 	}
 
@@ -461,15 +518,22 @@ func (s *Scanner) scan(ctx context.Context, lib db.Library, sc *scope) (ScanFini
 		files, paths, err = collectPaths(ctx, root, s.spellPaths(ctx, lib.ID, root, paths))
 	}
 	if err != nil {
-		s.bus.Publish(events.Event{Type: "scan.failed", Data: ScanFailed{LibraryID: lib.ID, Error: err.Error()}})
+		s.bus.Publish(events.Event{Type: "scan.failed", Data: ScanFailed{LibraryID: lib.ID, Folder: root, Error: err.Error()}})
 		if ctx.Err() == nil {
-			s.setScanError(ctx, lib.ID, err.Error())
+			s.setScanError(ctx, lib.ID, folder.ID, err.Error())
 		}
 		return ScanFinished{}, err
 	}
 	have, err := s.knownFiles(ctx, lib.ID, full, paths)
 	if err != nil {
 		return ScanFinished{}, err
+	}
+	// The library's other folders are read by their own scans: what this
+	// one does not find under them is not missing.
+	for p := range have {
+		if slices.ContainsFunc(others, func(o string) bool { _, ok := below(o, p); return ok }) {
+			delete(have, p)
+		}
 	}
 	onDisk := make(map[string]bool, len(files))
 	for _, e := range files {
@@ -484,8 +548,8 @@ func (s *Scanner) scan(ctx context.Context, lib db.Library, sc *scope) (ScanFini
 		s.bus.Publish(events.Event{Type: "scan.started", Data: ScanStarted{LibraryID: lib.ID, Total: total}})
 		defer s.clearProgress(lib.ID)
 	}
-	// After a library's first scan, a new file counts as added when found.
-	firstScan := lib.LastScannedAt == nil
+	// After a folder's first scan, a new file counts as added when found.
+	firstScan := folder.LastScannedAt == nil
 
 	jobs := make(chan job)
 	results := make(chan result)
@@ -615,11 +679,9 @@ func (s *Scanner) scan(ctx context.Context, lib db.Library, sc *scope) (ScanFini
 	}
 	summary.DurationMs = time.Since(start).Milliseconds()
 	if full {
-		if err := s.q.SetLibraryScannedAt(ctx, db.SetLibraryScannedAtParams{LastScannedAt: new(db.FormatTime(time.Now())), ID: lib.ID}); err != nil {
-			log.Error("set scanned_at", "err", err)
-		}
+		s.setScanned(ctx, log, lib.ID, folder.ID)
 		if len(unreadable) > 0 {
-			s.setScanError(ctx, lib.ID, unreadableError(root, unreadable))
+			s.setScanError(ctx, lib.ID, folder.ID, unreadableError(root, unreadable))
 		}
 	}
 
@@ -933,10 +995,45 @@ func collect(ctx context.Context, root, dir string) ([]entry, []string, error) {
 // setScanError keeps why a scan failed on its library, for the web and the
 // apps to show after the scan.failed event is gone. The next full scan that
 // finishes clears it.
-func (s *Scanner) setScanError(ctx context.Context, libraryID int64, msg string) {
-	err := s.q.SetLibraryScanError(ctx, db.SetLibraryScanErrorParams{LastScanError: &msg, LastScanErrorAt: new(db.FormatTime(s.now())), ID: libraryID})
+func (s *Scanner) setScanError(ctx context.Context, libraryID, folderID int64, msg string) {
+	at := new(db.FormatTime(s.now()))
+	if folderID != 0 {
+		if err := s.q.SetLibraryFolderScanError(ctx, db.SetLibraryFolderScanErrorParams{LastScanError: &msg, LastScanErrorAt: at, ID: folderID}); err != nil {
+			s.log.Error("set scan error", "library", libraryID, "folder", folderID, "err", err)
+		}
+	}
+	err := s.q.SetLibraryScanError(ctx, db.SetLibraryScanErrorParams{LastScanError: &msg, LastScanErrorAt: at, ID: libraryID})
 	if err != nil {
 		s.log.Error("set scan error", "library", libraryID, "err", err)
+	}
+}
+
+// setScanned records a whole scan of a folder that finished, which clears
+// the folder's last error and the library's. The library keeps the error
+// of another of its folders that still has one, so a drive that is not
+// mounted goes on showing while the rest scans.
+func (s *Scanner) setScanned(ctx context.Context, log *slog.Logger, libraryID, folderID int64) {
+	now := new(db.FormatTime(time.Now()))
+	if folderID != 0 {
+		if err := s.q.SetLibraryFolderScannedAt(ctx, db.SetLibraryFolderScannedAtParams{LastScannedAt: now, ID: folderID}); err != nil {
+			log.Error("set scanned_at", "folder", folderID, "err", err)
+		}
+	}
+	if err := s.q.SetLibraryScannedAt(ctx, db.SetLibraryScannedAtParams{LastScannedAt: now, ID: libraryID}); err != nil {
+		log.Error("set scanned_at", "err", err)
+	}
+	folders, err := s.q.ListLibraryFolders(ctx, libraryID)
+	if err != nil {
+		log.Error("read folders", "err", err)
+		return
+	}
+	for _, f := range folders {
+		if f.ID != folderID && f.LastScanError != nil {
+			if err := s.q.SetLibraryScanError(ctx, db.SetLibraryScanErrorParams{LastScanError: f.LastScanError, LastScanErrorAt: f.LastScanErrorAt, ID: libraryID}); err != nil {
+				log.Error("keep scan error", "err", err)
+			}
+			return
+		}
 	}
 }
 

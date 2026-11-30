@@ -11,6 +11,7 @@ import (
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/integrations"
+	"watchmymedia/server/internal/library"
 )
 
 // Deleting and replacing files: the Radarr or Sonarr
@@ -272,20 +273,21 @@ func registerDelete(h huma.API, deps Deps) {
 // present files, for a delete.
 func deleteTarget(ctx context.Context, q *db.Queries, typ string, id, season int64) (integrations.DeleteTarget, error) {
 	t := integrations.DeleteTarget{Type: typ}
-	library := func(id int64) error {
+	inLibrary := func(id int64) error {
 		lib, err := q.GetLibrary(ctx, id)
 		if err != nil {
 			return err
 		}
-		t.LibraryID, t.LibraryPath = lib.ID, lib.Path
-		return nil
+		t.LibraryID = lib.ID
+		t.LibraryPaths, err = library.Roots(ctx, q, lib)
+		return err
 	}
 	if typ == "movie" {
 		m, err := q.GetMovie(ctx, id)
 		if err != nil {
 			return t, notFound(err, "movie not found")
 		}
-		if err := library(m.LibraryID); err != nil {
+		if err := inLibrary(m.LibraryID); err != nil {
 			return t, err
 		}
 		t.TMDBID, t.Title = int(m.TmdbID), m.Title
@@ -328,7 +330,7 @@ func deleteTarget(ctx context.Context, q *db.Queries, typ string, id, season int
 	if err != nil {
 		return t, notFound(err, "show not found")
 	}
-	if err := library(show.LibraryID); err != nil {
+	if err := inLibrary(show.LibraryID); err != nil {
 		return t, err
 	}
 	t.TMDBID, t.Title = int(show.TmdbID), show.Title
@@ -460,7 +462,11 @@ func replaceTarget(ctx context.Context, q *db.Queries, fileID int64) (integratio
 	if err != nil {
 		return integrations.ReplaceTarget{}, err
 	}
-	t := integrations.ReplaceTarget{LibraryID: lib.ID, LibraryPath: lib.Path, Path: r.Path}
+	roots, err := library.Roots(ctx, q, lib)
+	if err != nil {
+		return integrations.ReplaceTarget{}, err
+	}
+	t := integrations.ReplaceTarget{LibraryID: lib.ID, LibraryPaths: roots, Path: r.Path}
 	switch {
 	case r.MovieID != nil:
 		t.Type, t.TMDBID, t.Title = "movie", int(deref(r.MovieTmdbID)), deref(r.MovieTitle)

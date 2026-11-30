@@ -559,7 +559,16 @@ func (s *Service) begin(ctx context.Context, r record, resume bool) {
 			r.LibraryID = config.MovieLibraryID
 		}
 	}
-	lib, err := s.q.GetLibrary(ctx, r.LibraryID)
+	// A new recording goes to the folder chosen in the settings; one that
+	// resumes stays in the folder it began in.
+	folder := r.Path
+	if !resume {
+		folder = config.TVPath
+		if r.Kind == "movie" {
+			folder = config.MoviePath
+		}
+	}
+	lib, err := s.libraryAt(ctx, r.LibraryID, folder)
 	if err == nil && ((r.Kind == "movie") != (lib.Type == "movie")) {
 		err = ErrUnavailable
 	}

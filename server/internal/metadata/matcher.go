@@ -398,6 +398,8 @@ func (m *Matcher) matchLibrary(ctx context.Context, lib db.Library, rematch, ann
 	}
 	log := m.log.With("library", lib.ID)
 	log.Info("matching started", "files", total)
+	// Each file is read against the one of the library's folders it is in.
+	roots := m.roots(ctx, lib)
 	m.setProgress(MatchProgress{LibraryID: lib.ID, Total: total})
 	m.bus.Publish(events.Event{Type: "match.started", Data: MatchStarted{LibraryID: lib.ID, Total: total}})
 
@@ -412,7 +414,7 @@ func (m *Matcher) matchLibrary(ctx context.Context, lib db.Library, rematch, ann
 	for i := 0; i < m.opts.Workers; i++ {
 		wg.Go(func() {
 			for f := range jobs {
-				status, err := m.matchFile(ctx, lib, f)
+				status, err := m.matchFile(ctx, library.At(lib, roots, f.Path), f)
 				results <- outcome{file: f, status: status, err: err}
 			}
 		})
@@ -468,6 +470,7 @@ func (m *Matcher) matchLibrary(ctx context.Context, lib db.Library, rematch, ann
 	// folder's other episodes are linked to (see matchEpisode), and they
 	// may have matched in this run, after it.
 	for _, f := range noShows {
+		lib := library.At(lib, roots, f.Path)
 		if _, ok := m.folderShow(ctx, lib, f); !ok {
 			continue
 		}
@@ -1100,6 +1103,7 @@ func (m *Matcher) Search(ctx context.Context, libraryType, query string, year *i
 // the match so automatic runs leave it alone. For shows, season and
 // episodes default to what the file name says.
 func (m *Matcher) Apply(ctx context.Context, lib db.Library, f db.MediaFile, tmdbID int, season *int, episodes []int) error {
+	lib, _ = m.rooted(ctx, lib, []db.MediaFile{f})
 	switch lib.Type {
 	case library.TypeMovie:
 		id, err := m.storeMovie(ctx, lib, tmdbID)

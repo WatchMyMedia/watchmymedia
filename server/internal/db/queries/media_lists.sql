@@ -214,3 +214,7 @@ DELETE FROM user_preferences WHERE user_id = ? AND key = ?;
 -- name: DeleteUserPreferencesByKey :exec
 -- A library was deleted: everyone's layout of its screen goes.
 DELETE FROM user_preferences WHERE key = ?;
+
+-- name: CountUserPreferencesByKey :one
+-- How many people have a layout of a library's screen, which goes with it.
+SELECT COUNT(*) FROM user_preferences WHERE key = ?;

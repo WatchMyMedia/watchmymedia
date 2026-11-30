@@ -1446,7 +1446,7 @@ export interface paths {
         };
         /** Get a library */
         get: operations["getLibrary"];
-        /** Rename a library or move its folder (admin) */
+        /** Rename a library or move its first folder (admin) */
         put: operations["updateLibrary"];
         post?: never;
         /**
@@ -1525,6 +1525,90 @@ export interface paths {
         };
         /** List the video files in a library */
         get: operations["listLibraryFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{id}/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a folder to a library (admin)
+         * @description The folder is read as a root of its own: a show's folder is the top-level folder under it. A title with a file in it and in another of the library's folders is one title. Away from home it needs the password entered again (confirmPassword). From API level 37.
+         */
+        post: operations["addLibraryFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{id}/folders/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What moving folders into a library would do (admin)
+         * @description Counts for the review before moveLibraryFolders. Nothing changes. Folders move together or not at all. From a library of the same type, every folder of it has to move (409 otherwise): its titles join this library's, a title both have becoming one, and it is removed. From a library of the other type, the folder's files are read again as this library's type. From API level 37.
+         */
+        get: operations["planLibraryFolderMove"];
+        put?: never;
+        /**
+         * Move folders into a library (admin)
+         * @description Folders move together or not at all. From a library of the same type, every folder of it has to move (409 otherwise): its titles join this library's, a title both have becoming one, and it is removed. From a library of the other type, the folder's files are read again as this library's type. From API level 37. 409 while a library involved is being scanned or matched. Away from home it needs the password entered again (confirmPassword).
+         */
+        post: operations["moveLibraryFolders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{id}/folders/{folderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a folder from a library (admin)
+         * @description Files on disk are untouched. The folder's files leave the library; a title with no file in another of its folders is removed, with the watch history on it. 409 for the library's only folder: remove the library instead. Away from home it needs the password entered again (confirmPassword). From API level 37.
+         */
+        delete: operations["removeLibraryFolder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{id}/folders/{folderId}/removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What removing a folder from a library would remove (admin)
+         * @description Counts for the dialog before removeLibraryFolder. Nothing changes. 409 for the library's only folder. From API level 37.
+         */
+        get: operations["getLibraryFolderRemoval"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4672,6 +4756,10 @@ export interface components {
         AdaptiveStream: {
             renditions: components["schemas"]["AdaptiveRendition"][];
         };
+        AddLibraryFolderInputBody: {
+            /** @description A folder on the server, as checkPath and browseFolders give it. */
+            path: string;
+        };
         AddPasskeyInputBody: {
             ceremony: string;
             /** @description The browser's PublicKeyCredential, as its toJSON() gives it. */
@@ -5994,6 +6082,8 @@ export interface components {
              * @description Video files currently present.
              */
             fileCount: number;
+            /** @description The folders the library reads, the first (path) first. A title with files in more than one is one title. From API level 37. */
+            folders?: components["schemas"]["LibraryFolder"][];
             /**
              * Format: int64
              * @description Library ID.
@@ -6016,7 +6106,7 @@ export interface components {
             missingCount: number;
             /** @example Movies */
             name: string;
-            /** @description Root folder of the library on the server. */
+            /** @description The library's folder on the server: its first, when it has several (folders). */
             path: string;
             /**
              * Format: int64
@@ -6106,8 +6196,122 @@ export interface components {
             /** @description By name. */
             items: components["schemas"]["LibraryCollection"][];
         };
+        LibraryFolder: {
+            /**
+             * Format: int64
+             * @description Video files present in it, without trailers. Only with folderCounts.
+             */
+            fileCount?: number;
+            /**
+             * Format: int64
+             * @description Folder ID.
+             */
+            id: number;
+            /** @description Why the last scan of this folder failed, such as a drive that is not mounted. Its files stay as they were, and the library's other folders are scanned all the same. */
+            lastScanError?: string;
+            /** Format: date-time */
+            lastScanErrorAt?: string;
+            /**
+             * Format: date-time
+             * @description When a whole scan of this folder last finished.
+             */
+            lastScannedAt?: string;
+            /** @description The folder on the server. */
+            path: string;
+            /** @description How much of this folder the watcher covers. */
+            watch?: components["schemas"]["WatchStatus"];
+        };
+        LibraryFolderMove: {
+            /**
+             * Format: int64
+             * @description Movies or shows only the moving folders have, which move as they are.
+             */
+            arrive: number;
+            /**
+             * Format: int64
+             * @description With reread: episodes that lose a file.
+             */
+            episodesGone: number;
+            /**
+             * Format: int64
+             * @description Files that change library. Nothing on disk is moved or renamed, and each file keeps its downloads, subtitles and skip markers.
+             */
+            files: number;
+            /** @description The folders that move. */
+            folders: string[];
+            /**
+             * Format: int64
+             * @description Movies or shows both libraries have, which become one with the files of both.
+             */
+            inBoth: number;
+            /**
+             * Format: int64
+             * @description People who arranged rows on a removed library's page. The library moved into keeps its own.
+             */
+            layouts: number;
+            /** @description The library the folders move into. */
+            library: components["schemas"]["LibraryRef"];
+            /**
+             * Format: int64
+             * @description With reread: watched marks and resume points on the titles that are removed.
+             */
+            marksGone: number;
+            /**
+             * Format: int64
+             * @description With reread: people those marks belong to.
+             */
+            peopleLosing: number;
+            /**
+             * Format: int64
+             * @description People with a watched mark or resume point on both copies of a title in inBoth. The one further along is kept: finished over unfinished, then the later.
+             */
+            peopleWithBoth: number;
+            /** @description Libraries left with no folder, which are removed with their name, the rows people arranged on their pages and where their requests go. */
+            removed: components["schemas"]["LibraryRef"][];
+            /** @description A folder comes from a library of the other type: its files are read again as this library's type, and wait to be matched. */
+            reread: boolean;
+            /**
+             * Format: int64
+             * @description With reread: movies or shows no file is left of, which are removed.
+             */
+            titlesGone: number;
+        };
+        LibraryFolderRemoval: {
+            /**
+             * Format: int64
+             * @description TV: episodes that lose a file.
+             */
+            episodes: number;
+            /**
+             * Format: int64
+             * @description Video files indexed from the folder. The files on disk are not touched.
+             */
+            files: number;
+            /**
+             * Format: int64
+             * @description Watched marks and resume points on the titles that are removed, everyone's.
+             */
+            marks: number;
+            /**
+             * Format: int64
+             * @description People those marks belong to.
+             */
+            people: number;
+            /**
+             * Format: int64
+             * @description Movies or shows no file is left of once the folder is gone, which are removed. A title with a file in another of the library's folders stays.
+             */
+            titles: number;
+        };
         LibraryList: {
             items: components["schemas"]["Library"][];
+        };
+        LibraryRef: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @enum {string} */
+            type: "movie" | "tv";
         };
         LibraryRemoval: {
             /**
@@ -7463,6 +7667,10 @@ export interface components {
             monitored: boolean;
             /** Format: int64 */
             season: number;
+        };
+        MoveLibraryFoldersInputBody: {
+            /** @description Folder IDs. */
+            folders: number[] | null;
         };
         Movie: {
             backdropPath?: string;
@@ -9208,6 +9416,8 @@ export interface components {
         };
         ScanFailed: {
             error: string;
+            /** @description The one of the library's folders that could not be read. The library's other folders are scanned all the same. */
+            folder?: string;
             /** Format: int64 */
             libraryId: number;
         };
@@ -13714,7 +13924,10 @@ export interface operations {
     };
     listLibraries: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Also count each folder's files (folders[].fileCount), for the page that lists folders. From API level 37. */
+                folderCounts?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14004,6 +14217,179 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MediaFileList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    addLibraryFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Library ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddLibraryFolderInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    planLibraryFolderMove: {
+        parameters: {
+            query: {
+                /** @description Folder IDs, comma separated. */
+                folders: number[] | null;
+            };
+            header?: never;
+            path: {
+                /** @description The library the folders would move into. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFolderMove"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    moveLibraryFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The library the folders move into. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveLibraryFoldersInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFolderMove"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeLibraryFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Library ID. */
+                id: number;
+                /** @description Folder ID, as the library's folders list it. */
+                folderId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getLibraryFolderRemoval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Library ID. */
+                id: number;
+                /** @description Folder ID, as the library's folders list it. */
+                folderId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFolderRemoval"];
                 };
             };
             /** @description Error */

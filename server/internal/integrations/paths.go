@@ -5,6 +5,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -65,6 +66,24 @@ func localKey(p string) string { return slashed(filepath.ToSlash(p)) }
 
 // inside reports whether the server path p is in the folder dir.
 func inside(dir, p string) bool { return under(localKey(dir), localKey(p)) }
+
+// insideAny reports whether the server path p is in one of a library's
+// folders.
+func insideAny(dirs []string, p string) bool {
+	return slices.ContainsFunc(dirs, func(dir string) bool { return inside(dir, p) })
+}
+
+// rootKey is the one of a library's folders that holds the server path p,
+// as a key, or "" when none does. A walk up from a file stops there.
+func rootKey(dirs []string, p string) string {
+	best := ""
+	for _, dir := range dirs {
+		if k := localKey(dir); inside(dir, p) && len(k) > len(best) {
+			best = k
+		}
+	}
+	return best
+}
 
 // suggest proposes mappings for an app's root folders that the paths as
 // given do not put inside any library: a root folder whose last name is a

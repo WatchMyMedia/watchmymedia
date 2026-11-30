@@ -56,6 +56,12 @@ SELECT id, path, size, mtime, status, parsed, hdr, dv_profile, extra_kind,
 FROM media_files
 WHERE library_id = ?;
 
+-- name: ListLibraryPresentPaths :many
+-- Where a library's present files are, without trailers, to count them by
+-- the folder they are in. The library index finds them; the path is early
+-- in each row, before the probe.
+SELECT path FROM media_files WHERE library_id = ? AND status = 'present' AND extra_kind IS NULL;
+
 -- name: ListScanFilesUnder :many
 -- The same for one path: the file at it, or every file below it. lo and hi
 -- bound the path range below it (path + separator, path + the next byte), so
