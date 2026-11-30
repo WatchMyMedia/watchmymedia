@@ -40,7 +40,11 @@ func TestLibraryMoveQueriesUseIndexes(t *testing.T) {
 		"FoldMovieFiles":                  {foldMovieFiles, []string{"media_files_movie_idx (movie_id=?)", "media_files_extra_of_idx (extra_of=?)"}},
 		"FoldShowHistory":                 {foldShowHistory, []string{"history_items_show_idx (show_id=?)"}},
 		"FoldEpisodeArrivals":             {foldEpisodeArrivals, []string{"episode_arrivals_episode_id_idx (episode_id=?)"}},
-		"FoldPlexHistory":                 {foldPlexHistory, []string{"plex_history_item_idx (item_type=? AND item_id=?)"}},
+		// One pass over the table, each row looked up among the folds by its key.
+		"FoldPlexHistory":      {foldPlexHistory, []string{"(item_type=? AND from_id=?)"}},
+		"FoldPlexRunScope":     {foldPlexRunScope, []string{"(item_type=? AND from_id=?)"}},
+		"FoldProblems":         {foldProblems, []string{"(item_type=? AND from_id=?)"}},
+		"FoldOfflineDownloads": {foldOfflineDownloads, []string{"(item_type=? AND from_id=?)"}},
 	} {
 		plan := queryPlan(t, conn, name, c.query)
 		all := strings.Join(plan, "\n  ")

@@ -269,6 +269,9 @@ func foldMovies(ctx context.Context, q *db.Queries, arg db.ListMoviePairsParams)
 		}
 		moves = append(moves, watchstate.Move{From: p.FromID, To: p.ToID})
 	}
+	if err := followFolds(ctx, q); err != nil {
+		return 0, err
+	}
 	if err := watchstate.Fold(ctx, q, watchstate.Movie, moves); err != nil {
 		return 0, err
 	}
@@ -323,6 +326,9 @@ func foldShows(ctx context.Context, q *db.Queries, arg db.ListShowPairsParams) (
 			return 0, err
 		}
 	}
+	if err := followFolds(ctx, q); err != nil {
+		return 0, err
+	}
 	if err := watchstate.Fold(ctx, q, watchstate.Episode, moves); err != nil {
 		return 0, err
 	}
@@ -373,10 +379,9 @@ func foldSeason(ctx context.Context, q *db.Queries, from, to, show int64) ([]wat
 	return moves, nil
 }
 
-// foldItem carries what is kept by a movie's or an episode's id, other
-// than its watch state, to the copy that stays: its history (the kept
-// copy's own entry takes the plays when it has one), reported problems,
-// downloads and what was imported from Plex.
+// foldItem carries a movie's or an episode's history to the copy that
+// stays (the kept copy's own entry takes the plays when it has one), and
+// notes the fold for followFolds.
 func foldItem(ctx context.Context, q *db.Queries, itemType string, from, to int64) error {
 	entry, err := q.GetHistoryItemID(ctx, db.GetHistoryItemIDParams{ItemType: itemType, ItemID: from})
 	switch {
@@ -397,17 +402,19 @@ func foldItem(ctx context.Context, q *db.Queries, itemType string, from, to int6
 			return err
 		}
 	}
-	ids := db.FoldProblemsParams{ItemType: itemType, FromID: from, ToID: to}
-	if err := q.FoldProblems(ctx, ids); err != nil {
-		return err
+	return q.AddMoveFold(ctx, db.AddMoveFoldParams{ItemType: itemType, FromID: from, ToID: to})
+}
+
+// followFolds carries what else is kept by a folded title's id, in tables
+// with no index by it: reported problems, downloads and what was imported
+// from Plex. Each is read once for every fold noted, however many.
+func followFolds(ctx context.Context, q *db.Queries) error {
+	for _, follow := range []func(context.Context) error{q.FoldProblems, q.FoldOfflineDownloads, q.FoldPlexHistory, q.FoldPlexRunScope, q.ClearMoveFolds} {
+		if err := follow(ctx); err != nil {
+			return err
+		}
 	}
-	if err := q.FoldOfflineDownloads(ctx, db.FoldOfflineDownloadsParams(ids)); err != nil {
-		return err
-	}
-	if err := q.FoldPlexHistory(ctx, db.FoldPlexHistoryParams{ItemType: itemType, FromID: &from, ToID: &to}); err != nil {
-		return err
-	}
-	return q.FoldPlexRunScope(ctx, db.FoldPlexRunScopeParams(ids))
+	return nil
 }
 
 // rereadBatch is how many files one statement names.

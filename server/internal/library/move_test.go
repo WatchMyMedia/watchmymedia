@@ -181,6 +181,20 @@ func TestMoveCombinesMovieLibraries(t *testing.T) {
 	_, err = w.conn.ExecContext(w.ctx, `INSERT INTO media_lists (screen, name, source_kind, params, media_type) VALUES ('home', 'New in 4K', 'library', json_object('libraryId', ?, 'sort', 'added'), 'movie')`, uhd.ID)
 	w.must(err)
 
+	// A problem reported on the 4K copy, a download of it, and what a Plex
+	// import recorded for it: all kept by the film's id.
+	for _, q := range []string{
+		`INSERT INTO problems (user_id, item_type, item_id, kind) VALUES (?1, 'movie', ?2, 'video')`,
+		`INSERT INTO offline_downloads (public_id, user_id, device_key, item_type, item_id, file_size, file_mtime, mode, request) VALUES ('d1', ?1, 'k', 'movie', ?2, 1, 'x', 'direct', '{}')`,
+		`INSERT INTO plex_connections (id, machine_identifier, origin, owner_plex_id) VALUES (1, 'm', 'http://plex.test', 1)`,
+		`INSERT INTO plex_sync_runs (id, connection_id, generation, machine_identifier, source_epoch, status, started_at) VALUES (1, 1, 1, 'm', 'e', 'complete', '2026-01-01')`,
+		`INSERT INTO plex_history_events (machine_identifier, source_epoch, user_id, plex_user_id, source_key, fingerprint, item_type, item_id, title, viewed_at, imported_at) VALUES ('m', 'e', ?1, 1, 'k', 'f', 'movie', ?2, 'Heat', 'x', 'x')`,
+		`INSERT INTO plex_run_scope (run_id, user_id, plex_user_id, kind, section_id, section_uuid, remote_key, fingerprint, item_type, item_id, library_id, tmdb_id, season, episode, category) VALUES (1, ?1, 1, 'watched', 1, 'u', 'k', 'f', 'movie', ?2, ?3, 949, 0, 0, 'c')`,
+	} {
+		_, err := w.conn.ExecContext(w.ctx, q, ana.ID, heat4k.ID, uhd.ID)
+		w.must(err)
+	}
+
 	moving := []int64{w.firstFolder(uhd).ID}
 	check := func(plan MovePlan, what string) {
 		t.Helper()
@@ -261,6 +275,17 @@ func TestMoveCombinesMovieLibraries(t *testing.T) {
 	}
 	if n := w.count(`SELECT COUNT(*) FROM match_overrides WHERE library_id = ? AND folder = 'Blade Runner'`, movies.ID); n != 1 {
 		t.Error("a match fixed by hand did not come over")
+	}
+	for _, table := range []string{"problems", "offline_downloads", "plex_history_events", "plex_run_scope"} {
+		if n := w.count(`SELECT COUNT(*) FROM `+table+` WHERE item_type = 'movie' AND item_id = ?`, heat.ID); n != 1 {
+			t.Errorf("%s does not name the film that was kept", table)
+		}
+	}
+	if n := w.count(`SELECT COUNT(*) FROM plex_run_scope WHERE library_id = ?`, movies.ID); n != 1 {
+		t.Error("a Plex run's scope still names the library that went")
+	}
+	if n := w.count(`SELECT COUNT(*) FROM library_move_folds`); n != 0 {
+		t.Errorf("%d folds were left noted after the move", n)
 	}
 	if n := w.count(`SELECT COUNT(*) FROM live_tv_recordings WHERE json_extract(data, '$.LibraryID') = ? AND json_extract(data, '$.Kind') = 'movie'`, movies.ID); n != 1 {
 		t.Error("a recording does not name the library its file is in now")
@@ -458,16 +483,16 @@ func TestMoveKnowsEveryColumnThatNamesATitle(t *testing.T) {
 		"movie_cast.movie_id":           "goes with the folded movie; the kept one has its own",
 		"movie_tags.movie_id":           "goes with the folded movie; the kept one has its own",
 		"movies.library_id":             "MoveLibraryMovies",
-		"offline_downloads.item_id":     "FoldOfflineDownloads",
+		"offline_downloads.item_id":     "followFolds (FoldOfflineDownloads)",
 		"plays.history_item_id":         "FoldHistoryPlays",
 		"plays.library_id":              "MoveLibraryPlays",
 		"plays.show_id":                 "SyncLibraryPlayShows",
 		"plex_exclusions.item_id":       "watchstate.Fold",
-		"plex_history_events.item_id":   "FoldPlexHistory",
+		"plex_history_events.item_id":   "followFolds (FoldPlexHistory)",
 		"plex_library_links.library_id": "MoveLibraryPlexLinks",
-		"plex_run_scope.item_id":        "FoldPlexRunScope",
+		"plex_run_scope.item_id":        "followFolds (FoldPlexRunScope)",
 		"plex_run_scope.library_id":     "MoveLibraryPlexScope",
-		"problems.item_id":              "FoldProblems",
+		"problems.item_id":              "followFolds (FoldProblems)",
 		"season_maps.library_id":        "CopySeasonMaps",
 		"seasons.show_id":               "MoveSeasonToShow",
 		"show_cast.show_id":             "goes with the folded show; the kept one has its own",

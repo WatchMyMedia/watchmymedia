@@ -84,17 +84,36 @@ UPDATE plays
 SET show_id = (SELECT h.show_id FROM history_items AS h WHERE h.id = plays.history_item_id)
 WHERE plays.library_id = sqlc.arg(library_id) AND plays.item_type = 'episode';
 
+-- name: ClearMoveFolds :exec
+DELETE FROM library_move_folds;
+
+-- name: AddMoveFold :exec
+-- A movie or an episode that became part of another.
+INSERT INTO library_move_folds (item_type, from_id, to_id) VALUES (?, ?, ?);
+
+-- The tables below keep a movie's or an episode's id and have no index by
+-- it. Each follows every folded title in one pass, looking each row up in
+-- library_move_folds by its key.
+
 -- name: FoldProblems :exec
-UPDATE problems SET item_id = sqlc.arg(to_id) WHERE item_type = sqlc.arg(item_type) AND item_id = sqlc.arg(from_id);
+UPDATE problems
+SET item_id = (SELECT f.to_id FROM library_move_folds AS f WHERE f.item_type = problems.item_type AND f.from_id = problems.item_id)
+WHERE EXISTS (SELECT 1 FROM library_move_folds AS f WHERE f.item_type = problems.item_type AND f.from_id = problems.item_id);
 
 -- name: FoldOfflineDownloads :exec
-UPDATE offline_downloads SET item_id = sqlc.arg(to_id) WHERE item_type = sqlc.arg(item_type) AND item_id = sqlc.arg(from_id);
+UPDATE offline_downloads
+SET item_id = (SELECT f.to_id FROM library_move_folds AS f WHERE f.item_type = offline_downloads.item_type AND f.from_id = offline_downloads.item_id)
+WHERE EXISTS (SELECT 1 FROM library_move_folds AS f WHERE f.item_type = offline_downloads.item_type AND f.from_id = offline_downloads.item_id);
 
 -- name: FoldPlexHistory :exec
-UPDATE plex_history_events SET item_id = sqlc.arg(to_id) WHERE item_type = sqlc.arg(item_type) AND item_id = sqlc.arg(from_id);
+UPDATE plex_history_events
+SET item_id = (SELECT f.to_id FROM library_move_folds AS f WHERE f.item_type = plex_history_events.item_type AND f.from_id = plex_history_events.item_id)
+WHERE EXISTS (SELECT 1 FROM library_move_folds AS f WHERE f.item_type = plex_history_events.item_type AND f.from_id = plex_history_events.item_id);
 
 -- name: FoldPlexRunScope :exec
-UPDATE plex_run_scope SET item_id = sqlc.arg(to_id) WHERE item_type = sqlc.arg(item_type) AND item_id = sqlc.arg(from_id);
+UPDATE plex_run_scope
+SET item_id = (SELECT f.to_id FROM library_move_folds AS f WHERE f.item_type = plex_run_scope.item_type AND f.from_id = plex_run_scope.item_id)
+WHERE EXISTS (SELECT 1 FROM library_move_folds AS f WHERE f.item_type = plex_run_scope.item_type AND f.from_id = plex_run_scope.item_id);
 
 -- name: MoveLibraryFiles :execrows
 -- Everything else of the library that moves takes the other's id.
