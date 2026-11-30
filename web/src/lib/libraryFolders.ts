@@ -157,6 +157,11 @@ export function dropKind(from: Pick<Library, 'id' | 'type'>, onto: Pick<Library,
   return from.type === onto.type ? 'same' : 'other'
 }
 
+/** Said above the libraries while a folder is held. */
+export function heldWords(path: string) {
+  return `Moving ${path}. Drop it on a library, or press Escape to put it back.`
+}
+
 /** Said in a library while a folder is held over the page. */
 export function dropHint(path: string, from: Pick<Library, 'id' | 'type'>, onto: Pick<Library, 'id' | 'type' | 'name'>) {
   const kind = dropKind(from, onto)
@@ -248,6 +253,11 @@ export type MoveWords = {
   cancel: string
   /** The move takes titles and marks with it: its button is drawn as a remove's. */
   danger: boolean
+}
+
+/** The task's name: in the breadcrumb, and the review's title until the server has said what changes. */
+export function moveCrumb(type: LibraryType, folders: number, combine = false) {
+  return combine ? `One ${libraryLabel(type)} library` : folders === 1 ? 'Move a folder' : 'Move folders'
 }
 
 /** What every move within a type says changes, from the server's counts. */
@@ -342,7 +352,7 @@ export function moveWords(plan: Move, context: MoveContext = {}): MoveWords {
       })
     }
     return {
-      crumb: one ? 'Move a folder' : 'Move folders',
+      crumb: moveCrumb(type, plan.folders.length),
       title: `Move ${subject} into ${name}?`,
       lede: `${fromName ? `${one ? 'The folder is' : 'The folders are'} in ${fromName} today, so ${one ? 'its' : 'their'} files are read as ${w.files}` : `${one ? 'The folder’s' : 'The folders’'} files are read as ${w.files} today`}. In ${name} they are read again, as ${k.readAs}.`,
       warning: plan.marksGone > 0
@@ -377,7 +387,7 @@ export function moveWords(plan: Move, context: MoveContext = {}): MoveWords {
     const joining = plan.folders.length > 3 ? `${plan.folders.length.toLocaleString()} folders join it.` : `${listed(plan.folders)} ${one ? 'joins' : 'join'} it.`
     const files = context.into ? `, ${fileCount(context.into.files + plan.files)}` : ''
     return {
-      crumb: `One ${libraryLabel(type)} library`,
+      crumb: moveCrumb(type, plan.folders.length, true),
       title: `Put your ${total.toLocaleString()} ${k.folders} folders in one library?`,
       lede: `${libraryLabel(type)} then lists every ${type === 'tv' ? 'show' : 'movie'}, on every device. Nothing has moved yet.`,
       warning: null,
@@ -389,7 +399,7 @@ export function moveWords(plan: Move, context: MoveContext = {}): MoveWords {
     }
   }
   return {
-    crumb: one ? 'Move a folder' : 'Move folders',
+    crumb: moveCrumb(type, plan.folders.length),
     title: `Move ${subject} into ${name}?`,
     lede: 'Nothing has moved yet. This is what happens when you confirm.',
     warning: null,
@@ -451,6 +461,16 @@ export function movedWords(done: Move, context: MoveContext = {}): MovedWords {
     ].filter(Boolean),
     open,
   }
+}
+
+/** Said on the finished screen while a type is still in several libraries, before the link that puts it in one. */
+export function stillSplitWords(step: Extract<HubStep, { kind: 'combine' }>) {
+  return `Your ${KIND[step.type].yours} are still in ${step.libraries.length.toLocaleString()} libraries.`
+}
+
+/** The way past a folder that can't leave its library's others: all of them, together. */
+export function togetherWords(library: Pick<Library, 'name'>, folders: number) {
+  return `Move ${folders === 2 ? 'both' : `all ${inWords(folders)}`} of ${possessive(library.name)} folders together`
 }
 
 export type MoveRefusal = Refusal & {
@@ -534,7 +554,7 @@ export function folderRemoveRefusal(error: unknown, path: string, library: strin
   if (error instanceof Error && error.name === 'ConfirmationCancelled') return null
   if (error instanceof ApiError && error.status === 404) return { title: `${path} is already gone`, body: 'Someone else removed it. Nothing more to do.', gone: true }
   if (error instanceof ApiError && error.status === 409 && /only folder/.test(error.message)) {
-    return { title: `${path} is ${possessive(library)} only folder`, body: 'A library keeps at least one folder, so nothing was removed. To take it away, remove the library.', gone: true }
+    return { title: `${path} is ${possessive(library)} only folder`, body: 'A library keeps at least one folder, so nothing was removed. To take it away, remove the library.' }
   }
   if (error instanceof ApiError && error.status === 409 && /being (scanned|matched)/.test(error.message)) {
     const scanning = /being scanned/.test(error.message)
@@ -559,6 +579,26 @@ export function joinWords(lib: Pick<Library, 'name' | 'type' | 'path' | 'folders
     joins: `${lib.name} · ${counted(foldersOf(lib).length || 1, 'folder')} today, ${lib.fileCount > 0 ? fileCount(lib.fileCount) : 'no files yet'}`,
     /** Added to a folder check that found files. */
     found: tv ? `Shows ${lib.name} already has get the episodes of both folders.` : `Films ${lib.name} already has will show as a second version of the same film.`,
+  }
+}
+
+/** Under each choice of Movies or TV: the library a folder of that type joins, or that it becomes the type's library. */
+export function joinNote(type: LibraryType, libraries: readonly Library[]) {
+  const joins = libraries.find((l) => l.type === type)
+  return joins ? `Joins ${joins.name}, beside ${folderPaths(joins)}.` : `Becomes your ${libraryLabel(type)} library.`
+}
+
+/**
+ * The Added screen. A folder that joined a library says where it is now; a
+ * type's first folder made its library, which is new in the top bar. `lib`
+ * is the library as the list has it since.
+ */
+export function addedWords(added: { name: string; path: string; joined?: boolean }, lib?: Pick<Library, 'name' | 'type' | 'path' | 'folders' | 'fileCount'>) {
+  const watched = 'The folder is watched: new files show up within a minute.'
+  if (!added.joined) return { title: `${added.name} is added`, changed: [`${added.name} is in the top bar and on Home for everyone.`, watched] }
+  return {
+    title: `${added.path} is in ${added.name}`,
+    changed: [lib ? `${added.name} now reads ${counted(foldersOf(lib).length || 1, 'folder')}.` : '', lib ? joinWords(lib).found : '', watched].filter(Boolean),
   }
 }
 

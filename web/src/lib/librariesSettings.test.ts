@@ -89,17 +89,22 @@ describe('Add a folder: a type that has a library', () => {
     expect(joinsLibrary(null, [movies])).toBeNull()
   })
   it('has no Name step when the folder joins a library', () => {
-    expect(addSteps('movie', [movies])).toBe(ADD_FOLDER_STEPS)
-    expect(addSteps('tv', [movies])).toBe(ADD_STEPS)
+    expect(addSteps(typed, [movies])).toBe(ADD_FOLDER_STEPS)
+    expect(addSteps({ type: 'tv', added: null }, [movies])).toBe(ADD_STEPS)
     expect(ADD_FOLDER_STEPS.map((s) => [s.key, !!s.guarded])).toEqual([['type', false], ['folder', true], ['added', false]])
   })
   it('shows the shorter steps before a type is chosen only when either would join', () => {
-    expect(addSteps(null, [movies, shows])).toBe(ADD_FOLDER_STEPS)
-    expect(addSteps(null, [movies])).toBe(ADD_STEPS)
-    expect(addSteps(null, [])).toBe(ADD_STEPS)
+    expect(addSteps(emptyAddDraft(), [movies, shows])).toBe(ADD_FOLDER_STEPS)
+    expect(addSteps(emptyAddDraft(), [movies])).toBe(ADD_STEPS)
+    expect(addSteps(emptyAddDraft(), [])).toBe(ADD_STEPS)
+  })
+  it('keeps the steps that made a library once it is in the list', () => {
+    const made = { type: 'tv' as const, added: { id: 3, name: 'TV Shows', path: '/media/tv' } }
+    expect(addSteps(made, [movies, shows])).toBe(ADD_STEPS)
+    expect(addSteps({ ...made, added: { ...made.added, joined: true } }, [movies, shows])).toBe(ADD_FOLDER_STEPS)
   })
   it('starts on Folder from a library’s own page', () => {
-    expect(addSteps(null, [movies], other)).toBe(ADD_TO_LIBRARY_STEPS)
+    expect(addSteps(emptyAddDraft(), [movies], other)).toBe(ADD_TO_LIBRARY_STEPS)
     expect(ADD_TO_LIBRARY_STEPS.map((s) => s.key)).toEqual(['folder', 'added'])
     expect(addFlowStep(typed, undefined, ADD_TO_LIBRARY_STEPS).step.key).toBe('folder')
     expect(addFlowStep(checked, 'added', ADD_TO_LIBRARY_STEPS).step.key).toBe('folder')

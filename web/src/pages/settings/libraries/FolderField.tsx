@@ -18,13 +18,15 @@ type PathCheck = components['schemas']['PathCheck']
  * The check runs when a folder is picked, when the field is
  * left, and from Check again; one result shows at a time.
  */
-export function FolderField({ type, path, onPath, folder, label = 'Server folder', error, children }: {
+export function FolderField({ type, path, onPath, folder, label = 'Server folder', error, actions, children }: {
   type: LibraryType
   path: string
   onPath: (path: string) => void
-  folder: ReturnType<typeof useFolderCheck>
+  folder: Pick<ReturnType<typeof useFolderCheck>, 'check' | 'checking' | 'failed' | 'run' | 'clear'>
   label?: string
   error?: ReactNode
+  /** More buttons beside Browse…, such as Remove for a folder that can be taken away. */
+  actions?: ReactNode
   children?: ReactNode
 }) {
   const platform = useQuery(serverQuery).data?.platform
@@ -53,6 +55,7 @@ export function FolderField({ type, path, onPath, folder, label = 'Server folder
           </Field>
         </div>
         <Button onClick={() => setPicking(true)}>Browse…</Button>
+        {actions}
       </div>
       <div className="mt-4 space-y-3" aria-live="polite">
         {folder.checking && <p className="text-sm text-neutral-400">Checking {path.trim()}…</p>}
@@ -83,8 +86,10 @@ export function FolderField({ type, path, onPath, folder, label = 'Server folder
  * the folder above one show's folder; `onChooseTV` goes back to Type.
  * `install` is ServerInfo.install: a package install's server runs as its
  * own user, so a folder it can't read gets that user's name and a command.
+ * `found` is added when the folder has files: what joining a library that
+ * is there already does with them.
  */
-export function FolderResultMessage({ type, check, platform, install, onRecheck, onUseParent, onChooseTV, editing }: {
+export function FolderResultMessage({ type, check, platform, install, onRecheck, onUseParent, onChooseTV, editing, found }: {
   type: LibraryType
   check: PathCheck
   platform?: string
@@ -94,6 +99,7 @@ export function FolderResultMessage({ type, check, platform, install, onRecheck,
   onChooseTV?: () => void
   /** On Name and folder, where the type is set. */
   editing?: boolean
+  found?: string
 }) {
   const r: FolderResult = folderResult(type, check)
   const path = check.path
@@ -154,7 +160,7 @@ export function FolderResultMessage({ type, check, platform, install, onRecheck,
   }
   return (
     <Message tone="ok" title={`Found ${videoCount(r.count, r.truncated)}`}>
-      {editing ? 'The folder can be read.' : `The folder can be read and looks like a ${type === 'tv' ? 'TV Shows' : 'Movies'} folder.`}
+      {editing ? 'The folder can be read.' : `The folder can be read and looks like a ${type === 'tv' ? 'TV Shows' : 'Movies'} folder.`}{found ? ` ${found}` : ''}
     </Message>
   )
 }

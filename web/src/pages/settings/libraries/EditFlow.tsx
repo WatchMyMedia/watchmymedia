@@ -7,6 +7,7 @@ import { Field, LoadingRows, Message, fieldInput } from '../../../components/set
 import { LeaveCheck } from '../../../components/settings/Dialogs'
 import { useGo } from '../../../components/settings/hooks'
 import { libraryRefusal, type Refusal } from '../../../lib/librariesSettings'
+import { foldersOf } from '../../../lib/libraryFolders'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { FolderField, FolderResultMessage } from './FolderField'
 import { useFolderCheck } from './useFolderCheck'
@@ -17,7 +18,9 @@ import type { components } from '../../../api/schema'
 type Library = components['schemas']['Library']
 
 /** Name and folder: a one-step task with Cancel and Save.
- * Only a folder change asks for the password away from home. */
+ * Only a folder change asks for the password away from home. A library of
+ * several folders is only renamed here: its folders are added and removed
+ * on its page, and the change this saves is to the name and the first folder. */
 export function EditLibraryFlow({ id }: { id: number }) {
   const libraries = useQuery(librariesQuery)
   const lib = libraries.data?.items.find((l) => l.id === id)
@@ -51,11 +54,13 @@ function EditForm({ lib }: { lib: Library }) {
   const [saved, setSaved] = useState(false)
   useEffect(() => { if (saved) go(page, { replace: true }) }, [go, page, saved])
   const folder = useFolderCheck()
-  const folderChanged = path.trim() !== lib.path
+  const several = foldersOf(lib).length > 1
+  const title = several ? 'Name' : 'Name and folder'
+  const folderChanged = !several && path.trim() !== lib.path
   const dirty = name !== lib.name || folderChanged
   const save = () => {
     setRefusal(null)
-    const body = { id: lib.id, name: name.trim() || lib.name, path: path.trim() }
+    const body = { id: lib.id, name: name.trim() || lib.name, path: several ? lib.path : path.trim() }
     update.mutate(body, {
       onSuccess: (updated) => {
         leaveFlash(page, folderChanged
@@ -69,27 +74,30 @@ function EditForm({ lib }: { lib: Library }) {
   return (
     <FlowFrame
       tab="libraries"
-      crumbs={settingsCrumbs('libraries', { label: lib.name, href: page }, { label: 'Name and folder' })}
-      title="Name and folder"
+      crumbs={settingsCrumbs('libraries', { label: lib.name, href: page }, { label: title })}
+      title={title}
+      lede={several ? `${lib.name} has ${foldersOf(lib).length.toLocaleString()} folders. This changes its name only: folders are added and removed on its page.` : undefined}
       back={{ label: 'Cancel', href: page }}
       next={{ label: 'Save', onClick: save, guarded: folderChanged, busy: update.isPending, busyLabel: 'Saving…', disabled: !dirty || !path.trim(), reason: !path.trim() ? 'Type a folder, or use Browse to pick one.' : 'Nothing has changed yet.' }}
     >
-      <LeaveCheck when={dirty && !saved} what="Your changes to the name and folder aren’t saved." />
+      <LeaveCheck when={dirty && !saved} what={several ? 'Your change to the name isn’t saved.' : 'Your changes to the name and folder aren’t saved.'} />
       <Field label="Name" hint="Shown in the top bar and on Home.">
         {(props) => <input {...props} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" className={fieldInput} />}
       </Field>
-      <div className="mt-4">
-        <FolderField type={lib.type} path={path} onPath={setPath} folder={folder}>
-          {folder.check && !folder.checking && folderChanged && (
-            <FolderResultMessage type={lib.type} check={folder.check} platform={platform} install={server?.install} editing onRecheck={() => void folder.run(path)} onUseParent={(p) => { setPath(p); void folder.run(p) }} />
-          )}
-          {folderChanged && (
-            <Message tone="warn" title="Changing the folder rescans the library">
-              Files found again at the new folder are matched again, and what people watched stays with the {lib.type === 'tv' ? 'shows' : 'movies'}. Files that aren’t there show as missing.
-            </Message>
-          )}
-        </FolderField>
-      </div>
+      {!several && (
+        <div className="mt-4">
+          <FolderField type={lib.type} path={path} onPath={setPath} folder={folder}>
+            {folder.check && !folder.checking && folderChanged && (
+              <FolderResultMessage type={lib.type} check={folder.check} platform={platform} install={server?.install} editing onRecheck={() => void folder.run(path)} onUseParent={(p) => { setPath(p); void folder.run(p) }} />
+            )}
+            {folderChanged && (
+              <Message tone="warn" title="Changing the folder rescans the library">
+                Files found again at the new folder are matched again, and what people watched stays with the {lib.type === 'tv' ? 'shows' : 'movies'}. Files that aren’t there show as missing.
+              </Message>
+            )}
+          </FolderField>
+        </div>
+      )}
       {refusal && <div className="mt-5"><RefusalMessage refusal={refusal} focus /></div>}
     </FlowFrame>
   )

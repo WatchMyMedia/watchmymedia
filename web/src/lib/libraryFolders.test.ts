@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
 import { ConfirmationCancelled } from '../api/withConfirm'
 import {
+  addedWords,
   browseHref,
   combineChoices,
   combineHref,
@@ -12,13 +13,16 @@ import {
   folderPaths,
   folderRemovalWords,
   folderRemoveRefusal,
+  heldWords,
   hubNextStep,
   inTopBar,
+  joinNote,
   joinWords,
   leftBehind,
   librariesByType,
   libraryLine,
   markPaths,
+  moveCrumb,
   moveHref,
   moveRefusal,
   moveSources,
@@ -26,6 +30,8 @@ import {
   moveWords,
   movedWords,
   parseMoveSearch,
+  stillSplitWords,
+  togetherWords,
   type HubStep,
 } from './libraryFolders'
 import type { components } from '../api/schema'
@@ -165,6 +171,7 @@ describe('where a folder can move', () => {
     expect(dropKind(movies4k, movies4k)).toBeNull()
   })
   it('says what a drop would do', () => {
+    expect(heldWords('/media/movies-4k')).toBe('Moving /media/movies-4k. Drop it on a library, or press Escape to put it back.')
     expect(dropHint('/media/movies-4k', movies4k, movies)).toBe('Drop to move /media/movies-4k into Movies. You’ll see what changes before anything moves.')
     expect(dropHint('/media/movies-4k', movies4k, tv1)).toBe('A TV library. Dropped here, the folder is read again as TV shows and its movies leave.')
     expect(dropHint('/mnt/disk2/tv', tv2, movies)).toBe('A movie library. Dropped here, the folder is read again as movies and its shows leave.')
@@ -218,6 +225,15 @@ describe('putting a type in one library', () => {
     expect(leftBehind(movies, [60, 61], all)).toBeNull()
     // To the other type a folder may leave its library's others behind.
     expect(leftBehind(tv1, [60], all)).toBeNull()
+  })
+})
+
+describe('the task’s name', () => {
+  it('is the breadcrumb, and the title until the review has loaded', () => {
+    expect(moveCrumb('movie', 1)).toBe('Move a folder')
+    expect(moveCrumb('movie', 2)).toBe('Move folders')
+    expect(moveCrumb('tv', 2, true)).toBe('One TV Shows library')
+    expect(moveCrumb('movie', 1, true)).toBe('One Movies library')
   })
 })
 
@@ -427,6 +443,10 @@ describe('the finished screen', () => {
       open: 'Open Movies',
     })
   })
+  it('says a type is still in several libraries', () => {
+    const step = hubNextStep([movies, tv1, tv2, tv3])
+    expect(step?.kind === 'combine' && stillSplitWords(step)).toBe('Your TV shows are still in 3 libraries.')
+  })
   it('opens the library it moved into, named when it isn’t the first of its type', () => {
     expect(browseHref(movies, five)).toBe('/movies')
     expect(browseHref(tv2, five)).toBe('/tv?library=4')
@@ -456,6 +476,10 @@ describe('a refused move', () => {
     expect(moveRefusal(apiError(500), at)).toEqual({ title: 'Couldn’t move the folder', body: 'Nothing was moved. Try again.', retry: true })
     expect(moveRefusal(apiError(409, 'something else in the way'), at)).toEqual({ title: 'Couldn’t move the folder', body: 'Something else in the way. Nothing was moved.', retry: false })
     expect(moveRefusal(apiError(429), at)?.title).toBe('Too many tries')
+  })
+  it('offers a library’s folders together', () => {
+    expect(togetherWords({ name: 'Kids' }, 2)).toBe('Move both of Kids’ folders together')
+    expect(togetherWords({ name: 'Anime' }, 3)).toBe('Move all three of Anime’s folders together')
   })
   it('words several folders', () => {
     const many = { paths: ['/mnt/disk2/tv', '/mnt/disk3/tv'], into: 'TV Shows' }
@@ -497,7 +521,7 @@ describe('removing a folder from a library', () => {
   it('explains a refused remove', () => {
     expect(folderRemoveRefusal(new ConfirmationCancelled(), '/mnt/disk2/tv', 'TV Shows')).toBeNull()
     expect(folderRemoveRefusal(apiError(404), '/mnt/disk2/tv', 'TV Shows')).toMatchObject({ title: '/mnt/disk2/tv is already gone', gone: true })
-    expect(folderRemoveRefusal(apiError(409, 'this is the library\'s only folder; remove the library instead'), '/mnt/disk2/tv', 'TV Shows')).toMatchObject({ title: '/mnt/disk2/tv is TV Shows’ only folder', gone: true })
+    expect(folderRemoveRefusal(apiError(409, 'this is the library\'s only folder; remove the library instead'), '/mnt/disk2/tv', 'TV Shows')).toEqual({ title: '/mnt/disk2/tv is TV Shows’ only folder', body: 'A library keeps at least one folder, so nothing was removed. To take it away, remove the library.' })
     expect(folderRemoveRefusal(apiError(409, 'a library involved is being scanned; try again when the scan ends'), '/mnt/disk2/tv', 'TV Shows')).toEqual({ title: 'TV Shows is being scanned', body: 'Nothing was removed. Remove the folder when the scan ends.' })
     expect(folderRemoveRefusal(new TypeError('x'), '/mnt/disk2/tv', 'TV Shows')).toEqual({ title: 'Couldn’t remove /mnt/disk2/tv', body: 'The server didn’t answer and nothing was removed. Try again.' })
   })
@@ -519,6 +543,27 @@ describe('adding a folder to a library that is there', () => {
     expect(w.lede).toContain('It joins TV Shows beside /mnt/disk1/tv and 1 other folder.')
     expect(w.joins).toBe('TV Shows · 2 folders today, no files yet')
     expect(w.found).toBe('Shows TV Shows already has get the episodes of both folders.')
+  })
+})
+
+describe('Add a folder: what each type joins, and the Added screen', () => {
+  it('says which library a folder of each type joins', () => {
+    expect(joinNote('movie', five)).toBe('Joins Movies, beside /media/movies.')
+    expect(joinNote('tv', [movies])).toBe('Becomes your TV Shows library.')
+  })
+  it('says a type’s first folder made its library', () => {
+    expect(addedWords({ name: 'TV Shows', path: '/media/tv' })).toEqual({
+      title: 'TV Shows is added',
+      changed: ['TV Shows is in the top bar and on Home for everyone.', 'The folder is watched: new files show up within a minute.'],
+    })
+  })
+  it('says where a folder that joined a library is', () => {
+    const both = lib(1, 'movie', 'Movies', ['/media/movies', '/media/movies-4k'])
+    expect(addedWords({ name: 'Movies', path: '/media/movies-4k', joined: true }, both)).toEqual({
+      title: '/media/movies-4k is in Movies',
+      changed: ['Movies now reads 2 folders.', 'Films Movies already has will show as a second version of the same film.', 'The folder is watched: new files show up within a minute.'],
+    })
+    expect(addedWords({ name: 'Movies', path: '/media/movies-4k', joined: true }).changed).toEqual(['The folder is watched: new files show up within a minute.'])
   })
 })
 

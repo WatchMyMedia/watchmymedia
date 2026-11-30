@@ -7,7 +7,7 @@
 import { ApiError } from '../api/client'
 import { resolveStep, type FlowStep } from './flowSteps'
 import { sentence } from './format'
-import { libraryLabel, savedScanError, type LibraryType } from './setupRules'
+import { libraryLabel, samePath, savedScanError, type LibraryType } from './setupRules'
 import type { components } from '../api/schema'
 
 type Library = components['schemas']['Library']
@@ -46,11 +46,13 @@ export function joinsLibrary(type: LibraryType | null, libraries: readonly Libra
 /**
  * Add a folder's steps. `into` is the library whose page it was opened from.
  * Before a type is chosen the steps are the shorter ones only when either
- * choice would join a library.
+ * choice would join a library. Once the folder is added the steps stay the
+ * ones that added it: a library this flow just made is in the list by then.
  */
-export function addSteps(type: LibraryType | null, libraries: readonly Library[], into?: Library | null): readonly FlowStep[] {
+export function addSteps(draft: Pick<AddDraft, 'type' | 'added'>, libraries: readonly Library[], into?: Library | null): readonly FlowStep[] {
   if (into) return ADD_TO_LIBRARY_STEPS
-  const joins = type ? !!joinsLibrary(type, libraries) : !!joinsLibrary('movie', libraries) && !!joinsLibrary('tv', libraries)
+  if (draft.added) return draft.added.joined ? ADD_FOLDER_STEPS : ADD_STEPS
+  const joins = draft.type ? !!joinsLibrary(draft.type, libraries) : !!joinsLibrary('movie', libraries) && !!joinsLibrary('tv', libraries)
   return joins ? ADD_FOLDER_STEPS : ADD_STEPS
 }
 
@@ -73,11 +75,6 @@ export function emptyAddDraft(): AddDraft {
 export function folderReady(draft: Pick<AddDraft, 'path' | 'check'>) {
   const c = draft.check
   return !!c && samePath(c.path, draft.path) && c.exists && c.readable
-}
-
-function samePath(a: string, b: string) {
-  const clean = (p: string) => p.trim().replace(/[/\\]+$/, '') || p.trim()
-  return clean(a) === clean(b)
 }
 
 export function addStepDone(draft: AddDraft, key: string, steps: readonly FlowStep[] = ADD_STEPS) {
