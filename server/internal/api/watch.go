@@ -534,9 +534,44 @@ func continueWatching(ctx context.Context, deps Deps, user auth.User, limit int)
 			item.PosterPath, item.BackdropPath, item.StillPath = deref(w.ShowPosterPath), deref(w.ShowBackdropPath), deref(w.EpisodeStillPath)
 			item.ContentRating, item.Overview = deref(w.ShowContentRating), deref(w.EpisodeOverview)
 		}
+		// The version last played may be one the person can no longer
+		// play, above their quality or in a folder kept back from them:
+		// resume in one they can, at the same place.
+		if v := access.From(ctx); !v.PresentFile(item.FileID) {
+			id, err := playableVersion(ctx, deps, v, w.ItemType, w.ItemID)
+			if err != nil {
+				return nil, err
+			}
+			if id == 0 {
+				continue
+			}
+			item.FileID = id
+		}
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// playableVersion is a present file of a movie or episode that v can play,
+// 0 for none.
+func playableVersion(ctx context.Context, deps Deps, v *access.Viewer, itemType string, itemID int64) (int64, error) {
+	var ids []int64
+	var err error
+	switch itemType {
+	case "movie":
+		ids, err = deps.Queries.ListPresentMovieFileIDs(ctx, &itemID)
+	case "episode":
+		ids, err = deps.Queries.ListPresentEpisodeFileIDs(ctx, itemID)
+	}
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range ids {
+		if v.PresentFile(id) {
+			return id, nil
+		}
+	}
+	return 0, nil
 }
 
 // seCode names an episode the way every list does: S01E02.

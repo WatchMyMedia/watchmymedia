@@ -307,8 +307,8 @@ func TestLimitsRoutes(t *testing.T) {
 			undecided++
 		}
 	}
-	if undecided != 1 || st.UndecidedFolders != 1 {
-		t.Errorf("the movie library's first folder was never decided on: %d undecided (%d)", undecided, st.UndecidedFolders)
+	if undecided != 0 || st.UndecidedFolders != 0 {
+		t.Errorf("the folders left unticked were decided on when the limits were saved: %d undecided (%d)", undecided, st.UndecidedFolders)
 	}
 
 	// A dry run says what each band would leave and changes nothing.
@@ -356,7 +356,7 @@ func TestLimitsRoutes(t *testing.T) {
 	var users UserList
 	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/users", "", &users)
 	for _, u := range users.Items {
-		if u.ID == w.memberID && (u.Limits == nil || u.Limits.Movies != 2 || u.Limits.RatingBand != "olderKids" || u.Limits.UndecidedFolders != 1) {
+		if u.ID == w.memberID && (u.Limits == nil || u.Limits.Movies != 2 || u.Limits.RatingBand != "olderKids" || u.Limits.UndecidedFolders != 0) {
 			t.Errorf("the Users list's line: %+v", u.Limits)
 		}
 		if u.IsAdmin && u.Limits != nil {
@@ -460,5 +460,102 @@ func TestLimitsLibraryFolders(t *testing.T) {
 	doJSON(t, srv.client, http.MethodGet, fmt.Sprintf("%s/api/libraries/%d", srv.URL, w.movieLib), "", &admin)
 	if admin.Path != "/m" || len(admin.Folders) != 2 {
 		t.Errorf("the admin's movie library: path %q, %d folders", admin.Path, len(admin.Folders))
+	}
+}
+
+// A film last played in a version above the person's quality resumes, from
+// Continue watching, in a version they can play.
+func TestLimitsContinueInAPlayableVersion(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	w := seedLimitsWorld(t, srv)
+	ctx := t.Context()
+	res, err := srv.conn.ExecContext(ctx, `INSERT INTO media_files (library_id, path, size, mtime, status, parsed, height, width, video_codec, container, duration_ms, added_at, match_status, movie_id)
+		VALUES (1, '/k/Lantern Kite (2001) 2160p.mkv', 1000, '2020-01-01T00:00:00.000Z', 'present', '{"kind":"movie"}', 2160, 3840, 'hevc', 'matroska', 5000, '2026-11-01T10:00:00.000Z', 'matched', ?)`, w.visibleMovie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uhd, _ := res.LastInsertId()
+	if _, err := srv.conn.ExecContext(ctx, `UPDATE watch_state SET media_file_id = ? WHERE user_id = ? AND item_type = 'movie' AND item_id = ?`, uhd, w.memberID, w.visibleMovie); err != nil {
+		t.Fatal(err)
+	}
+	var st UserLimitsState
+	base := fmt.Sprintf("%s/api/users/%d/limits", srv.URL, w.memberID)
+	doJSON(t, srv.client, http.MethodGet, base, "", &st)
+	body := fmt.Sprintf(`{"allFolders":false,"folderIds":[%d,%d],"ratingBand":"olderKids","maxQuality":"1080p","titles":[],"version":%d}`, w.kidsFolder, w.tvFolder, st.Limits.Version)
+	if r := doJSON(t, srv.client, http.MethodPut, base, body, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("saving: %d %s", r.StatusCode, r.Body)
+	}
+	var cw struct {
+		Items []ContinueItem `json:"items"`
+	}
+	doJSON(t, w.member, http.MethodGet, srv.URL+"/api/watch/continue", "", &cw)
+	found := false
+	for _, it := range cw.Items {
+		if it.MovieID != nil && *it.MovieID == w.visibleMovie {
+			found = true
+			if it.FileID != w.visibleFile {
+				t.Errorf("Continue watching resumes file %d, want the 1080p version %d", it.FileID, w.visibleFile)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("the film left Continue watching: %+v", cw.Items)
+	}
+}
+
+// A folder added after someone's folders were chosen stays undecided, and
+// kept back, until an admin decides: saving another part of their limits
+// with what was read back doesn't decide it, and saving the folders does.
+func TestLimitsNewFolderStaysUndecided(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	w := seedLimitsWorld(t, srv)
+	base := fmt.Sprintf("%s/api/users/%d/limits", srv.URL, w.memberID)
+	read := func() UserLimitsState {
+		t.Helper()
+		var st UserLimitsState
+		doJSON(t, srv.client, http.MethodGet, base, "", &st)
+		return st
+	}
+	if st := read(); st.UndecidedFolders != 0 {
+		t.Fatalf("right after choosing folders: %d undecided", st.UndecidedFolders)
+	}
+	res, err := srv.conn.ExecContext(t.Context(), `INSERT INTO library_folders (library_id, path, position) VALUES (1, '/docs', 2)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, _ := res.LastInsertId()
+	st := read()
+	if st.UndecidedFolders != 1 || !slices.Equal(st.Limits.UndecidedFolderIDs, []int64{added}) {
+		t.Fatalf("a folder added later: %d undecided, ids %v", st.UndecidedFolders, st.Limits.UndecidedFolderIDs)
+	}
+	// Another part saved with what was read back.
+	l := *st.Limits
+	l.RatingBand = "teens"
+	body, _ := json.Marshal(l)
+	if r := doJSON(t, srv.client, http.MethodPut, base, string(body), nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("saving the rating: %d %s", r.StatusCode, r.Body)
+	}
+	if st = read(); st.UndecidedFolders != 1 {
+		t.Errorf("saving the rating decided the new folder: %d undecided", st.UndecidedFolders)
+	}
+	// The folders saved: the new one is decided, unticked.
+	l = *st.Limits
+	l.UndecidedFolderIDs = []int64{}
+	body, _ = json.Marshal(l)
+	if r := doJSON(t, srv.client, http.MethodPut, base, string(body), nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("saving the folders: %d %s", r.StatusCode, r.Body)
+	}
+	st = read()
+	if st.UndecidedFolders != 0 || slices.Contains(st.Limits.FolderIDs, added) {
+		t.Errorf("after saving the folders: %d undecided, ticked %v", st.UndecidedFolders, st.Limits.FolderIDs)
+	}
+	// A folder that's gone can't be ticked.
+	l = *st.Limits
+	l.FolderIDs = append(l.FolderIDs, 999)
+	body, _ = json.Marshal(l)
+	if r := doJSON(t, srv.client, http.MethodPut, base, string(body), nil); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("ticking a folder that doesn't exist: %d %s", r.StatusCode, r.Body)
 	}
 }
