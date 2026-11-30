@@ -8,7 +8,7 @@ import { LeaveCheck } from '../../../components/settings/Dialogs'
 import { Button, Card, Choice, Field, HrefLink, ItemRow, LoadingRows, Message, Outcome, Pill, SaveNote, SectionLabel, Switch, fieldInput } from '../../../components/settings/Frame'
 import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
 import {
-  BANDS, MOVIE_RATINGS, QUALITY_CHOICES, SETUP_STEPS, SHOW_RATINGS, aboveQuality, atTheLine, canLimit, count, countOf, draftBelow, draftBody, draftFrom,
+  BANDS, MOVIE_RATINGS, QUALITY_CHOICES, SETUP_STEPS, SHOW_RATINGS, aboveQuality, atTheLine, canLimit, count, countOf, decideFolders, draftBelow, draftBody, draftFrom,
   filmsAndEpisodes, foldersLine, isPart, limitsRefusal, moreMoviesAndShows, moviesAndShows, problemWords, qualityLine, ratingLine, resolveSetupStep, sameLimits, stopsLines,
   titleNow, titlesLine, unratedLine, withTitleRule, type LimitCounts, type LimitsCheck, type LimitsDraft, type LimitsRefusal, type LimitsState, type Part,
   type TitleRule,
@@ -362,12 +362,15 @@ function PartScreen({ person, state, part, crumbs }: { person: Person; state: Li
   const below = part === 'rating' ? draftBelow(draft) : null
   const checkBelow = useQuery({ ...limitsCheckQuery(person.id, draftBody(below ?? draft)), enabled: !!below, placeholderData: keepPreviousData })
   const changed = !sameLimits(saved, draft)
+  // Folders new since they were chosen are decided by saving this screen, changed or not.
+  const deciding = part === 'folders' && saved.undecidedFolderIds.length > 0
+  const body = part === 'folders' ? decideFolders(draft) : draft
   const [refusal, setRefusal] = useState<LimitsRefusal | null>(null)
   const c = check.data
   // What saving changes waits for this draft's own count, not the last one's.
   const settled = !!c && !check.isPlaceholderData
   const save = useMutation({
-    mutationFn: () => withConfirm(() => saveUserLimits(person.id, draftBody(draft)), 'save what this person can watch'),
+    mutationFn: () => withConfirm(() => saveUserLimits(person.id, draftBody(body)), 'save what this person can watch'),
     onSuccess: (after) => {
       notePerson({ id: person.id, tone: 'ok', title: `${possessive(name)} ${PART_NAMES[part]} ${part === 'folders' ? 'are' : 'is'} saved`, text: savedWords(name, part, draft, state.visible, after.visible) })
       invalidateLimits(qc, person.id)
@@ -389,16 +392,17 @@ function PartScreen({ person, state, part, crumbs }: { person: Person; state: Li
     <FlowFrame tab="users" wide crumbs={crumbs} title={titles[part]} lede={ledes[part]}
       help={part === 'folders' ? <FoldersHelp name={name} /> : part === 'quality' ? <QualityHelp /> : <RatingPartHelp />}
       back={{ label: 'Cancel', href: settingsHref('users', person.id) }}
-      next={{ label: `Save ${possessive(name)} ${PART_NAMES[part]}`, guarded: true, busy: save.isPending, busyLabel: 'Saving…', disabled: !changed || !c || !!blocking, reason: blocking ? 'Tick at least one folder.' : undefined, onClick: () => { setRefusal(null); save.mutate() } }}>
+      next={{ label: `Save ${possessive(name)} ${PART_NAMES[part]}`, guarded: true, busy: save.isPending, busyLabel: 'Saving…', disabled: (!changed && !deciding) || !c || !!blocking, reason: blocking ? 'Tick at least one folder.' : undefined, onClick: () => { setRefusal(null); save.mutate() } }}>
       <LeaveCheck when={changed && !save.isPending && !save.isSuccess} what={`Your changes to ${possessive(name)} ${PART_NAMES[part]} aren’t saved. Nothing changes for ${name}.`} />
       {part === 'folders' && <FoldersBody name={name} draft={draft} set={set} state={state} check={c} />}
       {part === 'quality' && <QualityBody name={name} draft={draft} set={set} check={c} saved={saved.maxQuality} />}
       {part === 'rating' && <RatingBody name={name} draft={draft} set={set} check={c} below={below ? checkBelow.data : undefined} saved={saved.band} onWrongSide={<>Allow or hide it by name under <HrefLink href={settingsHref('users', person.id, 'watch', 'titles')} className="text-neutral-200 underline">Titles by name</HrefLink>.</>} />}
-      {changed && settled && c && (
+      {(changed || deciding) && settled && c && (
         <Card padded className="mt-5">
           <h3 className="font-semibold">What saving changes</h3>
           <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-neutral-300 marker:text-neutral-500">
             {changeLines(name, part, saved, draft, state, c).map((l, i) => <li key={i}>{l}</li>)}
+            {deciding && <li>{newFoldersLine(name, state.folders.filter((f) => f.undecided), draft.folderIds)}</li>}
           </ul>
         </Card>
       )}
@@ -420,6 +424,13 @@ function PartScreen({ person, state, part, crumbs }: { person: Person; state: Li
       )}
     </FlowFrame>
   )
+}
+
+/** What saving the Folders screen does to the folders still to decide. */
+function newFoldersLine(name: string, fresh: readonly { id: number; path: string }[], ticked: readonly number[]) {
+  const on = fresh.filter((f) => ticked.includes(f.id)).length
+  const off = fresh.length - on
+  return [on && `${on === 1 ? 'The new folder is' : `${on} new folders are`} ${possessive(name)} from now on.`, off && `${off === 1 ? 'The new folder stays' : `${off} new folders stay`} unticked, and ${possessive(name)} page stops asking.`].filter(Boolean).join(' ')
 }
 
 /** "Up from 414 movies and 121 shows." */
@@ -539,7 +550,7 @@ function FoldersBody({ name, draft, set, state, check }: { name: string; draft: 
               onChange={(on) => set({ folderIds: on ? [...draft.folderIds, f.id] : draft.folderIds.filter((x) => x !== f.id) })}
               title={<Path>{f.path}</Path>}
               aside={f.libraryType === 'tv' ? (f.shows ? countOf(f.shows, 'show') : countOf(f.files, 'file')) : f.movies ? countOf(f.movies, 'movie') : countOf(f.files, 'file')}>
-              {isNew(f.id) ? `New since ${possessive(name)} folders were chosen. ${ticked(f.id) ? `${name} can watch from it once you save.` : 'Unticked until you decide.'}` : !ticked(f.id) ? `Hidden from ${name}.` : undefined}
+              {isNew(f.id) ? `New since ${possessive(name)} folders were chosen. ${ticked(f.id) ? `${name} can watch from it once you save.` : 'Saving leaves it unticked unless you tick it.'}` : !ticked(f.id) ? `Hidden from ${name}.` : undefined}
             </Choice>
           ))}
         </fieldset>

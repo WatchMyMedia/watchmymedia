@@ -76,6 +76,8 @@ export function aboveQuality(q: Quality): string {
 export type LimitsDraft = {
   allFolders: boolean
   folderIds: number[]
+  /** Folders added since the folders were chosen, still to decide: sent back as read, so saving another part leaves them new. */
+  undecidedFolderIds: number[]
   maxQuality: Quality
   convertAbove: boolean
   band: Band
@@ -91,7 +93,7 @@ export type LimitsDraft = {
 
 /** No limits: everything, as a person without limits has. */
 export const OPEN_DRAFT: LimitsDraft = {
-  allFolders: true, folderIds: [], maxQuality: '', convertAbove: false, band: 'none',
+  allFolders: true, folderIds: [], undecidedFolderIds: [], maxQuality: '', convertAbove: false, band: 'none',
   highestMovieRating: '', highestShowRating: '', hideUnrated: false, liveTv: true, titles: [], version: 0,
 }
 
@@ -113,6 +115,7 @@ export function draftFrom(limits: UserLimits | undefined): LimitsDraft {
   return {
     allFolders: limits.allFolders,
     folderIds: [...(limits.folderIds ?? [])].sort((a, b) => a - b),
+    undecidedFolderIds: [...(limits.undecidedFolderIds ?? [])].sort((a, b) => a - b),
     maxQuality: asQuality(limits.maxQuality),
     convertAbove: !!limits.convertAbove,
     band: asBand(limits.ratingBand),
@@ -133,6 +136,7 @@ export function draftBody(d: LimitsDraft): UserLimits {
     liveTv: d.liveTv,
     titles: d.titles.map((t) => ({ type: t.type, tmdbId: t.tmdbId, allow: t.allow })),
   }
+  if (!d.allFolders && d.undecidedFolderIds.length) body.undecidedFolderIds = [...d.undecidedFolderIds].sort((a, b) => a - b)
   if (d.maxQuality) {
     body.maxQuality = d.maxQuality
     if (d.convertAbove) body.convertAbove = true
@@ -476,7 +480,12 @@ export function hubLine(s: LimitSummary | undefined, isAdmin: boolean, library: 
  * titles by name. Live TV is each person's own switch, so a copy leaves it on.
  */
 export function copyOf(d: LimitsDraft): LimitsDraft {
-  return { ...d, liveTv: true, version: 0 }
+  return { ...d, undecidedFolderIds: [], liveTv: true, version: 0 }
+}
+
+/** Saving the Folders screen decides every folder on it: one still new stays unticked, as shown. */
+export function decideFolders(d: LimitsDraft): LimitsDraft {
+  return { ...d, undecidedFolderIds: [] }
 }
 
 /**

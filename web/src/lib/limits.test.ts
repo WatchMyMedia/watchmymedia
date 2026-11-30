@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import {
-  OPEN_DRAFT, addWatchDraft, addWatchWords, atTheLine, bandRatings, canLimit, draftBelow, draftBody, draftFrom, foldersLine, hubLine, limitsNothing,
+  OPEN_DRAFT, addWatchDraft, addWatchWords, atTheLine, bandRatings, canLimit, copyOf, decideFolders, draftBelow, draftBody, draftFrom, foldersLine, hubLine, limitsNothing,
   limitsRefusal, moviesAndShows, nameCanHelp, ofLibrary, problemWords, qualityLine, ratingAllows, ratingLine, resolveSetupStep, sameLimits, stopsLines,
   summaryLine, titleNow, titlesLine, unratedLine, viewerReason, withTitleRule, type LimitFolder, type LimitTitleRef, type UserLimits,
 } from './limits'
@@ -47,6 +47,15 @@ describe('a draft', () => {
     expect(draftBody({ ...OPEN_DRAFT, convertAbove: true }).convertAbove).toBeUndefined()
     expect(draftBody({ ...OPEN_DRAFT, maxQuality: '720p', convertAbove: true })).toMatchObject({ maxQuality: '720p', convertAbove: true })
     expect(draftBody(OPEN_DRAFT).ratingBand).toBeUndefined()
+  })
+
+  it('sends back the folders still to decide, until the Folders screen decides them', () => {
+    const d = draftFrom({ ...saved, undecidedFolderIds: [9, 5] })
+    expect(d.undecidedFolderIds).toEqual([5, 9])
+    expect(draftBody(d).undecidedFolderIds).toEqual([5, 9])
+    expect(draftBody(decideFolders(d)).undecidedFolderIds).toBeUndefined()
+    expect(draftBody({ ...d, allFolders: true }).undecidedFolderIds).toBeUndefined()
+    expect(copyOf(d).undecidedFolderIds).toEqual([])
   })
 
   it('is the same whatever the order of folders and titles, and the version', () => {

@@ -195,7 +195,8 @@ the user asks in this conversation; see Authority in the root file.
   (`limitsCheckQuery` in `src/api/limits.ts`), asked again as each choice
   changes; the words, the draft and its request body are
   `src/lib/limits.ts`. Which folders are new comes from the saved limits,
-  never the dry run of a draft. A title rule's request sends exactly
+  never the dry run of a draft; a save sends them back as read
+  (`undecidedFolderIds`), except the Folders screen's, which decides them. A title rule's request sends exactly
   `{type, tmdbId, rule}`: the server refuses fields it doesn't know. See as
   (`?as=:id`) is `src/lib/seeAs.ts` and `src/components/seeAs.ts`: the tab
   keeps it in sessionStorage, the layout hands it to the API client
