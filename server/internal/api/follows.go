@@ -146,7 +146,7 @@ func registerFollows(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			show, err := showForViewer(ctx, deps, in.ID)
+			show, err := writableShow(ctx, deps, in.ID)
 			if err != nil {
 				return nil, err
 			}
@@ -185,7 +185,7 @@ func registerFollows(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			show, err := showForViewer(ctx, deps, in.ID)
+			show, err := writableShow(ctx, deps, in.ID)
 			if err != nil {
 				return nil, err
 			}
@@ -400,9 +400,10 @@ func followedEpisodes(ctx context.Context, q *db.Queries, userID int64, now time
 	return out, nil
 }
 
-// showForViewer is a show the request's viewer can see: one they can't is
+// writableShow is a show a write by id may be about: one the request's
+// viewer can see. One they can't is
 // not found, as one that doesn't exist.
-func showForViewer(ctx context.Context, deps Deps, id int64) (db.Show, error) {
+func writableShow(ctx context.Context, deps Deps, id int64) (db.Show, error) {
 	if !access.From(ctx).Show(id) {
 		return db.Show{}, huma.Error404NotFound("show not found")
 	}

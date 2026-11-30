@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"slices"
@@ -538,5 +539,49 @@ func TestLimitsRequests(t *testing.T) {
 	// Seeing as the member leaves out the admin's own requests.
 	if got := tmdbIDs("/api/requests/mine", viewAsHeader, strconv.FormatInt(account.ID, 10)); len(got) != 0 {
 		t.Errorf("requests seen as the member: %v", got)
+	}
+}
+
+// A write about a title the person can't see, by its id, answers as one
+// about a title that doesn't exist, and changes nothing of theirs.
+func TestLimitsWritesByID(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	w := seedLimitsWorld(t, srv)
+	same := func(what, method, hidden, missing, body string) {
+		t.Helper()
+		h := doJSON(t, w.member, method, srv.URL+hidden, body, nil)
+		m := doJSON(t, w.member, method, srv.URL+missing, body, nil)
+		if h.StatusCode != m.StatusCode || string(h.Body) != string(m.Body) {
+			t.Errorf("%s: a hidden title answers %d %s, a missing one %d %s", what, h.StatusCode, h.Body, m.StatusCode, m.Body)
+		}
+	}
+	movie, episode, show := strconv.FormatInt(w.ratedMovie, 10), strconv.FormatInt(w.hiddenEpisode, 10), strconv.FormatInt(w.hiddenShow, 10)
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		same(method+" a film's mark", method, "/api/watch/movie/"+movie+"/watched", "/api/watch/movie/999999/watched", "")
+		same(method+" an episode's mark", method, "/api/watch/episode/"+episode+"/watched", "/api/watch/episode/999999/watched", "")
+		same(method+" a season's marks", method, "/api/shows/"+show+"/seasons/1/watched", "/api/shows/999999/seasons/1/watched", "")
+		same(method+" a show's marks", method, "/api/shows/"+show+"/watched", "/api/shows/999999/watched", "")
+	}
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		same(method+" Continue watching", method, "/api/watch/movie/"+movie+"/hidden", "/api/watch/movie/999999/hidden", "")
+	}
+	same("a show's tracks", http.MethodPut, "/api/shows/"+show+"/tracks", "/api/shows/999999/tracks", `{"subtitlesOff":true}`)
+	same("forgetting a show's tracks", http.MethodDelete, "/api/shows/"+show+"/tracks", "/api/shows/999999/tracks", "")
+	same("a progress report", http.MethodPut, fmt.Sprintf("/api/files/%d/progress", w.hiddenFile), "/api/files/999999/progress", `{"positionMs":1000}`)
+
+	// The hidden film's place in Continue watching and the hidden episode's
+	// watched mark are as they were.
+	var hidden, completed sql.NullInt64
+	if err := srv.conn.QueryRowContext(t.Context(), `SELECT (SELECT COUNT(*) FROM watch_state WHERE user_id = ?1 AND item_type = 'movie' AND item_id = ?2 AND hidden_at IS NULL AND position_ms = 60000),
+		(SELECT completed FROM watch_state WHERE user_id = ?1 AND item_type = 'episode' AND item_id = ?3)`, w.memberID, w.ratedMovie, w.hiddenEpisode).Scan(&hidden, &completed); err != nil {
+		t.Fatal(err)
+	}
+	if hidden.Int64 != 1 || completed.Int64 != 1 {
+		t.Errorf("the member's state of hidden titles changed: film's place kept %d, episode finished %d", hidden.Int64, completed.Int64)
+	}
+	// What they can see still takes writes.
+	if r := doJSON(t, w.member, http.MethodPost, fmt.Sprintf("%s/api/watch/movie/%d/watched", srv.URL, w.visibleMovie), "", nil); r.StatusCode != http.StatusNoContent {
+		t.Errorf("marking the visible film: %d %s", r.StatusCode, r.Body)
 	}
 }
