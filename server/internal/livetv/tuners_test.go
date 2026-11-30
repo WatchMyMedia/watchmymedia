@@ -14,6 +14,15 @@ import (
 	"watchmymedia/server/internal/settings"
 )
 
+// A start that gave up before the tuner's reply would call a channel with no
+// signal stalled.
+func TestTuneOutlastsTunerReply(t *testing.T) {
+	t.Parallel()
+	if TuneTimeout <= hdhomerun.TuneReplyWait {
+		t.Fatalf("TuneTimeout %v must outlast the tuner's reply wait %v", TuneTimeout, hdhomerun.TuneReplyWait)
+	}
+}
+
 func TestRecordingsWarnAndTakeNewestViewerBeforeOpening(t *testing.T) {
 	t.Parallel()
 	_, q := dbtest.Open(t)
