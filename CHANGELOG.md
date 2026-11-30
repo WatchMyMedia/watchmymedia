@@ -5,6 +5,75 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 2.5.1
+
+A library can hold more than one folder: Movies lists every movie folder and TV Shows every TV
+folder, and a film or a show with files on two drives is one title. A server that has more than
+one Movies or TV Shows library can put them together in Settings. An episode with two files now
+offers both, on every app.
+
+2.5.1 is 2.5.0 with its Mac download fixed: the step that packs the Mac app failed on GitHub's
+Mac machines, so 2.5.0 was never offered on the site or in Check for updates. Nothing else
+differs from 2.5.0.
+
+- This release changes the server's database. Back up before updating: Settings › Backups ›
+  Back up now, or `watchmymedia backup`. Going back to 2.4.0 afterwards needs that backup.
+
+**Several folders in a library**
+
+- Add a folder to Movies or TV Shows with Add a folder in Settings › Libraries, or with Add
+  another folder in first-run setup. Each folder is read on its own, so a show's folder is still
+  the top-level folder in it. A film or a show with files in two folders is one title, with its
+  versions to choose from, and a show with seasons on two drives is one show.
+- Before, a second folder had to be a second library, and every app's Movies and TV Shows opened
+  only the first library of its type: the others were reached only from Home and search.
+  Settings › Libraries now says so, lists every folder under its library, and offers to put that
+  type's folders in one library.
+- Move a folder by dragging it onto another library, or with Move to… on the folder. A review
+  says what will change before anything moves: titles both libraries have become one, with the
+  files of both; each person keeps the watched mark or place that is further along; history,
+  reported problems and downloads follow; and a library left empty goes, with the rows people arranged on
+  its page. Moving a folder to a library of the other type reads its files again as that type.
+  Away from home it asks for your password.
+- Once the folders are together, every app lists everything under Movies and TV Shows. No app
+  update is needed.
+- A library's page lists its folders. Remove one there, after it says what goes; the files on
+  disk are not touched.
+- One folder that can't be reached, such as a drive that isn't mounted, fails on its own: its
+  files stay as they were and its error shows on that folder, while the library's other folders
+  are scanned.
+- Radarr and Sonarr, recordings and the Plex import work with every folder of a library.
+
+**Choosing a version**
+
+- An episode with more than one file offers each, as a movie does: the Version choice on the
+  web, a Versions list on Android phones and tablets, iPhone and iPad, and Choose a version
+  under More in the Samsung and LG TV app. Play and Resume play the version you choose, or else
+  the one your place is in. Android TV and Apple TV already offered them; Android TV's Play now
+  resumes on the version your place is in.
+- On the web, a movie's version, sound, subtitles and File details are now the version Resume
+  plays. Two versions with the same picture are told apart: by number, and for admins by the
+  folder each is in.
+
+**Fixes**
+
+- On the web, an unmatched file's card, a library's unmatched row and a library's Browse button
+  opened the first library of its type rather than their own.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the Windows
+  app are 2.5.1. The Mac and Windows apps of 2.4.0 offer the update under Check for updates.
+- The Android, iPhone, iPad, Apple TV, Samsung and LG apps are 2.5.0, the same code: nothing in
+  them changed for 2.5.1. The iPhone, iPad and Apple TV apps follow the App Store's review, and the
+  Samsung TV app follows its earlier versions through Samsung's.
+- Several folders in a library need the 2.5.1 server; the apps need no update to list them.
+  Choosing an episode's version works with older servers.
+- A library of several folders hasn't yet been tried on a real library, with a drive that's
+  really unmounted, on Windows, or with Radarr, Sonarr and Plex. The new Settings screens haven't
+  been tried with a screen reader or the keyboard alone, and no app's episode versions have been
+  seen on a screen, only in tests.
+
 ## 2.5.0
 
 A library can hold more than one folder: Movies lists every movie folder and TV Shows every TV
