@@ -207,17 +207,10 @@ func (w limitsWorld) extraReads() []string {
 var knownLeaks = map[string]bool{
 	"/api/home?arranged=true": true,
 	"/api/libraries/2/rows": true,
-	"/api/movies?tmdbId=9602": true,
-	"/api/search?q=zebra": true,
-	"/api/search?q=zebrahidden": true,
-	"/api/shows?tmdbId=9702": true,
 	"getHome": true,
 	"getLibraryRows": true,
-	"getMovieRelated": true,
-	"getShowRelated": true,
 	"listContinueWatching": true,
 	"listFollows": true,
-	"search": true,
 	"searchSubtitles": true,
 }
 

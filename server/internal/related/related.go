@@ -47,6 +47,13 @@ type Result struct {
 // Movie works out a movie's related titles from what is stored; it never
 // asks TMDB.
 func Movie(ctx context.Context, q *db.Queries, id int64, now time.Time) (Result, error) {
+	return MovieFor(ctx, q, id, now, nil)
+}
+
+// MovieFor is Movie for someone who sees only the movies keep allows (nil
+// allows every one): the others are left out before the titles are
+// ranked and cut to size, so a row stays as full as it can.
+func MovieFor(ctx context.Context, q *db.Queries, id int64, now time.Time, keep func(id int64) bool) (Result, error) {
 	info, err := q.GetMovieRelatedInfo(ctx, id)
 	if err != nil {
 		return Result{}, err
@@ -61,7 +68,9 @@ func Movie(ctx context.Context, q *db.Queries, id int64, now time.Time) (Result,
 		refs := make([]Ref, 0, len(rows))
 		for _, r := range rows {
 			exclude[r.ID] = true
-			refs = append(refs, Ref{ID: r.ID, TMDBID: r.TmdbID, LibraryID: r.LibraryID})
+			if keep == nil || keep(r.ID) {
+				refs = append(refs, Ref{ID: r.ID, TMDBID: r.TmdbID, LibraryID: r.LibraryID})
+			}
 		}
 		for _, r := range OnePerTitle(refs, info.LibraryID) {
 			res.Collection = append(res.Collection, r.ID)
@@ -71,7 +80,7 @@ func Movie(ctx context.Context, q *db.Queries, id int64, now time.Time) (Result,
 	if info.RelatedCheckedAt == nil {
 		return res, nil
 	}
-	s, err := movieSignals(ctx, q, id, info.TmdbID)
+	s, err := movieSignals(ctx, q, id, info.TmdbID, keep)
 	if err != nil {
 		return Result{}, err
 	}
@@ -84,6 +93,12 @@ func Movie(ctx context.Context, q *db.Queries, id int64, now time.Time) (Result,
 // Show works out a show's related titles from what is stored; it never
 // asks TMDB.
 func Show(ctx context.Context, q *db.Queries, id int64, now time.Time) (Result, error) {
+	return ShowFor(ctx, q, id, now, nil)
+}
+
+// ShowFor is Show for someone who sees only the shows keep allows, as
+// MovieFor.
+func ShowFor(ctx context.Context, q *db.Queries, id int64, now time.Time, keep func(id int64) bool) (Result, error) {
 	info, err := q.GetShowRelatedInfo(ctx, id)
 	if err != nil {
 		return Result{}, err
@@ -92,7 +107,7 @@ func Show(ctx context.Context, q *db.Queries, id int64, now time.Time) (Result, 
 	if info.RelatedCheckedAt == nil {
 		return res, nil
 	}
-	s, err := showSignals(ctx, q, id, info.TmdbID)
+	s, err := showSignals(ctx, q, id, info.TmdbID, keep)
 	if err != nil {
 		return Result{}, err
 	}
@@ -105,7 +120,9 @@ func newSignals() Signals {
 	return Signals{Counts: map[TagKey]int64{}, Recommended: map[int64]int64{}, Tags: map[int64][]TagKey{}, Refs: map[int64]Ref{}}
 }
 
-func movieSignals(ctx context.Context, q *db.Queries, id, tmdbID int64) (Signals, error) {
+// movieSignals reads what ranks a movie's related titles. A candidate keep
+// refuses gets no Ref, which leaves it out of the ranking.
+func movieSignals(ctx context.Context, q *db.Queries, id, tmdbID int64, keep func(int64) bool) (Signals, error) {
 	s := newSignals()
 	var err error
 	if s.Titles, err = q.CountRelatedMovies(ctx); err != nil {
@@ -151,12 +168,16 @@ func movieSignals(ctx context.Context, q *db.Queries, id, tmdbID int64) (Signals
 		return s, err
 	}
 	for _, r := range refs {
+		if keep != nil && !keep(r.ID) {
+			continue
+		}
 		s.Refs[r.ID] = Ref{ID: r.ID, TMDBID: r.TmdbID, LibraryID: r.LibraryID, Title: r.Title, Year: deref(r.Year), Rating: deref(r.Rating)}
 	}
 	return s, nil
 }
 
-func showSignals(ctx context.Context, q *db.Queries, id, tmdbID int64) (Signals, error) {
+// showSignals is movieSignals for shows.
+func showSignals(ctx context.Context, q *db.Queries, id, tmdbID int64, keep func(int64) bool) (Signals, error) {
 	s := newSignals()
 	var err error
 	if s.Titles, err = q.CountRelatedShows(ctx); err != nil {
@@ -202,6 +223,9 @@ func showSignals(ctx context.Context, q *db.Queries, id, tmdbID int64) (Signals,
 		return s, err
 	}
 	for _, r := range refs {
+		if keep != nil && !keep(r.ID) {
+			continue
+		}
 		s.Refs[r.ID] = Ref{ID: r.ID, TMDBID: r.TmdbID, LibraryID: r.LibraryID, Title: r.Title, Year: deref(r.Year), Rating: deref(r.Rating)}
 	}
 	return s, nil

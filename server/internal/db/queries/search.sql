@@ -114,6 +114,14 @@ JOIN seasons se ON se.id = e.season_id
 JOIN shows s ON s.id = e.show_id
 WHERE e.id IN (sqlc.slice(ids));
 
+-- name: ListEpisodeFileRefs :many
+-- Some episodes' present files, with what a person's limits read from
+-- each, to offer a person with limits a file they can play.
+SELECT ef.episode_id, f.id, f.path, f.height
+FROM episode_files ef
+CROSS JOIN media_files f ON f.id = ef.media_file_id
+WHERE ef.episode_id IN (sqlc.slice(ids)) AND f.status = 'present';
+
 -- name: ListWatchStatesForItems :many
 -- The signed-in person's state for the few titles a search shows.
 SELECT item_id, completed, position_ms, duration_ms FROM watch_state
