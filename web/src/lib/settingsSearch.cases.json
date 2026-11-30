@@ -1,0 +1,144 @@
+{
+  "about": "Search settings' rules, held by every app's search: the groups below, what is typed, and what each app must find. A mark is [start, end) in the text it marks, counted in UTF-16 code units. 'line' is the second line under a match, shown only when its name doesn't hold every typed word.",
+  "groups": [
+    {
+      "id": "playback",
+      "name": "Playback",
+      "items": [
+        { "id": "skip-intro", "name": "Intro", "heading": "Skipping" },
+        { "id": "autoplay", "name": "Play the next episode by itself", "heading": "Next episode", "words": ["autoplay", "binge"] }
+      ]
+    },
+    {
+      "id": "subtitles",
+      "name": "Audio & subtitles",
+      "words": ["captions", "CC"],
+      "items": [
+        { "id": "subtitle-languages", "name": "Subtitle languages", "words": ["captions"] },
+        { "id": "automatic-download", "name": "Automatic download", "heading": "Start subtitles", "words": ["OpenSubtitles"] },
+        { "id": "subtitle-size", "name": "Subtitle size" },
+        { "id": "opensubtitles", "name": "OpenSubtitles account", "heading": "Server subtitle service" }
+      ]
+    },
+    {
+      "id": "history",
+      "name": "Watch history",
+      "items": [
+        { "id": "household", "name": "Let everyone see what’s playing", "words": ["now playing"] }
+      ]
+    },
+    {
+      "id": "live-tv",
+      "name": "Live TV",
+      "words": ["HDHomeRun", "DVR"],
+      "items": [
+        { "id": "recordings", "name": "Recordings", "words": ["DVR", "record"] }
+      ]
+    },
+    {
+      "id": "general",
+      "name": "General",
+      "items": [
+        { "id": "tmdb", "name": "TMDB key", "heading": "Metadata", "words": ["The Movie Database"] }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "why": "Three letters are found inside a word as well as at its start; the group's own name matches, and so do four of its settings",
+      "typed": "sub",
+      "count": 5,
+      "groups": [
+        {
+          "id": "subtitles", "matched": true, "name": [[8, 11]], "line": null,
+          "items": [
+            { "id": "subtitle-languages", "name": [[0, 3]], "line": null },
+            { "id": "automatic-download", "name": [], "line": { "text": "Start subtitles", "marks": [[6, 9]] } },
+            { "id": "subtitle-size", "name": [[0, 3]], "line": null },
+            { "id": "opensubtitles", "name": [[4, 7]], "line": null }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Two letters are found only at the start of a word, so OpenSubtitles account is found by its heading instead",
+      "typed": "su",
+      "count": 5,
+      "groups": [
+        {
+          "id": "subtitles", "matched": true, "name": [[8, 10]], "line": null,
+          "items": [
+            { "id": "subtitle-languages", "name": [[0, 2]], "line": null },
+            { "id": "automatic-download", "name": [], "line": { "text": "Start subtitles", "marks": [[6, 8]] } },
+            { "id": "subtitle-size", "name": [[0, 2]], "line": null },
+            { "id": "opensubtitles", "name": [], "line": { "text": "Server subtitle service", "marks": [[7, 9]] } }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Case and apostrophes don't count, and every word must be found; a group shown only for a setting has no marks",
+      "typed": "WHAT'S PLAY",
+      "count": 1,
+      "groups": [
+        {
+          "id": "history", "matched": false, "name": [], "line": null,
+          "items": [
+            { "id": "household", "name": [[17, 23], [24, 28]], "line": null }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Another word finds a group and a setting, and becomes their second line",
+      "typed": "dvr",
+      "count": 2,
+      "groups": [
+        {
+          "id": "live-tv", "matched": true, "name": [], "line": { "text": "DVR", "marks": [[0, 3]] },
+          "items": [
+            { "id": "recordings", "name": [], "line": { "text": "DVR", "marks": [[0, 3]] } }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Words may be found in different places: one in the other words, one in the heading too; the heading is the line",
+      "typed": "movie data",
+      "count": 1,
+      "groups": [
+        {
+          "id": "general", "matched": false, "name": [], "line": null,
+          "items": [
+            { "id": "tmdb", "name": [], "line": { "text": "Metadata", "marks": [[4, 8]] } }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Accents in what is typed don't count; no line when the name holds every word",
+      "typed": "ÉPISODE",
+      "count": 1,
+      "groups": [
+        {
+          "id": "playback", "matched": false, "name": [], "line": null,
+          "items": [
+            { "id": "autoplay", "name": [[14, 21]], "line": null }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Punctuation alone is nothing typed",
+      "typed": "  & – ",
+      "count": 0,
+      "groups": []
+    },
+    {
+      "why": "Nothing matches",
+      "typed": "parental",
+      "count": 0,
+      "groups": []
+    }
+  ]
+}

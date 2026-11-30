@@ -25,14 +25,14 @@ export function UsersHub() {
       crumbs={settingsCrumbs('users')}
       title="Users"
       lede="People who can sign in to this server. There are no invites: you add a person and give them their password."
-      actions={<Button variant="primary" small onClick={() => go(settingsHref('users', 'add'))}>Add a person</Button>}
+      actions={<Button variant="primary" small data-setting="add-person" onClick={() => go(settingsHref('users', 'add'))}>Add a person</Button>}
       banner={deleted && (
         <Message tone="ok" title={`${deleted} is deleted`} actions={<Button small variant="quiet" onClick={() => noteDeleted(null)}>Dismiss</Button>}>
           Their watch history and sign-ins are gone. Their devices show the sign-in page.
         </Message>
       )}
     >
-      <Section title="People">
+      <Section title="People" setting="people">
         {people.users.isPending ? (
           <LoadingRows rows={3} />
         ) : people.users.isError ? (
@@ -86,6 +86,7 @@ function WhoCanDelete() {
   const value = pending ?? settings.data?.access
   return (
     <ItemRow
+      setting="who-can-delete"
       title={<label htmlFor="who-can-delete">Who can delete movies and episodes</label>}
       detail={save.state.status === 'idle' ? 'Through Radarr or Sonarr. Shows and seasons are always admins only.' : <SaveNote state={save.state} />}
       control={
@@ -118,6 +119,7 @@ function WhoCanDownload({ people }: { people: { name: string; isAdmin: boolean }
   const value = pending ?? settings.data?.access
   return (
     <ItemRow
+      setting="who-can-download"
       title={<label htmlFor="who-can-download">Who can download to watch offline</label>}
       detail={save.state.status === 'idle' ? (
         <>In the Android app on phones and tablets. Everyone’s downloads are under <HrefLink href="/activity/downloads" className="text-neutral-200 underline">Activity › Downloads</HrefLink>.</>

@@ -46,6 +46,7 @@ export function BackupsHub() {
       <Section title="Nightly">
         <Card>
           <ItemRow
+            setting="nightly"
             title="Nightly backups to keep"
             detail={<><SaveNote state={keep.state} />{keep.state.status === 'idle' || keep.state.status === 'saving' ? keepLine(s.backupKeep, folder) : ''}</>}
             control={
@@ -62,6 +63,7 @@ export function BackupsHub() {
       <Section title="By hand">
         <Card>
           <ItemRow
+            setting="back-up-now"
             title="Back up now"
             detail={made ? <span role="status" className="settings-fade text-emerald-300">✓ Saved {made}</span> : `Saves a backup in ${folder}${s.backupKeep > 0 ? `, alongside the nightly ones; the newest ${s.backupKeep} are kept` : ''}.`}
             control={<Button small guarded busy={create.isPending} busyLabel="Backing up…" onClick={backUp}>Back up now</Button>}
@@ -109,7 +111,7 @@ export function BackupsHub() {
       </Section>
 
       <Card>
-        <ItemRow href={settingsHref('backups', 'restore')} title="Restore from a backup" detail="Four steps, done on the server itself." />
+        <ItemRow setting="restore" href={settingsHref('backups', 'restore')} title="Restore from a backup" detail="Four steps, done on the server itself." />
       </Card>
     </HubPage>
   )
@@ -120,6 +122,7 @@ function DownloadRow() {
   const download = useDownloadBackup()
   return (
     <ItemRow
+      setting="download-backup"
       title="Download a backup"
       detail={download.isSuccess
         ? <span role="status" className="settings-fade text-emerald-300">✓ Your browser is downloading watchmymedia-backup.tar.gz. It isn’t kept on the server.</span>

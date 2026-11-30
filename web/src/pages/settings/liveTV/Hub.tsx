@@ -16,6 +16,9 @@ import { FlashBanner, LoadFailed, Loading } from './Parts'
  * tuners as a list with Add another tuner, and the pages for who can watch,
  * listings, recordings and channels. Problems are banners with their fix.
  */
+/** The anchors Search settings opens this hub at, by the setup guide's and the More rows' keys. */
+const ANCHOR: Record<string, string> = { tuner: 'tuners', access: 'who-can-watch', guide: 'guide', recordings: 'recordings', channels: 'channels' }
+
 export function LiveTVHub() {
   const go = useGo()
   const settings = useLiveSettings()
@@ -68,7 +71,7 @@ export function LiveTVHub() {
     },
   }
   const items: GuideItem[] = setup.items.map((t) => ({
-    key: t.key, title: words[t.key].title, state: t.state, waits: t.waits, optional: t.optional,
+    key: t.key, setting: ANCHOR[t.key], title: words[t.key].title, state: t.state, waits: t.waits, optional: t.optional,
     description: t.state === 'done' ? words[t.key].done : words[t.key].todo,
     // A dimmed task waits; its button shows once it can start.
     action: t.key === 'tuner' || (t.state === 'todo' && t.waits) ? undefined : words[t.key].action,
@@ -111,12 +114,12 @@ export function LiveTVHub() {
   return (
     <HubPage crumbs={crumbs} title="Live TV" lede={lede} pill={pill} banner={banners}>
       {!sources.length && (
-        <NextStep title="Add your HDHomeRun" action={<Button variant="primary" guarded onClick={() => go(tvHref('tuners', 'add'))}>Add a tuner</Button>}>
+        <NextStep title="Add your HDHomeRun" action={<Button variant="primary" guarded data-setting="tuners" onClick={() => go(tvHref('tuners', 'add'))}>Add a tuner</Button>}>
           You’ll need its address on your network. Nothing is tuned while it’s being added.
         </NextStep>
       )}
       {sources.length > 0 && (
-        <Section title="Tuners">
+        <Section title="Tuners" setting="tuners">
           <Card>
             {sources.map((s) => {
               const use = tunerUse(s, sessions, running)
@@ -136,7 +139,7 @@ export function LiveTVHub() {
       {sources.length > 0 && (
         <Section title="More">
           <Card>
-            {more.filter((m) => m.show).map((m) => <ItemRow key={m.key} href={m.href} title={m.title} detail={m.detail} />)}
+            {more.filter((m) => m.show).map((m) => <ItemRow key={m.key} setting={ANCHOR[m.key]} href={m.href} title={m.title} detail={m.detail} />)}
           </Card>
         </Section>
       )}

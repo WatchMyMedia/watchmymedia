@@ -36,9 +36,9 @@ function HistoryHub() {
           <Card>
             <MinPlayRow a={a} />
             <RetentionRow a={a} />
-            <SwitchRow a={a} field="groupPlays" title="Count a resumed play as one" detail="Stopping and carrying on later is one play, not two." on="Resumed plays join the play they carry on." off="A resumed play is a play of its own." />
-            <SwitchRow a={a} field="trimStats" title="Trim statistics along with history" detail={a.trimStats ? 'On: totals in Activity drop the plays that were removed.' : 'Off: totals in Activity keep counting plays that were removed.'} on="Totals in Activity drop the plays that are removed." off="Totals in Activity keep counting plays that are removed." />
-            <SwitchRow a={a} field="household" title="Let everyone see what’s playing" detail="Members see Now playing without other people’s addresses. History and statistics stay private." on="Members see what’s playing now." off="Members see only their own plays." />
+            <SwitchRow a={a} field="groupPlays" setting="group-plays" title="Count a resumed play as one" detail="Stopping and carrying on later is one play, not two." on="Resumed plays join the play they carry on." off="A resumed play is a play of its own." />
+            <SwitchRow a={a} field="trimStats" setting="trim-stats" title="Trim statistics along with history" detail={a.trimStats ? 'On: totals in Activity drop the plays that were removed.' : 'Off: totals in Activity keep counting plays that were removed.'} on="Totals in Activity drop the plays that are removed." off="Totals in Activity keep counting plays that are removed." />
+            <SwitchRow a={a} field="household" setting="household" title="Let everyone see what’s playing" detail="Members see Now playing without other people’s addresses. History and statistics stay private." on="Members see what’s playing now." off="Members see only their own plays." />
           </Card>
           <p className="text-sm text-neutral-400">
             Whose plays are recorded at all is set per person in <HrefLink href={settingsHref('users')} className="text-neutral-200 underline">Users</HrefLink>.
@@ -60,6 +60,7 @@ function MinPlayRow({ a }: { a: ActivitySettings }) {
   const note = useInstantSave()
   return (
     <ItemRow
+      setting="keep-plays"
       title="Keep plays longer than"
       detail={note.state.status === 'idle' ? 'Shorter plays that weren’t finished aren’t kept.' : <SaveNote state={note.state} />}
       control={
@@ -99,6 +100,7 @@ function RetentionRow({ a }: { a: ActivitySettings }) {
   }
   return (
     <ItemRow
+      setting="keep-history"
       title="Keep history for"
       detail={counting ? 'Counting the plays this would remove…' : note.state.status === 'idle' ? retentionLine(a.retentionDays) : <SaveNote state={note.state} />}
       control={
@@ -120,11 +122,12 @@ function RetentionRow({ a }: { a: ActivitySettings }) {
   )
 }
 
-function SwitchRow({ a, field, title, detail, on, off }: { a: ActivitySettings; field: 'groupPlays' | 'trimStats' | 'household'; title: string; detail: string; on: string; off: string }) {
+function SwitchRow({ a, field, setting, title, detail, on, off }: { a: ActivitySettings; field: 'groupPlays' | 'trimStats' | 'household'; setting: string; title: string; detail: string; on: string; off: string }) {
   const save = useSaveActivity()
   const note = useInstantSave()
   return (
     <ItemRow
+      setting={setting}
       title={title}
       detail={note.state.status === 'idle' ? detail : <SaveNote state={note.state} />}
       control={<Switch label={title} checked={a[field]} disabled={note.state.status === 'saving'} onChange={(next) => void note.run(() => save(a, { [field]: next }), next ? on : off)} />}

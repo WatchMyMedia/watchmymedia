@@ -34,6 +34,7 @@ export function PasskeysSection() {
   return (
     <Section
       title="Passkeys"
+      setting="passkeys"
       aside={items && !(none && support.ok) && <Button small disabled={!!off} onClick={add}>Add a passkey</Button>}
     >
       <div className="space-y-3">

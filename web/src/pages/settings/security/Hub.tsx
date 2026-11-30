@@ -39,8 +39,8 @@ export function SecurityHub() {
         </Message>
       ) : (
         <>
-          <Section title="Sign-in protection"><SignInProtection /></Section>
-          <Section title="Admin settings away from home"><RemoteAdmin /></Section>
+          <Section title="Sign-in protection" setting="sign-in-protection"><SignInProtection /></Section>
+          <Section title="Admin settings away from home" setting="remote-admin"><RemoteAdmin /></Section>
         </>
       )}
     </HubPage>

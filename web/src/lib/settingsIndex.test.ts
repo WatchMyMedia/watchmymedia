@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest'
+import { SETTINGS_ENTRIES, settingsSearchGroups } from './settingsIndex'
+import { SETTINGS_TABS, type SettingsCondition, type SettingsTab } from './settingsRoutes'
+import { searchGroups } from './settingsSearch'
+
+// Search settings must never offer what the menu doesn't have, and never
+// point at a row that isn't on its page.
+
+const everything = () => true
+const member = (c: SettingsCondition) => c !== 'admin'
+
+describe('settingsSearchGroups', () => {
+  it('has every tab, in the sidebar’s order, when every condition holds', () => {
+    expect(settingsSearchGroups(everything).map((g) => g.id)).toEqual(SETTINGS_TABS.map((t) => t.tab))
+  })
+
+  it('gives a member no Server tab and no admin’s setting', () => {
+    const groups = settingsSearchGroups(member)
+    expect(groups.map((g) => g.id)).toEqual(['playback', 'subtitles', 'notifications', 'account', 'requests', 'about'])
+    expect(groups.flatMap((g) => g.items.map((i) => i.id))).not.toContain('opensubtitles')
+  })
+
+  it('leaves out what an older server or this person doesn’t have', () => {
+    const without = (c: SettingsCondition) => (x: SettingsCondition) => x !== c
+    expect(settingsSearchGroups(without('follows')).map((g) => g.id)).not.toContain('notifications')
+    expect(settingsSearchGroups(without('requests')).map((g) => g.id)).not.toContain('requests')
+    const ids = (holds: (c: SettingsCondition) => boolean) => settingsSearchGroups(holds).flatMap((g) => g.items.map((i) => i.id))
+    expect(ids(without('sound'))).not.toContain('subtitle-size')
+    expect(ids(without('reminders'))).not.toContain('reminders')
+    expect(ids(without('passkeys'))).not.toContain('passkeys')
+  })
+
+  it('names each setting once on its tab', () => {
+    for (const t of SETTINGS_TABS) {
+      const ids = SETTINGS_ENTRIES.filter((e) => e.tab === t.tab).map((e) => e.id)
+      expect(new Set(ids).size, t.tab).toBe(ids.length)
+    }
+  })
+
+  it('finds every subtitle setting for “sub”, and only those', () => {
+    const r = searchGroups(settingsSearchGroups(everything), 'sub')
+    expect(r.groups.map((g) => [g.id, g.items.map((i) => i.name.text)])).toEqual([
+      ['subtitles', ['Subtitle languages', 'Start subtitles', 'Automatic download', 'Subtitle size', 'OpenSubtitles account', 'Fallback languages', 'Who can download']],
+    ])
+    expect(r.count).toBe(8)
+  })
+})
+
+// Each tab's page files. A tab with settings in the index has at least one.
+const PAGES: Record<SettingsTab, string[]> = {
+  playback: ['Playback.tsx'],
+  subtitles: ['AudioSubtitles.tsx', 'you/SubtitleService.tsx'],
+  notifications: ['Notifications.tsx'],
+  account: ['Account.tsx', 'you/Passkeys.tsx'],
+  requests: ['MyRequests.tsx'],
+  about: ['About.tsx'],
+  general: ['general/Hub.tsx'],
+  inbox: ['Inbox.tsx'],
+  libraries: ['libraries/Hub.tsx'],
+  lists: ['Lists.tsx'],
+  'live-tv': ['liveTV/Hub.tsx'],
+  users: ['users/Hub.tsx'],
+  integrations: ['integrations/Hub.tsx'],
+  plex: ['plex/Hub.tsx'],
+  history: ['History.tsx'],
+  transcoding: ['transcoding/Hub.tsx'],
+  security: ['security/Hub.tsx'],
+  backups: ['backups/Hub.tsx'],
+}
+const sources = import.meta.glob<string>('../pages/settings/**/*.tsx', { query: '?raw', import: 'default', eager: true })
+const source = (file: string) => {
+  const text = sources[`../pages/settings/${file}`]
+  if (text === undefined) throw new Error(`no page ${file}`)
+  return text
+}
+
+describe('anchors', () => {
+  it('are drawn by their tab’s page', () => {
+    for (const e of SETTINGS_ENTRIES) {
+      const text = PAGES[e.tab].map(source).join('\n')
+      // Literally, or for a row drawn in a loop, as a template of its prefix (`skip-${kind}`).
+      const prefix = e.id.slice(0, e.id.lastIndexOf('-') + 1)
+      const drawn = text.includes(`"${e.id}"`) || text.includes(`'${e.id}'`) || (prefix !== '' && text.includes(`\`${prefix}\${`))
+      expect(drawn, `${e.tab} draws ${e.id}`).toBe(true)
+    }
+  })
+
+  it('are only ever on Settings pages the index knows', () => {
+    // A data-setting on a page with no entry would be a row Search settings can't find.
+    const known = new Set(SETTINGS_ENTRIES.map((e) => e.id))
+    for (const [file, text] of Object.entries(sources)) {
+      for (const m of text.matchAll(/(?:data-)?setting="([a-z-]+)"/g)) expect(known.has(m[1]), `${file}: ${m[1]}`).toBe(true)
+    }
+  })
+})

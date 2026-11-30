@@ -13,12 +13,21 @@ export type SettingsTab =
  * flow: a focused task with Exit, which leaves the sidebar. */
 export type SettingsPageKind = 'hub' | 'item' | 'flow'
 
-export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; group: SettingsGroup }[] = [
+/**
+ * What decides whether a tab, or a setting on a page, is there: the person is
+ * an admin the gate lets in, the server follows shows (API level 29),
+ * requests are on, Live TV reminders are offered, the server has the sound
+ * settings and Subtitle size (API level 35), passkeys are on.
+ */
+export type SettingsCondition = 'admin' | 'follows' | 'requests' | 'reminders' | 'sound' | 'passkeys'
+
+/** Every tab in the sidebar's order. The Server group is for admins; `when` is any other condition a tab is shown under. */
+export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; group: SettingsGroup; when?: SettingsCondition }[] = [
   { tab: 'playback', label: 'Playback', group: 'you' },
   { tab: 'subtitles', label: 'Audio & subtitles', group: 'you' },
-  { tab: 'notifications', label: 'Notifications', group: 'you' },
+  { tab: 'notifications', label: 'Notifications', group: 'you', when: 'follows' },
   { tab: 'account', label: 'Account & devices', group: 'you' },
-  { tab: 'requests', label: 'Your requests', group: 'you' },
+  { tab: 'requests', label: 'Your requests', group: 'you', when: 'requests' },
   { tab: 'about', label: 'About', group: 'you' },
   { tab: 'general', label: 'General', group: 'server' },
   { tab: 'inbox', label: 'Inbox', group: 'server' },
@@ -111,6 +120,11 @@ export type SettingsPage = {
 
 export function tabInfo(tab: SettingsTab) {
   return SETTINGS_TABS.find((t) => t.tab === tab)!
+}
+
+/** The tabs this person's sidebar shows, in order, given which conditions hold. */
+export function shownTabs(holds: (c: SettingsCondition) => boolean) {
+  return SETTINGS_TABS.filter((t) => (t.group === 'you' || holds('admin')) && (!t.when || holds(t.when)))
 }
 
 function matchPattern(pattern: string, segments: string[]): Record<string, string> | null {

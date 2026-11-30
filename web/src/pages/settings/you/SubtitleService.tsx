@@ -120,6 +120,7 @@ function ServiceBlock() {
         {signedOut && <Message tone="ok" title="Signed out of OpenSubtitles">Online downloads are down to 5 a day, for everyone on this server.</Message>}
         <Card>
           <ItemRow
+            setting="opensubtitles"
             title="OpenSubtitles account"
             detail={accountLine(s)}
             control={s.username ? (
@@ -130,6 +131,7 @@ function ServiceBlock() {
             ) : <Button small variant="primary" onClick={() => go(signInHref)}>Sign in</Button>}
           />
           <ItemRow
+            setting="fallback-languages"
             title="Fallback languages"
             detail={`${s.languages.length ? andList(s.languages.map((c) => languageName(c))) : 'None'}. Searched for people who haven’t chosen subtitle languages.`}
             control={<Button small onClick={() => go(fallbackHref)}>Change</Button>}
@@ -160,7 +162,7 @@ function ServiceBlock() {
 function DownloadsRow({ value, state, onChange }: { value: 'everyone' | 'admins'; state?: ReturnType<typeof useRowSave<'everyone' | 'admins'>>['rows'][string]; onChange: (v: 'everyone' | 'admins') => void }) {
   const id = useId()
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
+    <div data-setting="who-can-download-subtitles" className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
       <div className="min-w-0 flex-1 basis-56">
         <label htmlFor={id} className="font-medium">Who can download</label>
         <div id={`${id}-note`} className="mt-0.5 text-sm text-neutral-400"><RowNote state={state} idle={downloadsLine(value)} /></div>

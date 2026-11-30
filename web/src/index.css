@@ -362,10 +362,23 @@ body {
   from { opacity: 0; transform: translateX(-24px); }
   to { opacity: 1; transform: none; }
 }
+/* Search settings opened the page at this setting: a gold ring for two
+   seconds, fading at the end. With reduced motion it shows and goes. */
+.setting-found {
+  border-radius: 0.75rem;
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+  animation: setting-found 2s ease-in forwards;
+}
+@keyframes setting-found {
+  0%, 55% { outline-color: var(--color-accent); }
+  100% { outline-color: transparent; }
+}
 @media (prefers-reduced-motion: reduce) {
   .settings-fade,
   .settings-step-forward,
-  .settings-step-back {
+  .settings-step-back,
+  .setting-found {
     animation: none;
   }
 }

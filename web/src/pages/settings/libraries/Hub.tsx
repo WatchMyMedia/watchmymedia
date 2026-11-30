@@ -73,7 +73,7 @@ export function LibrariesHub() {
       crumbs={settingsCrumbs('libraries')}
       title="Libraries"
       lede="Movies and TV Shows, and the folders on the server that fill them."
-      actions={<LinkButton href={settingsHref('libraries', 'add')} small>Add a folder</LinkButton>}
+      actions={<LinkButton href={settingsHref('libraries', 'add')} small setting="add-folder">Add a folder</LinkButton>}
       banner={flash || libraries.isError || (tmdbOff && list.length > 0) ? banner : undefined}
     >
       {step?.kind === 'combine' && <CombineStep step={step} href={combineHref(step.type, list)} />}
@@ -240,7 +240,7 @@ function ScanSchedule() {
   const save = useInstantSave()
   const value = settings.data?.scanIntervalMinutes
   return (
-    <Section title="Scanning">
+    <Section title="Scanning" setting="scan">
       <Card>
         <ItemRow
           title={<label htmlFor={id}>Scan every folder</label>}
