@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { librariesQuery, serverQuery, liveTVCapabilitiesQuery, liveTVActivityQuery } from './api/queries'
 import { liveActivityQuery } from './api/activity'
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useServerEvents } from './api/events'
+import { setViewAs, viewingAs } from './api/client'
 import { useAuth } from './authContext'
 import { AppBar, FootBar, type Sections } from './components/AppBar'
 import { Login } from './pages/Login'
@@ -18,6 +19,9 @@ import { AppPrompt } from './components/GetApp'
 import { appPrompt, showsGetAppMenu } from './lib/getApp'
 import { ToastHost } from './components/Toast'
 import { PasskeySuggestion } from './components/PasskeySuggestion'
+import { SeeAsBar, SeeAsNoPlay } from './components/SeeAsBar'
+import { setSeeAs, useSeeAs } from './components/seeAs'
+import { endsSeeAs, seeAsFrom } from './lib/seeAs'
 
 export function Layout() {
   const auth = useAuth()
@@ -28,14 +32,30 @@ export function Layout() {
 }
 
 function Shell() {
+  const auth = useAuth()
+  // See as: an address with ?as= starts it for an admin; an admin page ends
+  // it. The client knows before this page's first request.
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const searchStr = useRouterState({ select: (s) => s.location.searchStr })
+  const seeAs = useSeeAs()
+  const isAdmin = auth.user?.isAdmin ?? false
+  const wanted = !isAdmin || endsSeeAs(path) ? 0 : seeAsFrom(searchStr) || seeAs
+  if (wanted !== viewingAs()) setViewAs(wanted)
   useServerEvents()
   useNotificationClicks()
-  const auth = useAuth()
   // Computers get Get the app in the bar; phones and tablets their own app above it.
   const [apps] = useState(() => ({ menu: showsGetAppMenu(navigator.userAgent, navigator.maxTouchPoints), prompt: appPrompt(navigator.userAgent, navigator.maxTouchPoints) }))
   const navigate = useNavigate()
-  const path = useRouterState({ select: (s) => s.location.pathname })
   const player = path.startsWith('/play/') || path.startsWith('/live-tv/watch/') || /^\/movies\/[^/]+\/trailer\/?$/.test(path)
+  // Every cached reply was the other view's, so it all reads again.
+  const qc = useQueryClient()
+  useEffect(() => { setSeeAs(wanted) }, [wanted])
+  const viewed = useRef(seeAs)
+  useEffect(() => {
+    if (viewed.current === seeAs) return
+    viewed.current = seeAs
+    void qc.resetQueries()
+  }, [seeAs, qc])
   const libraries = useQuery(librariesQuery)
   const liveTV = useQuery(liveTVCapabilitiesQuery)
   const hasLibraries = !!libraries.data?.items.length
@@ -66,7 +86,7 @@ function Shell() {
   // Reminders and new episodes come on every page, from one place in each so
   // moving between them keeps their timers; their banners stay off the players.
   const notices = <Notices banner={!player} />
-  if (player) return <><Outlet />{notices}</>
+  if (player) return seeAs ? <SeeAsNoPlay /> : <><Outlet />{notices}</>
   // A Settings task is focused: it draws its own bar with Exit.
   if (isSettingsFlow(path)) return <><><Outlet /><CastBar /></>{notices}<ToastHost /></>
 
@@ -75,12 +95,14 @@ function Shell() {
     movies: !!libraries.data?.items.some((library) => library.type === 'movie'),
     tv: !!libraries.data?.items.some((library) => library.type === 'tv'),
     live: showLiveTV,
-    activity: activityAdmin,
+    // Seeing the app as someone shows their sections.
+    activity: activityAdmin && !seeAs,
     playing,
   }
   return <>
     <div className="flex min-h-screen flex-col">
       {apps.prompt && <AppPrompt app={apps.prompt} />}
+      <SeeAsBar />
       <AppBar sections={sections} castHere={!path.startsWith('/live-tv') || castsLive} getApp={apps.menu} search={hasLibraries || showLiveTV} />
       <main className="wrap flex-1 pb-10 pt-5">
         <Outlet />

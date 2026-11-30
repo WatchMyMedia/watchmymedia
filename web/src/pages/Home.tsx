@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { healthQuery, homeQuery, librariesQuery, liveTVCapabilitiesQuery } from '../api/queries'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useSettingsAccess } from './settings/shared'
+import { useSeeAs } from '../components/seeAs'
 import { Hero } from '../components/Hero'
 import { ContinueFeature } from '../components/home/ContinueFeature'
 import { HomeNotices } from '../components/home/HomeNotices'
@@ -19,7 +20,9 @@ import { drawable, homeRows, titleParts } from '../lib/screenRows'
  */
 export function Home({ search = {} }: { search?: EditSearch }) {
   const home = useQuery(homeQuery)
-  const { admin } = useSettingsAccess()
+  // Seeing the app as someone shows their Home, without an admin's notices.
+  const seeAs = useSeeAs()
+  const admin = useSettingsAccess().admin && !seeAs
   const health = useQuery({ ...healthQuery, enabled: admin })
   const caps = useQuery(liveTVCapabilitiesQuery)
   // Everyone reads libraries (the header's links do): See all needs their types.
