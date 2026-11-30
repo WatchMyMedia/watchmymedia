@@ -232,7 +232,6 @@ var knownLeaks = map[string]bool{
 	"listMovies": true,
 	"listUnmatchedGroups": true,
 	"search": true,
-	"searchSubtitles": true,
 }
 
 // The leak test: a member with limits walks every read in the API's own
