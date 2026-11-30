@@ -94,7 +94,19 @@ checks and tests see Samsung's.
   timing, which its cue lookup subtracts. Below 35 the TV keeps its own
   subtitle size (Playback › On this TV), and from 35 writes it up once to a
   person who has never chosen one, which the server says by leaving the size
-  out (`session/subtitleSizeMove.ts`).
+  out (`session/subtitleSizeMove.ts`). Level 38's (`from38()`): an admin
+  can limit what a person watches. The app gets no screen for it and never
+  says limits exist: what is outside them is absent from every reply, and a
+  title outside them answers 404, as a missing one does.
+  `session/viewer.ts` asks `GET /api/auth/me` for the person's `maxQuality`
+  (`meOn(source)`, the play's server's, since another server's account has
+  its own), where the player's Quality and Settings' Default quality stop
+  (`player/qualityCap.ts`), and
+  refetches what the shared event table leaves alone when `library.changed`
+  names no library (`libraryId` 0), which the server sends one person when
+  their limits are saved (`invalidateEverythingTheySee`). A movie or show
+  page answered 404 says it isn't here any more, with Back only
+  (`titleGoneWords`); the cache doesn't ask again after a 404 (`retryOnce`).
 - **Samsung's store identity** in `platform/samsung/public/config.xml` is permanent: the widget id,
   package id `cPFf0iV3Li` and application id `cPFf0iV3Li.WatchMyMedia` never
   change, and every update is signed with the same Samsung author certificate.
@@ -162,6 +174,13 @@ Focus is the remote's, kept by `app/focus.ts` from markup:
   asks, so a press can say why (`Button`'s `why` shows a note that takes no
   focus). `data-skip` is for the few things the arrows pass over (an A–Z
   letter with no titles); `disabled` takes an item out entirely.
+- A focused card in a row or grid (a `data-index` cell) that leaves the
+  page, as when its title goes from a reply the server sent again, hands
+  focus to the card now in its place, else the one before it
+  (`cardInPlaceOf`); when its whole row went, to what is nearest on screen,
+  once the screen has had 150 ms to put focus somewhere itself (Home does).
+  A `ProblemScreen` drawn in place of a page that had focus focuses its
+  first action.
 - While a screen has nothing focusable yet (it is loading), focus parks on
   the rail's current section with the rail closed (`data-parked`), and moves
   to the screen once it draws something; ▶ goes to the screen, any other
