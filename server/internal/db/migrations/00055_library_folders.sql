@@ -39,9 +39,22 @@ CREATE TRIGGER libraries_path_moved AFTER UPDATE OF path ON libraries WHEN NEW.p
 END;
 -- +goose StatementEnd
 
+-- The movies and episodes that became part of another while folders moved
+-- between libraries: which one each became. Tables that keep an item's id
+-- without an index by it (reported problems, downloads, a Plex run's scope)
+-- follow from here in one pass each, rather than being read whole for
+-- every title. It is filled and emptied inside the move's transaction.
+CREATE TABLE library_move_folds (
+    item_type TEXT NOT NULL CHECK (item_type IN ('movie', 'episode')),
+    from_id   INTEGER NOT NULL,
+    to_id     INTEGER NOT NULL,
+    PRIMARY KEY (item_type, from_id)
+) WITHOUT ROWID;
+
 -- +goose Down
 -- A library goes back to its first folder. Files indexed from its other
 -- folders are marked missing by the next scan.
 DROP TRIGGER libraries_path_moved;
 DROP TRIGGER libraries_first_folder;
+DROP TABLE library_move_folds;
 DROP TABLE library_folders;

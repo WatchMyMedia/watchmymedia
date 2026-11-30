@@ -163,6 +163,12 @@ type LibraryFolder struct {
 	UpdatedAt       string  `json:"updated_at"`
 }
 
+type LibraryMoveFold struct {
+	ItemType string `json:"item_type"`
+	FromID   int64  `json:"from_id"`
+	ToID     int64  `json:"to_id"`
+}
+
 type LiveTvChannel struct {
 	ID          string `json:"id"`
 	SourceID    string `json:"source_id"`

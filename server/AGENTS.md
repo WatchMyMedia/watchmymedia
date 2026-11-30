@@ -194,7 +194,7 @@ SQLite plans joins without statistics, and a plan that looks fine after
   letters, a common word, a full title and words that match nothing, alone
   and ten at once, checks the title queries' plans, and times
   `GET /api/server` while ten searches run;
-  `internal/activity`'s speed test seeds plays; `internal/livetv/dvr` measures list and guide-mark bursts over 10,000 recordings without statistics. `make bench` fails over budget;
+  `TestMoveSpeed` (`internal/library/move_speed_test.go`) combines two movie libraries and two TV libraries with every title in both, and times asking what the move would do and the move, both of which hold the write lock; `internal/activity`'s speed test seeds plays; `internal/livetv/dvr` measures list and guide-mark bursts over 10,000 recordings without statistics. `make bench` fails over budget;
   plain `go test` runs smaller versions with looser budgets. Name such a
   test `Test...Speed`: CI's `server` and `windows-server` jobs skip `Speed$` in the
   main test step and run those tests in a step of their own, one package at

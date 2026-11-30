@@ -10,6 +10,31 @@ import (
 	"strings"
 )
 
+const addMoveFold = `-- name: AddMoveFold :exec
+INSERT INTO library_move_folds (item_type, from_id, to_id) VALUES (?, ?, ?)
+`
+
+type AddMoveFoldParams struct {
+	ItemType string `json:"item_type"`
+	FromID   int64  `json:"from_id"`
+	ToID     int64  `json:"to_id"`
+}
+
+// A movie or an episode that became part of another.
+func (q *Queries) AddMoveFold(ctx context.Context, arg AddMoveFoldParams) error {
+	_, err := q.db.ExecContext(ctx, addMoveFold, arg.ItemType, arg.FromID, arg.ToID)
+	return err
+}
+
+const clearMoveFolds = `-- name: ClearMoveFolds :exec
+DELETE FROM library_move_folds
+`
+
+func (q *Queries) ClearMoveFolds(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearMoveFolds)
+	return err
+}
+
 const copyMatchOverrides = `-- name: CopyMatchOverrides :exec
 INSERT OR IGNORE INTO match_overrides (library_id, folder, tmdb_id, created_at)
 SELECT ?1, m.folder, m.tmdb_id, m.created_at FROM match_overrides AS m WHERE m.library_id = ?2
@@ -225,62 +250,50 @@ func (q *Queries) FoldMovieFiles(ctx context.Context, arg FoldMovieFilesParams) 
 }
 
 const foldOfflineDownloads = `-- name: FoldOfflineDownloads :exec
-UPDATE offline_downloads SET item_id = ?1 WHERE item_type = ?2 AND item_id = ?3
+UPDATE offline_downloads
+SET item_id = (SELECT f.to_id FROM library_move_folds AS f WHERE f.item_type = offline_downloads.item_type AND f.from_id = offline_downloads.item_id)
+WHERE EXISTS (SELECT 1 FROM library_move_folds AS f WHERE f.item_type = offline_downloads.item_type AND f.from_id = offline_downloads.item_id)
 `
 
-type FoldOfflineDownloadsParams struct {
-	ToID     int64  `json:"to_id"`
-	ItemType string `json:"item_type"`
-	FromID   int64  `json:"from_id"`
-}
-
-func (q *Queries) FoldOfflineDownloads(ctx context.Context, arg FoldOfflineDownloadsParams) error {
-	_, err := q.db.ExecContext(ctx, foldOfflineDownloads, arg.ToID, arg.ItemType, arg.FromID)
+func (q *Queries) FoldOfflineDownloads(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, foldOfflineDownloads)
 	return err
 }
 
 const foldPlexHistory = `-- name: FoldPlexHistory :exec
-UPDATE plex_history_events SET item_id = ?1 WHERE item_type = ?2 AND item_id = ?3
+UPDATE plex_history_events
+SET item_id = (SELECT f.to_id FROM library_move_folds AS f WHERE f.item_type = plex_history_events.item_type AND f.from_id = plex_history_events.item_id)
+WHERE EXISTS (SELECT 1 FROM library_move_folds AS f WHERE f.item_type = plex_history_events.item_type AND f.from_id = plex_history_events.item_id)
 `
 
-type FoldPlexHistoryParams struct {
-	ToID     *int64 `json:"to_id"`
-	ItemType string `json:"item_type"`
-	FromID   *int64 `json:"from_id"`
-}
-
-func (q *Queries) FoldPlexHistory(ctx context.Context, arg FoldPlexHistoryParams) error {
-	_, err := q.db.ExecContext(ctx, foldPlexHistory, arg.ToID, arg.ItemType, arg.FromID)
+func (q *Queries) FoldPlexHistory(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, foldPlexHistory)
 	return err
 }
 
 const foldPlexRunScope = `-- name: FoldPlexRunScope :exec
-UPDATE plex_run_scope SET item_id = ?1 WHERE item_type = ?2 AND item_id = ?3
+UPDATE plex_run_scope
+SET item_id = (SELECT f.to_id FROM library_move_folds AS f WHERE f.item_type = plex_run_scope.item_type AND f.from_id = plex_run_scope.item_id)
+WHERE EXISTS (SELECT 1 FROM library_move_folds AS f WHERE f.item_type = plex_run_scope.item_type AND f.from_id = plex_run_scope.item_id)
 `
 
-type FoldPlexRunScopeParams struct {
-	ToID     int64  `json:"to_id"`
-	ItemType string `json:"item_type"`
-	FromID   int64  `json:"from_id"`
-}
-
-func (q *Queries) FoldPlexRunScope(ctx context.Context, arg FoldPlexRunScopeParams) error {
-	_, err := q.db.ExecContext(ctx, foldPlexRunScope, arg.ToID, arg.ItemType, arg.FromID)
+func (q *Queries) FoldPlexRunScope(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, foldPlexRunScope)
 	return err
 }
 
 const foldProblems = `-- name: FoldProblems :exec
-UPDATE problems SET item_id = ?1 WHERE item_type = ?2 AND item_id = ?3
+
+UPDATE problems
+SET item_id = (SELECT f.to_id FROM library_move_folds AS f WHERE f.item_type = problems.item_type AND f.from_id = problems.item_id)
+WHERE EXISTS (SELECT 1 FROM library_move_folds AS f WHERE f.item_type = problems.item_type AND f.from_id = problems.item_id)
 `
 
-type FoldProblemsParams struct {
-	ToID     int64  `json:"to_id"`
-	ItemType string `json:"item_type"`
-	FromID   int64  `json:"from_id"`
-}
-
-func (q *Queries) FoldProblems(ctx context.Context, arg FoldProblemsParams) error {
-	_, err := q.db.ExecContext(ctx, foldProblems, arg.ToID, arg.ItemType, arg.FromID)
+// The tables below keep a movie's or an episode's id and have no index by
+// it. Each follows every folded title in one pass, looking each row up in
+// library_move_folds by its key.
+func (q *Queries) FoldProblems(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, foldProblems)
 	return err
 }
 
