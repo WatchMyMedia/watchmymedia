@@ -17129,6 +17129,14 @@
             },
             "type": "array"
           },
+          "undecidedFolderIds": {
+            "description": "When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unticked.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "version": {
             "description": "Replies: the limits' version. Saving: the version you opened, absent or 0 when the person had none; a save from an older one is refused (limits-changed).",
             "format": "int64",
