@@ -502,3 +502,147 @@ func TestLimitsMediaProgressEventsReachAdminsOnly(t *testing.T) {
 		}
 	}
 }
+
+// Activity: with the household's setting on, a member sees others' plays
+// but not those of titles they can't see; their own history keeps
+// everything they watched but shows only what they can see, and their
+// statistics count only that.
+func TestLimitsMediaActivity(t *testing.T) {
+	t.Parallel()
+	var tracker *activity.Tracker
+	srv := newTestServerWith(t, func(d *Deps) {
+		tracker = activity.New(d.Conn, d.Bus, nil, activity.Options{Config: activity.Config{Group: true}})
+		d.Activity = tracker
+	})
+	w := seedLimitsWorld(t, srv)
+	ctx := t.Context()
+	if r := doJSON(t, srv.client, http.MethodPut, srv.URL+"/api/settings", `{"activity":{"minPlaySeconds":0,"groupPlays":true,"retentionDays":0,"trimStats":false,"household":true}}`, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("household activity: %d %s", r.StatusCode, r.Body)
+	}
+	var heat int64
+	if err := srv.conn.QueryRowContext(ctx, `SELECT id FROM media_files WHERE path = '/m/Heat (1995).mkv'`).Scan(&heat); err != nil {
+		t.Fatal(err)
+	}
+	film := func(id int64, title string) activity.Item {
+		return activity.Item{Type: "movie", ItemID: id, MovieID: &id, Title: title}
+	}
+	type play struct {
+		file int64
+		item activity.Item
+	}
+	visible := play{w.visibleFile, film(w.visibleMovie, "Lantern Kite")}
+	hidden := []play{
+		{w.hiddenFile, film(w.ratedMovie, "Zebrahidden Night")},
+		{heat, activity.Item{Type: "file", ItemID: heat, Title: "Heat (1995)"}},
+	}
+	begin := func(user int64, name string, p play, history bool) string {
+		t.Helper()
+		id, err := tracker.Begin(ctx, activity.Start{UserID: user, UserName: name, RecordHistory: history, FileID: p.file, Item: p.item, DurationMs: 5000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	// The member watched all three before their limits; their plays end.
+	for _, p := range append([]play{visible}, hidden...) {
+		if err := tracker.Terminate(ctx, begin(w.memberID, "limited", p, true), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The admin is watching the visible film and the R film now.
+	for _, p := range []play{visible, hidden[0]} {
+		begin(1, "admin", p, false)
+	}
+
+	leaks := func(what string, v any) {
+		t.Helper()
+		b, _ := json.Marshal(v)
+		if body := strings.ToLower(string(b)); strings.Contains(body, leakMarker) || strings.Contains(body, strings.ToLower(heatMarker)) {
+			t.Errorf("%s gives a hidden title away: %s", what, b)
+		}
+	}
+	var live LiveActivity
+	doJSON(t, w.member, http.MethodGet, srv.URL+"/api/activity", "", &live)
+	if len(live.Plays) != 1 || live.Plays[0].Item.Title != "Lantern Kite" || live.Summary.Streams != 1 {
+		t.Errorf("the member's Now playing: %+v", live)
+	}
+	leaks("Now playing", live)
+	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/activity", "", &live)
+	if len(live.Plays) != 2 {
+		t.Errorf("the admin's Now playing has %d plays", len(live.Plays))
+	}
+	as := []string{viewAsHeader, fmt.Sprint(w.memberID)}
+	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/activity", "", &live, as...)
+	if len(live.Plays) != 1 || live.Plays[0].Item.Title != "Lantern Kite" {
+		t.Errorf("Now playing seen as the member: %+v", live.Plays)
+	}
+
+	// Their history: what they can see, though nothing was deleted.
+	var page activity.Page
+	doJSON(t, w.member, http.MethodGet, srv.URL+"/api/history", "", &page)
+	if page.Total != 1 || len(page.Items) != 1 || page.Items[0].Item.Title != "Lantern Kite" {
+		t.Errorf("the member's history: %+v", page)
+	}
+	leaks("history", page)
+	var plays int
+	if err := srv.conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM plays WHERE user_id = ?`, w.memberID).Scan(&plays); err != nil || plays != 3 {
+		t.Errorf("the member's plays kept: %d %v", plays, err)
+	}
+	var all activity.Page
+	doJSON(t, srv.client, http.MethodGet, fmt.Sprintf("%s/api/history?user=%d", srv.URL, w.memberID), "", &all)
+	if all.Total != 3 {
+		t.Errorf("an admin reads %d of the member's plays", all.Total)
+	}
+	for _, r := range all.Items {
+		if r.Item.Title == "Zebrahidden Night" {
+			if got := doJSON(t, w.member, http.MethodGet, fmt.Sprintf("%s/api/history/%d", srv.URL, r.GroupID), "", nil); got.StatusCode != http.StatusNotFound {
+				t.Errorf("the member reading the R film's history row: %d", got.StatusCode)
+			}
+		}
+	}
+	csv := doJSON(t, w.member, http.MethodGet, srv.URL+"/api/history.csv", "", nil)
+	leaks("the history export", string(csv.Body))
+	// Seeing as the member reads none of their history, which is theirs.
+	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/history", "", &page, as...)
+	if len(page.Items) != 0 {
+		t.Errorf("history seen as the member: %+v", page.Items)
+	}
+
+	// Their statistics count only what they can see.
+	var cards activity.Cards
+	doJSON(t, w.member, http.MethodGet, srv.URL+"/api/stats/cards?days=0", "", &cards)
+	if cards.Plays != 1 || len(cards.TopMovies) != 1 || cards.TopMovies[0].Title != "Lantern Kite" || len(cards.Recent) != 1 {
+		t.Errorf("the member's cards: %+v", cards)
+	}
+	leaks("cards", cards)
+	var series activity.Series
+	doJSON(t, w.member, http.MethodGet, srv.URL+"/api/stats/series?days=0", "", &series)
+	total := int64(0)
+	for _, l := range series.Lines {
+		for _, v := range l.Values {
+			total += v
+		}
+	}
+	if total != 1 {
+		t.Errorf("the member's series counts %d plays: %+v", total, series)
+	}
+	var heatmap activity.Heatmap
+	doJSON(t, w.member, http.MethodGet, srv.URL+"/api/stats/heatmap?days=0", "", &heatmap)
+	if heatmap.Max != 1 {
+		t.Errorf("the member's heatmap: %+v", heatmap)
+	}
+	var me activity.UserDetail
+	doJSON(t, w.member, http.MethodGet, fmt.Sprintf("%s/api/activity/users/%d", srv.URL, w.memberID), "", &me)
+	if me.Plays != 1 || len(me.TopMovies) != 1 || me.LastPlayed == nil || me.LastPlayed.Item.Title != "Lantern Kite" {
+		t.Errorf("the member's own page: plays %d, top %+v, last %+v", me.Plays, me.TopMovies, me.LastPlayed)
+	}
+	leaks("the member's own page", me)
+	if r := doJSON(t, srv.client, http.MethodGet, fmt.Sprintf("%s/api/activity/users/%d", srv.URL, w.memberID), "", nil, as...); r.StatusCode != http.StatusForbidden {
+		t.Errorf("the member's page seen as them: %d", r.StatusCode)
+	}
+	// An admin's statistics are unchanged.
+	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/stats/cards?days=0", "", &cards)
+	if cards.Plays != 3 {
+		t.Errorf("the admin's cards count %d plays", cards.Plays)
+	}
+}
