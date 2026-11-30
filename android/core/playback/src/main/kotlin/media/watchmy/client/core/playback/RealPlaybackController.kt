@@ -502,7 +502,8 @@ class RealPlaybackController(
         stillWatching.noteInput()
         if (active()?.decision?.isOffline == true) return
         // A sender's Automatic (Cast Connect) where the server can't do it plays as Original.
-        val q = if (quality == StreamQuality.Auto && !preferences.autoQuality.value) StreamQuality.Original else quality
+        // A sender's step above the person's highest quality (Cast Connect) plays at that quality.
+        val q = (if (quality == StreamQuality.Auto && !preferences.autoQuality.value) StreamQuality.Original else quality).within(preferences.qualityCap.value)
         if (q == this.quality) return
         this.quality = q
         choice.pick(q, scope)
@@ -668,7 +669,7 @@ class RealPlaybackController(
             backdropPath = request.backdropPath,
             canCast = request.recordingId == null,
             quality = quality,
-            qualities = StreamQuality.offered(preferences.autoQuality.value),
+            qualities = StreamQuality.offered(preferences.autoQuality.value, preferences.qualityCap.value),
         )
         _progress.value = PlaybackProgress(positionMs = request.startMs ?: 0)
         host.startTicker(::refresh)
@@ -1491,7 +1492,7 @@ class RealPlaybackController(
                 error = v.error,
                 trickplay = d.trickplay,
                 isOffline = d.isOffline,
-                qualities = if (d.isOffline) emptyList() else StreamQuality.offered(preferences.autoQuality.value),
+                qualities = if (d.isOffline) emptyList() else StreamQuality.offered(preferences.autoQuality.value, preferences.qualityCap.value),
                 sound = soundState(v, d),
                 timing = timingState(v, d),
                 subtitleSize = v.request.subtitleSize,

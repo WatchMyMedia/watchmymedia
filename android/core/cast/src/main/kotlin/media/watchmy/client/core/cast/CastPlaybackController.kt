@@ -508,7 +508,7 @@ class CastPlaybackController(
             subtitles = r?.subtitles.orEmpty().map { it.toModel() },
             selectedSubtitle = r?.selectedSubtitle,
             quality = quality,
-            qualities = StreamQuality.offered(preferences.autoQuality.value),
+            qualities = StreamQuality.offered(preferences.autoQuality.value, preferences.qualityCap.value),
             autoStep = StreamQuality.byId(r?.autoStep)?.takeIf { quality == StreamQuality.Auto && it != StreamQuality.Auto },
             mode = playbackModeOf(r?.mode),
             note = note,

@@ -351,6 +351,7 @@ class FakePreferences(initial: PlaybackPreferences = PlaybackPreferences()) : Pr
     override val playback = MutableStateFlow(initial)
     override val quality = MutableStateFlow(StreamQuality.Original)
     override val autoQuality = MutableStateFlow(true)
+    override val qualityCap = MutableStateFlow<StreamQuality?>(null)
 
     override suspend fun refresh() = Unit
 

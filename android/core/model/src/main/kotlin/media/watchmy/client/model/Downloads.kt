@@ -16,16 +16,30 @@ import kotlinx.coroutines.flow.asStateFlow
 const val OFFLINE_API_LEVEL = 10
 
 /** The qualities a download is made at (Settings › Downloads › Quality, and the download sheet), best first. */
-enum class DownloadQuality(val id: String, val label: String, val short: String, val maxBitrate: Long?) {
-    Original("original", "Original", "Original", null),
-    P1080("1080", "1080p · 8 Mbps", "1080p", 8_000_000),
-    P720("720", "720p · 4 Mbps", "720p", 4_000_000),
-    P480("480", "480p · 2 Mbps", "480p", 2_000_000),
+enum class DownloadQuality(val id: String, val label: String, val short: String, val maxBitrate: Long?, val maxHeight: Int?) {
+    Original("original", "Original", "Original", null, null),
+    P1080("1080", "1080p · 8 Mbps", "1080p", 8_000_000, 1080),
+    P720("720", "720p · 4 Mbps", "720p", 4_000_000, 720),
+    P480("480", "480p · 2 Mbps", "480p", 2_000_000, 480),
     ;
+
+    /**
+     * This quality for someone who can play nothing above [cap]
+     * ([StreamQuality.capOf]): a step above it is the highest one under it.
+     * Original stays, as the server keeps it within the person's quality.
+     */
+    fun within(cap: StreamQuality?): DownloadQuality {
+        val most = cap?.maxHeight ?: return this
+        if (maxHeight == null || maxHeight <= most) return this
+        return entries.firstOrNull { it.maxHeight != null && it.maxHeight <= most } ?: entries.last()
+    }
 
     companion object {
         /** An ID this app doesn't know reads as Original, the default. */
         fun byId(id: String?): DownloadQuality = entries.firstOrNull { it.id == id } ?: Original
+
+        /** What Settings › Downloads › Quality offers: none above [cap], the person's highest quality (null for any). */
+        fun offered(cap: StreamQuality?): List<DownloadQuality> = entries.filter { it.within(cap) == it }
     }
 }
 
@@ -134,6 +148,9 @@ data class DownloadPlan(
 ) {
     fun option(quality: DownloadQuality): DownloadOption? = options.firstOrNull { it.quality == quality } ?: options.firstOrNull()
 
+    /** This plan with no option above [cap], the person's highest quality (null for any): the sheet offers nothing above it. */
+    fun within(cap: StreamQuality?): DownloadPlan = if (cap == null) this else copy(options = options.filter { it.quality.within(cap) == it.quality })
+
     /** The audio track the sheet starts on for [option]: the one the server would put in it, else the file's default. */
     fun startingAudio(option: DownloadOption): Int? =
         option.audioIndex?.takeIf { i -> audio.any { it.index == i } } ?: audio.firstOrNull { it.isDefault }?.index ?: audio.firstOrNull()?.index
@@ -165,6 +182,8 @@ data class DownloadSettings(val quality: DownloadQuality = DownloadQuality.Origi
 
 /** How many downloads a device holds from one server, and the space they take. */
 data class DownloadTotals(val count: Int, val bytes: Long)
+
+private val AllDownloadQualities: StateFlow<List<DownloadQuality>> = MutableStateFlow(DownloadQuality.entries.toList()).asStateFlow()
 
 private val NoTotals: StateFlow<Map<String, DownloadTotals>> = MutableStateFlow(emptyMap<String, DownloadTotals>()).asStateFlow()
 
@@ -212,6 +231,9 @@ interface DownloadRepository {
     fun removeAll()
 
     fun storage(): DownloadStorage
+
+    /** What Settings › Downloads › Quality offers: none above the person's highest quality. */
+    val qualities: StateFlow<List<DownloadQuality>> get() = AllDownloadQualities
 
     fun setQuality(quality: DownloadQuality)
 

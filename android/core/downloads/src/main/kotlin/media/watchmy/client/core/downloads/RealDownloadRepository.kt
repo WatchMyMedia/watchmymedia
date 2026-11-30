@@ -116,8 +116,12 @@ internal class RealDownloadRepository(
         }
     }
 
-    override val settings: StateFlow<DownloadSettings> = store.state.map { DownloadSettings(DownloadQuality.byId(it.quality), it.wifiOnly) }
-        .stateIn(scope, SharingStarted.Eagerly, DownloadSettings(DownloadQuality.byId(store.value.quality), store.value.wifiOnly))
+    /** The quality reads as no higher than the person's highest ([OfflineGateway.qualityCap]); what was saved stays. */
+    override val settings: StateFlow<DownloadSettings> = combine(store.state, gateway.qualityCap) { s, cap -> DownloadSettings(DownloadQuality.byId(s.quality).within(cap), s.wifiOnly) }
+        .stateIn(scope, SharingStarted.Eagerly, DownloadSettings(DownloadQuality.byId(store.value.quality).within(gateway.qualityCap.value), store.value.wifiOnly))
+
+    override val qualities: StateFlow<List<DownloadQuality>> = gateway.qualityCap.map(DownloadQuality::offered)
+        .stateIn(scope, SharingStarted.Eagerly, DownloadQuality.offered(gateway.qualityCap.value))
 
     init {
         engine.setWifiOnly(store.value.wifiOnly)
@@ -359,16 +363,19 @@ internal class RealDownloadRepository(
 
     override suspend fun plan(fileId: Long): DownloadPlan {
         val o = owner.value ?: throw SignedOutException()
-        return gateway.plan(o, fileId, profile()).also { plans[fileId] = it }
+        // The sheet offers nothing above the person's highest quality, whatever the server lists.
+        return gateway.plan(o, fileId, profile()).within(gateway.qualityCap.value).also { plans[fileId] = it }
     }
 
     override suspend fun download(choice: DownloadChoice) {
         val o = owner.value ?: throw SignedOutException()
-        plans[choice.fileId]?.option(choice.quality)?.let { option ->
+        // Nothing above the person's highest quality, whoever asked.
+        val capped = choice.copy(quality = choice.quality.within(gateway.qualityCap.value))
+        plans[capped.fileId]?.option(capped.quality)?.let { option ->
             val free = storage()
             if (!free.fits(option.sizeBytes)) throw ApiException(null, "Needs ${neededSize(option.sizeBytes)} free. Pick a lower quality or free up space.")
         }
-        val created = gateway.create(o, choice, profile(), client())
+        val created = gateway.create(o, capped, profile(), client())
         val record = created.record
         // Burn-in can turn an Original into a larger prepared copy. Check the
         // server's resulting size before queuing bytes, rather than trusting

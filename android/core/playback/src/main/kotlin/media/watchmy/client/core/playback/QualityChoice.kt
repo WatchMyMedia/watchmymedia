@@ -19,8 +19,8 @@ internal class QualityChoice(private val preferences: PreferencesRepository, pri
     /** The viewer picked a quality in this player. */
     val picked: Boolean get() = pick != null
 
-    /** What the next request asks for. */
-    fun current(): StreamQuality = pick ?: preferences.qualityOn(network)
+    /** What the next request asks for: nothing above the person's highest quality. */
+    fun current(): StreamQuality = (pick ?: preferences.qualityOn(network)).within(preferences.qualityCap.value)
 
     /**
      * The viewer picked [quality]: it holds for this player whatever the

@@ -137,6 +137,8 @@ class DownloadsViewModel(private val downloads: DownloadRepository) : ViewModel(
         val storage: DownloadStorage = DownloadStorage(0, 0, 0),
         /** Said once, then [messageShown]. */
         val message: String? = null,
+        /** What Settings › Downloads › Quality offers: none above the person's highest quality. */
+        val qualities: List<DownloadQuality> = DownloadQuality.entries,
     ) {
         val movies: List<OfflineDownload> get() = all.filter { it.item.kind != OfflineItem.Kind.Episode }
 
@@ -160,8 +162,8 @@ class DownloadsViewModel(private val downloads: DownloadRepository) : ViewModel(
 
     init {
         viewModelScope.launch {
-            combine(downloads.enabled, downloads.canDownload, downloads.downloads, downloads.settings) { enabled, can, all, settings ->
-                State(enabled, can, all, settings, downloads.storage(), _state.value.message)
+            combine(downloads.enabled, downloads.canDownload, downloads.downloads, downloads.settings, downloads.qualities) { enabled, can, all, settings, qualities ->
+                State(enabled, can, all, settings, downloads.storage(), _state.value.message, qualities)
             }.collect { s -> _state.value = s }
         }
     }
