@@ -10,9 +10,9 @@ import { DeleteDialog, ReplaceFileDialog } from '../components/DeleteDialog'
 import { MoreMenu, type MoreItem } from '../components/MoreMenu'
 import { RelatedRows } from '../components/rows/RelatedRows'
 import { Poster } from '../components/Poster'
-import { BackLink, ChoiceSelect, DetailsPanel, FactsLine, PeopleRow, TitleBand, WatchedHere } from '../components/TitleParts'
+import { BackLink, DetailsPanel, FactsLine, PeopleRow, TitleBand, WatchedHere } from '../components/TitleParts'
 import { usePlans } from '../components/usePlans'
-import { MovieFileDetails, TrackChoices, type TrackChoice } from '../components/TitleFiles'
+import { TrackChoices, VersionChoice, VersionsFileDetails, type TrackChoice } from '../components/TitleFiles'
 import { CheckIcon, PlayIcon } from '../components/icons'
 import { useNow } from '../components/useNow'
 import { formatDate, formatRuntime, relativeTime } from '../lib/format'
@@ -23,7 +23,7 @@ import { ReportProblemDialog } from '../components/ReportProblemDialog'
 import { downloadLabel, toneText } from '../lib/requests'
 import { firstTrailer } from '../lib/trailers'
 import { watchlistTitle } from '../lib/watchlists'
-import { planWords, playChoices, qualityLine, sizeAndRate, versionName, yourPlace } from '../lib/titlePage'
+import { planWords, playChoices, qualityLine, titleVersions, yourPlace } from '../lib/titlePage'
 import { scoreWords } from '../lib/cardFacts'
 import { crewLine } from '../lib/personPage'
 import { collectionPartWords } from '../lib/collections'
@@ -54,9 +54,10 @@ function MovieView({ m }: { m: MovieDetail }) {
   const navigate = useNavigate()
   const mark = useMarkWatched()
   const now = useNow()
-  const versions = m.files.filter((f) => f.status === 'present')
+  const watch = m.watch
+  // The version the saved position belongs to unless another was chosen; Play, the tracks and File details follow it.
+  const { versions, selected } = titleVersions(m.files, picked, watch?.fileId)
   const plans = usePlans(versions.map((f) => f.id))
-  const selected = versions.find((f) => f.id === picked) ?? versions[0]
   const label = `${m.title}${m.year ? ` (${m.year})` : ''}`
   const back = `/movies/${m.id}`
   const choices = playChoices({ audio: choice.audio === '' ? undefined : Number(choice.audio), subtitle: choice.subtitle || undefined })
@@ -64,11 +65,8 @@ function MovieView({ m }: { m: MovieDetail }) {
   const trailer = firstTrailer(m.trailers)
   // A title TMDB hasn't matched can't be saved: watchlists keep titles by TMDB id.
   const saving = watchlistTitle('movie', m.tmdbId)
-  const watch = m.watch
-  // Resume the version the saved position belongs to unless another was chosen.
-  const resumeFile = picked === null && watch?.fileId ? (versions.find((f) => f.id === watch.fileId) ?? selected) : selected
   const partway = !!watch && !watch.completed && watch.positionMs > 0
-  const durationMs = (partway && watch?.durationMs) || resumeFile?.durationMs || (m.runtimeMin ? m.runtimeMin * 60_000 : 0)
+  const durationMs = (partway && watch?.durationMs) || selected?.durationMs || (m.runtimeMin ? m.runtimeMin * 60_000 : 0)
   const left = partway && watch ? leftAndEnds(watch.positionMs, durationMs, now) : undefined
   const pct = partway && watch ? percentWatched(watch.positionMs, durationMs) : 0
   const plan = selected ? planWords(plans.get(selected.id), selected) : undefined
@@ -113,8 +111,8 @@ function MovieView({ m }: { m: MovieDetail }) {
             {m.overview && <p className="max-w-[68ch] text-[15px] leading-[1.55] text-neutral-200">{m.overview}</p>}
 
             <div className="mt-2 flex flex-wrap items-center gap-2.5">
-              {resumeFile ? (
-                <Link to="/play/$fileId" params={{ fileId: String(resumeFile.id) }} search={{ title: label, back, ...choices }} className="btn btn-primary btn-lg max-md:flex-1">
+              {selected ? (
+                <Link to="/play/$fileId" params={{ fileId: String(selected.id) }} search={{ title: label, back, ...choices }} className="btn btn-primary btn-lg max-md:flex-1">
                   <PlayIcon />
                   {partway ? 'Resume' : watch?.completed ? 'Play again' : 'Play'}
                 </Link>
@@ -124,8 +122,8 @@ function MovieView({ m }: { m: MovieDetail }) {
                   Play
                 </button>
               )}
-              {partway && resumeFile && (
-                <Link to="/play/$fileId" params={{ fileId: String(resumeFile.id) }} search={{ start: 0, title: label, back, ...choices }} className="btn btn-clear btn-lg max-md:flex-1">
+              {partway && selected && (
+                <Link to="/play/$fileId" params={{ fileId: String(selected.id) }} search={{ start: 0, title: label, back, ...choices }} className="btn btn-clear btn-lg max-md:flex-1">
                   From the start
                 </Link>
               )}
@@ -174,14 +172,7 @@ function MovieView({ m }: { m: MovieDetail }) {
             {quality && <p className="mt-1 text-sm text-neutral-200">{quality}</p>}
             {selected && (
               <div className="mt-1 flex flex-wrap items-center gap-2">
-                {versions.length > 1 && (
-                  <ChoiceSelect
-                    label="Version"
-                    value={String(selected.id)}
-                    onChange={(v) => pickVersion(Number(v))}
-                    options={versions.map((f) => ({ value: String(f.id), label: `${versionName(f)} · ${sizeAndRate(f).split(' · ')[0]}` }))}
-                  />
-                )}
+                <VersionChoice versions={versions} selectedId={selected.id} onChange={pickVersion} />
                 <TrackChoices probe={selected.probe} choice={choice} onChange={setChoice} />
                 {plan && <span className="text-[13px] text-neutral-400 max-md:hidden">{plan}.</span>}
               </div>
@@ -229,25 +220,15 @@ function MovieView({ m }: { m: MovieDetail }) {
       </div>
 
       <div className="mt-10 md:mt-11">
-        <MovieFileDetails
+        <VersionsFileDetails
           files={versions}
           selectedId={selected?.id}
           plans={plans}
           admin={auth.user?.isAdmin ?? false}
           open={filesOpen}
           onToggle={setFilesOpen}
-          playThis={(f) => (
-            <span className="flex gap-2">
-              {f.id !== selected?.id && (
-                <button type="button" onClick={() => pickVersion(f.id)} className="btn btn-sm">
-                  Choose
-                </button>
-              )}
-              <Link to="/play/$fileId" params={{ fileId: String(f.id) }} search={{ title: label, back }} className="btn btn-sm">
-                Play this
-              </Link>
-            </span>
-          )}
+          onChoose={pickVersion}
+          play={{ title: label, back }}
         />
       </div>
 

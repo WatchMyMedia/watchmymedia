@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
 import type { components } from '../api/schema'
 import { knownLanguage, languageName } from '../lib/format'
-import { filesSummary, planWords, sizeAndRate, soundLabel, soundOptions, subtitleOptions, versionName, versionTags, type FileFacts } from '../lib/titlePage'
+import { filesSummary, planWords, sizeAndRate, soundLabel, soundOptions, subtitleOptions, versionLabel, versionName, versionTags, type FileFacts } from '../lib/titlePage'
 import { RecordingProvenance } from './liveTV/RecordingProvenance'
 import { ChoiceSelect } from './TitleParts'
 
@@ -42,6 +43,12 @@ export function TrackChoices({ probe, choice, onChange }: { probe?: Pick<MediaIn
   )
 }
 
+/** Version, chosen before playing beside Sound and Subtitles; a title with one version has nothing to choose. */
+export function VersionChoice({ versions, selectedId, onChange }: { versions: MediaFile[]; selectedId: number; onChange: (id: number) => void }) {
+  if (versions.length < 2) return null
+  return <ChoiceSelect label="Version" value={String(selectedId)} onChange={(v) => onChange(Number(v))} options={versions.map((f) => ({ value: String(f.id), label: versionLabel(f) }))} />
+}
+
 /** A file's tracks, sound beside subtitles, for File details. */
 function Tracks({ probe }: { probe?: Pick<MediaInfo, 'audio' | 'subtitles'> }) {
   if (!probe) return null
@@ -76,32 +83,39 @@ function Track({ name, detail, badge }: { name: string; detail: string; badge: R
 }
 
 /**
- * A movie's File details: closed until asked for. Each version with how it
- * plays here, its tags, size and rate (and, for admins, where it is), Play
- * this; then the chosen version's sound and subtitles.
+ * A movie's File details, and an episode's with more than one version:
+ * closed until asked for. Each version with how it plays here, its tags, size
+ * and rate (and, for admins, where it is), Choose and Play this; then the
+ * chosen version's sound and subtitles. In the title band (`band`) it sits on
+ * the picture, as an episode's does.
  */
-export function MovieFileDetails({
+export function VersionsFileDetails({
   files,
   selectedId,
   plans,
   admin,
   open,
   onToggle,
-  playThis,
+  onChoose,
+  play,
+  band = false,
 }: {
   files: MediaFile[]
   selectedId?: number
   plans: Map<number, PlaybackPlan>
   admin: boolean
-  open: boolean
-  onToggle: (open: boolean) => void
-  playThis: (file: MediaFile) => ReactNode
+  open?: boolean
+  onToggle?: (open: boolean) => void
+  onChoose: (id: number) => void
+  /** Play this's title and the player's way back. */
+  play: { title: string; back: string }
+  band?: boolean
 }) {
   if (!files.length) return null
   const selected = files.find((f) => f.id === selectedId) ?? files[0]
   return (
-    <details id="file-details" className="tech scroll-mt-20" open={open} onToggle={(e) => onToggle(e.currentTarget.open)}>
-      <summary>
+    <details id="file-details" className={`tech scroll-mt-20 ${band ? 'bg-ground/55' : ''}`} open={open} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
+      <summary className={band ? 'min-h-11!' : undefined}>
         File details<span className="hint truncate max-sm:hidden">{filesSummary(files)}</span>
       </summary>
       <div className="tech-body flex flex-col gap-[22px]">
@@ -128,7 +142,18 @@ export function MovieFileDetails({
                   ))}
                 </span>
                 <span className="whitespace-nowrap text-[13px] text-neutral-400">{sizeAndRate(f)}</span>
-                {files.length > 1 && playThis(f)}
+                {files.length > 1 && (
+                  <span className="flex gap-2">
+                    {f.id !== selected.id && (
+                      <button type="button" onClick={() => onChoose(f.id)} className="btn btn-sm">
+                        Choose
+                      </button>
+                    )}
+                    <Link to="/play/$fileId" params={{ fileId: String(f.id) }} search={{ title: play.title, back: play.back }} className="btn btn-sm">
+                      Play this
+                    </Link>
+                  </span>
+                )}
               </div>
             )
           })}
