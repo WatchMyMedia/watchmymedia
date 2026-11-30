@@ -27,6 +27,8 @@ const (
 	Lease             = time.Minute
 	PauseAllowance    = 5 * time.Minute
 	InactiveAllowance = 4*time.Hour + time.Minute
+	// TuneTimeout bounds a whole start. It outlasts hdhomerun.TuneReplyWait,
+	// so a tuner's late "no signal" reaches the viewer as that.
 	TuneTimeout       = 20 * time.Second
 	terminalRetention = 2 * time.Minute
 )

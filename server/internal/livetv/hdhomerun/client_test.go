@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"watchmymedia/server/internal/livetv/hdhomerun/hdhrtest"
@@ -103,6 +104,56 @@ func TestRedirectAndUnboundedReply(t *testing.T) {
 			t.Error("accepted redirect/oversized response")
 		}
 		server.Close()
+	}
+}
+
+// A tuner answers "807 No Video Data" only after trying a channel for about
+// 10 s. The production transport has to wait for that reply, and still give
+// up on a tuner that never answers.
+func TestLateNoSignalReply(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		delay time.Duration
+		want  error
+		took  time.Duration
+	}{
+		{"no signal after 10 s", 10 * time.Second, NoSignal, 10 * time.Second},
+		{"no reply", time.Hour, Unavailable, TuneReplyWait},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				fake := hdhrtest.New(nil)
+				fake.Error = "807 No Video Data"
+				server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					select {
+					case <-time.After(tc.delay):
+						fake.ServeHTTP(w, r)
+					case <-r.Context().Done():
+					}
+				}))
+				t.Cleanup(server.Close)
+				transport := deviceTransport.Clone()
+				transport.DialContext = server.Client().Transport.(*http.Transport).DialContext
+				t.Cleanup(transport.CloseIdleConnections)
+				c, err := New("tuner.test", transport)
+				if err != nil {
+					t.Fatal(err)
+				}
+				start := time.Now()
+				body, err := c.Open(t.Context(), "/auto/v7.1")
+				if body != nil {
+					_ = body.Close()
+				}
+				if !errors.Is(err, tc.want) {
+					t.Errorf("err = %v, want %v", err, tc.want)
+				}
+				if took := time.Since(start); took != tc.took {
+					t.Errorf("took %v, want %v", took, tc.took)
+				}
+			})
+		})
 	}
 }
 
