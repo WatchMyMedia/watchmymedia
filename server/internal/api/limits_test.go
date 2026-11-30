@@ -107,6 +107,7 @@ func seedLimitsWorld(t *testing.T, srv *testEnv) limitsWorld {
 	exec(`INSERT INTO watch_state (user_id, item_type, item_id, completed, updated_at) VALUES (?, 'episode', ?, 1, '2026-11-26T10:00:00.000Z')`, w.memberID, w.hiddenEpisode)
 	exec(`INSERT INTO show_follows (user_id, tmdb_id, title) VALUES (?, ?, 'Harbour Lights'), (?, ?, 'Zebrahidden Harbour')`, w.memberID, 9701, w.memberID, w.hiddenShowTMDB)
 
+	seedLimitsTitles(t, srv, w)
 	path := fmt.Sprintf("%s/api/users/%d/limits", srv.URL, w.memberID)
 	body := fmt.Sprintf(`{"allFolders":false,"folderIds":[%d,%d],"ratingBand":"olderKids","titles":[]}`, w.kidsFolder, w.tvFolder)
 	if r := doJSON(t, srv.client, http.MethodPut, path, body, nil); r.StatusCode != http.StatusOK {
@@ -248,7 +249,7 @@ func TestLimitsLeak(t *testing.T) {
 				}
 			}
 		}
-		for _, path := range w.extraReads() {
+		for _, path := range append(w.extraReads(), w.titleReads()...) {
 			got := doJSON(t, c, http.MethodGet, srv.URL+path, "", nil, header...)
 			body := strings.ToLower(string(got.Body))
 			if strings.Contains(body, leakMarker) || strings.Contains(body, strings.ToLower(heatMarker)) {
