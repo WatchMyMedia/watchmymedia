@@ -854,3 +854,26 @@ func limitsChanged(ctx context.Context, deps Deps, id int64) {
 		deps.Bus.Publish(events.Event{Type: "library.changed", Data: scanner.LibraryChanged{}, To: &events.Audience{UserID: id, Private: true}})
 	}
 }
+
+// viewerParam is the request's viewer as a query parameter: the limited
+// person's id, whose rows in user_visible_titles a query probes, or 0 for
+// someone without limits, for whom the probe is skipped. Queries that cut
+// rows to size in SQL take it as
+//
+//	AND (sqlc.arg(viewer) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+//	     WHERE v.user_id = sqlc.arg(viewer) AND v.kind = 'movie' AND v.item_id = m.id))
+//
+// so a row stays full rather than coming up short after a filter.
+func viewerParam(ctx context.Context) int64 {
+	if v := access.From(ctx); v.Limited() {
+		return v.UserID
+	}
+	return 0
+}
+
+// personal reports whether rows personal to the signed-in person (Continue
+// watching, watchlists, follows, history, requests) may be shown: not while
+// an admin sees the server as someone else.
+func personal(ctx context.Context) bool {
+	return access.SeenAs(ctx) == 0
+}
