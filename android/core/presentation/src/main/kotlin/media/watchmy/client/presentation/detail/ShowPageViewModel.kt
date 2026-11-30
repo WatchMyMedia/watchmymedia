@@ -69,6 +69,7 @@ import media.watchmy.client.model.seasonName
 import media.watchmy.client.model.seasonStart
 import media.watchmy.client.model.seasonWith
 import media.watchmy.client.model.seasonsOnDisk
+import media.watchmy.client.model.versionToPlay
 import media.watchmy.client.model.watched
 import media.watchmy.client.model.withAllWatched
 import media.watchmy.client.model.withSeasonsWatched
@@ -104,6 +105,9 @@ interface ShowPageActions {
 
     /** Chooses [version] of [copy] for the episode on top's Play. */
     fun choose(copy: ServerCopy, version: MediaVersion)
+
+    /** Chooses [version] of the episode on top, on its own server, for its Play, Resume and From the start. */
+    fun chooseVersion(version: MediaVersion)
 
     /** Notify me: follows the show, or stops. */
     fun toggleFollow()
@@ -188,6 +192,8 @@ class ShowPageViewModel(
         /** The page's own server when it isn't the one in use: its name, and whether it is away from home. */
         val hereName: String? = null,
         val hereAway: Boolean = false,
+        /** The version picked for an episode's Play on its own server, by the episode's id: for this visit, and that episode alone. */
+        val chosenFiles: Map<Long, Long> = emptyMap(),
     ) {
         val show: ShowDetail? get() = page.value?.show
 
@@ -200,6 +206,21 @@ class ShowPageViewModel(
 
         /** The episode on top. */
         val episode: EpisodeDetail? get() = season?.episodes?.firstOrNull { it.id == episodeId }
+
+        /**
+         * The version of the episode on top that Play, Resume and From the
+         * start use on its own server, and its file tags show: the one
+         * picked, else the one the saved place is in, else the first.
+         */
+        val playVersion: MediaVersion? get() = episode?.let { versionToPlay(it.versions, chosenFiles[it.id], it.watch) }
+
+        /**
+         * The episode on top's versions to pick from on the server in use,
+         * when it has two or more there; empty when it has one, or when it is
+         * on several servers, whose copies list each server's.
+         */
+        val versionsHere: List<MediaVersion>
+            get() = episode?.takeIf { it.playable && it.where.serverId == null && copies?.several != true }?.versions?.takeIf { it.size > 1 }.orEmpty()
 
         /** The season's row: on disk and still to air, every one with Show missing, and always the one on top. */
         val episodes: List<EpisodeDetail> get() = season?.pageEpisodes(episodeId, all = showMissing).orEmpty()
@@ -397,7 +418,8 @@ class ShowPageViewModel(
      * Null when the episode on top can't play (no file on disk). [startMs]
      * null resumes where the viewer left off: on a show on several servers,
      * the copy chosen for the episode (else the one with the latest place),
-     * from the latest place on any of them.
+     * from the latest place on any of them; on its own server, its
+     * [State.playVersion].
      */
     override fun playRequest(startMs: Long?): PlayRequest? {
         val show = _state.value.show ?: return null
@@ -405,7 +427,7 @@ class ShowPageViewModel(
         val copies = _state.value.copies
         val play = copies?.play
         if (copies != null && play != null && (copies.several || play.copy.serverId != here)) return playCopy(play.copy, play.version, startMs)
-        return ep.playRequest(show, startMs)?.copy(serverId = here)
+        return ep.playRequest(show, startMs, _state.value.playVersion?.fileId)?.copy(serverId = here)
     }
 
     /** Plays [version] of the episode on top's [copy], from the latest place on any copy unless [startMs] says where. */
@@ -422,6 +444,11 @@ class ShowPageViewModel(
         val chosen = CopyChoices.Chosen(copy.registeredId, version.fileId)
         choices.choose(key, chosen)
         _state.update { s -> s.copy(episodeCopies = s.episodeCopies.mapValues { (id, c) -> if (id == s.episodeId) c.copy(chosen = chosen) else c }) }
+    }
+
+    /** Picks [version] for the episode on top's Play on its own server, until the page closes; another episode keeps its own. Nothing plays. */
+    override fun chooseVersion(version: MediaVersion) {
+        _state.update { s -> s.episode?.let { ep -> s.copy(chosenFiles = s.chosenFiles + (ep.id to version.fileId)) } ?: s }
     }
 
     private fun episodeKey(show: ShowDetail?, ep: EpisodeDetail?): String? {

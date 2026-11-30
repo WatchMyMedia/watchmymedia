@@ -465,7 +465,7 @@ internal fun movieFacts(movie: MovieDetail): String = listOfNotNull(
 
 
 /** Where the person is with a copy, as the Versions section says it: "52 min left", "Watched", "Not started". */
-private fun media.watchmy.client.presentation.detail.ServerCopy.placeWords(): String = when {
+internal fun media.watchmy.client.presentation.detail.ServerCopy.placeWords(): String = when {
     watch?.completed == true -> "Watched"
     place != null -> media.watchmy.client.model.formatRemaining(place!!.durationMs - place!!.positionMs)
     else -> "Not started"

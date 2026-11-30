@@ -259,7 +259,7 @@ internal fun ApiItemTotals.toModel() = LibrarySummary(
 
 internal fun ApiCredit.toModel() = Person(name, character.orNullIfBlank(), profilePath.orNullIfBlank(), personId?.takeIf { it > 0 })
 
-internal fun ApiWatchState.toModel() = WatchProgress(positionMs, durationMs, completed, epochMs(updatedAt))
+internal fun ApiWatchState.toModel() = WatchProgress(positionMs, durationMs, completed, epochMs(updatedAt), fileId)
 
 internal fun ApiSeason.toModel() = SeasonSummary(
     id = id,
@@ -335,7 +335,8 @@ internal fun ApiEpisode.toModel(season: Int) = EpisodeDetail(
     hasFile = hasFile,
     aired = aired,
     isNew = isNew,
-    versions = files.map { it.toVersion() },
+    // Only present files are versions to offer: one gone from disk would not play.
+    versions = files.filter { it.status != ApiMediaFile.Status.missing }.map { it.toVersion() },
     watch = watch?.toModel(),
     monitored = monitored,
     download = download?.toModel(),

@@ -184,7 +184,7 @@ class LibraryRepositoryTest {
         assertEquals(1, pilot.number)
         assertEquals(47, pilot.runtimeMin)
         assertTrue(pilot.aired)
-        assertEquals(WatchProgress(2_820_000, 2_820_000, true), pilot.watch?.copy(updatedAtMs = null))
+        assertEquals(WatchProgress(2_820_000, 2_820_000, true, fileId = 4), pilot.watch?.copy(updatedAtMs = null))
         val version = pilot.versions.single()
         assertEquals(4L, version.fileId)
         assertEquals("Harbor Lights - S01E01 - Pilot.mkv", version.label)
@@ -198,6 +198,13 @@ class LibraryRepositoryTest {
         assertFalse(next.aired)
         assertTrue(next.versions.isEmpty())
         assertNull(next.watch)
+    }
+
+    @Test
+    fun `an episode's file gone from disk is no version to offer`() = runBlocking {
+        val gone = FILE.format("", "episode", "Harbor Lights", "").replace("\"id\": 4", "\"id\": 5").replace("\"present\"", "\"missing\"")
+        server.on("GET /api/shows/11/seasons/1", json(fixture("season.json").replaceFirst("\"files\": [", "\"files\": [$gone,")))
+        assertEquals(listOf(4L), library.season(11, 1).episodes[0].versions.map { it.fileId })
     }
 
     @Test

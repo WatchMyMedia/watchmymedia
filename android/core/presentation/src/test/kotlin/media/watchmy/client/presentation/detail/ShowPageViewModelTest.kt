@@ -467,4 +467,58 @@ class ShowPageViewModelTest {
         vm.setShowMissing(false)
         assertEquals(listOf(1, 2, 3, 4), vm.state.value.seasons.map { it.number })
     }
+
+    /** Harbor Lights S03E05's 1080p copy beside its 4K one, on the one server; the saved place in [placeIn]. */
+    private val hd = media.watchmy.client.model.MediaVersion(29335, "Harbor Lights - S03E05 - 1080p.mkv", 1_200_000_000L, "MKV", "h264", 1920, 1080, null, "AAC 5.1", 53 * 60_000L)
+
+    private fun twoVersions(placeIn: Long? = null) = object : media.watchmy.client.model.LibraryRepository by library {
+        override suspend fun season(showId: Long, number: Int) = library.season(showId, number).let { s ->
+            s.copy(episodes = s.episodes.map { e -> if (e.id == 100035L) e.copy(versions = e.versions + hd, watch = e.watch?.copy(fileId = placeIn)) else e })
+        }
+    }
+
+    @Test
+    fun `an episode with two versions here offers both, and Play uses the first`() = runTest(main.dispatcher) {
+        val vm = ShowPageViewModel(twoVersions(), 100, ShowArrival.Episode(100035, 3), requests = requests)
+        advanceUntilIdle()
+        val s = vm.state.value
+        assertEquals(listOf(19335L, 29335L), s.versionsHere.map { it.fileId })
+        assertEquals(19335L, s.playVersion?.fileId)
+        assertEquals(19335L, vm.playRequest()?.fileId)
+    }
+
+    @Test
+    fun `with none picked, Play and Resume use the version the saved place is in`() = runTest(main.dispatcher) {
+        val vm = ShowPageViewModel(twoVersions(placeIn = 29335), 100, ShowArrival.Episode(100035, 3), requests = requests)
+        advanceUntilIdle()
+        assertEquals(hd, vm.state.value.playVersion)
+        assertEquals(29335L, vm.playRequest()?.fileId)
+        assertNull("resumes where the viewer left off", vm.playRequest()?.startMs)
+    }
+
+    @Test
+    fun `a version picked is the one Play, Resume and From the start use, for that episode alone`() = runTest(main.dispatcher) {
+        val vm = ShowPageViewModel(twoVersions(placeIn = 19335), 100, ShowArrival.Episode(100035, 3), requests = requests)
+        advanceUntilIdle()
+        vm.chooseVersion(hd)
+        assertEquals(hd, vm.state.value.playVersion)
+        assertEquals(29335L, vm.playRequest()?.fileId)
+        assertEquals(29335L to 0L, vm.playRequest(startMs = 0)?.let { it.fileId to it.startMs })
+
+        vm.selectEpisode(100034)
+        val other = vm.state.value
+        assertTrue("one version: no list", other.versionsHere.isEmpty())
+        assertEquals("the pick doesn't carry over", other.episode?.versions?.single()?.fileId, vm.playRequest()?.fileId)
+
+        vm.selectEpisode(100035)
+        assertEquals(29335L, vm.playRequest()?.fileId)
+    }
+
+    @Test
+    fun `an episode with one version offers no list and plays it`() = runTest(main.dispatcher) {
+        val vm = ShowPageViewModel(library, 100, ShowArrival.Episode(100035, 3), requests = requests)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.versionsHere.isEmpty())
+        assertEquals(19335L, vm.playRequest()?.fileId)
+    }
 }

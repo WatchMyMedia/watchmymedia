@@ -135,4 +135,22 @@ class WatchingTest {
         assertEquals(listOf("1080p"), home.copy(hero = home.hero!!.copy(quality = "1080p")).heroBadges)
         assertEquals(emptyList<String>(), home.copy(hero = null).heroBadges)
     }
+
+    @Test fun `Play uses the version chosen, else the one the saved place is in, else the first`() {
+        val uhd = MediaVersion(1, "Harbor Lights - S03E05 - 2160p.mkv", 4_500_000_000, "MKV", "hevc", 3840, 2160, "hdr10", "EAC3 5.1", 52 * 60_000L)
+        val hd = uhd.copy(fileId = 2, label = "Harbor Lights - S03E05 - 1080p.mkv", width = 1920, height = 1080, hdr = null)
+        val versions = listOf(uhd, hd)
+        val place = WatchProgress(21 * 60_000L, 52 * 60_000L, false, fileId = 2)
+
+        assertEquals(uhd, versionToPlay(versions))
+        assertEquals("the saved place's version", hd, versionToPlay(versions, watch = place))
+        assertEquals("the choice over the place", uhd, versionToPlay(versions, chosen = 1, watch = place))
+        assertEquals(hd, versionToPlay(versions, chosen = 2))
+        assertEquals("a choice no longer there", uhd, versionToPlay(versions, chosen = 9))
+        assertEquals("a place in a file no longer there", uhd, versionToPlay(versions, watch = place.copy(fileId = 9)))
+        assertEquals("a finished watch is no place to resume", uhd, versionToPlay(versions, watch = place.copy(positionMs = 52 * 60_000L, completed = true)))
+        assertEquals("not started", uhd, versionToPlay(versions, watch = place.copy(positionMs = 0)))
+        assertEquals("a server that doesn't say", uhd, versionToPlay(versions, watch = place.copy(fileId = null)))
+        assertNull(versionToPlay(emptyList(), chosen = 1, watch = place))
+    }
 }
