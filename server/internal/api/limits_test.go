@@ -106,6 +106,7 @@ func seedLimitsWorld(t *testing.T, srv *testEnv) limitsWorld {
 	}
 	exec(`INSERT INTO watch_state (user_id, item_type, item_id, completed, updated_at) VALUES (?, 'episode', ?, 1, '2026-11-26T10:00:00.000Z')`, w.memberID, w.hiddenEpisode)
 	exec(`INSERT INTO show_follows (user_id, tmdb_id, title) VALUES (?, ?, 'Harbour Lights'), (?, ?, 'Zebrahidden Harbour')`, w.memberID, 9701, w.memberID, w.hiddenShowTMDB)
+	seedLimitsRows(t, srv, w)
 
 	path := fmt.Sprintf("%s/api/users/%d/limits", srv.URL, w.memberID)
 	body := fmt.Sprintf(`{"allFolders":false,"folderIds":[%d,%d],"ratingBand":"olderKids","titles":[]}`, w.kidsFolder, w.tvFolder)
@@ -196,6 +197,7 @@ func (w limitsWorld) extraReads() []string {
 		fmt.Sprintf("/api/libraries/%d/rows", w.tvLib),
 		"/api/home?arranged=true",
 		fmt.Sprintf("/api/requests/lookup?type=movie&tmdbId=%d", w.hiddenTMDB),
+		limitsRowReads[0],
 	}
 }
 
@@ -221,7 +223,6 @@ var knownLeaks = map[string]bool{
 	"getSeason": true,
 	"getShow": true,
 	"getShowRelated": true,
-	"listFollows": true,
 	"listLibraryFiles": true,
 	"listLibraryItems": true,
 	"listMovies": true,

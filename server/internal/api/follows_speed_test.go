@@ -153,7 +153,7 @@ func TestNewEpisodesSpeed(t *testing.T) {
 		{"row", func(q *db.Queries) {
 			_, _ = q.ListNewestFollowedArrivals(t.Context(), db.ListNewestFollowedArrivalsParams{UserID: 1, Since: week, MaxRows: 3 * followedRowLength})
 		}},
-		{"list", func(q *db.Queries) { _, _ = q.ListShowFollows(t.Context(), 1) }},
+		{"list", func(q *db.Queries) { _, _ = q.ListShowFollows(t.Context(), db.ListShowFollowsParams{UserID: 1}) }},
 		// Show cards count watched episodes with a file present, so a new
 		// episode makes a watched show unwatched again.
 		{"show watched counts", func(q *db.Queries) { _, _ = q.ListShowWatchedCounts(t.Context(), 1) }},

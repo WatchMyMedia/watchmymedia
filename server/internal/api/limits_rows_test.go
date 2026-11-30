@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -10,6 +11,62 @@ import (
 
 	"watchmymedia/server/internal/db"
 )
+
+// limitsRowReads are the walk's reads of what seedLimitsRows makes, which
+// it can't make up from the API's description: the new-episode feed from
+// its start.
+var limitsRowReads = []string{
+	"/api/me/new-episodes?after=0",
+}
+
+// seedLimitsRows adds to limitsWorld, before the member's limits are saved,
+// what rows are made of, on both sides of the limits:
+//
+//   - a second episode of the hidden show, which the member hasn't
+//     finished, and new arrivals for it and for the visible show, both of
+//     which the member follows;
+//   - the admin's own rows (Continue watching, a follow) with the hidden
+//     film and show, which seeing the server as the member leaves out.
+func seedLimitsRows(t *testing.T, srv *testEnv, w limitsWorld) {
+	t.Helper()
+	ctx := t.Context()
+	exec := func(q string, args ...any) int64 {
+		t.Helper()
+		res, err := srv.conn.ExecContext(ctx, q, args...)
+		if err != nil {
+			t.Fatal(q, err)
+		}
+		id, _ := res.LastInsertId()
+		return id
+	}
+	one := func(q string, args ...any) int64 {
+		t.Helper()
+		var id int64
+		if err := srv.conn.QueryRowContext(ctx, q, args...).Scan(&id); err != nil {
+			t.Fatal(q, err)
+		}
+		return id
+	}
+	now := time.Now()
+	at := func(d time.Duration) string { return db.FormatTime(now.Add(-d)) }
+	admin := one(`SELECT id FROM users WHERE name = 'admin'`)
+
+	// A second episode of the hidden show, and what arrived this hour.
+	season := one(`SELECT id FROM seasons WHERE show_id = ?`, w.hiddenShow)
+	second := exec(`INSERT INTO episodes (season_id, show_id, number, title, overview, air_date) VALUES (?, ?, 2, 'Zebrahidden Second', 'Zebrahidden Second overview', '2026-11-21')`,
+		season, w.hiddenShow)
+	f := exec(`INSERT INTO media_files (library_id, path, size, mtime, status, parsed, height, width, video_codec, container, duration_ms, added_at, match_status)
+		VALUES (?, '/t/Zebrahidden Harbour/Season 01/S01E02.mkv', 500, '2020-01-01T00:00:00.000Z', 'present', '{"kind":"episode"}', 720, 1280, 'h264', 'matroska', 5000, ?, 'matched')`,
+		w.tvLib, at(time.Hour))
+	exec(`INSERT INTO episode_files (episode_id, media_file_id) VALUES (?, ?)`, second, f)
+	exec(`INSERT INTO episode_arrivals (tmdb_id, season, number, episode_id, arrived_at, quiet) VALUES (?, 1, 2, ?, ?, 0), (?, 1, 1, ?, ?, 0)`,
+		w.hiddenShowTMDB, second, at(time.Hour), int64(9701), w.visibleEpisode, at(50*time.Minute))
+
+	// The admin's own rows.
+	exec(`INSERT INTO watch_state (user_id, item_type, item_id, media_file_id, position_ms, duration_ms, updated_at)
+		VALUES (?, 'movie', ?, ?, 60000, 600000, ?)`, admin, w.ratedMovie, w.hiddenFile, at(time.Hour))
+	exec(`INSERT INTO show_follows (user_id, tmdb_id, title) VALUES (?, ?, 'Zebrahidden Harbour')`, admin, w.hiddenShowTMDB)
+}
 
 // noMarker fails when a reply names a hidden title.
 func noMarker(t *testing.T, what string, body []byte) {
@@ -151,5 +208,75 @@ func TestLimitsRowsStayFull(t *testing.T) {
 	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/watch/continue", "", &cw, as...)
 	if len(cw.Items) != 0 {
 		t.Errorf("Continue watching seen as the member has %d of the admin's items", len(cw.Items))
+	}
+}
+
+// Follows are kept by TMDB id: the follow of a show the person can't see,
+// and what arrived for it, are absent; a show that has left the library is
+// still listed, unless the person gets nothing from outside the library.
+func TestLimitsFollows(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	w := seedLimitsWorld(t, srv)
+	if _, err := srv.conn.ExecContext(t.Context(), `INSERT INTO show_follows (user_id, tmdb_id, title) VALUES (?, 9799, 'Long Gone')`, w.memberID); err != nil {
+		t.Fatal(err)
+	}
+	follows := func(c *http.Client, header ...string) []string {
+		var out FollowList
+		r := doJSON(t, c, http.MethodGet, srv.URL+"/api/me/follows", "", &out, header...)
+		noMarker(t, "the follows", r.Body)
+		var titles []string
+		for _, f := range out.Follows {
+			titles = append(titles, f.Title)
+		}
+		slices.Sort(titles)
+		return titles
+	}
+	// Older kids is a rating limit: the show that left goes too.
+	if got := follows(w.member); !slices.Equal(got, []string{"Harbour Lights"}) {
+		t.Errorf("the member's follows: %v", got)
+	}
+	var feed NewEpisodes
+	r := doJSON(t, w.member, http.MethodGet, srv.URL+"/api/me/new-episodes?after=0", "", &feed)
+	noMarker(t, "the member's feed", r.Body)
+	if len(feed.Shows) != 1 || feed.Shows[0].Show.TMDBID != 9701 {
+		t.Errorf("the member's feed: %s", r.Body)
+	}
+	var home HomeData
+	r = doJSON(t, w.member, http.MethodGet, srv.URL+"/api/home?arranged=true", "", &home)
+	noMarker(t, "the member's Home", r.Body)
+	found := false
+	for _, row := range home.Rows {
+		if row.ID == rowFollowed {
+			found = len(row.Episodes) == 1 && row.Episodes[0].EpisodeID == w.visibleEpisode
+		}
+	}
+	if !found {
+		t.Errorf("the member's followed row doesn't hold just the visible show's episode: %v", rowIDs(home.Rows))
+	}
+
+	// Folders only: the show that left stays, the hidden one doesn't.
+	limits := fmt.Sprintf("%s/api/users/%d/limits", srv.URL, w.memberID)
+	body := fmt.Sprintf(`{"allFolders":false,"folderIds":[%d],"titles":[],"version":1}`, w.kidsFolder)
+	if r := doJSON(t, srv.client, http.MethodPut, limits, body, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("saving folders only: %d %s", r.StatusCode, r.Body)
+	}
+	if got := follows(w.member); !slices.Equal(got, []string{"Long Gone"}) {
+		t.Errorf("the member's follows with the TV folder left out: %v", got)
+	}
+
+	// Seeing as the member shows none of the admin's.
+	if got := follows(srv.client, viewAsHeader, strconv.FormatInt(w.memberID, 10)); len(got) != 0 {
+		t.Errorf("follows seen as the member: %v", got)
+	}
+
+	// Following or unfollowing a show the member can't see answers as for
+	// one that doesn't exist.
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		hidden := doJSON(t, w.member, method, fmt.Sprintf("%s/api/shows/%d/follow", srv.URL, w.hiddenShow), "", nil)
+		missing := doJSON(t, w.member, method, srv.URL+"/api/shows/999999/follow", "", nil)
+		if hidden.StatusCode != missing.StatusCode || string(hidden.Body) != string(missing.Body) {
+			t.Errorf("%s follow: a hidden show answers %d %s, a missing one %d %s", method, hidden.StatusCode, hidden.Body, missing.StatusCode, missing.Body)
+		}
 	}
 }
