@@ -21,6 +21,10 @@ public struct LiveTVCapabilities: Hashable, Sendable {
         self.bufferSeconds = max(0, bufferSeconds); self.pauseSeconds = max(0, pauseSeconds); self.guide = guide; self.extras = extras; self.automatic = automatic
     }
     public var available: Bool { enabled && allowed && playback }
+    /// Live TV is set up on the server but this person may not watch it (the
+    /// household's setting, or their own Live TV an admin turned off): it
+    /// isn't in their apps at all, not even to say so.
+    public var withheld: Bool { enabled && !allowed }
     /// Screens show listings only then; otherwise Live TV is the channel list it was before listings.
     public var listings: Bool { available && guide }
 }
@@ -218,6 +222,9 @@ public struct LiveTVError: Error, LocalizedError, Equatable, Sendable {
         case "signal_lost", "stream_stalled": "The channel's signal was lost. Try again or choose another channel."
         case "tuner_unavailable", "source_offline", "offline", "device_changed": "The tuner is offline or unavailable. Ask the server's admin to check it."
         case "access_revoked", "disabled", "live tv is disabled or not allowed": "Live TV access was turned off. Ask the server's admin for access."
+        // Who may watch changed (the household's setting, or the person's own
+        // Live TV), worded as Android's: it may still include them.
+        case "access_changed": "Live TV access changed. Return to the channels to see what is available."
         case "source_disabled", "channel_disabled": "This channel was turned off. Choose another channel."
         case "recording": "Stopped for a recording. Watch it from the start in Live TV › Recordings."
         case "stopped_by_admin": "Live TV was stopped by the server's admin."

@@ -275,7 +275,9 @@ public final class Navigator {
             guard let liveTV else { return }
             let intent = liveIntent, context = liveTV.contextID
             try? await liveTV.refresh()
-            guard intent == liveIntent, context == liveTV.contextID, tab == .liveTV, liveTV.capabilities?.recordingsAvailable == true else { return }
+            guard intent == liveIntent, context == liveTV.contextID, tab == .liveTV else { return }
+            if liveTV.capabilities?.withheld == true { tab = .home; return }
+            guard liveTV.capabilities?.recordingsAvailable == true else { return }
             paths[.liveTV] = [.liveRecordings]
         case .liveTV(let channelID):
             closePlayer()
@@ -283,7 +285,10 @@ public final class Navigator {
             guard let liveTV else { return }
             let intent = liveIntent, context = liveTV.contextID
             do { try await liveTV.refresh() } catch { return }
-            guard intent == liveIntent, context == liveTV.contextID, tab == .liveTV, liveTV.capabilities?.available == true else { return }
+            guard intent == liveIntent, context == liveTV.contextID, tab == .liveTV else { return }
+            // Live TV the person may not watch isn't in their apps: the link opens Home.
+            if liveTV.capabilities?.withheld == true { tab = .home; return }
+            guard liveTV.capabilities?.available == true else { return }
             if let channelID, let channel = liveTV.channels.first(where: { $0.id == channelID }) {
                 playLive(LivePlayRequest(channel: channel))
             }

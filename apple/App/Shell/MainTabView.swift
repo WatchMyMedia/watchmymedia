@@ -26,8 +26,11 @@ struct MainTabView: View {
     /// before Sign in, every time (2026-11-18).
     private var liveTVLayout: Bool { flow.addingServer == nil ? liveAvailable : flow.addingServerLiveTV }
     private var settingsPresented: Bool { liveTVLayout && (navigator.tab == .settings || flow.addingServer != nil) }
+    /// Live TV reached while the server can't offer it says why; for someone
+    /// it doesn't allow it isn't there at all (``Navigator`` opens Home).
     private var unavailableLivePresented: Bool {
-        services.liveTV.capabilities != nil && !liveAvailable && navigator.tab == .liveTV && navigator.playbackPresentation == nil
+        guard let capabilities = services.liveTV.capabilities, !capabilities.withheld else { return false }
+        return !liveAvailable && navigator.tab == .liveTV && navigator.playbackPresentation == nil
     }
     private var tabs: [AppTab] { AppTab.phoneTabs(liveTV: liveTVLayout) }
 
@@ -117,6 +120,10 @@ struct MainTabView: View {
             for await _ in services.requests.changes() {
                 await services.requests.refreshOptions()
             }
+        }
+        // Live TV turned off for the person while they're on it: it goes, and so do they.
+        .onChange(of: services.liveTV.capabilities?.withheld == true) { _, off in
+            if off && navigator.tab == .liveTV { navigator.select(.home) }
         }
     }
 

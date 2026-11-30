@@ -31,7 +31,9 @@ struct MainTabs: View {
     private var liveAvailable: Bool { services.liveTV.capabilities?.available == true }
     private var tabs: [AppTab] {
         var tabs: [AppTab] = [.home, .tvShows, .movies]
-        if liveAvailable || navigator.tab == .liveTV { tabs.append(.liveTV) }
+        // Live TV reached while the server can't offer it says why; for
+        // someone it doesn't allow it isn't there at all.
+        if liveAvailable || (navigator.tab == .liveTV && services.liveTV.capabilities?.withheld != true) { tabs.append(.liveTV) }
         tabs.append(.settings)
         return tabs
     }
@@ -103,6 +105,10 @@ struct MainTabs: View {
             for await _ in services.requests.changes() {
                 await services.requests.refreshOptions()
             }
+        }
+        // Live TV turned off for the person while they're on it: it goes, and so do they.
+        .onChange(of: services.liveTV.capabilities?.withheld == true) { _, off in
+            if off && navigator.tab == .liveTV { navigator.select(.home) }
         }
         #if DEBUG
         // `-servers` opens Servers at launch, and `-serversChoose <server id>` chooses that
