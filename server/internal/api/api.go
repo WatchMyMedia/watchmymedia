@@ -251,6 +251,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	registerSearch(h, deps)
 	registerEvents(h, deps)
 	registerLibraries(h, deps)
+	registerLibraryFolders(h, deps)
 	registerFiles(h, deps)
 	registerUnmatched(h, deps)
 	registerRematch(h, deps)

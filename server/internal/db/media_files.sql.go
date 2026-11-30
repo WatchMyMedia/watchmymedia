@@ -224,6 +224,36 @@ func (q *Queries) GetMediaFileByPath(ctx context.Context, path string) (MediaFil
 	return i, err
 }
 
+const listLibraryPresentPaths = `-- name: ListLibraryPresentPaths :many
+SELECT path FROM media_files WHERE library_id = ? AND status = 'present' AND extra_kind IS NULL
+`
+
+// Where a library's present files are, without trailers, to count them by
+// the folder they are in. The library index finds them; the path is early
+// in each row, before the probe.
+func (q *Queries) ListLibraryPresentPaths(ctx context.Context, libraryID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listLibraryPresentPaths, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		items = append(items, path)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLibraryTrailers = `-- name: ListLibraryTrailers :many
 SELECT id, path, extra_of FROM media_files
 WHERE library_id = ? AND status = 'present' AND extra_kind = 'trailer'

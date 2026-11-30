@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,9 +46,7 @@ func (s *Scanner) setWatch(libraryID int64, w WatchStatus, folders map[string]Wa
 	for _, root := range gone {
 		delete(s.folderWatch, root)
 	}
-	for root, fw := range folders {
-		s.folderWatch[root] = fw
-	}
+	maps.Copy(s.folderWatch, folders)
 	s.mu.Unlock()
 	select {
 	case s.watchChanged <- struct{}{}:

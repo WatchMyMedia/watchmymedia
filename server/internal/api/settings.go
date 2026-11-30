@@ -545,7 +545,7 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 		if err != nil {
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		}
-		if err := overlapping(ctx, deps, 0, path); err != nil {
+		if err := overlapping(ctx, deps, "", path); err != nil {
 			return nil, err
 		}
 		row, err := deps.Queries.CreateLibrary(ctx, db.CreateLibraryParams{Type: in.Body.Type, Name: strings.TrimSpace(in.Body.Name), Path: path})
@@ -563,15 +563,18 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 		if deps.Scanner != nil {
 			deps.Scanner.Request(row.ID)
 		}
-		counts, _ := fileCounts(ctx, deps)
-		return &LibraryOutput{Status: http.StatusCreated, Body: libraryFromDB(deps, row, counts[row.ID])}, nil
+		body, err := libraryReply(ctx, deps, row)
+		if err != nil {
+			return nil, err
+		}
+		return &LibraryOutput{Status: http.StatusCreated, Body: body}, nil
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{
 		OperationID: "updateLibrary",
 		Method:      http.MethodPut,
 		Path:        Prefix + "/libraries/{id}",
-		Summary:     "Rename a library or move its folder (admin)",
+		Summary:     "Rename a library or move its first folder (admin)",
 		Tags:        []string{"libraries"},
 	}), func(ctx context.Context, in *UpdateLibraryInput) (*LibraryOutput, error) {
 		old, err := getLibrary(ctx, deps, in.ID)
@@ -587,7 +590,7 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 		if err != nil {
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		}
-		if err := overlapping(ctx, deps, in.ID, path); err != nil {
+		if err := overlapping(ctx, deps, old.Path, path); err != nil {
 			return nil, err
 		}
 		row, err := deps.Queries.UpdateLibrary(ctx, db.UpdateLibraryParams{Name: strings.TrimSpace(in.Body.Name), Path: path, ID: in.ID})
@@ -600,8 +603,11 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 		if deps.Scanner != nil {
 			deps.Scanner.Request(row.ID)
 		}
-		counts, _ := fileCounts(ctx, deps)
-		return &LibraryOutput{Status: http.StatusOK, Body: libraryFromDB(deps, row, counts[row.ID])}, nil
+		body, err := libraryReply(ctx, deps, row)
+		if err != nil {
+			return nil, err
+		}
+		return &LibraryOutput{Status: http.StatusOK, Body: body}, nil
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{
@@ -978,19 +984,22 @@ func checkPath(p string) PathCheck {
 	return out
 }
 
-// overlapping refuses a library folder inside another library's, or holding
-// one: its files would be indexed twice. id is the library being moved, or
-// 0 for a new one. Accents are composed before comparing, as folder names on
-// real servers are often decomposed.
-func overlapping(ctx context.Context, deps Deps, id int64, path string) error {
-	libs, err := deps.Queries.ListLibraries(ctx)
+// overlapping refuses a folder inside another of the libraries' folders, or
+// holding one: its files would be indexed twice. Every folder of every
+// library counts, the folder's own library's too. moving is the folder
+// being given a new place, which is left out, or "" for a new one. Accents
+// are composed before comparing, as folder names on real servers are often
+// decomposed.
+func overlapping(ctx context.Context, deps Deps, moving, path string) error {
+	libs, err := library.EachFolder(ctx, deps.Queries)
 	if err != nil {
 		return err
 	}
 	p := norm.NFC.String(filepath.Clean(path))
+	skip := norm.NFC.String(filepath.Clean(moving))
 	for _, l := range libs {
 		other := norm.NFC.String(filepath.Clean(l.Path))
-		if l.ID == id {
+		if moving != "" && other == skip {
 			continue
 		}
 		if rel, ok := below(other, p); ok && rel == "." {

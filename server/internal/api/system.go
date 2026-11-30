@@ -207,8 +207,15 @@ type HealthOutput struct {
 // with turnstileSiteKey set only for Turnstile; challengeToken on login and
 // setup, beside turnstileToken; Settings.challenge (with Google's monthly
 // count and whether it is used up), the challenge update of updateSettings,
-// which switches the check, and checkChallenge.
-const APILevel = 36
+// which switches the check, and checkChallenge. 37 lets a library hold
+// several folders: Library.folders (each with its scan time, scan error and
+// watch status, and its file count with listLibraries' folderCounts), with
+// Library.path the first; addLibraryFolder, removeLibraryFolder and
+// getLibraryFolderRemoval; planLibraryFolderMove and moveLibraryFolders,
+// which move folders between libraries and so combine libraries of one
+// type, a title both have becoming one; and ScanFailed.folder. A file's
+// relativePath is from the folder it is in.
+const APILevel = 37
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

@@ -1097,8 +1097,14 @@ extension APIProtocol {
     ///
     /// - Remark: HTTP `GET /api/libraries`.
     /// - Remark: Generated from `#/paths//api/libraries/get(listLibraries)`.
-    public func listLibraries(headers: Operations.ListLibraries.Input.Headers = .init()) async throws -> Operations.ListLibraries.Output {
-        try await listLibraries(Operations.ListLibraries.Input(headers: headers))
+    public func listLibraries(
+        query: Operations.ListLibraries.Input.Query = .init(),
+        headers: Operations.ListLibraries.Input.Headers = .init()
+    ) async throws -> Operations.ListLibraries.Output {
+        try await listLibraries(Operations.ListLibraries.Input(
+            query: query,
+            headers: headers
+        ))
     }
     /// Browse a library's movies or shows with sorting and filters
     ///

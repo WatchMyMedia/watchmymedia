@@ -174,6 +174,13 @@ func TestMoveCombinesMovieLibraries(t *testing.T) {
 	w.played(ana, "movie", heat4k.ID, uhd.ID)
 	w.played(cy, "movie", alien.ID, uhd.ID)
 
+	// A recording saved to the library that moves, and a list made from it.
+	_, err := w.conn.ExecContext(w.ctx, `INSERT INTO live_tv_recordings (id, source_id, channel_id, number, start_at, end_at, priority, state, section, data, created_at, updated_at)
+		VALUES ('r1', 's', 'c', '1', 1, 2, 0, 'done', 'movies', json_object('LibraryID', ?, 'Kind', 'movie'), 0, 0)`, uhd.ID)
+	w.must(err)
+	_, err = w.conn.ExecContext(w.ctx, `INSERT INTO media_lists (screen, name, source_kind, params, media_type) VALUES ('home', 'New in 4K', 'library', json_object('libraryId', ?, 'sort', 'added'), 'movie')`, uhd.ID)
+	w.must(err)
+
 	moving := []int64{w.firstFolder(uhd).ID}
 	check := func(plan MovePlan, what string) {
 		t.Helper()
@@ -187,6 +194,9 @@ func TestMoveCombinesMovieLibraries(t *testing.T) {
 	plan, err := PlanMove(w.ctx, w.q, movies.ID, moving)
 	w.must(err)
 	check(plan, "the preview")
+	if n := w.count(`SELECT COUNT(*) FROM live_tv_recordings WHERE json_extract(data, '$.LibraryID') = ?`, uhd.ID); n != 1 {
+		t.Fatal("the preview moved a recording")
+	}
 	if _, err := w.q.GetLibrary(w.ctx, uhd.ID); err != nil {
 		t.Fatalf("the preview removed the library: %v", err)
 	}
@@ -251,6 +261,12 @@ func TestMoveCombinesMovieLibraries(t *testing.T) {
 	}
 	if n := w.count(`SELECT COUNT(*) FROM match_overrides WHERE library_id = ? AND folder = 'Blade Runner'`, movies.ID); n != 1 {
 		t.Error("a match fixed by hand did not come over")
+	}
+	if n := w.count(`SELECT COUNT(*) FROM live_tv_recordings WHERE json_extract(data, '$.LibraryID') = ? AND json_extract(data, '$.Kind') = 'movie'`, movies.ID); n != 1 {
+		t.Error("a recording does not name the library its file is in now")
+	}
+	if n := w.count(`SELECT COUNT(*) FROM media_lists WHERE json_extract(params, '$.libraryId') = ? AND json_extract(params, '$.sort') = 'added'`, movies.ID); n != 1 {
+		t.Error("a list made from the library does not read the library its titles are in now")
 	}
 }
 
@@ -481,5 +497,75 @@ ORDER BY 1`)
 		if !seen[column] {
 			t.Errorf("%s is listed here and no longer exists", column)
 		}
+	}
+}
+
+// Removing one of a library's folders takes its files out of the library:
+// a show only that folder had goes with the marks on it, and one with
+// files elsewhere stays. Asking first changes nothing.
+func TestRemoveFolder(t *testing.T) {
+	w := newWorld(t)
+	tv := w.library(TypeTV, "TV Shows", "/mnt/disk1/tv")
+	second := w.folder(tv, "/mnt/disk2/tv")
+	x := w.show(tv, 100, "Harbor Lights")
+	x1 := w.episode(x, 1, 1, w.file(tv, "/mnt/disk1/tv/Harbor Lights/S01E01.mkv"))
+	x2 := w.episode(x, 1, 2, w.file(tv, "/mnt/disk2/tv/Harbor Lights/S01E02.mkv"))
+	y := w.show(tv, 200, "Quiet Field")
+	y1 := w.episode(y, 1, 1, w.file(tv, "/mnt/disk2/tv/Quiet Field/S01E01.mkv"))
+	ana := w.user("ana")
+	w.watched(ana, "episode", y1.ID, true, "2026-01-01T00:00:00.000Z")
+	w.watched(ana, "episode", x2.ID, true, "2026-01-01T00:00:00.000Z")
+
+	check := func(r Removal, what string) {
+		t.Helper()
+		if r.Files != 2 || r.Titles != 1 || r.Episodes != 2 || r.Marks != 1 || r.People != 1 || r.Library.ID != tv.ID || r.Folder.ID != second.ID {
+			t.Errorf("%s: %+v", what, r)
+		}
+	}
+	plan, err := PlanRemoveFolder(w.ctx, w.q, second.ID)
+	w.must(err)
+	check(plan, "the preview")
+	if n := w.count(`SELECT COUNT(*) FROM media_files`) + w.count(`SELECT COUNT(*) FROM shows`) + w.count(`SELECT COUNT(*) FROM library_folders`); n != 3+2+2 {
+		t.Fatalf("the preview removed something: %d rows left", n)
+	}
+
+	done, err := RemoveFolder(w.ctx, w.q, second.ID)
+	w.must(err)
+	check(done, "the removal")
+	if n := w.count(`SELECT COUNT(*) FROM media_files WHERE path LIKE '/mnt/disk2/%'`); n != 0 {
+		t.Errorf("%d files of the removed folder are left", n)
+	}
+	if n := w.count(`SELECT COUNT(*) FROM shows WHERE id = ?`, y.ID); n != 0 {
+		t.Error("a show with no file left is still there")
+	}
+	if _, _, ok := w.state(ana, "episode", y1.ID); ok {
+		t.Error("a mark on a show that went is still there")
+	}
+	if n := w.count(`SELECT COUNT(*) FROM episode_files WHERE episode_id = ?`, x1.ID); n != 1 {
+		t.Error("an episode in the folder that stays lost its file")
+	}
+	if _, _, ok := w.state(ana, "episode", x2.ID); !ok {
+		t.Error("a mark on a show that stays was removed with one episode's file")
+	}
+	if _, err := w.q.GetLibraryFolder(w.ctx, second.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("the folder is still there: %v", err)
+	}
+
+	// A library's only folder is not removed: the library is.
+	if _, err := RemoveFolder(w.ctx, w.q, w.firstFolder(tv).ID); !errors.Is(err, ErrLastFolder) {
+		t.Errorf("removing a library's only folder: %v", err)
+	}
+	if _, err := RemoveFolder(w.ctx, w.q, 999); !errors.Is(err, ErrNoFolder) {
+		t.Errorf("removing a folder that isn't there: %v", err)
+	}
+
+	// With its first folder removed, the library is named after the next.
+	movies := w.library(TypeMovie, "Movies", "/media/a")
+	w.folder(movies, "/media/b")
+	if _, err := RemoveFolder(w.ctx, w.q, w.firstFolder(movies).ID); err != nil {
+		t.Fatal(err)
+	}
+	if lib, _ := w.q.GetLibrary(w.ctx, movies.ID); lib.Path != "/media/b" {
+		t.Errorf("the library's first folder is %s", lib.Path)
 	}
 }

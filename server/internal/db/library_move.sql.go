@@ -126,6 +126,32 @@ func (q *Queries) DeleteEpisodeFilesForFiles(ctx context.Context, ids []int64) (
 	return result.RowsAffected()
 }
 
+const deleteFilesByID = `-- name: DeleteFilesByID :execrows
+
+DELETE FROM media_files WHERE id IN (/*SLICE:ids*/?)
+`
+
+// Removing a folder from a library that keeps others.
+// The files indexed from a folder that is removed. What hangs on a file
+// (its episodes, subtitles, thumbnails, skip markers) goes with it.
+func (q *Queries) DeleteFilesByID(ctx context.Context, ids []int64) (int64, error) {
+	query := deleteFilesByID
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	result, err := q.db.ExecContext(ctx, query, queryParams...)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteHistoryItem = `-- name: DeleteHistoryItem :exec
 DELETE FROM history_items WHERE id = ?
 `
@@ -673,6 +699,24 @@ func (q *Queries) MoveLibraryHistory(ctx context.Context, arg MoveLibraryHistory
 	return err
 }
 
+const moveLibraryLists = `-- name: MoveLibraryLists :exec
+UPDATE media_lists
+SET params = json_set(params, '$.libraryId', CAST(?1 AS INTEGER))
+WHERE json_extract(params, '$.libraryId') = CAST(?2 AS INTEGER)
+`
+
+type MoveLibraryListsParams struct {
+	ToLibrary   int64 `json:"to_library"`
+	FromLibrary int64 `json:"from_library"`
+}
+
+// A list made from a library's filters goes on reading the library its
+// titles are in now.
+func (q *Queries) MoveLibraryLists(ctx context.Context, arg MoveLibraryListsParams) error {
+	_, err := q.db.ExecContext(ctx, moveLibraryLists, arg.ToLibrary, arg.FromLibrary)
+	return err
+}
+
 const moveLibraryMovies = `-- name: MoveLibraryMovies :exec
 UPDATE movies SET library_id = ?1 WHERE library_id = ?2
 `
@@ -726,6 +770,24 @@ type MoveLibraryPlexScopeParams struct {
 
 func (q *Queries) MoveLibraryPlexScope(ctx context.Context, arg MoveLibraryPlexScopeParams) error {
 	_, err := q.db.ExecContext(ctx, moveLibraryPlexScope, arg.ToLibrary, arg.FromLibrary)
+	return err
+}
+
+const moveLibraryRecordings = `-- name: MoveLibraryRecordings :exec
+UPDATE live_tv_recordings
+SET data = json_set(data, '$.LibraryID', CAST(?1 AS INTEGER))
+WHERE json_extract(data, '$.LibraryID') = CAST(?2 AS INTEGER)
+`
+
+type MoveLibraryRecordingsParams struct {
+	ToLibrary   int64 `json:"to_library"`
+	FromLibrary int64 `json:"from_library"`
+}
+
+// A recording keeps the library it was saved to in its details, not in a
+// column: no list reads it, and a move is rare enough to read them all.
+func (q *Queries) MoveLibraryRecordings(ctx context.Context, arg MoveLibraryRecordingsParams) error {
+	_, err := q.db.ExecContext(ctx, moveLibraryRecordings, arg.ToLibrary, arg.FromLibrary)
 	return err
 }
 

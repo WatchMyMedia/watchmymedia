@@ -5139,6 +5139,21 @@ public enum Operations {
     public enum ListLibraries {
         public static let id: Swift.String = "listLibraries"
         public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/libraries/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// Also count each folder's files (folders[].fileCount), for the page that lists folders. From API level 37.
+                ///
+                /// - Remark: Generated from `#/paths/api/libraries/GET/query/folderCounts`.
+                public var folderCounts: Swift.Bool?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - folderCounts: Also count each folder's files (folders[].fileCount), for the page that lists folders. From API level 37.
+                public init(folderCounts: Swift.Bool? = nil) {
+                    self.folderCounts = folderCounts
+                }
+            }
+            public var query: Operations.ListLibraries.Input.Query
             /// - Remark: Generated from `#/paths/api/libraries/GET/header`.
             public struct Headers: Sendable, Hashable {
                 public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListLibraries.AcceptableContentType>]
@@ -5154,8 +5169,13 @@ public enum Operations {
             /// Creates a new `Input`.
             ///
             /// - Parameters:
+            ///   - query:
             ///   - headers:
-            public init(headers: Operations.ListLibraries.Input.Headers = .init()) {
+            public init(
+                query: Operations.ListLibraries.Input.Query = .init(),
+                headers: Operations.ListLibraries.Input.Headers = .init()
+            ) {
+                self.query = query
                 self.headers = headers
             }
         }

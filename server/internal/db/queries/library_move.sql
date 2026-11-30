@@ -135,6 +135,20 @@ INSERT OR IGNORE INTO season_maps (library_id, folder, from_season, from_episode
 SELECT sqlc.arg(to_library), m.folder, m.from_season, m.from_episode, m.tmdb_id, m.to_season, m.to_episode, m.created_at
 FROM season_maps AS m WHERE m.library_id = sqlc.arg(from_library);
 
+-- name: MoveLibraryRecordings :exec
+-- A recording keeps the library it was saved to in its details, not in a
+-- column: no list reads it, and a move is rare enough to read them all.
+UPDATE live_tv_recordings
+SET data = json_set(data, '$.LibraryID', CAST(sqlc.arg(to_library) AS INTEGER))
+WHERE json_extract(data, '$.LibraryID') = CAST(sqlc.arg(from_library) AS INTEGER);
+
+-- name: MoveLibraryLists :exec
+-- A list made from a library's filters goes on reading the library its
+-- titles are in now.
+UPDATE media_lists
+SET params = json_set(params, '$.libraryId', CAST(sqlc.arg(to_library) AS INTEGER))
+WHERE json_extract(params, '$.libraryId') = CAST(sqlc.arg(from_library) AS INTEGER);
+
 -- name: CountLibraryFiles :one
 -- A library's files of every kind, from its index alone.
 SELECT COUNT(*) FROM media_files WHERE library_id = ?;
@@ -206,3 +220,10 @@ SELECT w.user_id
 FROM episodes AS e
 CROSS JOIN watch_state AS w INDEXED BY watch_state_item_idx ON w.item_type = 'episode' AND w.item_id = e.id
 WHERE e.show_id = ?;
+
+-- Removing a folder from a library that keeps others.
+
+-- name: DeleteFilesByID :execrows
+-- The files indexed from a folder that is removed. What hangs on a file
+-- (its episodes, subtitles, thumbnails, skip markers) goes with it.
+DELETE FROM media_files WHERE id IN (sqlc.slice('ids'));

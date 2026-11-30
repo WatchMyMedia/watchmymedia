@@ -98,19 +98,19 @@ func move(ctx context.Context, q *db.Queries, toID int64, folderIDs []int64, pre
 		if err != nil {
 			return err
 		}
-		losing := map[int64]bool{}
+		gone := titlesGone{people: map[int64]bool{}}
 		for _, src := range sources {
 			plan.Folders = append(plan.Folders, src.folders...)
 			if src.lib.Type == to.Type {
 				err = mergeLibrary(ctx, q, src, to, &plan)
 			} else {
-				err = rereadFolders(ctx, q, src, to, &plan, losing)
+				err = rereadFolders(ctx, q, src, to, &plan, &gone)
 			}
 			if err != nil {
 				return err
 			}
 		}
-		plan.PeopleLosingMarks = int64(len(losing))
+		plan.TitlesGone, plan.MarksGone, plan.PeopleLosingMarks = gone.titles, gone.marks, int64(len(gone.people))
 		if preview {
 			return errPreview
 		}
@@ -236,6 +236,8 @@ func mergeLibrary(ctx context.Context, q *db.Queries, src source, to db.Library,
 		func() error { return q.MoveLibraryPlexLinks(ctx, db.MoveLibraryPlexLinksParams(move)) },
 		func() error { return q.CopyMatchOverrides(ctx, db.CopyMatchOverridesParams(move)) },
 		func() error { return q.CopySeasonMaps(ctx, db.CopySeasonMapsParams(move)) },
+		func() error { return q.MoveLibraryRecordings(ctx, db.MoveLibraryRecordingsParams(move)) },
+		func() error { return q.MoveLibraryLists(ctx, db.MoveLibraryListsParams(move)) },
 	} {
 		if err := step(); err != nil {
 			return err
@@ -412,7 +414,7 @@ func foldItem(ctx context.Context, q *db.Queries, itemType string, from, to int6
 const rereadBatch = 500
 
 // rereadFolders moves folders to a library of the other type.
-func rereadFolders(ctx context.Context, q *db.Queries, src source, to db.Library, plan *MovePlan, losing map[int64]bool) error {
+func rereadFolders(ctx context.Context, q *db.Queries, src source, to db.Library, plan *MovePlan, gone *titlesGone) error {
 	from := src.lib
 	plan.Reread = true
 	for _, f := range src.folders {
@@ -439,24 +441,36 @@ func rereadFolders(ctx context.Context, q *db.Queries, src source, to db.Library
 			return err
 		}
 	}
-	if err := dropTitlesWithoutFiles(ctx, q, from, plan, losing); err != nil {
+	if err := dropTitlesWithoutFiles(ctx, q, from, gone); err != nil {
 		return err
 	}
 	if src.stays == 0 {
 		plan.Removed = append(plan.Removed, from)
 		return q.DeleteLibrary(ctx, from.ID)
 	}
-	// The library's first folder may be one that left.
-	left, err := q.ListLibraryFolders(ctx, from.ID)
+	return nameFirstFolder(ctx, q, from.ID)
+}
+
+// nameFirstFolder keeps libraries.path the library's first folder after
+// one of its folders left.
+func nameFirstFolder(ctx context.Context, q *db.Queries, libraryID int64) error {
+	left, err := q.ListLibraryFolders(ctx, libraryID)
 	if err != nil {
 		return err
 	}
-	return q.SetLibraryPath(ctx, db.SetLibraryPathParams{Path: left[0].Path, ID: from.ID})
+	return q.SetLibraryPath(ctx, db.SetLibraryPathParams{Path: left[0].Path, ID: libraryID})
+}
+
+// titlesGone counts the titles removed because no file was left of them,
+// and the watch state that went with them.
+type titlesGone struct {
+	titles, marks int64
+	people        map[int64]bool
 }
 
 // dropTitlesWithoutFiles removes a library's movies or shows that no file
 // is left of, counting them and the watch state that goes with them.
-func dropTitlesWithoutFiles(ctx context.Context, q *db.Queries, lib db.Library, plan *MovePlan, losing map[int64]bool) error {
+func dropTitlesWithoutFiles(ctx context.Context, q *db.Queries, lib db.Library, gone *titlesGone) error {
 	list, marks, drop := q.ListMoviesWithoutFiles, q.ListMovieWatchUsers, q.DeleteMovie
 	if lib.Type == TypeTV {
 		list, marks, drop = q.ListShowsWithoutFiles, q.ListShowWatchUsers, q.DeleteShow
@@ -470,14 +484,102 @@ func dropTitlesWithoutFiles(ctx context.Context, q *db.Queries, lib db.Library, 
 		if err != nil {
 			return err
 		}
-		plan.MarksGone += int64(len(users))
+		gone.marks += int64(len(users))
 		for _, u := range users {
-			losing[u] = true
+			gone.people[u] = true
 		}
 		if err := drop(ctx, id); err != nil {
 			return err
 		}
 	}
-	plan.TitlesGone += int64(len(ids))
+	gone.titles += int64(len(ids))
 	return nil
+}
+
+// ErrLastFolder is a library's only folder asked to be removed: the
+// library is removed instead.
+var ErrLastFolder = errors.New("a library keeps at least one folder")
+
+// Removal is what removing a folder from its library takes with it. The
+// files on disk are not touched.
+type Removal struct {
+	Library db.Library
+	Folder  db.LibraryFolder
+	// Files are the files indexed from the folder. Titles are the movies
+	// or shows no file is left of, which go; Episodes, the episodes that
+	// lose a file. Marks and People are the watch state on those titles.
+	Files, Titles, Episodes, Marks, People int64
+}
+
+// PlanRemoveFolder says what RemoveFolder would remove, by doing it and
+// undoing it.
+func PlanRemoveFolder(ctx context.Context, q *db.Queries, folderID int64) (Removal, error) {
+	out, err := removeFolder(ctx, q, folderID, true)
+	if errors.Is(err, errPreview) {
+		err = nil
+	}
+	return out, err
+}
+
+// RemoveFolder takes a folder out of a library that has others: its files
+// leave the library, and a title with no file left elsewhere goes, with
+// the watch state on it.
+func RemoveFolder(ctx context.Context, q *db.Queries, folderID int64) (Removal, error) {
+	return removeFolder(ctx, q, folderID, false)
+}
+
+func removeFolder(ctx context.Context, q *db.Queries, folderID int64, preview bool) (Removal, error) {
+	var out Removal
+	err := q.Transaction(ctx, func(q *db.Queries) error {
+		out = Removal{}
+		folder, err := q.GetLibraryFolder(ctx, folderID)
+		if err != nil {
+			return notFound(err)
+		}
+		lib, err := q.GetLibrary(ctx, folder.LibraryID)
+		if err != nil {
+			return notFound(err)
+		}
+		out.Library, out.Folder = lib, folder
+		all, err := q.ListLibraryFolders(ctx, lib.ID)
+		if err != nil {
+			return err
+		}
+		if len(all) < 2 {
+			return ErrLastFolder
+		}
+		lo, hi := Range(folder.Path)
+		ids, err := q.ListFolderFileIDs(ctx, db.ListFolderFileIDsParams{LibraryID: lib.ID, Lo: lo, Hi: hi})
+		if err != nil {
+			return err
+		}
+		for batch := range slices.Chunk(ids, rereadBatch) {
+			links, err := q.DeleteEpisodeFilesForFiles(ctx, batch)
+			if err != nil {
+				return err
+			}
+			out.Episodes += links
+			n, err := q.DeleteFilesByID(ctx, batch)
+			if err != nil {
+				return err
+			}
+			out.Files += n
+		}
+		gone := titlesGone{people: map[int64]bool{}}
+		if err := dropTitlesWithoutFiles(ctx, q, lib, &gone); err != nil {
+			return err
+		}
+		out.Titles, out.Marks, out.People = gone.titles, gone.marks, int64(len(gone.people))
+		if err := q.DeleteLibraryFolder(ctx, folder.ID); err != nil {
+			return err
+		}
+		if err := nameFirstFolder(ctx, q, lib.ID); err != nil {
+			return err
+		}
+		if preview {
+			return errPreview
+		}
+		return nil
+	})
+	return out, err
 }
