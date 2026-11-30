@@ -35,11 +35,14 @@ export const folderRemovalQuery = (id: number, folderId: number) =>
 /**
  * What moving folders into a library would do, for the review before it.
  * Nothing changes on the server. Never kept: the review is read again each
- * time it opens, and a refusal is shown as it is, not retried.
+ * time it opens, and a refusal is shown as it is, not retried. Its key is
+ * outside ['libraries'] on purpose: the move itself and the scan after it
+ * refresh the libraries, and each refresh asked again about a move that
+ * was already made, five times in a row, to be refused each time.
  */
 export const folderMoveQuery = (into: number, folders: readonly number[]) =>
   queryOptions({
-    queryKey: ['libraries', into, 'move', folders.join(',')],
+    queryKey: ['library-folder-move', into, folders.join(',')],
     queryFn: async () =>
       unwrap(await api.GET('/api/libraries/{id}/folders/move', {
         params: { path: { id: into }, query: { folders: [...folders] } },
