@@ -20,6 +20,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
@@ -216,7 +217,7 @@ func addMarkers(ctx context.Context, deps Deps, row db.MediaFile, info *probe.Me
 	var storyEnd int64
 	d.CreditsMs, storyEnd = playback.CreditsAndStoryEnd(d.Segments, info.DurationMs)
 	d.WatchedAtMs = playback.WatchedAt(d.Segments, info.DurationMs)
-	if n, err := deps.Queries.NextEpisodeAfterFile(ctx, row.ID); err == nil {
+	if n, err := deps.Queries.NextEpisodeAfterFile(ctx, row.ID); err == nil && nextEpisodeSeen(ctx, deps, n) {
 		d.NextEpisode = &playback.UpNext{FileID: toInt64(n.FileID), EpisodeID: n.EpisodeID, ShowID: n.ShowID, ShowTitle: n.ShowTitle,
 			SeasonNumber: n.SeasonNumber, EpisodeNumber: n.EpisodeNumber, Title: n.Title, StillPath: deref(n.StillPath),
 			RuntimeMin: deref(n.RuntimeMin), SeasonFinale: toInt64(n.SeasonFinale) == 1}
@@ -225,6 +226,14 @@ func addMarkers(ctx context.Context, deps Deps, row db.MediaFile, info *probe.Me
 		}
 		d.UpNextMs = playback.UpNextAt(d.CreditsMs, storyEnd, info.DurationMs)
 	}
+}
+
+// nextEpisodeSeen reports whether the viewer may be offered the next
+// episode: one they can see, in a file they may play. Otherwise the play
+// offers none, rather than name an episode that isn't there for them.
+func nextEpisodeSeen(ctx context.Context, deps Deps, n db.NextEpisodeAfterFileRow) bool {
+	v := access.From(ctx)
+	return !v.Limited() || (v.Episode(n.EpisodeID) && fileSeenByID(ctx, deps, toInt64(n.FileID)))
 }
 
 func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*PlaybackOutput, error) {
@@ -263,6 +272,9 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 			}
 		}
 	}
+	// A person limited to a quality plays a file above it converted down to
+	// it, whatever quality the player asked for.
+	in.Body.Profile = capToViewer(ctx, deref(row.Height), in.Body.Profile)
 	// Automatic quality: the server picks the step and caps the profile
 	// to it, as a client does for a fixed quality.
 	var auto *playback.AutoChoice
@@ -680,8 +692,8 @@ func analyzeChapters(ctx context.Context, deps Deps, row db.MediaFile, info *pro
 // playableFile loads a present, probed media file.
 func playableFile(ctx context.Context, deps Deps, id int64) (db.MediaFile, db.Library, *probe.MediaInfo, error) {
 	row, err := deps.Queries.GetMediaFile(ctx, id)
-	if err != nil {
-		return row, db.Library{}, nil, huma.Error404NotFound("file not found")
+	if err != nil || !fileSeen(ctx, deps, row) {
+		return db.MediaFile{}, db.Library{}, nil, huma.Error404NotFound("file not found")
 	}
 	if row.Status != "present" {
 		return row, db.Library{}, nil, huma.Error409Conflict("file is missing from disk")
@@ -715,7 +727,7 @@ func streamFile(deps Deps) http.HandlerFunc {
 			return
 		}
 		row, err := deps.Queries.GetMediaFile(r.Context(), id)
-		if err != nil || row.Status != "present" {
+		if err != nil || row.Status != "present" || !fileSeen(r.Context(), deps, row) {
 			http.NotFound(w, r)
 			return
 		}
@@ -766,7 +778,7 @@ func serveSubtitle(deps Deps) http.HandlerFunc {
 			return
 		}
 		row, err := deps.Queries.GetMediaFile(r.Context(), id)
-		if err != nil || row.Status != "present" {
+		if err != nil || row.Status != "present" || !fileSeen(r.Context(), deps, row) {
 			http.NotFound(w, r)
 			return
 		}
@@ -905,7 +917,9 @@ func serveSegment(deps Deps) http.HandlerFunc {
 		}
 		s, ok := deps.Playback.Get(chi.URLParam(r, "session"))
 		// A download's session is reached only through its record's routes.
-		if !ok || s.Download || !ownsSession(r.Context(), s) {
+		// A play of a file the person may no longer have stops when their
+		// limits change; its media is refused here all the same.
+		if !ok || s.Download || !ownsSession(r.Context(), s) || (s.FileID != 0 && !fileSeenByID(r.Context(), deps, s.FileID)) {
 			http.Error(w, "playback session not found", http.StatusNotFound)
 			return
 		}

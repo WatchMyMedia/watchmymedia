@@ -34,6 +34,11 @@ const sessionsChangedEvent = "auth.sessions"
 
 type sessionsChanged struct{}
 
+// adminEvents reach admins only, whoever they are published to: scan and
+// match progress name the file being read, and a file's path names its
+// title, which a person with limits may not be able to see.
+var adminEvents = map[string]bool{"scan.progress": true, "match.progress": true}
+
 func publishSessionsChanged(deps Deps, userID int64) {
 	if deps.Bus != nil {
 		deps.Bus.Publish(events.Event{Type: sessionsChangedEvent, Data: sessionsChanged{}, To: &events.Audience{UserID: userID, Private: true}})
@@ -109,7 +114,10 @@ func registerEvents(h huma.API, deps Deps) {
 		// Only the user's events reach the stream, so other users' can't
 		// fill it; when it falls behind it is closed, and the client
 		// reconnects and fetches again what it shows.
-		ch, cancel := deps.Bus.Stream(func(e events.Event) bool { return e.For(user.ID, user.IsAdmin, deps.Net.Allowed(ctx)) })
+		accept := func(e events.Event) bool {
+			return e.For(user.ID, user.IsAdmin, deps.Net.Allowed(ctx)) && (user.IsAdmin || !adminEvents[e.Type])
+		}
+		ch, cancel := deps.Bus.Stream(accept)
 		defer cancel()
 		// A ping right away tells the client (and any proxy) the stream is
 		// live and that every event from here on will arrive.
@@ -141,7 +149,7 @@ func registerEvents(h huma.API, deps Deps) {
 					}
 					continue
 				}
-				if !e.For(user.ID, user.IsAdmin, deps.Net.Allowed(ctx)) {
+				if !accept(e) {
 					continue
 				}
 				if err := send.Data(e.Data); err != nil {

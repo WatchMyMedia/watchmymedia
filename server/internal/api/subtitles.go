@@ -49,8 +49,8 @@ func registerSubtitles(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := deps.Queries.GetMediaFile(ctx, in.ID); err != nil {
-			return nil, notFound(err, "file not found")
+		if err := subtitleFile(ctx, deps, in.ID); err != nil {
+			return nil, err
 		}
 		if deps.OnlineSubtitles == nil {
 			return &SearchSubtitlesOutput{Body: subtitles.SubtitleSearch{Provider: subtitles.Provider, Attribution: opensubtitles.Attribution, Languages: []string{}, Results: []subtitles.OnlineSubtitle{}, Quota: subtitles.SubtitleQuota{Remaining: -1}}}, nil
@@ -89,8 +89,8 @@ func registerSubtitles(h huma.API, deps Deps) {
 		if !effectiveAdmin(ctx, user) && deps.OnlineSubtitles.Downloads(ctx) != subtitles.DownloadsEveryone {
 			return nil, huma.Error403Forbidden("only admins can download subtitles on this server")
 		}
-		if _, err := deps.Queries.GetMediaFile(ctx, in.ID); err != nil {
-			return nil, notFound(err, "file not found")
+		if err := subtitleFile(ctx, deps, in.ID); err != nil {
+			return nil, err
 		}
 		row, err := deps.OnlineSubtitles.Download(ctx, in.ID, strings.TrimSpace(in.Body.ResultID), user.ID)
 		var quota *opensubtitles.QuotaError
@@ -128,7 +128,7 @@ func registerSubtitles(h huma.API, deps Deps) {
 		}
 		n, ok := strings.CutPrefix(in.Track, "d")
 		id, convErr := strconv.ParseInt(n, 10, 64)
-		if !ok || convErr != nil || deps.OnlineSubtitles == nil {
+		if !ok || convErr != nil || deps.OnlineSubtitles == nil || !fileSeenByID(ctx, deps, in.ID) {
 			return nil, huma.Error404NotFound("no such downloaded subtitle")
 		}
 		row, err := deps.OnlineSubtitles.Get(ctx, in.ID, id)
@@ -140,4 +140,17 @@ func registerSubtitles(h huma.API, deps Deps) {
 		}
 		return nil, deps.OnlineSubtitles.Delete(ctx, in.ID, id)
 	})
+}
+
+// subtitleFile finds the file subtitles are asked for: a file the person
+// may not have is not found, as one that doesn't exist.
+func subtitleFile(ctx context.Context, deps Deps, id int64) error {
+	row, err := deps.Queries.GetMediaFile(ctx, id)
+	if err != nil {
+		return notFound(err, "file not found")
+	}
+	if !fileSeen(ctx, deps, row) {
+		return huma.Error404NotFound("file not found")
+	}
+	return nil
 }

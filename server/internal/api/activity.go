@@ -7,12 +7,14 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
@@ -91,7 +93,64 @@ func viewer(ctx context.Context) (activity.Viewer, error) {
 	if err != nil {
 		return activity.Viewer{}, err
 	}
+	// An admin seeing the server as someone else reads activity as that
+	// person does.
+	if as := access.SeenAs(ctx); as != 0 {
+		return activity.Viewer{UserID: as}, nil
+	}
 	return activity.Viewer{UserID: u.ID, Admin: u.IsAdmin}, nil
+}
+
+// nobody is a user id no account has: history and statistics scoped to it
+// are empty.
+const nobody = -1
+
+// activityVisible narrows history and statistics to what the request's
+// viewer can see: nil for someone without limits. Their plays of files
+// matched to nothing count while they may still have the file.
+func activityVisible(ctx context.Context, deps Deps) (*activity.Visible, error) {
+	v := access.From(ctx)
+	if !v.Limited() || deps.Activity == nil {
+		return nil, nil
+	}
+	files, err := deps.Activity.PlayedFiles(ctx, v.UserID)
+	if err != nil {
+		return nil, err
+	}
+	out := &activity.Visible{UserID: v.UserID, Files: []int64{}}
+	for _, id := range files {
+		if fileSeenByID(ctx, deps, id) {
+			out.Files = append(out.Files, id)
+		}
+	}
+	return out, nil
+}
+
+// livePlaySeen reports whether the viewer may see a play running now: of
+// a movie or episode they can see, or of a file (a trailer, or a file
+// matched to nothing) they may have.
+func livePlaySeen(ctx context.Context, deps Deps, p activity.LivePlay) bool {
+	v := access.From(ctx)
+	switch p.Item.Type {
+	case "movie", "episode":
+		return v.Title(p.Item.Type, p.Item.ItemID)
+	}
+	return fileSeenByID(ctx, deps, p.FileID)
+}
+
+// historyRowSeen is livePlaySeen for a play in the history, whose file may
+// be gone: a file that is, the viewer no longer has.
+func historyRowSeen(ctx context.Context, deps Deps, r activity.HistoryRow) bool {
+	v := access.From(ctx)
+	switch {
+	case !v.Limited():
+		return true
+	case r.Item.Type == "movie" || r.Item.Type == "episode":
+		return v.Title(r.Item.Type, r.Item.ItemID)
+	case r.FileID == nil:
+		return false
+	}
+	return fileSeenByID(ctx, deps, *r.FileID)
 }
 
 // historyItem is the snapshot of what a file is, for the history.
@@ -330,16 +389,15 @@ type HistoryInput struct {
 	Limit     int    `query:"limit" minimum:"1" maximum:"500" default:"50"`
 }
 
-func (in *HistoryInput) filter(v activity.Viewer) activity.Filter {
+func (in *HistoryInput) filter(ctx context.Context, v activity.Viewer, vis *activity.Visible) activity.Filter {
 	f := activity.Filter{Q: in.Q, UserID: in.User, DeviceID: in.Device, Type: in.Type, LibraryID: in.Library, Mode: in.Mode, Network: in.Network,
-		From: in.From, To: in.To, MovieID: in.Movie, ShowID: in.Show, EpisodeID: in.Episode, Ungrouped: !in.Grouped, Cursor: in.Cursor, Limit: in.Limit}
+		From: in.From, To: in.To, MovieID: in.Movie, ShowID: in.Show, EpisodeID: in.Episode, Ungrouped: !in.Grouped, Cursor: in.Cursor, Limit: in.Limit,
+		Visible: vis}
 	if in.Completed != "" {
 		c := in.Completed == "true"
 		f.Completed = &c
 	}
-	if !v.Admin {
-		f.UserID = v.UserID
-	}
+	f.UserID = scopeUser(ctx, v, f.UserID)
 	return f
 }
 
@@ -412,9 +470,13 @@ type ActivityUserOutput struct{ Body activity.UserDetail }
 func noActivity() error { return huma.Error503ServiceUnavailable("activity is not available") }
 
 // scopeUser is the user a statistics query may cover: anyone for admins,
-// otherwise only the viewer.
-func scopeUser(v activity.Viewer, asked int64) int64 {
-	if v.Admin {
+// otherwise only the viewer. A member's history and statistics are theirs
+// alone, so an admin seeing the server as them reads none.
+func scopeUser(ctx context.Context, v activity.Viewer, asked int64) int64 {
+	switch {
+	case !personal(ctx):
+		return nobody
+	case v.Admin:
 		return asked
 	}
 	return v.UserID
@@ -436,6 +498,15 @@ func registerActivity(h huma.API, deps Deps) {
 		out := &LiveActivityOutput{Body: LiveActivity{Plays: []activity.LivePlay{}}}
 		if deps.Activity != nil {
 			out.Body.Plays, out.Body.Summary = deps.Activity.Live(v)
+			// Others' plays, with the household's setting, leave out what
+			// the person can't see; their own are theirs alone, which an
+			// admin seeing the server as them doesn't see.
+			if access.From(ctx).Limited() || !personal(ctx) {
+				out.Body.Plays = slices.DeleteFunc(out.Body.Plays, func(p activity.LivePlay) bool {
+					return (!personal(ctx) && p.User.ID == v.UserID) || !livePlaySeen(ctx, deps, p)
+				})
+				out.Body.Summary = activity.Summarize(out.Body.Plays)
+			}
 		}
 		if v.Admin && deps.Upload != nil {
 			s := deps.Upload.Snapshot()
@@ -493,7 +564,11 @@ func registerActivity(h huma.API, deps Deps) {
 		if deps.Activity == nil {
 			return &HistoryOutput{Body: activity.Page{Items: []activity.HistoryRow{}}}, nil
 		}
-		page, err := deps.Activity.History(ctx, in.filter(v))
+		vis, err := activityVisible(ctx, deps)
+		if err != nil {
+			return nil, err
+		}
+		page, err := deps.Activity.History(ctx, in.filter(ctx, v, vis))
 		if errors.Is(err, activity.ErrBadCursor) {
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		}
@@ -516,11 +591,13 @@ func registerActivity(h huma.API, deps Deps) {
 		if deps.Activity == nil {
 			return out, nil
 		}
-		items, err := deps.Activity.Group(ctx, in.GroupID, scopeUser(v, 0))
+		items, err := deps.Activity.Group(ctx, in.GroupID, scopeUser(ctx, v, 0))
 		if err != nil {
 			return nil, err
 		}
-		if len(items) == 0 {
+		// A group's plays are all of one item: one the person can't see is
+		// not there for them.
+		if len(items) == 0 || !historyRowSeen(ctx, deps, items[0]) {
 			return nil, huma.Error404NotFound("no such history row")
 		}
 		out.Body.Items = items
@@ -560,7 +637,11 @@ func registerActivity(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		f := in.filter(v)
+		vis, err := activityVisible(ctx, deps)
+		if err != nil {
+			return nil, err
+		}
+		f := in.filter(ctx, v, vis)
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {
 			hctx.SetHeader("Content-Type", "text/csv; charset=utf-8")
 			hctx.SetHeader("Content-Disposition", `attachment; filename="watchmymedia-history-`+time.Now().Format("2006-01-02")+`.csv"`)
@@ -608,8 +689,12 @@ func registerActivity(h huma.API, deps Deps) {
 		if deps.Activity == nil {
 			return nil, noActivity()
 		}
-		c, err := deps.Activity.Cards(ctx, activity.StatsQuery{Days: in.Days, ByTime: in.By == "time", UserID: scopeUser(v, in.User), LibraryID: in.Library,
-			Conversions: in.Conversions})
+		vis, err := activityVisible(ctx, deps)
+		if err != nil {
+			return nil, err
+		}
+		c, err := deps.Activity.Cards(ctx, activity.StatsQuery{Days: in.Days, ByTime: in.By == "time", UserID: scopeUser(ctx, v, in.User), LibraryID: in.Library,
+			Conversions: in.Conversions, Visible: vis})
 		return &CardsOutput{Body: c}, err
 	})
 
@@ -631,7 +716,12 @@ func registerActivity(h huma.API, deps Deps) {
 		if split == "user" && !v.Admin {
 			split = "type"
 		}
-		s, err := deps.Activity.Series(ctx, activity.SeriesQuery{Days: in.Days, ByTime: in.By == "time", Split: split, Bucket: in.Bucket, UserID: scopeUser(v, in.User)})
+		vis, err := activityVisible(ctx, deps)
+		if err != nil {
+			return nil, err
+		}
+		s, err := deps.Activity.Series(ctx, activity.SeriesQuery{Days: in.Days, ByTime: in.By == "time", Split: split, Bucket: in.Bucket, UserID: scopeUser(ctx, v, in.User),
+			Visible: vis})
 		return &SeriesOutput{Body: s}, err
 	})
 
@@ -649,7 +739,11 @@ func registerActivity(h huma.API, deps Deps) {
 		if deps.Activity == nil {
 			return nil, noActivity()
 		}
-		hm, err := deps.Activity.Heatmap(ctx, in.Days, in.By == "time", scopeUser(v, in.User))
+		vis, err := activityVisible(ctx, deps)
+		if err != nil {
+			return nil, err
+		}
+		hm, err := deps.Activity.HeatmapFor(ctx, in.Days, in.By == "time", scopeUser(ctx, v, in.User), vis)
 		return &HeatmapOutput{Body: hm}, err
 	})
 
@@ -691,13 +785,19 @@ func registerActivity(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		if !v.Admin && in.ID != v.UserID {
+		// A member's page is theirs alone, so an admin seeing the server as
+		// them doesn't read it.
+		if (!v.Admin && in.ID != v.UserID) || !personal(ctx) {
 			return nil, huma.Error403Forbidden("admin only")
 		}
 		if deps.Activity == nil {
 			return nil, noActivity()
 		}
-		d, err := deps.Activity.User(ctx, in.ID)
+		vis, err := activityVisible(ctx, deps)
+		if err != nil {
+			return nil, err
+		}
+		d, err := deps.Activity.UserFor(ctx, in.ID, vis)
 		if err != nil {
 			return nil, notFound(err, "user not found")
 		}
