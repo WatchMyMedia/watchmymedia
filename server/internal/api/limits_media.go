@@ -4,7 +4,9 @@ import (
 	"context"
 
 	"watchmymedia/server/internal/access"
+	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/livetv/dvr"
 	"watchmymedia/server/internal/playback"
 )
 
@@ -83,4 +85,35 @@ func capToViewer(ctx context.Context, height int64, p playback.Profile) playback
 		p.MaxWidth = width
 	}
 	return p
+}
+
+// recordingSeen reports whether the request's viewer may see a recording.
+// Once it is a file in a library it is that file; before, it has no title
+// and no rating, so the no-rating switch decides, and the folder its file
+// is being written in, when path names it.
+func recordingSeen(ctx context.Context, deps Deps, r dvr.Recording, path string) bool {
+	v := access.From(ctx)
+	if !v.Limited() {
+		return true
+	}
+	if r.MediaFileID != nil {
+		if f, err := deps.Queries.GetMediaFile(ctx, *r.MediaFileID); err == nil {
+			return fileSeen(ctx, deps, f)
+		}
+	}
+	if path != "" {
+		return v.File(path, nil, 0, 0)
+	}
+	return !v.Limits().HideUnrated
+}
+
+// liveAdmin is whether u counts as an admin for the household's Live TV
+// switch: while an admin sees the server as someone else, whether that
+// person is one.
+func liveAdmin(ctx context.Context, deps Deps, u auth.User) bool {
+	if as := access.SeenAs(ctx); as != 0 {
+		p, err := deps.Queries.GetUser(ctx, as)
+		return err == nil && p.IsAdmin == 1
+	}
+	return u.IsAdmin
 }

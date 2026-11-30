@@ -4,11 +4,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/livetv"
+	"watchmymedia/server/internal/livetv/dvr"
 	"watchmymedia/server/internal/playback"
 )
 
@@ -294,5 +300,121 @@ func TestLimitsMediaDownloads(t *testing.T) {
 		if q.Mode == string(playback.ModeDirect) || q.Video.Copy || q.Video.Height > 1080 {
 			t.Errorf("a 4K file's %s download at a 1080p limit: %+v", q.Quality, q)
 		}
+	}
+}
+
+// Live TV: a person's own switch turns every live route off for them while
+// the household's is on, and recordings, which are titles of the library,
+// follow folders, quality and rating, an unrated one the no-rating switch.
+func TestLimitsMediaLiveTV(t *testing.T) {
+	t.Parallel()
+	var recorder *dvr.Service
+	srv := newTestServerWith(t, func(d *Deps) {
+		d.LiveTV = livetv.New(d.Queries, d.Settings, nil)
+		recorder = dvr.New(d.Queries, d.Settings, d.LiveTV, nil, dvr.Options{})
+		d.Recordings = recorder
+		t.Cleanup(recorder.Close)
+	})
+	w := seedLimitsWorld(t, srv)
+	ctx := t.Context()
+	if r := doJSON(t, srv.client, http.MethodPut, srv.URL+"/api/settings/live-tv", `{"access":"everyone"}`, nil); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("household Live TV: %d %s", r.StatusCode, r.Body)
+	}
+	root := t.TempDir()
+	lib, err := srv.q.UpsertLibrary(ctx, db.UpsertLibraryParams{Type: "tv", Name: "Recordings", Path: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recorder.SetSettings(ctx, dvr.Settings{Enabled: true, Access: "everyone", TVLibraryID: lib.ID, TVPath: root}); err != nil {
+		t.Fatal(err)
+	}
+	// Finished recordings: one that became the PG film, one that became the
+	// R film, and one the library matched to nothing.
+	record := func(id string, file *int64) {
+		t.Helper()
+		path := filepath.Join(root, id+".ts")
+		if err := os.WriteFile(path, []byte("fictional-broadcast"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		data := fmt.Sprintf(`{"title":"Broadcast %s","bytes":19,"Path":%q,"LibraryID":%d,"gaps":[]}`, id, path, lib.ID)
+		now := time.Now()
+		if err := srv.q.PutDVRRecording(ctx, db.PutDVRRecordingParams{ID: id, SourceID: "source", ChannelID: "channel", Number: "7.1",
+			StartAt: now.Add(-time.Hour).Unix(), EndAt: now.Add(-time.Minute).Unix(), Priority: 1, State: "done", Section: "recorded",
+			Path: &path, MediaFileID: file, Data: data, CreatedAt: now.Unix(), UpdatedAt: now.Unix(), Bytes: 19}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record("kids", &w.visibleFile)
+	record("rated", &w.hiddenFile)
+	record("unmatched", nil)
+	recorded := func(c *http.Client, header ...string) []string {
+		t.Helper()
+		var page dvr.Recordings
+		if r := doJSON(t, c, http.MethodGet, srv.URL+"/api/live-tv/recordings?section=recorded", "", &page, header...); r.StatusCode != http.StatusOK {
+			t.Fatalf("recordings: %d %s", r.StatusCode, r.Body)
+		}
+		var ids []string
+		for _, r := range page.Items {
+			ids = append(ids, r.ID)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	if got := recorded(w.member); !slices.Equal(got, []string{"kids", "unmatched"}) {
+		t.Errorf("the member's recordings: %v", got)
+	}
+	if got := recorded(srv.client); len(got) != 3 {
+		t.Errorf("an admin's recordings: %v", got)
+	}
+	recording := func(suffix string) func(string) string {
+		return func(id string) string { return srv.URL + "/api/live-tv/recordings/" + id + suffix }
+	}
+	for _, c := range []struct {
+		method, suffix, body string
+	}{
+		{http.MethodGet, "", ""},
+		{http.MethodPost, "/playback", `{"profile":` + playProfile + `}`},
+		{http.MethodPut, "/progress", `{"positionMs":1000,"durationMs":5000}`},
+		{http.MethodPatch, "", `{"prefer":true}`},
+		{http.MethodDelete, "", ""},
+		{http.MethodDelete, "/file", ""},
+	} {
+		missing := doJSON(t, w.member, c.method, recording(c.suffix)("nothing"), c.body, nil)
+		hidden := doJSON(t, w.member, c.method, recording(c.suffix)("rated"), c.body, nil)
+		if hidden.StatusCode != missing.StatusCode {
+			t.Errorf("%s a hidden recording%s: %d %.200s, and %d for one that doesn't exist", c.method, c.suffix, hidden.StatusCode, hidden.Body, missing.StatusCode)
+		}
+	}
+	// Hiding what has no rating hides the unmatched recording too.
+	saveMemberLimits(t, srv, w, `{`+memberFolders(w)+`,"hideUnrated":true}`)
+	if got := recorded(w.member); !slices.Equal(got, []string{"kids"}) {
+		t.Errorf("the member's recordings without unrated ones: %v", got)
+	}
+
+	// Live TV off for the member alone.
+	other, _ := securityTestUser(t, srv, "unlimited")
+	saveMemberLimits(t, srv, w, `{`+memberFolders(w)+`,"liveTv":false}`)
+	capabilities := func(c *http.Client, header ...string) LiveTVCapabilities {
+		t.Helper()
+		var out LiveTVCapabilities
+		doJSON(t, c, http.MethodGet, srv.URL+"/api/live-tv/capabilities", "", &out, header...)
+		return out
+	}
+	if capabilities(w.member).Allowed || !capabilities(other).Allowed {
+		t.Errorf("Live TV allowed: member %t, someone without limits %t", capabilities(w.member).Allowed, capabilities(other).Allowed)
+	}
+	if capabilities(srv.client, viewAsHeader, fmt.Sprint(w.memberID)).Allowed {
+		t.Error("an admin seeing the server as the member sees Live TV")
+	}
+	for _, path := range []string{"/api/live-tv/channels", "/api/live-tv/guide", "/api/live-tv/recordings?section=recorded", "/api/live-tv/recordings/kids"} {
+		if r := doJSON(t, w.member, http.MethodGet, srv.URL+path, "", nil); r.StatusCode != http.StatusForbidden {
+			t.Errorf("GET %s with the member's Live TV off: %d", path, r.StatusCode)
+		}
+		if r := doJSON(t, other, http.MethodGet, srv.URL+path, "", nil); r.StatusCode != http.StatusOK {
+			t.Errorf("GET %s for someone without limits: %d %s", path, r.StatusCode, r.Body)
+		}
+	}
+	if r := doJSON(t, w.member, http.MethodPost, recording("/playback")("kids"), `{"profile":`+playProfile+`}`, nil); r.StatusCode != http.StatusForbidden {
+		t.Errorf("playing a recording with the member's Live TV off: %d", r.StatusCode)
 	}
 }

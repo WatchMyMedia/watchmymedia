@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 	"watchmymedia/server/internal/auth"
@@ -81,6 +82,7 @@ func registerLiveTVRecordings(h huma.API, deps Deps) {
 			return access, a, err
 		}
 		access, a = liveOwner(u), recordingActor(ctx, u)
+		access.Admin = liveAdmin(ctx, deps, u)
 		if !deps.Recordings.Allowed(ctx, access) {
 			return access, a, recordingError(dvr.ErrDenied)
 		}
@@ -90,12 +92,27 @@ func registerLiveTVRecordings(h huma.API, deps Deps) {
 		_, a, err := people(ctx)
 		return a, err
 	}
+	// seen finds a recording the person may see: one outside their limits
+	// is not found, as one that doesn't exist.
+	seen := func(ctx context.Context, id string, a livetv.Owner) error {
+		r, err := deps.Recordings.Get(ctx, id, a)
+		if err != nil {
+			return recordingError(err)
+		}
+		if !recordingSeen(ctx, deps, r, "") {
+			return recordingError(dvr.ErrMissing)
+		}
+		return nil
+	}
 	huma.Register(h, op("listLiveTVRecordings", "GET", "/live-tv/recordings", "A page of household recordings or recording rules", false), func(ctx context.Context, in *LiveTVRecordingsInput) (*LiveTVRecordingsOutput, error) {
 		a, err := actor(ctx)
 		if err != nil {
 			return nil, err
 		}
 		out, err := deps.Recordings.List(ctx, a, in.Section, in.Cursor)
+		// Recordings are titles of the library like any other: those outside
+		// the person's limits are left out, and a page may come up short.
+		out.Items = slices.DeleteFunc(out.Items, func(r dvr.Recording) bool { return !recordingSeen(ctx, deps, r, "") })
 		var rows []*dvr.Recording
 		for i := range out.Items {
 			rows = append(rows, &out.Items[i])
@@ -109,6 +126,9 @@ func registerLiveTVRecordings(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out, err := deps.Recordings.Get(ctx, in.ID, a)
+		if err == nil && !recordingSeen(ctx, deps, out, "") {
+			out, err = dvr.Recording{}, dvr.ErrMissing
+		}
 		if err == nil {
 			out, err = deps.Recordings.WithFacts(ctx, out, a)
 		}
@@ -141,6 +161,9 @@ func registerLiveTVRecordings(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		if err := seen(ctx, in.ID, a); err != nil {
+			return nil, err
+		}
 		out, err := deps.Recordings.Update(ctx, in.ID, a, in.Body)
 		return &LiveTVRecordingOutput{Body: out}, recordingError(err)
 	})
@@ -149,12 +172,19 @@ func registerLiveTVRecordings(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		if err := seen(ctx, in.ID, a); err != nil {
+			return nil, err
+		}
 		return nil, recordingError(deps.Recordings.Cancel(ctx, in.ID, a))
 	})
 	huma.Register(h, op("deleteLiveTVRecordingFile", "DELETE", "/live-tv/recordings/{id}/file", "Delete only the file owned by a finished recording", false), func(ctx context.Context, in *LiveTVRecordingDeleteFileInput) (*struct{}, error) {
 		// Only people who may see recordings may delete their files, even
 		// when Who can delete is everyone.
-		if _, _, err := people(ctx); err != nil {
+		_, a, err := people(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if err := seen(ctx, in.ID, a); err != nil {
 			return nil, err
 		}
 		access := "admins"

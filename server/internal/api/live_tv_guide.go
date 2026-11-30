@@ -97,7 +97,7 @@ func registerLiveTVGuide(h huma.API, r chi.Router, deps Deps) {
 		if deps.LiveTV == nil {
 			return nil, huma.Error503ServiceUnavailable("Live TV is unavailable")
 		}
-		if !deps.LiveTV.Allowed(ctx, u.IsAdmin) {
+		if !deps.LiveTV.Allowed(ctx, liveAdmin(ctx, deps, u)) {
 			return nil, liveError(livetv.ErrDisabled)
 		}
 		start := in.Start
