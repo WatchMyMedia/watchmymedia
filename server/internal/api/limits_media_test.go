@@ -1,6 +1,8 @@
 package api
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,9 +15,12 @@ import (
 
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/livetv"
 	"watchmymedia/server/internal/livetv/dvr"
+	"watchmymedia/server/internal/metadata"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/scanner"
 )
 
 // The media routes with limits: a file a person may not have answers as
@@ -450,4 +455,50 @@ func TestLimitsMediaDelete(t *testing.T) {
 	sameAsMissing(t, srv.client, method(http.MethodGet), func(id int64) string {
 		return fmt.Sprintf("%s/api/delete/preview?type=show&id=%d", srv.URL, id)
 	}, "", []int64{w.hiddenShow}, as...)
+}
+
+// Scan and match progress name the file being read, so only admins get
+// them; the events around them reach everyone as before.
+func TestLimitsMediaProgressEventsReachAdminsOnly(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	w := seedLimitsWorld(t, srv)
+	stream := func(c *http.Client) func() string {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		t.Cleanup(cancel)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/events", nil)
+		res, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = res.Body.Close() })
+		lines := bufio.NewScanner(res.Body)
+		return func() string {
+			t.Helper()
+			for lines.Scan() {
+				if line := lines.Text(); strings.HasPrefix(line, "event: ") {
+					return strings.TrimPrefix(line, "event: ")
+				}
+			}
+			t.Fatalf("stream ended: %v", lines.Err())
+			return ""
+		}
+	}
+	member, admin := stream(w.member), stream(srv.client)
+	for _, next := range []func() string{member, admin} {
+		if got := next(); got != "ping" {
+			t.Fatalf("first event %q", got)
+		}
+	}
+	srv.bus.Publish(events.Event{Type: "scan.progress", Data: scanner.ScanProgress{LibraryID: 1, Current: "Zebrahidden Night (2001).mkv"}})
+	srv.bus.Publish(events.Event{Type: "match.progress", Data: metadata.MatchProgress{}})
+	srv.bus.Publish(events.Event{Type: "scan.finished", Data: scanner.ScanFinished{LibraryID: 1}})
+	if got := member(); got != "scan.finished" {
+		t.Errorf("the member's next event is %q, want scan.finished", got)
+	}
+	for _, want := range []string{"scan.progress", "match.progress", "scan.finished"} {
+		if got := admin(); got != want {
+			t.Errorf("the admin's next event is %q, want %q", got, want)
+		}
+	}
 }
