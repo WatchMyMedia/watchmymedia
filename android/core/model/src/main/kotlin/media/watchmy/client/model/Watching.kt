@@ -107,6 +107,17 @@ fun Hero.playRequest(episodes: List<EpisodeCard> = emptyList()): PlayRequest? = 
     )
 }
 
+/**
+ * The version Play, Resume and From the start use among [versions]: the one
+ * [chosen] when it is still there, else the one the saved place [watch] is
+ * in (a place to resume, not a finished watch), else the first. Null when
+ * there are none.
+ */
+fun versionToPlay(versions: List<MediaVersion>, chosen: Long? = null, watch: WatchProgress? = null): MediaVersion? =
+    versions.firstOrNull { it.fileId == chosen }
+        ?: watch?.takeIf { !it.completed && it.positionMs > 0 }?.fileId?.let { f -> versions.firstOrNull { it.fileId == f } }
+        ?: versions.firstOrNull()
+
 /** Plays this episode of [show]: its first version, or the file [fileId]; [startMs] null resumes. Null when it has no file. */
 fun EpisodeDetail.playRequest(show: ShowDetail, startMs: Long? = null, fileId: Long? = versions.firstOrNull()?.fileId): PlayRequest? =
     fileId?.let { PlayRequest(it, startMs, show.title, "${episodeCode(season, number)} · $title", show.backdropPath ?: stillPath) }
