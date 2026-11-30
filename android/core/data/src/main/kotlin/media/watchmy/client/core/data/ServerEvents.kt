@@ -55,7 +55,8 @@ internal data class ServerEvent(val event: String, val data: String, val id: Str
  * What [e] says changed in the library, or
  * null for an event about something else. watch.changed names its item type
  * and ids; the scan events and library.changed their libraryId. One the app
- * can't read counts as [LibraryChange.Everything].
+ * can't read counts as [LibraryChange.Everything], and so does library.changed
+ * for every library ([everyLibrary]).
  */
 internal fun libraryChange(e: ServerEvent): LibraryChange? = when (e.event) {
     ServerEvents.RECONNECTED -> LibraryChange.Everything
@@ -69,9 +70,18 @@ internal fun libraryChange(e: ServerEvent): LibraryChange? = when (e.event) {
             else -> LibraryChange.Everything
         }
     }
-    in ServerEvents.LIBRARY_EVENTS -> eventField(e.data, "libraryId")?.toLongOrNull()?.let { LibraryChange(libraries = setOf(it)) } ?: LibraryChange.Everything
+    in ServerEvents.LIBRARY_EVENTS -> eventField(e.data, "libraryId")?.toLongOrNull()?.takeIf { it > 0 }?.let { LibraryChange(libraries = setOf(it)) } ?: LibraryChange.Everything
     else -> null
 }
+
+/**
+ * library.changed with no library (its libraryId 0 or left out): what the
+ * server sends a person whose viewing limits an admin has just saved. Titles
+ * may have left or come back in any library, and their highest quality and
+ * Live TV may differ.
+ */
+internal fun everyLibrary(e: ServerEvent): Boolean =
+    e.event == ServerEvents.LIBRARY_CHANGED && (eventField(e.data, "libraryId")?.toLongOrNull() ?: 0L) <= 0L
 
 /**
  * The values that arrive within [windowMs] of the first of a burst, as one
