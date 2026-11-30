@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { components } from '../../../src/api/schema'
 import {
   castLabel, channelsText, fileName, mainLabel, movieFacts, movieTags, moviePlay, movieVersions, partway, planLine, progressOf, remaining,
-  resumeVersion, trailerPlay, versionLine, versionTags, versionTitle, versionTracks,
+  trailerPlay, versionLine, versionTags, versionTitle, versionTracks,
 } from './movieLabels'
+import { versionChoice } from './versions'
 
 type MediaFileDetail = components['schemas']['MediaFileDetail']
 type MovieDetail = components['schemas']['MovieDetail']
@@ -122,8 +123,8 @@ describe('how a version would play', () => {
 describe('playing', () => {
   it('resumes the version the position is on, with no start, so the server resumes a little before', () => {
     const m = movie({ watch: watch(5000, 90_000, false, 2) })
-    expect(resumeVersion(m)?.id).toBe(2)
-    expect(resumeVersion(movie())?.id).toBe(1)
+    expect(versionChoice(m.files, partway(m)?.fileId).resume?.id).toBe(2)
+    expect(versionChoice(movie().files, partway(movie())?.fileId).resume?.id).toBe(1)
     expect(moviePlay(m, { id: 2 })).toEqual({ kind: 'file', fileId: 2, startMs: undefined, title: 'Dead Reckoning Bay', subtitle: '2026', backdropPath: undefined })
     expect(moviePlay(m, { id: 2 }, 0)).toMatchObject({ startMs: 0 })
   })

@@ -3,6 +3,7 @@ import { formatBytes, formatRuntime, knownLanguage, languageName, resolutionLabe
 import { firstTrailer, type PlayableTrailer } from '../../../src/lib/trailers'
 import type { PlayRequest } from '../../app/routes'
 import { codecWords } from '../../player'
+import { presentVersions } from './versions'
 
 // What the movie page says,
 // worded as the Android TV app words it (core/model MediaLabels.kt,
@@ -17,7 +18,7 @@ const SEP = ' · '
 
 /** The versions a movie can play: its files on disk, the default first, as the server lists them. */
 export function movieVersions(m: Pick<MovieDetail, 'files'>): MediaFileDetail[] {
-  return m.files.filter((f) => f.status === 'present')
+  return presentVersions(m.files)
 }
 
 /** Partway through: a saved position past the start and short of the end. */
@@ -200,17 +201,6 @@ export function castLabel(c: Credit): string {
 /** What the player route gets for a movie's version: [start] 0 plays from the start; none resumes where the server says. */
 export function moviePlay(m: Pick<MovieDetail, 'title' | 'year' | 'backdropPath'>, file: Pick<MediaFileDetail, 'id'>, start?: 0): PlayRequest {
   return { kind: 'file', fileId: file.id, startMs: start, title: m.title, subtitle: m.year ? String(m.year) : undefined, backdropPath: m.backdropPath }
-}
-
-/**
- * Resume plays the version the saved position is on, else the default;
- * the server resumes 5 s before where the viewer stopped,
- * so the request carries no start.
- */
-export function resumeVersion(m: Pick<MovieDetail, 'files' | 'watch'>): MediaFileDetail | undefined {
-  const versions = movieVersions(m)
-  const at = partway(m)?.fileId
-  return versions.find((v) => v.id === at) ?? versions[0]
 }
 
 /** The Trailer button's request: a file plays in the player, a YouTube trailer in the trailer screen. Undefined hides the button. */

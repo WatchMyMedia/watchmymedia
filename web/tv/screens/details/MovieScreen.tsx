@@ -22,7 +22,8 @@ import { useNow } from '../live/clock'
 import { Backdrop, NoticeBanner, PeopleRow, RelatedSection, WatchBar } from './DetailParts'
 import { markedMessage, reportSent, useNotice } from './detailWords'
 import { titleQuality, trackLine, versionsLine } from './fileWords'
-import { moviePlay, movieVersions, partway, resumeVersion, trailerPlay } from './movieLabels'
+import { moviePlay, movieVersions, partway, trailerPlay } from './movieLabels'
+import { versionChoice } from './versions'
 import { AudioPanel, FileDetailsPanel, MorePanelRows, ReportPanel, VersionsPanel } from './TitlePanels'
 import { movieFactLine, movieShortLine, movieWatch } from './titleWords'
 import { planProfile } from './planProfile'
@@ -110,7 +111,9 @@ function MoviePage({ m, source }: { m: MovieDetail; source: Source }) {
   // Requests, reports and watchlists are the current server's: a title opened from another server offers none of them.
   const own = !source.peer
   const options = useQuery({ ...requestOptionsQuery, enabled: own })
-  const versions = movieVersions(m)
+  const [chosenId, setChosenId] = useState<number>()
+  const p = partway(m)
+  const { versions, resume, chosen } = versionChoice(m.files, p?.fileId, chosenId)
   const plans = useQuery(plansOn(source, versions.map((v) => v.id), planProfile()))
   const related = useQuery(movieRelatedOn(source, m.id))
   const rows = relatedPosterRows(related.data)
@@ -132,13 +135,9 @@ function MoviePage({ m, source }: { m: MovieDetail; source: Source }) {
   const [moreAt, setMoreAt] = useState<string>()
   const [zone, setZone] = useState<Zone>('top')
   const [offset, setOffset] = useState(0)
-  const [chosenId, setChosenId] = useState<number>()
   const watchlist = useWatchlistsOn() ? watchlistTitle('movie', m.tmdbId) : undefined
 
   const watched = !!m.watch?.completed
-  const resume = resumeVersion(m)
-  const chosen = versions.find((v) => v.id === chosenId) ?? resume
-  const p = partway(m)
   const line = movieWatch(m, now)
   const trailer = trailerPlay(m)
   const canReport = own && !!options.data?.problems && versions.length > 0
