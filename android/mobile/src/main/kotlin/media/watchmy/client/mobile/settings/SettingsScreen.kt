@@ -1,5 +1,6 @@
 package media.watchmy.client.mobile.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -44,6 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,7 +63,6 @@ import media.watchmy.client.mobile.components.Avatar
 import media.watchmy.client.mobile.components.BackTopBar
 import media.watchmy.client.mobile.components.GoldTextButton
 import media.watchmy.client.mobile.components.IconTile
-import media.watchmy.client.mobile.components.ListRow
 import media.watchmy.client.mobile.components.MainTopBar
 import media.watchmy.client.mobile.components.MobileTab
 import media.watchmy.client.mobile.components.PhoneIcons
@@ -69,7 +75,16 @@ import media.watchmy.client.model.SERVERS
 import media.watchmy.client.model.TURN_ON_NOTIFICATIONS
 import media.watchmy.client.model.text
 import media.watchmy.client.model.title
+import media.watchmy.client.model.GroupHit
 import media.watchmy.client.model.MediaRequest
+import media.watchmy.client.model.PasskeysRow
+import media.watchmy.client.model.SearchResult
+import media.watchmy.client.model.SettingsShown
+import media.watchmy.client.model.searchGroups
+import media.watchmy.client.model.settingsGroupOf
+import media.watchmy.client.model.settingsIndex
+import media.watchmy.client.model.typedWords
+import media.watchmy.client.model.webServerTab
 import media.watchmy.client.model.RowLayoutEntry
 import media.watchmy.client.model.RowScreens
 import media.watchmy.client.model.ServerFeatures
@@ -100,6 +115,11 @@ import media.watchmy.client.ui.rememberTabletLayout
  * [servers] is Account & devices' Servers page or one server's page, in
  * the place a group's page has; [onOpenServers] opens the list (null) or a
  * server's page, and [onAddServer] starts Add a server.
+ *
+ * Search settings is the first thing in the list ([search], held above
+ * Settings' screens so it lasts as pages open): typing filters the list to
+ * the matching groups and the settings on their pages, and a match opens
+ * its page with the setting brought into view and ringed.
  */
 @Composable
 fun SettingsScreen(
@@ -117,6 +137,7 @@ fun SettingsScreen(
     inboxCount: Int = 0,
     servers: ServersPage? = null,
     onOpenServers: (serverId: String?) -> Unit = {},
+    search: SettingsSearchState = rememberSettingsSearch(),
 ) {
     val services = LocalAppServices.current
     val vm = settingsModel()
@@ -187,28 +208,51 @@ fun SettingsScreen(
             newEpisodesBlocked = blocked.newEpisodes,
         ),
     )
-    val groups = SettingsGroup.entries.filter { group ->
-        when (group) {
-            SettingsGroup.Languages -> state.subtitlePreferencesAvailable
-            SettingsGroup.Downloads -> downloads.enabled || downloads.all.isNotEmpty()
-            SettingsGroup.HomeRows -> rowsAvailable
-            SettingsGroup.Notifications -> followsAvailable
-            SettingsGroup.Requests -> onOpenRequests != null
-            SettingsGroup.Inbox -> onOpenInbox != null
-            SettingsGroup.ServerSettings -> user?.isAdmin == true && server != null
-            else -> true
-        }
-    }.map { group ->
+    // What the menu shows, and so what Search settings can find.
+    val shown = SettingsShown(
+        features = ServerFeatures(apiLevel),
+        downloads = downloads.enabled || downloads.all.isNotEmpty(),
+        downloadsHeld = downloads.all.isNotEmpty(),
+        requests = onOpenRequests != null,
+        inbox = onOpenInbox != null,
+        serverSettings = user?.isAdmin == true && server != null,
+        reminders = reminders.shown,
+        passkeys = state.passkeys != PasskeysRow.None,
+    )
+    val groups = shown.groups.map { group ->
         val line = lines[group]
-        GroupRow(group, if (group == SettingsGroup.Languages) state.languagesTitle else group.title, line?.long, line?.short, line?.warn == true, inboxCount.takeIf { group == SettingsGroup.Inbox && it > 0 })
+        GroupRow(group, shown.title(group), line?.long, line?.short, line?.warn == true, inboxCount.takeIf { group == SettingsGroup.Inbox && it > 0 })
     }
-    val choose = { group: SettingsGroup ->
+    val focusManager = LocalFocusManager.current
+    // Opens a group from the menu; [webTab] is the web app's tab Server settings opens at.
+    val go = { group: SettingsGroup, webTab: String? ->
         when (group) {
             SettingsGroup.HomeRows -> onNavigate(if (twoPane) MobileRoutes.EditRowsDialog(RowScreens.HOME, "Home") else MobileRoutes.EditRows(RowScreens.HOME, "Home"))
             SettingsGroup.Requests -> onOpenRequests?.invoke()
             SettingsGroup.Inbox -> onOpenInbox?.invoke()
-            SettingsGroup.ServerSettings -> server?.let { openWeb(serverSettingsUrl(it.baseUrl)) }
+            SettingsGroup.ServerSettings -> server?.let { openWeb(serverSettingsUrl(it.baseUrl, webTab)) }
             else -> onOpenPage(group, twoPane)
+        }
+        Unit
+    }
+    val choose = { group: SettingsGroup ->
+        search.browse()
+        go(group, null)
+    }
+    // Search settings: the index is the menu's groups and the settings on their pages, as this layout names them.
+    val index = remember(shown, twoPane, device) { settingsIndex(shown, twoPane, device) }
+    val typed = search.typed
+    val searching = typedWords(typed).isNotEmpty()
+    val result = remember(index, typed) { searchGroups(index, typed) }
+    // Nothing matched: an admin is pointed at Server settings, where what they typed may be.
+    val openServerSettings: (() -> Unit)? = if (shown.serverSettings) ({ server?.let { openWeb(serverSettingsUrl(it.baseUrl)) } }) else null
+    // A match opens its group's page at the setting ([anchor]); a group found by name opens as its row does.
+    val openMatch = { hit: GroupHit, anchor: String? ->
+        settingsGroupOf(hit.id)?.let { group ->
+            // The keyboard goes down; on a tablet the list keeps the matches beside the page.
+            focusManager.clearFocus()
+            search.open(SettingsTarget(group, anchor))
+            go(group, webServerTab(hit).takeIf { anchor == null })
         }
         Unit
     }
@@ -237,6 +281,13 @@ fun SettingsScreen(
     val scroll = rememberScrollState()
     OnTabReselected(MobileTab.Settings) { if (!twoPane && open != null) onBack() else scroll.animateScrollTo(0) }
     LaunchedEffect(open, twoPane, servers) { scroll.scrollTo(0) }
+    // The setting a match opened this page at, brought into the middle of [scroll] and ringed once.
+    val viewport = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val pageGroup = if (twoPane) open ?: SettingsGroup.Playback else open
+    val reveal = search.target?.takeIf { servers == null && it.to.group == pageGroup && it.to.anchor != null }?.let { r ->
+        SettingsReveal(r.to.anchor!!, r.serial, scroll, viewport = { viewport[0] }, onShown = { search.revealed(r) }, inset = if (twoPane) 0.dp else 6.dp)
+    }
+    val onViewport = { place: LayoutCoordinates -> viewport[0] = place }
     // A Servers page takes its group's place, under its own title, with the way back to where it came from.
     val serversTitle = when (servers) {
         null -> null
@@ -245,11 +296,11 @@ fun SettingsScreen(
     }
     when {
         twoPane -> {
-            val shown = open ?: SettingsGroup.Playback
+            val shownGroup = open ?: SettingsGroup.Playback
             TabletSettings(
                 groups = groups,
-                open = shown,
-                title = serversTitle ?: groups.firstOrNull { it.group == shown }?.title ?: shown.title,
+                open = shownGroup,
+                title = serversTitle ?: groups.firstOrNull { it.group == shownGroup }?.title ?: shownGroup.title,
                 up = when (servers) {
                     null -> null
                     ServersPage.List -> SettingsGroup.Account.title
@@ -261,8 +312,14 @@ fun SettingsScreen(
                 role = listOfNotNull(if (user?.isAdmin == true) "Admin" else "Member", server?.name).joinToString(" · "),
                 onChoose = choose,
                 scroll = scroll,
+                onViewport = onViewport,
+                search = search,
+                result = result.takeIf { searching },
+                onOpenMatch = openMatch,
+                onServerSettings = openServerSettings,
+                serverName = server?.name,
                 modifier = modifier,
-            ) { page(shown, Modifier) }
+            ) { CompositionLocalProvider(LocalSettingsReveal provides reveal) { page(shownGroup, Modifier) } }
         }
         open == null -> PhoneOverview(
             groups = groups,
@@ -270,6 +327,11 @@ fun SettingsScreen(
             header = listOfNotNull(user?.name?.let { "Signed in as $it" }, server?.name).joinToString(" · "),
             onChoose = choose,
             scroll = scroll,
+            search = search,
+            result = result.takeIf { searching },
+            onOpenMatch = openMatch,
+            onServerSettings = openServerSettings,
+            serverName = server?.name,
             modifier = modifier,
         ) {
             val failed = state.account as? AccountLoad.Failed
@@ -301,8 +363,8 @@ fun SettingsScreen(
         else -> Column(modifier.fillMaxSize().background(WmmColors.Ground)) {
             // The page's title matches its row; system Back and Up do the same.
             BackTopBar(serversTitle ?: groups.firstOrNull { it.group == open }?.title ?: open.title, onBack)
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(bottom = 24.dp)) {
-                page(open, Modifier)
+            Column(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned(onViewport).verticalScroll(scroll).padding(bottom = 24.dp)) {
+                CompositionLocalProvider(LocalSettingsReveal provides reveal) { page(open, Modifier) }
             }
         }
     }
@@ -358,9 +420,11 @@ private val SettingsGroup.icon: ImageVector
     }
 
 /**
- * The phone's overview (SettingsOverview): who is signed in where, the cards
- * for what needs attention ([cards]), then a row per group, with the
- * account's groups below a divider and the admins' Server group last.
+ * The phone's overview (SettingsOverview): Search settings, who is signed in
+ * where, the cards for what needs attention ([cards]), then a row per group,
+ * with the account's groups below a divider and the admins' Server group
+ * last. A tap on Search settings makes the bar the field; while something is
+ * typed ([result]) the list is the matches, and Back closes the search.
  */
 @Composable
 private fun PhoneOverview(
@@ -369,12 +433,41 @@ private fun PhoneOverview(
     header: String,
     onChoose: (SettingsGroup) -> Unit,
     scroll: ScrollState,
+    search: SettingsSearchState,
+    result: SearchResult?,
+    onOpenMatch: (GroupHit, String?) -> Unit,
+    onServerSettings: (() -> Unit)?,
+    serverName: String?,
     modifier: Modifier = Modifier,
     cards: @Composable () -> Unit,
 ) {
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    // Back closes the search, then leaves Settings as before; from a page it first comes back to the matches.
+    BackHandler(enabled = search.active) { search.close() }
+    LaunchedEffect(search.active, search.focusNext) {
+        if (search.active && search.focusNext) {
+            search.focusNext = false
+            runCatching { focus.requestFocus() }
+        }
+    }
     Column(modifier.fillMaxSize().background(WmmColors.Ground)) {
-        MainTopBar("Settings", userName, onSearch = null, onAvatar = null)
+        if (search.active) PhoneSearchBar(search, focus, onClose = search::close, onDone = { focusManager.clearFocus() })
+        else MainTopBar("Settings", userName, onSearch = null, onAvatar = null)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(bottom = 24.dp)) {
+            if (result != null) {
+                PhoneMatches(groups, result, search, onOpenMatch, onServerSettings, serverName)
+                return@Column
+            }
+            if (!search.active) {
+                SearchSettingsButton(
+                    onClick = {
+                        search.active = true
+                        search.focusNext = true
+                    },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+                )
+            }
             if (header.isNotEmpty()) Text(header, style = TextStyle(fontFamily = Inter, fontSize = 13.sp, color = WmmColors.TextMuted), modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
             cards()
             var serverShown = false
@@ -384,18 +477,76 @@ private fun PhoneOverview(
                     serverShown = true
                     PageHeading("Server", tablet = false)
                 }
-                ListRow(
-                    row.title,
-                    subtitle = row.line,
-                    // A group that needs attention says why in the warning colour (the new-episodes boards' `off`).
-                    subtitleColor = if (row.warn) WmmColors.Warn else WmmColors.TextMuted,
-                    minHeight = 60.dp,
-                    modifier = Modifier.clickable(onClickLabel = if (row.group == SettingsGroup.ServerSettings) "Open in your browser" else "Open") { onChoose(row.group) },
-                    leading = { IconTile(row.group.icon, background = WmmColors.Surface2, tint = WmmColors.TextSoft) },
-                    trailing = { GroupTrailing(row) },
-                )
+                PhoneGroupRow(row, name = null, line = null, onClick = { onChoose(row.group) })
             }
         }
+    }
+}
+
+/**
+ * The phone's list while something is typed: the count, then each group
+ * that matches or holds a match, in the menu's order, with its matching
+ * settings under it; or, when nothing matches, why, and for an admin the
+ * way to Server settings.
+ */
+@Composable
+private fun PhoneMatches(
+    groups: List<GroupRow>,
+    result: SearchResult,
+    search: SettingsSearchState,
+    onOpenMatch: (GroupHit, String?) -> Unit,
+    onServerSettings: (() -> Unit)?,
+    serverName: String?,
+) {
+    if (result.isEmpty) {
+        NoSettingsMatch(search.typed, serverName, onServerSettings, tablet = false)
+        return
+    }
+    ResultCount(result, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp))
+    var serverShown = false
+    matchedRows(result, groups) { it.group }.forEach { (row, hit) ->
+        if (row.group.server && !serverShown) {
+            serverShown = true
+            ServerHeading(tablet = false)
+        }
+        PhoneGroupRow(
+            row,
+            name = if (hit.matched) markedText(hit.name) else null,
+            line = foundLine(hit),
+            onClick = { onOpenMatch(hit, null) },
+            opened = search.opened == SettingsTarget(row.group, null),
+        )
+        hit.items.forEach { item ->
+            PhoneMatchRow(item, row.title, opened = search.opened == SettingsTarget(row.group, item.id), onClick = { onOpenMatch(hit, item.id) })
+        }
+    }
+}
+
+/**
+ * A group's row on the phone: its icon, its name and its line, and where a
+ * tap goes. While filtering, [name] has the typed letters marked and [line]
+ * is the word it was found by, when that isn't its name.
+ */
+@Composable
+private fun PhoneGroupRow(row: GroupRow, name: AnnotatedString?, line: AnnotatedString?, onClick: () -> Unit, opened: Boolean = false) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .background(if (opened) WmmColors.Accent.copy(alpha = 0.12f) else Color.Transparent)
+            .clickable(onClickLabel = if (row.group == SettingsGroup.ServerSettings) "Open in your browser" else "Open", onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        IconTile(row.group.icon, background = WmmColors.Surface2, tint = WmmColors.TextSoft)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name ?: AnnotatedString(row.title), style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = WmmColors.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val sub = line ?: row.line?.let(::AnnotatedString)
+            if (sub != null) {
+                // A group that needs attention says why in the warning colour.
+                Text(sub, style = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 17.5.sp, color = if (row.warn && line == null) WmmColors.Warn else WmmColors.TextMuted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        GroupTrailing(row)
     }
 }
 
@@ -427,9 +578,13 @@ private fun Count(count: Int) {
 }
 
 /**
- * The tablet's Settings (TabSettingsOverview): the groups in a list at the
- * left, each with its value, the open one highlighted; its page at the
- * right under its title, at most 720 wide.
+ * The tablet's Settings (TabSettingsOverview): Search settings and the
+ * groups in a list at the left, each with its value, the open one
+ * highlighted; its page at the right under its title, at most 720 wide.
+ * While something is typed ([result]) the list is the matches, without the
+ * name over it, and the page beside it changes only when a match is chosen.
+ * [scroll] is the page's scrolling, and [onViewport] is told where the
+ * page's column sits, so a match can be brought into its middle.
  */
 @Composable
 private fun TabletSettings(
@@ -440,6 +595,12 @@ private fun TabletSettings(
     role: String,
     onChoose: (SettingsGroup) -> Unit,
     scroll: ScrollState,
+    onViewport: (LayoutCoordinates) -> Unit,
+    search: SettingsSearchState,
+    result: SearchResult?,
+    onOpenMatch: (GroupHit, String?) -> Unit,
+    onServerSettings: (() -> Unit)?,
+    serverName: String?,
     modifier: Modifier = Modifier,
     /** The page this one was opened from, by name, for a page inside a group (Servers, a server); null for a group's own. */
     up: String? = null,
@@ -452,6 +613,13 @@ private fun TabletSettings(
             Modifier.width(if (wide) 400.dp else 320.dp).fillMaxHeight().background(ListGround).verticalScroll(rememberScrollState())
                 .statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 16.dp),
         ) {
+            val focusManager = LocalFocusManager.current
+            SettingsSearchField(search.input, onClear = search::clear, modifier = Modifier.fillMaxWidth().height(56.dp), onDone = { focusManager.clearFocus() })
+            Spacer(Modifier.height(12.dp))
+            if (result != null) {
+                TabletMatches(groups, open, result, search, onOpenMatch, onServerSettings, serverName)
+                return@Column
+            }
             if (userName != null) {
                 Row(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Avatar(userName, size = 44.dp)
@@ -476,7 +644,7 @@ private fun TabletSettings(
             }
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(WmmColors.Line))
-        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(scroll).statusBarsPadding().padding(start = if (wide) 40.dp else 24.dp, end = if (wide) 48.dp else 24.dp, top = 34.dp, bottom = 32.dp)) {
+        Column(Modifier.weight(1f).fillMaxHeight().onGloballyPositioned(onViewport).verticalScroll(scroll).statusBarsPadding().padding(start = if (wide) 40.dp else 24.dp, end = if (wide) 48.dp else 24.dp, top = 34.dp, bottom = 32.dp)) {
             Column(Modifier.widthIn(max = 720.dp)) {
                 if (up != null) {
                     Row(
@@ -495,9 +663,50 @@ private fun TabletSettings(
     }
 }
 
-/** A group in the tablet's list (`.gi`): its name, and its value at the right. */
+/**
+ * The tablet's list while something is typed: the count, then each group
+ * that matches or holds a match with its matching settings indented under
+ * it, the one open beside the list marked; or, when nothing matches, why,
+ * and for an admin the way to Server settings.
+ */
 @Composable
-private fun TabletGroupItem(row: GroupRow, selected: Boolean, onClick: () -> Unit) {
+private fun TabletMatches(
+    groups: List<GroupRow>,
+    open: SettingsGroup,
+    result: SearchResult,
+    search: SettingsSearchState,
+    onOpenMatch: (GroupHit, String?) -> Unit,
+    onServerSettings: (() -> Unit)?,
+    serverName: String?,
+) {
+    if (result.isEmpty) {
+        NoSettingsMatch(search.typed, serverName, onServerSettings, tablet = true)
+        return
+    }
+    ResultCount(result, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp))
+    val opened = search.opened
+    var serverShown = false
+    matchedRows(result, groups) { it.group }.forEach { (row, hit) ->
+        if (row.group.server && !serverShown) {
+            serverShown = true
+            ServerHeading(tablet = true)
+        }
+        // The page beside the list is marked: its group, or the match it was opened at.
+        val selected = if (opened != null) opened == SettingsTarget(row.group, null) else row.group == open
+        TabletGroupItem(row, selected, onClick = { onOpenMatch(hit, null) }, name = if (hit.matched) markedText(hit.name) else null, line = foundLine(hit))
+        hit.items.forEach { item ->
+            TabletMatchRow(item, row.title, opened = opened == SettingsTarget(row.group, item.id), onClick = { onOpenMatch(hit, item.id) })
+        }
+    }
+}
+
+/**
+ * A group in the tablet's list (`.gi`): its name, and its value at the
+ * right. While filtering, [name] has the typed letters marked and [line],
+ * the word it was found by, takes the value's place.
+ */
+@Composable
+private fun TabletGroupItem(row: GroupRow, selected: Boolean, onClick: () -> Unit, name: AnnotatedString? = null, line: AnnotatedString? = null) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(25.dp))
             .background(if (selected) WmmColors.Accent.copy(alpha = 0.16f) else Color.Transparent)
@@ -506,9 +715,9 @@ private fun TabletGroupItem(row: GroupRow, selected: Boolean, onClick: () -> Uni
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(row.title, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = if (selected) WmmColors.Accent else WmmColors.Text), maxLines = 1)
+        Text(name ?: AnnotatedString(row.title), style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = if (selected) WmmColors.Accent else WmmColors.Text), maxLines = 1)
         Text(
-            row.short.orEmpty(),
+            line ?: AnnotatedString(row.short.orEmpty()),
             style = TextStyle(fontFamily = Inter, fontSize = 13.sp, color = if (row.warn) WmmColors.Warn else WmmColors.TextMuted, textAlign = TextAlign.End),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

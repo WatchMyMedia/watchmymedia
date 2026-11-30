@@ -39,6 +39,7 @@ import media.watchmy.client.mobile.components.GoldTextButton
 import media.watchmy.client.mobile.components.ListRow
 import media.watchmy.client.mobile.components.RowValue
 import media.watchmy.client.mobile.downloads.usedSize
+import media.watchmy.client.model.SettingsAnchor
 import media.watchmy.client.model.DownloadQuality
 import media.watchmy.client.model.freeSize
 import media.watchmy.client.model.onThisDevice
@@ -84,29 +85,37 @@ internal fun DownloadsPage(tablet: Boolean, onSpace: () -> Unit, modifier: Modif
         )
         PageHeading(onThisDevice(device), tablet, Modifier.padding(top = 0.dp))
         SettingsRows(tablet) {
-            ListRow(
-                "Quality",
-                subtitle = "For new downloads; each can pick another",
-                modifier = Modifier.clickable { dialog = DIALOG_QUALITY },
-                trailing = { RowValue(downloads.settings.quality.short) },
-            )
+            SettingAnchor(SettingsAnchor.DOWNLOAD_QUALITY) {
+                ListRow(
+                    "Quality",
+                    subtitle = "For new downloads; each can pick another",
+                    modifier = Modifier.clickable { dialog = DIALOG_QUALITY },
+                    trailing = { RowValue(downloads.settings.quality.short) },
+                )
+            }
             val wifiOnly = downloads.settings.wifiOnly
-            ListRow(
-                "Wi-Fi only",
-                subtitle = if (wifiOnly) "Downloads wait for Wi-Fi" else "Downloads use mobile data too",
-                modifier = Modifier.toggleable(value = wifiOnly, role = Role.Switch, onValueChange = vm::setWifiOnly),
-                trailing = { Switch(checked = wifiOnly, onCheckedChange = null, colors = SettingSwitchColors) },
-            )
-            ListRow(
-                "Space used",
-                subtitle = if (held == 0) "$free free on this $device" else "${plural(held, "download")} · $free free",
-                modifier = Modifier.clickable(onClick = onSpace),
-                trailing = { RowValue(usedSize(downloads.usedBytes)) },
-            )
+            SettingAnchor(SettingsAnchor.WIFI_ONLY) {
+                ListRow(
+                    "Wi-Fi only",
+                    subtitle = if (wifiOnly) "Downloads wait for Wi-Fi" else "Downloads use mobile data too",
+                    modifier = Modifier.toggleable(value = wifiOnly, role = Role.Switch, onValueChange = vm::setWifiOnly),
+                    trailing = { Switch(checked = wifiOnly, onCheckedChange = null, colors = SettingSwitchColors) },
+                )
+            }
+            SettingAnchor(SettingsAnchor.SPACE_USED) {
+                ListRow(
+                    "Space used",
+                    subtitle = if (held == 0) "$free free on this $device" else "${plural(held, "download")} · $free free",
+                    modifier = Modifier.clickable(onClick = onSpace),
+                    trailing = { RowValue(usedSize(downloads.usedBytes)) },
+                )
+            }
         }
         if (held > 0) {
             Rule(Modifier.padding(top = 4.dp))
-            DangerRow("Remove all downloads…", WmmIcons.Trash, onClick = { dialog = DIALOG_REMOVE_ALL })
+            SettingAnchor(SettingsAnchor.REMOVE_DOWNLOADS) {
+                DangerRow("Remove all downloads…", WmmIcons.Trash, onClick = { dialog = DIALOG_REMOVE_ALL })
+            }
         }
         FootNote("Downloads belong to your account on this $device. Signing out deletes them.", Modifier.padding(top = 6.dp), tablet = tablet)
     }

@@ -64,6 +64,7 @@ import media.watchmy.client.mobile.components.RowValue
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.model.ON_EVERY_DEVICE
 import media.watchmy.client.model.SaveFailure
+import media.watchmy.client.model.SettingsAnchor
 import media.watchmy.client.model.SOUND_HEADING
 import media.watchmy.client.model.SOUND_NOTE
 import media.watchmy.client.model.SUBTITLE_SIZE_FOLLOWS_DEVICE
@@ -269,21 +270,23 @@ private fun ColumnScope.AudioLanguages(
 ) {
     Head("Audio languages", "Videos start in the first of these languages they have. If they have none, they play the file’s default.", tablet, top = true)
     Saving(save, tablet)
-    Rows(tablet) {
-        LanguageRows(languages, displayLocale, tablet, enabled, onOptions)
-        if (languages.isEmpty()) {
-            Text("No audio language yet. Videos play the file’s default audio.", style = Description.copy(fontSize = 14.sp, color = WmmColors.TextSoft), modifier = Modifier.padding(horizontal = if (tablet) 12.dp else 16.dp, vertical = 6.dp))
-            // Speech has no script or region to choose: the device's language alone.
-            val suggested = displayLocale.language.takeIf { it.isNotBlank() && it != "und" }
-            if (suggested != null) {
-                val name = subtitleLanguageLabel(suggested, displayLocale)
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = if (tablet) 12.dp else 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Your $device uses $name.", style = Description, modifier = Modifier.weight(1f))
-                    TonalButton("Use $name", { onUse(suggested) }, compact = true, enabled = enabled)
+    SettingAnchor(SettingsAnchor.AUDIO_LANGUAGES) {
+        Rows(tablet) {
+            LanguageRows(languages, displayLocale, tablet, enabled, onOptions)
+            if (languages.isEmpty()) {
+                Text("No audio language yet. Videos play the file’s default audio.", style = Description.copy(fontSize = 14.sp, color = WmmColors.TextSoft), modifier = Modifier.padding(horizontal = if (tablet) 12.dp else 16.dp, vertical = 6.dp))
+                // Speech has no script or region to choose: the device's language alone.
+                val suggested = displayLocale.language.takeIf { it.isNotBlank() && it != "und" }
+                if (suggested != null) {
+                    val name = subtitleLanguageLabel(suggested, displayLocale)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = if (tablet) 12.dp else 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Your $device uses $name.", style = Description, modifier = Modifier.weight(1f))
+                        TonalButton("Use $name", { onUse(suggested) }, compact = true, enabled = enabled)
+                    }
                 }
             }
+            AddLanguageRow(tablet, enabled, onAdd)
         }
-        AddLanguageRow(tablet, enabled, onAdd)
     }
     ListFailure(save, LanguageList.Audio, onRetry)
     Footnote("Commentary and audio description are never chosen for you. You can pick them in the player.", tablet)
@@ -322,20 +325,24 @@ private fun ColumnScope.StartSubtitles(
     if (tablet) {
         Head("Start subtitles", "When a video starts", tablet)
         Saving(save, tablet)
-        Rows(tablet) {
-            Column(Modifier.selectableGroup()) {
-                choices.forEach { c -> ChoiceRow(c, c == current, inPanel = true, enabled = enabled) { onPick(c) } }
+        SettingAnchor(SettingsAnchor.START_SUBTITLES) {
+            Rows(tablet) {
+                Column(Modifier.selectableGroup()) {
+                    choices.forEach { c -> ChoiceRow(c, c == current, inPanel = true, enabled = enabled) { onPick(c) } }
+                }
             }
         }
     } else {
         Head("Start subtitles", null, tablet)
-        ListRow(
-            "When a video starts",
-            below = if (save.saving) ({ SavingLine() }) else null,
-            modifier = Modifier.clickable(enabled = enabled, onClick = onOpen),
-            trailing = { RowValue(current.shortLabel) },
-        )
-        Text(current.detail, style = Description, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp))
+        SettingAnchor(SettingsAnchor.START_SUBTITLES) {
+            ListRow(
+                "When a video starts",
+                below = if (save.saving) ({ SavingLine() }) else null,
+                modifier = Modifier.clickable(enabled = enabled, onClick = onOpen),
+                trailing = { RowValue(current.shortLabel) },
+            )
+            Text(current.detail, style = Description, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp))
+        }
     }
     RowFailure(save.failure, current.shortLabel, onRetry)
     Footnote("A track you choose in the player always wins.", tablet)
@@ -380,13 +387,15 @@ private fun ColumnScope.SubtitleLanguages(
     if (state.subtitlesFollowAudio && state.audioLanguagesAvailable) {
         Text("Until you add one, subtitles use your audio languages.", style = Description, modifier = Modifier.padding(horizontal = if (tablet) 0.dp else 16.dp).padding(bottom = 10.dp))
     }
-    Rows(tablet) {
-        LanguageRows(languages, displayLocale, tablet, enabled, onOptions)
-        if (languages.isEmpty()) {
-            val tag = displayLocale.toLanguageTag()
-            if (tag != "und") ListRow("Use device language", minHeight = if (tablet) 48.dp else 56.dp, modifier = Modifier.clickable(enabled = enabled) { onUse(tag) }, trailing = { RowValue(subtitleLanguageLabel(tag, displayLocale)) })
+    SettingAnchor(SettingsAnchor.SUBTITLE_LANGUAGES) {
+        Rows(tablet) {
+            LanguageRows(languages, displayLocale, tablet, enabled, onOptions)
+            if (languages.isEmpty()) {
+                val tag = displayLocale.toLanguageTag()
+                if (tag != "und") ListRow("Use device language", minHeight = if (tablet) 48.dp else 56.dp, modifier = Modifier.clickable(enabled = enabled) { onUse(tag) }, trailing = { RowValue(subtitleLanguageLabel(tag, displayLocale)) })
+            }
+            AddLanguageRow(tablet, enabled, onAdd)
         }
-        AddLanguageRow(tablet, enabled, onAdd)
     }
     ListFailure(save, LanguageList.Subtitles, onRetry)
 }
@@ -397,22 +406,24 @@ private fun ColumnScope.OnlineSubtitles(state: SettingsViewModel.State, tablet: 
     val available = prefs.automaticAvailable
     val on = available && prefs.automaticDownload
     Head("Online subtitles", null, tablet)
-    Rows(tablet) {
-        ListRow(
-            "Automatic download",
-            below = if (save.saving) ({ SavingLine() }) else null,
-            modifier = Modifier.toggleable(on, enabled = available && enabled, role = Role.Switch, onValueChange = onChange),
-            trailing = {
-                Switch(
-                    on, onCheckedChange = null, enabled = available,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = WmmColors.Ground, checkedTrackColor = WmmColors.Accent, checkedBorderColor = WmmColors.Accent,
-                        uncheckedThumbColor = WmmColors.TextMuted, uncheckedTrackColor = WmmColors.Surface3, uncheckedBorderColor = WmmColors.FieldOutline,
-                    ),
-                )
-            },
-        )
-        RowFailure(save.failure, if (on) "on" else "off", onRetry)
+    SettingAnchor(SettingsAnchor.AUTOMATIC_SUBTITLES) {
+        Rows(tablet) {
+            ListRow(
+                "Automatic download",
+                below = if (save.saving) ({ SavingLine() }) else null,
+                modifier = Modifier.toggleable(on, enabled = available && enabled, role = Role.Switch, onValueChange = onChange),
+                trailing = {
+                    Switch(
+                        on, onCheckedChange = null, enabled = available,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = WmmColors.Ground, checkedTrackColor = WmmColors.Accent, checkedBorderColor = WmmColors.Accent,
+                            uncheckedThumbColor = WmmColors.TextMuted, uncheckedTrackColor = WmmColors.Surface3, uncheckedBorderColor = WmmColors.FieldOutline,
+                        ),
+                    )
+                },
+            )
+            RowFailure(save.failure, if (on) "on" else "off", onRetry)
+        }
     }
     Footnote("When subtitles would start and no local track matches, try one exact-file match from OpenSubtitles.com after the video starts. Uses the server’s download allowance.", tablet)
     if (!available) Footnote(state.automaticBlockedNote, tablet, color = WmmColors.TextSoft)
@@ -453,16 +464,18 @@ private fun SoundChoice(
     onRetry: (SoundSetting) -> Unit,
     onPick: (SoundSetting, SoundLevel) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = if (tablet) 12.dp else 16.dp, vertical = if (tablet) 10.dp else 8.dp)) {
-        Text(setting.label, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = if (tablet) 15.sp else 16.sp, lineHeight = if (tablet) 20.sp else 22.sp, color = WmmColors.Text))
-        Text(setting.help, style = Description.copy(fontSize = if (tablet) 12.sp else 13.sp, lineHeight = if (tablet) 17.sp else 19.sp), modifier = Modifier.padding(top = 2.dp))
-        ChoiceSegments(
-            SoundLevel.entries, level, label = { it.label }, onPick = { onPick(setting, it) }, name = setting.label,
-            modifier = Modifier.padding(top = 10.dp), enabled = enabled,
-        )
-        if (save.saving) SavingLine(Modifier.padding(top = 8.dp))
+    SettingAnchor(if (setting == SoundSetting.DialogueBoost) SettingsAnchor.BOOST_DIALOGUE else SettingsAnchor.REDUCE_LOUD_SOUNDS) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = if (tablet) 12.dp else 16.dp, vertical = if (tablet) 10.dp else 8.dp)) {
+            Text(setting.label, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = if (tablet) 15.sp else 16.sp, lineHeight = if (tablet) 20.sp else 22.sp, color = WmmColors.Text))
+            Text(setting.help, style = Description.copy(fontSize = if (tablet) 12.sp else 13.sp, lineHeight = if (tablet) 17.sp else 19.sp), modifier = Modifier.padding(top = 2.dp))
+            ChoiceSegments(
+                SoundLevel.entries, level, label = { it.label }, onPick = { onPick(setting, it) }, name = setting.label,
+                modifier = Modifier.padding(top = 10.dp), enabled = enabled,
+            )
+            if (save.saving) SavingLine(Modifier.padding(top = 8.dp))
+        }
+        RowFailure(save.failure, level.label) { onRetry(setting) }
     }
-    RowFailure(save.failure, level.label) { onRetry(setting) }
 }
 
 /**
@@ -481,16 +494,18 @@ private fun ColumnScope.SubtitleSizeSection(
 ) {
     Head("Subtitle size", null, tablet)
     if (tablet) Spacer(8)
-    Rows(tablet) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = if (tablet) 12.dp else 16.dp, vertical = if (tablet) 8.dp else 0.dp)) {
-            SubtitleSizePreview(size, Modifier.padding(top = if (tablet) 0.dp else 10.dp).height(if (tablet) 150.dp else 168.dp))
-            ChoiceSegments(
-                SubtitleSize.entries, size, label = { it.label }, onPick = onPick, name = "Subtitle size",
-                modifier = Modifier.padding(top = if (tablet) 10.dp else 14.dp), enabled = enabled,
-            )
-            if (save.saving) SavingLine(Modifier.padding(top = 8.dp))
+    SettingAnchor(SettingsAnchor.SUBTITLE_SIZE) {
+        Rows(tablet) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = if (tablet) 12.dp else 16.dp, vertical = if (tablet) 8.dp else 0.dp)) {
+                SubtitleSizePreview(size, Modifier.padding(top = if (tablet) 0.dp else 10.dp).height(if (tablet) 150.dp else 168.dp))
+                ChoiceSegments(
+                    SubtitleSize.entries, size, label = { it.label }, onPick = onPick, name = "Subtitle size",
+                    modifier = Modifier.padding(top = if (tablet) 10.dp else 14.dp), enabled = enabled,
+                )
+                if (save.saving) SavingLine(Modifier.padding(top = 8.dp))
+            }
+            RowFailure(save.failure, size.label, onRetry)
         }
-        RowFailure(save.failure, size.label, onRetry)
     }
     Text(SUBTITLE_SIZE_FOLLOWS_DEVICE, style = Description, modifier = Modifier.padding(horizontal = if (tablet) 4.dp else 16.dp).padding(top = 8.dp))
     Footnote(SUBTITLE_SIZE_PICTURE_NOTE, tablet)

@@ -98,6 +98,7 @@ import media.watchmy.client.mobile.requests.MyRequestsScreen
 import media.watchmy.client.mobile.search.SearchScreen
 import media.watchmy.client.mobile.settings.ChangePasswordScreen
 import media.watchmy.client.mobile.settings.SettingsScreen
+import media.watchmy.client.mobile.settings.rememberSettingsSearch
 import media.watchmy.client.model.SettingsGroup
 import media.watchmy.client.presentation.settings.SettingsViewModel
 import media.watchmy.client.ui.TabletLayout
@@ -299,6 +300,9 @@ fun MobileNavHost(
     }
     val entry by nav.currentBackStackEntryAsState()
     val tab = entry?.destination?.tab()
+    // Search settings lasts while Settings' pages open and close; leaving Settings for another tab forgets it.
+    val settingsSearch = rememberSettingsSearch()
+    LaunchedEffect(tab) { if (tab != null && tab != MobileTab.Settings) settingsSearch.forget() }
     val railTab = tab ?: when {
         entry?.destination?.hasRoute<MobileRoutes.Episode>() == true -> MobileTab.TvShows
         entry?.destination?.hasRoute<MobileRoutes.Inbox>() == true -> MobileTab.Settings
@@ -580,6 +584,7 @@ fun MobileNavHost(
                                     onOpenRequests = { nav.navigate(MobileRoutes.MyRequests) }.takeIf { badge.requests },
                                     onOpenInbox = { nav.navigate(MobileRoutes.Inbox) }.takeIf { badge.inbox != null },
                                     inboxCount = badge.inbox ?: 0,
+                                    search = settingsSearch,
                                 )
                             }
                         }

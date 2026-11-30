@@ -91,8 +91,8 @@ AREAS = {
                        'deploy/config.example.yaml', 'LICENSE', 'server/cmd/server/', 'server/internal/config/'],
     # android: its client is generated from api/ when it builds, the job
     # ends with the baseline profile check, and its tests read the pick's
-    # cases.
-    'android': ['android/', 'api/', 'deploy/ci/baseline_profile.py', PICK_CASES],
+    # cases and Search settings'.
+    'android': ['android/', 'api/', 'deploy/ci/baseline_profile.py', PICK_CASES, SEARCH_CASES],
     # apple and apple-tv: each app's own folders, the Kit and the project
     # they share, and the scripts their make targets run. Not api/: the apps
     # compile the Swift client committed in the Kit, which apple-api holds to
