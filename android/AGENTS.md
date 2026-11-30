@@ -99,6 +99,14 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   screen calls `ReportShown(vm::setShown)` (core:ui) once, so a page under
   another one, or with the app in the background, reloads when next shown
   rather than with every event. Tests drive `libraryChanges`, not `changes`.
+- **Search settings.** A row on a phone or tablet Settings page that is in
+  `settingsIndex` (`SettingsIndex.kt` in `core:model`) is wrapped in
+  `SettingAnchor` with the same id, and is there under the same condition
+  the index gives it (`SettingsShown`): a new, renamed or moved setting
+  changes both, and a row the index doesn't name can't be found. Name an
+  entry as its page does on that layout (the tablet's skip rows are "Skip
+  intro"). The matching rules are shared with the web and Apple apps through
+  `web/src/lib/settingsSearch.cases.json`; don't change them here alone.
 - **Text fields.** A field holds its own text in a `TextFieldState`
   (`rememberModelTextField` in core:ui) and tells the ViewModel what is
   typed; a ViewModel that sets the text itself (cleared, a recent search,
