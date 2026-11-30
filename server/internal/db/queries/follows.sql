@@ -55,12 +55,18 @@ SELECT EXISTS (SELECT 1 FROM show_follows WHERE user_id = ? AND tmdb_id = ?) AS 
 -- id (the lowest, for a show in two libraries) and its newest arrival,
 -- announced or not, the last entry for the TMDB id in (tmdb_id, id). The
 -- arrival outlives a library removed; its title is its episode's while
--- the episode is there.
+-- the episode is there. viewer is a person with limits, 0 for anyone else:
+-- their show row is the lowest they can see, and in_library says whether
+-- the library has the show at all, so a follow of a show hidden from them
+-- can be told from one of a show that has left.
 SELECT f.tmdb_id, f.title, f.created_at,
     s.id AS show_id, s.title AS show_title, s.poster_path AS show_poster_path,
-    a.arrived_at AS latest_arrived_at, a.season AS latest_season, a.number AS latest_number, e.title AS latest_title
+    a.arrived_at AS latest_arrived_at, a.season AS latest_season, a.number AS latest_number, e.title AS latest_title,
+    EXISTS (SELECT 1 FROM shows s3 WHERE s3.tmdb_id = f.tmdb_id) AS in_library
 FROM show_follows f
-LEFT JOIN shows s ON s.id = (SELECT MIN(s2.id) FROM shows s2 WHERE s2.tmdb_id = f.tmdb_id)
+LEFT JOIN shows s ON s.id = (SELECT MIN(s2.id) FROM shows s2 WHERE s2.tmdb_id = f.tmdb_id
+    AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+        WHERE v.user_id = CAST(sqlc.arg(viewer) AS INTEGER) AND v.kind = 'show' AND v.item_id = s2.id)))
 LEFT JOIN episode_arrivals a ON a.id = (SELECT MAX(a2.id) FROM episode_arrivals a2 WHERE a2.tmdb_id = f.tmdb_id)
 LEFT JOIN episodes e ON e.id = a.episode_id
 WHERE f.user_id = sqlc.arg(user_id)
@@ -76,7 +82,9 @@ ORDER BY f.created_at DESC, f.since_arrival DESC, f.tmdb_id DESC;
 -- TMDB episode that has a present file, in any library: its own row
 -- first. One with none is left out. The join is pinned: the person's follows (tens of
 -- rows), then each one's arrivals from (tmdb_id, id); an episode row is
--- found by show TMDB id, season and number.
+-- found by show TMDB id, season and number. viewer is a person with
+-- limits, whose episode rows are probed, so an arrival they can see in no
+-- library is left out before the limit; 0 for anyone else.
 SELECT a.id, a.tmdb_id, a.arrived_at, a.season AS season_number, a.number AS episode_number,
     e.id AS episode_id, e.show_id, e.title, e.still_path, s.title AS show_title, s.poster_path AS show_poster_path
 FROM show_follows f
@@ -89,6 +97,8 @@ CROSS JOIN episodes e ON e.id = (
     WHERE s2.tmdb_id = a.tmdb_id
       AND EXISTS (SELECT 1 FROM episode_files ef CROSS JOIN media_files mf ON mf.id = ef.media_file_id
           WHERE ef.episode_id = e2.id AND mf.status = 'present')
+      AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+          WHERE v.user_id = CAST(sqlc.arg(viewer) AS INTEGER) AND v.kind = 'episode' AND v.item_id = e2.id))
     ORDER BY e2.id = a.episode_id DESC, e2.id
     LIMIT 1)
 CROSS JOIN shows s ON s.id = e.show_id
@@ -104,7 +114,8 @@ LIMIT sqlc.arg(max_rows);
 -- name: ListNewestFollowedArrivals :many
 -- Home's row "New from shows you follow": the same
 -- arrivals as ListFollowedArrivals since a date, newest first, with what
--- an episode card shows and the episode row's tallest present file.
+-- an episode card shows and the episode row's tallest present file; viewer
+-- as there.
 SELECT a.id, a.tmdb_id, a.arrived_at, a.season AS season_number, a.number AS episode_number,
     e.id AS episode_id, e.show_id, e.title, e.overview, e.air_date, e.still_path, e.runtime_min,
     s.title AS show_title, s.poster_path AS show_poster_path, s.backdrop_path AS show_backdrop_path,
@@ -120,6 +131,8 @@ CROSS JOIN episodes e ON e.id = (
     WHERE s2.tmdb_id = a.tmdb_id
       AND EXISTS (SELECT 1 FROM episode_files ef CROSS JOIN media_files mf ON mf.id = ef.media_file_id
           WHERE ef.episode_id = e2.id AND mf.status = 'present')
+      AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+          WHERE v.user_id = CAST(sqlc.arg(viewer) AS INTEGER) AND v.kind = 'episode' AND v.item_id = e2.id))
     ORDER BY e2.id = a.episode_id DESC, e2.id
     LIMIT 1)
 CROSS JOIN shows s ON s.id = e.show_id

@@ -106,6 +106,7 @@ func seedLimitsWorld(t *testing.T, srv *testEnv) limitsWorld {
 	}
 	exec(`INSERT INTO watch_state (user_id, item_type, item_id, completed, updated_at) VALUES (?, 'episode', ?, 1, '2026-11-26T10:00:00.000Z')`, w.memberID, w.hiddenEpisode)
 	exec(`INSERT INTO show_follows (user_id, tmdb_id, title) VALUES (?, ?, 'Harbour Lights'), (?, ?, 'Zebrahidden Harbour')`, w.memberID, 9701, w.memberID, w.hiddenShowTMDB)
+	seedLimitsRows(t, srv, w)
 
 	path := fmt.Sprintf("%s/api/users/%d/limits", srv.URL, w.memberID)
 	body := fmt.Sprintf(`{"allFolders":false,"folderIds":[%d,%d],"ratingBand":"olderKids","titles":[]}`, w.kidsFolder, w.tvFolder)
@@ -196,6 +197,7 @@ func (w limitsWorld) extraReads() []string {
 		fmt.Sprintf("/api/libraries/%d/rows", w.tvLib),
 		"/api/home?arranged=true",
 		fmt.Sprintf("/api/requests/lookup?type=movie&tmdbId=%d", w.hiddenTMDB),
+		limitsRowReads[0], limitsRowReads[1], limitsRowReads[2], limitsRowReads[3], limitsRowReads[4], limitsRowReads[5], limitsRowReads[6], limitsRowReads[7],
 	}
 }
 
@@ -205,28 +207,22 @@ func (w limitsWorld) extraReads() []string {
 // listed here that no longer leaks, so the list stays true. It is empty
 // before limits can be set from the web.
 var knownLeaks = map[string]bool{
-	"/api/home?arranged=true": true,
 	"/api/libraries/1/items?sort=added": true,
 	"/api/libraries/1/movies": true,
 	"/api/libraries/1/unmatched": true,
 	"/api/libraries/2/files": true,
 	"/api/libraries/2/items": true,
-	"/api/libraries/2/rows": true,
 	"/api/libraries/2/shows": true,
 	"/api/movies?tmdbId=9602": true,
 	"/api/search?q=zebra": true,
 	"/api/search?q=zebrahidden": true,
 	"/api/shows?tmdbId=9702": true,
 	"getFile": true,
-	"getHome": true,
-	"getLibraryRows": true,
 	"getMovie": true,
 	"getMovieRelated": true,
 	"getSeason": true,
 	"getShow": true,
 	"getShowRelated": true,
-	"listContinueWatching": true,
-	"listFollows": true,
 	"listLibraryFiles": true,
 	"listLibraryItems": true,
 	"listMovies": true,

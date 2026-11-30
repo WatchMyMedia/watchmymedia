@@ -16,6 +16,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/library"
@@ -330,7 +331,7 @@ func registerRows(h huma.API, deps Deps) {
 		}
 		// The library's screen in the person's order:
 		// only the rows drawn are filled, and the fixed arrays go empty.
-		c, err := catalogue(ctx, deps, screenRef{Name: libraryScreenName(lib.ID), LibraryID: lib.ID}, signedInUser(ctx))
+		c, err := catalogue(ctx, deps, screenRef{Name: libraryScreenName(lib.ID), LibraryID: lib.ID}, screenUser(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -370,7 +371,7 @@ func registerRows(h huma.API, deps Deps) {
 		// Home in the person's order: the hero and
 		// totals as ever, only the rows drawn filled, and the fixed arrays
 		// empty. Recently added is always read: the hero comes from it.
-		c, err := catalogue(ctx, deps, screenRef{Name: ScreenHome}, signedInUser(ctx))
+		c, err := catalogue(ctx, deps, screenRef{Name: ScreenHome}, screenUser(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -383,9 +384,10 @@ func registerRows(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		// New from shows you follow, when drawn.
+		// New from shows you follow, when drawn: the person's own, so not
+		// while an admin sees the server as them.
 		var followed []EpisodeCard
-		if user, ok := auth.UserFrom(ctx); ok && want.followed {
+		if user, ok := auth.UserFrom(ctx); ok && want.followed && personal(ctx) {
 			if followed, err = followedEpisodes(ctx, deps.Queries, user.ID, time.Now()); err != nil {
 				return nil, err
 			}
@@ -406,7 +408,7 @@ func homeData(ctx context.Context, deps Deps, marks *watchMarks, want rowWants) 
 		return HomeData{}, err
 	}
 	out := HomeData{ContinueWatching: []ContinueItem{}, RecentlyAddedShows: []BrowseItem{}, RecentlyAired: []EpisodeCard{}, RecentlyAddedMovies: []BrowseItem{}, RecentlyReleased: []BrowseItem{}}
-	if user, ok := auth.UserFrom(ctx); ok && want.continueWatching {
+	if user, ok := auth.UserFrom(ctx); ok && want.continueWatching && personal(ctx) {
 		if out.ContinueWatching, err = continueWatching(ctx, deps, user, 20); err != nil {
 			return out, err
 		}
@@ -471,6 +473,12 @@ func homeData(ctx context.Context, deps Deps, marks *watchMarks, want rowWants) 
 	out.RecentlyAddedShows = newestFirst(out.RecentlyAddedShows, func(it BrowseItem) string { return db.FormatTime(it.AddedAt) })
 	out.RecentlyReleased = newestFirst(out.RecentlyReleased, func(it BrowseItem) string { return it.ReleaseDate })
 	out.RecentlyAired = newestFirst(out.RecentlyAired, func(c EpisodeCard) string { return c.AirDate })
+	// Someone with limits counts what they can see: the library as it is
+	// for them.
+	if v := access.From(ctx); v.Limited() {
+		c := v.Visible()
+		out.Totals.Movies, out.Totals.Shows, out.Totals.Episodes = int64(c.Movies), int64(c.Shows), int64(c.Episodes)
+	}
 	out.Hero = pickHero(out, newEpisodes)
 	episodeHeroDetails(ctx, deps, out.Hero)
 	return out, nil
@@ -933,7 +941,7 @@ func libraryRows(ctx context.Context, deps Deps, lib db.Library, limit int, mark
 	rows := LibraryRows{RecentlyAdded: []BrowseItem{}, RecentlyAired: []EpisodeCard{}, RecentlyReleased: []BrowseItem{}}
 	switch lib.Type {
 	case library.TypeMovie:
-		added, err := deps.Queries.ListRecentlyAddedMovieItems(ctx, db.ListRecentlyAddedMovieItemsParams{LibraryID: lib.ID, Limit: int64(limit)})
+		added, err := deps.Queries.ListRecentlyAddedMovieItems(ctx, db.ListRecentlyAddedMovieItemsParams{LibraryID: lib.ID, Viewer: viewerParam(ctx), Limit: int64(limit)})
 		if err != nil {
 			return rows, err
 		}
@@ -941,7 +949,7 @@ func libraryRows(ctx context.Context, deps Deps, lib db.Library, limit int, mark
 			rows.RecentlyAdded = append(rows.RecentlyAdded, movieItem(db.ListMovieItemsRow(r)))
 		}
 		if want.released {
-			released, err := deps.Queries.ListRecentlyReleasedMovieItems(ctx, db.ListRecentlyReleasedMovieItemsParams{LibraryID: lib.ID, Limit: int64(limit)})
+			released, err := deps.Queries.ListRecentlyReleasedMovieItems(ctx, db.ListRecentlyReleasedMovieItemsParams{LibraryID: lib.ID, Viewer: viewerParam(ctx), Limit: int64(limit)})
 			if err != nil {
 				return rows, err
 			}
@@ -988,7 +996,8 @@ func recentlyAired(ctx context.Context, deps Deps, lib db.Library, limit int) ([
 			since = now.AddDate(0, 0, -days).Format(time.DateOnly)
 		}
 		var err error
-		aired, err = deps.Queries.ListRecentlyAiredEpisodes(ctx, db.ListRecentlyAiredEpisodesParams{LibraryID: lib.ID, Since: &since, Today: &today, Limit: int64(limit)})
+		aired, err = deps.Queries.ListRecentlyAiredEpisodes(ctx, db.ListRecentlyAiredEpisodesParams{LibraryID: lib.ID, Since: &since, Today: &today,
+			Viewer: viewerParam(ctx), Limit: int64(limit)})
 		if err != nil {
 			return nil, err
 		}
@@ -1004,6 +1013,7 @@ func recentlyAired(ctx context.Context, deps Deps, lib db.Library, limit int) ([
 	if err != nil {
 		return nil, err
 	}
+	v := access.From(ctx)
 	out := make([]EpisodeCard, 0, len(aired))
 	for _, r := range aired {
 		c := EpisodeCard{
@@ -1012,13 +1022,15 @@ func recentlyAired(ctx context.Context, deps Deps, lib db.Library, limit int) ([
 			ShowPosterPath: deref(r.ShowPosterPath), ShowBackdropPath: deref(r.ShowBackdropPath), Watched: watched[r.ID], ShowTMDBID: r.ShowTmdbID,
 			RuntimeMin: deref(r.RuntimeMin),
 		}
-		if id := toInt64(r.FileID); id > 0 {
+		// An episode of a show the person can see whose files they can't
+		// is, for them, one that aired and never came.
+		if id := toInt64(r.FileID); id > 0 && v.Episode(r.ID) {
 			c.HasFile, c.FileID = true, &id
-		}
-		if s := toString(r.AddedAt); s != "" {
-			t := db.ParseTime(s)
-			c.AddedAt = &t
-			c.IsNew = time.Since(t) < newWindow && !watched[r.ID]
+			if s := toString(r.AddedAt); s != "" {
+				t := db.ParseTime(s)
+				c.AddedAt = &t
+				c.IsNew = time.Since(t) < newWindow && !watched[r.ID]
+			}
 		}
 		out = append(out, c)
 	}
@@ -1029,7 +1041,7 @@ func recentlyAired(ctx context.Context, deps Deps, lib db.Library, limit int) ([
 // each group: a single episode, a whole season, the complete series, or a
 // count of episodes. Only the shows shown are read in full.
 func recentlyAddedShows(ctx context.Context, deps Deps, lib db.Library, limit int) ([]BrowseItem, error) {
-	files, err := deps.Queries.ListRecentlyAddedEpisodeFiles(ctx, db.ListRecentlyAddedEpisodeFilesParams{LibraryID: lib.ID, Limit: 500})
+	files, err := deps.Queries.ListRecentlyAddedEpisodeFiles(ctx, db.ListRecentlyAddedEpisodeFilesParams{LibraryID: lib.ID, Viewer: viewerParam(ctx), Limit: 500})
 	if err != nil {
 		return nil, err
 	}
@@ -1186,7 +1198,8 @@ func loadWatchMarks(ctx context.Context, deps Deps) (*watchMarks, error) {
 	if err != nil {
 		return nil, err
 	}
-	newShows, err := deps.Queries.ListShowsWithNewEpisodes(ctx, db.ListShowsWithNewEpisodesParams{Since: db.FormatTime(time.Now().Add(-newWindow)), UserID: user.ID})
+	newShows, err := deps.Queries.ListShowsWithNewEpisodes(ctx, db.ListShowsWithNewEpisodesParams{Since: db.FormatTime(time.Now().Add(-newWindow)), UserID: user.ID,
+		Viewer: viewerParam(ctx)})
 	if err != nil {
 		return nil, err
 	}
@@ -1260,7 +1273,7 @@ func newEpisodeFiles(ctx context.Context, deps Deps, libraryID int64) ([]db.List
 	today := now.Format(time.DateOnly)
 	return deps.Queries.ListNewEpisodeFiles(ctx, db.ListNewEpisodeFilesParams{
 		UserID: userID, LibraryID: libraryID, Since: now.Add(-heroWindow).Format(time.DateOnly),
-		Today: &today, Limit: 500,
+		Today: &today, Viewer: viewerParam(ctx), Limit: 500,
 	})
 }
 
@@ -1397,13 +1410,16 @@ func firstMatched(items []BrowseItem) (BrowseItem, bool) {
 // Recently added, where they are new arrivals the show's card does not show.
 // Files playing as episodes named after them are left out too: their show
 // has them already, so here they would be listed twice, once with nowhere to
-// go. The Unmatched view still lists them.
+// go. The Unmatched view still lists them. Someone with limits gets only
+// the files within their folders and quality, unless they hide what has no
+// rating, as an unmatched file has none.
 func unmatchedItems(ctx context.Context, deps Deps, lib db.Library, withEpisodes bool) ([]BrowseItem, error) {
 	rows, err := deps.Queries.ListFilesNeedingMatch(ctx, lib.ID)
 	if err != nil {
 		return []BrowseItem{}, err
 	}
-	rows = slices.DeleteFunc(rows, func(r db.ListFilesNeedingMatchRow) bool { return r.FileNamed })
+	v := access.From(ctx)
+	rows = slices.DeleteFunc(rows, func(r db.ListFilesNeedingMatchRow) bool { return r.FileNamed || !v.File(r.Path, r.Height, 0, 0) })
 	if len(rows) == 0 {
 		return []BrowseItem{}, nil
 	}

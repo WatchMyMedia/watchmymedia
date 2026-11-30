@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/integrations"
@@ -248,9 +249,17 @@ func registerRequests(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// TMDB's and Seerr's results come without ratings, so someone with
+		// a rating limit is offered nothing from them.
+		if noOutsideTitles(access.From(ctx)) {
+			return &struct{ Body RequestableList }{Body: RequestableList{Items: []Requestable{}}}, nil
+		}
 		if s.Seerr() {
 			out, err := seerrSearch(ctx, deps, s, p, in.Q)
 			if err != nil {
+				return nil, err
+			}
+			if out.Body.Items, err = requestablesForViewer(ctx, deps, out.Body.Items); err != nil {
 				return nil, err
 			}
 			return out, markWatchlisted(ctx, deps, out.Body.Items)
@@ -289,6 +298,9 @@ func registerRequests(h huma.API, deps Deps) {
 		for _, h := range hits[:min(len(hits), 20)] {
 			out.Items = append(out.Items, requestableState(ctx, deps, s, p, h.r))
 		}
+		if out.Items, err = requestablesForViewer(ctx, deps, out.Items); err != nil {
+			return nil, err
+		}
 		return &struct{ Body RequestableList }{Body: out}, markWatchlisted(ctx, deps, out.Items)
 	})
 
@@ -303,12 +315,25 @@ func registerRequests(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// Someone with limits looks up only what they may be offered: a
+		// title they can't see answers as one there is no such item for.
+		if v := access.From(ctx); v.Limited() {
+			if noOutsideTitles(v) {
+				return nil, noSuchItem(s)
+			}
+			if kept, err := requestablesForViewer(ctx, deps, []Requestable{{MediaType: in.MediaType, TMDBID: in.TMDBID}}); err != nil || len(kept) == 0 {
+				return nil, cmp.Or(err, noSuchItem(s))
+			}
+		}
 		if s.Seerr() {
 			out, err := seerrLookup(ctx, deps, s, p, in.MediaType, in.TMDBID)
 			if err != nil {
 				return nil, err
 			}
-			one := []Requestable{out.Body}
+			one, err := requestablesForViewer(ctx, deps, []Requestable{out.Body})
+			if err != nil {
+				return nil, err
+			}
 			err = markWatchlisted(ctx, deps, one)
 			out.Body = one[0]
 			return out, err
@@ -334,7 +359,10 @@ func registerRequests(h huma.API, deps Deps) {
 		if tv != nil {
 			r.Seasons = seasonStates(ctx, deps, s, p, tv)
 		}
-		one := []Requestable{r}
+		one, err := requestablesForViewer(ctx, deps, []Requestable{r})
+		if err != nil {
+			return nil, err
+		}
 		err = markWatchlisted(ctx, deps, one)
 		return &struct{ Body Requestable }{Body: one[0]}, err
 	})
@@ -351,6 +379,17 @@ func registerRequests(h huma.API, deps Deps) {
 		p, s, err := requester(ctx, deps, false)
 		if err != nil {
 			return nil, err
+		}
+		// A title someone with limits can't be offered is one there is no
+		// such item for.
+		if access.From(ctx).Limited() {
+			kept, err := requestsForViewer(ctx, deps, []integrations.Request{{MediaType: in.Body.MediaType, TMDBID: in.Body.TMDBID}})
+			if err != nil {
+				return nil, err
+			}
+			if len(kept) == 0 {
+				return nil, noSuchItem(s)
+			}
 		}
 		r, created, err := s.Ask(ctx, p, in.Body.MediaType, int(in.Body.TMDBID), ints(in.Body.Seasons))
 		if err != nil {
@@ -375,8 +414,16 @@ func registerRequests(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// The admin's own requests aren't the person's they see the server
+		// as.
+		if !personal(ctx) {
+			return &struct{ Body RequestList }{Body: RequestList{Items: []integrations.Request{}}}, nil
+		}
 		items, err := s.Mine(ctx, p)
 		if err != nil {
+			return nil, err
+		}
+		if items, err = requestsForViewer(ctx, deps, items); err != nil {
 			return nil, err
 		}
 		return &struct{ Body RequestList }{Body: RequestList{Items: items}}, nil
@@ -771,4 +818,126 @@ func seasonRequests(ctx context.Context, s *integrations.Service, tmdbID int64) 
 		}
 	}
 	return out
+}
+
+// noSuchItem is the answer for a title to request that the backend has no
+// record of.
+func noSuchItem(s *integrations.Service) error {
+	if s.Seerr() {
+		return huma.Error404NotFound("Seerr has no such item")
+	}
+	return huma.Error404NotFound("TMDB has no such item")
+}
+
+// requestCopies are the library's copies, with a present file, of some
+// titles to request: their ids, lowest first, by titleRef key.
+func requestCopies(ctx context.Context, deps Deps, refs []titleRef) (map[string][]int64, error) {
+	var movies, shows []int64
+	for _, r := range refs {
+		if r.mediaType == "tv" {
+			shows = append(shows, r.tmdbID)
+		} else {
+			movies = append(movies, r.tmdbID)
+		}
+	}
+	out := map[string][]int64{}
+	if len(movies) > 0 {
+		rows, err := deps.Queries.ListLibraryMovieCopiesByTMDB(ctx, movies)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			k := titleRef{"movie", r.TmdbID}.key()
+			out[k] = append(out[k], r.ID)
+		}
+	}
+	if len(shows) > 0 {
+		rows, err := deps.Queries.ListLibraryShowCopiesByTMDB(ctx, shows)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			k := titleRef{"tv", r.TmdbID}.key()
+			out[k] = append(out[k], r.ID)
+		}
+	}
+	return out, nil
+}
+
+// requestKeep says, for the request's viewer, whether a title to request
+// may be shown to them, and the copy of it in the library they can see (0
+// for none). A title the library has that they can see no copy of is
+// never shown, so it is neither missing nor offered; someone with a rating
+// limit is shown only what they can see in the library, since nothing else
+// has a rating here.
+type requestKeep func(mediaType string, tmdbID int64) (keep bool, copyID int64)
+
+func requestKeeper(ctx context.Context, deps Deps, refs []titleRef) (requestKeep, error) {
+	v := access.From(ctx)
+	copies, err := requestCopies(ctx, deps, refs)
+	if err != nil {
+		return nil, err
+	}
+	noOutside := noOutsideTitles(v)
+	return func(mediaType string, tmdbID int64) (bool, int64) {
+		kind := access.KindMovie
+		if mediaType == "tv" {
+			kind = access.KindShow
+		}
+		ids := copies[titleRef{mediaType, tmdbID}.key()]
+		for _, id := range ids {
+			if v.Title(kind, id) {
+				return true, id
+			}
+		}
+		return len(ids) == 0 && !noOutside, 0
+	}, nil
+}
+
+// requestablesForViewer are the titles to request the request's viewer may
+// be shown, each that the library has naming a copy they can see.
+func requestablesForViewer(ctx context.Context, deps Deps, items []Requestable) ([]Requestable, error) {
+	return titlesForViewer(ctx, deps, items, func(it *Requestable) (string, int64, *int64, *int64) {
+		return it.MediaType, it.TMDBID, &it.MovieID, &it.ShowID
+	})
+}
+
+// requestsForViewer are the requests the request's viewer may be shown,
+// as requestablesForViewer keeps titles.
+func requestsForViewer(ctx context.Context, deps Deps, items []integrations.Request) ([]integrations.Request, error) {
+	return titlesForViewer(ctx, deps, items, func(it *integrations.Request) (string, int64, *int64, *int64) {
+		return it.MediaType, it.TMDBID, &it.MovieID, &it.ShowID
+	})
+}
+
+// titlesForViewer keeps the items requestKeeper keeps, pointing the
+// library ids title names at the copy the viewer can see.
+func titlesForViewer[T any](ctx context.Context, deps Deps, items []T, title func(*T) (mediaType string, tmdbID int64, movieID, showID *int64)) ([]T, error) {
+	if !access.From(ctx).Limited() || len(items) == 0 {
+		return items, nil
+	}
+	refs := make([]titleRef, len(items))
+	for i := range items {
+		mediaType, tmdbID, _, _ := title(&items[i])
+		refs[i] = titleRef{mediaType, tmdbID}
+	}
+	keep, err := requestKeeper(ctx, deps, refs)
+	if err != nil {
+		return nil, err
+	}
+	out := items[:0:0]
+	for _, it := range items {
+		mediaType, tmdbID, movieID, showID := title(&it)
+		ok, id := keep(mediaType, tmdbID)
+		if !ok {
+			continue
+		}
+		for _, lib := range []*int64{movieID, showID} {
+			if id != 0 && *lib != 0 {
+				*lib = id
+			}
+		}
+		out = append(out, it)
+	}
+	return out, nil
 }
