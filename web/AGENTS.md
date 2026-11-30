@@ -169,6 +169,22 @@ the user asks in this conversation; see Authority in the root file.
   drafts with the save bar. A button whose request asks for the password away
   from home is `guarded`, so it carries a lock there, and its call goes
   through `withConfirm`. Removes use `ConfirmDialog`, never `window.confirm`.
+- **Libraries and their folders**: a library reads several folders, and every
+  movie folder is meant for one Movies library and every TV folder for one TV
+  Shows library, so Settings never makes a second library of a type: Add a
+  folder adds to the library the type has (`joinsLibrary` in
+  `src/lib/librariesSettings.ts`). What the hub, a move's review, a folder's
+  removal and their refusals say is `src/lib/libraryFolders.ts`, built from
+  the server's counts; the pages draw it. Folders move through one review,
+  `/settings/libraries/:id/move?folders=…` (`:id` is the library they move
+  into), opened by Move to… or by dragging a folder's handle; dragging is
+  native drag and drop, off below `md`, and never the only way. Only the
+  Settings pages that list folders ask for their file counts
+  (`libraryFoldersQuery` in `src/api/libraryAdmin.ts`): everything else keeps
+  `librariesQuery`. A link to Movies or TV Shows for a title's or a file's own
+  library names it (`search={{ library }}`), since the page alone opens the
+  first library of its type. A file's `relativePath` is from the folder it is
+  in, not from the library.
 - **Passkeys** work only on a secure page at a name: https, or
   http on `localhost` (127.0.0.1 is a secure page, but no passkey can belong
   to a number). The rules (where they work and why not, base64url, which
