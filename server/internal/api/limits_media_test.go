@@ -18,6 +18,7 @@ import (
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/livetv"
 	"watchmymedia/server/internal/livetv/dvr"
+	"watchmymedia/server/internal/livetv/guide"
 	"watchmymedia/server/internal/metadata"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/scanner"
@@ -319,6 +320,7 @@ func TestLimitsMediaLiveTV(t *testing.T) {
 		recorder = dvr.New(d.Queries, d.Settings, d.LiveTV, nil, dvr.Options{})
 		d.Recordings = recorder
 		t.Cleanup(recorder.Close)
+		d.Guide = guide.New(d.Queries, d.Settings, d.LiveTV, guide.Options{ArtDir: t.TempDir()})
 	})
 	w := seedLimitsWorld(t, srv)
 	ctx := t.Context()
@@ -411,13 +413,22 @@ func TestLimitsMediaLiveTV(t *testing.T) {
 	if capabilities(srv.client, viewAsHeader, fmt.Sprint(w.memberID)).Allowed {
 		t.Error("an admin seeing the server as the member sees Live TV")
 	}
-	for _, path := range []string{"/api/live-tv/channels", "/api/live-tv/guide", "/api/live-tv/recordings?section=recorded", "/api/live-tv/recordings/kids"} {
+	for _, path := range []string{"/api/live-tv/channels", "/api/live-tv/guide", "/api/live-tv/guide/search?q=news", "/api/live-tv/reminders",
+		"/api/live-tv/recordings?section=recorded", "/api/live-tv/recordings/kids", "/api/live-tv/art/fictional"} {
 		if r := doJSON(t, w.member, http.MethodGet, srv.URL+path, "", nil); r.StatusCode != http.StatusForbidden {
 			t.Errorf("GET %s with the member's Live TV off: %d", path, r.StatusCode)
 		}
-		if r := doJSON(t, other, http.MethodGet, srv.URL+path, "", nil); r.StatusCode != http.StatusOK {
+		if r := doJSON(t, other, http.MethodGet, srv.URL+path, "", nil); r.StatusCode == http.StatusForbidden {
 			t.Errorf("GET %s for someone without limits: %d %s", path, r.StatusCode, r.Body)
 		}
+	}
+	if r := doJSON(t, w.member, http.MethodPut, srv.URL+"/api/live-tv/channels/fictional/favourite", "", nil); r.StatusCode != http.StatusForbidden {
+		t.Errorf("starring a channel with the member's Live TV off: %d", r.StatusCode)
+	}
+	var activity LiveTVActivityOutput
+	doJSON(t, w.member, http.MethodGet, srv.URL+"/api/live-tv/activity", "", &activity.Body)
+	if len(activity.Body.Items) != 0 || len(activity.Body.Recordings) != 0 {
+		t.Errorf("Live TV activity with the member's Live TV off: %+v", activity.Body)
 	}
 	if r := doJSON(t, w.member, http.MethodPost, recording("/playback")("kids"), `{"profile":`+playProfile+`}`, nil); r.StatusCode != http.StatusForbidden {
 		t.Errorf("playing a recording with the member's Live TV off: %d", r.StatusCode)
