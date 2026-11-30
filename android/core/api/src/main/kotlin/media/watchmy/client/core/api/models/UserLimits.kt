@@ -49,6 +49,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param savedAt Replies: when they were last saved.
  * @param savedBy Replies: the admin who last saved them.
  * @param showRatings Replies: the TV ratings allowed. Absent: no limit on shows.
+ * @param undecidedFolderIds When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unticked.
  * @param version Replies: the limits' version. Saving: the version you opened, absent or 0 when the person had none; a save from an older one is refused (limits-changed).
  */
 @Serializable
@@ -110,6 +111,10 @@ data class UserLimits (
     /* Replies: the TV ratings allowed. Absent: no limit on shows. */
     @SerialName(value = "showRatings")
     val showRatings: kotlin.collections.List<kotlin.String>? = null,
+
+    /* When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unticked. */
+    @SerialName(value = "undecidedFolderIds")
+    val undecidedFolderIds: kotlin.collections.List<kotlin.Long>? = null,
 
     /* Replies: the limits' version. Saving: the version you opened, absent or 0 when the person had none; a save from an older one is refused (limits-changed). */
     @SerialName(value = "version")
