@@ -235,6 +235,18 @@ internal class ServerEvents(
         listeners += listener
     }
 
+    private val accessListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    /**
+     * Calls [listener] when the person's viewing limits changed ([everyLibrary])
+     * while the stream is connected, before the event reaches [accessChanges]'
+     * collectors: for what the data layer keeps of the person (their highest
+     * quality, Live TV's capabilities).
+     */
+    fun onAccessChange(listener: () -> Unit) {
+        accessListeners += listener
+    }
+
     /** The events screens refetch for, and [RECONNECTED]. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val events: Flow<ServerEvent> = combine(store.sessionChanges, front, network.network) { revision, inFront, net ->
@@ -268,6 +280,7 @@ internal class ServerEvents(
                             }
                             WATCH_CHANGED, in LIBRARY_EVENTS, in REQUEST_EVENTS, in LIVE_EVENTS, in ROW_EVENTS, FOLLOWS_CHANGED -> {
                                 listeners.forEach { it(e.event) }
+                                if (everyLibrary(e)) accessListeners.forEach { it() }
                                 emit(e)
                             }
                         }
@@ -334,6 +347,13 @@ internal class ServerEvents(
      * what waits for a change (the new-episode check).
      */
     val contentsChanged: Flow<Unit> = names.filter { it == LIBRARY_CHANGED }.map { }
+
+    /**
+     * The person's viewing limits changed ([everyLibrary]), or the stream came
+     * back after a gap in which they may have: what they can watch, their
+     * highest quality and their Live TV may differ.
+     */
+    val accessChanges: Flow<Unit> = events.filter { it.event == RECONNECTED || everyLibrary(it) }.map { }
 
     /** The raw events of one connection; completes when the server closes it. */
     private fun stream(session: Session): Flow<ServerEvent> = callbackFlow {

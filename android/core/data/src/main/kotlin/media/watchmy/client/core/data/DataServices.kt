@@ -15,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import media.watchmy.client.model.AuthRepository
@@ -132,8 +134,22 @@ class DataServices internal constructor(
      */
     private fun reconnected() {
         scope.launch { runCatching { serverRepository.refreshCurrent() } }
+        accountChanged.trySend(Unit)
     }
     private val authRepository = RealAuthRepository(store, http, serverRepository, { client }, clock, scope)
+
+    /**
+     * The person's account is read again (their highest quality) when an
+     * admin saves their viewing limits, which the server says with
+     * library.changed for every library, and after a gap in which it may
+     * have: one read at a time, however many come together.
+     */
+    private val accountChanged = Channel<Unit>(Channel.CONFLATED)
+
+    init {
+        events.onAccessChange { accountChanged.trySend(Unit) }
+        scope.launch { accountChanged.receiveAsFlow().collect { authRepository.refreshUser() } }
+    }
     private val preferencesRepository = RealPreferencesRepository(store, http)
 
     val servers: ServerRepository = serverRepository
