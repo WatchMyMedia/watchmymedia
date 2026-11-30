@@ -376,12 +376,11 @@ private struct SettingsRoot: View {
             searching = false
         }
         // ⌘F: the cursor in Search settings while this root shows.
-        .onAppear { navigator.settingsFieldShown = true }
-        .onDisappear { navigator.settingsFieldShown = false }
+        .onAppear { navigator.settingsFieldsShown += 1 }
+        .onDisappear { navigator.settingsFieldsShown -= 1 }
         .onChange(of: navigator.settingsFieldRequested, initial: true) { _, requested in
             guard requested else { return }
             navigator.settingsFieldRequested = false
-            searching = true
             fieldFocused = true
         }
         .task { if launchQuery != nil { searching = true } }

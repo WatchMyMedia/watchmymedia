@@ -616,6 +616,12 @@ didn't start.
   ⌘F: `UITests/KeyboardTests.swift`, on an iPad), but its Escape reached
   neither `onKeyPress`, a cancel action nor a `UIKeyCommand` on iPadOS 27.2:
   check Escape with a real keyboard.
+  The first key press after the app is launched again in the same run can
+  be lost: ⌘F in `UITests/SettingsSearchTests.swift` reached the app on one
+  launch in two (an `NSLog` in the key command's action showed one press of
+  two), which also failed `KeyboardTests` after other tests had run. A test
+  whose press changed nothing presses once more; check a real keyboard
+  before calling the app's key handling broken.
 - XCTest's own waits look late in the Apple TV UI tests (tvOS 27.2
   simulator): `waitForExistence`, `waitForNonExistence` and an
   `XCTNSPredicateExpectation` waited on with `XCTWaiter` first look about a

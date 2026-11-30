@@ -126,7 +126,12 @@ final class SettingsSearchTests: XCTestCase {
         let app = launch(["-fakesDialogue"])
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["settings-playback"].waitForExistence(timeout: 20))
+        XCTAssertTrue(waitFor(field(app), "isHittable == true"))
         app.typeKey("f", modifierFlags: .command)
+        // On the iPadOS 27.2 simulator the first key press after the app is launched again in
+        // the same run never reached it (no key command ran, by the app's log), so a press that
+        // changed nothing is made once more.
+        if !waitFor(field(app), "hasKeyboardFocus == true") { app.typeKey("f", modifierFlags: .command) }
         XCTAssertTrue(waitFor(field(app), "hasKeyboardFocus == true"), "⌘F in Settings is Search settings")
         field(app).typeText("size")
         XCTAssertTrue(app.buttons["settings-search-subtitle-size"].waitForExistence(timeout: 10))

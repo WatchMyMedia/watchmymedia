@@ -417,7 +417,8 @@ final class SettingsTasksTests: XCTestCase {
         let app = launch(["-fakesAudioLanguages", "en", "-settingsPage", "subtitles"])
         defer { app.terminate() }
         tap(app.buttons["audio-add-language"])
-        let search = app.searchFields.firstMatch
+        // By its prompt: on iPad Settings' own Search settings stays beside the sheet.
+        let search = app.searchFields["Search languages"]
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
         search.typeText("engl")

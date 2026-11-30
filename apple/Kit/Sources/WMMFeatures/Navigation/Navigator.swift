@@ -130,9 +130,11 @@ public final class Navigator {
     /// ⌘F asked for Search settings: Settings' root puts the cursor in its field, then clears this.
     public var settingsFieldRequested = false
 
-    /// Settings' root, with its Search settings field, is on screen (the
-    /// iPad's sidebar, or the iPhone's root with no page pushed over it).
-    @ObservationIgnored public var settingsFieldShown = false
+    /// How many of Settings' roots, with their Search settings field, are on
+    /// screen (the iPad's sidebar, or the iPhone's root with no page pushed
+    /// over it). A count, not a flag: when the window changes width one root
+    /// can appear before the other has gone.
+    @ObservationIgnored public var settingsFieldsShown = 0
 
     /// Where a switch to another server is headed, kept until the screens
     /// have been rebuilt on it (``land(on:)``).
@@ -172,7 +174,7 @@ public final class Navigator {
     /// ⌘F: in Settings, with its root on screen, the cursor in Search
     /// settings; anywhere else the Search tab (``findInSearch()``).
     public func find() {
-        if tab == .settings, settingsFieldShown, playbackPresentation == nil {
+        if tab == .settings, settingsFieldsShown > 0, playbackPresentation == nil {
             settingsFieldRequested = true
         } else {
             findInSearch()
