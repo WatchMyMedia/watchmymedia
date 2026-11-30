@@ -9,6 +9,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/integrations"
 	"watchmymedia/server/internal/library"
@@ -270,8 +271,18 @@ func registerDelete(h huma.API, deps Deps) {
 }
 
 // deleteTarget finds a library movie, show, season or episode, with its
-// present files, for a delete.
+// present files, for a delete. One the person can't see is not found, as
+// one that doesn't exist.
 func deleteTarget(ctx context.Context, q *db.Queries, typ string, id, season int64) (integrations.DeleteTarget, error) {
+	v := access.From(ctx)
+	switch {
+	case typ == "movie" && !v.Movie(id):
+		return integrations.DeleteTarget{}, huma.Error404NotFound("movie not found")
+	case typ == "episode" && !v.Episode(id):
+		return integrations.DeleteTarget{}, huma.Error404NotFound("episode not found")
+	case (typ == "show" || typ == "season") && !v.Show(id):
+		return integrations.DeleteTarget{}, huma.Error404NotFound("show not found")
+	}
 	t := integrations.DeleteTarget{Type: typ}
 	inLibrary := func(id int64) error {
 		lib, err := q.GetLibrary(ctx, id)
@@ -338,6 +349,9 @@ func deleteTarget(ctx context.Context, q *db.Queries, typ string, id, season int
 	if err != nil {
 		return t, err
 	}
+	// A season none of whose episodes the person can see is not there for
+	// them.
+	seasonSeen := !v.Limited()
 	for _, se := range seasons {
 		if typ != "show" && se.Number != season {
 			continue
@@ -350,6 +364,7 @@ func deleteTarget(ctx context.Context, q *db.Queries, typ string, id, season int
 			if f.Status == "present" && (typ != "episode" || f.EpisodeID == ep.ID) && !slices.Contains(t.Files, f.Path) {
 				t.Files = append(t.Files, f.Path)
 			}
+			seasonSeen = seasonSeen || v.Episode(f.EpisodeID)
 		}
 		if typ == "season" {
 			eps, err := q.ListSeasonEpisodes(ctx, se.ID)
@@ -361,7 +376,7 @@ func deleteTarget(ctx context.Context, q *db.Queries, typ string, id, season int
 	}
 	switch typ {
 	case "season":
-		if !slices.ContainsFunc(seasons, func(se db.ListSeasonsRow) bool { return se.Number == season }) {
+		if !seasonSeen || !slices.ContainsFunc(seasons, func(se db.ListSeasonsRow) bool { return se.Number == season }) {
 			return t, huma.Error404NotFound("season not found")
 		}
 		t.Season = int(season)

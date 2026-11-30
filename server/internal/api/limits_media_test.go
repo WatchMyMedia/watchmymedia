@@ -418,3 +418,36 @@ func TestLimitsMediaLiveTV(t *testing.T) {
 		t.Errorf("playing a recording with the member's Live TV off: %d", r.StatusCode)
 	}
 }
+
+// Where members may delete, a title outside their limits is not found.
+func TestLimitsMediaDelete(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	w := seedLimitsWorld(t, srv)
+	if err := srv.q.SetSetting(t.Context(), db.SetSettingParams{Key: "delete.access", Value: "everyone"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		kind     string
+		hidden   []int64
+		preview  string
+		deleteAt string
+	}{
+		{"movie", []int64{w.ratedMovie, w.outMovie}, "movie", "/api/movies/%d/delete"},
+		{"episode", []int64{w.hiddenEpisode}, "episode", "/api/episodes/%d/delete"},
+	} {
+		sameAsMissing(t, w.member, method(http.MethodPost), func(id int64) string { return srv.URL + fmt.Sprintf(c.deleteAt, id) }, `{}`, c.hidden)
+		sameAsMissing(t, w.member, method(http.MethodGet), func(id int64) string {
+			return fmt.Sprintf("%s/api/delete/preview?type=%s&id=%d", srv.URL, c.preview, id)
+		}, "", c.hidden)
+	}
+	// What the member can see is theirs to delete, and an admin seeing the
+	// server as them can't find the hidden show.
+	if r := doJSON(t, w.member, http.MethodGet, fmt.Sprintf("%s/api/delete/preview?type=movie&id=%d", srv.URL, w.visibleMovie), "", nil); r.StatusCode != http.StatusOK {
+		t.Errorf("previewing the visible film's delete: %d %s", r.StatusCode, r.Body)
+	}
+	as := []string{viewAsHeader, fmt.Sprint(w.memberID)}
+	sameAsMissing(t, srv.client, method(http.MethodGet), func(id int64) string {
+		return fmt.Sprintf("%s/api/delete/preview?type=show&id=%d", srv.URL, id)
+	}, "", []int64{w.hiddenShow}, as...)
+}
