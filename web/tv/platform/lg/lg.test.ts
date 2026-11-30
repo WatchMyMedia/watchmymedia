@@ -80,12 +80,28 @@ describe('webOS calls', () => {
     expect(webOSName('x')).toBeUndefined()
   })
 
-  it('reads the model and HDR from Luna, and the version from the system', async () => {
+  it('reads the model, the version and HDR from Luna', async () => {
     const { w, calls } = tv((uri) => uri.endsWith('getSystemInfo') ? { returnValue: true, modelName: 'OLED65C4PUA', sdkVersion: '9.1.0' }
       : uri.endsWith('getConfigs') ? { returnValue: true, configs: { 'tv.model.supportHDR': true } } : undefined)
-    await expect(readDevice(w)).resolves.toEqual({ model: 'OLED65C4PUA', version: '9.2.0', hdr10: true })
+    await expect(readDevice(w)).resolves.toEqual({ model: 'OLED65C4PUA', version: '9.1.0', hdr10: true })
     expect(calls.map((c) => c.uri)).toEqual(['luna://com.webos.service.tv.systemproperty/getSystemInfo', 'luna://com.webos.service.config/getConfigs'])
     expect(calls.every((c) => c.bridge.cancelled)).toBe(true)
+  })
+
+  it('names a webOS 25 TV by Luna’s sdkVersion, not the system’s “02” platformVersion', async () => {
+    const { w } = tv((uri) => uri.endsWith('getSystemInfo') ? { returnValue: true, modelName: 'KEY0000002E', sdkVersion: '10.0.1' } : { returnValue: false },
+      { deviceInfo: JSON.stringify({ modelName: 'KEY0000002E', platformVersion: '02.16.30' }) })
+    const facts = await readDevice(w)
+    expect(facts.version).toBe('10.0.1')
+    expect(webOSName(facts.version)).toBe('webOS 25')
+  })
+
+  it('leaves the version out when Luna doesn’t answer and the system’s isn’t webOS’s', async () => {
+    vi.useFakeTimers()
+    const { w } = tv(() => undefined, { deviceInfo: JSON.stringify({ modelName: 'KEY0000002E', platformVersion: '02.16.30' }) })
+    const read = readDevice(w, 1000)
+    await vi.advanceTimersByTimeAsync(1000)
+    await expect(read).resolves.toEqual({ model: 'KEY0000002E', hdr10: false })
   })
 
   it('claims no HDR10 when Luna refuses or doesn’t answer, and keeps the system’s model', async () => {

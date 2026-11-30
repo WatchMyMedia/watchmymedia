@@ -84,7 +84,7 @@ export function lunaCall(uri: string, params: Reply, timeoutMs = 2000, w: WebOSW
 export type DeviceFacts = {
   /** "OLED65C4PUA"; undefined in the preview. */
   model?: string
-  /** webOS's own version, "9.2.0": webOS 24 is 9. */
+  /** webOS's own version, "9.2.0": webOS 24 is 9, webOS 25 is 10. */
   version?: string
   /** Whether the TV shows HDR10, so the profile may claim it. */
   hdr10: boolean
@@ -93,10 +93,22 @@ export type DeviceFacts = {
 const str = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim().slice(0, 64) : undefined
 
 /**
- * Reads the TV: its model and webOS version from the system, then the real
- * model name and whether it takes HDR from Luna, as webOSTV.js's
- * deviceInfo does. A call that is refused or slow leaves its answer out:
- * no HDR10 claimed, and the server tone-maps.
+ * The system's platformVersion, when it can be webOS's own. A webOS 25 TV
+ * and LG's webOS 25 and 26 Simulators all give "02.16.30" or the like there,
+ * which isn't the TV's webOS, so a major below 3 is left out.
+ */
+function systemVersion(v: unknown): string | undefined {
+  const version = str(v)
+  const major = Number(version?.split('.')[0])
+  return Number.isInteger(major) && major >= 3 ? version : undefined
+}
+
+/**
+ * Reads the TV: its model and webOS version from Luna's system properties
+ * (the sdkVersion webOSTV.js's deviceInfo reports, "10.0.1" on webOS 25),
+ * and whether it takes HDR; the system's own deviceInfo stands in when Luna
+ * doesn't answer. A call that is refused or slow leaves its answer out: no
+ * HDR10 claimed, and the server tone-maps.
  */
 export async function readDevice(w: WebOSWindow = tv(), timeoutMs = 1500): Promise<DeviceFacts> {
   const facts: DeviceFacts = { hdr10: false }
@@ -104,13 +116,13 @@ export async function readDevice(w: WebOSWindow = tv(), timeoutMs = 1500): Promi
   if (!s) return facts
   const info = parse(s.deviceInfo ?? '') ?? {}
   facts.model = str(info.modelName)
-  facts.version = str(info.platformVersion)
+  facts.version = systemVersion(info.platformVersion)
   const [systemInfo, configs] = await Promise.all([
     lunaCall('luna://com.webos.service.tv.systemproperty/getSystemInfo', { keys: ['modelName', 'sdkVersion'] }, timeoutMs, w),
     lunaCall('luna://com.webos.service.config/getConfigs', { configNames: ['tv.model.supportHDR'] }, timeoutMs, w),
   ])
   facts.model = str(systemInfo?.modelName) ?? facts.model
-  facts.version = facts.version ?? str(systemInfo?.sdkVersion)
+  facts.version = str(systemInfo?.sdkVersion) ?? facts.version
   const found = configs?.configs
   facts.hdr10 = !!found && typeof found === 'object' && (found as Reply)['tv.model.supportHDR'] === true
   return facts
