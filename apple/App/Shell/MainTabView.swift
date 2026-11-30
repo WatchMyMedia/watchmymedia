@@ -206,6 +206,12 @@ private struct SettingsSheet<Destination: View>: View {
     @Environment(AppFlow.self) private var flow
     @Environment(\.horizontalSizeClass) private var sizeClass
 
+    /// Closes the sheet; nothing while a server is being added.
+    private var done: (@MainActor () -> Void)? {
+        guard flow.addingServer == nil else { return nil }
+        return { [navigator] in navigator.select(.home) }
+    }
+
     var body: some View {
         if sizeClass.isWide {
             SettingsScreen().modifier(CornerDone())
@@ -213,15 +219,25 @@ private struct SettingsSheet<Destination: View>: View {
             // Done in the navigation bar, where the system puts Cancel while Search settings is in use.
             NavigationStack(path: Binding(get: { navigator.path(for: .settings).pushed }, set: { navigator.setPath($0.keepingTask(of: navigator.path(for: .settings)), for: .settings) })) {
                 SettingsScreen()
-                    .navigationDestination(for: Route.self, destination: destination)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button(SettingsWords.done) { navigator.select(.home) }
-                                .disabled(flow.addingServer != nil)
-                                .accessibilityIdentifier("settings-sheet-done")
-                        }
-                    }
+                    .navigationDestination(for: Route.self) { destination($0).toolbar { SheetDone() } }
+                    .toolbar { SheetDone() }
             }
+            // Settings' own pages pushed over the root carry Done too (`SettingsPageView`).
+            .environment(\.settingsSheetDone, done)
+        }
+    }
+}
+
+/// Done in the navigation bar of Settings' sheet on iPhone.
+private struct SheetDone: ToolbarContent {
+    @Environment(Navigator.self) private var navigator
+    @Environment(AppFlow.self) private var flow
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) {
+            Button(SettingsWords.done) { navigator.select(.home) }
+                .disabled(flow.addingServer != nil)
+                .accessibilityIdentifier("settings-sheet-done")
         }
     }
 }

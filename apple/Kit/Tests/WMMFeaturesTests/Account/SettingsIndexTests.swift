@@ -93,6 +93,17 @@ import WMMModel
         #expect(settingsIndex(f).group(SettingsDestination.downloads.rawValue) == nil)
     }
 
+    @Test func aPageThatSaysWhyItIsntOfferedHoldsNoSettings() {
+        // The root shows Downloads on a server too old for them; its page says so, with no settings to open at.
+        var f = admin(level: ServerFeatures.Level.offline - 1)
+        f.followsAvailable = false
+        f.rowsAvailable = false
+        let index = settingsIndex(f)
+        #expect(index.group(SettingsDestination.downloads.rawValue)?.entries == [])
+        #expect(index.matches("wifi", serverSettingsOpen: true).count == 0)
+        #expect(index.matches("downloads", serverSettingsOpen: true).groups.map(\.row.title) == ["Downloads"], "the row itself is still found")
+    }
+
     @Test func subFindsTheSubtitleSettingsUnderTheirGroupInThePagesOrder() {
         let found = settingsIndex(admin()).matches("sub", serverSettingsOpen: true)
         #expect(found.groups.map(\.row.title) == ["Audio & subtitles"])

@@ -762,9 +762,10 @@ On iPhone and iPad (`App/Screens/Settings/`):
   the typed letters marked, with the heading or other word that matched
   under a setting whose name doesn't hold them; "5 results" above, said to
   VoiceOver. A match opens its page scrolled to the setting, ringed in gold
-  for two seconds (`settingAnchor` in
-  `Components/Account/SettingAnchor.swift`); on iPhone Back comes back to the
-  matches with the text kept, on iPad the list stays beside the page. What it
+  for two seconds (`SettingsPageView` scrolls and times the ring; each row
+  carries `settingAnchor`, in `Components/Account/SettingAnchor.swift`); on
+  iPhone Back comes back to the matches with the text kept, on iPad the list
+  stays beside the page. What it
   finds is the Kit's `settingsIndex(_:)`, made from `settingsHub` so it holds
   only rows the root shows, each setting under the condition its page draws
   it (`WMMFeatures/Account/SettingsIndex.swift`); the matching rules are
@@ -772,10 +773,11 @@ On iPhone and iPad (`App/Screens/Settings/`):
   `web/src/lib/settingsSearch.cases.json`. Nothing matching is said in the
   system's words, with Open Server settings under it for an admin; the web
   app's Server tab names are other words for Open Server settings, which then
-  opens the web app at that tab. Where Live TV makes Settings a sheet, its
-  Done is in the navigation bar, so Cancel can take it while the field is in
-  use. ⌘F puts the cursor in the field while the root shows
-  (`Navigator.find()`), and Return opens the first match. Leaving Settings
+  opens the web app at that tab. Where Live TV makes Settings a sheet on
+  iPhone, Done is in the navigation bar of the root and of the pages pushed
+  over it, so Cancel can take it while the field is in use. On iPad ⌘F puts the cursor in the field while the root shows
+  (`Navigator.find()`), and Return opens the first match; on iPhone the
+  keyboard's Search key only puts the keyboard away. Leaving Settings
   forgets the text.
 
 `-settingsPage` takes `playback`, `subtitles`, `notifications`, `account`, `requests`,

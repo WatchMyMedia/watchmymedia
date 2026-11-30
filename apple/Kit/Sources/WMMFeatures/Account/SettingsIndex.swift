@@ -159,8 +159,10 @@ public func settingsIndex(_ f: SettingsHubFacts) -> SettingsIndex {
 }
 
 /// The settings on a root row's page, in the page's order (the phone's
-/// single column), under the conditions the page draws them.
+/// single column), under the conditions the page draws them. A page that
+/// says why it isn't offered (a server too old for downloads) holds none.
 func settingsEntries(_ destination: SettingsDestination, _ f: SettingsHubFacts) -> [SettingsEntry] {
+    guard keptOutReason(destination, server: f.server, requests: f.requests, downloadsEnabled: f.downloadsEnabled) == nil else { return [] }
     let features = f.features
     func on(_ anchor: SettingsAnchor, _ name: String, heading: String? = nil, words: [String] = []) -> SettingsEntry {
         SettingsEntry(anchor, on: destination, name: name, heading: heading, words: words)

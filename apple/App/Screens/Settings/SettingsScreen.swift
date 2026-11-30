@@ -197,12 +197,52 @@ struct SettingsPageView: View {
     let page: SettingsPage
     let model: SettingsModel
     @Environment(AppServices.self) private var services
+    /// The setting Search settings opened the page at, if it did.
+    @Environment(\.settingsMark) private var mark
+    /// The mark this page has scrolled to: coming back to the page doesn't scroll again.
+    @State private var scrolled: UUID?
+    /// The setting ringed now (`settingAnchor`).
+    @State private var ringing: SettingsAnchor?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.settingsSheetDone) private var sheetDone
 
     var body: some View {
-        // Search settings opens a page at a setting (`settingAnchor`), which scrolls through this.
+        // The page scrolls to the setting and times its ring, not the setting's
+        // row: a List makes a row only once it is on screen, so a row below the
+        // fold can't ask for itself.
         ScrollViewReader { proxy in
-            content.environment(\.settingsScroller, proxy)
+            content
+                .environment(\.settingsRinging, ringing)
+                .task(id: mark?.id) { await reveal(proxy) }
         }
+        // In Settings' sheet, Done on every page as on its root.
+        .toolbar {
+            if let done = sheetDone {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(SettingsWords.done, action: done).accessibilityIdentifier("settings-sheet-done")
+                }
+            }
+        }
+    }
+
+    private func reveal(_ proxy: ScrollViewProxy) async {
+        guard let mark, scrolled != mark.id else { return }
+        scrolled = mark.id
+        // Let the page arrive (pushed, or beside the iPad's list) first.
+        try? await Task.sleep(for: SettingsMark.arrival)
+        guard !Task.isCancelled else { return }
+        if reduceMotion {
+            proxy.scrollTo(mark.anchor, anchor: .center)
+        } else {
+            withAnimation(.easeInOut(duration: SettingsMark.scrolling.seconds)) { proxy.scrollTo(mark.anchor, anchor: .center) }
+            // The ring starts once the scroll has arrived, so it is seen for its whole two seconds.
+            try? await Task.sleep(for: SettingsMark.scrolling)
+        }
+        guard !Task.isCancelled else { return }
+        ringing = mark.anchor
+        try? await Task.sleep(for: .seconds(2))
+        // With reduced motion the ring goes without fading.
+        if reduceMotion { ringing = nil } else { withAnimation(.easeOut(duration: 0.6)) { ringing = nil } }
     }
 
     @ViewBuilder private var content: some View {
@@ -317,9 +357,10 @@ private struct SettingsRoot: View {
         .searchFocused($fieldFocused)
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
-        // Return opens the first match.
+        // Return on an iPad's keyboard opens the first match, as Enter does on the web. On
+        // iPhone the keyboard's Search key only puts the keyboard away, as iOS's own does.
         .onSubmit(of: .search) {
-            guard let first = found?.groups.first else { return }
+            guard selection != nil, let first = found?.groups.first else { return }
             if first.matched { openGroup(first.row) } else if let setting = first.settings.first { open(setting) }
         }
         // The count is a status: VoiceOver says it as it changes.

@@ -181,7 +181,13 @@ server, and on iPad in both a regular and a compact width.
   page there. `SettingsAnchor.all` lists every anchor, and
   `SettingsIndexTests` fails when it and the index differ. The matching rules
   are the web app's: change `web/src/lib/settingsSearch.cases.json`, the
-  web's matcher and `SettingsSearch` together.
+  web's matcher and `SettingsSearch` together. The page (`SettingsPageView`)
+  scrolls to the anchor and times its ring, not the row: a `List` makes a row
+  only once it is on screen, and remakes it as the rows around it change (a
+  download's progress), so a row that scrolled or timed itself never rang
+  (Downloads' Wi-Fi only, iOS 27.2). A `List` row's ring is an overlay
+  reaching out to the row's edges: a row's `listRowBackground` lost to its
+  Section's.
 - **Notifications have one delegate**, `NotificationRouter`
   (`App/Shell/NotificationRouter.swift`): it hands each category to its
   owner (`LiveReminderNotifier`, `NewEpisodeNotifier`) and registers every

@@ -85,11 +85,12 @@ final class SettingsSearchTests: XCTestCase {
         try XCTSkipIf(pad, "On iPad the tabs are at the top and the same rule holds; checked on iPhone")
         let app = launch([])
         defer { app.terminate() }
-        type("sub", in: app)
+        type("down", in: app)
         XCTAssertTrue(app.staticTexts["settings-search-count"].waitForExistence(timeout: 10))
-        // The keyboard covers the tab bar: a drag down the matches puts it away first.
-        app.scrollViews.firstMatch.swipeDown()
+        // The keyboard covers the tab bar. Its Search key puts it away, and opens nothing on iPhone.
+        app.keyboards.buttons["Search"].tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["settings-search-count"].exists, "the matches stay")
         let home = app.tabBars.buttons["Home"].exists ? app.tabBars.buttons["Home"] : app.buttons["Home"]
         home.tap()
         XCTAssertTrue(waitFor(home, "isSelected == true"))
@@ -110,7 +111,9 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["settings-search-count"].waitForExistence(timeout: 10))
         XCTAssertFalse(done.isHittable, "the field has the bar while it is in use")
         shot(app, "Search settings — the Live TV sheet")
-        app.buttons["Cancel"].firstMatch.tap()
+        // The system's Cancel: an × labelled Close on iOS 27.
+        let cancel = app.buttons["Close"].exists ? app.buttons["Close"] : app.buttons["Cancel"]
+        cancel.firstMatch.tap()
         XCTAssertTrue(app.buttons["settings-accountCard"].waitForExistence(timeout: 10), "Cancel brings the whole menu back")
         XCTAssertTrue(waitFor(done, "isHittable == true"))
         done.tap()
