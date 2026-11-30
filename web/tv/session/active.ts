@@ -17,7 +17,16 @@ let serials = 0
 
 /** The cache's defaults on the TV: server events keep it fresh, so it refetches less than the web. */
 export function tvQueryClient() {
-  return new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1 } } })
+  return new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: retryOnce } } })
+}
+
+/**
+ * Asks once more after a failure, except for a 404: the server's answer
+ * for something that isn't there, or that the person may not see, which
+ * asking again won't change, so the page says so at once.
+ */
+export function retryOnce(failures: number, error: unknown): boolean {
+  return failures < 1 && (error as { status?: unknown } | null)?.status !== 404
 }
 
 /**

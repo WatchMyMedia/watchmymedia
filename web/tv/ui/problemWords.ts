@@ -34,6 +34,17 @@ export function problemWords(error: unknown): Words {
   return { title: 'Something went wrong', body: 'Try again.' }
 }
 
+/**
+ * A title's page asked for one the server says isn't there (404): removed,
+ * or outside what this person can watch, which the server answers the same
+ * way and the app never tells apart. Nothing to try again; undefined for
+ * any other failure.
+ */
+export function titleGoneWords(error: unknown, kind: 'movie' | 'show'): Words | undefined {
+  if (statusOf(error) !== 404) return undefined
+  return { title: `This ${kind} isn’t here any more`, body: 'It may have been removed from the server.' }
+}
+
 /** The password form's own words: a wrong password is a 401 here, not a lost session. */
 export function signInWords(error: unknown): string {
   const status = statusOf(error)

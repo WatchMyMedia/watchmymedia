@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import createClient from 'openapi-fetch'
 import { describe, expect, it, vi } from 'vitest'
 import type { paths } from '../../src/api/schema'
+import { retryOnce } from './active'
 import type { Source } from './peerRegistry'
 import { invalidateEverythingTheySee, meOn, ME_KEY } from './viewer'
 
@@ -48,5 +49,14 @@ describe('who is signed in (auth/me)', () => {
     const { asked, source: s } = source(37)
     expect(await ask(s)).toBeNull()
     expect(asked).toEqual([])
+  })
+})
+
+describe('asking again after a failure', () => {
+  it('asks once more, except after a 404, which asking again won’t change', () => {
+    expect(retryOnce(0, { status: 500 })).toBe(true)
+    expect(retryOnce(0, new TypeError('Failed to fetch'))).toBe(true)
+    expect(retryOnce(1, { status: 500 })).toBe(false)
+    expect(retryOnce(0, { status: 404 })).toBe(false)
   })
 })

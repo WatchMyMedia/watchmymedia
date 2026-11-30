@@ -17,7 +17,7 @@ import type { PlayRequest, ScreenProps } from '../../app/routes'
 import { Button } from '../../ui/Button'
 import { Clock } from '../../ui/Clock'
 import { ProblemScreen, Skeleton, SkeletonText } from '../../ui/States'
-import { problemWords } from '../../ui/problemWords'
+import { problemWords, titleGoneWords } from '../../ui/problemWords'
 import { useNow } from '../live/clock'
 import { Backdrop, NoticeBanner, PeopleRow, RelatedSection, WatchBar } from './DetailParts'
 import { markedMessage, reportSent, useNotice } from './detailWords'
@@ -64,6 +64,8 @@ function MovieFrom({ id, source }: { id: number; source: Source }) {
   const nav = useNav()
   if (movie.isPending) return <MovieLoading/>
   if (movie.isError) {
+    const gone = titleGoneWords(movie.error, 'movie')
+    if (gone) return <div className="dt-page"><ProblemScreen title={gone.title} actions={[{ id: 'back', label: 'Back', onPress: () => nav.back() }]}>{gone.body}</ProblemScreen></div>
     const words = problemWords(movie.error)
     return <div className="dt-page"><ProblemScreen title="Couldn’t load this movie" actions={[
       { id: 'retry', label: 'Try again', onPress: () => void movie.refetch() },

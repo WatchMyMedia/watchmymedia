@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../src/api/client'
 import { AddressError } from '../session/address'
 import { formatCode } from '../session/pairing'
-import { problemWords, signInWords } from './problemWords'
+import { problemWords, signInWords, titleGoneWords } from './problemWords'
 import { qrPath } from './qr'
 import { railBadge } from './railBadge'
 
@@ -25,6 +25,20 @@ describe('problem wording', () => {
     expect(signInWords(apiError(401))).toContain('don’t match')
     expect(signInWords(apiError(429))).toContain('Too many tries')
     expect(signInWords(apiError(403))).toContain('Use a code instead')
+  })
+})
+
+describe('a title that isn’t there', () => {
+  it('words a 404 as gone, with nothing to try again, and the same for a movie and a show', () => {
+    expect(titleGoneWords(apiError(404), 'movie')).toEqual({ title: 'This movie isn’t here any more', body: 'It may have been removed from the server.' })
+    expect(titleGoneWords(apiError(404), 'show')?.title).toBe('This show isn’t here any more')
+  })
+  it('leaves every other failure to the page’s own words', () => {
+    for (const s of [401, 403, 500, 503]) expect(titleGoneWords(apiError(s), 'movie')).toBeUndefined()
+    expect(titleGoneWords(new TypeError('Failed to fetch'), 'show')).toBeUndefined()
+  })
+  it('never words the server’s own text', () => {
+    expect(JSON.stringify(titleGoneWords(apiError(404, 'movie not found /data/media/x'), 'movie'))).not.toContain('/data')
   })
 })
 
