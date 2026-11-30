@@ -195,7 +195,9 @@ LIMIT sqlc.arg(limit);
 -- the cutoff, so only the window's files are read, not every episode.
 -- Episode files are reached through episode_files, which leaves trailer
 -- files out. Only the show id and how many episodes are needed, so the
--- watch_state lookup is a NOT EXISTS on its primary key.
+-- watch_state lookup is a NOT EXISTS on its primary key. viewer is a person
+-- with limits, whose episodes are probed so an episode they can't see
+-- makes nothing New, or 0.
 SELECT e.show_id, COUNT(DISTINCT e.id) AS episodes
 FROM libraries l
 CROSS JOIN media_files f INDEXED BY media_files_added_idx
@@ -205,6 +207,8 @@ CROSS JOIN episodes e ON e.id = ef.episode_id
 WHERE l.type = 'tv'
   AND NOT EXISTS (SELECT 1 FROM watch_state w
       WHERE w.user_id = sqlc.arg(user_id) AND w.item_type = 'episode' AND w.item_id = e.id AND w.completed = 1)
+  AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+      WHERE v.user_id = CAST(sqlc.arg(viewer) AS INTEGER) AND v.kind = 'episode' AND v.item_id = e.id))
 GROUP BY e.show_id;
 
 -- name: ListWatchedEpisodeIDs :many

@@ -1198,7 +1198,8 @@ func loadWatchMarks(ctx context.Context, deps Deps) (*watchMarks, error) {
 	if err != nil {
 		return nil, err
 	}
-	newShows, err := deps.Queries.ListShowsWithNewEpisodes(ctx, db.ListShowsWithNewEpisodesParams{Since: db.FormatTime(time.Now().Add(-newWindow)), UserID: user.ID})
+	newShows, err := deps.Queries.ListShowsWithNewEpisodes(ctx, db.ListShowsWithNewEpisodesParams{Since: db.FormatTime(time.Now().Add(-newWindow)), UserID: user.ID,
+		Viewer: viewerParam(ctx)})
 	if err != nil {
 		return nil, err
 	}

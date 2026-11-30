@@ -585,3 +585,67 @@ func TestLimitsWritesByID(t *testing.T) {
 		t.Errorf("marking the visible film: %d %s", r.StatusCode, r.Body)
 	}
 }
+
+// An episode the person can't see makes nothing New: a show whose newest
+// episode is in a folder they can't watch from isn't New for them.
+func TestLimitsNewBadge(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	ctx := t.Context()
+	exec := func(q string, args ...any) int64 {
+		t.Helper()
+		res, err := srv.conn.ExecContext(ctx, q, args...)
+		if err != nil {
+			t.Fatal(q, err)
+		}
+		id, _ := res.LastInsertId()
+		return id
+	}
+	tv := exec(`INSERT INTO libraries (type, name, path) VALUES ('tv', 'TV Shows', '/t')`)
+	var folder int64
+	if err := srv.conn.QueryRowContext(ctx, `SELECT id FROM library_folders WHERE library_id = ?`, tv).Scan(&folder); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO library_folders (library_id, path, position) VALUES (?, '/t2', 1)`, tv)
+	show := exec(`INSERT INTO shows (library_id, tmdb_id, title, year, status, genres, content_rating, overview, credits)
+		VALUES (?, 9701, 'Harbour Lights', 2010, 'Returning Series', '[]', 'TV-PG', '', '{}')`, tv)
+	season := exec(`INSERT INTO seasons (show_id, number, name, episode_count) VALUES (?, 1, 'Season 1', 2)`, show)
+	for i, path := range []string{"/t/Harbour Lights/S01E01.mkv", "/t2/Harbour Lights/S01E02.mkv"} {
+		ep := exec(`INSERT INTO episodes (season_id, show_id, number, title, overview, air_date) VALUES (?, ?, ?, 'Episode', '', '2026-01-01')`, season, show, i+1)
+		added := db.FormatTime(time.Now().Add(-30 * 24 * time.Hour))
+		if i == 1 {
+			added = db.FormatTime(time.Now().Add(-time.Hour))
+		}
+		f := exec(`INSERT INTO media_files (library_id, path, size, mtime, status, parsed, height, width, video_codec, container, duration_ms, added_at, match_status)
+			VALUES (?, ?, 100, '2020-01-01T00:00:00.000Z', 'present', '{"kind":"episode"}', 720, 1280, 'h264', 'matroska', 600000, ?, 'matched')`, tv, path, added)
+		exec(`INSERT INTO episode_files (episode_id, media_file_id) VALUES (?, ?)`, ep, f)
+	}
+	member, account := securityTestUser(t, srv, "limited")
+	limits := fmt.Sprintf("%s/api/users/%d/limits", srv.URL, account.ID)
+	if r := doJSON(t, srv.client, http.MethodPut, limits, fmt.Sprintf(`{"allFolders":false,"folderIds":[%d],"titles":[]}`, folder), nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("saving the member's limits: %d %s", r.StatusCode, r.Body)
+	}
+	card := func(c *http.Client) BrowseItem {
+		t.Helper()
+		var out ItemList
+		doJSON(t, c, http.MethodGet, fmt.Sprintf("%s/api/libraries/%d/items", srv.URL, tv), "", &out)
+		for _, it := range out.Items {
+			if it.ID == show {
+				return it
+			}
+		}
+		t.Fatalf("no card for the show: %+v", out.Items)
+		return BrowseItem{}
+	}
+	if c := card(srv.client); !c.IsNew || c.NewEpisodeCount != 1 {
+		t.Errorf("the admin's card: new %v, %d new episodes; want new with 1", c.IsNew, c.NewEpisodeCount)
+	}
+	if c := card(member); c.IsNew || c.NewEpisodeCount != 0 {
+		t.Errorf("the member's card: new %v, %d new episodes; want neither", c.IsNew, c.NewEpisodeCount)
+	}
+	var home HomeData
+	doJSON(t, member, http.MethodGet, srv.URL+"/api/home", "", &home)
+	if len(home.RecentlyAddedShows) != 1 || home.RecentlyAddedShows[0].IsNew || home.RecentlyAddedShows[0].Subtitle != "S01E01" {
+		t.Errorf("the member's recently added shows: %+v", home.RecentlyAddedShows)
+	}
+}

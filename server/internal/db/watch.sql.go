@@ -698,12 +698,15 @@ CROSS JOIN episodes e ON e.id = ef.episode_id
 WHERE l.type = 'tv'
   AND NOT EXISTS (SELECT 1 FROM watch_state w
       WHERE w.user_id = ?2 AND w.item_type = 'episode' AND w.item_id = e.id AND w.completed = 1)
+  AND (CAST(?3 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+      WHERE v.user_id = CAST(?3 AS INTEGER) AND v.kind = 'episode' AND v.item_id = e.id))
 GROUP BY e.show_id
 `
 
 type ListShowsWithNewEpisodesParams struct {
 	Since  string `json:"since"`
 	UserID int64  `json:"user_id"`
+	Viewer int64  `json:"viewer"`
 }
 
 type ListShowsWithNewEpisodesRow struct {
@@ -717,9 +720,11 @@ type ListShowsWithNewEpisodesRow struct {
 // the cutoff, so only the window's files are read, not every episode.
 // Episode files are reached through episode_files, which leaves trailer
 // files out. Only the show id and how many episodes are needed, so the
-// watch_state lookup is a NOT EXISTS on its primary key.
+// watch_state lookup is a NOT EXISTS on its primary key. viewer is a person
+// with limits, whose episodes are probed so an episode they can't see
+// makes nothing New, or 0.
 func (q *Queries) ListShowsWithNewEpisodes(ctx context.Context, arg ListShowsWithNewEpisodesParams) ([]ListShowsWithNewEpisodesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listShowsWithNewEpisodes, arg.Since, arg.UserID)
+	rows, err := q.db.QueryContext(ctx, listShowsWithNewEpisodes, arg.Since, arg.UserID, arg.Viewer)
 	if err != nil {
 		return nil, err
 	}
