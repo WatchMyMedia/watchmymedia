@@ -62,6 +62,23 @@ struct ScreenEventsTests {
         #expect(await eventually { changes.count == 2 })
     }
 
+    /// An admin saving someone's limits tells their apps with library 0:
+    /// every library's screens read it as theirs.
+    @Test func libraryZeroReachesEveryLibrary() async throws {
+        let events = try await connect()
+        let seen = Seen()
+        let listening = Task { for await change in h.services.library.libraryChanges() { seen.changes.append(change) } }
+        defer { listening.cancel() }
+        #expect(await eventually { events.openCount == 1 })
+        events.send(event: "ping", data: #"{"time":"t"}"#)
+        events.send(event: "library.changed", data: #"{"libraryId":0}"#)
+        events.send(event: "library.changed", data: #"{"libraryId":2}"#)
+        #expect(await eventually { seen.changes.count == 2 })
+        #expect(seen.changes == [.library(id: nil), .library(id: 2)])
+        #expect(seen.changes.first?.touches(library: 5) == true, "the Movies grid of library 5 reloads")
+        #expect(seen.changes.last?.touches(library: 5) == false)
+    }
+
     @Test func aMarkLoadsTheShowAndItsSeasonOnce() async throws {
         let events = try await connect()
         h.router.always("GET /api/shows/11", .json(Fixtures.show))
@@ -99,4 +116,10 @@ struct ScreenEventsTests {
         events.send(event: "library.changed", data: #"{"libraryId":1}"#)
         #expect(await eventually { count("GET /api/home") == 2 })
     }
+}
+
+/// The changes a task heard, on the main actor.
+@MainActor
+private final class Seen {
+    var changes: [LibraryChange] = []
 }

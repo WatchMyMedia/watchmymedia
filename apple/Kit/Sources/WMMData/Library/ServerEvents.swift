@@ -416,7 +416,11 @@ final class ServerEvents {
             notify(.watched(kind, ids: ids, watched: nil))
         case "library.changed":
             received[.library, default: 0] += 1
-            notify(.library(id: Self.decode(Components.Schemas.LibraryChanged.self, event.data).map { Int($0.libraryId) }))
+            // No library has id 0: the server sends 0 when what changed is
+            // what this person may see (an admin saved their limits), which
+            // reaches every library.
+            let id = Self.decode(Components.Schemas.LibraryChanged.self, event.data).map { Int($0.libraryId) }
+            notify(.library(id: id == 0 ? nil : id))
         case "scan.started", "scan.finished", "scan.failed":
             received[.library, default: 0] += 1
             notify(.scan(libraryID: Self.decode(ScanEvent.self, event.data)?.libraryId))
