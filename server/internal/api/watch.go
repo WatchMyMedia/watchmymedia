@@ -404,6 +404,10 @@ func registerWatch(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// The admin's own row isn't the person's they see the server as.
+		if !personal(ctx) {
+			return &ContinueOutput{Body: ContinueList{Items: []ContinueItem{}}}, nil
+		}
 		items, err := continueWatching(ctx, deps, user, 20)
 		if err != nil {
 			return nil, err
@@ -458,9 +462,10 @@ func heartbeat(ctx context.Context, deps Deps, user auth.User, f db.MediaFile, i
 }
 
 // continueWatching lists the user's unfinished movies and episodes whose
-// file is still present, newest first.
+// file is still present, newest first, leaving out what is outside their
+// limits: its place is kept, and comes back if their limits widen.
 func continueWatching(ctx context.Context, deps Deps, user auth.User, limit int) ([]ContinueItem, error) {
-	rows, err := deps.Queries.ListContinueWatchingItems(ctx, db.ListContinueWatchingItemsParams{UserID: user.ID, Limit: int64(limit)})
+	rows, err := deps.Queries.ListContinueWatchingItems(ctx, db.ListContinueWatchingItemsParams{UserID: user.ID, Viewer: viewerParam(ctx), Limit: int64(limit)})
 	if err != nil {
 		return nil, err
 	}

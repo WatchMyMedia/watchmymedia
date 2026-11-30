@@ -165,7 +165,9 @@ LIMIT 1;
 -- name: ListContinueWatchingItems :many
 -- Continue watching, newest first: the user's unfinished movies and
 -- episodes whose file is still present and which they haven't removed
--- from the row, with what a card shows.
+-- from the row, with what a card shows. viewer is a person with limits,
+-- whose movies and episodes are probed before the limit so the row stays
+-- full (what they can't see keeps its place, unshown), or 0.
 SELECT w.item_type, w.item_id, w.media_file_id, w.position_ms, w.duration_ms, w.updated_at,
     m.title AS movie_title, m.year AS movie_year, m.poster_path AS movie_poster_path, m.backdrop_path AS movie_backdrop_path,
     m.content_rating AS movie_content_rating, m.overview AS movie_overview, m.tmdb_id AS movie_tmdb_id,
@@ -179,10 +181,12 @@ LEFT JOIN movies m ON w.item_type = 'movie' AND m.id = w.item_id
 LEFT JOIN episodes e ON w.item_type = 'episode' AND e.id = w.item_id
 LEFT JOIN seasons se ON se.id = e.season_id
 LEFT JOIN shows s ON s.id = e.show_id
-WHERE w.user_id = ? AND w.completed = 0 AND w.position_ms > 0 AND w.hidden_at IS NULL AND f.status = 'present'
+WHERE w.user_id = sqlc.arg(user_id) AND w.completed = 0 AND w.position_ms > 0 AND w.hidden_at IS NULL AND f.status = 'present'
   AND (m.id IS NOT NULL OR s.id IS NOT NULL AND se.id IS NOT NULL)
+  AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+      WHERE v.user_id = CAST(sqlc.arg(viewer) AS INTEGER) AND v.kind = w.item_type AND v.item_id = w.item_id))
 ORDER BY w.updated_at DESC
-LIMIT ?;
+LIMIT sqlc.arg(limit);
 
 -- name: ListShowsWithNewEpisodes :many
 -- Shows with an episode whose present file arrived since the cutoff and

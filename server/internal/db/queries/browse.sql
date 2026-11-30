@@ -15,6 +15,8 @@ GROUP BY m.id;
 
 -- name: ListRecentlyAddedMovieItems :many
 -- ListMovieItems' newest few, by their newest file, for Recently added.
+-- viewer is a person with limits, 0 for anyone else: their movies are
+-- probed here, before the limit, so the row stays full.
 SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overview, m.runtime_min, m.genres, m.rating,
     m.poster_path, m.backdrop_path, m.content_rating,
     COUNT(f.id) AS file_count,
@@ -24,14 +26,17 @@ SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overvie
     SUM(f.size) AS total_size
 FROM movies m
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
-WHERE m.library_id = ?
+WHERE m.library_id = sqlc.arg(library_id)
+  AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+      WHERE v.user_id = CAST(sqlc.arg(viewer) AS INTEGER) AND v.kind = 'movie' AND v.item_id = m.id))
 GROUP BY m.id
 ORDER BY added_at DESC, m.id
-LIMIT ?;
+LIMIT sqlc.arg(limit);
 
 -- name: ListRecentlyReleasedMovieItems :many
 -- ListMovieItems' latest few releases, for Recently released; among movies
--- released the same day the newest added comes first.
+-- released the same day the newest added comes first. viewer as for
+-- ListRecentlyAddedMovieItems.
 SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overview, m.runtime_min, m.genres, m.rating,
     m.poster_path, m.backdrop_path, m.content_rating,
     COUNT(f.id) AS file_count,
@@ -41,10 +46,12 @@ SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overvie
     SUM(f.size) AS total_size
 FROM movies m
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
-WHERE m.library_id = ? AND m.release_date IS NOT NULL AND m.release_date != ''
+WHERE m.library_id = sqlc.arg(library_id) AND m.release_date IS NOT NULL AND m.release_date != ''
+  AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+      WHERE v.user_id = CAST(sqlc.arg(viewer) AS INTEGER) AND v.kind = 'movie' AND v.item_id = m.id))
 GROUP BY m.id
 ORDER BY m.release_date DESC, added_at DESC, m.id
-LIMIT ?;
+LIMIT sqlc.arg(limit);
 
 -- name: CountMovieItems :one
 -- How many movies ListMovieItems lists, for Home's totals.
@@ -144,21 +151,26 @@ SELECT e.id AS episode_id, e.show_id, e.number AS episode_number, e.title AS epi
     f.id AS file_id, f.added_at, f.height
 -- Newest files first from the added_at index, so only the first few hundred
 -- are read rather than every episode file sorted. Without statistics SQLite
--- would as soon take the first_seen_at index, hence INDEXED BY.
+-- would as soon take the first_seen_at index, hence INDEXED BY. viewer is a
+-- person with limits, whose episodes are probed before the limit, or 0.
 FROM media_files f INDEXED BY media_files_added_idx
 CROSS JOIN episode_files ef ON ef.media_file_id = f.id
 CROSS JOIN episodes e ON e.id = ef.episode_id
 CROSS JOIN seasons se ON se.id = e.season_id
-WHERE f.library_id = ? AND f.status = 'present'
+WHERE f.library_id = sqlc.arg(library_id) AND f.status = 'present'
+  AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+      WHERE v.user_id = CAST(sqlc.arg(viewer) AS INTEGER) AND v.kind = 'episode' AND v.item_id = e.id))
 ORDER BY f.added_at DESC, e.show_id, se.number DESC, e.number DESC
-LIMIT ?;
+LIMIT sqlc.arg(limit);
 
 -- name: ListRecentlyAiredEpisodes :many
 -- The latest episodes aired on or before today and on or after since, from
 -- the shows' (show_id, air_date) index: callers try a short window first,
 -- which holds enough episodes in a library with running shows, and widen
 -- it when not. The newest are picked before their files are looked up, so
--- the lookups run for those only.
+-- the lookups run for those only. viewer is a person with limits, whose
+-- shows are probed before the limit (an aired episode has no file to be
+-- seen by), or 0.
 SELECT e.*, top.season_number, top.show_title, s.poster_path AS show_poster_path, s.backdrop_path AS show_backdrop_path, s.tmdb_id AS show_tmdb_id,
     COALESCE((SELECT f.id FROM episode_files ef JOIN media_files f ON f.id = ef.media_file_id AND f.status = 'present'
        WHERE ef.episode_id = e.id ORDER BY f.height DESC LIMIT 1), 0) AS file_id,
@@ -170,6 +182,8 @@ FROM (
     CROSS JOIN episodes e2 ON e2.show_id = s2.id
     CROSS JOIN seasons se ON se.id = e2.season_id
     WHERE s2.library_id = sqlc.arg(library_id) AND e2.air_date >= sqlc.arg(since) AND e2.air_date <= sqlc.arg(today)
+      AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+          WHERE v.user_id = CAST(sqlc.arg(viewer) AS INTEGER) AND v.kind = 'show' AND v.item_id = s2.id))
     ORDER BY e2.air_date DESC, s2.title, se.number, e2.number
     LIMIT sqlc.arg(limit)
 ) top
@@ -184,7 +198,8 @@ ORDER BY top.air_date DESC, top.show_title, top.season_number, top.number;
 -- episode of its show. Like ListRecentlyAddedEpisodeFiles it reads the
 -- added_at index from the newest end, so only the last few weeks' files are
 -- read. follows walks the show's episodes and looks each up in watch_state,
--- rather than every episode the person has watched.
+-- rather than every episode the person has watched. viewer is a person
+-- with limits, whose episodes are probed, or 0.
 SELECT e.id AS episode_id, e.show_id, e.number AS episode_number, e.title, e.overview, e.air_date, e.runtime_min,
     se.number AS season_number, s.title AS show_title, s.poster_path AS show_poster_path, s.backdrop_path AS show_backdrop_path,
     f.id AS file_id, f.added_at, f.height,
@@ -201,6 +216,8 @@ CROSS JOIN seasons se ON se.id = e.season_id
 CROSS JOIN shows s ON s.id = e.show_id
 WHERE f.library_id = sqlc.arg('library_id') AND f.status = 'present' AND f.added_at >= sqlc.arg('since')
   AND e.air_date >= sqlc.arg('since') AND e.air_date <= sqlc.arg('today')
+  AND (CAST(sqlc.arg('viewer') AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+      WHERE v.user_id = CAST(sqlc.arg('viewer') AS INTEGER) AND v.kind = 'episode' AND v.item_id = e.id))
 ORDER BY f.added_at DESC
 LIMIT sqlc.arg('limit');
 
