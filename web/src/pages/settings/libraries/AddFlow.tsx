@@ -1,24 +1,29 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { healthQuery, librariesQuery, serverQuery } from '../../../api/queries'
-import { useCreateLibrary } from '../../../api/settings'
+import { useAddLibraryFolder, useCreateLibrary } from '../../../api/settings'
 import { useEventState } from '../../../api/events'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
-import { Card, Choice, Field, HrefLink, Message, Outcome, Spinner, fieldInput } from '../../../components/settings/Frame'
+import { Card, Choice, Field, HrefLink, LoadingRows, Message, Outcome, Spinner, fieldInput } from '../../../components/settings/Frame'
 import { useGo } from '../../../components/settings/hooks'
 import { previousStep } from '../../../lib/flowSteps'
-import { ADD_STEPS, addBody, chooseType, addFlowStep, emptyAddDraft, folderReady, libraryRefusal, videoCount, type AddDraft, type Refusal } from '../../../lib/librariesSettings'
+import { addBody, addFlowStep, addSteps, chooseType, emptyAddDraft, folderReady, folderResult, joinsLibrary, libraryRefusal, videoCount, type AddDraft, type Refusal } from '../../../lib/librariesSettings'
+import { addedWords, joinNote, joinWords } from '../../../lib/libraryFolders'
 import { libraryLabel, type LibraryType } from '../../../lib/setupRules'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { FolderField, FolderResultMessage } from './FolderField'
 import { useFolderCheck } from './useFolderCheck'
-import { MatchingOff, RefusalMessage } from './parts'
+import { MatchingOff, PathText, RefusalMessage } from './parts'
+import type { components } from '../../../api/schema'
+
+type Library = components['schemas']['Library']
 
 const KEY = 'wmm.addLibrary'
+const NONE: Library[] = []
 
-function readDraft(): AddDraft {
+function readDraft(key: string): AddDraft {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as Partial<AddDraft> | null
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null') as Partial<AddDraft> | null
     if (saved && typeof saved === 'object') return { ...emptyAddDraft(), ...saved }
   } catch {
     // Private windows and blocked storage: start afresh.
@@ -26,108 +31,158 @@ function readDraft(): AddDraft {
   return emptyAddDraft()
 }
 
-function writeDraft(draft: AddDraft) {
+function writeDraft(key: string, draft: AddDraft) {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(draft))
+    sessionStorage.setItem(key, JSON.stringify(draft))
   } catch {
     // Without storage the draft lasts until the page reloads.
   }
 }
 
-const href = (step: string) => settingsHref('libraries', 'add', step)
-
 /**
- * Add a library: Type → Folder → Name
- * and add → Added. Only Name and add saves, and away from home it asks for
- * the password. What was chosen lasts for this browser tab, so a reload
- * stays on its step.
+ * Add a folder. Every movie folder is meant for one Movies library and
+ * every TV folder for one TV Shows library, so a type's first folder makes
+ * its library (Movies or TV → Folder → Name and add → Added) and every later
+ * one joins it, with nothing to name (Movies or TV → Folder → Added).
+ * `into` is the library whose page it was opened from: the folder joins that
+ * one, and the type is known. Only the step that adds saves, and away from
+ * home it asks for the password. What was chosen lasts for this browser tab,
+ * so a reload stays on its step.
  */
-export function AddLibraryFlow({ step: requested }: { step?: string }) {
+export function AddLibraryFlow({ step: requested, into }: { step?: string; into?: number }) {
   const go = useGo()
+  const libraries = useQuery(librariesQuery)
+  const list = libraries.data?.items ?? NONE
+  const own = into === undefined ? null : list.find((l) => l.id === into) ?? null
+  const key = into === undefined ? KEY : `${KEY}.${into}`
   // What was chosen lasts for this browser tab: Exit and a reload keep it,
-  // and Add a library carries on from it. Nothing is added before Name and add.
-  const [draft, setDraft] = useState<AddDraft>(readDraft)
-  useEffect(() => writeDraft(draft), [draft])
-  const { step, reset } = addFlowStep(draft, requested)
-  // An added library can't be reopened: opening the flow again starts afresh.
-  if (reset) setDraft(emptyAddDraft())
+  // and Add a folder carries on from it. Nothing is added before the step that says so.
+  const [saved, setDraft] = useState<AddDraft>(() => readDraft(key))
+  useEffect(() => writeDraft(key, saved), [key, saved])
+  // From a library's page the type is that library's.
+  const draft = own && saved.type !== own.type ? { ...saved, type: own.type } : saved
+  const ready = libraries.isSuccess && (into === undefined || !!own)
+  const steps = addSteps(draft, list, own)
+  const joins = own ?? joinsLibrary(draft.type, list)
+  const { step, reset } = addFlowStep(draft, requested, steps)
+  // An added folder can't be reopened: opening the flow again starts afresh.
+  if (ready && reset) setDraft(emptyAddDraft())
+  const href = (key: string) => (into === undefined ? settingsHref('libraries', 'add', key) : settingsHref('libraries', into, 'folders', 'add', key))
+  const at = href(step.key)
   useEffect(() => {
-    if (step.key !== requested) go(href(step.key), { replace: true })
-  }, [go, requested, step.key])
+    // The steps depend on which libraries there are: nothing is decided before the list has loaded.
+    if (ready && step.key !== requested) go(at, { replace: true })
+  }, [go, ready, requested, step.key, at])
 
-  const crumbs = settingsCrumbs('libraries', { label: 'Add a library' })
-  const back = previousStep(ADD_STEPS, step.key)
-  const common = { tab: 'libraries' as const, crumbs, steps: ADD_STEPS, current: step.key, stepHref: href }
-  const backAction: FooterAction | undefined = back ? { label: back.label, href: href(back.key) } : undefined
+  const crumbs = settingsCrumbs('libraries', ...(own ? [{ label: own.name, href: settingsHref('libraries', own.id) }] : []), { label: 'Add a folder' })
+  if (!ready) {
+    return (
+      <FlowFrame tab="libraries" crumbs={crumbs} title="Add a folder" back={{ label: 'Cancel', href: settingsHref('libraries') }}>
+        {libraries.isPending ? <LoadingRows rows={2} /> : (
+          <Message tone="info" title={libraries.isError ? 'Couldn’t load the libraries' : 'This library isn’t here'}>
+            {libraries.isError ? 'The server didn’t answer. Reload the page to try again. Nothing was added.' : 'It may have been removed. The other libraries are on the Libraries page.'}
+          </Message>
+        )}
+      </FlowFrame>
+    )
+  }
 
-  if (step.key === 'type') return <TypeStep common={common} draft={draft} setDraft={setDraft} />
-  if (step.key === 'folder') return <FolderStep common={common} back={backAction} draft={draft} setDraft={setDraft} />
-  if (step.key === 'name') return <NameStep common={common} back={backAction} draft={draft} setDraft={setDraft} />
-  return <AddedStep common={common} draft={draft} onAnother={() => { setDraft(emptyAddDraft()); go(href('type')) }} />
+  const back = previousStep(steps, step.key)
+  const common = { tab: 'libraries' as const, crumbs, steps, current: step.key, stepHref: href }
+  const backAction: FooterAction | undefined = back ? { label: back.label, href: href(back.key) } : own && step.key === 'folder' ? { label: 'Cancel', href: settingsHref('libraries', own.id) } : undefined
+  const props = { common, back: backAction, draft, setDraft, href }
+
+  if (step.key === 'type') return <TypeStep {...props} libraries={list} />
+  if (step.key === 'folder') return <FolderStep {...props} joins={joins} typeStep={!own} />
+  if (step.key === 'name') return <NameStep {...props} />
+  return <AddedStep common={common} draft={draft} back={own ? { label: `Back to ${own.name}`, href: settingsHref('libraries', own.id) } : { label: 'Back to Libraries', href: settingsHref('libraries') }} onAnother={() => { setDraft(emptyAddDraft()); go(href(steps[0].key)) }} />
 }
 
 type Common = Pick<Parameters<typeof FlowFrame>[0], 'tab' | 'crumbs' | 'steps' | 'current' | 'stepHref'>
 type SetDraft = (next: AddDraft | ((prev: AddDraft) => AddDraft)) => void
-type StepProps = { common: Common; back?: FooterAction; draft: AddDraft; setDraft: SetDraft }
+type StepProps = { common: Common; back?: FooterAction; draft: AddDraft; setDraft: SetDraft; href: (step: string) => string }
 
-function TypeStep({ common, draft, setDraft }: StepProps) {
+function TypeStep({ common, draft, setDraft, href, libraries }: StepProps & { libraries: Library[] }) {
   const go = useGo()
   const pick = (type: LibraryType) => setDraft((d) => chooseType(d, type))
   return (
     <FlowFrame
       {...common}
       title="What’s in the folder?"
-      lede="This decides how files are read and matched. It can’t be changed after the library is added."
+      lede="This decides how its files are read and matched, and which library it joins. A folder can be moved to the other kind later, where its files are read again."
       next={{ label: 'Continue to folder', onClick: () => go(href('folder')), disabled: !draft.type, reason: 'Choose Movies or TV Shows.' }}
     >
       <fieldset>
-        <legend className="sr-only">Library type</legend>
+        <legend className="sr-only">Movies or TV</legend>
         <Choice name="library-type" value="movie" checked={draft.type === 'movie'} onChange={() => pick('movie')} title="Movies">
-          One movie per file or folder, like <code className="break-all">The Long Field (2019)/The Long Field (2019).mkv</code>.
+          One movie per file or folder, like <code className="break-all">The Long Field (2019)/The Long Field (2019).mkv</code>. {joinNote('movie', libraries)}
         </Choice>
         <Choice name="library-type" value="tv" checked={draft.type === 'tv'} onChange={() => pick('tv')} title="TV Shows">
-          A folder per show with seasons inside, like <code className="break-all">Harbor Lights/Season 02/Harbor Lights S02E03.mkv</code>.
+          A folder per show with seasons inside, like <code className="break-all">Harbor Lights/Season 02/Harbor Lights S02E03.mkv</code>. {joinNote('tv', libraries)}
         </Choice>
       </fieldset>
     </FlowFrame>
   )
 }
 
-function FolderStep({ common, back, draft, setDraft }: StepProps) {
+/**
+ * Folder. For a type's first folder it only checks, and Name and add
+ * follows. A folder that joins a library is added here: the button checks
+ * the folder first when it hasn't been, and adds at once only when the check
+ * found nothing to say; a warning is shown and waits for a second press.
+ */
+function FolderStep({ common, back, draft, setDraft, href, joins, typeStep }: StepProps & { joins: Library | null; typeStep: boolean }) {
   const go = useGo()
   const type = draft.type ?? 'movie'
   const server = useQuery(serverQuery).data
   const platform = server?.platform
+  const add = useAddLibraryFolder()
+  const [refusal, setRefusal] = useState<Refusal | null>(null)
   // The check is kept for the folder as typed: the server may write it its own way.
   const folder = useFolderCheck(draft.check, (check) => setDraft((d) => ({ ...d, check: check && { ...check, path: d.path.trim() } })))
   const ready = folderReady(draft)
   // Typing clears the check, so the one kept is for the folder typed now.
   const current = draft.check
-  const setPath = (path: string) => setDraft((d) => ({ ...d, path, check: null }))
+  const setPath = (path: string) => { setRefusal(null); setDraft((d) => ({ ...d, path, check: null })) }
+  const words = joins ? joinWords(joins) : null
 
+  const join = (into: Library) => {
+    const path = draft.path.trim()
+    setRefusal(null)
+    add.mutate({ id: into.id, path }, {
+      onSuccess: (lib) => {
+        setDraft((d) => ({ ...d, added: { id: lib.id, name: lib.name, path, joined: true } }))
+        go(href('added'))
+      },
+      onError: (error) => setRefusal(libraryRefusal(error, path, 'folder', into.name)),
+    })
+  }
   const next: FooterAction = {
-    label: 'Continue',
-    busy: folder.checking,
-    busyLabel: 'Checking…',
+    label: words ? words.action : 'Continue',
+    guarded: !!joins,
+    busy: folder.checking || add.isPending,
+    busyLabel: add.isPending ? 'Adding…' : 'Checking…',
     disabled: !draft.path.trim(),
     reason: 'Type a folder, or use Browse to pick one.',
     onClick: async () => {
-      if (ready) return go(href('name'))
+      if (ready) return joins ? join(joins) : go(href('name'))
       const result = await folder.run(draft.path)
-      if (result && result.exists && result.readable) go(href('name'))
+      if (!result || !result.exists || !result.readable) return
+      if (!joins) go(href('name'))
+      else if (folderResult(type, result).kind === 'ok') join(joins)
     },
   }
   return (
     <FlowFrame
       {...common}
-      title={type === 'tv' ? 'Where are the shows?' : 'Where are the movies?'}
-      lede="A folder on the server, as the server sees it. In Docker that’s the path inside the container."
+      title={words ? words.title : type === 'tv' ? 'Where are the shows?' : 'Where are the movies?'}
+      lede={words && joins ? <PathText text={words.lede} paths={[joins.path]} /> : 'A folder on the server, as the server sees it. In Docker that’s the path inside the container.'}
       back={back}
       next={next}
       help={
         <>
           <h4>Which folder?</h4>
-          <p>The one that holds all your {type === 'tv' ? 'shows' : 'movies'}, not one {type === 'tv' ? 'show' : 'movie'}’s folder.</p>
+          <p>{joins ? `One that holds ${type === 'tv' ? 'shows' : 'movies'}, such as another drive’s, not one ${type === 'tv' ? 'show' : 'movie'}’s folder.` : `The one that holds all your ${type === 'tv' ? 'shows' : 'movies'}, not one ${type === 'tv' ? 'show' : 'movie'}’s folder.`}</p>
           <h4>Running in Docker?</h4>
           <p>Use the path inside the container, such as {type === 'tv' ? '/media/tv' : '/media/movies'}, not the path on the host.</p>
           <h4>On Windows?</h4>
@@ -142,17 +197,30 @@ function FolderStep({ common, back, draft, setDraft }: StepProps) {
             check={current}
             platform={platform}
             install={server?.install}
+            found={words?.found}
             onRecheck={() => void folder.run(draft.path)}
             onUseParent={(parent) => { setPath(parent); void folder.run(parent) }}
-            onChooseTV={() => { setDraft((d) => chooseType(d, 'tv')); go(href('type')) }}
+            onChooseTV={typeStep ? () => { setDraft((d) => chooseType(d, 'tv')); go(href('type')) } : undefined}
           />
         )}
       </FolderField>
+      {words && joins && (
+        <Card className="mt-6">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3.5">
+            <div className="min-w-0 flex-1">
+              <h4 className="font-medium">Joins</h4>
+              <p className="text-sm text-neutral-400">{words.joins}</p>
+            </div>
+            {typeStep && <HrefLink href={href('type')} className="text-sm text-neutral-300 underline hover:text-neutral-100">Change<span className="sr-only"> Movies or TV</span></HrefLink>}
+          </div>
+        </Card>
+      )}
+      {refusal && <div className="mt-5"><RefusalMessage refusal={refusal} focus /></div>}
     </FlowFrame>
   )
 }
 
-function NameStep({ common, back, draft, setDraft }: StepProps) {
+function NameStep({ common, back, draft, setDraft, href }: StepProps) {
   const go = useGo()
   const create = useCreateLibrary()
   const [refusal, setRefusal] = useState<Refusal | null>(null)
@@ -208,7 +276,7 @@ function NameStep({ common, back, draft, setDraft }: StepProps) {
 
 /** Added: follows the scan and the matching from the live events, because
  * that's when the next task (the unmatched review) appears. */
-function AddedStep({ common, draft, onAnother }: { common: Common; draft: AddDraft; onAnother: () => void }) {
+function AddedStep({ common, draft, back, onAnother }: { common: Common; draft: AddDraft; back: FooterAction; onAnother: () => void }) {
   const added = draft.added!
   const type = draft.type ?? 'movie'
   const live = useEventState()
@@ -221,9 +289,11 @@ function AddedStep({ common, draft, onAnother }: { common: Common; draft: AddDra
   const lastScan = live.lastScan[added.id]
   const lastMatch = live.lastMatch[added.id]
   const what = type === 'tv' ? 'shows' : 'movies'
-  const scanned = !!lastScan?.finished || (!!lib?.lastScannedAt && !scan)
+  // A library that was there has been scanned before: only a scan seen ending here says this folder was read.
+  const scanned = !!lastScan?.finished || (!added.joined && !!lib?.lastScannedAt && !scan)
   const matchingDone = !match && scanned && (!tmdb || !!lastMatch || (lib ? lib.pendingCount === 0 : false))
   const unmatched = lib?.unmatchedCount ?? 0
+  const words = addedWords(added, lib)
 
   let progress
   if (lastScan?.failed) {
@@ -253,24 +323,23 @@ function AddedStep({ common, draft, onAnother }: { common: Common; draft: AddDra
     <FlowFrame
       {...common}
       finished="ok"
-      title={`${added.name} is added`}
-      lede={scan || !scanned ? `Scanning ${added.path} now.` : `${added.path} is scanned.`}
-      skip={{ label: 'Add another library', onClick: onAnother }}
+      title={<PathText text={words.title} paths={[added.path]} />}
+      lede={<PathText text={scan || !scanned ? `Scanning ${added.path} now.` : `${added.path} is scanned.`} paths={[added.path]} />}
+      skip={{ label: 'Add another folder', onClick: onAnother }}
       next={review
         ? { label: `Review ${unmatched.toLocaleString()} unmatched`, href: settingsHref('libraries', added.id, 'unmatched') }
-        : { label: 'Back to Libraries', href: settingsHref('libraries') }}
+        : back}
     >
       <div className="space-y-5">
         {progress}
         {!tmdb && <MatchingOff />}
         <Outcome
-          changed={[
-            `${added.name} is in the top bar and on Home for everyone.`,
-            'The folder is watched: new files show up within a minute.',
-          ]}
+          changed={words.changed}
           next={[
             tmdb ? 'When matching ends, files that couldn’t be matched wait for you under Review unmatched.' : 'Once a TMDB key is added, files are matched and any that can’t be wait for you under Review unmatched.',
-            <>To let people request {what}, <HrefLink href={settingsHref('integrations', 'add', type === 'tv' ? 'sonarr' : 'radarr')}>add {type === 'tv' ? 'Sonarr' : 'Radarr'}</HrefLink>.</>,
+            added.joined
+              ? `Every app shows them in ${libraryLabel(type)} the next time it opens it. No update is needed.`
+              : <>To let people request {what}, <HrefLink href={settingsHref('integrations', 'add', type === 'tv' ? 'sonarr' : 'radarr')}>add {type === 'tv' ? 'Sonarr' : 'Radarr'}</HrefLink>.</>,
           ]}
         />
       </div>

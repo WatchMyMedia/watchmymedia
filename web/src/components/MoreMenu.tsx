@@ -2,6 +2,12 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react'
 
 export type MoreItem = {
   label: string
+  /** Tells apart items with the same label; the label does where there is none. */
+  id?: string
+  /** A second line under the label: what choosing it does, or which one it is. */
+  detail?: string
+  /** The detail is a folder or a file: drawn in the fixed-width face. */
+  detailMono?: boolean
   icon?: 'replace' | 'delete' | 'flag' | 'check' | 'checks' | 'plus' | 'missing' | 'skip' | 'poster' | 'file' | 'match'
   /** A line above it, setting it apart from the items before. */
   divider?: boolean
@@ -71,10 +77,19 @@ const icons = {
  * Every item is plain text: Delete is last, and its dialog's own button is the
  * one marked.
  * tall matches the episode page's 44px buttons.
+ *
+ * `text` makes the button a worded one ("Move to…") in place of ⋯, named for
+ * screen readers by `label`. `heading` is said above the items and `note`
+ * under them. Opening moves focus to the first item; the arrow keys move
+ * between items, Escape closes it and gives focus back to the button, and
+ * Tab closes it and moves on.
  */
 export function MoreMenu({
   items,
   label = 'More',
+  text,
+  heading,
+  note,
   compact = false,
   tall = false,
   align = 'left',
@@ -82,6 +97,9 @@ export function MoreMenu({
 }: {
   items: MoreItem[]
   label?: string
+  text?: string
+  heading?: string
+  note?: string
   compact?: boolean
   tall?: boolean
   align?: 'left' | 'right'
@@ -90,6 +108,7 @@ export function MoreMenu({
 }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const menuId = useId()
 
   useEffect(() => {
@@ -98,7 +117,11 @@ export function MoreMenu({
       if (!box.current?.contains(e.target as Node)) setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key !== 'Escape') return
+      // Focus was in the menu, which is about to go: it returns to the button.
+      const inside = box.current?.contains(document.activeElement)
+      setOpen(false)
+      if (inside) trigger.current?.focus()
     }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
@@ -111,59 +134,72 @@ export function MoreMenu({
 
   if (items.length === 0) return null
   const onMenuKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Tab') {
+      // Tab then moves on from the button, in the page's own order, not from an item that is gone.
+      trigger.current?.focus()
+      setOpen(false)
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
     const all = [...(box.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])]
     const i = all.indexOf(document.activeElement as HTMLButtonElement)
     all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus()
   }
-  const button = look === 'hero'
+  const button = text !== undefined
+    ? `inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-md border px-3.5 text-sm text-neutral-100 ${open ? 'border-accent bg-surface-2' : 'border-line-2 hover:bg-surface-2'}`
+    : look === 'hero'
     ? `ib ib-lg border-white/15 bg-ground/55 ${open ? 'border-accent' : ''}`
     : look === 'small'
       ? `ib ib-sm ${open ? 'border-accent' : ''}`
       : compact
     ? `grid h-9 w-9 place-items-center rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100 ${open ? 'bg-surface-2 text-neutral-100' : ''}`
     : `grid ${tall ? 'h-[44px]' : 'h-[40px]'} w-[44px] place-items-center rounded-md border ${open ? 'border-accent bg-surface-2' : 'border-line-2 bg-surface hover:bg-surface-2'}`
+  // Items with a second line need room for it, and never more than the window has.
+  const width = items.some((it) => it.detail) ? 'w-80 max-w-[calc(100vw-4rem)]' : items.some((it) => it.group !== undefined) ? 'w-64' : 'w-60'
   return (
     <div ref={box} className="relative">
-      <button type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => setOpen(!open)} className={button}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <circle cx="5" cy="12" r="2" />
-          <circle cx="12" cy="12" r="2" />
-          <circle cx="19" cy="12" r="2" />
-        </svg>
+      <button ref={trigger} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => setOpen(!open)} className={button}>
+        {text ?? (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="12" r="2" />
+            <circle cx="12" cy="12" r="2" />
+            <circle cx="19" cy="12" r="2" />
+          </svg>
+        )}
       </button>
       {open && (
         <div
           id={menuId}
           role="menu"
-          aria-label={label}
+          aria-label={heading ?? label}
           onKeyDown={onMenuKey}
-          className={`menu absolute top-[calc(100%+6px)] ${items.some((it) => it.group !== undefined) ? 'w-64' : 'w-60'} ${align === 'right' ? 'right-0' : 'left-0'}`}
+          className={`menu absolute top-[calc(100%+6px)] ${width} ${align === 'right' ? 'right-0' : 'left-0'}`}
         >
+          {heading && <p aria-hidden="true" className="px-2.5 pb-1 pt-1.5 text-xs font-semibold [overflow-wrap:anywhere] text-neutral-400">{heading}</p>}
           {blocks(items).map((b, i, all) => {
             const buttons = b.items.map((it) => (
               <button
-                key={it.label}
+                key={it.id ?? it.label}
                 type="button"
                 role="menuitem"
                 onClick={() => {
                   setOpen(false)
                   it.onSelect()
                 }}
-                className="menu-item focus:bg-raise"
+                className={`menu-item focus:bg-raise ${it.detail ? 'flex-col items-start gap-0.5 whitespace-normal py-2' : ''}`}
               >
                 {it.icon && (
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     {icons[it.icon]}
                   </svg>
                 )}
-                {it.label}
+                {it.detail ? <span className="font-medium">{it.label}</span> : it.label}
+                {it.detail && <span className={`[overflow-wrap:anywhere] text-neutral-400 ${it.detailMono ? 'font-mono text-xs' : 'text-[13px]'}`}>{it.detail}</span>}
               </button>
             ))
             const line = i > 0 && (b.items[0].divider || b.group !== undefined || all[i - 1].group !== undefined)
             return (
-              <Fragment key={`${b.group ?? ''}${b.items[0].label}`}>
+              <Fragment key={`${b.group ?? ''}${b.items[0].id ?? b.items[0].label}`}>
                 {line && <div role="separator" className="mx-1 my-1.5 h-px bg-line-2" />}
                 {b.group !== undefined ? (
                   <div role="group" aria-labelledby={`${menuId}-${i}`}>
@@ -178,6 +214,12 @@ export function MoreMenu({
               </Fragment>
             )
           })}
+          {note && (
+            <>
+              <div role="separator" className="mx-1 my-1.5 h-px bg-line-2" />
+              <p className="px-2.5 pb-1.5 pt-0.5 text-[13px] text-neutral-400">{note}</p>
+            </>
+          )}
         </div>
       )}
     </div>

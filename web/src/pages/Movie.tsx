@@ -172,7 +172,7 @@ function MovieView({ m }: { m: MovieDetail }) {
             {quality && <p className="mt-1 text-sm text-neutral-200">{quality}</p>}
             {selected && (
               <div className="mt-1 flex flex-wrap items-center gap-2">
-                <VersionChoice versions={versions} selectedId={selected.id} onChange={pickVersion} />
+                <VersionChoice versions={versions} selectedId={selected.id} onChange={pickVersion} folders={auth.user?.isAdmin ?? false} />
                 <TrackChoices probe={selected.probe} choice={choice} onChange={setChoice} />
                 {plan && <span className="text-[13px] text-neutral-400 max-md:hidden">{plan}.</span>}
               </div>

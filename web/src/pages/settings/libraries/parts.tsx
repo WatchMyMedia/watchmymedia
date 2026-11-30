@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { HrefLink, Message } from '../../../components/settings/Frame'
 import { settingsHref } from '../../../lib/settingsRoutes'
 import type { Refusal } from '../../../lib/librariesSettings'
+import { markPaths } from '../../../lib/libraryFolders'
 
 const look = {
   primary: 'btn-primary font-semibold',
@@ -37,4 +38,24 @@ export function MatchingOff({ short }: { short?: boolean }) {
 
 export function RefusalMessage({ refusal, actions, focus }: { refusal: Refusal; actions?: ReactNode; focus?: boolean }) {
   return <Message tone="err" title={refusal.title} actions={actions} focus={focus}>{refusal.body}</Message>
+}
+
+/** Six dots: the mark of something a pointer can drag. */
+export function GripIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg width="10" height="15" viewBox="0 0 14 20" fill="currentColor" aria-hidden="true" className={`shrink-0 ${className}`}>
+      <circle cx="4" cy="4" r="1.6" /><circle cx="10" cy="4" r="1.6" />
+      <circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" />
+      <circle cx="4" cy="16" r="1.6" /><circle cx="10" cy="16" r="1.6" />
+    </svg>
+  )
+}
+
+/** A sentence with the folders it names drawn in the fixed-width face. Everything is text: a path is never markup. */
+export function PathText({ text, paths }: { text: string; paths: readonly string[] }) {
+  return (
+    <>
+      {markPaths(text, paths).map((part, i) => (part.path ? <span key={i} className="font-mono text-[0.92em] [overflow-wrap:anywhere]">{part.text}</span> : part.text))}
+    </>
+  )
 }

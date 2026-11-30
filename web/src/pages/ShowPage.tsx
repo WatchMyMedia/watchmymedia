@@ -345,7 +345,7 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
         {left ? <p className="text-[13.5px]">{left}</p> : primary.kind === 'play' && durationMs > 0 && <p className="text-[13.5px] text-neutral-300">Start now and it ends at {endsAt(durationMs, now)}.</p>}
         {selected && (
           <div className="flex flex-wrap items-center gap-2">
-            <VersionChoice versions={versions} selectedId={selected.id} onChange={pickVersion} />
+            <VersionChoice versions={versions} selectedId={selected.id} onChange={pickVersion} folders={auth.user?.isAdmin ?? false} />
             <TrackChoices probe={probe} choice={choice} onChange={choose} />
             {hasShowTracks(s.tracks) && !keepError && hasTrackChoice(probe) && <span className="text-[13px] text-neutral-400 max-md:hidden">Remembered for this show.</span>}
             {keepError && <span className="text-[13px] text-warn">Not kept for the show: {keepError}</span>}

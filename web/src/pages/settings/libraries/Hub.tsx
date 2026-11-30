@@ -1,26 +1,64 @@
-import { useId } from 'react'
+import { useId, useRef, useState, type DragEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { healthQuery, librariesQuery } from '../../../api/queries'
+import { healthQuery } from '../../../api/queries'
+import { libraryFoldersQuery } from '../../../api/libraryAdmin'
 import { settingsQuery, useUpdateSettings } from '../../../api/settings'
 import { useEventState } from '../../../api/events'
-import { Card, HubPage, ItemRow, LoadingRows, Message, NextStep, Pill, SaveNote, Section, fieldInput } from '../../../components/settings/Frame'
-import { useInstantSave } from '../../../components/settings/hooks'
-import { fileCount, libraryState, mostUnmatched, nextScanIn, scanIntervalOptions } from '../../../lib/librariesSettings'
-import { relativeTime } from '../../../lib/format'
+import { MoreMenu, type MoreItem } from '../../../components/MoreMenu'
+import { Card, HrefLink, HubPage, ItemRow, LoadingRows, Message, NextStep, Pill, SaveNote, Section, fieldInput } from '../../../components/settings/Frame'
+import { useGo, useInstantSave, useMedia } from '../../../components/settings/hooks'
+import { libraryState, nextScanIn, scanIntervalOptions } from '../../../lib/librariesSettings'
+import {
+  combineHref,
+  combineStepWords,
+  dropHint,
+  dropKind,
+  folderLine,
+  foldersOf,
+  heldWords,
+  hubNextStep,
+  inTopBar,
+  librariesByType,
+  libraryLine,
+  moveHref,
+  moveTargets,
+} from '../../../lib/libraryFolders'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
-import { LinkButton, MatchingOff } from './parts'
+import { GripIcon, LinkButton, MatchingOff } from './parts'
 import { useFlash } from './flash'
+import type { components } from '../../../api/schema'
 
-/** The Libraries hub: a row per library with its state in
- * words, Needs you when files are unmatched, and the scan schedule. */
+type Library = components['schemas']['Library']
+type Folder = components['schemas']['LibraryFolder']
+
+/** The folder held over the page, and the library it is in. */
+type Held = { folder: Folder; from: Library }
+
+const NONE: Library[] = []
+
+/**
+ * The Libraries hub: the one next step, then every folder under its
+ * library, under Movies and TV Shows. A folder moves to another library by
+ * Move to… or, on wide screens, by dragging it there; either opens the
+ * review, and nothing moves before it is confirmed there.
+ */
 export function LibrariesHub() {
-  const libraries = useQuery(librariesQuery)
+  const libraries = useQuery(libraryFoldersQuery)
   const health = useQuery(healthQuery)
-  const live = useEventState()
   const [flash, dismiss] = useFlash(settingsHref('libraries'))
-  const list = libraries.data?.items ?? []
-  const needs = mostUnmatched(list)
+  // Dragging needs a pointer and room: below the md width Move to… is the way.
+  const wide = useMedia('(min-width: 768px)')
+  const [held, setHeld] = useState<Held | null>(null)
+  // The library the held folder is over. Letting go, anywhere, clears both.
+  const [over, setOver] = useState<number | null>(null)
+  const hold = (next: Held | null) => {
+    setHeld(next)
+    if (!next) setOver(null)
+  }
+  const list = libraries.data?.items ?? NONE
+  const step = libraries.data ? hubNextStep(list) : null
   const tmdbOff = health.data ? !health.data.tmdbConfigured : false
+  const movable = list.length > 1
 
   const banner = (
     <>
@@ -34,47 +72,167 @@ export function LibrariesHub() {
     <HubPage
       crumbs={settingsCrumbs('libraries')}
       title="Libraries"
-      lede="Folders on the server that hold your movies and shows."
-      actions={<LinkButton href={settingsHref('libraries', 'add')} small>Add a library</LinkButton>}
+      lede="Movies and TV Shows, and the folders on the server that fill them."
+      actions={<LinkButton href={settingsHref('libraries', 'add')} small>Add a folder</LinkButton>}
       banner={flash || libraries.isError || (tmdbOff && list.length > 0) ? banner : undefined}
     >
-      {needs && (
+      {step?.kind === 'combine' && <CombineStep step={step} href={combineHref(step.type, list)} />}
+      {step?.kind === 'unmatched' && (
         <NextStep
-          title={`${needs.unmatchedCount.toLocaleString()} file${needs.unmatchedCount === 1 ? '' : 's'} in ${needs.name} couldn’t be matched`}
-          action={<LinkButton variant="primary" href={settingsHref('libraries', needs.id, 'unmatched')}>Review {needs.unmatchedCount.toLocaleString()} unmatched</LinkButton>}
+          title={`${step.library.unmatchedCount.toLocaleString()} file${step.library.unmatchedCount === 1 ? '' : 's'} in ${step.library.name} couldn’t be matched`}
+          action={<LinkButton variant="primary" href={settingsHref('libraries', step.library.id, 'unmatched')}>Review {step.library.unmatchedCount.toLocaleString()} unmatched</LinkButton>}
         >
-          They play, but have no poster or {needs.type === 'tv' ? 'episode' : 'movie'} details until you say what they are.
+          They play, but have no poster or {step.library.type === 'tv' ? 'episode' : 'movie'} details until you say what they are.
         </NextStep>
       )}
-      {libraries.data && list.length === 0 && (
+      {step?.kind === 'first' && (
         <NextStep title="Add your first library" action={<LinkButton variant="primary" href={settingsHref('libraries', 'add')}>Add a library</LinkButton>}>
           Choose a folder on the server that holds your movies or shows. It’s scanned and matched to TMDB as soon as it’s added.
         </NextStep>
       )}
+      {movable && (
+        <div className="hidden text-sm md:block">
+          <p role="status" className={held ? 'font-semibold text-neutral-100' : 'sr-only'}>{held ? heldWords(held.folder.path) : ''}</p>
+          {!held && (
+            <p className="flex items-center gap-2 text-neutral-400">
+              <GripIcon className="text-neutral-500" />
+              Drag a folder onto another library to move it there, or use Move to…. Nothing moves until you have seen what changes.
+            </p>
+          )}
+        </div>
+      )}
       {libraries.isPending ? (
         <LoadingRows rows={2} />
-      ) : list.length > 0 && (
-        <Card>
-          {list.map((lib) => {
-            const state = libraryState(lib, { scan: live.scans[lib.id], match: live.matches[lib.id], lastScan: live.lastScan[lib.id] })
-            return (
-              <ItemRow
-                key={lib.id}
-                href={settingsHref('libraries', lib.id)}
-                title={lib.name}
-                pill={<Pill tone={state.tone}>{state.label}</Pill>}
-                detail={[lib.path, fileCount(lib.fileCount), lib.missingCount > 0 ? `${lib.missingCount.toLocaleString()} missing` : '', lib.lastScannedAt ? `scanned ${relativeTime(lib.lastScannedAt)}` : ''].filter(Boolean).join(' · ')}
-              />
-            )
-          })}
-        </Card>
-      )}
+      ) : librariesByType(list).map((group) => (
+        <Section key={group.type} title={group.label}>
+          <div className="space-y-3">
+            {group.libraries.map((lib) => (
+              <LibraryGroup key={lib.id} lib={lib} libraries={list} held={held} onHold={hold} over={over === lib.id} onOver={(on) => setOver((now) => (on ? lib.id : now === lib.id ? null : now))} draggable={wide && movable} />
+            ))}
+          </div>
+        </Section>
+      ))}
       <ScanSchedule />
     </HubPage>
   )
 }
 
-/** How often every library is read in full: a choice, so it saves at once. */
+/** A type that is in several libraries: only its first can be browsed, so putting it in one comes before anything else. */
+function CombineStep({ step, href }: { step: Extract<ReturnType<typeof hubNextStep>, { kind: 'combine' }>; href: string }) {
+  const words = combineStepWords(step)
+  return (
+    <NextStep title={words.title} action={<LinkButton variant="primary" href={href}>{words.action}</LinkButton>}>
+      <p>{words.body}</p>
+      {words.next && <p className="mt-2">{words.next}</p>}
+    </NextStep>
+  )
+}
+
+/**
+ * A library with its folders. While a folder of another library is held it
+ * is a place to drop it: outlined, and saying what the drop would do, in gold
+ * for its own type and more quietly for the other, where the files would be
+ * read again.
+ */
+function LibraryGroup({ lib, libraries, held, onHold, over, onOver, draggable }: {
+  lib: Library
+  libraries: Library[]
+  held: Held | null
+  onHold: (held: Held | null) => void
+  over: boolean
+  onOver: (over: boolean) => void
+  draggable: boolean
+}) {
+  const id = useId()
+  const go = useGo()
+  const live = useEventState()
+  // True from a drag's start to its end, however it ends.
+  const dragging = useRef(false)
+  const state = libraryState(lib, { scan: live.scans[lib.id], match: live.matches[lib.id], lastScan: live.lastScan[lib.id] })
+  const kind = held ? dropKind(held.from, lib) : null
+  const targets = moveTargets(lib, libraries)
+  const menu = (folder: Folder): MoreItem[] => [
+    ...targets.same.map((t) => ({ id: String(t.library.id), label: t.library.name, detail: t.detail, onSelect: () => go(moveHref(t.library.id, [folder.id])) })),
+    ...targets.other.map((t) => ({ id: String(t.library.id), label: t.library.name, detail: t.detail, detailMono: true, group: targets.otherHeading, onSelect: () => go(moveHref(t.library.id, [folder.id])) })),
+  ]
+  const outline = kind === 'same'
+    ? `border-dashed border-accent ${over ? 'bg-accent/[0.06]' : 'bg-surface'}`
+    : kind === 'other'
+      ? `border-dashed border-line-3 ${over ? 'bg-surface-2' : 'bg-surface'}`
+      : 'border-line bg-surface'
+  const drop = kind && held ? {
+    onDragOver: (e: DragEvent) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (!over) onOver(true) },
+    onDragLeave: (e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onOver(false) },
+    onDrop: (e: DragEvent) => {
+      e.preventDefault()
+      onHold(null)
+      go(moveHref(lib.id, [held.folder.id]))
+    },
+  } : {}
+
+  return (
+    <section aria-labelledby={id} {...drop} className={`rounded-xl border ${outline}`}>
+      <div className="flex items-start gap-x-3 px-5 py-3.5">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h4 id={id} className="min-w-0 font-semibold break-words">{lib.name}</h4>
+            <Pill tone={state.tone}>{state.label}</Pill>
+            {!inTopBar(lib, libraries) && <Pill tone="warn">Not in the top bar</Pill>}
+          </div>
+          <p className={`mt-0.5 text-sm [overflow-wrap:anywhere] ${kind ? 'text-neutral-200' : 'text-neutral-400'}`}>
+            {kind && held ? dropHint(held.folder.path, held.from, lib) : libraryLine(lib, libraries)}
+          </p>
+        </div>
+        <HrefLink href={settingsHref('libraries', lib.id)} aria-label={`Manage ${lib.name}, ${lib.path}`} className="inline-flex min-h-[44px] shrink-0 items-center rounded-md px-2 text-sm text-neutral-300 hover:bg-surface-2 hover:text-neutral-100">
+          Manage ›
+        </HrefLink>
+      </div>
+      <ul className="divide-y divide-line border-t border-line">
+        {foldersOf(lib).map((folder) => {
+          const line = folderLine(folder)
+          const moving = held?.folder.id === folder.id
+          return (
+            <li key={folder.id} className={`flex items-center gap-3 py-2.5 pr-5 ${draggable ? 'pl-2' : 'pl-5'} ${moving ? 'opacity-50' : ''}`}>
+              {/* The handle is for a pointer only: Move to… does the same with the keyboard and a screen reader. */}
+              <span
+                aria-hidden="true"
+                draggable={draggable}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move'
+                  e.dataTransfer.setData('text/plain', folder.path)
+                  const row = e.currentTarget.closest('li')
+                  if (row) e.dataTransfer.setDragImage(row, 16, 22)
+                  // After this frame: a page that changes under the pointer as a drag starts can end the drag.
+                  // A drag that has ended by then holds nothing.
+                  dragging.current = true
+                  requestAnimationFrame(() => { if (dragging.current) onHold({ folder, from: lib }) })
+                }}
+                onDragEnd={() => { dragging.current = false; onHold(null) }}
+                className={draggable ? 'grid h-11 w-7 shrink-0 cursor-grab place-items-center rounded text-neutral-500 hover:text-neutral-200 active:cursor-grabbing' : 'hidden'}
+              >
+                <GripIcon />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-mono text-sm [overflow-wrap:anywhere]">{folder.path}</p>
+                <p className={`mt-0.5 text-sm ${line.unreachable && !moving ? 'text-red-300' : 'text-neutral-400'}`}>{moving ? 'Being moved' : line.text}</p>
+              </div>
+              <MoreMenu
+                text="Move to…"
+                label={`Move ${folder.path} to another library`}
+                heading={`Move ${folder.path} to`}
+                note="Choosing one opens what will change. Nothing moves yet."
+                align="right"
+                items={menu(folder)}
+              />
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+/** How often every folder is read in full: a choice, so it saves at once. */
 function ScanSchedule() {
   const id = useId()
   const settings = useQuery(settingsQuery)
@@ -85,7 +243,7 @@ function ScanSchedule() {
     <Section title="Scanning">
       <Card>
         <ItemRow
-          title={<label htmlFor={id}>Scan every library</label>}
+          title={<label htmlFor={id}>Scan every folder</label>}
           detail="Changes in the folders are also noticed within a minute. This scan finds the rest: network shares written to by other computers, and folders past the system’s limit on watches. Each scan reads every folder, which can wake sleeping drives."
           control={
             <select

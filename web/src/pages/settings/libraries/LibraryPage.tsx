@@ -1,27 +1,30 @@
 import { useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { healthQuery, librariesQuery, unmatchedQuery, useMatchLibrary, useScanLibrary } from '../../../api/queries'
-import { useDeleteLibrary } from '../../../api/settings'
-import { libraryRemovalQuery } from '../../../api/libraryAdmin'
+import { healthQuery, unmatchedQuery, useMatchLibrary, useScanLibrary } from '../../../api/queries'
+import { useDeleteLibrary, useRemoveLibraryFolder } from '../../../api/settings'
+import { folderRemovalQuery, libraryFoldersQuery, libraryRemovalQuery } from '../../../api/libraryAdmin'
 import { useEventState } from '../../../api/events'
-import { Button, Card, HubPage, ItemRow, LoadingRows, Message, NextStep, RemoveSection, Spinner } from '../../../components/settings/Frame'
+import { Button, Card, HubPage, ItemRow, LoadingRows, Message, NextStep, RemoveSection, Section, Spinner } from '../../../components/settings/Frame'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { useGo } from '../../../components/settings/hooks'
-import { fileCount, libraryState, removalWords, removeRefusal, startRefusal, unmatchedBreakdown, type Refusal } from '../../../lib/librariesSettings'
+import { counted, fileCount, libraryState, removalWords, removeRefusal, startRefusal, unmatchedBreakdown, type Refusal } from '../../../lib/librariesSettings'
+import { folderLine, folderRemovalWords, folderRemoveRefusal, foldersOf } from '../../../lib/libraryFolders'
 import { relativeTime } from '../../../lib/format'
 import { savedScanError } from '../../../lib/setupRules'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { leaveFlash, useFlash } from './flash'
-import { LinkButton, MatchingOff, RefusalMessage } from './parts'
+import { LinkButton, MatchingOff, PathText, RefusalMessage } from './parts'
 import type { components } from '../../../api/schema'
 
 type Library = components['schemas']['Library']
+type Folder = components['schemas']['LibraryFolder']
 
 /** One library's page: Scan and Match report beside their
- * buttons, working and failing; Name and folder; Remove, apart. */
+ * buttons, working and failing; its name; its folders, each with what the
+ * last scan found, to add to and to remove from; Remove, apart. */
 export function LibraryPage({ id }: { id: number }) {
-  const libraries = useQuery(librariesQuery)
+  const libraries = useQuery(libraryFoldersQuery)
   const lib = libraries.data?.items.find((l) => l.id === id)
   if (libraries.isPending) {
     return (
@@ -56,12 +59,14 @@ function LibraryLoaded({ lib }: { lib: Library }) {
   const counts = r ? (lib.type === 'tv' ? `${r.shows.toLocaleString()} show${r.shows === 1 ? '' : 's'}, ${r.episodes.toLocaleString()} episode${r.episodes === 1 ? '' : 's'}` : `${r.movies.toLocaleString()} movie${r.movies === 1 ? '' : 's'}`) : fileCount(lib.fileCount)
   const unmatched = lib.unmatchedCount
   const breakdown = groups.data ? unmatchedBreakdown(lib.type, groups.data.groups.filter((g) => g.kind !== 'ignored')) : ''
+  const folders = foldersOf(lib)
+  const several = folders.length > 1
 
   return (
     <HubPage
       crumbs={settingsCrumbs('libraries', { label: lib.name })}
       title={lib.name}
-      lede={[lib.type === 'tv' ? 'TV' : 'Movies', lib.path, counts, lib.missingCount > 0 ? `${lib.missingCount.toLocaleString()} missing` : ''].filter(Boolean).join(' · ')}
+      lede={[lib.type === 'tv' ? 'TV' : 'Movies', several ? counted(folders.length, 'folder') : lib.path, counts, lib.missingCount > 0 ? `${lib.missingCount.toLocaleString()} missing` : ''].filter(Boolean).join(' · ')}
       pill={{ tone: state.tone, label: state.label }}
       actions={<Link to="/libraries/$libraryId/files" params={{ libraryId: String(lib.id) }} className="inline-flex min-h-[36px] items-center rounded-md px-3 text-sm text-neutral-300 hover:bg-surface-2 hover:text-neutral-100">Files</Link>}
       banner={flash ? <Message tone={flash.tone} title={flash.title} actions={<button type="button" onClick={dismiss} className="min-h-[32px] text-sm text-neutral-400 underline hover:text-neutral-100">Dismiss</button>}>{flash.text}</Message> : undefined}
@@ -77,14 +82,23 @@ function LibraryLoaded({ lib }: { lib: Library }) {
       <Card>
         <ScanRow lib={lib} />
         <MatchRow lib={lib} tmdb={tmdb} />
-        <ItemRow
-          title="Name and folder"
-          detail={<>{lib.name} · <span className="font-mono">{lib.path}</span></>}
-          control={<LinkButton small href={settingsHref('libraries', lib.id, 'edit')}>Change<span className="sr-only"> name and folder</span></LinkButton>}
-        />
-        {lib.watch && lib.watch.state !== 'watching' && <ItemRow title="Watching for changes" detail={watchNote(lib.watch)} />}
+        {several ? (
+          <ItemRow
+            title="Name"
+            detail={<>{lib.name}. Its folders are added and removed under Folders.</>}
+            control={<LinkButton small href={settingsHref('libraries', lib.id, 'edit')}>Change<span className="sr-only"> the name</span></LinkButton>}
+          />
+        ) : (
+          <ItemRow
+            title="Name and folder"
+            detail={<>{lib.name} · <span className="font-mono">{lib.path}</span></>}
+            control={<LinkButton small href={settingsHref('libraries', lib.id, 'edit')}>Change<span className="sr-only"> name and folder</span></LinkButton>}
+          />
+        )}
+        {lib.watch && lib.watch.state !== 'watching' && <ItemRow title="Watching for changes" detail={watchNote(lib.watch, several)} />}
       </Card>
       {!tmdb && <MatchingOff short />}
+      <Folders lib={lib} folders={folders} />
       <RemoveSection>
         <ItemRow
           title="Remove this library"
@@ -124,7 +138,7 @@ function ScanRow({ lib }: { lib: Library }) {
       {!scan && failed && (
         <div className="mt-3">
           <Message tone="err" title={`Couldn’t scan ${lib.name}`} actions={<Button small onClick={start} busy={scanNow.isPending}>Scan again</Button>}>
-            {lib.path} can’t be read right now. Check the drive is connected, then scan again.
+            {foldersOf(lib).length > 1 ? 'None of its folders' : lib.path} can’t be read right now. Check the drive is connected, then scan again.
           </Message>
         </div>
       )}
@@ -173,13 +187,96 @@ function Working({ children }: { children: ReactNode }) {
 }
 
 /** Why changes in this library may wait for the scheduled scan. */
-function watchNote(w: NonNullable<Library['watch']>): string {
+function watchNote(w: NonNullable<Library['watch']>, several: boolean): string {
   if (w.state === 'partial') {
     const all = w.folders + w.unwatched
     const rest = w.unwatched === 1 ? 'one' : w.unwatched.toLocaleString()
     return `Watching ${w.folders.toLocaleString()} of ${all.toLocaleString()} folders, the most this system allows. Changes in the other ${rest} show up at the next scheduled scan.`
   }
-  return 'Not watching this folder, so changes show up at the next scheduled scan.'
+  return `Not watching ${several ? 'these folders' : 'this folder'}, so changes show up at the next scheduled scan.`
+}
+
+/**
+ * The library's folders: what the last scan found in each, or that it
+ * couldn't be reached. A folder is removed only while another is left; the
+ * library's last folder goes with the library.
+ */
+function Folders({ lib, folders }: { lib: Library; folders: Folder[] }) {
+  const [removing, setRemoving] = useState<Folder | null>(null)
+  const [removed, setRemoved] = useState<string | null>(null)
+  const several = folders.length > 1
+  return (
+    <Section title="Folders" aside={<LinkButton small href={settingsHref('libraries', lib.id, 'folders', 'add')}>Add a folder<span className="sr-only"> to {lib.name}</span></LinkButton>}>
+      {removed && (
+        <Message tone="ok" title={<PathText text={`${removed} is removed from ${lib.name}`} paths={[removed]} />} className="mb-3" actions={<button type="button" onClick={() => setRemoved(null)} className="min-h-[32px] text-sm text-neutral-400 underline hover:text-neutral-100">Dismiss</button>}>
+          Its files are still on disk. The titles that were only in it are gone from the library.
+        </Message>
+      )}
+      <Card>
+        {folders.map((folder) => {
+          const line = folderLine(folder)
+          return (
+            <ItemRow
+              key={folder.id}
+              title={<span className="font-mono text-sm font-normal [overflow-wrap:anywhere]">{folder.path}</span>}
+              detail={<span className={line.unreachable ? 'text-red-300' : undefined}>{line.text}</span>}
+              control={several && <Button variant="danger" small guarded onClick={() => { setRemoved(null); setRemoving(folder) }}>Remove…<span className="sr-only"> {folder.path}</span></Button>}
+            />
+          )
+        })}
+      </Card>
+      <p className="mt-2 text-[13px] text-neutral-400">
+        {several
+          ? `A ${lib.type === 'tv' ? 'show' : 'movie'} with files in more than one of them is one ${lib.type === 'tv' ? 'show' : 'movie'}.`
+          : 'To take this folder away, remove the library: a library keeps at least one folder.'}
+      </p>
+      {removing && <RemoveFolderDialog lib={lib} folder={removing} onClose={() => setRemoving(null)} onRemoved={() => { setRemoved(removing.path); setRemoving(null) }} />}
+    </Section>
+  )
+}
+
+/**
+ * Remove a folder: what goes and what stays, with the server's counts, and
+ * the library's name typed. Away from home the server asks for the password.
+ */
+function RemoveFolderDialog({ lib, folder, onClose, onRemoved }: { lib: Library; folder: Folder; onClose: () => void; onRemoved: () => void }) {
+  const qc = useQueryClient()
+  const removal = useQuery(folderRemovalQuery(lib.id, folder.id))
+  const remove = useRemoveLibraryFolder()
+  const [refusal, setRefusal] = useState<Refusal | null>(null)
+  const words = folderRemovalWords(lib, folder.path, removal.data)
+  return (
+    <ConfirmDialog
+      title={<PathText text={words.title} paths={[folder.path]} />}
+      lede={removal.isPending ? 'Counting what this folder holds…' : 'The files on disk are not deleted. Adding the folder again later starts it fresh: watched marks do not come back.'}
+      deleted={words.deleted}
+      stops={words.stops}
+      stays={words.stays}
+      typeToConfirm={lib.name}
+      confirmLabel="Remove folder"
+      cancelLabel="Keep the folder"
+      guarded
+      busy={remove.isPending}
+      error={refusal && <><b className="block font-semibold text-red-200">{refusal.title}</b>{refusal.body}</>}
+      onClose={onClose}
+      onConfirm={() => {
+        setRefusal(null)
+        remove.mutate({ id: lib.id, folderId: folder.id }, {
+          onSuccess: onRemoved,
+          onError: (e) => {
+            const said = folderRemoveRefusal(e, folder.path, lib.name)
+            // Someone else removed it: the list is read again, and there is nothing left to confirm.
+            if (said?.gone) {
+              void qc.invalidateQueries({ queryKey: ['libraries'] })
+              onClose()
+              return
+            }
+            setRefusal(said)
+          },
+        })
+      }}
+    />
+  )
 }
 
 /**
@@ -209,7 +306,7 @@ function RemoveDialog({ lib, removal, counting, onClose }: { lib: Library; remov
         setRefusal(null)
         remove.mutate(lib.id, {
           onSuccess: () => {
-            leaveFlash(settingsHref('libraries'), { tone: 'ok', title: `${lib.name} is removed`, text: `Its files are still in ${lib.path}. Its plays stay in Activity history.` })
+            leaveFlash(settingsHref('libraries'), { tone: 'ok', title: `${lib.name} is removed`, text: `Its files are still in ${foldersOf(lib).length > 1 ? 'its folders' : lib.path}. Its plays stay in Activity history.` })
             go(settingsHref('libraries'), { replace: true })
           },
           onError: (e) => {

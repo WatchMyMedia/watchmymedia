@@ -27,6 +27,9 @@ describe('parseSettingsPath', () => {
       ['/settings/libraries/3', 'item', 'library', { id: '3' }],
       ['/settings/libraries/3/edit', 'flow', 'edit', { id: '3' }],
       ['/settings/libraries/3/unmatched', 'flow', 'unmatched', { id: '3' }],
+      ['/settings/libraries/3/move', 'flow', 'move', { id: '3' }],
+      ['/settings/libraries/3/folders/add', 'flow', 'add-folder', { id: '3' }],
+      ['/settings/libraries/3/folders/add/added', 'flow', 'add-folder', { id: '3', step: 'added' }],
       ['/settings/live-tv/tuners/add', 'flow', 'add-tuner', {}],
       ['/settings/live-tv/tuners/abc', 'item', 'tuner', { id: 'abc' }],
       ['/settings/live-tv/tuners/abc/edit', 'flow', 'edit-tuner', { id: 'abc' }],
@@ -58,6 +61,13 @@ describe('parseSettingsPath', () => {
 
   it('keeps anything below a step for the step to read', () => {
     expect(parseSettingsPath('/settings/libraries/3/unmatched/file/99')?.params).toEqual({ id: '3', step: 'file', rest: '99' })
+  })
+
+  it('opens a move on its review, and nothing under it', () => {
+    expect(isSettingsFlow('/settings/libraries/3/move')).toBe(true)
+    expect(parseSettingsPath('/settings/libraries/3/move/moved')).toBeNull()
+    expect(parseSettingsPath('/settings/libraries/3/folders')).toBeNull()
+    expect(settingsRedirect('/settings/libraries/3/move/moved')).toBe('/settings/libraries')
   })
 
   it('decodes values', () => {

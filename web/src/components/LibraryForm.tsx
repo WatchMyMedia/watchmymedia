@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { serverQuery } from '../api/queries'
 import { libraryPathExample } from '../lib/transcoder'
@@ -29,6 +29,7 @@ export function LibraryForm({
   onCancel,
   busy,
   error,
+  children,
 }: {
   type: 'movie' | 'tv'
   initialName?: string
@@ -42,6 +43,8 @@ export function LibraryForm({
   onCancel?: () => void
   busy?: boolean
   error?: string | null
+  /** More of the form, above its buttons: the wizard's other folders. */
+  children?: ReactNode
 }) {
   const server = useQuery(serverQuery).data
   const platform = server?.platform
@@ -80,9 +83,6 @@ export function LibraryForm({
       if (version === checkVersion.current) setChecking(false)
     }
   }
-
-  // A package install's server runs as its own user: say so, with the command.
-  const access = check?.exists && !check.readable ? packageFolderAccess(server?.install, check.path) : undefined
 
   return (
     <form
@@ -124,24 +124,7 @@ export function LibraryForm({
           {platform === 'windows' ? <>Use a drive path such as <code>{libraryPathExample(type, platform)}</code> or a network path such as <code>{String.raw`\\nas\media`}</code>. The Windows account running WatchMyMedia must have access; mapped drives must be connected in that account.</> : 'Choose a folder on the server, not on the device running this browser.'}
         </p>
       </div>
-      {access && (
-        <div role="status" className="space-y-1.5 text-sm text-warn">
-          <p>{access.text}</p>
-          <CommandLine className="">{access.command}</CommandLine>
-          <p>{access.after}</p>
-        </div>
-      )}
-      {check && !access && (
-        <p role="status" className={`text-sm ${check.exists && check.readable ? 'text-emerald-400' : 'text-warn'}`}>
-          {!check.exists
-            ? 'Folder not found on the server.'
-            : !check.readable
-              ? platform === 'windows' ? 'Folder exists but cannot be read. Check the Windows account’s folder and network-share permissions.' : 'Folder exists but cannot be read; check permissions (PUID/PGID in Docker).'
-              : folderCheckCount(check.videoFiles, check.truncated)}
-        </p>
-      )}
-      {check?.readable && folderLayoutWarning(type, check.sample) && <p className="text-sm text-warn">{folderLayoutWarning(type, check.sample)}</p>}
-      {check?.readable && check.videoFiles === 0 && <p className="text-sm text-neutral-400">No video files found yet. You can save this folder now, then add files and scan it again.</p>}
+      {check && <FolderCheckNote type={type} check={check} platform={platform} install={server?.install} />}
       {checkError && <p role="alert" className="text-sm text-warn">{checkError}</p>}
       {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
       {note && (
@@ -153,6 +136,7 @@ export function LibraryForm({
           <span>{note}</span>
         </p>
       )}
+      {children}
       <div className="flex gap-2">
         <button type="submit" disabled={busy || !path} className="min-h-[40px] rounded-md btn-primary px-4 text-sm font-semibold disabled:opacity-50">
           {submitLabel}
@@ -175,5 +159,38 @@ export function LibraryForm({
         />
       )}
     </form>
+  )
+}
+
+/**
+ * What a folder's check found, in a line: that it can be read and how many
+ * video files it has, or why it can't be used, with the command that lets a
+ * package install's server in. Shared by the form's own folder and the
+ * wizard's other folders.
+ */
+export function FolderCheckNote({ type, check, platform, install }: { type: 'movie' | 'tv'; check: PathCheck; platform?: string; install?: string }) {
+  // A package install's server runs as its own user: say so, with the command.
+  const access = check.exists && !check.readable ? packageFolderAccess(install, check.path) : undefined
+  const layout = check.readable ? folderLayoutWarning(type, check.sample) : undefined
+  return (
+    <>
+      {access ? (
+        <div role="status" className="space-y-1.5 text-sm text-warn">
+          <p>{access.text}</p>
+          <CommandLine className="">{access.command}</CommandLine>
+          <p>{access.after}</p>
+        </div>
+      ) : (
+        <p role="status" className={`text-sm ${check.exists && check.readable ? 'text-emerald-400' : 'text-warn'}`}>
+          {!check.exists
+            ? 'Folder not found on the server.'
+            : !check.readable
+              ? platform === 'windows' ? 'Folder exists but cannot be read. Check the Windows account’s folder and network-share permissions.' : 'Folder exists but cannot be read; check permissions (PUID/PGID in Docker).'
+              : folderCheckCount(check.videoFiles, check.truncated)}
+        </p>
+      )}
+      {layout && <p className="text-sm text-warn">{layout}</p>}
+      {check.readable && check.videoFiles === 0 && <p className="text-sm text-neutral-400">No video files found yet. You can save this folder now, then add files and scan it again.</p>}
+    </>
   )
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { liveTVSetupPlan } from './liveTVSettingsRules'
-import { addFailedHint, draftBody, draftsToAdd, emptyDrafts, folderCheckCount, folderLayoutWarning, readDrafts, savedScanError, setupStep, sourcesNext, validateSetupSearch, writeDrafts, type FolderDrafts } from './setupRules'
+import { addFailedHint, draftBody, draftsToAdd, emptyDrafts, folderCheckCount, folderFailedHint, folderLayoutWarning, moreFolders, readDrafts, samePath, savedScanError, setupStep, setupWork, sourcesNext, validateSetupSearch, writeDrafts, type FolderDrafts } from './setupRules'
 
 function drafts(movie = '', tv = ''): FolderDrafts {
   const d = emptyDrafts()
@@ -23,6 +23,52 @@ describe('folders step one adds', () => {
   it('trims the folder and falls back to the card name when the name is cleared', () => {
     expect(draftBody('tv', { name: '  ', path: ' /srv/media/TV ' })).toEqual({ type: 'tv', name: 'TV Shows', path: '/srv/media/TV' })
     expect(draftBody('movie', { name: ' Films ', path: '/movies' })).toEqual({ type: 'movie', name: 'Films', path: '/movies' })
+  })
+})
+
+describe('more than one folder on a card', () => {
+  const tv = { name: 'TV Shows', path: '/mnt/disk1/tv', more: [' /mnt/disk2/tv ', '', '/mnt/disk2/tv/', '/mnt/disk1/tv', '/mnt/disk3/tv'] }
+  it('takes the other folders typed, once each, without the first again', () => {
+    expect(moreFolders(tv)).toEqual(['/mnt/disk2/tv', '/mnt/disk3/tv'])
+    expect(moreFolders({ name: 'Movies', path: '/movies' })).toEqual([])
+    expect(samePath('/mnt/disk1/tv/', ' /mnt/disk1/tv')).toBe(true)
+    expect(samePath('D:\\TV\\', 'D:\\TV')).toBe(true)
+    expect(samePath('/', '/')).toBe(true)
+    expect(samePath('/mnt/disk1/tv', '/mnt/disk2/tv')).toBe(false)
+  })
+  it('makes the library from the first folder, and adds the others to it', () => {
+    expect(setupWork('tv', tv)).toEqual({ create: { type: 'tv', name: 'TV Shows', path: '/mnt/disk1/tv' }, folders: ['/mnt/disk2/tv', '/mnt/disk3/tv'] })
+    expect(setupWork('movie', { name: 'Movies', path: '/movies' })).toEqual({ create: { type: 'movie', name: 'Movies', path: '/movies' }, folders: [] })
+    expect(setupWork('movie', { name: 'Movies', path: '' })).toEqual({ create: null, folders: [] })
+  })
+  it('makes it from the first folder typed when the first field was left empty', () => {
+    expect(setupWork('movie', { name: '', path: ' ', more: ['/media/movies', '/media/movies-4k'] })).toEqual({ create: { type: 'movie', name: 'Movies', path: '/media/movies' }, folders: ['/media/movies-4k'] })
+  })
+  it('adds only what a library doesn’t read yet, and never its hidden first folder again', () => {
+    const library = { path: '/mnt/disk1/tv', folders: [{ path: '/mnt/disk1/tv' }, { path: '/mnt/disk2/tv' }] }
+    expect(setupWork('tv', tv, library)).toEqual({ create: null, folders: ['/mnt/disk3/tv'] })
+    // A folder typed before the library was made some other way is not on screen any more.
+    expect(setupWork('tv', { name: 'TV Shows', path: '/somewhere/else' }, library)).toEqual({ create: null, folders: [] })
+  })
+  it('counts the folders Next adds once a card has more than one', () => {
+    const d = drafts('/media/movies', '/mnt/disk1/tv')
+    d.tv.more = ['/mnt/disk2/tv']
+    expect(sourcesNext([], d, false)).toMatchObject({ toAdd: ['movie', 'tv'], label: 'Add 3 folders and continue', enabled: true })
+    expect(sourcesNext(['movie'], d, false)).toMatchObject({ toAdd: ['tv'], label: 'Add 2 folders and continue' })
+  })
+  it('adds a folder left over for a library that is there, and nothing once it is read', () => {
+    const d = drafts('/media/movies', '/mnt/disk1/tv')
+    d.tv.more = ['/mnt/disk2/tv']
+    const one = { tv: { path: '/mnt/disk1/tv', folders: [{ path: '/mnt/disk1/tv' }] } }
+    expect(draftsToAdd(['movie', 'tv'], d, one)).toEqual(['tv'])
+    const next = sourcesNext(['movie', 'tv'], d, false, one)
+    expect(next).toMatchObject({ toAdd: ['tv'], label: 'Add 1 folder and continue' })
+    expect(next.plan.nextStep).toBe('tmdb')
+    const both = { tv: { path: '/mnt/disk1/tv', folders: [{ path: '/mnt/disk1/tv' }, { path: '/mnt/disk2/tv' }] } }
+    expect(sourcesNext(['movie', 'tv'], d, false, both)).toMatchObject({ toAdd: [], label: 'Next: metadata' })
+  })
+  it('says a library was made when one of its other folders failed', () => {
+    expect(folderFailedHint('tv')).toBe('TV Shows was added. Fix its other folder, or remove it to carry on without it.')
   })
 })
 
@@ -128,6 +174,7 @@ describe('drafts kept for the tab', () => {
     })
     const d = drafts('/movies', '/tv')
     d.tv.name = 'Series'
+    d.tv.more = ['/mnt/disk2/tv', '']
     writeDrafts(d)
     expect(readDrafts()).toEqual(d)
     writeDrafts(null)
@@ -137,7 +184,7 @@ describe('drafts kept for the tab', () => {
   it('starts empty when storage is blocked or holds something else', () => {
     vi.stubGlobal('sessionStorage', { getItem: () => { throw new Error('blocked') } })
     expect(readDrafts()).toEqual(emptyDrafts())
-    vi.stubGlobal('sessionStorage', { getItem: () => '{"tv":{"path":7}}' })
+    vi.stubGlobal('sessionStorage', { getItem: () => '{"tv":{"path":7,"more":["/tv",3]}}' })
     expect(readDrafts()).toEqual(emptyDrafts())
   })
 })

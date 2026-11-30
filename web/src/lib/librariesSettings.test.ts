@@ -2,13 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import { ConfirmationCancelled } from '../api/withConfirm'
 import {
+  ADD_FOLDER_STEPS,
+  ADD_STEPS,
+  ADD_TO_LIBRARY_STEPS,
   addBody,
   addFlowStep,
+  addSteps,
   chooseType,
   emptyAddDraft,
   entryWord,
   folderReady,
   folderResult,
+  joinsLibrary,
   libraryRefusal,
   libraryState,
   mostUnmatched,
@@ -72,6 +77,57 @@ describe('Add a library: which step an address opens', () => {
   })
 })
 
+describe('Add a folder: a type that has a library', () => {
+  const movies = lib()
+  const other = lib({ id: 2, name: 'Movies 4K', path: '/media/movies-4k' })
+  const shows = lib({ id: 3, name: 'TV Shows', type: 'tv', path: '/media/tv' })
+  const typed: AddDraft = { ...emptyAddDraft(), type: 'movie' }
+  const checked: AddDraft = { ...typed, path: '/media/movies-4k', check: check({ path: '/media/movies-4k' }) }
+  it('joins the first library of the type, and makes one when there is none', () => {
+    expect(joinsLibrary('movie', [shows, movies, other])?.id).toBe(1)
+    expect(joinsLibrary('tv', [movies])).toBeNull()
+    expect(joinsLibrary(null, [movies])).toBeNull()
+  })
+  it('has no Name step when the folder joins a library', () => {
+    expect(addSteps(typed, [movies])).toBe(ADD_FOLDER_STEPS)
+    expect(addSteps({ type: 'tv', added: null }, [movies])).toBe(ADD_STEPS)
+    expect(ADD_FOLDER_STEPS.map((s) => [s.key, !!s.guarded])).toEqual([['type', false], ['folder', true], ['added', false]])
+  })
+  it('shows the shorter steps before a type is chosen only when either would join', () => {
+    expect(addSteps(emptyAddDraft(), [movies, shows])).toBe(ADD_FOLDER_STEPS)
+    expect(addSteps(emptyAddDraft(), [movies])).toBe(ADD_STEPS)
+    expect(addSteps(emptyAddDraft(), [])).toBe(ADD_STEPS)
+  })
+  it('keeps the steps that made a library once it is in the list', () => {
+    const made = { type: 'tv' as const, added: { id: 3, name: 'TV Shows', path: '/media/tv' } }
+    expect(addSteps(made, [movies, shows])).toBe(ADD_STEPS)
+    expect(addSteps({ ...made, added: { ...made.added, joined: true } }, [movies, shows])).toBe(ADD_FOLDER_STEPS)
+  })
+  it('starts on Folder from a library’s own page', () => {
+    expect(addSteps(emptyAddDraft(), [movies], other)).toBe(ADD_TO_LIBRARY_STEPS)
+    expect(ADD_TO_LIBRARY_STEPS.map((s) => s.key)).toEqual(['folder', 'added'])
+    expect(addFlowStep(typed, undefined, ADD_TO_LIBRARY_STEPS).step.key).toBe('folder')
+    expect(addFlowStep(checked, 'added', ADD_TO_LIBRARY_STEPS).step.key).toBe('folder')
+  })
+  it('stays on Folder until the folder is added, however it checks', () => {
+    expect(addFlowStep(checked, 'added', ADD_FOLDER_STEPS).step.key).toBe('folder')
+    expect(addFlowStep(checked, 'name', ADD_FOLDER_STEPS).step.key).toBe('folder')
+    expect(addFlowStep(emptyAddDraft(), 'folder', ADD_FOLDER_STEPS).step.key).toBe('type')
+  })
+  it('keeps an added folder on Added, and starts another from the first step', () => {
+    const added = { ...checked, added: { id: 1, name: 'Movies', path: '/media/movies-4k', joined: true } }
+    expect(addFlowStep(added, 'folder', ADD_FOLDER_STEPS)).toEqual({ step: expect.objectContaining({ key: 'added' }), reset: false })
+    expect(addFlowStep(added, 'type', ADD_FOLDER_STEPS).reset).toBe(true)
+    expect(addFlowStep(added, 'added', ADD_TO_LIBRARY_STEPS).step.key).toBe('added')
+    expect(addFlowStep(added, undefined, ADD_TO_LIBRARY_STEPS)).toEqual({ step: expect.objectContaining({ key: 'folder' }), reset: true })
+  })
+  it('never starts another from the step that just added, even when it is the first', () => {
+    // From a library's page Folder is the first step and the one that adds: its address is still open as Added opens.
+    const added = { ...checked, added: { id: 2, name: 'Movies 4K', path: '/media/movies-4k', joined: true } }
+    expect(addFlowStep(added, 'folder', ADD_TO_LIBRARY_STEPS)).toEqual({ step: expect.objectContaining({ key: 'added' }), reset: false })
+  })
+})
+
 describe('the folder check', () => {
   it('belongs to the folder typed now', () => {
     expect(folderReady({ path: '/media/movies/', check: check() })).toBe(true)
@@ -120,6 +176,24 @@ describe('refusals, worded as the boards draw them', () => {
     expect(libraryRefusal(apiError(409, 'that folder holds the "Movies" library (/media/movies)'), '/media', 'add')?.title).toBe('/media holds another library')
     expect(libraryRefusal(apiError(409, 'a library already uses that folder'), '/media/movies', 'add')?.title).toBe('/media/movies is already a library')
   })
+  it('says a folder is already in the library it would join', () => {
+    expect(libraryRefusal(apiError(409, 'that folder is inside the "Movies" library (/media/movies)'), '/media/movies/extras', 'folder', 'Movies')).toEqual({
+      title: '/media/movies/extras is inside a folder Movies already has',
+      body: 'Its files are already in Movies through /media/movies. Choose a folder no library holds.',
+      fix: 'folder',
+    })
+    expect(libraryRefusal(apiError(409, 'that folder holds the "Movies" library (/media/movies)'), '/media', 'folder', 'Movies')).toEqual({
+      title: '/media holds a folder Movies already has',
+      body: '/media/movies is inside it, and is read already. Choose a folder no library holds.',
+      fix: 'folder',
+    })
+  })
+  it('names another library a new folder is inside, or one that uses it', () => {
+    expect(libraryRefusal(apiError(409, 'that folder is inside the "TV Shows" library (/media)'), '/media/movies-4k', 'folder', 'Movies')).toMatchObject({ title: '/media/movies-4k is inside another library', body: 'TV Shows already covers /media. Choose a folder no library holds.' })
+    expect(libraryRefusal(apiError(409, 'a library already uses that folder'), '/media/movies', 'folder', 'Movies')).toMatchObject({ title: '/media/movies is already in a library', fix: 'folder' })
+    expect(libraryRefusal(apiError(422, 'folder not found: /media/film'), '/media/film', 'folder')).toMatchObject({ title: '/media/film is no longer there', body: 'It was found a moment ago. Check the drive is connected, then check the folder again.' })
+    expect(libraryRefusal(apiError(500), '/media/film', 'folder')).toEqual({ title: 'Couldn’t add the folder', body: 'Nothing was added. Try again.' })
+  })
   it('sends a folder that went away back to Folder', () => {
     expect(libraryRefusal(apiError(422, 'folder not found: /media/movies'), '/media/movies', 'add')).toMatchObject({ title: '/media/movies is no longer there', fix: 'folder' })
     expect(libraryRefusal(apiError(422, 'path must be absolute'), 'movies', 'add')?.title).toBe('movies isn’t a full path')
@@ -138,6 +212,7 @@ describe('refusals, worded as the boards draw them', () => {
   it('explains a failed remove, and treats an already-removed library as done', () => {
     expect(removeRefusal(new TypeError('x'), 'TV Shows')).toEqual({ title: 'Couldn’t remove TV Shows', body: 'The server didn’t answer and nothing was removed. Try again.' })
     expect(removeRefusal(apiError(404), 'TV Shows')?.gone).toBe(true)
+    expect(removeRefusal(apiError(409, 'a library involved is being scanned; try again when the scan ends'), 'TV Shows')?.body).toBe('A library involved is being scanned; try again when the scan ends. Nothing was removed.')
   })
 })
 
@@ -150,6 +225,13 @@ describe('a library’s state in words', () => {
     expect(libraryState(lib({ pendingCount: 3 }))).toEqual({ tone: 'off', label: '3 waiting to match' })
     expect(libraryState(lib({ lastScannedAt: undefined }))).toEqual({ tone: 'off', label: 'Not scanned yet' })
     expect(libraryState(lib())).toEqual({ tone: 'ok', label: 'Up to date' })
+  })
+  it('says a folder can’t be reached while the others were scanned', () => {
+    const folders = [{ id: 1, path: '/mnt/disk1/tv' }, { id: 2, path: '/mnt/disk2/tv', lastScanError: 'folder not found' }, { id: 3, path: '/mnt/disk3/tv', lastScanError: 'folder not found' }]
+    expect(libraryState(lib({ folders }))).toEqual({ tone: 'err', label: '2 folders can’t be reached' })
+    expect(libraryState(lib({ folders: folders.slice(0, 2), unmatchedCount: 14 }))).toEqual({ tone: 'err', label: '1 folder can’t be reached' })
+    expect(libraryState(lib({ folders }), { scan: { scanned: 1, total: 2 } }).label).toBe('Scanning')
+    expect(libraryState(lib({ folders: folders.slice(0, 1) })).label).toBe('Up to date')
   })
   it('lets a newer clean scan clear a saved failure', () => {
     const failed = lib({ lastScanError: 'folder not found', lastScanErrorAt: '2026-11-14T00:00:00Z' })
@@ -194,6 +276,11 @@ describe('Remove: what stays and what goes', () => {
   })
   it('says it without numbers while they load', () => {
     expect(removalWords({ type: 'tv', path: '/media/tv' }, undefined).stays[1]).toMatch(/^Plays in Activity history/)
+  })
+  it('keeps the files of every folder', () => {
+    const folders = [{ id: 1, path: '/mnt/disk1/tv' }, { id: 2, path: '/mnt/disk2/tv' }]
+    expect(removalWords({ type: 'tv', path: '/mnt/disk1/tv', folders }, r).stays[0]).toBe('Every file in its 2 folders. Nothing on disk is touched.')
+    expect(removalWords({ type: 'tv', path: '/mnt/disk1/tv', folders: folders.slice(0, 1) }, r).stays[0]).toBe('Every file in /mnt/disk1/tv. Nothing on disk is touched.')
   })
 })
 

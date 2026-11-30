@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useAuth } from '../../authContext'
+import { sentence } from '../../lib/format'
 import { GRANT_MS, grantUntil, minutesLeft, subscribeGrant } from '../../lib/passwordGrant'
 import { parseSettingsPath, type SettingsPage } from '../../lib/settingsRoutes'
 import { visibleConfirmationError } from '../../api/withConfirm'
@@ -79,13 +80,6 @@ export function errorText(error: unknown, fallback = 'Something went wrong, and 
   return error instanceof Error && error.message ? sentence(error.message) : fallback
 }
 
-function sentence(text: string) {
-  const t = text.trim()
-  if (!t) return t
-  const capital = t[0].toUpperCase() + t.slice(1)
-  return /[.!?…]$/.test(capital) ? capital : `${capital}.`
-}
-
 /** Moves focus to an element when it appears: a step's heading when the step
  * changes, a refusal when a step is refused. */
 export function useFocusOnChange<T extends HTMLElement>(key: unknown) {
@@ -98,14 +92,17 @@ export function useFocusOnChange<T extends HTMLElement>(key: unknown) {
   return ref
 }
 
+/** Whether a media query holds now, kept up to date. */
+export function useMedia(query: string) {
+  const subscribe = useCallback((cb: () => void) => {
+    const q = window.matchMedia?.(query)
+    q?.addEventListener('change', cb)
+    return () => q?.removeEventListener('change', cb)
+  }, [query])
+  return useSyncExternalStore(subscribe, () => window.matchMedia?.(query).matches ?? false)
+}
+
 /** People who ask their system for reduced motion get no slides or fades. */
 export function usePrefersReducedMotion() {
-  return useSyncExternalStore(
-    (cb) => {
-      const q = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-      q?.addEventListener('change', cb)
-      return () => q?.removeEventListener('change', cb)
-    },
-    () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
-  )
+  return useMedia('(prefers-reduced-motion: reduce)')
 }

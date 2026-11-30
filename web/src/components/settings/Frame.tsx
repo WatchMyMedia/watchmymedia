@@ -1,4 +1,4 @@
-import { useId, useSyncExternalStore, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useSyncExternalStore, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import type { Crumb } from '../../lib/settingsRoutes'
 import { grantBy, subscribeGrant } from '../../lib/passwordGrant'
 import type { SaveState } from './hooks'
@@ -312,15 +312,18 @@ const messageLook: Record<MessageTone, { box: string; title: string }> = {
 /**
  * A message: what happened, whether anything was saved, and what to
  * do, with the fix as a button. Refusals are alerts; reports are statuses.
- * `focus` moves focus to it when it appears.
+ * `focus` moves focus to it when it appears, and not again when the page
+ * around it is drawn again: typing in a field under a refusal stays there.
  */
 export function Message({ tone = 'info', title, children, actions, focus, className = '' }: { tone?: MessageTone; title?: ReactNode; children?: ReactNode; actions?: ReactNode; focus?: boolean; className?: string }) {
   const look = messageLook[tone]
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (focus) box.current?.focus() }, [focus])
   return (
     <div
       role={tone === 'err' ? 'alert' : 'status'}
       tabIndex={focus ? -1 : undefined}
-      ref={focus ? (el) => { el?.focus() } : undefined}
+      ref={box}
       className={`settings-fade rounded-[10px] border px-4 py-3 text-sm outline-none ${look.box} ${className}`}
     >
       {title && <b className={`block font-semibold ${look.title}`}>{title}</b>}

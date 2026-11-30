@@ -20,9 +20,56 @@ TMDB again once, in the background, 200 at a time with a two-minute pause betwee
 batches: about 40 minutes for a library of 4,000 titles. Pages never wait for it.
 Until a title is done, its cast members don't link to their titles.
 
+## Libraries and their folders
+
+A server is meant to have one Movies library and one TV Shows library, and each can read
+more than one folder: one per drive, or a folder for 4K copies beside the main one. Movies
+and TV Shows, in the web app and in every app, list what all of a library's folders hold
+together. A movie or a show with files in two folders is one title: a movie's copies are
+versions to pick from when it plays, and a show has the seasons and episodes of both.
+
+Settings › Libraries shows every folder under its library, with how many files it has and
+when it was last scanned.
+
+- **Add a folder.** Choose Movies or TV Shows and the folder on the server. It joins the
+  library that type already has and is scanned at once; the first folder of a type makes
+  the library, and you name it. A folder inside, or around, a folder some library already
+  reads is refused. A library's own page adds a folder to that library, and removes one
+  while another is left. First-run setup takes more than one folder for each as well.
+- **Put a type in one library.** A server set up with two movie libraries or two TV
+  libraries keeps them until you combine them, and until then Movies and TV Shows open only
+  the first of each. Settings › Libraries says so and offers to put that type's folders in
+  one library; you choose which library they join. To move a single folder, use
+  **Move to…** on its row, or drag it onto another library on a wide screen.
+- **Nothing moves until you confirm.** Either way opens a page that says what will change,
+  with counts from your own library, before anything does. Away from home it asks for your
+  password.
+
+Moving a folder into a library of the same kind keeps everyone's watched marks and resume
+points. Where someone has one on both copies of a title, the one further along stays.
+The files keep their downloads, subtitles and skip markers, and nothing on disk is moved
+or renamed. The library left with no folder is removed, with its name, the rows people
+arranged on its page and where requests for it were sent; the library the folders join
+keeps its own. A library moves all its folders together or none: one folder can't leave
+the others behind.
+
+Moving a folder to the other kind (a folder added as TV that holds movies) is different.
+Its files are read again as that kind and matched afresh, so the shows or movies made
+from them leave, and watched marks on them go too: an episode's mark can't follow a movie.
+The page says how many before you confirm. Nothing on disk changes here either.
+
+Removing a folder from a library leaves its files on disk. The titles that were only in
+that folder go, with the watched marks on them; a title with files in another folder
+stays.
+
+If one folder can't be reached, such as a drive that is unplugged, the others are scanned
+as usual. The unreachable folder's files stay in the library as they were, and its row in
+Settings › Libraries says it couldn't be reached and when that was last tried. They play
+again once the drive is back.
+
 ## Scanning
 
-Libraries are scanned at startup, when files change on disk (just the files that changed),
+Every folder is scanned at startup, when files change on disk (just the files that changed),
 every 15 minutes for anything the watcher missed (Settings › Libraries), and on demand from
 the UI.
 

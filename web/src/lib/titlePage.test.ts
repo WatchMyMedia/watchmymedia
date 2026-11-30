@@ -7,6 +7,7 @@ import {
   hasTrackChoice,
   episodeRowState,
   filesSummary,
+  foldersApart,
   historyWords,
   initials,
   planWords,
@@ -19,8 +20,9 @@ import {
   soundOptions,
   subtitleOptions,
   titleVersions,
-  versionLabel,
+  versionLabels,
   versionName,
+  versionNames,
   versionTags,
   yourPlace,
 } from './titlePage'
@@ -64,6 +66,41 @@ describe('versions', () => {
     expect(versionName({ relativePath: 'a.mp4' })).toBe('MP4')
   })
 
+  it('leaves versions with names of their own as they are', () => {
+    expect(versionNames([{ height: 1080, relativePath: 'a.mkv' }])).toEqual(['1080p'])
+    expect(versionNames([{ height: 2160, hdr: 'hdr10', relativePath: 'a.mkv' }, { height: 1080, relativePath: 'b.mkv' }], { folders: true })).toEqual(['4K HDR', '1080p'])
+    expect(versionNames([])).toEqual([])
+  })
+
+  it('numbers versions with the same picture', () => {
+    const film = 'The Long Field (2019)/The Long Field (2019).mkv'
+    const two = [{ height: 1080, relativePath: film, path: `/media/movies/${film}` }, { height: 1080, relativePath: film, path: `/media/movies-4k/${film}` }]
+    expect(versionNames(two)).toEqual(['1080p', '1080p (2)'])
+    expect(versionNames([{ height: 2160, relativePath: 'a.mkv' }, ...two, { height: 1080, relativePath: 'c.mkv' }])).toEqual(['4K', '1080p', '1080p (2)', '1080p (3)'])
+  })
+
+  it('tells them apart by folder for the people who run the server', () => {
+    const film = 'The Long Field (2019)/The Long Field (2019).mkv'
+    const at = (folder: string, inside = film, height = 1080) => ({ height, relativePath: inside, path: `${folder}/${inside}` })
+    expect(versionNames([at('/media/movies'), at('/media/movies-4k')], { folders: true })).toEqual(['1080p in movies', '1080p in movies-4k'])
+    expect(versionNames([at('/mnt/disk1/films'), at('/mnt/disk2/films'), at('/mnt/disk1/films', 'The Long Field (2019)/cut.mkv', 2160)], { folders: true })).toEqual(['1080p in disk1', '1080p in disk2', '4K'])
+    // Two in one folder are numbered there; a Windows path is read the same way.
+    expect(versionNames([at('/media/movies'), at('/media/movies', 'The Long Field (2019)/other.mkv'), at('/media/movies-4k')], { folders: true })).toEqual(['1080p in movies', '1080p in movies (2)', '1080p in movies-4k'])
+    expect(versionNames([{ height: 720, relativePath: 'Film/Film.mkv', path: 'D:\\Movies\\Film\\Film.mkv' }, { height: 720, relativePath: 'Film/Film.mkv', path: 'E:\\Movies\\Film\\Film.mkv' }], { folders: true })).toEqual(['720p in D:', '720p in E:'])
+  })
+
+  it('numbers them when their folders are the same or can’t be told', () => {
+    expect(versionNames([{ height: 1080, relativePath: 'a.mkv', path: '/media/movies/a.mkv' }, { height: 1080, relativePath: 'b.mkv', path: '/media/movies/b.mkv' }], { folders: true })).toEqual(['1080p', '1080p (2)'])
+    expect(versionNames([{ height: 1080, relativePath: 'a.mkv' }, { height: 1080, relativePath: 'a.mkv', path: '/media/movies/a.mkv' }], { folders: true })).toEqual(['1080p', '1080p (2)'])
+  })
+
+  it('names folders by what the others don’t share', () => {
+    expect(foldersApart(['/mnt/disk1/tv', '/mnt/disk2/tv'])).toEqual(['disk1', 'disk2'])
+    expect(foldersApart(['/media/movies', '/media/movies-4k'])).toEqual(['movies', 'movies-4k'])
+    expect(foldersApart(['/a/b', '/a/x/b'])).toEqual(['b', 'x/b'])
+    expect(foldersApart(['/films', '/mnt/nas/films', '/mnt/usb/films'])).toEqual(['films', 'mnt/nas/films', 'mnt/usb/films'])
+  })
+
   it('says the picture and sound in one line, only past the usual', () => {
     const sound = (channels: number, channelLayout?: string) => ({ audio: [{ index: 1, codec: 'truehd', channels, channelLayout, default: true }] }) as never
     expect(qualityLine({ height: 2160, hdr: 'dolbyvision', probe: sound(8, '7.1') })).toBe('In 4K with Dolby Vision and 7.1 sound')
@@ -86,9 +123,12 @@ describe('versions', () => {
     expect(sizeAndRate({ size: 1024 ** 3, durationMs: 1_000_000 })).toBe('1.0 GB · 8.6 Mb/s')
   })
 
-  it('names a version for the Version choice by its picture and size', () => {
-    expect(versionLabel({ height: 2160, hdr: 'hdr10', relativePath: 'a.mkv', size: 21.4 * 1024 ** 3, probe })).toBe('4K HDR · 21 GB')
-    expect(versionLabel({ height: 1080, relativePath: 'a.mp4', size: 1024 ** 3, durationMs: 1_000_000 })).toBe('1080p · 1.0 GB')
+  it('names the versions for the Version choice by their picture and size, telling same-named ones apart', () => {
+    expect(versionLabels([{ height: 2160, hdr: 'hdr10', relativePath: 'a.mkv', size: 21.4 * 1024 ** 3, probe }, { height: 1080, relativePath: 'a.mp4', size: 1024 ** 3, durationMs: 1_000_000 }]))
+      .toEqual(['4K HDR · 21 GB', '1080p · 1.0 GB'])
+    const two = [{ height: 1080, relativePath: 'a.mkv', path: '/media/movies/a.mkv', size: 1024 ** 3 }, { height: 1080, relativePath: 'a.mkv', path: '/media/movies-4k/a.mkv', size: 2 * 1024 ** 3 }]
+    expect(versionLabels(two)).toEqual(['1080p · 1.0 GB', '1080p (2) · 2.0 GB'])
+    expect(versionLabels(two, { folders: true })).toEqual(['1080p in movies · 1.0 GB', '1080p in movies-4k · 2.0 GB'])
   })
 
   it('sums the files for the closed File details', () => {
