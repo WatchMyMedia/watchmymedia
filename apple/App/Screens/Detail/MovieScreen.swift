@@ -350,14 +350,18 @@ private struct MovieView: View {
     }
 }
 
-/// One file of a movie: its title and tags, how it would play here, and
-/// Play this. Tapping the card shows its tracks.
+/// One file of a movie or an episode: its title and tags, how it would play
+/// here (or its file name), and Play this. Tapping the card makes it the one
+/// Play plays, and on a movie shows its tracks. VoiceOver reads the card as
+/// one element, chosen or not, with Play this among its actions.
 struct VersionCard: View {
     let version: MediaVersion
     let planLine: String
     let isDefault: Bool
     let selected: Bool
     var tiled = false
+    /// What tapping the card does, as VoiceOver says it.
+    var hint = "Shows its tracks"
     let onSelect: () -> Void
     let onPlay: () -> Void
 
@@ -381,11 +385,14 @@ struct VersionCard: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
-            .accessibilityHint("Shows its tracks")
+            .accessibilityHint(hint)
             .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityAction(named: "Play this", onPlay)
+            .accessibilityIdentifier("version-\(version.fileID)")
             Button("Play this", action: onPlay)
                 .buttonStyle(SmallGhostButtonStyle())
                 .accessibilityLabel("Play \(version.title)")
+                .accessibilityIdentifier("version-play-\(version.fileID)")
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 14)

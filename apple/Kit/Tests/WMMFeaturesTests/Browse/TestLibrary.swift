@@ -35,6 +35,8 @@ final class TestLibrary: LibraryRepository {
     var relatedGate: (@MainActor () async -> Void)?
     /// Holds a lookup of a title by TMDB id until it returns.
     var tmdbGate: (@MainActor () async -> Void)?
+    /// Changes each season the fake sends, for episodes it doesn't have (two versions of one).
+    var seasonEdit: ((inout SeasonDetail) -> Void)?
     private var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var typedListeners: [UUID: AsyncStream<LibraryChange>.Continuation] = [:]
 
@@ -76,7 +78,9 @@ final class TestLibrary: LibraryRepository {
     func season(showID: Int, number: Int) async throws -> SeasonDetail {
         seasonCalls.append(number)
         try check()
-        return try await fake.season(showID: showID, number: number)
+        var season = try await fake.season(showID: showID, number: number)
+        seasonEdit?(&season)
+        return season
     }
 
     func movie(id: Int) async throws -> MovieDetail {

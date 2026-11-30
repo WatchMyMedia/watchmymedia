@@ -193,7 +193,7 @@ struct LibraryRepositoryTests {
         #expect(pilot.runtimeMin == 47)
         #expect(pilot.aired)
         #expect(pilot.hasFile)
-        #expect(pilot.watch == WatchProgress(positionMs: 2_820_000, durationMs: 2_820_000, completed: true))
+        #expect(pilot.watch == WatchProgress(positionMs: 2_820_000, durationMs: 2_820_000, completed: true, fileID: 4), "with the version the place is in")
         #expect(pilot.watched)
         #expect(pilot.fileID == 4)
         let version = try #require(pilot.versions.first)
