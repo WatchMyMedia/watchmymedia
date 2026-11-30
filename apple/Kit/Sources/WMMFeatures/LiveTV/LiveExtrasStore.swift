@@ -310,9 +310,12 @@ public final class LiveExtrasStore {
         }
     }
 
-    /// iOS's notifications to schedule now: the soonest 64 that haven't come yet.
+    /// iOS's notifications to schedule now: the soonest 64 that haven't come
+    /// yet; none once reminders aren't offered (the person's Live TV was
+    /// switched off), so those already scheduled go.
     public func alerts(limit: Int = 64) -> [LiveReminderAlert] {
-        liveReminderAlerts(reminders, leadMinutes: leadMinutes, now: now(), limit: limit)
+        guard available else { return [] }
+        return liveReminderAlerts(reminders, leadMinutes: leadMinutes, now: now(), limit: limit)
     }
 
     /// Changes whenever the alerts would, so a screen reschedules on it.

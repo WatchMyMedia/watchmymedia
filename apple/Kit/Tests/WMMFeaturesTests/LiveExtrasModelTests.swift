@@ -233,6 +233,18 @@ struct LiveExtrasModelTests {
         #expect(!repository.reminderItems.contains { $0.programmeID == football.id })
     }
 
+    /// An admin switches the person's Live TV off: the reminders already
+    /// scheduled as notifications go with it.
+    @Test func noLiveTVSchedulesNoReminders() async throws {
+        let (repository, store) = try await make(guide(conference: .set))
+        #expect(!store.alerts().isEmpty)
+        repository.offered.allowed = false
+        try await repository.refresh()
+        #expect(!store.available)
+        #expect(store.alerts().isEmpty)
+        #expect(store.alertsKey.isEmpty)
+    }
+
     @Test func remindMeNeedsMoreThanTheLeadTimeAhead() async throws {
         let (repository, store) = try await make()
         let model = await model(repository, store)
