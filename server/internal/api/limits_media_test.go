@@ -646,3 +646,45 @@ func TestLimitsMediaActivity(t *testing.T) {
 		t.Errorf("the admin's cards count %d plays", cards.Plays)
 	}
 }
+
+// A download of a file matched to nothing has no title: saving limits
+// revokes it only when the file is outside them, here once the person
+// hides what has no rating.
+func TestLimitsMediaUnmatchedDownloadOutlivesASave(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	w := seedLimitsWorld(t, srv)
+	res, err := srv.conn.ExecContext(t.Context(), `INSERT INTO media_files (library_id, path, size, mtime, status, parsed, probe, height, width, video_codec, container, duration_ms, added_at, match_status)
+		VALUES (1, '/k/Home Video.mkv', 1000, '2020-01-01T00:00:00.000Z', 'present', '{"kind":"movie"}',
+		'{"container":"matroska","durationMs":5000,"video":[{"codec":"h264","width":1280,"height":720}],"audio":[],"subtitles":[]}',
+		720, 1280, 'h264', 'matroska', 5000, '2026-11-01T10:00:00.000Z', 'unmatched')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, _ := res.LastInsertId()
+	if r := doJSON(t, srv.client, http.MethodPut, srv.URL+"/api/settings/offline", `{"access":"everyone"}`, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("offline access: %d %s", r.StatusCode, r.Body)
+	}
+	client := `"client":{"deviceId":"limits-tablet","name":"Tablet"}`
+	var d OfflineDownload
+	if r := doJSON(t, w.member, http.MethodPost, fmt.Sprintf("%s/api/files/%d/offline", srv.URL, home), `{"profile":`+playProfile+`,`+client+`}`, &d); r.StatusCode != http.StatusCreated {
+		t.Fatalf("downloading the home video: %d %s", r.StatusCode, r.Body)
+	}
+	state := func() OfflineDownload {
+		t.Helper()
+		var sync OfflineSync
+		doJSON(t, w.member, http.MethodPost, srv.URL+"/api/offline/sync", `{"sentAt":"2026-11-30T10:00:00Z",`+client+`}`, &sync)
+		if len(sync.Downloads) != 1 {
+			t.Fatalf("the tablet's downloads: %+v", sync.Downloads)
+		}
+		return sync.Downloads[0]
+	}
+	saveMemberLimits(t, srv, w, `{`+memberFolders(w)+`,"maxQuality":"4K"}`)
+	if got := state(); got.State != offlineReady {
+		t.Errorf("the home video's download after a save that keeps it: %+v", got)
+	}
+	saveMemberLimits(t, srv, w, `{`+memberFolders(w)+`,"hideUnrated":true}`)
+	if got := state(); got.State != offlineRevoked || got.RevokedBy != "access" {
+		t.Errorf("the home video's download once unrated files are hidden: %+v", got)
+	}
+}
