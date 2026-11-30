@@ -115,11 +115,17 @@ public final class SettingsModel {
     /// Why a skip setting could not be saved.
     public private(set) var skipError: String?
 
-    /// This device's quality as the server in use plays it: a saved Automatic is Original on a server that cannot pick the step.
-    public var quality: StreamQuality { preferences.quality.playable(apiLevel: server?.apiLevel) }
+    /// This device's quality as the server in use plays it: a saved Automatic
+    /// is Original on a server that cannot pick the step, and a step above the
+    /// person's highest quality is that quality.
+    public var quality: StreamQuality { preferences.quality.playable(apiLevel: server?.apiLevel).within(qualityCap) }
 
-    /// The qualities to offer, Automatic first where the server can do it.
-    public var qualities: [StreamQuality] { StreamQuality.offered(apiLevel: server?.apiLevel) }
+    /// The qualities to offer, Automatic first where the server can do it,
+    /// and none above the person's highest quality.
+    public var qualities: [StreamQuality] { StreamQuality.offered(apiLevel: server?.apiLevel, cap: qualityCap) }
+
+    /// The highest quality the person may play on the server in use; nil for any.
+    var qualityCap: StreamQuality? { StreamQuality.cap(of: user?.maxQuality, apiLevel: server?.apiLevel) }
 
     /// Under the quality checklist.
     public var qualityNote: String { qualityFootnote(device: facts.family, auto: qualities.contains(.auto)) }

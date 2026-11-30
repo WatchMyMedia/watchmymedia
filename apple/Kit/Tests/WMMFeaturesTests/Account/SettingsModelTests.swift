@@ -55,6 +55,22 @@ import WMMModel
         #expect(label(["CFBundleVersion": "12"]) == "12")
     }
 
+    /// Playback's quality list stops at the person's highest quality, and a
+    /// saved step above it reads as that quality (Playback's row too).
+    @Test func playbackQualityStopsAtThePersonsQuality() {
+        let preferences = FakePreferencesRepository()
+        preferences.setQuality(.uhd)
+        let servers = TestServers()
+        var server = FakeServers.livingRoom
+        server.apiLevel = ServerFeatures.Level.viewingLimits
+        servers.current = SavedServer(server: server, userName: "Robin", signedIn: true, lastUsedAt: .now)
+        let auth = ScriptedAuth(user: User(id: 2, name: "Robin", isAdmin: false, maxQuality: "720p"))
+        let model = SettingsModel(servers: servers, auth: auth, preferences: preferences, facts: facts)
+        #expect(model.qualities == [.auto, .original, .hd, .sd, .low])
+        #expect(model.quality == .hd)
+        #expect(model.hubFacts().playableQuality == .hd)
+    }
+
     @Test func aViewerIsNotCalledAnAdmin() {
         let (model, _) = scripted(user: viewer)
         #expect(model.accountLine == "Living room server")
