@@ -462,3 +462,44 @@ func TestLimitsLibraryFolders(t *testing.T) {
 		t.Errorf("the admin's movie library: path %q, %d folders", admin.Path, len(admin.Folders))
 	}
 }
+
+// A film last played in a version above the person's quality resumes, from
+// Continue watching, in a version they can play.
+func TestLimitsContinueInAPlayableVersion(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	w := seedLimitsWorld(t, srv)
+	ctx := t.Context()
+	res, err := srv.conn.ExecContext(ctx, `INSERT INTO media_files (library_id, path, size, mtime, status, parsed, height, width, video_codec, container, duration_ms, added_at, match_status, movie_id)
+		VALUES (1, '/k/Lantern Kite (2001) 2160p.mkv', 1000, '2020-01-01T00:00:00.000Z', 'present', '{"kind":"movie"}', 2160, 3840, 'hevc', 'matroska', 5000, '2026-11-01T10:00:00.000Z', 'matched', ?)`, w.visibleMovie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uhd, _ := res.LastInsertId()
+	if _, err := srv.conn.ExecContext(ctx, `UPDATE watch_state SET media_file_id = ? WHERE user_id = ? AND item_type = 'movie' AND item_id = ?`, uhd, w.memberID, w.visibleMovie); err != nil {
+		t.Fatal(err)
+	}
+	var st UserLimitsState
+	base := fmt.Sprintf("%s/api/users/%d/limits", srv.URL, w.memberID)
+	doJSON(t, srv.client, http.MethodGet, base, "", &st)
+	body := fmt.Sprintf(`{"allFolders":false,"folderIds":[%d,%d],"ratingBand":"olderKids","maxQuality":"1080p","titles":[],"version":%d}`, w.kidsFolder, w.tvFolder, st.Limits.Version)
+	if r := doJSON(t, srv.client, http.MethodPut, base, body, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("saving: %d %s", r.StatusCode, r.Body)
+	}
+	var cw struct {
+		Items []ContinueItem `json:"items"`
+	}
+	doJSON(t, w.member, http.MethodGet, srv.URL+"/api/watch/continue", "", &cw)
+	found := false
+	for _, it := range cw.Items {
+		if it.MovieID != nil && *it.MovieID == w.visibleMovie {
+			found = true
+			if it.FileID != w.visibleFile {
+				t.Errorf("Continue watching resumes file %d, want the 1080p version %d", it.FileID, w.visibleFile)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("the film left Continue watching: %+v", cw.Items)
+	}
+}
