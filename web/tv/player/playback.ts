@@ -6,7 +6,7 @@ import { requestedPlaylist, resumePlan, timelineOffset } from '../../src/lib/pla
 import type { StillWatchingSession } from '../../src/lib/stillWatching'
 import type { LiveProfile } from '../../src/api/liveTV'
 import { fetchImage, usableTrickplay } from '../../src/lib/trickplay'
-import { call, PlayerError, safeMessage, type ClientInfo, type Decision, type DecisionRequest, type Directive, type PlayerApi, type Preferences, type Profile, type Progress, type Segment, type SubtitlePreferences, type SubtitleSearch, type SubtitleTrack, type UpNext } from './api'
+import { call, PlayerError, safeMessage, type ClientInfo, type Decision, type DecisionRequest, type Directive, type PlayerApi, type Preferences, type Profile, type Progress, type ProgressBody, type Segment, type SubtitlePreferences, type SubtitleSearch, type SubtitleTrack, type UpNext } from './api'
 import { PlaybackFailure, uhd, type Player, type PlayerFailure, type PlayerState, type PlayerUpdate } from './player'
 import { systemClock, type Clock } from './clock'
 import type { Cue } from '../../src/lib/play/vtt'
@@ -14,7 +14,7 @@ import { cueTime } from '../../src/lib/play/cues'
 import { SubtitleTiming, type TimingTarget, type TimingView } from '../../src/lib/play/subtitleTiming'
 import { subtitleTimingSaver } from '../../src/api/subtitleTiming'
 import { SOUND_LEVEL, soundLevel, type SoundLevel, type SoundSetting } from '../../src/lib/sound'
-import { audioWords, automaticStepNote, episodeWords, onlineWords, SLOW_CONNECTION_NOTE, STOPPED_BY_ADMIN, streamPill, SUBTITLE_FAILED_NOTE, AUTOMATIC_SUBTITLE_FAILED, subtitleWords, videoWords, type OptionWords } from './labels'
+import { audioWords, automaticStepNote, episodeWords, onlineWords, GONE_MESSAGE, SLOW_CONNECTION_NOTE, STOPPED_BY_ADMIN, streamPill, SUBTITLE_FAILED_NOTE, AUTOMATIC_SUBTITLE_FAILED, subtitleWords, videoWords, type OptionWords } from './labels'
 import { Scrub, SEND_AFTER_MS, seekStepLabel } from './seek'
 import { STUCK_MESSAGE, StuckWatch } from './stuck'
 import { burnsIn, CueTracks, fetchCueText, trackKey, type SubtitleSize } from './subtitles'
@@ -804,9 +804,35 @@ export class FilePlayback {
   private fail(v: Viewing, error: unknown) {
     v.loading = false
     v.starting = false
+    const status = error instanceof PlayerError ? error.status : undefined
+    // Asked again and refused, or not there: the server may have ended the play (an admin, or limits that hide the
+    // title now) before a heartbeat could say so. One report asks, and the stop shows in its words.
+    if ((status === 403 || status === 404) && v.playId) { this.askWhyStopped(v, error); return }
+    if (status === 404) { this.adminStop(v, GONE_MESSAGE); return }
     v.error = safeMessage(error, 'Playback couldn’t start. Try again.')
     v.failure = failureOf(error)
     this.refresh(0)
+  }
+
+  /** After a refusal mid-play: the play's report gets the server's stop and its words, else the failure stands. */
+  private askWhyStopped(v: Viewing, error: unknown) {
+    const playId = v.playId
+    if (!playId) return
+    const body = { playId, state: 'paused' as const, positionMs: Math.round(this.position(v)), durationMs: Math.round(this.duration(v)) }
+    this.send(async () => {
+      let reply: Progress | undefined
+      let status: number | undefined
+      try { reply = await call<Progress>((signal) => this.progress(v, body, signal), 10_000) }
+      catch (e) { status = e instanceof PlayerError ? e.status : undefined }
+      if (this.viewing !== v || v.stopped || v.adminStopped) return
+      if (reply?.directive?.action === 'stop') this.adminStop(v, reply.directive.message)
+      else if (status === 404 || (error instanceof PlayerError && error.status === 404)) this.adminStop(v, GONE_MESSAGE)
+      else {
+        v.error = safeMessage(error, 'Playback couldn’t start. Try again.')
+        v.failure = failureOf(error)
+        this.refresh(0)
+      }
+    })
   }
 
   private end(state: 'stopped' | 'closed') {
@@ -1056,15 +1082,24 @@ export class FilePlayback {
       ...(v.bufferedMs !== undefined && { bufferedMs: Math.round(v.bufferedMs) }),
       ...v.meter.report(now),
     }
-    const r = v.request
     this.send(async () => {
       try {
-        const reply = await call<Progress>((signal) => r.kind === 'recording'
-          ? this.ctx.api.PUT('/api/live-tv/recordings/{id}/progress', { params: { path: { id: r.recordingId } }, body, signal })
-          : this.ctx.api.PUT('/api/files/{id}/progress', { params: { path: { id: r.fileId } }, body, signal }), 10_000)
+        const reply = await call<Progress>((signal) => this.progress(v, body, signal), 10_000)
         this.onReply(v, reply)
-      } catch { /* The next beat says it again. */ }
+      } catch (error) {
+        // Not there any more (removed, or the person's limits hide it now): it stops, as the server's own stop says.
+        if (error instanceof PlayerError && error.status === 404 && this.viewing === v && !v.stopped && !v.adminStopped) this.adminStop(v, GONE_MESSAGE)
+        // Anything else: the next beat says it again.
+      }
     })
+  }
+
+  /** One progress report of the play. */
+  private progress(v: Viewing, body: ProgressBody, signal: AbortSignal) {
+    const r = v.request
+    return r.kind === 'recording'
+      ? this.ctx.api.PUT('/api/live-tv/recordings/{id}/progress', { params: { path: { id: r.recordingId } }, body, signal })
+      : this.ctx.api.PUT('/api/files/{id}/progress', { params: { path: { id: r.fileId } }, body, signal })
   }
 
   private onReply(v: Viewing, reply: Progress) {
