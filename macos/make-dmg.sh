@@ -22,7 +22,21 @@ cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"
 mkdir -p "$root/dist"
 rm -f "$out"
-hdiutil create -volname WatchMyMedia -srcfolder "$stage" -ov -format UDZO -quiet "$out"
+# hdiutil fails now and then on GitHub's Mac runners ("Resource busy"),
+# with nothing wrong in what it packs: v2.5.0's release job failed here
+# twice after the app was notarised, and -quiet hid why. Try it a few
+# times, with its own words on each failure, before giving up.
+tries=0
+until hdiutil create -volname WatchMyMedia -srcfolder "$stage" -ov -format UDZO "$out"; do
+  tries=$((tries + 1))
+  if [ "$tries" -ge 5 ]; then
+    echo "hdiutil could not make $out after $tries tries" >&2
+    exit 1
+  fi
+  echo "hdiutil failed (try $tries of 5); trying again in $((tries * 10)) s" >&2
+  rm -f "$out"
+  sleep $((tries * 10))
+done
 
 if [ "$IDENTITY" != "-" ]; then
   codesign --force --sign "$IDENTITY" ${CODESIGN_KEYCHAIN:+--keychain "$CODESIGN_KEYCHAIN"} --timestamp "$out"
