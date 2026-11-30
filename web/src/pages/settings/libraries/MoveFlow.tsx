@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
 import { folderMoveQuery, libraryFoldersQuery } from '../../../api/libraryAdmin'
 import { useMoveLibraryFolders } from '../../../api/settings'
@@ -70,7 +70,13 @@ export function MoveFoldersFlow({ into }: { into: number }) {
   // Putting a type in one library moves every folder of its other libraries, as the list has them now.
   const choices = asked.combine && target ? combineChoices(target.type, list) : []
   const folders = asked.combine ? choices.find((c) => c.library.id === into)?.folders ?? [] : asked.folders
-  const plan = useQuery({ ...folderMoveQuery(into, folders), enabled: !done && libraries.isSuccess && !!target && folders.length > 0, placeholderData: keepPreviousData })
+  const plan = useQuery({
+    ...folderMoveQuery(into, folders),
+    enabled: !done && libraries.isSuccess && !!target && folders.length > 0,
+    // Choosing another library to join asks again. The last answer stays on screen meanwhile, so the
+    // choices don't jump; an answer about anything else, such as the move just made, is not shown.
+    placeholderData: (previous) => (asked.combine && previous?.library.type === target?.type ? previous : undefined),
+  })
   const sources = moveSources(folders, list)
   const type = target?.type ?? 'movie'
   const frame: Frame = { tab: 'libraries', steps: MOVE_STEPS, current: done ? 'moved' : 'review' }

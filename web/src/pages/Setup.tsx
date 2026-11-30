@@ -64,9 +64,12 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
     let library = has(type)
     const work = setupWork(type, drafts[type], library)
     setFailedFolder((f) => ({ ...f, [type]: undefined }))
+    // A folder that is in the library now is no longer one of the card's others.
+    const settled = (path: string) => setDrafts((d) => ({ ...d, [type]: { ...d[type], more: (d[type].more ?? []).filter((p) => !samePath(p, path)) } }))
     if (work.create) {
       try {
         library = await create[type].mutateAsync(work.create)
+        settled(work.create.path)
       } catch {
         return 'library'
       }
@@ -75,7 +78,7 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
       if (!library) break
       try {
         await addFolder.mutateAsync({ id: library.id, path })
-        setDrafts((d) => ({ ...d, [type]: { ...d[type], more: (d[type].more ?? []).filter((p) => !samePath(p, path)) } }))
+        settled(path)
       } catch (error) {
         const refusal = libraryRefusal(error, path, 'folder', library.name)
         setFailedFolder((f) => ({ ...f, [type]: { path, message: refusal ? `${refusal.title}. ${refusal.body}` : 'It wasn’t added.' } }))
@@ -322,7 +325,7 @@ function AnotherFolder({ type, path, onPath, onRemove, error, disabled }: { type
         onPath={onPath}
         folder={{ ...folder, check: current, run }}
         error={error}
-        actions={<button type="button" disabled={disabled} onClick={onRemove} className={`${secondaryButton} min-h-[44px]`}>Remove<span className="sr-only"> {path.trim() || 'this folder'}</span></button>}
+        actions={<button type="button" disabled={disabled} onClick={onRemove} className="min-h-[44px] rounded-md border border-line-2 px-3.5 text-sm text-neutral-100 hover:bg-surface-2 disabled:opacity-50">Remove<span className="sr-only"> {path.trim() || 'this folder'}</span></button>}
       >
         {current && !folder.checking && <FolderCheckNote type={type} check={current} platform={server?.platform} install={server?.install} />}
       </FolderField>
