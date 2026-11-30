@@ -65,6 +65,9 @@ private struct LibraryView: View {
     @State private var follow: Task<Void, Never>?
     /// The posters the grid has drawn, which `focusItem` waits for.
     @State private var drawn = DrawnPosters()
+    /// The focused poster and its place, kept in the grid while it has focus
+    /// after it left the library (``gridShown``).
+    @State private var kept: (index: Int, item: BrowseItem)?
 
     private static let columnCount = 7
     /// Between the grid's rows: room for the focused poster to grow and its words to sit under it.
@@ -84,7 +87,17 @@ private struct LibraryView: View {
                     // The grid follows the letters: the letter's row near the top.
                     if let target = model.scrollTargetID { withAnimation { proxy.scrollTo(target, anchor: UnitPoint(x: 0.5, y: 0.32)) } }
                 }
-                .onChange(of: focus) { old, new in focusMoved(from: old, to: new, proxy) }
+                .onChange(of: focus) { old, new in
+                    focusMoved(from: old, to: new, proxy)
+                    let items = model.gridItems
+                    if let new, let at = items.firstIndex(where: { Self.focus(of: $0) == new }) { kept = (at, items[at]) }
+                }
+                // The focused poster left the grid (a title hidden from the person): focus moves to the
+                // poster now in its place, or the last, and the poster it left goes with it.
+                .onChange(of: model.gridItems.map(\.gridID)) { _, ids in
+                    guard let kept, focus == Self.focus(of: kept.item), !ids.contains(kept.item.gridID), !ids.isEmpty else { return }
+                    place(Self.focus(of: model.gridItems[min(kept.index, ids.count - 1)]))
+                }
                 // Home's See all opened the tab: the grid has loaded sorted the row's way, so focus goes to
                 // its first poster, below the tab's own rows.
                 .onChange(of: model.gridJump) { Task { await focusFirstItem(proxy) } }
@@ -294,7 +307,7 @@ private struct LibraryView: View {
                 empty
             } else {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: Self.rowSpacing) {
-                    ForEach(model.gridItems, id: \.gridID) { item in
+                    ForEach(gridShown, id: \.gridID) { item in
                         Button { model.open(item) } label: {
                             // A poster from another server says so in its line ("On Cabin · 2024 · 1 h 46 min").
                             GridPoster(item: item, imageURL: services.library.imageURL(item.posterPath, size: .w500, on: item.server),
@@ -308,7 +321,7 @@ private struct LibraryView: View {
                                 }
                         }
                         .buttonStyle(.borderless)
-                        .focused($focus, equals: item.server == nil ? .item(item.id) : .other(item.cardID))
+                        .focused($focus, equals: Self.focus(of: item))
                         .playPauseCard(.card(item)) { model.open(item) }
                         .contextMenu {
                             TVWatchlistMenuButton(item)
@@ -356,6 +369,20 @@ private struct LibraryView: View {
     }
 
     private var items: [BrowseItem] { model.state.value?.items ?? [] }
+
+    /// A poster's focus: the server in use's by id, another server's by its card.
+    private static func focus(of item: BrowseItem) -> GridFocus { item.server == nil ? .item(item.id) : .other(item.cardID) }
+
+    /// The grid's posters, and the focused one that left them until focus has
+    /// moved to the poster now in its place: taken away with focus on it, it
+    /// left nothing focused.
+    private var gridShown: [BrowseItem] {
+        let items = model.gridItems
+        guard let kept, focus == Self.focus(of: kept.item), !items.contains(where: { $0.gridID == kept.item.gridID }) else { return items }
+        var all = items
+        all.insert(kept.item, at: min(kept.index, all.count))
+        return all
+    }
 
     /// The letter of the poster `id`, from its place in the whole list.
     private func letter(of id: Int) -> String? {

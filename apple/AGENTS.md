@@ -429,6 +429,14 @@ server, and on iPad in both a regular and a compact width.
     until the remote moves it (tvOS 27 simulator: Sign in, Mark watched, Move
     up at the top; `TVUITests/BusyFocusTests.swift`), so a button may disable
     itself while it works.
+  - On Apple TV a focused card or poster taken out of the view tree sends
+    focus where tvOS chooses: from a Home row to the large card at the top
+    (the first screen's default focus), and in the library grid to nothing
+    at all (tvOS 27.2 simulator, a title hidden from the person while
+    focused). Moving focus from `onChange` of the items comes too late. So
+    `ShelfRow` and the grid keep the focused one drawn while it has focus
+    (`ShelfRow.drawn`, `LibraryView.gridShown`), move focus to the one now
+    in its place, and only then let it go.
   - On Apple TV a row that takes Left and Right itself (the player's
     Subtitle timing: Left is Earlier, Right is Later) is a UIKit view
     (`TimingStepper` in `TV/Screens/Player/PlaybackOptions.swift`): its
