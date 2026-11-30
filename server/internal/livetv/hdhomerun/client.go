@@ -93,9 +93,17 @@ func deviceAddress(ip netip.Addr) bool {
 	return ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && ip.IsGlobalUnicast()
 }
 
+// TuneReplyWait is how long a tune waits for the tuner's first reply. A tuner
+// says it can't pick up a channel only once it has given up looking for
+// video: an HDHR4-2US on firmware 20261107 answered "807 No Video Data" about
+// 10 s after the request for a weak antenna channel. At 8 s the wait ended
+// first, and a channel with no signal was reported as a tuner that isn't
+// answering. The JSON requests keep their own 10 s limit (readJSON).
+const TuneReplyWait = 15 * time.Second
+
 var deviceTransport = &http.Transport{
 	Proxy: nil, MaxIdleConns: 8, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second,
-	ResponseHeaderTimeout: 8 * time.Second, MaxResponseHeaderBytes: 16 << 10,
+	ResponseHeaderTimeout: TuneReplyWait, MaxResponseHeaderBytes: 16 << 10,
 	DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil || (port != "80" && port != "5004") {
