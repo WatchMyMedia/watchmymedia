@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { knownLanguage, languageName } from './format'
+import { knownLanguage, languageName, sentence } from './format'
 
 describe('languageName', () => {
   it('names a language, and calls a missing or undetermined one unknown, never "root"', () => {
@@ -15,5 +15,17 @@ describe('languageName', () => {
     expect(knownLanguage('und')).toBeUndefined()
     expect(knownLanguage('')).toBeUndefined()
     expect(knownLanguage(null)).toBeUndefined()
+  })
+})
+
+describe('sentence', () => {
+  it('gives a server’s words a capital and a full stop', () => {
+    expect(sentence('a library involved is being scanned; try again when the scan ends')).toBe('A library involved is being scanned; try again when the scan ends.')
+    expect(sentence(' folder not found ')).toBe('Folder not found.')
+  })
+  it('leaves a sentence that ends already as it ends', () => {
+    expect(sentence('Move all of its folders together.')).toBe('Move all of its folders together.')
+    expect(sentence('still there?')).toBe('Still there?')
+    expect(sentence('')).toBe('')
   })
 })

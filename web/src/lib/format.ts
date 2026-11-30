@@ -44,6 +44,14 @@ export function relativeTime(iso: string | undefined | null): string {
   return `${Math.round(d / 365)} y ago`
 }
 
+/** A server's sentence as one of ours: a capital first, a full stop last. */
+export function sentence(text: string): string {
+  const t = text.trim()
+  if (!t) return t
+  const capital = t[0].toUpperCase() + t.slice(1)
+  return /[.!?…]$/.test(capital) ? capital : `${capital}.`
+}
+
 /** "1 season", "3 seasons". */
 export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`

@@ -101,10 +101,43 @@ export function useUpdateLibrary() {
   })
 }
 
+/** What a change to which titles a library holds makes stale: the libraries, Home, every library's titles and its rows. */
+const TITLES_MOVED = ['libraries', 'home', 'items', 'rows']
+
 export function useDeleteLibrary() {
-  const inv = useInvalidate(['libraries', 'home', 'items', 'rows'])
+  const inv = useInvalidate(TITLES_MOVED)
   return useMutation({
     mutationFn: (id: number) => withConfirm(async () => unwrap(await api.DELETE('/api/libraries/{id}', { params: { path: { id } } })), 'remove this library'),
+    onSuccess: inv,
+  })
+}
+
+/** Adds a folder to a library, which scans it. */
+export function useAddLibraryFolder() {
+  const inv = useInvalidate(['libraries', 'home'])
+  return useMutation({
+    mutationFn: async ({ id, path }: { id: number; path: string }) =>
+      withConfirm(async () => unwrap(await api.POST('/api/libraries/{id}/folders', { params: { path: { id } }, body: { path } })), 'add a folder to this library'),
+    onSuccess: inv,
+  })
+}
+
+/** Takes a folder out of a library: its files leave, and the titles that were only in it. */
+export function useRemoveLibraryFolder() {
+  const inv = useInvalidate(TITLES_MOVED)
+  return useMutation({
+    mutationFn: ({ id, folderId }: { id: number; folderId: number }) =>
+      withConfirm(async () => unwrap(await api.DELETE('/api/libraries/{id}/folders/{folderId}', { params: { path: { id, folderId } } })), 'remove this folder from its library'),
+    onSuccess: inv,
+  })
+}
+
+/** Moves folders into the library `into`, together or not at all, and says what it did. */
+export function useMoveLibraryFolders() {
+  const inv = useInvalidate(TITLES_MOVED)
+  return useMutation({
+    mutationFn: ({ into, folders }: { into: number; folders: number[] }) =>
+      withConfirm(async () => unwrap(await api.POST('/api/libraries/{id}/folders/move', { params: { path: { id: into } }, body: { folders } })), 'move folders to another library'),
     onSuccess: inv,
   })
 }

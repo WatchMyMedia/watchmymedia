@@ -60,6 +60,9 @@ const PATTERNS: Partial<Record<SettingsTab, Pattern[]>> = {
     { path: 'add/*step', kind: 'flow', task: 'add' },
     { path: ':id/edit', kind: 'flow', task: 'edit' },
     { path: ':id/unmatched/*step', kind: 'flow', task: 'unmatched' },
+    // :id is the library the folders move into; which folders is in the search string.
+    { path: ':id/move', kind: 'flow', task: 'move' },
+    { path: ':id/folders/add/*step', kind: 'flow', task: 'add-folder' },
     { path: ':id', kind: 'item', task: 'library' },
   ],
   'live-tv': [

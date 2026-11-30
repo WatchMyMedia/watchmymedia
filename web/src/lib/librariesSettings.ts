@@ -1,9 +1,12 @@
 // The Libraries tab's rules: which step of
-// Add a library an address opens, each library's state in words, what each
-// refusal says, and the unmatched queue's order and outcome.
+// Add a folder an address opens, each library's state in words, what each
+// refusal says, and the unmatched queue's order and outcome. What the hub
+// says of a library's folders, and what moving and removing one says, is
+// libraryFolders.ts.
 
 import { ApiError } from '../api/client'
 import { resolveStep, type FlowStep } from './flowSteps'
+import { sentence } from './format'
 import { libraryLabel, savedScanError, type LibraryType } from './setupRules'
 import type { components } from '../api/schema'
 
@@ -11,14 +14,45 @@ type Library = components['schemas']['Library']
 type PathCheck = components['schemas']['PathCheck']
 type Group = components['schemas']['UnmatchedGroup']
 
-// ── Add a library ────────────────────────────────────────────────────────
+// ── Add a folder ─────────────────────────────────────────────────────────
 
+/** A type's first folder makes its library, so it is named before it is added. */
 export const ADD_STEPS: readonly FlowStep[] = [
-  { key: 'type', label: 'Type' },
+  { key: 'type', label: 'Movies or TV' },
   { key: 'folder', label: 'Folder' },
   { key: 'name', label: 'Name and add', guarded: true },
   { key: 'added', label: 'Added' },
 ]
+
+/** Every later folder of a type joins the library it has: there is nothing to name. */
+export const ADD_FOLDER_STEPS: readonly FlowStep[] = [
+  { key: 'type', label: 'Movies or TV' },
+  { key: 'folder', label: 'Folder', guarded: true },
+  { key: 'added', label: 'Added' },
+]
+
+/** From a library's own page the type is already known. */
+export const ADD_TO_LIBRARY_STEPS: readonly FlowStep[] = ADD_FOLDER_STEPS.slice(1)
+
+/**
+ * The library a new folder of a type joins: the first of its type, the one
+ * Movies or TV Shows opens. Null when the type has none, and the folder
+ * becomes its library.
+ */
+export function joinsLibrary(type: LibraryType | null, libraries: readonly Library[]): Library | null {
+  return (type && libraries.find((l) => l.type === type)) || null
+}
+
+/**
+ * Add a folder's steps. `into` is the library whose page it was opened from.
+ * Before a type is chosen the steps are the shorter ones only when either
+ * choice would join a library.
+ */
+export function addSteps(type: LibraryType | null, libraries: readonly Library[], into?: Library | null): readonly FlowStep[] {
+  if (into) return ADD_TO_LIBRARY_STEPS
+  const joins = type ? !!joinsLibrary(type, libraries) : !!joinsLibrary('movie', libraries) && !!joinsLibrary('tv', libraries)
+  return joins ? ADD_FOLDER_STEPS : ADD_STEPS
+}
 
 export type AddDraft = {
   type: LibraryType | null
@@ -26,8 +60,9 @@ export type AddDraft = {
   /** The last check, for the path it was run on. */
   check: PathCheck | null
   name: string
-  /** Set once the library is added: the flow can't be reopened after. */
-  added: { id: number; name: string; path: string } | null
+  /** Set once the folder is added: the flow can't be reopened after. `id`
+   * and `name` are its library's; `joined` says the library was there before. */
+  added: { id: number; name: string; path: string; joined?: boolean } | null
 }
 
 export function emptyAddDraft(): AddDraft {
@@ -45,24 +80,25 @@ function samePath(a: string, b: string) {
   return clean(a) === clean(b)
 }
 
-export function addStepDone(draft: AddDraft, key: string) {
+export function addStepDone(draft: AddDraft, key: string, steps: readonly FlowStep[] = ADD_STEPS) {
   if (key === 'type') return draft.type !== null
+  // The guarded step is the one that adds: Name and add, or Folder when the folder joins a library.
+  if (key === steps.find((s) => s.guarded)?.key) return draft.added !== null
   if (key === 'folder') return draft.type !== null && folderReady(draft)
-  if (key === 'name') return draft.added !== null
   return false
 }
 
 /**
- * The step an Add a library address opens. Once the library is added it
+ * The step an Add a folder address opens. Once the folder is added it
  * can't be reopened here: its steps open the Added screen, and the flow's
- * own address (or Type) starts a new library (`reset`).
+ * own address (or its first step) starts another (`reset`).
  */
-export function addFlowStep(draft: AddDraft, requested: string | undefined): { step: FlowStep; reset: boolean } {
+export function addFlowStep(draft: AddDraft, requested: string | undefined, steps: readonly FlowStep[] = ADD_STEPS): { step: FlowStep; reset: boolean } {
   if (draft.added) {
-    if (requested === undefined || requested === 'type') return { step: ADD_STEPS[0], reset: true }
-    return { step: ADD_STEPS[3], reset: false }
+    if (requested === undefined || requested === steps[0].key) return { step: steps[0], reset: true }
+    return { step: steps[steps.length - 1], reset: false }
   }
-  return { step: resolveStep(ADD_STEPS, requested, (k) => addStepDone(draft, k)), reset: false }
+  return { step: resolveStep(steps, requested, (k) => addStepDone(draft, k, steps)), reset: false }
 }
 
 /** Choosing a type names the library after it, unless a name was typed. */
@@ -127,40 +163,52 @@ export function possessive(name: string) {
 
 const OVERLAP = /that folder (is inside|holds) the "(.+)" library \((.+)\)/
 
+const REFUSED = {
+  add: { title: 'Couldn’t add the library', nothing: 'Nothing was added.' },
+  folder: { title: 'Couldn’t add the folder', nothing: 'Nothing was added.' },
+  save: { title: 'Couldn’t save', nothing: 'Nothing was changed.' },
+}
+
 /**
  * What a refused add or change says, from the
  * server's status and detail. Null when there is nothing to say: the
- * password dialog was cancelled.
+ * password dialog was cancelled. `folder` is a folder added to the library
+ * named `joins`, which can itself be the one that already covers it.
  */
-export function libraryRefusal(error: unknown, path: string, action: 'add' | 'save'): Refusal | null {
+export function libraryRefusal(error: unknown, path: string, action: keyof typeof REFUSED, joins?: string): Refusal | null {
   if (error instanceof Error && error.name === 'ConfirmationCancelled') return null
-  const nothing = action === 'add' ? 'Nothing was added.' : 'Nothing was changed.'
-  if (error instanceof TypeError) return { title: action === 'add' ? 'Couldn’t add the library' : 'Couldn’t save', body: `The server didn’t answer. ${nothing} Check the connection and try again.` }
+  const { title, nothing } = REFUSED[action]
+  if (error instanceof TypeError) return { title, body: `The server didn’t answer. ${nothing} Check the connection and try again.` }
   if (error instanceof ApiError) {
     const detail = error.message
     if (error.status === 409) {
       const m = OVERLAP.exec(detail)
+      if (m && action === 'folder' && m[2] === joins) {
+        return m[1] === 'is inside'
+          ? { title: `${path} is inside a folder ${joins} already has`, body: `Its files are already in ${joins} through ${m[3]}. Choose a folder no library holds.`, fix: 'folder' }
+          : { title: `${path} holds a folder ${joins} already has`, body: `${m[3]} is inside it, and is read already. Choose a folder no library holds.`, fix: 'folder' }
+      }
       if (m && m[1] === 'is inside') {
         const tail = action === 'add' ? `Choose a folder that no library holds, or change ${possessive(m[2])} folder first.` : 'Choose a folder no library holds.'
         return { title: `${path} is inside another library`, body: `${m[2]} already covers ${m[3]}. ${tail}`, fix: 'folder' }
       }
       if (m) return { title: `${path} holds another library`, body: `${m[2]} is inside it, at ${m[3]}. Choose a folder no library holds, or change ${possessive(m[2])} folder first.`, fix: 'folder' }
-      return { title: `${path} is already a library`, body: 'Choose a folder that no library holds.', fix: 'folder' }
+      return { title: action === 'folder' ? `${path} is already in a library` : `${path} is already a library`, body: 'Choose a folder that no library holds.', fix: 'folder' }
     }
     if (error.status === 422) {
       if (/must be absolute/.test(detail)) return { title: `${path} isn’t a full path`, body: 'Start it from the top of the server’s folders, such as /media/movies or D:\\Movies.', fix: 'folder' }
       if (/not found|not a folder/.test(detail)) {
-        return action === 'add'
-          ? { title: `${path} is no longer there`, body: 'It was found a moment ago. Check the drive is connected, then go back to Folder.', fix: 'folder' }
-          : { title: `${path} wasn’t found on the server`, body: 'Check the spelling, or use Browse to pick it. Nothing was changed.' }
+        return action === 'save'
+          ? { title: `${path} wasn’t found on the server`, body: 'Check the spelling, or use Browse to pick it. Nothing was changed.' }
+          : { title: `${path} is no longer there`, body: action === 'add' ? 'It was found a moment ago. Check the drive is connected, then go back to Folder.' : 'It was found a moment ago. Check the drive is connected, then check the folder again.', fix: 'folder' }
       }
     }
     if (error.status === 404) return { title: 'This library isn’t here any more', body: 'Someone may have removed it. Go back to Libraries.' }
     if (error.status === 429) return { title: 'Too many tries', body: `Wait ${error.retryAfter} seconds and try again. ${nothing}` }
-    const said = detail && !detail.startsWith('Request failed with status') ? `${detail[0].toUpperCase()}${detail.slice(1).replace(/\.?$/, '.')} ` : ''
-    return { title: action === 'add' ? 'Couldn’t add the library' : 'Couldn’t save', body: `${said}${nothing} Try again.` }
+    const said = detail && !detail.startsWith('Request failed with status') ? `${sentence(detail)} ` : ''
+    return { title, body: `${said}${nothing} Try again.` }
   }
-  return { title: action === 'add' ? 'Couldn’t add the library' : 'Couldn’t save', body: `${nothing} Try again.` }
+  return { title, body: `${nothing} Try again.` }
 }
 
 /** Why Scan or Match didn't start. */
@@ -180,7 +228,7 @@ export function removeRefusal(error: unknown, name: string): Refusal | null {
   if (error instanceof ApiError && error.status === 404) return { title: `${name} is already gone`, body: 'Someone else removed it. Nothing more to do.', gone: true }
   if (error instanceof ApiError && error.status === 429) return { title: `Couldn’t remove ${name}`, body: `Too many tries. Wait ${error.retryAfter} seconds and try again. Nothing was removed.` }
   if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.message && !error.message.startsWith('Request failed')) {
-    return { title: `Couldn’t remove ${name}`, body: `${error.message.replace(/\.?$/, '.')} Nothing was removed.` }
+    return { title: `Couldn’t remove ${name}`, body: `${sentence(error.message)} Nothing was removed.` }
   }
   return { title: `Couldn’t remove ${name}`, body: 'The server didn’t answer and nothing was removed. Try again.' }
 }
@@ -200,6 +248,9 @@ export function libraryState(lib: Library, live: LiveActivity = {}): LibraryStat
   if (live.scan || lib.scan) return { tone: 'now', label: 'Scanning' }
   if (live.match || lib.match) return { tone: 'now', label: 'Matching' }
   if (live.lastScan?.failed?.error || savedScanError(lib, false, live.lastScan)) return { tone: 'err', label: 'Scan failed' }
+  // A scan fails only when none of the folders could be read; one that couldn't keeps its own error.
+  const unreachable = (lib.folders ?? []).filter((f) => f.lastScanError).length
+  if (unreachable > 0) return { tone: 'err', label: `${counted(unreachable, 'folder')} can’t be reached` }
   if (lib.unmatchedCount > 0) return { tone: 'warn', label: `${lib.unmatchedCount.toLocaleString()} unmatched` }
   if (lib.pendingCount > 0) return { tone: 'off', label: `${lib.pendingCount.toLocaleString()} waiting to match` }
   if (!lib.lastScannedAt) return { tone: 'off', label: 'Not scanned yet' }
@@ -251,7 +302,8 @@ export function nextScanIn(minutes: number) {
 
 type Removal = components['schemas']['LibraryRemoval']
 
-function n(count: number, one: string, many = `${one}s`) {
+/** "1 folder", "3 folders", "2 people". */
+export function counted(count: number, one: string, many = `${one}s`) {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`
 }
 
@@ -261,8 +313,9 @@ function n(count: number, one: string, many = `${one}s`) {
  * them. What goes is the titles and everyone's watched marks and resume
  * points on them.
  */
-export function removalWords(lib: Pick<Library, 'type' | 'path'>, r: Removal | undefined) {
-  const stays = [`Every file in ${lib.path}. Nothing on disk is touched.`]
+export function removalWords(lib: Pick<Library, 'type' | 'path' | 'folders'>, r: Removal | undefined) {
+  const folders = lib.folders?.length ?? 1
+  const stays = [`Every file in ${folders > 1 ? `its ${folders.toLocaleString()} folders` : lib.path}. Nothing on disk is touched.`]
   if (!r) {
     return {
       stays: [...stays, 'Plays in Activity history, with their titles and pictures.'],
@@ -277,13 +330,13 @@ export function removalWords(lib: Pick<Library, 'type' | 'path'>, r: Removal | u
   const titles = count === 0
     ? `Its list of files. None of them is matched to a ${lib.type === 'tv' ? 'show' : 'movie'} yet.`
     : lib.type === 'tv'
-      ? `Matches and details for its ${n(r.shows, 'show')} and ${n(r.episodes, 'episode')}.`
-      : `Matches and details for its ${n(r.movies, 'movie')}.`
+      ? `Matches and details for its ${counted(r.shows, 'show')} and ${counted(r.episodes, 'episode')}.`
+      : `Matches and details for its ${counted(r.movies, 'movie')}.`
   const marks = r.watched + r.inProgress === 0
     ? 'Nobody has watched marks or resume points on them.'
-    : `${n(r.watched, 'watched mark')} and ${n(r.inProgress, 'resume point')}, across ${n(r.people, 'person', 'people')}.`
+    : `${counted(r.watched, 'watched mark')} and ${counted(r.inProgress, 'resume point')}, across ${counted(r.people, 'person', 'people')}.`
   return {
-    stays: [...stays, r.playsKept > 0 ? `${n(r.playsKept, 'play')} in Activity history, with their titles and pictures.` : 'Activity history. It has no plays from this library.'],
+    stays: [...stays, r.playsKept > 0 ? `${counted(r.playsKept, 'play')} in Activity history, with their titles and pictures.` : 'Activity history. It has no plays from this library.'],
     deleted: [titles.replace(/^The 1 (show|movie)’/, 'The 1 $1’s'), marks, 'The rows people arranged for this library. Lists made from it move to Home.'],
   }
 }
