@@ -269,6 +269,7 @@ func registerRows(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		items = browseItemsInLimits(ctx, items)
 		unmatched, err := unmatchedItems(ctx, deps, lib, false)
 		if err != nil {
 			return nil, err

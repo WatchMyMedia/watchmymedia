@@ -122,6 +122,59 @@ func (q *Queries) GetShowFileStats(ctx context.Context, showID int64) (GetShowFi
 	return i, err
 }
 
+const listMovieFileRefs = `-- name: ListMovieFileRefs :many
+SELECT f.movie_id, f.id, f.path, f.height
+FROM media_files f INDEXED BY media_files_movie_idx
+WHERE f.movie_id IN (/*SLICE:ids*/?) AND f.status = 'present'
+`
+
+type ListMovieFileRefsRow struct {
+	MovieID *int64 `json:"movie_id"`
+	ID      int64  `json:"id"`
+	Path    string `json:"path"`
+	Height  *int64 `json:"height"`
+}
+
+// Some movies' present files, with what a person's limits read from each,
+// to count the versions a person with limits is offered.
+func (q *Queries) ListMovieFileRefs(ctx context.Context, ids []*int64) ([]ListMovieFileRefsRow, error) {
+	query := listMovieFileRefs
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMovieFileRefsRow{}
+	for rows.Next() {
+		var i ListMovieFileRefsRow
+		if err := rows.Scan(
+			&i.MovieID,
+			&i.ID,
+			&i.Path,
+			&i.Height,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMovieItems = `-- name: ListMovieItems :many
 SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overview, m.runtime_min, m.genres, m.rating,
     m.poster_path, m.backdrop_path, m.content_rating,
@@ -763,6 +816,62 @@ func (q *Queries) ListSeasonFiles(ctx context.Context, seasonID int64) ([]ListSe
 			&i.MediaFile.DvProfile,
 			&i.MediaFile.ExtraKind,
 			&i.MediaFile.ExtraOf,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listShowFileRefs = `-- name: ListShowFileRefs :many
+SELECT e.id AS episode_id, e.season_id, f.id, f.path, f.height, f.size, f.hdr, f.added_at
+FROM episodes e
+CROSS JOIN episode_files ef ON ef.episode_id = e.id
+CROSS JOIN media_files f ON f.id = ef.media_file_id
+WHERE e.show_id = ? AND f.status = 'present'
+`
+
+type ListShowFileRefsRow struct {
+	EpisodeID int64  `json:"episode_id"`
+	SeasonID  int64  `json:"season_id"`
+	ID        int64  `json:"id"`
+	Path      string `json:"path"`
+	Height    *int64 `json:"height"`
+	Size      int64  `json:"size"`
+	Hdr       string `json:"hdr"`
+	AddedAt   string `json:"added_at"`
+}
+
+// A show's present episode files, one row per episode a file holds, with
+// what a person's limits read from each file and what the show page counts
+// from it. For a person with limits the page is worked out from these in
+// Go, file by file, where the queries above count every file. From the
+// show's own episodes: CROSS JOIN keeps SQLite from starting at the files.
+func (q *Queries) ListShowFileRefs(ctx context.Context, showID int64) ([]ListShowFileRefsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listShowFileRefs, showID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListShowFileRefsRow{}
+	for rows.Next() {
+		var i ListShowFileRefsRow
+		if err := rows.Scan(
+			&i.EpisodeID,
+			&i.SeasonID,
+			&i.ID,
+			&i.Path,
+			&i.Height,
+			&i.Size,
+			&i.Hdr,
+			&i.AddedAt,
 		); err != nil {
 			return nil, err
 		}
