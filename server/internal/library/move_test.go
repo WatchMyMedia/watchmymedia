@@ -504,6 +504,7 @@ func TestMoveKnowsEveryColumnThatNamesATitle(t *testing.T) {
 		"show_cast.show_id":             "goes with the folded show; the kept one has its own",
 		"show_tags.show_id":             "goes with the folded show; the kept one has its own",
 		"shows.library_id":              "MoveLibraryShows",
+		"user_visible_titles.item_id":   "derived from the library: access rebuilds it after library.changed, and a title it doesn't know yet is absent",
 		"watch_guards.item_id":          "watchstate.Fold",
 		"watch_state.item_id":           "watchstate.Fold",
 	}
