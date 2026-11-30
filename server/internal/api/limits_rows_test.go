@@ -447,3 +447,96 @@ func TestLimitsLists(t *testing.T) {
 		}
 	}
 }
+
+// Requests offer someone with limits nothing they can't see: a hidden
+// library title isn't a search result, isn't looked up or asked for, and
+// leaves their own requests; with a rating limit TMDB's titles, which come
+// without ratings, aren't offered at all.
+func TestLimitsRequests(t *testing.T) {
+	t.Parallel()
+	tmdb := withTMDB(t)
+	srv := newTestServerWith(t, func(d *Deps) { tmdb(d); withIntegrations(d) })
+	harborLights(t, srv) // Heat (1995), TMDB 949, in the movie library's /m
+	member, account := securityTestUser(t, srv, "limited")
+	var tvFolder int64
+	if err := srv.conn.QueryRowContext(t.Context(), `SELECT f.id FROM library_folders f JOIN libraries l ON l.id = f.library_id WHERE l.type = 'tv'`).Scan(&tvFolder); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []struct{ user, tmdbID int64 }{{account.ID, 949}, {account.ID, 950}, {1, 950}} {
+		if _, err := srv.q.CreateRequest(t.Context(), db.CreateRequestParams{UserID: r.user, MediaType: "movie", TmdbID: r.tmdbID, Title: "Heat", Seasons: "[]"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	limits := fmt.Sprintf("%s/api/users/%d/limits", srv.URL, account.ID)
+	save := func(body string) {
+		t.Helper()
+		var st UserLimitsState
+		doJSON(t, srv.client, http.MethodGet, limits, "", &st)
+		version := int64(0)
+		if st.Limits != nil {
+			version = st.Limits.Version
+		}
+		body = strings.Replace(body, "}", fmt.Sprintf(`,"version":%d}`, version), 1)
+		if r := doJSON(t, srv.client, http.MethodPut, limits, body, nil); r.StatusCode != http.StatusOK {
+			t.Fatalf("saving %s: %d %s", body, r.StatusCode, r.Body)
+		}
+	}
+	tmdbIDs := func(path string, header ...string) []int64 {
+		var out struct {
+			Items []struct {
+				TMDBID int64 `json:"tmdbId"`
+			} `json:"items"`
+		}
+		doJSON(t, srv.client, http.MethodGet, srv.URL+path, "", &out, header...)
+		if len(header) == 0 {
+			out.Items = nil
+			doJSON(t, member, http.MethodGet, srv.URL+path, "", &out)
+		}
+		var ids []int64
+		for _, it := range out.Items {
+			ids = append(ids, it.TMDBID)
+		}
+		return ids
+	}
+
+	// The movie library's folder left out: Heat (1995) is hidden.
+	save(fmt.Sprintf(`{"allFolders":false,"folderIds":[%d],"titles":[]}`, tvFolder))
+	if got := tmdbIDs("/api/requests/search?q=heat"); !slices.Equal(got, []int64{950}) {
+		t.Errorf("search with Heat (1995) hidden: %v", got)
+	}
+	if got := tmdbIDs("/api/requests/mine"); !slices.Equal(got, []int64{950}) {
+		t.Errorf("the member's requests with Heat (1995) hidden: %v", got)
+	}
+	hidden := doJSON(t, member, http.MethodGet, srv.URL+"/api/requests/lookup?mediaType=movie&tmdbId=949", "", nil)
+	missing := doJSON(t, member, http.MethodGet, srv.URL+"/api/requests/lookup?mediaType=movie&tmdbId=12345", "", nil)
+	if hidden.StatusCode != http.StatusNotFound || string(hidden.Body) != string(missing.Body) {
+		t.Errorf("looking up a hidden title: %d %s; one TMDB lacks: %d %s", hidden.StatusCode, hidden.Body, missing.StatusCode, missing.Body)
+	}
+	if r := doJSON(t, member, http.MethodGet, srv.URL+"/api/requests/lookup?mediaType=movie&tmdbId=603", "", nil); r.StatusCode != http.StatusOK {
+		t.Errorf("looking up a title the library lacks: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, member, http.MethodPost, srv.URL+"/api/requests", `{"mediaType":"movie","tmdbId":949}`, nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("asking for a hidden title: %d %s", r.StatusCode, r.Body)
+	}
+
+	// A rating limit: nothing from TMDB, and of their requests only the one
+	// for Heat (1995), which has no rating and so is theirs to see.
+	save(`{"allFolders":true,"ratingBand":"teens","titles":[]}`)
+	if got := tmdbIDs("/api/requests/search?q=heat"); len(got) != 0 {
+		t.Errorf("search with a rating limit: %v", got)
+	}
+	if r := doJSON(t, member, http.MethodGet, srv.URL+"/api/requests/lookup?mediaType=movie&tmdbId=603", "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("looking up with a rating limit: %d %s", r.StatusCode, r.Body)
+	}
+	if got := tmdbIDs("/api/requests/mine"); !slices.Equal(got, []int64{949}) {
+		t.Errorf("the member's requests with a rating limit: %v", got)
+	}
+	if r := doJSON(t, member, http.MethodPost, srv.URL+"/api/requests", `{"mediaType":"movie","tmdbId":603}`, nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("asking for a title outside the library with a rating limit: %d %s", r.StatusCode, r.Body)
+	}
+
+	// Seeing as the member leaves out the admin's own requests.
+	if got := tmdbIDs("/api/requests/mine", viewAsHeader, strconv.FormatInt(account.ID, 10)); len(got) != 0 {
+		t.Errorf("requests seen as the member: %v", got)
+	}
+}
