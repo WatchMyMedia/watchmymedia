@@ -108,6 +108,7 @@ func seedLimitsWorld(t *testing.T, srv *testEnv) limitsWorld {
 	exec(`INSERT INTO show_follows (user_id, tmdb_id, title) VALUES (?, ?, 'Harbour Lights'), (?, ?, 'Zebrahidden Harbour')`, w.memberID, 9701, w.memberID, w.hiddenShowTMDB)
 	seedLimitsRows(t, srv, w)
 
+	seedLimitsTitles(t, srv, w)
 	path := fmt.Sprintf("%s/api/users/%d/limits", srv.URL, w.memberID)
 	body := fmt.Sprintf(`{"allFolders":false,"folderIds":[%d,%d],"ratingBand":"olderKids","titles":[]}`, w.kidsFolder, w.tvFolder)
 	if r := doJSON(t, srv.client, http.MethodPut, path, body, nil); r.StatusCode != http.StatusOK {
@@ -206,29 +207,7 @@ func (w limitsWorld) extraReads() []string {
 // fixed; the test fails both for a leak not listed here and for a route
 // listed here that no longer leaks, so the list stays true. It is empty
 // before limits can be set from the web.
-var knownLeaks = map[string]bool{
-	"/api/libraries/1/items?sort=added": true,
-	"/api/libraries/1/movies": true,
-	"/api/libraries/1/unmatched": true,
-	"/api/libraries/2/files": true,
-	"/api/libraries/2/items": true,
-	"/api/libraries/2/shows": true,
-	"/api/movies?tmdbId=9602": true,
-	"/api/search?q=zebra": true,
-	"/api/search?q=zebrahidden": true,
-	"/api/shows?tmdbId=9702": true,
-	"getFile": true,
-	"getMovie": true,
-	"getMovieRelated": true,
-	"getSeason": true,
-	"getShow": true,
-	"getShowRelated": true,
-	"listLibraryFiles": true,
-	"listLibraryItems": true,
-	"listMovies": true,
-	"listUnmatchedGroups": true,
-	"search": true,
-}
+var knownLeaks = map[string]bool{}
 
 // The leak test: a member with limits walks every read in the API's own
 // description, and an admin seeing the server as them does the same, and
@@ -264,7 +243,7 @@ func TestLimitsLeak(t *testing.T) {
 				}
 			}
 		}
-		for _, path := range w.extraReads() {
+		for _, path := range append(w.extraReads(), w.titleReads()...) {
 			got := doJSON(t, c, http.MethodGet, srv.URL+path, "", nil, header...)
 			body := strings.ToLower(string(got.Body))
 			if strings.Contains(body, leakMarker) || strings.Contains(body, strings.ToLower(heatMarker)) {

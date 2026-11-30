@@ -5,6 +5,9 @@ import (
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"watchmymedia/server/internal/access"
+	"watchmymedia/server/internal/db"
 )
 
 // TMDBLookupInput names a title by its TMDB id.
@@ -40,6 +43,8 @@ func registerTitlesByTMDB(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// A copy the person can't see is not in the library for them.
+		rows = access.Filter(access.From(ctx), rows, func(m db.Movie) (string, int64) { return access.KindMovie, m.ID })
 		res := &SearchResults{Movies: make([]Movie, 0, len(rows)), Shows: []Show{}, Episodes: []SearchEpisode{}}
 		for _, m := range rows {
 			res.Movies = append(res.Movies, movieFromDB(m))
@@ -65,6 +70,7 @@ func registerTitlesByTMDB(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		rows = access.Filter(access.From(ctx), rows, func(s db.Show) (string, int64) { return access.KindShow, s.ID })
 		res := &SearchResults{Movies: []Movie{}, Shows: make([]Show, 0, len(rows)), Episodes: []SearchEpisode{}}
 		for _, s := range rows {
 			res.Shows = append(res.Shows, showFromDB(s))

@@ -479,6 +479,7 @@ func (m *Sessions) StopMatching(source, channel, reason string) {
 		<-s.done
 	}
 }
+
 // StopUser stops one person's sessions, as when their own Live TV switch
 // is turned off.
 func (m *Sessions) StopUser(userID int64, reason string) {

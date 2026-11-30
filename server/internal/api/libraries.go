@@ -3,11 +3,14 @@ package api
 import (
 	"context"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/library"
 	"watchmymedia/server/internal/metadata"
 	"watchmymedia/server/internal/scanner"
 )
@@ -86,6 +89,13 @@ func registerLibraries(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// A person with limits counts the files of each folder they can see.
+		var seenPaths map[int64][]string
+		if v := access.From(ctx); v.Limited() && in.FolderCounts {
+			if seenPaths, err = presentPathsSeen(ctx, deps, v); err != nil {
+				return nil, err
+			}
+		}
 		// Every library's folders in one query.
 		all, err := deps.Queries.ListFolders(ctx)
 		if err != nil {
@@ -99,7 +109,10 @@ func registerLibraries(h huma.API, deps Deps) {
 		out.Body.Items = make([]Library, 0, len(rows))
 		for _, r := range rows {
 			var perFolder map[string]int64
-			if in.FolderCounts {
+			switch {
+			case seenPaths != nil:
+				perFolder = pathsByFolder(folders[r.ID], seenPaths[r.ID])
+			case in.FolderCounts:
 				if perFolder, err = folderFileCounts(ctx, deps, r, folders[r.ID], counts[r.ID].present); err != nil {
 					return nil, err
 				}
@@ -170,6 +183,9 @@ type statusCounts struct{ present, missing, pending, unmatched int64 }
 
 // fileStatusCounts counts each library's present and missing files.
 func fileStatusCounts(ctx context.Context, deps Deps) (map[int64]statusCounts, error) {
+	if v := access.From(ctx); v.Limited() {
+		return fileCountsSeen(ctx, deps, v, false)
+	}
 	rows, err := deps.Queries.CountMediaFilesByStatus(ctx)
 	if err != nil {
 		return nil, err
@@ -190,6 +206,9 @@ func fileStatusCounts(ctx context.Context, deps Deps) (map[int64]statusCounts, e
 
 // fileCounts adds the files still to match to fileStatusCounts.
 func fileCounts(ctx context.Context, deps Deps) (map[int64]statusCounts, error) {
+	if v := access.From(ctx); v.Limited() {
+		return fileCountsSeen(ctx, deps, v, true)
+	}
 	out, err := fileStatusCounts(ctx, deps)
 	if err != nil {
 		return nil, err
@@ -209,6 +228,89 @@ func fileCounts(ctx context.Context, deps Deps) (map[int64]statusCounts, error) 
 		out[r.LibraryID] = c
 	}
 	return out, nil
+}
+
+// fileCountsSeen is fileStatusCounts for a person with limits, and with
+// toMatch fileCounts: only the files they can see are counted. A present
+// file is asked for by id in their view, so no file's row is read but a
+// missing one's.
+func fileCountsSeen(ctx context.Context, deps Deps, v *access.Viewer, toMatch bool) (map[int64]statusCounts, error) {
+	keys, err := deps.Queries.ListFileStatusKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var missing []int64
+	for _, k := range keys {
+		if k.Status == "missing" {
+			missing = append(missing, k.ID)
+		}
+	}
+	seen, err := missingFilesSeen(ctx, deps, v, missing)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]statusCounts{}
+	for _, k := range keys {
+		c := out[k.LibraryID]
+		switch {
+		case k.Status == "present" && v.PresentFile(k.ID):
+			c.present++
+		case k.Status == "missing" && seen[k.ID]:
+			c.missing++
+		}
+		out[k.LibraryID] = c
+	}
+	if !toMatch {
+		return out, nil
+	}
+	matching, err := deps.Queries.ListFilesToMatchKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range matching {
+		if !v.PresentFile(k.ID) {
+			continue
+		}
+		c := out[k.LibraryID]
+		if k.MatchStatus == metadata.StatusPending {
+			c.pending++
+		} else {
+			c.unmatched++
+		}
+		out[k.LibraryID] = c
+	}
+	return out, nil
+}
+
+// presentPathsSeen are the paths of each library's present files that v
+// can see, for counting them by folder.
+func presentPathsSeen(ctx context.Context, deps Deps, v *access.Viewer) (map[int64][]string, error) {
+	files, err := deps.Queries.ListPresentFileFolders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64][]string{}
+	for _, f := range files {
+		if v.PresentFile(f.ID) {
+			out[f.LibraryID] = append(out[f.LibraryID], f.Path)
+		}
+	}
+	return out, nil
+}
+
+// pathsByFolder counts paths by the one of folders they are in, as
+// folderFileCounts does.
+func pathsByFolder(folders []db.LibraryFolder, paths []string) map[string]int64 {
+	roots := make([]string, len(folders))
+	counts := make(map[string]int64, len(folders))
+	for i, f := range folders {
+		roots[i] = filepath.Clean(f.Path)
+		counts[roots[i]] = 0
+	}
+	for _, p := range paths {
+		counts[library.RootOf(roots, p)]++
+	}
+	return counts
 }
 
 func libraryFromDB(deps Deps, r db.Library, c statusCounts, folders []LibraryFolder) Library {

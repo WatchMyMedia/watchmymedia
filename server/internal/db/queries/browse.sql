@@ -231,6 +231,25 @@ JOIN media_files f ON f.id = ef.media_file_id AND f.status = 'present'
 JOIN episodes e ON e.id = ef.episode_id
 WHERE e.show_id = ?;
 
+-- name: ListShowFileRefs :many
+-- A show's present episode files, one row per episode a file holds, with
+-- what a person's limits read from each file and what the show page counts
+-- from it. For a person with limits the page is worked out from these in
+-- Go, file by file, where the queries above count every file. From the
+-- show's own episodes: CROSS JOIN keeps SQLite from starting at the files.
+SELECT e.id AS episode_id, e.season_id, f.id, f.path, f.height, f.size, f.hdr, f.added_at
+FROM episodes e
+CROSS JOIN episode_files ef ON ef.episode_id = e.id
+CROSS JOIN media_files f ON f.id = ef.media_file_id
+WHERE e.show_id = ? AND f.status = 'present';
+
+-- name: ListMovieFileRefs :many
+-- Some movies' present files, with what a person's limits read from each,
+-- to count the versions a person with limits is offered.
+SELECT f.movie_id, f.id, f.path, f.height
+FROM media_files f INDEXED BY media_files_movie_idx
+WHERE f.movie_id IN (sqlc.slice(ids)) AND f.status = 'present';
+
 -- name: ListMoviesByTMDB :many
 -- Every library's copy of a movie with a present file, first library
 -- first, for an app that shows one card for a title on several servers.

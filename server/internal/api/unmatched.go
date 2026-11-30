@@ -14,6 +14,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/library"
 	"watchmymedia/server/internal/metadata"
@@ -297,7 +298,11 @@ func inChunks(ids []int64, fn func([]int64) error) error {
 
 // buildUnmatchedGroups groups files by the folder that names them (or, for
 // files named on their own, by the parsed title) and by what is wrong.
+// For a person with limits it leaves out the files they can't see: those
+// outside their folders or quality, those of a show they can't see, and,
+// when they hide titles with no rating, every other unmatched file.
 func buildUnmatchedGroups(ctx context.Context, q *db.Queries, lib db.Library, rows []db.ListFilesNeedingMatchRow, overrides []db.MatchOverride) ([]UnmatchedGroup, error) {
+	v := access.From(ctx)
 	// A folder is named from the one of the library's folders it is in, so
 	// one show's folder on two drives is one group.
 	roots, err := library.Roots(ctx, q, lib)
@@ -345,6 +350,9 @@ func buildUnmatchedGroups(ctx context.Context, q *db.Queries, lib db.Library, ro
 	byKey := map[string]*UnmatchedGroup{}
 	var order []*UnmatchedGroup
 	for _, r := range rows {
+		if !v.FileAllowed(r.Path, r.Height) {
+			continue
+		}
 		var g parser.Guess
 		_ = json.Unmarshal([]byte(r.Parsed), &g)
 		rel := metadata.RelPath(library.RootOf(roots, r.Path), r.Path)
@@ -364,6 +372,11 @@ func buildUnmatchedGroups(ctx context.Context, q *db.Queries, lib db.Library, ro
 			if s != nil {
 				kind, show = GroupEpisodes, s
 			}
+		}
+		// Files under a show have its rating; others have none, and
+		// follow the no-rating switch.
+		if (show != nil && !v.Show(show.ID)) || (show == nil && !v.File(r.Path, r.Height, 0, 0)) {
+			continue
 		}
 		name := folder
 		if name == "" {
