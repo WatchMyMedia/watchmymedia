@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/growing"
+	"watchmymedia/server/internal/livetv"
 	"watchmymedia/server/internal/livetv/dvr"
 	"watchmymedia/server/internal/memo"
 	"watchmymedia/server/internal/playback"
@@ -40,7 +42,7 @@ func registerRecordingPlayback(h huma.API, deps Deps) {
 		if deps.Recordings == nil || deps.LiveTV == nil {
 			return huma.Error503ServiceUnavailable("Live TV recording is unavailable")
 		}
-		if !deps.LiveTV.Allowed(ctx, u.IsAdmin) {
+		if !deps.LiveTV.Allowed(ctx, liveAdmin(ctx, deps, u)) {
 			return huma.Error403Forbidden("Live TV is unavailable to this account")
 		}
 		return nil
@@ -52,9 +54,17 @@ func registerRecordingPlayback(h huma.API, deps Deps) {
 		if err := viewer(ctx); err != nil {
 			return nil, err
 		}
+		// A recording outside the person's limits is not found, before
+		// anything says whether it would play.
+		if r, err := deps.Recordings.Get(ctx, in.ID, livetv.Owner{}); err != nil || !recordingSeen(ctx, deps, r, "") {
+			return nil, recordingError(cmp.Or(err, dvr.ErrMissing))
+		}
 		src, err := deps.Recordings.Source(ctx, in.ID)
 		if err != nil {
 			return nil, recordingError(err)
+		}
+		if !recordingSeen(ctx, deps, src.Recording, src.Path) {
+			return nil, recordingError(dvr.ErrMissing)
 		}
 		if src.Recording.MediaFileID != nil && src.Recording.State != "recording" {
 			return startFilePlayback(ctx, deps, &PlaybackInput{ID: *src.Recording.MediaFileID, Body: in.Body})
@@ -102,6 +112,9 @@ func registerRecordingPlayback(h huma.API, deps Deps) {
 		request.StartMs = &startMs
 		// Growing recordings always use HLS, even when a client accepts MPEG-TS.
 		request.Profile.Containers = nil
+		if len(info.Video) > 0 {
+			request.Profile = capToViewer(ctx, int64(info.Video[0].Height), request.Profile)
+		}
 		if request.Quality == playback.QualityAuto {
 			request.Profile = playback.StepByID("1080").Cap(request.Profile)
 		}
@@ -180,6 +193,13 @@ func registerRecordingPlayback(h huma.API, deps Deps) {
 			return nil, err
 		}
 		u, _ := currentUser(ctx)
+		r, err := deps.Recordings.Get(ctx, in.ID, liveOwner(u))
+		if err != nil {
+			return nil, recordingError(err)
+		}
+		if !recordingSeen(ctx, deps, r, "") {
+			return nil, recordingError(dvr.ErrMissing)
+		}
 		if err := deps.Recordings.ReportProgress(ctx, u.ID, in.ID, in.Body.PositionMs, in.Body.DurationMs); err != nil {
 			return nil, recordingError(err)
 		}

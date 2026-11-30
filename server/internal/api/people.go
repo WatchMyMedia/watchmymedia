@@ -135,6 +135,10 @@ func personDetail(ctx context.Context, deps Deps, personID int64) (PersonDetail,
 			shows = append(shows, showItem(db.ListShowItemsRow(r)))
 		}
 	}
+	// The titles the person can't see go before one copy of each is
+	// picked, so a copy they can see in another library still counts; a
+	// person in none of the rest is not in the library for them.
+	movies, shows = browseItemsInLimits(ctx, movies), browseItemsInLimits(ctx, shows)
 	movies, shows = onePerTitle(movies), onePerTitle(shows)
 	marks.apply(movies)
 	marks.apply(shows)

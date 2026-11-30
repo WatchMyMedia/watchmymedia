@@ -17137,7 +17137,6 @@
         },
         "required": [
           "allFolders",
-          "folderIds",
           "titles"
         ],
         "type": "object"

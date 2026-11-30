@@ -803,7 +803,7 @@ func limitStops(ctx context.Context, deps Deps, id int64, v *access.Viewer) (Lim
 		return out, err
 	}
 	for _, d := range downloads {
-		if d.State != offlineRevoked && !v.Title(d.ItemType, d.ItemID) {
+		if hidden, err := downloadHidden(ctx, deps.Queries, v, d); d.State != offlineRevoked && err == nil && hidden {
 			out.Downloads++
 		}
 	}
@@ -841,7 +841,8 @@ func limitsChanged(ctx context.Context, deps Deps, id int64) {
 		}
 		if downloads, err := deps.Queries.ListUserOfflineDownloads(ctx, id); err == nil {
 			for _, d := range downloads {
-				if d.State != offlineRevoked && !v.Title(d.ItemType, d.ItemID) {
+				// A file matched to nothing has no title: its file decides.
+				if hidden, err := downloadHidden(ctx, deps.Queries, v, d); d.State != offlineRevoked && err == nil && hidden {
 					_ = deps.Queries.RevokeOfflineDownload(ctx, db.RevokeOfflineDownloadParams{RevokedBy: "access", ID: d.ID})
 				}
 			}

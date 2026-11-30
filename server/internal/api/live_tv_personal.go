@@ -86,7 +86,7 @@ func registerLiveTVPersonal(h huma.API, deps Deps) {
 		if deps.LiveTV == nil || deps.Guide == nil {
 			return 0, huma.Error503ServiceUnavailable("Live TV is unavailable")
 		}
-		if !deps.LiveTV.Allowed(ctx, u.IsAdmin) {
+		if !deps.LiveTV.Allowed(ctx, liveAdmin(ctx, deps, u)) {
 			return 0, liveError(livetv.ErrDisabled)
 		}
 		return u.ID, nil

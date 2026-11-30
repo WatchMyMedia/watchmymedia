@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/lists"
@@ -205,7 +206,9 @@ func (c *libraryItemsCache) items(ctx context.Context, deps Deps, lib db.Library
 }
 
 // libraryListItems is a library list's items: its library's movies or
-// shows through the browse filter and sort it saved, marked for the person.
+// shows through the browse filter and sort it saved, those the person can
+// see, marked for them. The library's items are shared by everyone, so the
+// person's are picked after they are read.
 func libraryListItems(ctx context.Context, deps Deps, l db.MediaList, marks *watchMarks) ([]BrowseItem, error) {
 	p := lists.DecodeParams(l.Params)
 	lib, err := deps.Queries.GetLibrary(ctx, p.LibraryID)
@@ -219,6 +222,7 @@ func libraryListItems(ctx context.Context, deps Deps, l db.MediaList, marks *wat
 	if err != nil {
 		return nil, err
 	}
+	items = access.Filter(access.From(ctx), items, func(it BrowseItem) (string, int64) { return it.Kind, it.ID })
 	marks.apply(items)
 	items, _ = filterItems(items, &ItemsInput{Filter: p.Filter, Genre: p.Genre, Decade: p.Decade})
 	sortItems(items, lists.LibrarySort(p))
@@ -284,6 +288,11 @@ type rankedItem struct {
 // and library lists' items. matches, types and prefer are what ranks were
 // picked from, for Home to pick a watchlist's again without what Continue
 // watching shows.
+//
+// All of it is for the request's viewer: a title they can see in no
+// library is not counted or drawn, and its entry is in hidden, so a list's
+// page leaves it out rather than showing it as missing. The matches are
+// shared by everyone, so the viewer's are picked here, after they are read.
 type listData struct {
 	counts  map[int64]listCounts
 	ranks   map[int64][]rankRef
@@ -292,6 +301,41 @@ type listData struct {
 	matches map[int64]listMatches
 	types   []string
 	prefer  int64
+	viewer  *access.Viewer
+	// hidden are each list's entries, by rank, that the library has and
+	// the viewer can see in none of its libraries; nil without limits.
+	hidden map[int64]map[int64]bool
+}
+
+// kind is a list entry's match as the viewer's limits name it.
+func (r rankRef) kind() string {
+	if r.show {
+		return access.KindShow
+	}
+	return access.KindMovie
+}
+
+// ofTypes reports whether a match is of the screen's media types.
+func (d listData) ofTypes(r rankRef) bool {
+	return r.show && slices.Contains(d.types, "tv") || !r.show && slices.Contains(d.types, "movie")
+}
+
+// hiddenRanks are the entries of refs of the screen's types that the
+// library has and the viewer can see no copy of.
+func (d listData) hiddenRanks(refs []rankRef) map[int64]bool {
+	seen := map[int64]bool{}
+	for _, r := range refs {
+		if d.ofTypes(r) {
+			seen[r.rank] = seen[r.rank] || d.viewer.Title(r.kind(), r.id)
+		}
+	}
+	out := map[int64]bool{}
+	for rank, visible := range seen {
+		if !visible {
+			out[rank] = true
+		}
+	}
+	return out
 }
 
 // loadListData reads lists' entries of types. A title in two libraries
@@ -300,7 +344,10 @@ type listData struct {
 // when nil and a library list needs them, they are read here.
 func loadListData(ctx context.Context, deps Deps, ls []db.MediaList, types []string, prefer int64, marks *watchMarks) (listData, error) {
 	d := listData{counts: map[int64]listCounts{}, ranks: map[int64][]rankRef{}, library: map[int64][]BrowseItem{}, marks: marks,
-		types: types, prefer: prefer}
+		types: types, prefer: prefer, viewer: access.From(ctx)}
+	if d.viewer.Limited() {
+		d.hidden = map[int64]map[int64]bool{}
+	}
 	var ids []int64
 	for _, l := range ls {
 		if l.SourceKind != lists.KindLibrary {
@@ -342,14 +389,23 @@ func loadListData(ctx context.Context, deps Deps, ls []db.MediaList, types []str
 		}
 		refs := d.pick(m.refs, nil)
 		n.inLibrary = len(refs)
+		// What the viewer can't see isn't on the list for them, and someone
+		// who gets nothing from outside the library has only what is in it.
+		if d.viewer.Limited() {
+			d.hidden[id] = d.hiddenRanks(m.refs)
+			n.entries -= len(d.hidden[id])
+			if noOutsideTitles(d.viewer) {
+				n.entries, n.notFound = n.inLibrary, 0
+			}
+		}
 		d.counts[id], d.ranks[id] = n, refs
 	}
 	return d, nil
 }
 
-// pick is what a screen draws of a list's matches: those of its types,
-// one per entry (the screen's own library's copy, else the first),
-// leaving out entries any copy of which skip names.
+// pick is what a screen draws of a list's matches: those of its types that
+// the viewer can see, one per entry (the screen's own library's copy, else
+// the first), leaving out entries any copy of which skip names.
 func (d listData) pick(refs []rankRef, skip func(rankRef) bool) []rankRef {
 	skipped := map[int64]bool{}
 	if skip != nil {
@@ -361,7 +417,7 @@ func (d listData) pick(refs []rankRef, skip func(rankRef) bool) []rankRef {
 	}
 	var out []rankRef
 	for _, r := range refs {
-		if skipped[r.rank] || r.show && !slices.Contains(d.types, "tv") || !r.show && !slices.Contains(d.types, "movie") {
+		if skipped[r.rank] || !d.ofTypes(r) || !d.viewer.Title(r.kind(), r.id) {
 			continue
 		}
 		if k := len(out) - 1; k >= 0 && out[k].rank == r.rank {
@@ -608,9 +664,10 @@ func plural(n int, word string) string {
 }
 
 // libraryItemsByTMDB are the library's cards for some TMDB IDs of each
-// media type, one per title (from the first library that has it), marked
-// for the person.
-func libraryItemsByTMDB(ctx context.Context, deps Deps, entries []lists.Entry, marks *watchMarks) (map[string]BrowseItem, error) {
+// media type, one per title (from the first library that has a copy the
+// person can see), marked for them, and the titles the library has that
+// they can see no copy of.
+func libraryItemsByTMDB(ctx context.Context, deps Deps, entries []lists.Entry, marks *watchMarks) (map[string]BrowseItem, map[string]bool, error) {
 	var movies, shows []int64
 	for _, e := range entries {
 		switch {
@@ -621,9 +678,14 @@ func libraryItemsByTMDB(ctx context.Context, deps Deps, entries []lists.Entry, m
 			shows = append(shows, e.TMDBID)
 		}
 	}
-	out := map[string]BrowseItem{}
+	out, hidden := map[string]BrowseItem{}, map[string]bool{}
+	v := access.From(ctx)
 	keep := func(kind string, tmdbID int64, it BrowseItem) {
 		k := fmt.Sprintf("%s/%d", kind, tmdbID)
+		if !v.Title(it.Kind, it.ID) {
+			hidden[k] = true
+			return
+		}
 		if _, ok := out[k]; !ok {
 			out[k] = it
 		}
@@ -631,7 +693,7 @@ func libraryItemsByTMDB(ctx context.Context, deps Deps, entries []lists.Entry, m
 	if len(movies) > 0 {
 		rows, err := deps.Queries.ListMovieItemsByTMDB(ctx, movies)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, r := range rows {
 			keep("movie", r.TmdbID, movieItem(db.ListMovieItemsRow{ID: r.ID, LibraryID: r.LibraryID, TmdbID: r.TmdbID, Title: r.Title, Year: r.Year, ReleaseDate: r.ReleaseDate,
@@ -642,7 +704,7 @@ func libraryItemsByTMDB(ctx context.Context, deps Deps, entries []lists.Entry, m
 	if len(shows) > 0 {
 		rows, err := deps.Queries.ListShowItemsByTMDB(ctx, shows)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, r := range rows {
 			keep("tv", r.TmdbID, showItem(db.ListShowItemsRow{ID: r.ID, LibraryID: r.LibraryID, TmdbID: r.TmdbID, Title: r.Title, Year: r.Year, Overview: r.Overview,
@@ -655,8 +717,9 @@ func libraryItemsByTMDB(ctx context.Context, deps Deps, entries []lists.Entry, m
 		one := []BrowseItem{it}
 		marks.apply(one)
 		out[k] = one[0]
+		delete(hidden, k)
 	}
-	return out, nil
+	return out, hidden, nil
 }
 
 func entryKey(e lists.Entry) string { return fmt.Sprintf("%s/%d", e.MediaType, e.TMDBID) }

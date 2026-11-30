@@ -10981,7 +10981,7 @@ export interface components {
             /** @description Offer files above maxQuality, converted down as they play. Absent: they are left out, and a title only above it is hidden. */
             convertAbove?: boolean;
             /** @description The folders ticked (library folder ids), when allFolders is false. */
-            folderIds: number[];
+            folderIds?: number[];
             /** @description Hide titles with no US rating, unmatched files and recordings. Absent: they are shown. */
             hideUnrated?: boolean;
             /** @description custom only: the highest US movie rating allowed (G, PG, PG-13, R, NC-17). Absent: no limit on movies. */

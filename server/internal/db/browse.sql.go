@@ -122,6 +122,59 @@ func (q *Queries) GetShowFileStats(ctx context.Context, showID int64) (GetShowFi
 	return i, err
 }
 
+const listMovieFileRefs = `-- name: ListMovieFileRefs :many
+SELECT f.movie_id, f.id, f.path, f.height
+FROM media_files f INDEXED BY media_files_movie_idx
+WHERE f.movie_id IN (/*SLICE:ids*/?) AND f.status = 'present'
+`
+
+type ListMovieFileRefsRow struct {
+	MovieID *int64 `json:"movie_id"`
+	ID      int64  `json:"id"`
+	Path    string `json:"path"`
+	Height  *int64 `json:"height"`
+}
+
+// Some movies' present files, with what a person's limits read from each,
+// to count the versions a person with limits is offered.
+func (q *Queries) ListMovieFileRefs(ctx context.Context, ids []*int64) ([]ListMovieFileRefsRow, error) {
+	query := listMovieFileRefs
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMovieFileRefsRow{}
+	for rows.Next() {
+		var i ListMovieFileRefsRow
+		if err := rows.Scan(
+			&i.MovieID,
+			&i.ID,
+			&i.Path,
+			&i.Height,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMovieItems = `-- name: ListMovieItems :many
 SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overview, m.runtime_min, m.genres, m.rating,
     m.poster_path, m.backdrop_path, m.content_rating,
@@ -278,8 +331,10 @@ CROSS JOIN seasons se ON se.id = e.season_id
 CROSS JOIN shows s ON s.id = e.show_id
 WHERE f.library_id = ?2 AND f.status = 'present' AND f.added_at >= ?3
   AND e.air_date >= ?3 AND e.air_date <= ?4
+  AND (CAST(?5 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+      WHERE v.user_id = CAST(?5 AS INTEGER) AND v.kind = 'episode' AND v.item_id = e.id))
 ORDER BY f.added_at DESC
-LIMIT ?5
+LIMIT ?6
 `
 
 type ListNewEpisodeFilesParams struct {
@@ -287,6 +342,7 @@ type ListNewEpisodeFilesParams struct {
 	LibraryID int64   `json:"library_id"`
 	Since     string  `json:"since"`
 	Today     *string `json:"today"`
+	Viewer    int64   `json:"viewer"`
 	Limit     int64   `json:"limit"`
 }
 
@@ -315,13 +371,15 @@ type ListNewEpisodeFilesRow struct {
 // episode of its show. Like ListRecentlyAddedEpisodeFiles it reads the
 // added_at index from the newest end, so only the last few weeks' files are
 // read. follows walks the show's episodes and looks each up in watch_state,
-// rather than every episode the person has watched.
+// rather than every episode the person has watched. viewer is a person
+// with limits, whose episodes are probed, or 0.
 func (q *Queries) ListNewEpisodeFiles(ctx context.Context, arg ListNewEpisodeFilesParams) ([]ListNewEpisodeFilesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listNewEpisodeFiles,
 		arg.UserID,
 		arg.LibraryID,
 		arg.Since,
 		arg.Today,
+		arg.Viewer,
 		arg.Limit,
 	)
 	if err != nil {
@@ -370,13 +428,16 @@ FROM media_files f INDEXED BY media_files_added_idx
 CROSS JOIN episode_files ef ON ef.media_file_id = f.id
 CROSS JOIN episodes e ON e.id = ef.episode_id
 CROSS JOIN seasons se ON se.id = e.season_id
-WHERE f.library_id = ? AND f.status = 'present'
+WHERE f.library_id = ?1 AND f.status = 'present'
+  AND (CAST(?2 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+      WHERE v.user_id = CAST(?2 AS INTEGER) AND v.kind = 'episode' AND v.item_id = e.id))
 ORDER BY f.added_at DESC, e.show_id, se.number DESC, e.number DESC
-LIMIT ?
+LIMIT ?3
 `
 
 type ListRecentlyAddedEpisodeFilesParams struct {
 	LibraryID int64 `json:"library_id"`
+	Viewer    int64 `json:"viewer"`
 	Limit     int64 `json:"limit"`
 }
 
@@ -397,9 +458,10 @@ type ListRecentlyAddedEpisodeFilesRow struct {
 
 // Newest files first from the added_at index, so only the first few hundred
 // are read rather than every episode file sorted. Without statistics SQLite
-// would as soon take the first_seen_at index, hence INDEXED BY.
+// would as soon take the first_seen_at index, hence INDEXED BY. viewer is a
+// person with limits, whose episodes are probed before the limit, or 0.
 func (q *Queries) ListRecentlyAddedEpisodeFiles(ctx context.Context, arg ListRecentlyAddedEpisodeFilesParams) ([]ListRecentlyAddedEpisodeFilesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRecentlyAddedEpisodeFiles, arg.LibraryID, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listRecentlyAddedEpisodeFiles, arg.LibraryID, arg.Viewer, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -444,14 +506,17 @@ SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overvie
     SUM(f.size) AS total_size
 FROM movies m
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
-WHERE m.library_id = ?
+WHERE m.library_id = ?1
+  AND (CAST(?2 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+      WHERE v.user_id = CAST(?2 AS INTEGER) AND v.kind = 'movie' AND v.item_id = m.id))
 GROUP BY m.id
 ORDER BY added_at DESC, m.id
-LIMIT ?
+LIMIT ?3
 `
 
 type ListRecentlyAddedMovieItemsParams struct {
 	LibraryID int64 `json:"library_id"`
+	Viewer    int64 `json:"viewer"`
 	Limit     int64 `json:"limit"`
 }
 
@@ -477,8 +542,10 @@ type ListRecentlyAddedMovieItemsRow struct {
 }
 
 // ListMovieItems' newest few, by their newest file, for Recently added.
+// viewer is a person with limits, 0 for anyone else: their movies are
+// probed here, before the limit, so the row stays full.
 func (q *Queries) ListRecentlyAddedMovieItems(ctx context.Context, arg ListRecentlyAddedMovieItemsParams) ([]ListRecentlyAddedMovieItemsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRecentlyAddedMovieItems, arg.LibraryID, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listRecentlyAddedMovieItems, arg.LibraryID, arg.Viewer, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -531,8 +598,10 @@ FROM (
     CROSS JOIN episodes e2 ON e2.show_id = s2.id
     CROSS JOIN seasons se ON se.id = e2.season_id
     WHERE s2.library_id = ?1 AND e2.air_date >= ?2 AND e2.air_date <= ?3
+      AND (CAST(?4 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+          WHERE v.user_id = CAST(?4 AS INTEGER) AND v.kind = 'show' AND v.item_id = s2.id))
     ORDER BY e2.air_date DESC, s2.title, se.number, e2.number
-    LIMIT ?4
+    LIMIT ?5
 ) top
 CROSS JOIN episodes e ON e.id = top.id
 CROSS JOIN shows s ON s.id = e.show_id
@@ -543,6 +612,7 @@ type ListRecentlyAiredEpisodesParams struct {
 	LibraryID int64   `json:"library_id"`
 	Since     *string `json:"since"`
 	Today     *string `json:"today"`
+	Viewer    int64   `json:"viewer"`
 	Limit     int64   `json:"limit"`
 }
 
@@ -571,12 +641,15 @@ type ListRecentlyAiredEpisodesRow struct {
 // the shows' (show_id, air_date) index: callers try a short window first,
 // which holds enough episodes in a library with running shows, and widen
 // it when not. The newest are picked before their files are looked up, so
-// the lookups run for those only.
+// the lookups run for those only. viewer is a person with limits, whose
+// shows are probed before the limit (an aired episode has no file to be
+// seen by), or 0.
 func (q *Queries) ListRecentlyAiredEpisodes(ctx context.Context, arg ListRecentlyAiredEpisodesParams) ([]ListRecentlyAiredEpisodesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRecentlyAiredEpisodes,
 		arg.LibraryID,
 		arg.Since,
 		arg.Today,
+		arg.Viewer,
 		arg.Limit,
 	)
 	if err != nil {
@@ -629,14 +702,17 @@ SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overvie
     SUM(f.size) AS total_size
 FROM movies m
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
-WHERE m.library_id = ? AND m.release_date IS NOT NULL AND m.release_date != ''
+WHERE m.library_id = ?1 AND m.release_date IS NOT NULL AND m.release_date != ''
+  AND (CAST(?2 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+      WHERE v.user_id = CAST(?2 AS INTEGER) AND v.kind = 'movie' AND v.item_id = m.id))
 GROUP BY m.id
 ORDER BY m.release_date DESC, added_at DESC, m.id
-LIMIT ?
+LIMIT ?3
 `
 
 type ListRecentlyReleasedMovieItemsParams struct {
 	LibraryID int64 `json:"library_id"`
+	Viewer    int64 `json:"viewer"`
 	Limit     int64 `json:"limit"`
 }
 
@@ -662,9 +738,10 @@ type ListRecentlyReleasedMovieItemsRow struct {
 }
 
 // ListMovieItems' latest few releases, for Recently released; among movies
-// released the same day the newest added comes first.
+// released the same day the newest added comes first. viewer as for
+// ListRecentlyAddedMovieItems.
 func (q *Queries) ListRecentlyReleasedMovieItems(ctx context.Context, arg ListRecentlyReleasedMovieItemsParams) ([]ListRecentlyReleasedMovieItemsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRecentlyReleasedMovieItems, arg.LibraryID, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listRecentlyReleasedMovieItems, arg.LibraryID, arg.Viewer, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -763,6 +840,62 @@ func (q *Queries) ListSeasonFiles(ctx context.Context, seasonID int64) ([]ListSe
 			&i.MediaFile.DvProfile,
 			&i.MediaFile.ExtraKind,
 			&i.MediaFile.ExtraOf,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listShowFileRefs = `-- name: ListShowFileRefs :many
+SELECT e.id AS episode_id, e.season_id, f.id, f.path, f.height, f.size, f.hdr, f.added_at
+FROM episodes e
+CROSS JOIN episode_files ef ON ef.episode_id = e.id
+CROSS JOIN media_files f ON f.id = ef.media_file_id
+WHERE e.show_id = ? AND f.status = 'present'
+`
+
+type ListShowFileRefsRow struct {
+	EpisodeID int64  `json:"episode_id"`
+	SeasonID  int64  `json:"season_id"`
+	ID        int64  `json:"id"`
+	Path      string `json:"path"`
+	Height    *int64 `json:"height"`
+	Size      int64  `json:"size"`
+	Hdr       string `json:"hdr"`
+	AddedAt   string `json:"added_at"`
+}
+
+// A show's present episode files, one row per episode a file holds, with
+// what a person's limits read from each file and what the show page counts
+// from it. For a person with limits the page is worked out from these in
+// Go, file by file, where the queries above count every file. From the
+// show's own episodes: CROSS JOIN keeps SQLite from starting at the files.
+func (q *Queries) ListShowFileRefs(ctx context.Context, showID int64) ([]ListShowFileRefsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listShowFileRefs, showID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListShowFileRefsRow{}
+	for rows.Next() {
+		var i ListShowFileRefsRow
+		if err := rows.Scan(
+			&i.EpisodeID,
+			&i.SeasonID,
+			&i.ID,
+			&i.Path,
+			&i.Height,
+			&i.Size,
+			&i.Hdr,
+			&i.AddedAt,
 		); err != nil {
 			return nil, err
 		}

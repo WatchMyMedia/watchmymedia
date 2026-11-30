@@ -41,7 +41,7 @@ func registerTrickplay(h huma.API, r *chi.Mux, deps Deps) {
 		Tags:        []string{"playback"},
 	}, func(ctx context.Context, in *FileIDInput) (*TrickplayOutput, error) {
 		row, err := deps.Queries.GetMediaFile(ctx, in.ID)
-		if err != nil {
+		if err != nil || !fileSeen(ctx, deps, row) {
 			return nil, huma.Error404NotFound("file not found")
 		}
 		m, ok := fileTrickplay(ctx, deps, row)
@@ -166,7 +166,7 @@ func serveTrickplaySheet(deps Deps) http.HandlerFunc {
 		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 		name, isJPEG := strings.CutSuffix(chi.URLParam(r, "sheet"), ".jpg")
 		sheet, serr := strconv.Atoi(name)
-		if err != nil || !isJPEG || serr != nil || deps.Trickplay == nil {
+		if err != nil || !isJPEG || serr != nil || deps.Trickplay == nil || !fileSeenByID(r.Context(), deps, id) {
 			http.NotFound(w, r)
 			return
 		}
