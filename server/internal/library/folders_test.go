@@ -16,32 +16,32 @@ import (
 func TestFolders(t *testing.T) {
 	_, q := dbtest.Open(t)
 	ctx := context.Background()
-	lib, err := q.CreateLibrary(ctx, db.CreateLibraryParams{Type: TypeTV, Name: "TV Shows", Path: "/mnt/disk1/tv"})
+	lib, err := q.CreateLibrary(ctx, db.CreateLibraryParams{Type: TypeTV, Name: "TV Shows", Path: nat("/mnt/disk1/tv")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	folders, err := Folders(ctx, q, lib)
-	if err != nil || len(folders) != 1 || folders[0].Path != "/mnt/disk1/tv" || folders[0].LibraryID != lib.ID {
+	if err != nil || len(folders) != 1 || folders[0].Path != nat("/mnt/disk1/tv") || folders[0].LibraryID != lib.ID {
 		t.Fatalf("a new library's folders: %+v, %v", folders, err)
 	}
 
-	if _, err := q.CreateLibraryFolder(ctx, db.CreateLibraryFolderParams{LibraryID: lib.ID, Path: "/mnt/disk2/tv"}); err != nil {
+	if _, err := q.CreateLibraryFolder(ctx, db.CreateLibraryFolderParams{LibraryID: lib.ID, Path: nat("/mnt/disk2/tv")}); err != nil {
 		t.Fatal(err)
 	}
-	if lib, err = q.UpdateLibrary(ctx, db.UpdateLibraryParams{Name: lib.Name, Path: "/mnt/disk9/tv", ID: lib.ID}); err != nil {
+	if lib, err = q.UpdateLibrary(ctx, db.UpdateLibraryParams{Name: lib.Name, Path: nat("/mnt/disk9/tv"), ID: lib.ID}); err != nil {
 		t.Fatal(err)
 	}
 	roots, err := Roots(ctx, q, lib)
-	if err != nil || len(roots) != 2 || roots[0] != "/mnt/disk9/tv" || roots[1] != "/mnt/disk2/tv" {
+	if err != nil || len(roots) != 2 || roots[0] != nat("/mnt/disk9/tv") || roots[1] != nat("/mnt/disk2/tv") {
 		t.Errorf("after the first folder moved and a second was added: %v, %v", roots, err)
 	}
 
 	// Two libraries can't hold one folder.
-	other, err := q.CreateLibrary(ctx, db.CreateLibraryParams{Type: TypeTV, Name: "More TV", Path: "/mnt/disk3/tv"})
+	other, err := q.CreateLibrary(ctx, db.CreateLibraryParams{Type: TypeTV, Name: "More TV", Path: nat("/mnt/disk3/tv")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.CreateLibraryFolder(ctx, db.CreateLibraryFolderParams{LibraryID: other.ID, Path: "/mnt/disk2/tv"}); !db.IsUniqueViolation(err) {
+	if _, err := q.CreateLibraryFolder(ctx, db.CreateLibraryFolderParams{LibraryID: other.ID, Path: nat("/mnt/disk2/tv")}); !db.IsUniqueViolation(err) {
 		t.Errorf("adding a folder another library holds: %v", err)
 	}
 

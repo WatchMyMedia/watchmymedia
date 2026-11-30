@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,11 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/db/dbtest"
 )
+
+// nat is a path as this system writes it. The scanner stores files under a
+// folder with the system's separator, and a folder's files are found as a
+// range of those paths, so the tests' paths are written the same way.
+func nat(p string) string { return filepath.FromSlash(p) }
 
 // world is a small library to move folders around in.
 type world struct {
@@ -153,12 +159,12 @@ func (w world) libraryOf(path string) int64 {
 // both copies is one, and what only the moving library had moves as it is.
 func TestMoveCombinesMovieLibraries(t *testing.T) {
 	w := newWorld(t)
-	movies, uhd := w.library(TypeMovie, "Movies", "/media/movies"), w.library(TypeMovie, "Movies 4K", "/media/movies-4k")
-	heat := w.movie(movies, 949, "Heat", w.file(movies, "/media/movies/Heat (1995).mkv"))
-	w.movie(movies, 8195, "Ronin", w.file(movies, "/media/movies/Ronin (1998).mkv"))
-	heat4k := w.movie(uhd, 949, "Heat", w.file(uhd, "/media/movies-4k/Heat (1995) 2160p.mkv"))
-	alien := w.movie(uhd, 348, "Alien", w.file(uhd, "/media/movies-4k/Alien (1979).mkv"))
-	w.file(uhd, "/media/movies-4k/unmatched.mkv")
+	movies, uhd := w.library(TypeMovie, "Movies", nat("/media/movies")), w.library(TypeMovie, "Movies 4K", nat("/media/movies-4k"))
+	heat := w.movie(movies, 949, "Heat", w.file(movies, nat("/media/movies/Heat (1995).mkv")))
+	w.movie(movies, 8195, "Ronin", w.file(movies, nat("/media/movies/Ronin (1998).mkv")))
+	heat4k := w.movie(uhd, 949, "Heat", w.file(uhd, nat("/media/movies-4k/Heat (1995) 2160p.mkv")))
+	alien := w.movie(uhd, 348, "Alien", w.file(uhd, nat("/media/movies-4k/Alien (1979).mkv")))
+	w.file(uhd, nat("/media/movies-4k/unmatched.mkv"))
 	w.must(w.q.UpsertMatchOverride(w.ctx, db.UpsertMatchOverrideParams{LibraryID: uhd.ID, Folder: "Blade Runner", TmdbID: 78}))
 
 	// Ana finished the 4K copy after starting the other; Ben finished the
@@ -214,7 +220,7 @@ func TestMoveCombinesMovieLibraries(t *testing.T) {
 	if _, err := w.q.GetLibrary(w.ctx, uhd.ID); err != nil {
 		t.Fatalf("the preview removed the library: %v", err)
 	}
-	if got := w.libraryOf("/media/movies-4k/Alien (1979).mkv"); got != uhd.ID {
+	if got := w.libraryOf(nat("/media/movies-4k/Alien (1979).mkv")); got != uhd.ID {
 		t.Fatalf("the preview moved a file to library %d", got)
 	}
 	if _, _, ok := w.state(cy, "movie", heat4k.ID); !ok {
@@ -230,10 +236,10 @@ func TestMoveCombinesMovieLibraries(t *testing.T) {
 	}
 	lib, _ := w.q.GetLibrary(w.ctx, movies.ID)
 	roots, _ := Roots(w.ctx, w.q, lib)
-	if !slices.Equal(roots, []string{"/media/movies", "/media/movies-4k"}) || lib.Path != "/media/movies" {
+	if !slices.Equal(roots, []string{nat("/media/movies"), nat("/media/movies-4k")}) || lib.Path != nat("/media/movies") {
 		t.Errorf("Movies' folders: %v, first %s", roots, lib.Path)
 	}
-	for _, p := range []string{"/media/movies-4k/Heat (1995) 2160p.mkv", "/media/movies-4k/Alien (1979).mkv", "/media/movies-4k/unmatched.mkv"} {
+	for _, p := range []string{nat("/media/movies-4k/Heat (1995) 2160p.mkv"), nat("/media/movies-4k/Alien (1979).mkv"), nat("/media/movies-4k/unmatched.mkv")} {
 		if got := w.libraryOf(p); got != movies.ID {
 			t.Errorf("%s is in library %d", p, got)
 		}
@@ -300,18 +306,18 @@ func TestMoveCombinesMovieLibraries(t *testing.T) {
 // the other drive has is no longer missing.
 func TestMoveCombinesShows(t *testing.T) {
 	w := newWorld(t)
-	one, two := w.library(TypeTV, "TV Shows", "/mnt/disk1/tv"), w.library(TypeTV, "TV Shows", "/mnt/disk2/tv")
+	one, two := w.library(TypeTV, "TV Shows", nat("/mnt/disk1/tv")), w.library(TypeTV, "TV Shows", nat("/mnt/disk2/tv"))
 	x1 := w.show(one, 100, "Harbor Lights")
-	e11 := w.episode(x1, 1, 1, w.file(one, "/mnt/disk1/tv/Harbor Lights/S01E01.mkv"))
+	e11 := w.episode(x1, 1, 1, w.file(one, nat("/mnt/disk1/tv/Harbor Lights/S01E01.mkv")))
 	e12 := w.episode(x1, 1, 2) // listed, with no file here
-	w.episode(x1, 2, 1, w.file(one, "/mnt/disk1/tv/Harbor Lights/S02E01.mkv"))
+	w.episode(x1, 2, 1, w.file(one, nat("/mnt/disk1/tv/Harbor Lights/S02E01.mkv")))
 
 	x2 := w.show(two, 100, "Harbor Lights")
-	f11 := w.episode(x2, 1, 1, w.file(two, "/mnt/disk2/tv/Harbor Lights/S01E01.mkv"))
-	f12 := w.episode(x2, 1, 2, w.file(two, "/mnt/disk2/tv/Harbor Lights/S01E02.mkv"))
-	f31 := w.episode(x2, 3, 1, w.file(two, "/mnt/disk2/tv/Harbor Lights/S03E01.mkv"))
+	f11 := w.episode(x2, 1, 1, w.file(two, nat("/mnt/disk2/tv/Harbor Lights/S01E01.mkv")))
+	f12 := w.episode(x2, 1, 2, w.file(two, nat("/mnt/disk2/tv/Harbor Lights/S01E02.mkv")))
+	f31 := w.episode(x2, 3, 1, w.file(two, nat("/mnt/disk2/tv/Harbor Lights/S03E01.mkv")))
 	y := w.show(two, 200, "Quiet Field")
-	y11 := w.episode(y, 1, 1, w.file(two, "/mnt/disk2/tv/Quiet Field/S01E01.mkv"))
+	y11 := w.episode(y, 1, 1, w.file(two, nat("/mnt/disk2/tv/Quiet Field/S01E01.mkv")))
 
 	ana := w.user("ana")
 	w.watched(ana, "episode", f12.ID, true, "2026-01-02T00:00:00.000Z")
@@ -371,16 +377,16 @@ func TestMoveCombinesShows(t *testing.T) {
 // can when every folder of it moves together.
 func TestMoveRefusesASplit(t *testing.T) {
 	w := newWorld(t)
-	movies, kids := w.library(TypeMovie, "Movies", "/media/movies"), w.library(TypeMovie, "Kids", "/media/kids")
-	second := w.folder(kids, "/media/kids-2")
-	w.movie(kids, 1, "One", w.file(kids, "/media/kids/One.mkv"), w.file(kids, "/media/kids-2/One 4K.mkv"))
+	movies, kids := w.library(TypeMovie, "Movies", nat("/media/movies")), w.library(TypeMovie, "Kids", nat("/media/kids"))
+	second := w.folder(kids, nat("/media/kids-2"))
+	w.movie(kids, 1, "One", w.file(kids, nat("/media/kids/One.mkv")), w.file(kids, nat("/media/kids-2/One 4K.mkv")))
 
 	_, err := Move(w.ctx, w.q, movies.ID, []int64{second.ID})
 	var split *SplitError
-	if !errors.As(err, &split) || split.Library != "Kids" || !strings.Contains(err.Error(), "/media/kids-2") {
+	if !errors.As(err, &split) || split.Library != "Kids" || !strings.Contains(err.Error(), nat("/media/kids-2")) {
 		t.Fatalf("moving one of two folders: %v", err)
 	}
-	if got := w.libraryOf("/media/kids-2/One 4K.mkv"); got != kids.ID {
+	if got := w.libraryOf(nat("/media/kids-2/One 4K.mkv")); got != kids.ID {
 		t.Errorf("a refused move moved a file to library %d", got)
 	}
 
@@ -395,16 +401,16 @@ func TestMoveRefusesASplit(t *testing.T) {
 // folder had goes with the marks on it; one with files elsewhere stays.
 func TestMoveToTheOtherType(t *testing.T) {
 	w := newWorld(t)
-	tv, movies := w.library(TypeTV, "TV Shows", "/media/documentaries"), w.library(TypeMovie, "Movies", "/media/movies")
-	w.folder(tv, "/mnt/disk1/tv")
+	tv, movies := w.library(TypeTV, "TV Shows", nat("/media/documentaries")), w.library(TypeMovie, "Movies", nat("/media/movies"))
+	w.folder(tv, nat("/mnt/disk1/tv"))
 	docs := w.firstFolder(tv)
 
 	d := w.show(tv, 300, "Tide Tables")
-	onlyHere := w.file(tv, "/media/documentaries/Tide Tables (2020).mkv")
+	onlyHere := w.file(tv, nat("/media/documentaries/Tide Tables (2020).mkv"))
 	d11 := w.episode(d, 1, 1, onlyHere)
 	x := w.show(tv, 100, "Harbor Lights")
-	x11 := w.episode(x, 1, 1, w.file(tv, "/mnt/disk1/tv/Harbor Lights/S01E01.mkv"))
-	w.episode(x, 1, 2, w.file(tv, "/media/documentaries/Harbor Lights S01E02.mkv"))
+	x11 := w.episode(x, 1, 1, w.file(tv, nat("/mnt/disk1/tv/Harbor Lights/S01E01.mkv")))
+	w.episode(x, 1, 2, w.file(tv, nat("/media/documentaries/Harbor Lights S01E02.mkv")))
 	ana := w.user("ana")
 	w.watched(ana, "episode", d11.ID, true, "2026-01-01T00:00:00.000Z")
 	w.watched(ana, "episode", x11.ID, true, "2026-01-01T00:00:00.000Z")
@@ -435,7 +441,7 @@ func TestMoveToTheOtherType(t *testing.T) {
 
 	// The library that keeps a folder is named after the one it keeps.
 	left, _ := w.q.GetLibrary(w.ctx, tv.ID)
-	if left.Path != "/mnt/disk1/tv" {
+	if left.Path != nat("/mnt/disk1/tv") {
 		t.Errorf("TV Shows' first folder is %s", left.Path)
 	}
 	moved, _ := w.q.GetLibraryFolder(w.ctx, docs.ID)
@@ -446,7 +452,7 @@ func TestMoveToTheOtherType(t *testing.T) {
 
 func TestMoveRefusals(t *testing.T) {
 	w := newWorld(t)
-	movies := w.library(TypeMovie, "Movies", "/media/movies")
+	movies := w.library(TypeMovie, "Movies", nat("/media/movies"))
 	if _, err := Move(w.ctx, w.q, movies.ID, []int64{w.firstFolder(movies).ID}); !errors.Is(err, ErrAlreadyThere) {
 		t.Errorf("moving a folder to its own library: %v", err)
 	}
@@ -530,13 +536,13 @@ ORDER BY 1`)
 // files elsewhere stays. Asking first changes nothing.
 func TestRemoveFolder(t *testing.T) {
 	w := newWorld(t)
-	tv := w.library(TypeTV, "TV Shows", "/mnt/disk1/tv")
-	second := w.folder(tv, "/mnt/disk2/tv")
+	tv := w.library(TypeTV, "TV Shows", nat("/mnt/disk1/tv"))
+	second := w.folder(tv, nat("/mnt/disk2/tv"))
 	x := w.show(tv, 100, "Harbor Lights")
-	x1 := w.episode(x, 1, 1, w.file(tv, "/mnt/disk1/tv/Harbor Lights/S01E01.mkv"))
-	x2 := w.episode(x, 1, 2, w.file(tv, "/mnt/disk2/tv/Harbor Lights/S01E02.mkv"))
+	x1 := w.episode(x, 1, 1, w.file(tv, nat("/mnt/disk1/tv/Harbor Lights/S01E01.mkv")))
+	x2 := w.episode(x, 1, 2, w.file(tv, nat("/mnt/disk2/tv/Harbor Lights/S01E02.mkv")))
 	y := w.show(tv, 200, "Quiet Field")
-	y1 := w.episode(y, 1, 1, w.file(tv, "/mnt/disk2/tv/Quiet Field/S01E01.mkv"))
+	y1 := w.episode(y, 1, 1, w.file(tv, nat("/mnt/disk2/tv/Quiet Field/S01E01.mkv")))
 	ana := w.user("ana")
 	w.watched(ana, "episode", y1.ID, true, "2026-01-01T00:00:00.000Z")
 	w.watched(ana, "episode", x2.ID, true, "2026-01-01T00:00:00.000Z")
@@ -557,7 +563,7 @@ func TestRemoveFolder(t *testing.T) {
 	done, err := RemoveFolder(w.ctx, w.q, second.ID)
 	w.must(err)
 	check(done, "the removal")
-	if n := w.count(`SELECT COUNT(*) FROM media_files WHERE path LIKE '/mnt/disk2/%'`); n != 0 {
+	if n := w.count(`SELECT COUNT(*) FROM media_files WHERE path LIKE '%disk2%'`); n != 0 {
 		t.Errorf("%d files of the removed folder are left", n)
 	}
 	if n := w.count(`SELECT COUNT(*) FROM shows WHERE id = ?`, y.ID); n != 0 {
@@ -585,12 +591,12 @@ func TestRemoveFolder(t *testing.T) {
 	}
 
 	// With its first folder removed, the library is named after the next.
-	movies := w.library(TypeMovie, "Movies", "/media/a")
-	w.folder(movies, "/media/b")
+	movies := w.library(TypeMovie, "Movies", nat("/media/a"))
+	w.folder(movies, nat("/media/b"))
 	if _, err := RemoveFolder(w.ctx, w.q, w.firstFolder(movies).ID); err != nil {
 		t.Fatal(err)
 	}
-	if lib, _ := w.q.GetLibrary(w.ctx, movies.ID); lib.Path != "/media/b" {
+	if lib, _ := w.q.GetLibrary(w.ctx, movies.ID); lib.Path != nat("/media/b") {
 		t.Errorf("the library's first folder is %s", lib.Path)
 	}
 }
