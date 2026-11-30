@@ -30,11 +30,16 @@ import okhttp3.HttpUrl
 import media.watchmy.client.core.api.models.Account
 import media.watchmy.client.core.api.models.CreateUserInputBody
 import media.watchmy.client.core.api.models.ErrorModel
+import media.watchmy.client.core.api.models.LimitsCheck
 import media.watchmy.client.core.api.models.Preferences
 import media.watchmy.client.core.api.models.ResetUserPasswordInputBody
+import media.watchmy.client.core.api.models.TitleViewersOutputBody
 import media.watchmy.client.core.api.models.UpdatePreferencesInputBody
 import media.watchmy.client.core.api.models.UpdateUserInputBody
 import media.watchmy.client.core.api.models.User
+import media.watchmy.client.core.api.models.UserLimitTitleInputBody
+import media.watchmy.client.core.api.models.UserLimits
+import media.watchmy.client.core.api.models.UserLimitsState
 import media.watchmy.client.core.api.models.UserList
 
 import kotlinx.serialization.SerialName
@@ -63,6 +68,83 @@ open class UsersApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
         val defaultBasePath: String by lazy {
             System.getProperties().getProperty(ApiClient.BASE_URL_KEY, "http://localhost")
         }
+    }
+
+    /**
+     * POST /api/users/{id}/limits/check
+     * Check limits before saving them (admin)
+     * A dry run: what the limits would leave after each part, each band and quality, the titles at the line, what saving would stop, and what is wrong. Changes nothing and never asks for the password. Use id 0 for a person not added yet.
+     * @param id 
+     * @param userLimits 
+     * @return LimitsCheck
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun checkUserLimits(id: kotlin.Long, userLimits: UserLimits) : LimitsCheck = withContext(Dispatchers.IO) {
+        val localVarResponse = checkUserLimitsWithHttpInfo(id = id, userLimits = userLimits)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as LimitsCheck
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/users/{id}/limits/check
+     * Check limits before saving them (admin)
+     * A dry run: what the limits would leave after each part, each band and quality, the titles at the line, what saving would stop, and what is wrong. Changes nothing and never asks for the password. Use id 0 for a person not added yet.
+     * @param id 
+     * @param userLimits 
+     * @return ApiResponse<LimitsCheck?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun checkUserLimitsWithHttpInfo(id: kotlin.Long, userLimits: UserLimits) : ApiResponse<LimitsCheck?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = checkUserLimitsRequestConfig(id = id, userLimits = userLimits)
+
+        return@withContext request<UserLimits, LimitsCheck>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation checkUserLimits
+     *
+     * @param id 
+     * @param userLimits 
+     * @return RequestConfig
+     */
+    fun checkUserLimitsRequestConfig(id: kotlin.Long, userLimits: UserLimits) : RequestConfig<UserLimits> {
+        val localVariableBody = userLimits
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/users/{id}/limits/check".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
     }
 
     /**
@@ -211,6 +293,79 @@ open class UsersApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
     }
 
     /**
+     * GET /api/movies/{id}/viewers
+     * Who can watch a movie (admin)
+     * Everyone on the server, whether they can watch the movie, and why.
+     * @param id 
+     * @return TitleViewersOutputBody
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getMovieViewers(id: kotlin.Long) : TitleViewersOutputBody = withContext(Dispatchers.IO) {
+        val localVarResponse = getMovieViewersWithHttpInfo(id = id)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as TitleViewersOutputBody
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/movies/{id}/viewers
+     * Who can watch a movie (admin)
+     * Everyone on the server, whether they can watch the movie, and why.
+     * @param id 
+     * @return ApiResponse<TitleViewersOutputBody?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getMovieViewersWithHttpInfo(id: kotlin.Long) : ApiResponse<TitleViewersOutputBody?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getMovieViewersRequestConfig(id = id)
+
+        return@withContext request<Unit, TitleViewersOutputBody>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getMovieViewers
+     *
+     * @param id 
+     * @return RequestConfig
+     */
+    fun getMovieViewersRequestConfig(id: kotlin.Long) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/movies/{id}/viewers".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * GET /api/me/preferences
      * Get the signed-in user&#39;s playback preferences
      * 
@@ -281,6 +436,152 @@ open class UsersApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
     }
 
     /**
+     * GET /api/shows/{id}/viewers
+     * Who can watch a show (admin)
+     * Everyone on the server, whether they can watch the show, and why.
+     * @param id 
+     * @return TitleViewersOutputBody
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getShowViewers(id: kotlin.Long) : TitleViewersOutputBody = withContext(Dispatchers.IO) {
+        val localVarResponse = getShowViewersWithHttpInfo(id = id)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as TitleViewersOutputBody
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/shows/{id}/viewers
+     * Who can watch a show (admin)
+     * Everyone on the server, whether they can watch the show, and why.
+     * @param id 
+     * @return ApiResponse<TitleViewersOutputBody?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getShowViewersWithHttpInfo(id: kotlin.Long) : ApiResponse<TitleViewersOutputBody?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getShowViewersRequestConfig(id = id)
+
+        return@withContext request<Unit, TitleViewersOutputBody>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getShowViewers
+     *
+     * @param id 
+     * @return RequestConfig
+     */
+    fun getShowViewersRequestConfig(id: kotlin.Long) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/shows/{id}/viewers".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/users/{id}/limits
+     * What a person can watch (admin)
+     * Their limits (absent for none), every library folder with whether they can watch from it, and how much of the library they can see.
+     * @param id 
+     * @return UserLimitsState
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getUserLimits(id: kotlin.Long) : UserLimitsState = withContext(Dispatchers.IO) {
+        val localVarResponse = getUserLimitsWithHttpInfo(id = id)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as UserLimitsState
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/users/{id}/limits
+     * What a person can watch (admin)
+     * Their limits (absent for none), every library folder with whether they can watch from it, and how much of the library they can see.
+     * @param id 
+     * @return ApiResponse<UserLimitsState?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getUserLimitsWithHttpInfo(id: kotlin.Long) : ApiResponse<UserLimitsState?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getUserLimitsRequestConfig(id = id)
+
+        return@withContext request<Unit, UserLimitsState>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getUserLimits
+     *
+     * @param id 
+     * @return RequestConfig
+     */
+    fun getUserLimitsRequestConfig(id: kotlin.Long) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/users/{id}/limits".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * GET /api/users
      * List accounts (admin)
      * 
@@ -343,6 +644,77 @@ open class UsersApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/api/users",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * DELETE /api/users/{id}/limits
+     * Remove a person&#39;s limits (admin)
+     * They see the whole library again, on every device. Away from trusted networks requires HTTPS and password confirmation.
+     * @param id 
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun removeUserLimits(id: kotlin.Long) : Unit = withContext(Dispatchers.IO) {
+        val localVarResponse = removeUserLimitsWithHttpInfo(id = id)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * DELETE /api/users/{id}/limits
+     * Remove a person&#39;s limits (admin)
+     * They see the whole library again, on every device. Away from trusted networks requires HTTPS and password confirmation.
+     * @param id 
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun removeUserLimitsWithHttpInfo(id: kotlin.Long) : ApiResponse<Unit?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = removeUserLimitsRequestConfig(id = id)
+
+        return@withContext request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation removeUserLimits
+     *
+     * @param id 
+     * @return RequestConfig
+     */
+    fun removeUserLimitsRequestConfig(id: kotlin.Long) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.DELETE,
+            path = "/api/users/{id}/limits".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -489,6 +861,160 @@ open class UsersApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
         return RequestConfig(
             method = RequestMethod.PUT,
             path = "/api/users/{id}/password".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /api/users/{id}/limits
+     * Set what a person can watch (admin)
+     * Replaces the person&#39;s limits. Applies at once on every device: plays of titles now hidden stop, their downloads are removed at the device&#39;s next sync, and they leave Continue watching with their place kept. Send the version you opened; a save from an older one is refused (limits-changed). Away from trusted networks requires HTTPS and password confirmation.
+     * @param id 
+     * @param userLimits 
+     * @return UserLimitsState
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun saveUserLimits(id: kotlin.Long, userLimits: UserLimits) : UserLimitsState = withContext(Dispatchers.IO) {
+        val localVarResponse = saveUserLimitsWithHttpInfo(id = id, userLimits = userLimits)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as UserLimitsState
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /api/users/{id}/limits
+     * Set what a person can watch (admin)
+     * Replaces the person&#39;s limits. Applies at once on every device: plays of titles now hidden stop, their downloads are removed at the device&#39;s next sync, and they leave Continue watching with their place kept. Send the version you opened; a save from an older one is refused (limits-changed). Away from trusted networks requires HTTPS and password confirmation.
+     * @param id 
+     * @param userLimits 
+     * @return ApiResponse<UserLimitsState?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun saveUserLimitsWithHttpInfo(id: kotlin.Long, userLimits: UserLimits) : ApiResponse<UserLimitsState?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = saveUserLimitsRequestConfig(id = id, userLimits = userLimits)
+
+        return@withContext request<UserLimits, UserLimitsState>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation saveUserLimits
+     *
+     * @param id 
+     * @param userLimits 
+     * @return RequestConfig
+     */
+    fun saveUserLimitsRequestConfig(id: kotlin.Long, userLimits: UserLimits) : RequestConfig<UserLimits> {
+        val localVariableBody = userLimits
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/api/users/{id}/limits".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /api/users/{id}/limits/titles
+     * Allow or hide one title for a person (admin)
+     * Allows or hides a movie or show by its TMDB id, or clears that so its rating decides. A person without limits gets limits of that one title. Applies at once, as saving limits does. Away from trusted networks requires HTTPS and password confirmation.
+     * @param id 
+     * @param userLimitTitleInputBody 
+     * @return UserLimitsState
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun setUserLimitTitle(id: kotlin.Long, userLimitTitleInputBody: UserLimitTitleInputBody) : UserLimitsState = withContext(Dispatchers.IO) {
+        val localVarResponse = setUserLimitTitleWithHttpInfo(id = id, userLimitTitleInputBody = userLimitTitleInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as UserLimitsState
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /api/users/{id}/limits/titles
+     * Allow or hide one title for a person (admin)
+     * Allows or hides a movie or show by its TMDB id, or clears that so its rating decides. A person without limits gets limits of that one title. Applies at once, as saving limits does. Away from trusted networks requires HTTPS and password confirmation.
+     * @param id 
+     * @param userLimitTitleInputBody 
+     * @return ApiResponse<UserLimitsState?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun setUserLimitTitleWithHttpInfo(id: kotlin.Long, userLimitTitleInputBody: UserLimitTitleInputBody) : ApiResponse<UserLimitsState?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = setUserLimitTitleRequestConfig(id = id, userLimitTitleInputBody = userLimitTitleInputBody)
+
+        return@withContext request<UserLimitTitleInputBody, UserLimitsState>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation setUserLimitTitle
+     *
+     * @param id 
+     * @param userLimitTitleInputBody 
+     * @return RequestConfig
+     */
+    fun setUserLimitTitleRequestConfig(id: kotlin.Long, userLimitTitleInputBody: UserLimitTitleInputBody) : RequestConfig<UserLimitTitleInputBody> {
+        val localVariableBody = userLimitTitleInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/api/users/{id}/limits/titles".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

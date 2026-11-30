@@ -36,6 +36,7 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param error
  * @param libraryId
+ * @param folder The one of the library's folders that could not be read. The library's other folders are scanned all the same.
  */
 @Serializable
 
@@ -45,7 +46,11 @@ data class ScanFailed (
     val error: kotlin.String,
 
     @SerialName(value = "libraryId")
-    val libraryId: kotlin.Long
+    val libraryId: kotlin.Long,
+
+    /* The one of the library's folders that could not be read. The library's other folders are scanned all the same. */
+    @SerialName(value = "folder")
+    val folder: kotlin.String? = null
 
 ) {
 
