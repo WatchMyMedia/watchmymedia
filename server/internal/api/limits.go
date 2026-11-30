@@ -78,6 +78,10 @@ func viewerMiddleware(deps Deps) func(http.Handler) http.Handler {
 type UserLimits struct {
 	AllFolders bool    `json:"allFolders" doc:"Every folder, now and later. False: only the folders in folderIds, and a folder added later starts kept back."`
 	FolderIDs  []int64 `json:"folderIds,omitempty" required:"false" nullable:"false" doc:"The folders ticked (library folder ids), when allFolders is false."`
+	// UndecidedFolderIDs round-trips the folders an admin hasn't decided
+	// on yet, so saving one part of someone's limits doesn't decide new
+	// folders behind the admin's back.
+	UndecidedFolderIDs []int64 `json:"undecidedFolderIds,omitempty" required:"false" nullable:"false" doc:"When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unticked."`
 	MaxQuality string  `json:"maxQuality,omitempty" required:"false" doc:"The highest quality the person can play: SD, 720p, 1080p or 4K. Absent: any."`
 	// ConvertAbove makes titles that exist only above the quality play
 	// converted down, rather than be hidden.
@@ -259,11 +263,18 @@ type TitleIDInput struct {
 	ID int64 `path:"id"`
 }
 
-// toLimits reads limits as an admin sent them.
-func toLimits(in UserLimits) (*access.Limits, error) {
+// toLimits reads limits as an admin sent them. With chosen folders, every
+// folder on the server (folders) is decided: ticked when in folderIds,
+// unticked otherwise, except those the admin left undecided.
+func toLimits(in UserLimits, folders []int64) (*access.Limits, error) {
 	l := &access.Limits{AllFolders: in.AllFolders, Folders: map[int64]bool{}, MaxQuality: in.MaxQuality, ConvertAbove: in.ConvertAbove,
 		RatingBand: in.RatingBand, HideUnrated: in.HideUnrated, LiveTV: in.LiveTV == nil || *in.LiveTV}
 	if !l.AllFolders {
+		for _, id := range folders {
+			if !slices.Contains(in.UndecidedFolderIDs, id) {
+				l.Folders[id] = false
+			}
+		}
 		for _, id := range in.FolderIDs {
 			l.Folders[id] = true
 		}
@@ -299,6 +310,43 @@ func toLimits(in UserLimits) (*access.Limits, error) {
 	return l, nil
 }
 
+// folderIDs are every library folder's id.
+func folderIDs(ctx context.Context, deps Deps) ([]int64, error) {
+	folders, err := deps.Queries.ListFolders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(folders))
+	for _, f := range folders {
+		ids = append(ids, f.ID)
+	}
+	return ids, nil
+}
+
+// foldersExist refuses limits that tick a folder the server no longer has.
+func foldersExist(ctx context.Context, deps Deps, l *access.Limits) error {
+	ids, err := folderIDs(ctx, deps)
+	if err != nil {
+		return err
+	}
+	for id, ticked := range l.Folders {
+		if ticked && !slices.Contains(ids, id) {
+			return huma.Error422UnprocessableEntity("a folder ticked here is no longer on the server: open the folders again")
+		}
+	}
+	return nil
+}
+
+// readLimits reads limits as an admin sent them, against the folders the
+// server has now.
+func readLimits(ctx context.Context, deps Deps, in UserLimits) (*access.Limits, error) {
+	ids, err := folderIDs(ctx, deps)
+	if err != nil {
+		return nil, err
+	}
+	return toLimits(in, ids)
+}
+
 // fromLimits writes limits for a reply, naming their titles from lib.
 func fromLimits(ctx context.Context, deps Deps, l *access.Limits, lib *access.Library) *UserLimits {
 	live := l.LiveTV
@@ -312,6 +360,11 @@ func fromLimits(ctx context.Context, deps Deps, l *access.Limits, lib *access.Li
 			}
 		}
 		slices.Sort(out.FolderIDs)
+		for _, fo := range lib.Folders {
+			if _, decided := l.Folders[fo.ID]; !decided {
+				out.UndecidedFolderIDs = append(out.UndecidedFolderIDs, fo.ID)
+			}
+		}
 	}
 	if l.RatingBand == access.BandCustom {
 		if n := len(l.MovieRatings); n > 0 {
@@ -480,7 +533,7 @@ func registerLimits(h huma.API, deps Deps) {
 				return nil, err
 			}
 		}
-		l, err := toLimits(in.Body)
+		l, err := readLimits(ctx, deps, in.Body)
 		if err != nil {
 			return nil, err
 		}
@@ -509,8 +562,11 @@ func registerLimits(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		l, err := toLimits(in.Body)
+		l, err := readLimits(ctx, deps, in.Body)
 		if err != nil {
+			return nil, err
+		}
+		if err := foldersExist(ctx, deps, l); err != nil {
 			return nil, err
 		}
 		if _, err := deps.Access.Save(ctx, in.ID, me.ID, l, in.Body.Version); err != nil {

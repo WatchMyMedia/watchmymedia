@@ -761,7 +761,10 @@ func registerAuth(h huma.API, deps Deps) {
 		var limits *access.Limits
 		if in.Body.Limits != nil {
 			var err error
-			if limits, err = toLimits(*in.Body.Limits); err != nil {
+			if limits, err = readLimits(ctx, deps, *in.Body.Limits); err != nil {
+				return nil, err
+			}
+			if err := foldersExist(ctx, deps, limits); err != nil {
 				return nil, err
 			}
 		}
