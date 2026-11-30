@@ -435,3 +435,30 @@ func TestCreateUserWithLimits(t *testing.T) {
 		t.Error("the refused admin was made anyway")
 	}
 }
+
+// A person with limits sees only the folders they can watch from in a
+// library's reply, and no scan errors: a folder's name can say what's in it.
+func TestLimitsLibraryFolders(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	w := seedLimitsWorld(t, srv)
+	var libs struct {
+		Items []Library `json:"items"`
+	}
+	doJSON(t, w.member, http.MethodGet, srv.URL+"/api/libraries", "", &libs)
+	for _, lib := range libs.Items {
+		for _, f := range lib.Folders {
+			if f.Path == "/m" {
+				t.Errorf("library %s names /m, a folder the member can't watch from", lib.Name)
+			}
+		}
+		if lib.ID == w.movieLib && (lib.Path != "/k" || len(lib.Folders) != 1) {
+			t.Errorf("the movie library for the member: path %q, %d folders, want /k alone", lib.Path, len(lib.Folders))
+		}
+	}
+	var admin Library
+	doJSON(t, srv.client, http.MethodGet, fmt.Sprintf("%s/api/libraries/%d", srv.URL, w.movieLib), "", &admin)
+	if admin.Path != "/m" || len(admin.Folders) != 2 {
+		t.Errorf("the admin's movie library: path %q, %d folders", admin.Path, len(admin.Folders))
+	}
+}

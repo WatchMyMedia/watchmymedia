@@ -117,7 +117,7 @@ func registerLibraries(h huma.API, deps Deps) {
 					return nil, err
 				}
 			}
-			out.Body.Items = append(out.Body.Items, libraryFromDB(deps, r, counts[r.ID], libraryFolders(deps, folders[r.ID], perFolder)))
+			out.Body.Items = append(out.Body.Items, libraryInLimits(ctx, libraryFromDB(deps, r, counts[r.ID], libraryFolders(deps, folders[r.ID], perFolder))))
 		}
 		return out, nil
 	})
@@ -137,7 +137,7 @@ func registerLibraries(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		return &GetLibraryOutput{Body: body}, nil
+		return &GetLibraryOutput{Body: libraryInLimits(ctx, body)}, nil
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{
@@ -311,6 +311,28 @@ func pathsByFolder(folders []db.LibraryFolder, paths []string) map[string]int64 
 		counts[library.RootOf(roots, p)]++
 	}
 	return counts
+}
+
+// libraryInLimits leaves out, for a person with limits, the folders they
+// can't watch from and the scan's errors, so a library's reply names no
+// folder kept back from them: a folder's name can say what is in it.
+func libraryInLimits(ctx context.Context, lib Library) Library {
+	v := access.From(ctx)
+	if !v.Limited() {
+		return lib
+	}
+	kept := lib.Folders[:0:0]
+	for _, f := range lib.Folders {
+		if v.FileAllowed(f.Path, nil) {
+			kept = append(kept, f)
+		}
+	}
+	lib.Folders, lib.Path = kept, ""
+	if len(kept) > 0 {
+		lib.Path = kept[0].Path
+	}
+	lib.LastScanError, lib.LastScanErrorAt = nil, nil
+	return lib
 }
 
 func libraryFromDB(deps Deps, r db.Library, c statusCounts, folders []LibraryFolder) Library {

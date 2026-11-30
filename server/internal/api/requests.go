@@ -221,6 +221,12 @@ func registerRequests(h huma.API, deps Deps) {
 				out.Backend = "arr"
 				out.NeedsApproval = !p.Admin && s.Approval(ctx) == "admins"
 			}
+			// Someone with a rating limit can't be offered titles from
+			// outside the library: TMDB's results carry no rating to judge
+			// them by. So the apps don't offer requesting at all.
+			if noOutsideTitles(access.From(ctx)) {
+				out.Movies, out.Shows, out.NeedsApproval = false, false, false
+			}
 			out.Manage = p.Admin && s.HasArr()
 			out.Delete = s.HasArr() && (p.Admin || s.DeleteAccess(ctx) == "everyone")
 			if p.Admin {

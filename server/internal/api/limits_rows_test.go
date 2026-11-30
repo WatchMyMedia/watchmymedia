@@ -532,6 +532,11 @@ func TestLimitsRequests(t *testing.T) {
 	if got := tmdbIDs("/api/requests/mine"); !slices.Equal(got, []int64{949}) {
 		t.Errorf("the member's requests with a rating limit: %v", got)
 	}
+	var options RequestOptions
+	doJSON(t, member, http.MethodGet, srv.URL+"/api/requests/options", "", &options)
+	if options.Movies || options.Shows {
+		t.Errorf("requesting is still offered with a rating limit: %+v", options)
+	}
 	if r := doJSON(t, member, http.MethodPost, srv.URL+"/api/requests", `{"mediaType":"movie","tmdbId":603}`, nil); r.StatusCode != http.StatusNotFound {
 		t.Errorf("asking for a title outside the library with a rating limit: %d %s", r.StatusCode, r.Body)
 	}
