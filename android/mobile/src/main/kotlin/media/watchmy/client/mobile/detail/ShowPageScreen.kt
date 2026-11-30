@@ -280,7 +280,7 @@ private fun PhoneContent(
             if (ep.overview.isNotBlank()) {
                 Text(ep.overview, style = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 21.sp, color = WmmColors.TextSoft), modifier = Modifier.padding(top = 8.dp))
             }
-            EpisodeFile(ep)
+            EpisodeFile(state.playVersion)
             Actions(show, ep, state, vm, page, Modifier.padding(top = 12.dp))
         }
         SeasonsSection(show, state, vm, downloads, page, still = PhoneStill, modifier = Modifier.widthIn(max = ColumnMax).padding(top = 28.dp))
@@ -334,7 +334,7 @@ private fun TabletContent(
                         }
                     }
                 }
-                EpisodeFile(ep)
+                EpisodeFile(state.playVersion)
                 Actions(show, ep, state, vm, page, Modifier)
             }
             AboutShow(

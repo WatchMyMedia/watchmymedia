@@ -63,6 +63,21 @@ describe('episodeActions', () => {
     expect(episodeActions(ep({ watch: watch({ positionMs: 10 * 60_000, fileId: 999 }) })).primary).toMatchObject({ fileId: 501 })
   })
 
+  it('plays, resumes and starts over on the version chosen on the page', () => {
+    const two = { files: [file(501), file(502)] }
+    expect(episodeActions(ep(two), 502).primary).toEqual({ kind: 'play', label: 'Play · 52 min', fileId: 502 })
+    const a = episodeActions(ep({ ...two, watch: watch({ positionMs: 60_000, fileId: 502 }) }), 501)
+    expect(a.primary).toEqual({ kind: 'play', label: 'Resume from 1:00', fileId: 501 })
+    expect(a.fromStart).toEqual({ label: 'From the start', fileId: 501, start: 0 })
+  })
+
+  it('keeps its own pick when the chosen version is not the episode’s', () => {
+    const e = ep({ files: [file(501), file(502)], watch: watch({ positionMs: 60_000, fileId: 502 }) })
+    expect(episodeActions(e, 999)).toEqual(episodeActions(e))
+    expect(episodeActions(e, 999).primary).toMatchObject({ fileId: 502 })
+    expect(episodeActions(ep({ hasFile: false, files: [] }), 501).primary.kind).toBe('unavailable')
+  })
+
   it('plays a watched episode again, and offers to unmark it', () => {
     const a = episodeActions(ep({ watch: watch({ completed: true, positionMs: 50 * 60_000 }) }))
     expect(a.primary).toEqual({ kind: 'play', label: 'Play · 52 min', fileId: 501 })

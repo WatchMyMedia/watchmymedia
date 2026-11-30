@@ -60,6 +60,12 @@ public final class ShowPageModel {
     public let related: RelatedRows
     /// The sound and subtitles chosen before playing (Apple TV's More), and the episode they were chosen for.
     private var chosen: ChosenTracks?
+    /// The version chosen under Versions (iPhone, iPad), and the episode it was chosen for.
+    private var chosenVersion: ChosenVersion?
+    /// The page lists the episode's versions under its buttons, and Play
+    /// plays the one chosen there (iPhone, iPad). Apple TV's More plays a
+    /// version itself and leaves Play on the first.
+    @ObservationIgnored private let offersVersions: Bool
     /// How each of the episode on top's files would play here, by file ID,
     /// once File details asks (``loadPlans()``); empty until then, and when
     /// the server cannot say.
@@ -88,8 +94,9 @@ public final class ShowPageModel {
     @ObservationIgnored private var placed = false
 
     public init(library: any LibraryRepository, navigator: Navigator, showID: Int, arrival: ShowArrival = .show, requests: (any RequestsRepository)? = nil, preferences: (any PreferencesRepository)? = nil, downloads: (any DownloadRepository)? = nil, downloadSession: (@MainActor () -> String?)? = nil,
-                oneCard: OneCardContext? = nil, now: @escaping @MainActor () -> Date = { Date() }) {
+                oneCard: OneCardContext? = nil, offersVersions: Bool = false, now: @escaping @MainActor () -> Date = { Date() }) {
         self.oneCard = oneCard
+        self.offersVersions = offersVersions
         changes = ScreenChanges(now: now)
         self.library = library
         self.navigator = navigator
@@ -465,16 +472,52 @@ public final class ShowPageModel {
 
     // MARK: Playing and marking
 
-    /// The episode on top: resumes where the viewer left off, or plays from 0:00 with `fromStart`.
+    /// The episode on top: resumes where the viewer left off, or plays from
+    /// 0:00 with `fromStart`, in the version chosen (``playingVersion``).
     public func play(fromStart: Bool = false) {
         guard let episode, let request = playRequest(episode, fromStart: fromStart) else { return }
-        if let copies = copies(for: episode), let chosen = copies.chosen, let other = copies.request(request, copy: chosen, fromStart: fromStart) {
+        if !choosesVersionHere(episode), let copies = copies(for: episode), let chosen = copies.chosen, let other = copies.request(request, copy: chosen, fromStart: fromStart) {
             // The tracks chosen are the page's first version's: they go with it alone.
             navigator.play(chosen.version.id == episode.versions.first?.id && copies.here.contains(chosen) ? tracks.applied(to: other) : other)
             return
         }
-        // The tracks chosen are the first version's, which Play plays.
-        navigator.play(tracks.applied(to: request))
+        // The tracks chosen are the first version's: they go with it alone.
+        navigator.play(playingVersion(of: episode)?.id == episode.versions.first?.id ? tracks.applied(to: request) : request)
+    }
+
+    /// The episode on top's versions on the server in use, under its
+    /// buttons on iPhone and iPad, while it has two or more and no other
+    /// server has it (the copies, grouped by server, are listed then).
+    /// Empty otherwise.
+    public var episodeVersions: [MediaVersion] {
+        guard let episode, choosesVersionHere(episode) else { return [] }
+        return episode.versions
+    }
+
+    /// The version of the episode on top that Play, Resume and From the
+    /// start play, and whose file the page describes: the one chosen under
+    /// Versions, else the one the saved place is in, else the first. Always
+    /// the first on Apple TV.
+    public var playingVersion: MediaVersion? {
+        episode.flatMap(playingVersion(of:))
+    }
+
+    /// Makes `version` of the episode on top the one Play plays, until
+    /// another episode is on top.
+    public func choose(_ version: MediaVersion) {
+        guard offersVersions, let episode, episode.versions.contains(version) else { return }
+        chosenVersion = ChosenVersion(episodeID: episode.id, fileID: version.fileID)
+    }
+
+    private func playingVersion(of episode: EpisodeDetail) -> MediaVersion? {
+        guard offersVersions else { return episode.versions.first }
+        return episode.playingVersion(chosen: chosenVersion?.episodeID == episode.id ? chosenVersion?.fileID : nil)
+    }
+
+    /// The person chooses among `episode`'s own versions: two or more here,
+    /// and no other server has it.
+    private func choosesVersionHere(_ episode: EpisodeDetail) -> Bool {
+        offersVersions && episode.versions.count > 1 && copies(for: episode)?.onSeveralServers != true
     }
 
     /// The copies of `episode` across servers: the one on top's, kept as
@@ -562,7 +605,8 @@ public final class ShowPageModel {
         plans.merge(found) { _, new in new }
     }
 
-    /// One version (file) of the episode on top, resuming: its ⋯ on Apple TV.
+    /// One version (file) of the episode on top, resuming: its ⋯ on Apple
+    /// TV, a version's Play this on iPhone and iPad.
     public func play(version: MediaVersion) {
         guard let episode, episode.versions.contains(version), var request = playRequest(episode) else { return }
         request.fileID = version.fileID
@@ -585,7 +629,7 @@ public final class ShowPageModel {
         if episode.versions.isEmpty, let server = onlyOn(episode), let copy = elsewhere?.copies(season: episode.season, number: episode.number)[server.id]?.first {
             episode.versions = [copy.version]
         }
-        return episode.playRequest(showTitle: showTitle, backdropPath: show?.backdropPath, posterPath: show?.posterPath, fromStart: fromStart, showID: offline ? nil : showID)?
+        return episode.playRequest(version: playingVersion(of: episode), showTitle: showTitle, backdropPath: show?.backdropPath, posterPath: show?.posterPath, fromStart: fromStart, showID: offline ? nil : showID)?
             .on(library.serverScope)
     }
 
@@ -886,4 +930,9 @@ extension ShowDetail {
 private struct ChosenTracks: Hashable {
     var episodeID: Int
     var tracks: TrackChoice
+}
+
+private struct ChosenVersion: Hashable {
+    var episodeID: Int
+    var fileID: Int
 }

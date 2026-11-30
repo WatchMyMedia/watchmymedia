@@ -416,7 +416,11 @@ nothing ties two servers together, and the server has no part in this.
   phone's the same) and plays from there without switching
   (`PlaybackControllerFactory.createOn`), so its progress stays on that
   server. Downloads stay the server in use's. Below level 34 a server has
-  no copies to offer and its episode cards don't merge.
+  no copies to offer and its episode cards don't merge. An episode with two
+  versions or more on the one server lists them under the phone's and
+  tablet's Versions too, with no heading; there Play uses the one picked on
+  the page (for that visit and episode), else the one the saved place is
+  in, else the first (`versionToPlay` in core:model).
 - **Asked first.** A kept address is only an address: at home it is the
   Cabin server, and on another network it is someone else's machine. So
   before the sign-in of a server that isn't in use goes anywhere, the app

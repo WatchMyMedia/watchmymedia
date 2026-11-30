@@ -19,6 +19,8 @@ import {
   sizeAndRate,
   soundOptions,
   subtitleOptions,
+  titleVersions,
+  versionLabels,
   versionName,
   versionNames,
   versionTags,
@@ -119,6 +121,14 @@ describe('versions', () => {
     expect(versionTags({ height: 720, videoCodec: 'h264', audioCodec: 'aac', relativePath: 'a.mp4', size: 1 })).toEqual(['720p', 'H.264', 'AAC', 'MP4'])
     expect(sizeAndRate({ size: 21.4 * 1024 ** 3, probe })).toBe('21 GB · 24 Mb/s')
     expect(sizeAndRate({ size: 1024 ** 3, durationMs: 1_000_000 })).toBe('1.0 GB · 8.6 Mb/s')
+  })
+
+  it('names the versions for the Version choice by their picture and size, telling same-named ones apart', () => {
+    expect(versionLabels([{ height: 2160, hdr: 'hdr10', relativePath: 'a.mkv', size: 21.4 * 1024 ** 3, probe }, { height: 1080, relativePath: 'a.mp4', size: 1024 ** 3, durationMs: 1_000_000 }]))
+      .toEqual(['4K HDR · 21 GB', '1080p · 1.0 GB'])
+    const two = [{ height: 1080, relativePath: 'a.mkv', path: '/media/movies/a.mkv', size: 1024 ** 3 }, { height: 1080, relativePath: 'a.mkv', path: '/media/movies-4k/a.mkv', size: 2 * 1024 ** 3 }]
+    expect(versionLabels(two)).toEqual(['1080p · 1.0 GB', '1080p (2) · 2.0 GB'])
+    expect(versionLabels(two, { folders: true })).toEqual(['1080p in movies · 1.0 GB', '1080p in movies-4k · 2.0 GB'])
   })
 
   it('sums the files for the closed File details', () => {
@@ -242,5 +252,40 @@ describe('hasTrackChoice', () => {
     expect(hasTrackChoice({ audio: [a(1)], subtitles: [{ index: 3, codec: 'subrip' }] } as never)).toBe(true)
     expect(hasTrackChoice({ audio: [a(1)], subtitles: [] } as never)).toBe(false)
     expect(hasTrackChoice(undefined)).toBe(false)
+  })
+})
+
+describe('titleVersions', () => {
+  const v = (id: number, status: 'present' | 'missing' = 'present') => ({ id, status })
+  const files = [v(1), v(2, 'missing'), v(3), v(4)]
+
+  it('offers the versions on disk, and is on the best without a choice or a saved position', () => {
+    const { versions, selected } = titleVersions(files)
+    expect(versions.map((f) => f.id)).toEqual([1, 3, 4])
+    expect(selected?.id).toBe(1)
+  })
+
+  it('is on the version the saved position belongs to until another is chosen', () => {
+    expect(titleVersions(files, null, 4).selected?.id).toBe(4)
+    expect(titleVersions(files, 3, 4).selected?.id).toBe(3)
+    expect(titleVersions(files, 1, 4).selected?.id).toBe(1)
+  })
+
+  it('falls back when the chosen or saved version is gone or missing', () => {
+    expect(titleVersions(files, 9, 4).selected?.id).toBe(4)
+    expect(titleVersions(files, 2).selected?.id).toBe(1)
+    expect(titleVersions(files, null, 2).selected?.id).toBe(1)
+    expect(titleVersions(files, null, 99).selected?.id).toBe(1)
+  })
+
+  it('says which version Resume plays, whatever is chosen', () => {
+    expect(titleVersions(files, 3, 4)).toMatchObject({ resume: { id: 4 }, selected: { id: 3 } })
+    expect(titleVersions(files, 3)).toMatchObject({ resume: { id: 1 }, selected: { id: 3 } })
+    expect(titleVersions(files, null, 2)).toMatchObject({ resume: { id: 1 }, selected: { id: 1 } })
+  })
+
+  it('has nothing to be on without a file on disk', () => {
+    expect(titleVersions([v(2, 'missing')], null, 2)).toEqual({ versions: [], resume: undefined, selected: undefined })
+    expect(titleVersions([]).selected).toBeUndefined()
   })
 })

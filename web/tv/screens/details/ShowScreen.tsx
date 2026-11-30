@@ -28,19 +28,19 @@ import { useNow } from '../live/clock'
 import { Backdrop, RelatedSection, NoticeBanner } from './DetailParts'
 import { markedMessage, reportSent, useNotice } from './detailWords'
 import { Icon } from '../../ui/Icon'
-import { trackLine } from './fileWords'
+import { trackLine, versionsLine } from './fileWords'
 import { EpisodeRow } from './EpisodeRow'
 import { SeasonBar } from './SeasonBar'
 import { ShowAbout } from './ShowAbout'
 import { DeleteEpisodeDialog, ReplaceDialog } from './ShowDialogs'
 import { ShowTop } from './ShowTop'
-import { AudioPanel, FileDetailsPanel, MorePanelRows, ReportPanel, type MoreRow } from './TitlePanels'
+import { AudioPanel, FileDetailsPanel, MorePanelRows, ReportPanel, VersionsPanel, type MoreRow } from './TitlePanels'
 import { planProfile } from './planProfile'
 import { alongButtons } from './pageKeys'
 import { nextEpisodeLine } from './titleWords'
 import { relatedPosterRows } from './relatedCards'
 import {
-  FOLLOW_LIMIT, abilities, arrivalOf, episodeKicker, episodeMore, episodePlay, followRefused, missingOf, onTopFor, replacedMessage, seasonActions, seasonLine, seasonMark,
+  FOLLOW_LIMIT, abilities, arrivalOf, episodeKicker, episodeMore, episodePlay, episodeVersions, followRefused, missingOf, onTopFor, replacedMessage, seasonActions, seasonLine, seasonMark,
   showMark, topActions, zoneOffset, type Zone,
 } from './showLabels'
 import { useWatchlistsOn } from '../watchlists/useWatchlistsOn'
@@ -48,6 +48,7 @@ import './details.css'
 
 type ShowDetail = components['schemas']['ShowDetail']
 type SeasonDetail = components['schemas']['SeasonDetail']
+type MediaFileDetail = components['schemas']['MediaFileDetail']
 type OnTopReason = NonNullable<ReturnType<typeof onTopFor>['why']>
 
 /** The episode on top, once the page has resolved it: kept through refetches, so a mark or an event never moves it. */
@@ -167,17 +168,31 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
   const listed = merged ? pageEpisodes(merged.episodes, pin?.episodeId ?? -1, missingOn) : []
   const tabs = seasonTabs(show.seasons, missingOn, tab)
 
-  // The file's tracks for its subtitles line, once the episode has stayed on top a moment.
+  // The episode's versions on this server and the one its buttons, Audio and subtitles and File details use,
+  // as the movie's: the one chosen in Choose a version, else the saved position's, else the first. A choice is
+  // the episode's on top only. On several servers its copies panel chooses instead, as it did.
+  const local = !onSeveral && !e?.on
+  const [picked, setPicked] = useState<{ episode: number; file: number }>()
+  if (picked && picked.episode !== pin?.episodeId) setPicked(undefined)
+  const { versions, chosen: version } = episodeVersions(e, local && picked?.episode === e?.id ? picked?.file : undefined)
+  const described = local ? versions : version ? [version] : []
+
+  // Each version's tracks and how it plays here, once the episode has stayed on top a moment.
   // The episode's own server: another one when only that one has it.
   const eSource = e?.on ? sourceOf(e.on.id) : source
-  const fileId = e?.hasFile ? e.files[0]?.id : undefined
-  const [settled, setSettled] = useState<number>()
+  const ids = described.map((v) => v.id)
+  const idsKey = ids.join(',')
+  const [settled, setSettled] = useState<string>()
   useEffect(() => {
-    const t = setTimeout(() => setSettled(fileId), 400)
+    const t = setTimeout(() => setSettled(idsKey), 400)
     return () => clearTimeout(t)
-  }, [fileId])
-  const file = useQuery({ ...fileOn(eSource, fileId ?? 0), enabled: !!fileId && settled === fileId })
-  const plans = useQuery({ ...plansOn(eSource, fileId ? [fileId] : [], planProfile()), enabled: !!fileId && settled === fileId })
+  }, [idsKey])
+  const ready = ids.length > 0 && settled === idsKey
+  const fileQueries = useQueries({ queries: ids.map((id) => ({ ...fileOn(eSource, id), enabled: ready })) })
+  const plans = useQuery({ ...plansOn(eSource, ids, planProfile()), enabled: ready })
+  const detailOf = (id: number | undefined) => fileQueries.find((f) => f.data?.id === id)?.data
+  const detailed: MediaFileDetail[] = described.map((v) => detailOf(v.id) ?? v)
+  const planFor = (id: number) => plans.data?.items.find((x) => x.fileId === id)
 
   const { notice, say, fail } = useNotice()
   const watchlistsOn = useWatchlistsOn()
@@ -189,7 +204,7 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
   const search = useSearchMissing(show.id)
   const monitor = useMonitorEpisodes(show.id)
   const [searched, setSearched] = useState<string>()
-  const [dialog, setDialog] = useState<'more' | 'copies' | 'report' | 'tracks' | 'file' | 'replace' | 'delete' | { request: number[] }>()
+  const [dialog, setDialog] = useState<'more' | 'copies' | 'versions' | 'report' | 'tracks' | 'file' | 'replace' | 'delete' | { request: number[] }>()
   const [remembered, setRemembered] = useState<Record<string, ChosenCopy>>({})
   const [moreAt, setMoreAt] = useState<string>()
 
@@ -282,7 +297,9 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
   const epLine = epView.where ? { play: 'Resume' as const, where: epView.where.text, ends: endsAtWords(now, epView.where.leftMs), progress: epView.where.progress } : undefined
   const ownEpisode = own && !e.on
   const topZone = zone === 'top' || zone === 'seasons' || zone === 'episodes'
-  const fileDetail = file.data && file.data.id === fileId ? file.data : undefined
+  const fileDetail = detailOf(version?.id)
+  // File details stays open while another version is chosen, with its numbers once they are in.
+  const fileShown = detailed.find((v) => v.id === version?.id)
   const todayIso = today.toISOString().slice(0, 10)
   const top = topActions(e, here, show, can, todayIso)
   const more = episodeMore(e, show, ownEpisode ? can : abilities(false, undefined))
@@ -316,9 +333,12 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
       onError: (err) => say({ title: on && statusOf(err) === 409 ? FOLLOW_LIMIT : followRefused(on, show.title), problem: true }),
     })
   }
-  const open = (next: 'report' | 'tracks' | 'file' | 'replace' | 'delete', from: string) => { setMoreAt(from); setDialog(next) }
+  const open = (next: 'versions' | 'report' | 'tracks' | 'file' | 'replace' | 'delete', from: string) => { setMoreAt(from); setDialog(next) }
+  // Chosen for the next play; the panel stays open.
+  const chooseVersion = (id: number) => setPicked({ episode: e.id, file: id })
   const probe = fileDetail?.probe
   const moreItems: MoreRow[] = [
+    ...(local && versions.length > 1 ? [{ id: 'more/versions', label: 'Choose a version', detail: versionsLine(detailed), next: true, onPress: () => open('versions', 'more/versions') }] : []),
     ...(probe && (probe.audio.length > 0 || probe.subtitles.length > 0) ? [{ id: 'more/tracks', label: 'Audio and subtitles', detail: trackLine(probe), next: true, onPress: () => open('tracks', 'more/tracks') }] : []),
     ...(fileDetail ? [{ id: 'more/file', label: 'File details', detail: 'How it plays on this TV', next: true, onPress: () => open('file', 'more/file') }] : []),
     ...(more.report ? [{ id: 'more/report', label: 'Report a problem', next: true, onPress: () => open('report', 'more/report') }] : []),
@@ -342,7 +362,7 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
             also={epView.also} playLabel={epView.playLabel} line={epLine}
             pick={epView.button ? { label: epView.button, onPress: () => { setMoreAt(undefined); setDialog('copies') } } : undefined}
             onPlay={(fromStart) => {
-              const r = epView.play && (onSeveral || e.on) ? copyPlay(epView.play.ref, fromStart) : playOn(episodePlay(show, season.number, e, fromStart ? 0 : undefined) ?? { kind: 'file', fileId: 0 }, source)
+              const r = epView.play && !local ? copyPlay(epView.play.ref, fromStart) : playOn(episodePlay(show, season.number, e, fromStart ? 0 : undefined, version) ?? { kind: 'file', fileId: 0 }, source)
               if (r && r.kind === 'file' && r.fileId) nav.play(r)
             }}
             onMark={doMark} onMore={() => { setMoreAt(undefined); setDialog('more') }} onRequest={() => setDialog({ request: [season.number] })} onSearch={() => doSearch(e.number)}
@@ -369,13 +389,14 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
     <NoticeBanner notice={notice}/>
 
     {dialog === 'more' && <MorePanelRows title={e.title || `Episode ${e.number}`} rows={moreItems} start={moreAt} onClose={closeDialog}/>}
+    {dialog === 'versions' && <VersionsPanel title={e.title || `Episode ${e.number}`} versions={detailed} chosen={version?.id} planFor={planFor} onChoose={chooseVersion} onClose={backToMore}/>}
     {dialog === 'copies' && <CopiesPanel sub={`${show.title} · S${season.number} E${e.number}${e.title ? ` · ${e.title}` : ''}`} groups={epView.groups} note={epView.resumeNote}
       asking={others.asking} onChoose={chooseCopy} onClose={closeDialog}/>}
     {dialog === 'tracks' && probe && <AudioPanel probe={probe} onClose={backToMore}/>}
-    {dialog === 'file' && fileDetail && <FileDetailsPanel versions={[fileDetail]} chosen={fileDetail} planFor={(id) => plans.data?.items.find((x) => x.fileId === id)} onChoose={() => undefined} onClose={backToMore}/>}
+    {dialog === 'file' && fileShown && <FileDetailsPanel versions={detailed} chosen={fileShown} planFor={planFor} onChoose={local ? chooseVersion : () => undefined} onClose={backToMore}/>}
     {dialog === 'report' && <ReportPanel onClose={backToMore} onPick={(kind) => {
       closeDialog()
-      report.mutate({ itemType: 'episode', itemId: e.id, fileId: e.files[0]?.id, kind }, { onSuccess: (r) => say({ title: reportSent(!!r.seerrIssueId) }), onError: (err) => fail('Couldn’t send the report', err) })
+      report.mutate({ itemType: 'episode', itemId: e.id, fileId: version?.id, kind }, { onSuccess: (r) => say({ title: reportSent(!!r.seerrIssueId) }), onError: (err) => fail('Couldn’t send the report', err) })
     }}/>}
     {dialog === 'replace' && e.files[0] && <ReplaceDialog app={show.managedBy ?? 'Sonarr'} kicker={kicker} file={e.files[0]} onClose={closeDialog}
       onReplaced={(r) => { closeDialog(); say({ title: replacedMessage(r) }) }}/>}

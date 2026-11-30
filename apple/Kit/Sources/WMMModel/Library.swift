@@ -693,6 +693,15 @@ public struct MediaVersion: Hashable, Sendable, Identifiable {
         if let p = dvProfile, p > 0 { return "DV P\(p)" }
         return "DV"
     }
+
+    /// Which of a title's `versions` Play plays: the one `chosen` (a file
+    /// id), else the one the person's saved place is in (`place`, while
+    /// partway through), else the first. Nil with none.
+    public static func playing(_ versions: [MediaVersion], chosen: Int? = nil, place: WatchProgress? = nil) -> MediaVersion? {
+        if let chosen, let version = versions.first(where: { $0.fileID == chosen }) { return version }
+        if let place, place.resumable, let file = place.fileID, let version = versions.first(where: { $0.fileID == file }) { return version }
+        return versions.first
+    }
 }
 
 /// ``MediaVersion/hdr`` and ``StreamVideo/hdr`` for Dolby Vision.
@@ -703,11 +712,14 @@ public struct WatchProgress: Hashable, Sendable {
     public var positionMs: Int
     public var durationMs: Int
     public var completed: Bool
+    /// The version (file) the place is in; nil when the server doesn't say.
+    public var fileID: Int?
 
-    public init(positionMs: Int, durationMs: Int, completed: Bool) {
+    public init(positionMs: Int, durationMs: Int, completed: Bool, fileID: Int? = nil) {
         self.positionMs = positionMs
         self.durationMs = durationMs
         self.completed = completed
+        self.fileID = fileID
     }
 
     /// Partway through and worth resuming (more than 5 s in, not finished).
@@ -760,8 +772,15 @@ public struct EpisodeDetail: Hashable, Sendable, Identifiable {
     }
 
     public var watched: Bool { watch?.completed ?? false }
-    /// The file "Play" plays: the first version.
+    /// The first version's file: the one a download takes, and the one Play
+    /// plays where no other is chosen (``playingVersion(chosen:)``).
     public var fileID: Int? { versions.first?.fileID }
+
+    /// The version Play plays: the one `chosen` (a file id), else the one
+    /// the saved place is in, else the first (``MediaVersion/playing(_:chosen:place:)``).
+    public func playingVersion(chosen: Int?) -> MediaVersion? {
+        MediaVersion.playing(versions, chosen: chosen, place: watch)
+    }
 }
 
 public struct SeasonDetail: Hashable, Sendable {

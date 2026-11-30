@@ -107,9 +107,10 @@ extension Hero {
 }
 
 extension EpisodeDetail {
-    /// Plays this episode of `show`: resumes when partway through, unless `fromStart`.
-    public func playRequest(showTitle: String, backdropPath: String?, posterPath: String? = nil, fromStart: Bool = false, showID: Int? = nil) -> PlayRequest? {
-        guard let fileID else { return nil }
+    /// Plays `version` (the first by default) of this episode of `show`:
+    /// resumes when partway through, unless `fromStart`.
+    public func playRequest(version: MediaVersion? = nil, showTitle: String, backdropPath: String?, posterPath: String? = nil, fromStart: Bool = false, showID: Int? = nil) -> PlayRequest? {
+        guard let fileID = (version ?? versions.first)?.fileID else { return nil }
         return PlayRequest(
             fileID: fileID,
             startMs: fromStart ? 0 : nil,

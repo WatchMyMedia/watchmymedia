@@ -383,6 +383,8 @@ data class WatchProgress(
     val completed: Boolean,
     /** When it was last played or marked, in epoch milliseconds: when it was watched, once [completed]. */
     val updatedAtMs: Long? = null,
+    /** The version (file) the place is in; null when the server doesn't say. */
+    val fileId: Long? = null,
 )
 
 data class EpisodeDetail(

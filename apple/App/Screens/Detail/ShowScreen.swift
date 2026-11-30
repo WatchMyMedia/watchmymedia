@@ -35,7 +35,8 @@ struct ShowScreen: View {
                 guard let user = services.auth.user, let server = services.servers.current?.server else { return nil }
                 return "\(server.baseURL.absoluteString)|\(server.id)|\(user.id)"
             },
-            oneCard: OneCardContext(services: services, choices: CopyChoices())
+            oneCard: OneCardContext(services: services, choices: CopyChoices()),
+            offersVersions: true
         ))
     }
 }
@@ -430,14 +431,16 @@ private struct ShowPageView: View {
             if !episode.overview.isEmpty {
                 OverviewText(text: episode.overview, lines: 3, size: 15)
             }
-            if let recording = episode.versions.first?.recording {
+            // The file Play plays: the version chosen under Versions, else where the saved place is, else the first.
+            let version = model.playingVersion
+            if let recording = version?.recording {
                 Label(recording.line(), systemImage: "record.circle").font(.footnote).foregroundStyle(Palette.liveText)
                 if !recording.gaps.isEmpty { Text("Partly recorded · \(recording.gaps.count) signal gap\(recording.gaps.count == 1 ? "" : "s")").font(.footnote).foregroundStyle(Palette.warning) }
             }
             if episode.hasFile {
                 FlowLayout(spacing: 4, lineSpacing: 4) {
-                    ForEach(episode.versions.first?.episodeTags ?? [], id: \.self) { Tag($0) }
-                    if let line = episode.pageFileLine {
+                    ForEach(version?.episodeTags ?? [], id: \.self) { Tag($0) }
+                    if let line = episode.pageFileLine(of: version) {
                         Text(line).scaledFont(12).foregroundStyle(Palette.muted).padding(.leading, 2)
                     }
                 }
@@ -454,12 +457,22 @@ private struct ShowPageView: View {
                 buttons(episode, column: column).padding(.top, wide ? 6 : 8)
                 // On two servers or more: the episode's copies, grouped by server.
                 if let copies = model.episodeCopies, copies.onSeveralServers {
-                    VStack(alignment: .leading, spacing: 10) {
-                        DetailHeading(title: "Versions").padding(.top, 4)
+                    versionsSection {
                         CopyGroups(copies: copies, planLine: { $0.label }, choose: { model.choose($0) }, play: { model.play($0) })
                     }
-                    .padding(.top, 12)
-                    .accessibilityIdentifier("episode-versions")
+                } else if !model.episodeVersions.isEmpty {
+                    // Two versions or more on this server alone: the movie's version cards, the one Play plays marked.
+                    versionsSection {
+                        ForEach(model.episodeVersions) { version in
+                            VersionCard(
+                                version: version, planLine: version.label,
+                                isDefault: version.id == episode.versions.first?.id,
+                                selected: version.id == model.playingVersion?.id,
+                                hint: "Makes it the one Play plays",
+                                onSelect: { model.choose(version) }, onPlay: { model.play(version: version) }
+                            )
+                        }
+                    }
                 }
             } else if !episode.aired {
                 Label(episode.actions().unavailable ?? "Not aired yet", systemImage: "circle.fill")
@@ -472,6 +485,16 @@ private struct ShowPageView: View {
                 missingOnTop(episode).padding(.top, 4)
             }
         }
+    }
+
+    /// Versions under the episode's buttons.
+    private func versionsSection(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            DetailHeading(title: "Versions").padding(.top, 4)
+            content()
+        }
+        .padding(.top, 12)
+        .accessibilityIdentifier("episode-versions")
     }
 
     /// Play (or Resume) across, then From the start, Mark watched and ⋯ under

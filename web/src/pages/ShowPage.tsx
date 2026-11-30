@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { fileQuery, seasonQuery, showQuery } from '../api/queries'
 import { useCanDelete, useCanManage } from '../api/delete'
@@ -21,7 +21,7 @@ import { RequestDialog } from '../components/RequestDialog'
 import { SegmentEditorDialog } from '../components/SegmentEditorDialog'
 import { BackLink, DetailsPanel, FactsLine, PeopleRow, TitleBand, WatchedHere } from '../components/TitleParts'
 import { usePlans } from '../components/usePlans'
-import { EpisodeFileDetails, TrackChoices, type TrackChoice } from '../components/TitleFiles'
+import { EpisodeFileDetails, TrackChoices, VersionChoice, VersionsFileDetails, type TrackChoice } from '../components/TitleFiles'
 import { CheckIcon, PlayIcon } from '../components/icons'
 import { useEpisodesView } from '../components/useEpisodesView'
 import { useNow } from '../components/useNow'
@@ -50,7 +50,7 @@ import {
   type OnTopReason,
 } from '../lib/showPage'
 import { useShowMissing } from '../lib/showMissing'
-import { HIDDEN_SYNOPSIS, episodeRowFacts, hasTrackChoice, episodeRowState, playChoices, seasonLine, seasonTabWords, showState, spoilerHidden } from '../lib/titlePage'
+import { HIDDEN_SYNOPSIS, episodeRowFacts, hasTrackChoice, episodeRowState, playChoices, seasonLine, seasonTabWords, showState, spoilerHidden, titleVersions } from '../lib/titlePage'
 import { useHideSpoilers } from '../components/useHideSpoilers'
 import { watchlistTitle } from '../lib/watchlists'
 import { hasShowTracks, pickBody, rememberedChoice } from '../lib/showTracks'
@@ -64,8 +64,8 @@ type ShowDetail = components['schemas']['ShowDetail']
 
 const watchedPct = (e: Episode) => (e.watch && isPartlyWatched(e) ? Math.round((e.watch.positionMs / Math.max(e.watch.durationMs || e.files[0]?.durationMs || 0, 1)) * 100) : 0)
 
-/** The file an episode plays: the version its saved place belongs to, else its best. */
-const playFile = (e: Episode) => (e.watch?.fileId ? e.files.find((f) => f.id === e.watch?.fileId) : undefined) ?? e.files[0]
+/** The file an episode's row plays: the version its saved place belongs to, else its best. */
+const playFile = (e: Episode) => titleVersions(e.files, null, e.watch?.fileId).selected
 
 /**
  * The one show page: the show's, a season's and an episode's addresses all
@@ -173,8 +173,12 @@ function ShowHeader({ show: s }: { show: ShowDetail }) {
 
 /** The episode on top: its still, facts and synopsis, how much is left, the choices before playing and File details; for a missing one, why it is missing and what can be done. */
 function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: SeasonDetail; e: Episode; why?: OnTopReason; listed: Episode[] }) {
-  const best = playFile(e)
-  const file = useQuery({ ...fileQuery(best?.id ?? 0), enabled: !!best })
+  // The version on top: the one chosen here, else the saved position's, else the best; playing, the tracks and File details follow it.
+  const [version, setVersion] = useState<number | null>(null)
+  const { versions, selected } = titleVersions(e.files, version, e.watch?.fileId)
+  // Each version's probe, for its tracks and File details; the season's files leave it out.
+  const probes = useQueries({ queries: versions.map((f) => fileQuery(f.id)) })
+  const probe = probes[selected ? versions.indexOf(selected) : -1]?.data?.probe
   const options = useQuery(requestOptionsQuery)
   const mark = useMarkWatched()
   const search = useSearchMissing(s.id)
@@ -185,32 +189,38 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
   const admin = (auth.user?.isAdmin ?? false) && auth.adminAllowed
   const navigate = useNavigate()
   const now = useNow()
-  const plans = usePlans(best ? [best.id] : [])
+  const plans = usePlans(versions.map((f) => f.id))
   const [acting, setActing] = useState<'report' | 'replace' | 'segments' | 'delete' | 'request' | null>(null)
   // Sound and Subtitles start on what this person picked for the show, and a pick here keeps it for the show.
   const qc = useQueryClient()
-  const remembered = rememberedChoice(s.tracks, file.data?.probe)
+  const remembered = rememberedChoice(s.tracks, probe)
   const [picked, setPicked] = useState<TrackChoice | null>(null)
   const [keepError, setKeepError] = useState<string>()
   const choice = picked ?? remembered
   const choose = (next: TrackChoice) => {
     setPicked(next)
     setKeepError(undefined)
-    const body = pickBody(choice, next, file.data?.probe)
+    const body = pickBody(choice, next, probe)
     if (body) setShowTracks(qc, s.id, body).catch((err: Error) => setKeepError(err.message))
+  }
+  const pickVersion = (id: number) => {
+    setVersion(id)
+    // Another version has its own tracks: start again from what was picked for the show.
+    setPicked(null)
+    setKeepError(undefined)
   }
   const code = seCode(se.number, e.number)
   const title = e.title || `Episode ${e.number}`
   const line = episodeLine(s.title, se.number, e.number)
   const here = episodePath(s.id, se.number, e.id)
   const playTitle = `${s.title} · ${code} ${title}`
-  const { primary, fromStart, mark: toggle } = episodeActions(e)
+  const { primary, fromStart, mark: toggle } = episodeActions(e, selected?.id)
   const minutes = episodeMinutes(e)
   const pct = watchedPct(e)
   const status = !e.hasFile ? missingStatus(e) : null
   const today = new Date().toISOString().slice(0, 10)
   const choices = playChoices({ audio: choice.audio === '' ? undefined : Number(choice.audio), subtitle: choice.subtitle || undefined })
-  const durationMs = e.watch?.durationMs || best?.durationMs || (minutes ? minutes * 60_000 : 0)
+  const durationMs = e.watch?.durationMs || selected?.durationMs || (minutes ? minutes * 60_000 : 0)
   const left = isPartlyWatched(e) && e.watch ? leftAndEnds(e.watch.positionMs, durationMs, now) : undefined
   const facts = episodeFacts(e).filter((f) => !f.endsWith(' left'))
   const gap = missingActions(e, {
@@ -227,8 +237,8 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
   const items: MoreItem[] = []
   if (e.hasFile) {
     items.push({ label: 'Report a problem…', icon: 'flag', onSelect: () => setActing('report') })
-    if (manage && s.managedBy && best) items.push({ label: 'Replace file…', icon: 'replace', onSelect: () => setActing('replace') })
-    if (admin && best) items.push({ label: 'Skip segments…', icon: 'skip', onSelect: () => setActing('segments') })
+    if (manage && s.managedBy && selected) items.push({ label: 'Replace file…', icon: 'replace', onSelect: () => setActing('replace') })
+    if (admin && selected) items.push({ label: 'Skip segments…', icon: 'skip', onSelect: () => setActing('segments') })
     if (canDelete) items.push({ label: 'Delete episode…', icon: 'delete', divider: true, onSelect: () => setActing('delete') })
   }
   const playLabel = primary.kind === 'play' ? (fromStart ? 'Resume' : 'Play') : ''
@@ -273,7 +283,7 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
           {title}
         </h2>
         {facts.length > 0 && <FactsLine facts={facts} />}
-        <RecordingProvenance recording={best?.recording} />
+        <RecordingProvenance recording={selected?.recording} />
         {e.overview && <p className={`max-w-[66ch] text-[15px] leading-[1.55] ${hidden ? 'text-neutral-400' : 'text-neutral-200'}`}>{hidden ? HIDDEN_SYNOPSIS : e.overview}</p>}
         {why === 'again' && <p className="text-sm text-neutral-300">You&rsquo;ve watched every episode. Start again here, or pick any episode below.</p>}
         {status && (
@@ -333,23 +343,36 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
         </div>
         {(mark.error ?? search.error ?? monitor.error) && <p className="text-sm text-warn">{(mark.error ?? search.error ?? monitor.error)?.message}</p>}
         {left ? <p className="text-[13.5px]">{left}</p> : primary.kind === 'play' && durationMs > 0 && <p className="text-[13.5px] text-neutral-300">Start now and it ends at {endsAt(durationMs, now)}.</p>}
-        {best && (
+        {selected && (
           <div className="flex flex-wrap items-center gap-2">
-            <TrackChoices probe={file.data?.probe} choice={choice} onChange={choose} />
-            {hasShowTracks(s.tracks) && !keepError && hasTrackChoice(file.data?.probe) && <span className="text-[13px] text-neutral-400 max-md:hidden">Remembered for this show.</span>}
+            <VersionChoice versions={versions} selectedId={selected.id} onChange={pickVersion} folders={auth.user?.isAdmin ?? false} />
+            <TrackChoices probe={probe} choice={choice} onChange={choose} />
+            {hasShowTracks(s.tracks) && !keepError && hasTrackChoice(probe) && <span className="text-[13px] text-neutral-400 max-md:hidden">Remembered for this show.</span>}
             {keepError && <span className="text-[13px] text-warn">Not kept for the show: {keepError}</span>}
           </div>
         )}
-        {best && (
+        {selected && (
           <div className="mt-1.5">
-            <EpisodeFileDetails file={best} plan={plans.get(best.id)} admin={auth.user?.isAdmin ?? false} probe={file.data?.probe} />
+            {versions.length > 1 ? (
+              <VersionsFileDetails
+                files={versions.map((f, i) => ({ ...f, probe: probes[i]?.data?.probe }))}
+                selectedId={selected.id}
+                plans={plans}
+                admin={auth.user?.isAdmin ?? false}
+                onChoose={pickVersion}
+                play={{ title: playTitle, back: here }}
+                band
+              />
+            ) : (
+              <EpisodeFileDetails file={selected} plan={plans.get(selected.id)} admin={auth.user?.isAdmin ?? false} probe={probe} />
+            )}
           </div>
         )}
       </div>
 
-      {acting === 'report' && <ReportProblemDialog itemType="episode" itemId={e.id} fileId={best?.id} title={playTitle} onClose={() => setActing(null)} />}
-      {acting === 'replace' && best && s.managedBy && <ReplaceFileDialog file={best} app={s.managedBy} what="episode" onClose={() => setActing(null)} />}
-      {acting === 'segments' && best && <SegmentEditorDialog fileId={best.id} title={playTitle} onClose={() => setActing(null)} />}
+      {acting === 'report' && <ReportProblemDialog itemType="episode" itemId={e.id} fileId={selected?.id} title={playTitle} onClose={() => setActing(null)} />}
+      {acting === 'replace' && selected && s.managedBy && <ReplaceFileDialog file={selected} app={s.managedBy} what="episode" onClose={() => setActing(null)} />}
+      {acting === 'segments' && selected && <SegmentEditorDialog fileId={selected.id} title={playTitle} onClose={() => setActing(null)} />}
       {acting === 'request' && <RequestDialog mediaType="tv" tmdbId={s.tmdbId} preselect={[se.number]} onClose={() => setActing(null)} />}
       {acting === 'delete' && (
         <DeleteDialog

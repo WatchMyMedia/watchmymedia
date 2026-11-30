@@ -78,6 +78,8 @@ import media.watchmy.client.model.playable
 import media.watchmy.client.model.episodePlayLabel
 import media.watchmy.client.model.episodeTags
 import media.watchmy.client.model.formatBytes
+import media.watchmy.client.model.MediaVersion
+import media.watchmy.client.model.audioLabel
 import media.watchmy.client.model.formatRating
 import media.watchmy.client.model.codecLabel
 import media.watchmy.client.model.hdrLabel
@@ -89,6 +91,8 @@ import media.watchmy.client.model.watchToggleLabel
 import media.watchmy.client.model.watched
 import media.watchmy.client.presentation.detail.ShowPageActions
 import media.watchmy.client.presentation.detail.ShowPageViewModel
+import media.watchmy.client.presentation.detail.ServerCopy
+import media.watchmy.client.presentation.detail.inChooserOrder
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.TestTags
 import media.watchmy.client.ui.WmmColors
@@ -152,7 +156,7 @@ internal fun EpisodeFacts(ep: EpisodeDetail, state: ShowPageViewModel.State) {
             }
         }
     }
-    ep.versions.firstOrNull()?.recording?.let { Text(it.label(rememberLiveClockFormat()), color = WmmColors.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
+    state.playVersion?.recording?.let { Text(it.label(rememberLiveClockFormat()), color = WmmColors.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
     if (missing != null) {
         Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(missing.label, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp, color = missing.kind.tone()))
@@ -164,11 +168,11 @@ internal fun EpisodeFacts(ep: EpisodeDetail, state: ShowPageViewModel.State) {
     }
 }
 
-/** The file's tags, subtitles and size, and its name under File (the chosen episode's file is enough). */
+/** The tags, subtitles and size of the version Play uses ([ShowPageViewModel.State.playVersion]), and its name under File. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun EpisodeFile(ep: EpisodeDetail) {
-    val version = ep.versions.firstOrNull() ?: return
+internal fun EpisodeFile(version: MediaVersion?) {
+    version ?: return
     var open by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.padding(top = 8.dp)) {
         FlowRow(
@@ -252,8 +256,19 @@ internal fun Actions(show: ShowDetail, ep: EpisodeDetail, state: ShowPageViewMod
                 if (state.hasMore) menu() else if (!fromStart && !ep.aired) Spacer(Modifier.weight(1f))
             }
         }
-        // Every server's copies of the episode, when it is on two servers or more: Play this plays it and keeps it for Play.
-        state.copies?.takeIf { it.several }?.let { copies -> EpisodeVersions(copies, vm, page) }
+        // Its versions, every server's or the server in use's: Play this plays one and keeps it for Play.
+        val versions = versionGroups(state)
+        if (versions.isNotEmpty()) {
+            EpisodeVersions(versions) { copy, v ->
+                if (copy != null) {
+                    vm.choose(copy, v)
+                    vm.playCopy(copy, v)?.let(page.onPlay)
+                } else {
+                    vm.chooseVersion(v)
+                    vm.playRequest()?.let(page.onPlay)
+                }
+            }
+        }
         // Only the server in use's copy downloads: an episode only another server has is downloaded by switching to it.
         if (ep.playable && ep.where.serverId == null) {
             val version = ep.versions.firstOrNull()
@@ -381,34 +396,55 @@ internal val Danger = Color(0xFFB42318)
 internal val DangerRim = Color(0xFFE5484D)
 
 
-/** The episode's copies under their servers, those away from home last with their note, each with where the person is there. */
+/** A server's versions in the episode's Versions: its [copy], or null for the server in use's alone, which has no heading. */
+internal data class VersionGroup(val copy: ServerCopy?, val rows: List<VersionRow>)
+
+/** A version's row: what it says under the version's title, and whether Play uses it. */
+internal data class VersionRow(val version: MediaVersion, val line: String, val chosen: Boolean)
+
+/**
+ * The episode's Versions: on two servers or more, every server's copies
+ * under their servers, those away from home last, each with where the
+ * person is there; else the server in use's, when it has two or more, with
+ * each one's size and sound. Empty with one version.
+ */
+internal fun versionGroups(state: ShowPageViewModel.State): List<VersionGroup> {
+    val copies = state.copies
+    if (copies != null && copies.several) {
+        val play = copies.play
+        return copies.all.inChooserOrder().map { copy ->
+            VersionGroup(copy, copy.versions.map { v -> VersionRow(v, copy.placeWords(), play?.copy?.registeredId == copy.registeredId && play.version.fileId == v.fileId) })
+        }
+    }
+    val here = state.versionsHere
+    if (here.isEmpty()) return emptyList()
+    val play = state.playVersion?.fileId
+    return listOf(VersionGroup(null, here.map { v -> VersionRow(v, sizeAndSound(v), v.fileId == play) }))
+}
+
+/** "2.4 GB · EAC3 5.1": a version's size and sound, under its title. */
+internal fun sizeAndSound(v: MediaVersion): String = listOfNotNull(formatBytes(v.sizeBytes), audioLabel(v.audioSummary)).joinToString(" · ")
+
+/** The episode's Versions, a row a version under its server's heading (none for the server in use's alone); Play this plays it and keeps it for Play. */
 @Composable
-private fun EpisodeVersions(copies: media.watchmy.client.presentation.detail.Copies, vm: ShowPageActions, page: PageActions) {
-    val play = copies.play
+private fun EpisodeVersions(groups: List<VersionGroup>, onPlay: (ServerCopy?, MediaVersion) -> Unit) {
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Versions", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = WmmColors.Text))
-        copies.all.sortedBy { it.away }.forEach { copy ->
-            Text(copy.heading, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = WmmColors.TextSoft))
-            if (copy.away) Text(media.watchmy.client.model.AWAY_FROM_HOME_NOTE, style = TextStyle(fontFamily = Inter, fontSize = 12.sp, color = WmmColors.TextMuted))
-            copy.versions.forEach { v ->
-                val chosen = play?.copy?.registeredId == copy.registeredId && play.version.fileId == v.fileId
+        groups.forEach { group ->
+            group.copy?.let { copy ->
+                Text(copy.heading, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = WmmColors.TextSoft))
+                if (copy.away) Text(media.watchmy.client.model.AWAY_FROM_HOME_NOTE, style = TextStyle(fontFamily = Inter, fontSize = 12.sp, color = WmmColors.TextMuted))
+            }
+            group.rows.forEach { row ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(WmmColors.Surface).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(media.watchmy.client.model.versionTitle(v) + if (chosen) " · Play uses this" else "", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = if (chosen) WmmColors.Accent else WmmColors.Text))
-                        val place = when {
-                            copy.watch?.completed == true -> "Watched"
-                            copy.place != null -> media.watchmy.client.model.formatRemaining(copy.place!!.durationMs - copy.place!!.positionMs)
-                            else -> "Not started"
-                        }
-                        Text(place, style = TextStyle(fontFamily = Inter, fontSize = 12.sp, color = WmmColors.TextMuted))
+                        Text(media.watchmy.client.model.versionTitle(row.version) + if (row.chosen) " · Play uses this" else "", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = if (row.chosen) WmmColors.Accent else WmmColors.Text))
+                        Text(row.line, style = TextStyle(fontFamily = Inter, fontSize = 12.sp, color = WmmColors.TextMuted))
                     }
-                    GoldTextButton("Play this", {
-                        vm.choose(copy, v)
-                        vm.playCopy(copy, v)?.let(page.onPlay)
-                    })
+                    GoldTextButton("Play this", { onPlay(group.copy, row.version) })
                 }
             }
         }

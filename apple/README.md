@@ -204,6 +204,15 @@ card changes the page in place, so Back leaves the show. On Apple TV, focus
 moving along the row changes the episode on top, and Select on a card takes
 focus back up to Play.
 
+On iPhone and iPad an episode with two or more versions on the server in
+use lists them under its buttons as Versions, with the movie's version cards
+(`VersionCard`; on several servers the copies are listed instead, grouped by
+server). Play, Resume and From the start play the one chosen there, else the
+one the saved place is in, else the first (`MediaVersion.playing`, which the
+movie's selected version uses too), and the file line under the episode
+follows it. The choice is that episode's alone. Apple TV's Play keeps the
+first version; its More plays another (`ShowPageModel(offersVersions:)`).
+
 On Apple TV a movie's and an episode's More is a panel from the right
 (`MovieScreen.swift`, `ShowScreen.swift`): another version, the sound and
 subtitles to start with (`TrackChoice`, kept by `MovieModel` and
