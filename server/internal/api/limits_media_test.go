@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"watchmymedia/server/internal/activity"
+	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/playback"
 )
 
@@ -106,12 +108,11 @@ func TestLimitsMediaHiddenFileIsMissing(t *testing.T) {
 	}
 }
 
-// A file above the person's quality is hidden, or with convertAbove plays
-// converted down to it and never as it is; a file within it plays as asked.
-func TestLimitsMediaQualityCap(t *testing.T) {
-	t.Parallel()
-	srv := newTestServer(t)
-	w := seedLimitsWorld(t, srv)
+// seedTallKite adds a PG film in the member's kids' folder whose only file
+// is 4K, and returns that file. The member's visible set takes it in at
+// their next save.
+func seedTallKite(t *testing.T, srv *testEnv) int64 {
+	t.Helper()
 	ctx := t.Context()
 	res, err := srv.conn.ExecContext(ctx, `INSERT INTO movies (library_id, tmdb_id, title, year, genres, rating, content_rating, overview, credits)
 		VALUES (1, 9610, 'Tall Kite', 2001, '["Drama"]', 7.1, 'PG', 'Tall Kite overview', '{}')`)
@@ -126,8 +127,24 @@ func TestLimitsMediaQualityCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tall, _ := res.LastInsertId()
-	folders := fmt.Sprintf(`"allFolders":false,"folderIds":[%d,%d],"ratingBand":"olderKids","titles":[]`, w.kidsFolder, w.tvFolder)
+	file, _ := res.LastInsertId()
+	return file
+}
+
+// memberFolders are the member's folders and band in limitsWorld, for a
+// save that changes something else.
+func memberFolders(w limitsWorld) string {
+	return fmt.Sprintf(`"allFolders":false,"folderIds":[%d,%d],"ratingBand":"olderKids","titles":[]`, w.kidsFolder, w.tvFolder)
+}
+
+// A file above the person's quality is hidden, or with convertAbove plays
+// converted down to it and never as it is; a file within it plays as asked.
+func TestLimitsMediaQualityCap(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	w := seedLimitsWorld(t, srv)
+	tall := seedTallKite(t, srv)
+	folders := memberFolders(w)
 	plan := func(file int64) (PlaybackPlan, bool) {
 		var out PlanList
 		doJSON(t, w.member, http.MethodPost, srv.URL+"/api/playback/plans", fmt.Sprintf(`{"profile":%s,"fileIds":[%d]}`, playProfile, file), &out)
@@ -165,5 +182,117 @@ func TestLimitsMediaQualityCap(t *testing.T) {
 	if len(admin.Items) != 1 || admin.Items[0].Mode != playback.ModeDirect {
 		b, _ := json.Marshal(admin)
 		t.Errorf("an admin's plan for the 4K file: %s", b)
+	}
+}
+
+// Downloads: planning or making one of a hidden file is refused as for a
+// missing file; one already made of something the person can no longer see
+// reads as revoked for access, leaves their list and names nothing; a file
+// above their quality downloads converted down to it.
+func TestLimitsMediaDownloads(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	w := seedLimitsWorld(t, srv)
+	tall := seedTallKite(t, srv)
+	ctx := t.Context()
+	if r := doJSON(t, srv.client, http.MethodPut, srv.URL+"/api/settings/offline", `{"access":"everyone"}`, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("offline access: %d %s", r.StatusCode, r.Body)
+	}
+	at := func(suffix string) func(int64) string {
+		return func(id int64) string { return fmt.Sprintf("%s/api/files/%d%s", srv.URL, id, suffix) }
+	}
+	client := `"client":{"deviceId":"limits-phone","name":"Phone"}`
+	hidden := []int64{w.hiddenFile, w.outFile}
+	sameAsMissing(t, w.member, method(http.MethodPost), at("/offline/plan"), `{"profile":`+playProfile+`}`, hidden)
+	sameAsMissing(t, w.member, method(http.MethodPost), at("/offline"), `{"profile":`+playProfile+`,`+client+`}`, hidden)
+
+	// A download of the film the member can see, and one of the R film
+	// made before their limits hid it.
+	var visible OfflineDownload
+	if r := doJSON(t, w.member, http.MethodPost, at("/offline")(w.visibleFile), `{"profile":`+playProfile+`,`+client+`}`, &visible); r.StatusCode != http.StatusCreated {
+		t.Fatalf("downloading the visible film: %d %s", r.StatusCode, r.Body)
+	}
+	var key string
+	if err := srv.conn.QueryRowContext(ctx, `SELECT device_key FROM offline_downloads WHERE public_id = ?`, visible.ID).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	item, _ := json.Marshal(activity.Item{Type: "movie", ItemID: w.ratedMovie, MovieID: &w.ratedMovie, Title: "Zebrahidden Night"})
+	file := w.hiddenFile
+	rec, err := srv.q.CreateOfflineDownload(ctx, db.CreateOfflineDownloadParams{PublicID: "zzzzzzzzzzzzzzzz", UserID: w.memberID, DeviceKey: key, DeviceName: "Phone",
+		MediaFileID: &file, ItemType: "movie", ItemID: w.ratedMovie, Item: string(item), FileSize: 1000, FileMtime: "2020-01-01T00:00:00.000Z",
+		Mode: "direct", Quality: "original", Request: fmt.Sprintf(`{"fileId":%d}`, file), SizeBytes: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var list OfflineDownloadList
+	doJSON(t, w.member, http.MethodGet, srv.URL+"/api/offline/downloads", "", &list)
+	if len(list.Items) != 1 || list.Items[0].ID != visible.ID {
+		t.Errorf("the member's downloads: %+v", list.Items)
+	}
+	var sync OfflineSync
+	if r := doJSON(t, w.member, http.MethodPost, srv.URL+"/api/offline/sync", `{"sentAt":"2026-11-30T10:00:00Z",`+client+`}`, &sync); r.StatusCode != http.StatusOK {
+		t.Fatalf("sync: %d %s", r.StatusCode, r.Body)
+	}
+	states := map[string]OfflineDownload{}
+	for _, d := range sync.Downloads {
+		states[d.ID] = d
+	}
+	if d := states[rec.PublicID]; d.State != offlineRevoked || d.RevokedBy != "access" || d.Item.Title != "" {
+		t.Errorf("the hidden film's download at sync: %+v", d)
+	}
+	if d := states[visible.ID]; d.State != offlineReady {
+		t.Errorf("the visible film's download at sync: %+v", d)
+	}
+	if b, _ := json.Marshal(sync); strings.Contains(strings.ToLower(string(b)), leakMarker) {
+		t.Errorf("sync names the hidden film: %s", b)
+	}
+	if r := doJSON(t, w.member, http.MethodPost, srv.URL+"/api/offline/downloads/"+rec.PublicID+"/token", "", nil); r.StatusCode != http.StatusForbidden {
+		t.Errorf("a token for the hidden film's download: %d", r.StatusCode)
+	}
+	if r := doJSON(t, w.member, http.MethodGet, srv.URL+"/api/offline/"+rec.PublicID+"/stream", "", nil); r.StatusCode != http.StatusForbidden {
+		t.Errorf("fetching the hidden film's download: %d", r.StatusCode)
+	}
+	// Progress made offline on it goes nowhere, as for a deleted file.
+	progress := fmt.Sprintf(`{"sentAt":"2026-11-30T10:00:00Z",%s,"progress":[{"fileId":%d,"positionMs":1000,"durationMs":5000,"at":"2026-11-30T09:00:00Z"}]}`, client, w.hiddenFile)
+	doJSON(t, w.member, http.MethodPost, srv.URL+"/api/offline/sync", progress, &sync)
+	if len(sync.Progress) != 1 || sync.Progress[0].Outcome != "unavailable" {
+		t.Errorf("offline progress on the hidden film: %+v", sync.Progress)
+	}
+	// An admin sees it, revoked for access, with its title.
+	var all OfflineDownloadList
+	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/offline/downloads?all=true", "", &all)
+	found := false
+	for _, d := range all.Items {
+		if d.ID == rec.PublicID {
+			found = d.State == offlineRevoked && d.RevokedBy == "access" && d.Item.Title == "Zebrahidden Night"
+		}
+	}
+	if !found {
+		t.Errorf("an admin's list of everyone's downloads: %+v", all.Items)
+	}
+
+	// Hiding the visible film by name revokes its download too.
+	saveMemberLimits(t, srv, w, `{"allFolders":false,"folderIds":[`+fmt.Sprint(w.kidsFolder)+`],"ratingBand":"olderKids","titles":[{"type":"movie","tmdbId":9601,"allow":false}]}`)
+	doJSON(t, w.member, http.MethodPost, srv.URL+"/api/offline/sync", `{"sentAt":"2026-11-30T10:00:00Z",`+client+`}`, &sync)
+	if len(sync.Downloads) != 2 {
+		t.Errorf("the device's downloads after hiding the film: %+v", sync.Downloads)
+	}
+	for _, d := range sync.Downloads {
+		if d.State != offlineRevoked || d.RevokedBy != "access" {
+			t.Errorf("after hiding the film by name: %+v", d)
+		}
+	}
+
+	// Above the quality, with converting on, original isn't the file.
+	saveMemberLimits(t, srv, w, `{`+memberFolders(w)+`,"maxQuality":"1080p","convertAbove":true}`)
+	var plan OfflinePlan
+	if r := doJSON(t, w.member, http.MethodPost, at("/offline/plan")(tall), `{"profile":`+playProfile+`}`, &plan); r.StatusCode != http.StatusOK {
+		t.Fatalf("planning a 4K download: %d %s", r.StatusCode, r.Body)
+	}
+	for _, q := range plan.Qualities {
+		if q.Mode == string(playback.ModeDirect) || q.Video.Copy || q.Video.Height > 1080 {
+			t.Errorf("a 4K file's %s download at a 1080p limit: %+v", q.Quality, q)
+		}
 	}
 }
