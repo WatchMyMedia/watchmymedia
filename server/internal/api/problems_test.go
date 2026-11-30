@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"testing"
 
 	"watchmymedia/server/internal/auth"
@@ -119,8 +120,16 @@ func TestRefusalsCarryTheirProblemType(t *testing.T) {
 		check(t, "Cloudflare down", login("XXXX.DUMMY.TOKEN.XXXX"), http.StatusServiceUnavailable, signInCheckUnavailableType)
 	})
 
+	t.Run("limits", func(t *testing.T) {
+		srv := newTestServer(t)
+		_, member := securityTestUser(t, srv, "member")
+		path := srv.URL + "/api/users/" + strconv.FormatInt(member.ID, 10) + "/limits"
+		doJSON(t, srv.client, http.MethodPut, path, `{"allFolders":true,"titles":[],"ratingBand":"teens"}`, nil)
+		check(t, "saving limits opened before another admin's save", doJSON(t, srv.client, http.MethodPut, path, `{"allFolders":true,"titles":[],"version":0}`, nil), http.StatusConflict, limitsChangedType)
+	})
+
 	for _, typ := range []string{confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
-		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType} {
+		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType, limitsChangedType} {
 		if !seen[typ] {
 			t.Errorf("no refusal checked for %s", typ)
 		}
