@@ -119,6 +119,36 @@ import WMMModel
         #expect(h.state.stopMessage == "Server maintenance")
     }
 
+    /// A stopped play's session ends with it, so its stream can fail before
+    /// a heartbeat hears the stop: the reload with the play's id is refused
+    /// and the player shows the error, until the next report brings the
+    /// stop, whose words then replace it.
+    @Test func aStopHeardAfterTheStreamFailedShowsTheServersWords() async {
+        await startPlaying()
+        await h.advance(5_000)
+        h.gateway.answer = { _ in throw APIError(status: 403, message: "This play was stopped by the server's admin: This title isn't available any more.") }
+        // The refusal lands first: only the report after it hears the stop.
+        h.gateway.reply = { r in ProgressReply(completed: false, stopMessage: r.state == .paused ? "This title isn't available any more." : nil) }
+        h.player.fail(PlayerFailure(kind: .http, detail: "HTTP 404", httpStatus: 404))
+        await h.run()
+        #expect(h.state.stopMessage == "This title isn't available any more.")
+        #expect(h.state.error == nil)
+        #expect(h.state.status == .paused)
+        let sent = h.gateway.reports.count
+        await h.advance(60_000)
+        #expect(h.gateway.reports.count == sent, "nothing more once stopped")
+    }
+
+    /// A refusal that isn't a stop stays an error, after the one report.
+    @Test func aRefusedReloadWithoutAStopStaysAnError() async {
+        await startPlaying()
+        h.gateway.answer = { _ in throw APIError(status: 403, message: "Not allowed.") }
+        h.player.fail(PlayerFailure(kind: .http, detail: "HTTP 403", httpStatus: 403))
+        await h.run()
+        #expect(h.state.error == "Not allowed.")
+        #expect(h.state.stopMessage == nil)
+    }
+
     @Test func closingReportsClosedThenNothingUntilBack() async {
         await startPlaying()
         await h.advance(20_000)

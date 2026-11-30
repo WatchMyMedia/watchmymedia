@@ -827,8 +827,12 @@ public final class RealPlaybackController: PlaybackController {
         v.loading = false
         media?.stop()
         stopTicker()
+        // The stream may have failed first (its session was ended with the
+        // play): the stop is what happened, so its words replace the error.
+        v.error = nil
         var s = state
         s.status = .paused
+        s.error = nil
         s.stopMessage = message
         s.skip = nil
         s.upNext = nil
