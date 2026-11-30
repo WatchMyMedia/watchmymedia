@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '../../../api/client'
 import { removeUserPasskeys } from '../../../api/passkeys'
 import { visibleConfirmationError, withConfirm } from '../../../api/withConfirm'
 import { useSetRecordHistory } from '../../../api/activity'
 import { useLinkSeerrUser } from '../../../api/integrations'
+import { serverQuery } from '../../../api/queries'
 import { useAuth } from '../../../authContext'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
-import { Button, Card, HrefLink, HubPage, ItemRow, LoadingRows, Message, RemoveSection, SaveNote, Switch, fieldInput } from '../../../components/settings/Frame'
+import { Button, Card, HrefLink, HubPage, ItemRow, LoadingRows, Message, RemoveSection, SaveNote, Section, Switch, fieldInput } from '../../../components/settings/Frame'
 import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
+import { canLimit } from '../../../lib/limits'
 import { passkeyCount } from '../../../lib/passkeys'
 import { suggestSeerrUser } from '../../../lib/integrations'
 import { plexKindLabel } from '../../../lib/plex'
@@ -17,11 +19,17 @@ import { deleteRefusal, possessive, removeUserPasskeysWords, seerrRefusal, userP
 import { usePeople } from './data'
 import { ResetPasswordDialog } from './ResetPasswordDialog'
 import { noteDeleted } from './store'
+import { RemoveLimitsRow, WatchSection } from './Watch'
 
-/** One person's page: record history, the Seerr user, the Plex link, Reset password, their passkeys and Delete. */
+/**
+ * One person's page: what they can watch (a member's limits, on a server
+ * that keeps them), record history, the Seerr user, the Plex link, Reset
+ * password, their passkeys, Remove limits and Delete.
+ */
 export function PersonPage({ id }: { id: number }) {
   const auth = useAuth()
   const people = usePeople()
+  const server = useQuery(serverQuery)
   const person = people.users.data?.items.find((u) => u.id === id)
   // The banner after a reset or a removal, with how many passkeys went.
   const [done, setDone] = useState<{ kind: 'reset' | 'passkeys'; name: string; passkeys: number } | null>(null)
@@ -50,6 +58,8 @@ export function PersonPage({ id }: { id: number }) {
   const passkeys = person.passkeys ?? 0
   const lede = [person.isAdmin ? 'Admin' : 'Member', you && 'you', devices ? `played on ${devices} ${devices === 1 ? 'device' : 'devices'}` : '', passkeys ? passkeyCount(passkeys) : ''].filter(Boolean).join(' · ')
   const removed = done && removeUserPasskeysWords(done.name, done.passkeys)
+  // Admins can't be limited; older servers keep no limits.
+  const limits = canLimit(server.data?.apiLevel) && !person.isAdmin
   return (
     <HubPage
       crumbs={settingsCrumbs('users', { label: person.name })}
@@ -61,7 +71,8 @@ export function PersonPage({ id }: { id: number }) {
         </Message>
       ) : removed && <Message tone="ok" title={removed.done}>{removed.doneBody}</Message>)}
     >
-      <Card>
+      {limits && <WatchSection person={person} others={people.users.data?.items ?? []} />}
+      <AccountCard titled={limits}>
         <RecordHistoryRow id={person.id} name={person.name} on={person.recordHistory} />
         {people.hasSeerr && <SeerrRow person={person} people={people} />}
         {people.plex && <PlexRow person={person} people={people} />}
@@ -91,9 +102,10 @@ export function PersonPage({ id }: { id: number }) {
             control={passkeys > 0 && <Button small variant="danger" guarded onClick={() => { setDone(null); setRemovingPasskeys(true) }}>Remove their passkeys…</Button>}
           />
         )}
-      </Card>
+      </AccountCard>
       {!you && (
-        <RemoveSection title="Delete">
+        <RemoveSection title={limits ? 'Remove' : 'Delete'}>
+          {limits && <RemoveLimitsRow person={person} />}
           <ItemRow
             title={`Delete ${person.name}`}
             detail="Their watch history and sign-ins are deleted with them."
@@ -123,6 +135,12 @@ export function PersonPage({ id }: { id: number }) {
 }
 
 type Person = { id: number; name: string; isAdmin: boolean; recordHistory: boolean; seerrUserId?: number }
+
+/** The person's own settings; headed Account once What they can watch sits above it. */
+function AccountCard({ titled, children }: { titled: boolean; children: React.ReactNode }) {
+  if (!titled) return <Card>{children}</Card>
+  return <Section title="Account"><Card>{children}</Card></Section>
+}
 
 function RecordHistoryRow({ id, name, on }: { id: number; name: string; on: boolean }) {
   const record = useSetRecordHistory()

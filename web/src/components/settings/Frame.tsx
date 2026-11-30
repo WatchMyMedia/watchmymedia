@@ -372,8 +372,9 @@ export function Field({ label, hint, error, children, optional }: {
   )
 }
 
-/** One choice of several, as a card: radio by default, or a checkbox. */
-export function Choice({ name, type = 'radio', checked, onChange, title, children, disabled, reason, value }: {
+/** One choice of several, as a card: radio by default, or a checkbox. `aside`
+ * sits at its right (under it on phones): what the choice would leave. */
+export function Choice({ name, type = 'radio', checked, onChange, title, children, disabled, reason, value, aside }: {
   name: string
   type?: 'radio' | 'checkbox'
   checked: boolean
@@ -384,15 +385,17 @@ export function Choice({ name, type = 'radio', checked, onChange, title, childre
   /** Why it can't be chosen, shown in place of nothing. */
   reason?: ReactNode
   value?: string
+  aside?: ReactNode
 }) {
   return (
-    <label className={`mt-2.5 flex gap-3 rounded-[10px] border p-3.5 first:mt-0 ${checked ? 'border-accent bg-accent/[0.06]' : 'border-line bg-surface'} ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-line-2'}`}>
+    <label className={`mt-2.5 flex gap-3 rounded-[10px] border p-3.5 first:mt-0 ${aside ? 'flex-wrap sm:flex-nowrap' : ''} ${checked ? 'border-accent bg-accent/[0.06]' : 'border-line bg-surface'} ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-line-2'}`}>
       <input type={type} name={name} value={value} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-[18px] w-[18px] shrink-0 accent-accent" />
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1">
         <span className="block font-medium">{title}</span>
         {children && <span className="mt-0.5 block text-[13.5px] text-neutral-400">{children}</span>}
         {disabled && reason && <span className="mt-1 block text-[13px] text-warn">{reason}</span>}
       </span>
+      {aside && <span className="basis-full pl-[30px] text-[13.5px] whitespace-nowrap text-neutral-300 sm:basis-auto sm:pl-0 sm:text-right">{aside}</span>}
     </label>
   )
 }

@@ -22,6 +22,15 @@ describe('Add a person', () => {
   it('goes back to Name and role when the server says the name is taken', () => {
     expect(resolveAddStep('password', { name: 'Sam', admin: false, nameError: 'taken' }).key).toBe('name')
   })
+  it('asks a member what they can watch on a server that keeps limits, and never an admin', () => {
+    expect(addSteps(false, true).map((s) => s.key)).toEqual(['name', 'watch', 'password', 'added'])
+    expect(addSteps(true, true).map((s) => s.key)).toEqual(['name', 'password', 'added'])
+    expect(addSteps(false, false).map((s) => s.key)).toEqual(['name', 'password', 'added'])
+    expect(resolveAddStep('password', { name: 'Riley', admin: false }, true).key).toBe('watch')
+    expect(resolveAddStep('password', { name: 'Riley', admin: false, watchPassed: true }, true).key).toBe('password')
+    expect(resolveAddStep('watch', { name: 'Riley', admin: true }, true).key).toBe('password')
+    expect(resolveAddStep('watch', { name: 'Riley', admin: false, created: { id: 5, name: 'Riley', admin: false, recordHistory: true } }, true).key).toBe('added')
+  })
   it('shows only Added once the person is added, since the account can’t be unmade', () => {
     const created = { id: 4, name: 'Sam', admin: true, recordHistory: true }
     for (const step of [undefined, 'name', 'password', 'added', 'nope']) expect(resolveAddStep(step, { name: 'Sam', admin: true, created }).key).toBe('added')

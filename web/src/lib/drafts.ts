@@ -21,7 +21,11 @@ export function changedFields<T extends Record<string, unknown>>(saved: T, draft
 }
 
 /** The leave check: ask before going to another page with unsaved work.
- * Staying on the same address (a search or hash change) never asks. */
-export function shouldAskToLeave(dirty: boolean, from: string, to: string) {
-  return dirty && from.replace(/\/+$/, '') !== to.replace(/\/+$/, '')
+ * Staying on the same address (a search or hash change) never asks, and
+ * neither does moving to an address under `within`: the steps of a flow
+ * whose choices are kept while it is open. */
+export function shouldAskToLeave(dirty: boolean, from: string, to: string, within?: string) {
+  const clean = (p: string) => p.replace(/\/+$/, '')
+  if (within && (clean(to) === clean(within) || clean(to).startsWith(`${clean(within)}/`))) return false
+  return dirty && clean(from) !== clean(to)
 }

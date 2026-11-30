@@ -7,20 +7,34 @@ import { errorText } from '../components/settings/hooks'
 import { resolveStep, type FlowStep } from './flowSteps'
 import { passkeyCount } from './passkeys'
 
+/**
+ * What a new member can watch, chosen as they are added: everything, an age
+ * band, or the same as someone who has limits. Titles with no rating are
+ * shown unless the tick hides them too.
+ */
+export type AddWatch = { choice: 'everything' | 'littleKids' | 'olderKids' | 'teens' | 'copy'; copyFrom?: number; hideUnrated: boolean }
+
 export type AddDraft = {
   name: string
   admin: boolean
   /** The server refused the name (taken in the meantime): Name and role opens again with this under the field. */
   nameError?: string
+  /** What they can watch; Everything until chosen. Members only. */
+  watch?: AddWatch
+  /** What they can watch was passed with Continue on this visit. */
+  watchPassed?: boolean
   /** The person once they are added; the flow can then only show Added. */
-  created?: { id: number; name: string; admin: boolean; recordHistory: boolean; historyFailed?: boolean }
+  created?: { id: number; name: string; admin: boolean; recordHistory: boolean; historyFailed?: boolean; watch?: string }
 }
 
-/** Name and role → Password → Added. A new admin makes Password ask for the
- * password away from home; a member is added without it. */
-export function addSteps(admin: boolean): FlowStep[] {
+/** Name and role → (What they can watch) → Password → Added. A new admin
+ * makes Password ask for the password away from home; a member is added
+ * without it. What they can watch is for members, on a server that keeps
+ * limits: an admin can always watch everything. */
+export function addSteps(admin: boolean, limits = false): FlowStep[] {
   return [
     { key: 'name', label: 'Name and role' },
+    ...(limits && !admin ? [{ key: 'watch', label: 'What they can watch' }] : []),
     { key: 'password', label: 'Password', guarded: admin },
     { key: 'added', label: 'Added' },
   ]
@@ -29,12 +43,13 @@ export function addSteps(admin: boolean): FlowStep[] {
 /**
  * The step an Add a person address opens. Once the person is added the
  * earlier steps can't be reopened (the account is made), so every address
- * shows Added; before that, Password needs a name.
+ * shows Added; before that, Password needs a name, and for a member on a
+ * server with limits, What they can watch passed.
  */
-export function resolveAddStep(requested: string | undefined, draft: AddDraft): FlowStep {
-  const steps = addSteps(draft.admin)
-  if (draft.created) return steps[2]
-  return resolveStep(steps, requested, (key) => (key === 'name' ? draft.name.trim() !== '' && !draft.nameError : false))
+export function resolveAddStep(requested: string | undefined, draft: AddDraft, limits = false): FlowStep {
+  const steps = addSteps(draft.admin, limits)
+  if (draft.created) return steps[steps.length - 1]
+  return resolveStep(steps, requested, (key) => (key === 'name' ? draft.name.trim() !== '' && !draft.nameError : key === 'watch' ? !!draft.watchPassed : false))
 }
 
 /** Names are unique whatever their case, as the server compares them. */
