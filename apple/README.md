@@ -1059,7 +1059,9 @@ SPM; the Kit and Apple TV target have no Google SDK dependency. SDK analytics
 are disabled, bearer credentials never enter the SDK, and shared metadata has no
 authenticated artwork. Account/server changes clear the Cast binding.
 `-fakes -fakesCast -open watchmymedia://play/9101` previews the remote without
-discovery or a TV; add `-fakesCastError` for failed LOAD/local fallback.
+discovery or a TV; add `-fakesCastError` for failed LOAD/local fallback, or
+use `-fakesCastStopped` for a play the server stops 5 s in (Playback stopped
+with its message, on the remote and the mini controller).
 
 The web receiver source in this change also adopts API 18 subtitle defaults and
 preserves explicit Off across reloads. That behavior requires a separate deployment

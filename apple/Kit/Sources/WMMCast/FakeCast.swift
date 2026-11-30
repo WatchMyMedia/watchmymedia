@@ -79,6 +79,16 @@ public final class FakeCastTransport: CastTransport {
         state["phase"] = "playing"
         publish()
     }
+
+    /// The server stops the play, as the receiver reports it: the phase
+    /// "stopped" with the server's words, and no play left (no file or title).
+    public func stopByServer(_ message: String) {
+        for key in ["fileId", "playId", "title", "durationMs"] { state.removeValue(forKey: key) }
+        state["phase"] = "stopped"
+        state["stopMessage"] = message
+        status.status = .paused
+        publish()
+    }
     public func play() { status.status = .playing; publish() }
     public func pause() { status.status = .paused; publish() }
     public func goLive() { status.status = .playing; publish() }
@@ -100,10 +110,12 @@ public final class FakeCastTransport: CastTransport {
 public final class FakeCastGateway: CastGateway {
     public var identity: CastIdentity?
     public var apiLevel = 18
+    /// The person's highest quality, as the server's account says it.
+    public var qualityCap: StreamQuality?
     public var issue: (@MainActor () async throws -> CastGrant)?
     private var listeners: [@MainActor () -> Void] = []
     public init(identity: CastIdentity = CastIdentity(serverID: "fictional-cove-server", userID: 1, origin: URL(string: "https://cove.example.test")!, revision: 1)) { self.identity = identity }
-    public func capability() async throws -> CastCapability? { identity.map { CastCapability(identity: $0, apiLevel: apiLevel) } }
+    public func capability() async throws -> CastCapability? { identity.map { CastCapability(identity: $0, apiLevel: apiLevel, qualityCap: qualityCap) } }
     public func grant() async throws -> CastGrant {
         if let issue { return try await issue() }
         guard let capability = try await capability() else { throw SignedOutError() }
