@@ -187,6 +187,23 @@ the user asks in this conversation; see Authority in the root file.
   apps' settings searches can be held to the same cases. What is typed
   lasts while Settings is open and goes when it is left; `/` stays the
   library search's key.
+- **What each person can watch** (API level 38, `canLimit`): the admin's
+  screens are under Settings › Users (`src/pages/settings/users/Watch.tsx`
+  on the person's page, `WatchFlow.tsx` for the guided setup at
+  `:id/watch/setup/<step>` and one part at `:id/watch/<part>`, the step in
+  Add a person). Every count and list comes from the server's dry run
+  (`limitsCheckQuery` in `src/api/limits.ts`), asked again as each choice
+  changes; the words, the draft and its request body are
+  `src/lib/limits.ts`. Which folders are new comes from the saved limits,
+  never the dry run of a draft. A title rule's request sends exactly
+  `{type, tmdbId, rule}`: the server refuses fields it doesn't know. See as
+  (`?as=:id`) is `src/lib/seeAs.ts` and `src/components/seeAs.ts`: the tab
+  keeps it in sessionStorage, the layout hands it to the API client
+  (`setViewAs`), reads carry `X-View-As`, writes are refused in the client,
+  and Settings and Activity end it. A `library.changed` that names no
+  library (an admin saved this person's limits) refetches every query and
+  the auth status, whose `user.maxQuality` caps the player's quality menu
+  (`qualitiesWithin` in `src/lib/quality.ts`).
 - **Libraries and their folders**: a library reads several folders, and every
   movie folder is meant for one Movies library and every TV folder for one TV
   Shows library, so Settings never makes a second library of a type: Add a
