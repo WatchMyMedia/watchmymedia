@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -148,12 +149,23 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 		}
 		// Admins read everyone's from any network, as with other activity;
 		// stopping someone's needs an admin network (stopLiveTVAsAdmin).
+		u, _ := currentUser(ctx)
+		owner.Admin = liveAdmin(ctx, deps, u)
 		out := LiveTVActivityOutput{}
-		out.Body.Items = deps.LiveSessions.Activity(owner, owner.Admin)
+		out.Body.Items = []livetv.SessionView{}
+		// With Live TV off for them, by the household's switch or their
+		// own, there is none of it for a member to see.
+		if !owner.Admin && (deps.LiveTV == nil || !deps.LiveTV.Allowed(ctx, false)) {
+			return &out, nil
+		}
+		// A member's own sessions are theirs alone: an admin seeing the
+		// server as someone else doesn't see them.
+		if personal(ctx) || owner.Admin {
+			out.Body.Items = deps.LiveSessions.Activity(owner, owner.Admin)
+		}
 		if deps.Recordings != nil && deps.Recordings.Allowed(ctx, owner) {
-			u, _ := currentUser(ctx)
 			a := recordingActor(ctx, u)
-			out.Body.Recordings = deps.Recordings.Activity()
+			out.Body.Recordings = slices.DeleteFunc(deps.Recordings.Activity(), func(r dvr.Recording) bool { return !recordingSeen(ctx, deps, r, "") })
 			for i := range out.Body.Recordings {
 				r := &out.Body.Recordings[i]
 				r.CanCancel = ownsRecording(a, r.UserID)

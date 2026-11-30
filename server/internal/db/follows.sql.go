@@ -138,22 +138,25 @@ CROSS JOIN episodes e ON e.id = (
     WHERE s2.tmdb_id = a.tmdb_id
       AND EXISTS (SELECT 1 FROM episode_files ef CROSS JOIN media_files mf ON mf.id = ef.media_file_id
           WHERE ef.episode_id = e2.id AND mf.status = 'present')
+      AND (CAST(?3 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+          WHERE v.user_id = CAST(?3 AS INTEGER) AND v.kind = 'episode' AND v.item_id = e2.id))
     ORDER BY e2.id = a.episode_id DESC, e2.id
     LIMIT 1)
 CROSS JOIN shows s ON s.id = e.show_id
-WHERE f.user_id = ?3 AND a.quiet = 0 AND a.arrived_at >= ?4
+WHERE f.user_id = ?4 AND a.quiet = 0 AND a.arrived_at >= ?5
   AND NOT EXISTS (SELECT 1 FROM shows s3
       CROSS JOIN seasons se3 ON se3.show_id = s3.id AND se3.number = a.season
       CROSS JOIN episodes e3 ON e3.season_id = se3.id AND e3.number = a.number
       CROSS JOIN watch_state w ON w.user_id = f.user_id AND w.item_type = 'episode' AND w.item_id = e3.id AND w.completed = 1
       WHERE s3.tmdb_id = a.tmdb_id)
 ORDER BY a.id
-LIMIT ?5
+LIMIT ?6
 `
 
 type ListFollowedArrivalsParams struct {
 	After   int64  `json:"after"`
 	Upto    int64  `json:"upto"`
+	Viewer  int64  `json:"viewer"`
 	UserID  int64  `json:"user_id"`
 	Since   string `json:"since"`
 	MaxRows int64  `json:"max_rows"`
@@ -182,11 +185,14 @@ type ListFollowedArrivalsRow struct {
 // TMDB episode that has a present file, in any library: its own row
 // first. One with none is left out. The join is pinned: the person's follows (tens of
 // rows), then each one's arrivals from (tmdb_id, id); an episode row is
-// found by show TMDB id, season and number.
+// found by show TMDB id, season and number. viewer is a person with
+// limits, whose episode rows are probed, so an arrival they can see in no
+// library is left out before the limit; 0 for anyone else.
 func (q *Queries) ListFollowedArrivals(ctx context.Context, arg ListFollowedArrivalsParams) ([]ListFollowedArrivalsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFollowedArrivals,
 		arg.After,
 		arg.Upto,
+		arg.Viewer,
 		arg.UserID,
 		arg.Since,
 		arg.MaxRows,
@@ -269,20 +275,23 @@ CROSS JOIN episodes e ON e.id = (
     WHERE s2.tmdb_id = a.tmdb_id
       AND EXISTS (SELECT 1 FROM episode_files ef CROSS JOIN media_files mf ON mf.id = ef.media_file_id
           WHERE ef.episode_id = e2.id AND mf.status = 'present')
+      AND (CAST(?1 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+          WHERE v.user_id = CAST(?1 AS INTEGER) AND v.kind = 'episode' AND v.item_id = e2.id))
     ORDER BY e2.id = a.episode_id DESC, e2.id
     LIMIT 1)
 CROSS JOIN shows s ON s.id = e.show_id
-WHERE f.user_id = ?1 AND a.quiet = 0 AND a.arrived_at >= ?2
+WHERE f.user_id = ?2 AND a.quiet = 0 AND a.arrived_at >= ?3
   AND NOT EXISTS (SELECT 1 FROM shows s3
       CROSS JOIN seasons se3 ON se3.show_id = s3.id AND se3.number = a.season
       CROSS JOIN episodes e3 ON e3.season_id = se3.id AND e3.number = a.number
       CROSS JOIN watch_state w ON w.user_id = f.user_id AND w.item_type = 'episode' AND w.item_id = e3.id AND w.completed = 1
       WHERE s3.tmdb_id = a.tmdb_id)
 ORDER BY a.id DESC
-LIMIT ?3
+LIMIT ?4
 `
 
 type ListNewestFollowedArrivalsParams struct {
+	Viewer  int64  `json:"viewer"`
 	UserID  int64  `json:"user_id"`
 	Since   string `json:"since"`
 	MaxRows int64  `json:"max_rows"`
@@ -309,9 +318,15 @@ type ListNewestFollowedArrivalsRow struct {
 
 // Home's row "New from shows you follow": the same
 // arrivals as ListFollowedArrivals since a date, newest first, with what
-// an episode card shows and the episode row's tallest present file.
+// an episode card shows and the episode row's tallest present file; viewer
+// as there.
 func (q *Queries) ListNewestFollowedArrivals(ctx context.Context, arg ListNewestFollowedArrivalsParams) ([]ListNewestFollowedArrivalsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listNewestFollowedArrivals, arg.UserID, arg.Since, arg.MaxRows)
+	rows, err := q.db.QueryContext(ctx, listNewestFollowedArrivals,
+		arg.Viewer,
+		arg.UserID,
+		arg.Since,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -353,14 +368,22 @@ func (q *Queries) ListNewestFollowedArrivals(ctx context.Context, arg ListNewest
 const listShowFollows = `-- name: ListShowFollows :many
 SELECT f.tmdb_id, f.title, f.created_at,
     s.id AS show_id, s.title AS show_title, s.poster_path AS show_poster_path,
-    a.arrived_at AS latest_arrived_at, a.season AS latest_season, a.number AS latest_number, e.title AS latest_title
+    a.arrived_at AS latest_arrived_at, a.season AS latest_season, a.number AS latest_number, e.title AS latest_title,
+    EXISTS (SELECT 1 FROM shows s3 WHERE s3.tmdb_id = f.tmdb_id) AS in_library
 FROM show_follows f
-LEFT JOIN shows s ON s.id = (SELECT MIN(s2.id) FROM shows s2 WHERE s2.tmdb_id = f.tmdb_id)
+LEFT JOIN shows s ON s.id = (SELECT MIN(s2.id) FROM shows s2 WHERE s2.tmdb_id = f.tmdb_id
+    AND (CAST(?1 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+        WHERE v.user_id = CAST(?1 AS INTEGER) AND v.kind = 'show' AND v.item_id = s2.id)))
 LEFT JOIN episode_arrivals a ON a.id = (SELECT MAX(a2.id) FROM episode_arrivals a2 WHERE a2.tmdb_id = f.tmdb_id)
 LEFT JOIN episodes e ON e.id = a.episode_id
-WHERE f.user_id = ?1
+WHERE f.user_id = ?2
 ORDER BY f.created_at DESC, f.since_arrival DESC, f.tmdb_id DESC
 `
+
+type ListShowFollowsParams struct {
+	Viewer int64 `json:"viewer"`
+	UserID int64 `json:"user_id"`
+}
 
 type ListShowFollowsRow struct {
 	TmdbID          int64   `json:"tmdb_id"`
@@ -373,15 +396,19 @@ type ListShowFollowsRow struct {
 	LatestSeason    *int64  `json:"latest_season"`
 	LatestNumber    *int64  `json:"latest_number"`
 	LatestTitle     *string `json:"latest_title"`
+	InLibrary       bool    `json:"in_library"`
 }
 
 // A person's follows, newest first, each with a show row that has its TMDB
 // id (the lowest, for a show in two libraries) and its newest arrival,
 // announced or not, the last entry for the TMDB id in (tmdb_id, id). The
 // arrival outlives a library removed; its title is its episode's while
-// the episode is there.
-func (q *Queries) ListShowFollows(ctx context.Context, userID int64) ([]ListShowFollowsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listShowFollows, userID)
+// the episode is there. viewer is a person with limits, 0 for anyone else:
+// their show row is the lowest they can see, and in_library says whether
+// the library has the show at all, so a follow of a show hidden from them
+// can be told from one of a show that has left.
+func (q *Queries) ListShowFollows(ctx context.Context, arg ListShowFollowsParams) ([]ListShowFollowsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listShowFollows, arg.Viewer, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -400,6 +427,7 @@ func (q *Queries) ListShowFollows(ctx context.Context, userID int64) ([]ListShow
 			&i.LatestSeason,
 			&i.LatestNumber,
 			&i.LatestTitle,
+			&i.InLibrary,
 		); err != nil {
 			return nil, err
 		}

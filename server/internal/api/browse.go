@@ -11,6 +11,7 @@ import (
 
 	"time"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/integrations"
@@ -222,13 +223,25 @@ func registerBrowse(h huma.API, deps Deps) {
 		if _, err := getLibrary(ctx, deps, in.ID); err != nil {
 			return nil, err
 		}
-		total, err := deps.Queries.CountMovies(ctx, in.ID)
+		viewer := viewerParam(ctx)
+		total, err := deps.Queries.CountMovies(ctx, db.CountMoviesParams{LibraryID: in.ID, Viewer: viewer})
 		if err != nil {
 			return nil, err
 		}
-		rows, err := deps.Queries.ListMovies(ctx, db.ListMoviesParams{LibraryID: in.ID, Limit: in.Limit, Offset: in.Offset})
+		rows, err := deps.Queries.ListMovies(ctx, db.ListMoviesParams{LibraryID: in.ID, Viewer: viewer, Limit: in.Limit, Offset: in.Offset})
 		if err != nil {
 			return nil, err
+		}
+		// A person with limits is offered only the versions within them.
+		var versions map[int64]int64
+		if v := access.From(ctx); v.Limited() && len(rows) > 0 {
+			ids := make([]int64, 0, len(rows))
+			for _, r := range rows {
+				ids = append(ids, r.Movie.ID)
+			}
+			if versions, err = visibleVersions(ctx, deps, v, ids); err != nil {
+				return nil, err
+			}
 		}
 		out := &ListMoviesOutput{}
 		out.Body.Total, out.Body.Limit, out.Body.Offset = total, in.Limit, in.Offset
@@ -236,6 +249,9 @@ func registerBrowse(h huma.API, deps Deps) {
 		for _, r := range rows {
 			m := movieFromDB(r.Movie)
 			m.FileCount = r.FileCount
+			if versions != nil {
+				m.FileCount = versions[m.ID]
+			}
 			out.Body.Items = append(out.Body.Items, m)
 		}
 		return out, nil
@@ -251,6 +267,12 @@ func registerBrowse(h huma.API, deps Deps) {
 		row, err := deps.Queries.GetMovie(ctx, in.ID)
 		if err != nil {
 			return nil, notFound(err, "movie not found")
+		}
+		// A movie outside the person's limits is not there for them, in
+		// the words a movie that isn't there gets.
+		v := access.From(ctx)
+		if !v.Movie(row.ID) {
+			return nil, huma.Error404NotFound("movie not found")
 		}
 		lib, err := deps.Queries.GetLibrary(ctx, row.LibraryID)
 		if err != nil {
@@ -270,8 +292,9 @@ func registerBrowse(h huma.API, deps Deps) {
 		for _, f := range files {
 			// Only present files, as on the season page: one that went
 			// missing (deleted on disk or in Radarr) is not a version to
-			// pick. The apps list every file here as a version.
-			if f.Status != "present" {
+			// pick. The apps list every file here as a version. A person
+			// with limits is offered only the versions within them.
+			if f.Status != "present" || !mediaFileSeen(v, f, 0) {
 				continue
 			}
 			d := MediaFileDetail{MediaFile: mediaFileFromDB(f, library.RootOf(roots, f.Path))}
@@ -293,6 +316,9 @@ func registerBrowse(h huma.API, deps Deps) {
 		out.Body.FileCount = int64(len(out.Body.Files))
 		out.Body.Quality = qualityLabel(maxHeight)
 		if out.Body.Trailers, err = fileTrailers(ctx, deps, row.ID); err != nil {
+			return nil, err
+		}
+		if out.Body.Trailers, err = trailersInLimits(ctx, deps, v, out.Body.Trailers); err != nil {
 			return nil, err
 		}
 		out.Body.Trailers = append(out.Body.Trailers, movieTrailers(deps, row.Trailers)...)
@@ -341,11 +367,12 @@ func registerBrowse(h huma.API, deps Deps) {
 		if _, err := getLibrary(ctx, deps, in.ID); err != nil {
 			return nil, err
 		}
-		total, err := deps.Queries.CountShows(ctx, in.ID)
+		viewer := viewerParam(ctx)
+		total, err := deps.Queries.CountShows(ctx, db.CountShowsParams{LibraryID: in.ID, Viewer: viewer})
 		if err != nil {
 			return nil, err
 		}
-		rows, err := deps.Queries.ListShows(ctx, db.ListShowsParams{LibraryID: in.ID, Limit: in.Limit, Offset: in.Offset})
+		rows, err := deps.Queries.ListShows(ctx, db.ListShowsParams{LibraryID: in.ID, Viewer: viewer, Limit: in.Limit, Offset: in.Offset})
 		if err != nil {
 			return nil, err
 		}
@@ -371,6 +398,20 @@ func registerBrowse(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, notFound(err, "show not found")
 		}
+		v := access.From(ctx)
+		if !v.Show(row.ID) {
+			return nil, huma.Error404NotFound("show not found")
+		}
+		// For a person with limits the page is counted from the files they
+		// can see, file by file: an episode whose files are all outside
+		// their folders or quality is missing for them, as if it weren't
+		// on the server.
+		var seen *showFilesSeen
+		if v.Limited() {
+			if seen, err = showFilesFor(ctx, deps, v, row.ID); err != nil {
+				return nil, err
+			}
+		}
 		seasons, err := deps.Queries.ListShowSeasons(ctx, row.ID)
 		if err != nil {
 			return nil, err
@@ -380,32 +421,55 @@ func registerBrowse(h huma.API, deps Deps) {
 			// Episodes named after files are the season's too, though TMDB's
 			// count leaves them out: "6 of 3" would read as nonsense.
 			s.Season.EpisodeCount += s.FileNamedCount
-			out.Body.Seasons = append(out.Body.Seasons, seasonFromDB(s.Season, s.AvailableCount))
-			out.Body.EpisodeCount += s.AvailableCount
+			available := s.AvailableCount
+			if seen != nil {
+				available = seen.perSeason[s.Season.ID]
+			}
+			out.Body.Seasons = append(out.Body.Seasons, seasonFromDB(s.Season, available))
+			out.Body.EpisodeCount += available
 			out.Body.TotalEpisodes += s.Season.EpisodeCount
 		}
-		stats, err := deps.Queries.GetShowFileStats(ctx, row.ID)
-		if err != nil {
-			return nil, err
-		}
-		out.Body.Quality, out.Body.HDR = qualityLabel(toInt64(stats.MaxHeight)), toInt64(stats.HasHdr) == 1
-		out.Body.TotalSize = toInt64(stats.TotalSize)
-		if t := db.ParseTime(toString(stats.AddedAt)); !t.IsZero() {
-			out.Body.AddedAt = &t
-		}
-		fileRows, err := deps.Queries.ListShowFiles(ctx, row.ID)
-		if err != nil {
-			return nil, err
-		}
-		out.Body.FileCount = fileRows
-		if user, ok := auth.UserFrom(ctx); ok {
-			counts, err := deps.Queries.ListSeasonWatchedCounts(ctx, db.ListSeasonWatchedCountsParams{UserID: user.ID, ShowID: row.ID})
+		if seen != nil {
+			out.Body.Quality, out.Body.HDR, out.Body.TotalSize = qualityLabel(seen.maxHeight), seen.hdr, seen.size
+			if t := db.ParseTime(seen.addedAt); !t.IsZero() {
+				out.Body.AddedAt = &t
+			}
+			out.Body.FileCount = int64(len(seen.files))
+		} else {
+			stats, err := deps.Queries.GetShowFileStats(ctx, row.ID)
 			if err != nil {
 				return nil, err
 			}
+			out.Body.Quality, out.Body.HDR = qualityLabel(toInt64(stats.MaxHeight)), toInt64(stats.HasHdr) == 1
+			out.Body.TotalSize = toInt64(stats.TotalSize)
+			if t := db.ParseTime(toString(stats.AddedAt)); !t.IsZero() {
+				out.Body.AddedAt = &t
+			}
+			if out.Body.FileCount, err = deps.Queries.ListShowFiles(ctx, row.ID); err != nil {
+				return nil, err
+			}
+		}
+		if user, ok := auth.UserFrom(ctx); ok {
 			watchedBySeason := map[int64]int64{}
-			for _, c := range counts {
-				watchedBySeason[c.SeasonID] = c.Watched
+			if seen != nil {
+				// Only the episodes they can see, as the season's count has it.
+				states, err := deps.Queries.ListShowWatchStates(ctx, db.ListShowWatchStatesParams{UserID: user.ID, ShowID: row.ID})
+				if err != nil {
+					return nil, err
+				}
+				for _, w := range states {
+					if season, ok := seen.seasonOf[w.ItemID]; ok && w.Completed == 1 {
+						watchedBySeason[season]++
+					}
+				}
+			} else {
+				counts, err := deps.Queries.ListSeasonWatchedCounts(ctx, db.ListSeasonWatchedCountsParams{UserID: user.ID, ShowID: row.ID})
+				if err != nil {
+					return nil, err
+				}
+				for _, c := range counts {
+					watchedBySeason[c.SeasonID] = c.Watched
+				}
 			}
 			for i := range out.Body.Seasons {
 				out.Body.Seasons[i].WatchedCount = watchedBySeason[out.Body.Seasons[i].ID]
@@ -423,6 +487,15 @@ func registerBrowse(h huma.API, deps Deps) {
 			switch {
 			case err == nil:
 				out.Body.NextEpisode = &NextEpisode{EpisodeID: n.EpisodeID, SeasonNumber: n.SeasonNumber, EpisodeNumber: n.EpisodeNumber, Title: n.Title, FileID: toInt64(n.FileID)}
+				if seen != nil {
+					// Its newest file they can play; an episode they can't
+					// see offers no Play next.
+					if id, ok := seen.bestFile[n.EpisodeID]; ok {
+						out.Body.NextEpisode.FileID = id
+					} else {
+						out.Body.NextEpisode = nil
+					}
+				}
 			case !errors.Is(err, sql.ErrNoRows):
 				return nil, err
 			}
@@ -455,6 +528,10 @@ func registerBrowse(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, notFound(err, "show not found")
 		}
+		v := access.From(ctx)
+		if !v.Show(show.ID) {
+			return nil, huma.Error404NotFound("show not found")
+		}
 		lib, err := deps.Queries.GetLibrary(ctx, show.LibraryID)
 		if err != nil {
 			return nil, err
@@ -477,6 +554,11 @@ func registerBrowse(h huma.API, deps Deps) {
 		}
 		filesByEpisode := map[int64][]MediaFile{}
 		for _, r := range fileRows {
+			// A person with limits is offered only the files within them; an
+			// episode left with none is missing for them.
+			if !mediaFileSeen(v, r.MediaFile, r.EpisodeID) {
+				continue
+			}
 			filesByEpisode[r.EpisodeID] = append(filesByEpisode[r.EpisodeID], mediaFileFromDB(r.MediaFile, library.RootOf(roots, r.MediaFile.Path)))
 		}
 		var recordingFiles []*MediaFile

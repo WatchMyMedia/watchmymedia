@@ -112,6 +112,12 @@ func (t *Tracker) Users(ctx context.Context) ([]UserSummary, error) {
 
 // User returns one account's activity, or sql.ErrNoRows.
 func (t *Tracker) User(ctx context.Context, id int64) (UserDetail, error) {
+	return t.UserFor(ctx, id, nil)
+}
+
+// UserFor is User as a person with limits reads their own: what vis lets
+// them see is all that is shown or counted.
+func (t *Tracker) UserFor(ctx context.Context, id int64, vis *Visible) (UserDetail, error) {
 	var d UserDetail
 	all, err := t.Users(ctx)
 	if err != nil {
@@ -130,6 +136,27 @@ func (t *Tracker) User(ctx context.Context, id int64) (UserDetail, error) {
 	if t.db == nil {
 		return d, nil
 	}
+	// only is the condition, joined on with AND, that keeps a play (as p)
+	// of what vis lets them see; empty for everything.
+	only, onlyArgs := "", []any(nil)
+	if vis != nil {
+		c, a := vis.cond()
+		only, onlyArgs = " AND "+c, a
+		// The monthly totals don't say what was played: count the plays.
+		if err := t.db.QueryRowContext(ctx, `
+			SELECT COALESCE(SUM(p.group_latest), 0), COALESCE(SUM(p.played_ms), 0) FROM plays p WHERE p.user_id = ? AND p.stopped_at IS NOT NULL`+only,
+			append([]any{id}, onlyArgs...)...).Scan(&d.Plays, &d.PlayedMs); err != nil {
+			return d, err
+		}
+		last, err := t.History(ctx, Filter{UserID: id, Limit: 1, Visible: vis, noTotal: true})
+		if err != nil {
+			return d, err
+		}
+		d.LastPlayed = nil
+		if len(last.Items) > 0 {
+			d.LastPlayed = &last.Items[0]
+		}
+	}
 	now := t.now()
 	for _, w := range []struct {
 		label string
@@ -138,8 +165,8 @@ func (t *Tracker) User(ctx context.Context, id int64) (UserDetail, error) {
 	}{{"Last 24 hours", 1, now.Add(-24 * time.Hour)}, {"Last 7 days", 7, now.AddDate(0, 0, -7)}, {"Last 30 days", 30, now.AddDate(0, 0, -30)}} {
 		win := Window{Label: w.label, Days: w.days}
 		if err := t.db.QueryRowContext(ctx, `
-			SELECT COALESCE(SUM(group_latest), 0), COALESCE(SUM(played_ms), 0) FROM plays WHERE user_id = ? AND started_at >= ?`,
-			id, db.FormatTime(w.since)).Scan(&win.Plays, &win.PlayedMs); err != nil {
+			SELECT COALESCE(SUM(p.group_latest), 0), COALESCE(SUM(p.played_ms), 0) FROM plays p WHERE p.user_id = ? AND p.started_at >= ?`+only,
+			append([]any{id, db.FormatTime(w.since)}, onlyArgs...)...).Scan(&win.Plays, &win.PlayedMs); err != nil {
 			return d, err
 		}
 		d.Windows = append(d.Windows, win)
@@ -158,8 +185,8 @@ func (t *Tracker) User(ctx context.Context, id int64) (UserDetail, error) {
 		return nil
 	}, `
 		SELECT d.id, d.name, d.product, d.platform, d.version, d.last_ip, d.first_seen_at, d.last_seen_at,
-			(SELECT COUNT(*) FROM plays p WHERE p.device_id = d.id AND p.group_latest = 1)
-		FROM devices d WHERE d.user_id = ? ORDER BY d.last_seen_at DESC`, id)
+			(SELECT COUNT(*) FROM plays p WHERE p.device_id = d.id AND p.group_latest = 1`+only+`)
+		FROM devices d WHERE d.user_id = ? ORDER BY d.last_seen_at DESC`, append(onlyArgs, id)...)
 	if err != nil {
 		return d, err
 	}
@@ -177,7 +204,7 @@ func (t *Tracker) User(ctx context.Context, id int64) (UserDetail, error) {
 	if first.Valid {
 		d.FirstPlayAt = db.ParseTimePtr(&first.String)
 	}
-	cards, err := t.Cards(ctx, StatsQuery{UserID: id})
+	cards, err := t.Cards(ctx, StatsQuery{UserID: id, Visible: vis})
 	if err != nil {
 		return d, err
 	}

@@ -381,18 +381,29 @@ SELECT m.collection_id, CAST(MAX(m.collection_name) AS TEXT) AS collection_name,
     MIN(m.year) AS first_year, MAX(m.year) AS last_year,
     (SELECT m2.poster_path FROM movies m2 INDEXED BY movies_collection_idx
         WHERE m2.collection_id = m.collection_id AND m2.library_id = m.library_id
+          AND (CAST(?1 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+               WHERE v.user_id = ?1 AND v.kind = 'movie' AND v.item_id = m2.id))
         ORDER BY m2.release_date, m2.id LIMIT 1) AS first_poster_path,
     (SELECT m2.backdrop_path FROM movies m2 INDEXED BY movies_collection_idx
         WHERE m2.collection_id = m.collection_id AND m2.library_id = m.library_id
+          AND (CAST(?1 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+               WHERE v.user_id = ?1 AND v.kind = 'movie' AND v.item_id = m2.id))
         ORDER BY m2.release_date, m2.id LIMIT 1) AS first_backdrop_path,
     c.name AS tmdb_name, c.poster_path, c.backdrop_path, c.parts
 FROM movies m INDEXED BY movies_collection_idx
 LEFT JOIN tmdb_collections c ON c.id = m.collection_id
-WHERE m.collection_id IS NOT NULL AND m.library_id = ?1
+WHERE m.collection_id IS NOT NULL AND m.library_id = ?2
   AND EXISTS (SELECT 1 FROM media_files f WHERE f.movie_id = m.id AND f.status = 'present')
+  AND (CAST(?1 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+       WHERE v.user_id = ?1 AND v.kind = 'movie' AND v.item_id = m.id))
 GROUP BY m.collection_id
 HAVING COUNT(*) >= 2
 `
+
+type ListLibraryCollectionsParams struct {
+	Viewer    int64 `json:"viewer"`
+	LibraryID int64 `json:"library_id"`
+}
 
 type ListLibraryCollectionsRow struct {
 	CollectionID      *int64      `json:"collection_id"`
@@ -410,9 +421,11 @@ type ListLibraryCollectionsRow struct {
 
 // A library's collections with two of their movies or more with a present
 // file, with what TMDB lists in each when it is kept, and the first film's
-// picture for one without its own.
-func (q *Queries) ListLibraryCollections(ctx context.Context, libraryID int64) ([]ListLibraryCollectionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLibraryCollections, libraryID)
+// picture for one without its own. viewer is a person with limits, for whom
+// only the movies they can see count, give a picture or make two; 0 is
+// everyone else.
+func (q *Queries) ListLibraryCollections(ctx context.Context, arg ListLibraryCollectionsParams) ([]ListLibraryCollectionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLibraryCollections, arg.Viewer, arg.LibraryID)
 	if err != nil {
 		return nil, err
 	}

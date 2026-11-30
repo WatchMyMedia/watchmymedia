@@ -28,6 +28,8 @@ type StatsQuery struct {
 	// Conversions also counts why the plays were converted, which reads
 	// another index: only the pages that show it ask.
 	Conversions bool
+	// Visible counts only plays of what a person with limits can see.
+	Visible *Visible
 }
 
 // StatItem is one entry of a top list.
@@ -146,11 +148,21 @@ func (t *Tracker) scope(q StatsQuery) (string, []any) {
 		w += " AND p.library_id = ?"
 		args = append(args, q.LibraryID)
 	}
+	if q.Visible != nil {
+		c, a := q.Visible.cond()
+		w += " AND " + c
+		args = append(args, a...)
+	}
 	return w, args
 }
 
-// Cards computes the top lists for a period.
+// Cards computes the top lists for a period. What a person with limits can
+// see changes with their limits, which history doesn't know of, so their
+// cards are counted afresh each time: their own plays, which are few.
 func (t *Tracker) Cards(ctx context.Context, q StatsQuery) (Cards, error) {
+	if q.Visible != nil {
+		return t.cards(ctx, q)
+	}
 	return cached(t, fmt.Sprintf("cards:%+v", q), func() (Cards, error) { return t.cards(ctx, q) })
 }
 
@@ -183,7 +195,7 @@ func (t *Tracker) cards(ctx context.Context, q StatsQuery) (Cards, error) {
 	if c.TopDevices, err = t.describe(ctx, "device", top(devices, q.ByTime, false)); err != nil {
 		return c, err
 	}
-	recent, err := t.History(ctx, Filter{UserID: q.UserID, LibraryID: q.LibraryID, Limit: 8, noTotal: true})
+	recent, err := t.History(ctx, Filter{UserID: q.UserID, LibraryID: q.LibraryID, Limit: 8, Visible: q.Visible, noTotal: true})
 	if err != nil {
 		return c, err
 	}
@@ -496,6 +508,10 @@ type SeriesQuery struct {
 	// Bucket is day or month.
 	Bucket string
 	UserID int64
+	// Visible counts only plays of what a person with limits can see. The
+	// daily totals don't say what was played, so such a series is counted
+	// from the plays themselves, and doesn't outlive trimmed history.
+	Visible *Visible
 }
 
 // Series is a time series per split value, over continuous buckets.
@@ -520,6 +536,9 @@ var splitLabels = map[string]string{
 
 // Series reads the daily totals.
 func (t *Tracker) Series(ctx context.Context, q SeriesQuery) (Series, error) {
+	if q.Visible != nil {
+		return t.series(ctx, q)
+	}
 	return cached(t, fmt.Sprintf("series:%+v", q), func() (Series, error) { return t.series(ctx, q) })
 }
 
@@ -554,7 +573,29 @@ func (t *Tracker) series(ctx context.Context, q SeriesQuery) (Series, error) {
 	if q.ByTime {
 		value = "SUM(played_ms)"
 	}
-	rows, err := t.db.QueryContext(ctx, `SELECT `+bucket+`, CAST(`+col+` AS TEXT), `+value+` FROM `+table+` WHERE `+where+` GROUP BY 1, 2`, args...)
+	query := `SELECT ` + bucket + `, CAST(` + col + ` AS TEXT), ` + value + ` FROM ` + table + ` WHERE ` + where + ` GROUP BY 1, 2`
+	if q.Visible != nil {
+		// The plays the totals are made of, as rebuildDays counts them.
+		bucket, start := "p.local_day", from
+		if month {
+			bucket, start = "substr(p.local_day, 1, 7)", from[:7]+"-01"
+		}
+		if col == "user_id" {
+			col = "COALESCE(p.user_id, 0)"
+		}
+		value = "SUM(p.group_latest)"
+		if q.ByTime {
+			value = "SUM(p.played_ms)"
+		}
+		cond, vargs := q.Visible.cond()
+		where, args = "p.local_day >= ? AND p.stopped_at IS NOT NULL AND "+cond, append([]any{start}, vargs...)
+		if q.UserID != 0 {
+			where += " AND p.user_id = ?"
+			args = append(args, q.UserID)
+		}
+		query = `SELECT ` + bucket + `, CAST(` + col + ` AS TEXT), ` + value + ` FROM plays p WHERE ` + where + ` GROUP BY 1, 2`
+	}
+	rows, err := t.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return out, err
 	}
@@ -638,39 +679,57 @@ type Heatmap struct {
 // Heatmap counts plays by the weekday and hour they started.
 func (t *Tracker) Heatmap(ctx context.Context, days int, byTime bool, userID int64) (Heatmap, error) {
 	return cached(t, fmt.Sprintf("heat:%d:%v:%d", days, byTime, userID), func() (Heatmap, error) {
-		h := Heatmap{Values: make([][]int64, 7)}
-		for i := range h.Values {
-			h.Values[i] = make([]int64, 24)
-		}
-		if t.db == nil {
-			return h, nil
-		}
-		value := "COUNT(*)"
-		if byTime {
-			value = "SUM(played_ms)"
-		}
-		where := "started_at >= ? AND stopped_at IS NOT NULL"
-		args := []any{t.since(days)}
-		if userID != 0 {
-			where += " AND user_id = ?"
-			args = append(args, userID)
-		}
-		rows, err := t.db.QueryContext(ctx, `SELECT local_weekday, local_hour, `+value+` FROM plays WHERE `+where+` GROUP BY 1, 2`, args...)
-		if err != nil {
+		return t.heatmap(ctx, days, byTime, userID, nil)
+	})
+}
+
+// HeatmapFor is Heatmap counting only plays of what vis lets a person with
+// limits see, counted afresh each time as their cards are.
+func (t *Tracker) HeatmapFor(ctx context.Context, days int, byTime bool, userID int64, vis *Visible) (Heatmap, error) {
+	if vis == nil {
+		return t.Heatmap(ctx, days, byTime, userID)
+	}
+	return t.heatmap(ctx, days, byTime, userID, vis)
+}
+
+func (t *Tracker) heatmap(ctx context.Context, days int, byTime bool, userID int64, vis *Visible) (Heatmap, error) {
+	h := Heatmap{Values: make([][]int64, 7)}
+	for i := range h.Values {
+		h.Values[i] = make([]int64, 24)
+	}
+	if t.db == nil {
+		return h, nil
+	}
+	value := "COUNT(*)"
+	if byTime {
+		value = "SUM(p.played_ms)"
+	}
+	where := "p.started_at >= ? AND p.stopped_at IS NOT NULL"
+	args := []any{t.since(days)}
+	if userID != 0 {
+		where += " AND p.user_id = ?"
+		args = append(args, userID)
+	}
+	if vis != nil {
+		c, a := vis.cond()
+		where += " AND " + c
+		args = append(args, a...)
+	}
+	rows, err := t.db.QueryContext(ctx, `SELECT p.local_weekday, p.local_hour, `+value+` FROM plays p WHERE `+where+` GROUP BY 1, 2`, args...)
+	if err != nil {
+		return h, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var wd, hr int
+		var v int64
+		if err := rows.Scan(&wd, &hr, &v); err != nil {
 			return h, err
 		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var wd, hr int
-			var v int64
-			if err := rows.Scan(&wd, &hr, &v); err != nil {
-				return h, err
-			}
-			if wd >= 0 && wd < 7 && hr >= 0 && hr < 24 {
-				h.Values[wd][hr] = v
-				h.Max = max(h.Max, v)
-			}
+		if wd >= 0 && wd < 7 && hr >= 0 && hr < 24 {
+			h.Values[wd][hr] = v
+			h.Max = max(h.Max, v)
 		}
-		return h, rows.Err()
-	})
+	}
+	return h, rows.Err()
 }

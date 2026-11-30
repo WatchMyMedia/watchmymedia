@@ -13,6 +13,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/lists"
@@ -137,6 +138,11 @@ func registerWatchlists(h huma.API, deps Deps) {
 			u, err := currentUser(ctx)
 			if err != nil {
 				return nil, err
+			}
+			// The admin's own watchlists aren't the person's they see the
+			// server as.
+			if !personal(ctx) {
+				return &WatchlistListOutput{Body: WatchlistList{Items: []Watchlist{}, Max: lists.MaxWatchlists, MaxTitles: lists.MaxWatchlistTitles}}, nil
 			}
 			ls, err := deps.Queries.ListWatchlists(ctx, &u.ID)
 			if err != nil {
@@ -401,7 +407,9 @@ func titleChange(ctx context.Context, deps Deps, userID int64, t titleRef, chang
 }
 
 // watchlistViews are the person's watchlists ls as the API shows them,
-// with whether each holds t when t names a title.
+// with whether each holds t when t names a title. What the person can't
+// see isn't on them for them: not counted, pictured or held, and nothing
+// from outside the library for someone who gets none.
 func watchlistViews(ctx context.Context, deps Deps, userID int64, ls []db.MediaList, t titleRef) ([]Watchlist, error) {
 	out := make([]Watchlist, 0, len(ls))
 	if len(ls) == 0 {
@@ -419,12 +427,16 @@ func watchlistViews(ctx context.Context, deps Deps, userID int64, ls []db.MediaL
 	for _, r := range rows {
 		entries[r.ListID] = append(entries[r.ListID], r)
 	}
+	noOutside := noOutsideTitles(access.From(ctx))
 	for _, l := range ls {
 		n := data.counts[l.ID]
 		v := Watchlist{ID: l.ID, Name: l.Name, Titles: n.entries, InLibrary: n.inLibrary, RemoveWatched: l.RemoveWatched == 1,
 			Posters: []string{}, CreatedAt: db.ParseTime(l.CreatedAt), UpdatedAt: db.ParseTime(l.UpdatedAt)}
-		es := entries[l.ID]
 		at := savedPlaces(data.ranks[l.ID])
+		es := slices.DeleteFunc(entries[l.ID], func(e db.ListWatchlistEntriesRow) bool {
+			_, inLibrary := at[e.Rank]
+			return data.hidden[l.ID][e.Rank] || noOutside && !inLibrary
+		})
 		sortSaved(es, func(e db.ListWatchlistEntriesRow) (string, int64) { return at.of(e.Rank, e.AddedAt), e.Rank })
 		for _, e := range es {
 			if p := deref(e.PosterPath); p != "" && len(v.Posters) < 4 {

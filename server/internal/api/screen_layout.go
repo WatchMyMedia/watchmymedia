@@ -12,6 +12,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/library"
@@ -245,9 +246,10 @@ func withWatchlists(builtins, watchlists []string, home bool) []string {
 }
 
 // liveRowAvailable is whether Live TV is set up for user: a tuner is on
-// and the person may watch (for the household default, anyone may).
+// and the person may watch (for the household default, anyone may), their
+// own Live TV switch included.
 func liveRowAvailable(ctx context.Context, deps Deps, user *auth.User) bool {
-	if deps.LiveTV == nil {
+	if deps.LiveTV == nil || !access.From(ctx).LiveTV() {
 		return false
 	}
 	sources, err := deps.LiveTV.Sources(ctx)
@@ -611,6 +613,16 @@ func signedInUser(ctx context.Context) *auth.User {
 		return &u
 	}
 	return nil
+}
+
+// screenUser is whose layout a screen is drawn in: the signed-in person's,
+// or the household's while an admin sees the server as someone else, since
+// the admin's own rows, lists and watchlists are theirs alone.
+func screenUser(ctx context.Context) *auth.User {
+	if !personal(ctx) {
+		return nil
+	}
+	return signedInUser(ctx)
 }
 
 // homeRows is Home's arranged rows from the fixed rows in h, which were
