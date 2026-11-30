@@ -25,3 +25,16 @@ export function nearest(origin: Box, boxes: Box[], direction: Direction): number
   })
   return best
 }
+
+/** The box whose centre is nearest `origin`'s, in any direction: its index in `boxes`, or -1 when there are none. */
+export function closest(origin: Box, boxes: Box[]): number {
+  const centre = (r: Box) => [r.left + r.width / 2, r.top + r.height / 2]
+  const [x, y] = centre(origin)
+  let best = -1, score = Infinity
+  boxes.forEach((box, index) => {
+    const [cx, cy] = centre(box)
+    const d = (cx - x) ** 2 + (cy - y) ** 2
+    if (d < score) { best = index; score = d }
+  })
+  return best
+}
