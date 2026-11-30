@@ -8,6 +8,8 @@ import { scopeName } from './focus'
 import { NavStack } from './nav'
 import { chromeOf, isSection, ROUTES, sameRoute, SECTION_ROUTES, sectionOf, type Route, type ScreenProps, type Section } from './routes'
 import type { ActiveSession } from '../session/active'
+import { currentSource } from '../session/peerRegistry'
+import { meOn } from '../session/viewer'
 import { useSubtitleSizeMove } from '../session/subtitleSizeMove'
 import type { Arrival } from '../session/session'
 import { Rail } from '../ui/Rail'
@@ -69,6 +71,8 @@ function Frame({ nav, entries, arrival, exit }: { nav: NavStack<Route>; entries:
   const capabilities = useQuery(liveTVCapabilitiesQuery)
   const liveTV = !!capabilities.data?.enabled && !!capabilities.data.allowed
   const options = useQuery(requestOptionsQuery)
+  // Who is signed in, for the highest quality they may play (API level 38), ready before the first play.
+  useQuery(meOn(currentSource(session)))
   const current = sectionOf(nav.section())
   const watchlists = useWatchlistsOn()
 

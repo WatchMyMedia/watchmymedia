@@ -310,6 +310,36 @@ describe('a title the person can’t watch any more', () => {
   })
 })
 
+describe('the person’s highest quality (API level 38)', () => {
+  const offered = (h: ReturnType<typeof harness>) => h.c.snapshot().quality.options.map((o) => o.id)
+
+  it('offers nothing above it, and plays a saved step above it at the cap without changing what was saved', async () => {
+    const h = harness({ decide: () => hls(), settings: { quality: '2160', qualityCap: '1080' } })
+    await started(h)
+    expect(offered(h)).toEqual(['auto', 'original', '1080', '720', '480', '360'])
+    expect(h.c.snapshot().quality.id).toBe('1080')
+    expect(h.decisions()[0].body).toMatchObject({ quality: '1080', profile: { maxHeight: 1080 } })
+    expect(h.saved).toEqual([])
+  })
+
+  it('follows a cap that comes or changes during the play, keeping Automatic', async () => {
+    const h = harness({ decide: () => hls() })
+    await started(h)
+    expect(offered(h)).toContain('2160')
+    h.settings.qualityCap = '480'
+    await h.run(250)
+    expect(offered(h)).toEqual(['auto', 'original', '480', '360'])
+    expect(h.c.snapshot().quality.id).toBe('auto')
+  })
+
+  it('takes a pick above it as the cap', async () => {
+    const h = harness({ decide: () => hls(), settings: { qualityCap: '720' } })
+    await started(h)
+    h.c.setQuality('2160'); await h.settle()
+    expect(h.decisions().at(-1)?.body).toMatchObject({ quality: '720', profile: { maxHeight: 720 } })
+  })
+})
+
 describe('quality and tracks', () => {
   it('reloads a picked quality at the same position in the same play, paused if it was, and saves it as the default', async () => {
     const h = harness({ decide: () => hls() })

@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type Focu
 import { useQuery } from '@tanstack/react-query'
 import { liveTVRecordingQuery, preferencesQuery } from '../../../src/api/queries'
 import { fileOn, movieOn, seasonOn } from '../../session/sourceQueries'
+import { meOn } from '../../session/viewer'
 import type { Source } from '../../session/peerRegistry'
 import { AUTO } from '../../../src/lib/quality'
 import type { components } from '../../../src/api/schema'
@@ -86,6 +87,9 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
   // The person's skip, autoplay and subtitle settings; the play starts without waiting for them.
   const preferences = useQuery(preferencesQuery)
   useEffect(() => { ps.setPreferences(preferences.data) }, [ps, preferences.data])
+  // The person's highest quality on the play's server, where Quality stops (API level 38).
+  const me = useQuery(meOn(source))
+  useEffect(() => { ps.setMaxQuality(me.data?.maxQuality) }, [ps, me.data])
 
   useEffect(() => {
     ps.start(play, request)
