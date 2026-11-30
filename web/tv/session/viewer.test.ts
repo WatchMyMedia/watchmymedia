@@ -14,11 +14,11 @@ function invalidated(event: string, data: unknown) {
 }
 
 describe('limits saved for this person (library.changed with no library)', () => {
-  it('refetches everything they see that the shared table leaves alone, their Live TV and their highest quality', () => {
+  it('refetches everything they see that the shared table leaves alone, their Live TV, requests and highest quality', () => {
     expect(invalidated('library.changed', { libraryId: 0 })).toEqual([
-      ['items'], ['rows'], ['files'], ['person'], ['search'], ['copies'], ['live-tv', 'capabilities'], [...ME_KEY],
+      ['items'], ['rows'], ['files'], ['person'], ['search'], ['copies'], ['live-tv', 'capabilities'], ['requests', 'options'], [...ME_KEY],
     ])
-    expect(invalidated('library.changed', {})).toHaveLength(8)
+    expect(invalidated('library.changed', {})).toHaveLength(9)
   })
 
   it('leaves one library’s change, and every other event, to the shared table', () => {

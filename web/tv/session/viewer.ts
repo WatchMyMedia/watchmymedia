@@ -39,13 +39,14 @@ export function meOn(source: Source): UseQueryOptions<Me | null, Error, Me | nul
  * (`../src/api/eventInvalidation.ts`) refetches Home, lists and the title
  * pages; a library's grid and rows, its files, a cast member's titles,
  * search, the copies found by TMDB id, Live TV's capabilities (their own
- * switch) and their highest quality are this.
+ * switch), whether they may request (not with a rating limit) and their
+ * highest quality are this.
  */
 export function invalidateEverythingTheySee(qc: QueryClient, event: string, data: unknown) {
   if (event !== 'library.changed') return
   const id = (data as { libraryId?: unknown } | null)?.libraryId
   if (typeof id === 'number' && id > 0) return
-  for (const queryKey of [['items'], ['rows'], ['files'], ['person'], ['search'], ['copies'], ['live-tv', 'capabilities'], ME_KEY]) {
+  for (const queryKey of [['items'], ['rows'], ['files'], ['person'], ['search'], ['copies'], ['live-tv', 'capabilities'], ['requests', 'options'], ME_KEY]) {
     void qc.invalidateQueries({ queryKey })
   }
 }

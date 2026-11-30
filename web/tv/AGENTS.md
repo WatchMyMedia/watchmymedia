@@ -104,7 +104,8 @@ checks and tests see Samsung's.
   (`player/qualityCap.ts`), and
   refetches what the shared event table leaves alone when `library.changed`
   names no library (`libraryId` 0), which the server sends one person when
-  their limits are saved (`invalidateEverythingTheySee`). A movie or show
+  their limits are saved (`invalidateEverythingTheySee`), with Live TV's
+  capabilities and the request options, which a rating limit turns off. A movie or show
   page answered 404 says it isn't here any more, with Back only
   (`titleGoneWords`); the cache doesn't ask again after a 404 (`retryOnce`).
 - **Samsung's store identity** in `platform/samsung/public/config.xml` is permanent: the widget id,
