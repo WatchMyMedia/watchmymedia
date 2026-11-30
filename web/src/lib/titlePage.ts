@@ -146,6 +146,26 @@ export function sizeAndRate(f: Pick<FileFacts, 'size' | 'durationMs' | 'probe'>)
   return [f.size ? formatBytes(f.size) : '', rate].filter(Boolean).join(' · ')
 }
 
+/** "4K HDR · 21 GB": a version as the Version choice names it. */
+export function versionLabel(f: Pick<FileFacts, 'height' | 'width' | 'hdr' | 'relativePath' | 'size' | 'durationMs' | 'probe'>): string {
+  return `${versionName(f)} · ${sizeAndRate(f).split(' · ')[0]}`
+}
+
+/**
+ * A movie's or an episode's versions to choose between, those on disk with
+ * the server's best first; `resume`, the one the saved position belongs to,
+ * else the best; and `selected`, the one its page is on: the one chosen
+ * while it is still on disk, else `resume`. Play and Resume play `selected`,
+ * and Sound, Subtitles and File details are its own, so a track picked from
+ * one version never plays on another. The web and the TV app both read it.
+ */
+export function titleVersions<F extends { id: number; status: string }>(files: readonly F[], picked?: number | null, savedFileId?: number): { versions: F[]; resume?: F; selected?: F } {
+  const versions = files.filter((f) => f.status === 'present')
+  const byId = (id?: number | null) => (id == null ? undefined : versions.find((f) => f.id === id))
+  const resume = byId(savedFileId) ?? versions[0]
+  return { versions, resume, selected: byId(picked) ?? resume }
+}
+
 /** A sound track to choose before playing. */
 export type SoundOption = { index: number; label: string; detail: string; default: boolean }
 

@@ -62,18 +62,20 @@ export type EpisodeActions = {
  * What an episode's page offers, by whether it has a file, has aired and how
  * far it was watched: "Play · 52 min", or "Resume
  * from 23:10" and "From the start"; Mark watched or Mark unwatched beside it.
+ * They play the version chosen on the page, when it is one of the episode's.
  */
-export function episodeActions(e: Pick<Episode, 'aired' | 'airDate' | 'hasFile' | 'files' | 'watch' | 'runtimeMin'>): EpisodeActions {
-  const best = e.files[0]
+export function episodeActions(e: Pick<Episode, 'aired' | 'airDate' | 'hasFile' | 'files' | 'watch' | 'runtimeMin'>, chosenFileId?: number): EpisodeActions {
+  const chosen = chosenFileId === undefined ? undefined : e.files.find((f) => f.id === chosenFileId)
+  const best = chosen ?? e.files[0]
   if (!e.hasFile || !best) {
     const label = e.aired ? 'Not in library' : e.airDate ? `Airs ${formatDate(e.airDate)}` : 'Not aired yet'
     return { primary: { kind: 'unavailable', label } }
   }
   const mark = e.watch?.completed ? { label: 'Mark unwatched', watched: false } : { label: 'Mark watched', watched: true }
   if (e.watch && isPartlyWatched(e)) {
-    // Resume the version the saved position belongs to. No start: the
-    // server resumes a few seconds before it.
-    const file = e.files.find((f) => f.id === e.watch?.fileId) ?? best
+    // Resume the version the saved position belongs to, unless another was
+    // chosen. No start: the server resumes a few seconds before it.
+    const file = chosen ?? e.files.find((f) => f.id === e.watch?.fileId) ?? best
     return {
       primary: { kind: 'play', label: `Resume from ${formatDuration(e.watch.positionMs)}`, fileId: file.id },
       fromStart: { label: 'From the start', fileId: file.id, start: 0 },
