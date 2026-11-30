@@ -1,19 +1,27 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { librariesQuery, liveTVCapabilitiesQuery, liveTVSettingsQuery } from '../api/queries'
-import { settingsQuery, useCreateLibrary } from '../api/settings'
-import { LibraryForm } from '../components/LibraryForm'
+import { librariesQuery, liveTVCapabilitiesQuery, liveTVSettingsQuery, serverQuery } from '../api/queries'
+import { settingsQuery, useAddLibraryFolder, useCreateLibrary } from '../api/settings'
+import { FolderCheckNote, LibraryForm } from '../components/LibraryForm'
 import { BackupSection, OpenSubtitlesSection, TMDBSection } from '../components/SettingsSections'
 import { HardwareSettings } from '../components/HardwareSettings'
 import { Panel, secondaryButton } from '../components/SettingsPanel'
+import { libraryRefusal } from '../lib/librariesSettings'
+import { foldersOf } from '../lib/libraryFolders'
 import { liveTVSetupPlan, type LiveSetupStep } from '../lib/liveTVSettingsRules'
-import { addFailedHint, draftBody, libraryLabel, libraryTypes, readDrafts, setupStep, sourcesNext, writeDrafts, type FolderDraft, type FolderDrafts, type LibraryType } from '../lib/setupRules'
+import { addFailedHint, folderFailedHint, libraryLabel, libraryTypes, readDrafts, samePath, setupStep, setupWork, sourcesNext, writeDrafts, type FolderDraft, type FolderDrafts, type LibraryType } from '../lib/setupRules'
 import { SetupTuner } from './settings/liveTV/AddTuner'
+import { FolderField } from './settings/libraries/FolderField'
+import { useFolderCheck } from './settings/libraries/useFolderCheck'
+
+/** A card's other folder that the server refused, and why. */
+type FolderFailure = { path: string; message: string }
 
 /**
  * First run accepts libraries, a tuner, or both. File-only setup steps stay with libraries.
  * The step is in the URL (`?step=`), and folders typed on step one are kept until they are libraries.
+ * Movies and TV Shows each take more than one folder: the first makes the library and the others join it.
  */
 export function Setup({ step: requested }: { step?: LiveSetupStep }) {
   const libraries = useQuery(librariesQuery)
@@ -24,10 +32,12 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
   const createMovie = useCreateLibrary()
   const createTV = useCreateLibrary()
   const create = { movie: createMovie, tv: createTV }
+  const addFolder = useAddLibraryFolder()
   const navigate = useNavigate({ from: '/setup' })
   const [drafts, setDrafts] = useState<FolderDrafts>(readDrafts)
   const [adding, setAdding] = useState<LibraryType | null>(null)
   const [failedHint, setFailedHint] = useState<string | null>(null)
+  const [failedFolder, setFailedFolder] = useState<Partial<Record<LibraryType, FolderFailure>>>({})
   useEffect(() => writeDrafts(drafts), [drafts])
   const libs = libraries.data?.items ?? []
   const sources = liveSettings.data?.sources ?? []
@@ -35,7 +45,7 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
   const plan = liveTVSetupPlan(libs.length, tunerSaved)
   const step = setupStep(requested, plan)
   const has = (type: LibraryType) => libs.find((l) => l.type === type)
-  const next = sourcesNext(libraryTypes.filter((t) => has(t)), drafts, tunerSaved)
+  const next = sourcesNext(libraryTypes.filter((t) => has(t)), drafts, tunerSaved, { movie: has('movie'), tv: has('tv') })
   // Step one shows the path the server takes once its typed folders are added.
   const shownSteps = step === 'sources' ? next.plan.steps : plan.steps
   const setStep = (s: LiveSetupStep) => void navigate({ search: { step: s === 'sources' ? undefined : s } })
@@ -44,24 +54,60 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
     setDrafts((d) => ({ ...d, [type]: draft }))
     create[type].reset()
     setFailedHint(null)
+    setFailedFolder((f) => ({ ...f, [type]: undefined }))
+  }
+
+  // A card's folders: the first makes the library when the type has none,
+  // and each other one joins it. An added folder leaves the card, so trying
+  // again never adds it twice. Says which part failed, if one did.
+  const addCard = async (type: LibraryType): Promise<'added' | 'library' | 'folder'> => {
+    let library = has(type)
+    const work = setupWork(type, drafts[type], library)
+    setFailedFolder((f) => ({ ...f, [type]: undefined }))
+    if (work.create) {
+      try {
+        library = await create[type].mutateAsync(work.create)
+      } catch {
+        return 'library'
+      }
+    }
+    for (const path of work.folders) {
+      if (!library) break
+      try {
+        await addFolder.mutateAsync({ id: library.id, path })
+        setDrafts((d) => ({ ...d, [type]: { ...d[type], more: (d[type].more ?? []).filter((p) => !samePath(p, path)) } }))
+      } catch (error) {
+        const refusal = libraryRefusal(error, path, 'folder', library.name)
+        setFailedFolder((f) => ({ ...f, [type]: { path, message: refusal ? `${refusal.title}. ${refusal.body}` : 'It wasn’t added.' } }))
+        return 'folder'
+      }
+    }
+    return 'added'
+  }
+
+  // A card's own button adds that card and stays on step one.
+  const addOne = async (type: LibraryType) => {
+    setAdding(type)
+    setFailedHint(null)
+    await addCard(type)
+    setAdding(null)
   }
 
   // Next adds every folder left in a card, one at a time so an error lands
-  // on its own card, and moves on only when all of them are libraries.
+  // on its own card, and moves on only when all of them are in a library.
   const addAndContinue = async () => {
     const added: LibraryType[] = []
     setFailedHint(null)
     for (const type of next.toAdd) {
       setAdding(type)
-      try {
-        await create[type].mutateAsync(draftBody(type, drafts[type]))
-        added.push(type)
-      } catch {
+      const result = await addCard(type)
+      if (result !== 'added') {
         setAdding(null)
-        setFailedHint(addFailedHint(added, type))
+        setFailedHint(result === 'folder' ? folderFailedHint(type) : addFailedHint(added, type))
         void libraries.refetch()
         return
       }
+      added.push(type)
     }
     await libraries.refetch()
     setAdding(null)
@@ -84,31 +130,49 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
       {step === 'sources' && (
         <section className="space-y-6">
           <p className="text-neutral-400">
-            Add movie or TV folders, an HDHomeRun antenna tuner, or both. A tuner alone is enough. In Docker, library folders are the ones you mounted, usually <code>/movies</code> and <code>/tv</code>.
+            Add movie or TV folders, an HDHomeRun antenna tuner, or both. A tuner alone is enough. In Docker, library folders are the ones you mounted, usually <code>/movies</code> and <code>/tv</code>. Movies and TV Shows can each be in more than one folder, such as one per drive: they are listed together.
           </p>
           {libraries.isPending && <p role="status" className="text-sm text-neutral-400">Loading libraries…</p>}
           {libraries.isError && <div role="alert" className="space-y-2 text-sm text-warn"><p>{libraries.error.message}</p><button type="button" onClick={() => void libraries.refetch()} className={secondaryButton}>Retry libraries</button></div>}
           {libraries.isSuccess && (['movie', 'tv'] as const).map((type) => {
             const existing = has(type)
             const busy = adding !== null || create[type].isPending
+            const more = (
+              <MoreFolders
+                type={type}
+                paths={drafts[type].more ?? []}
+                onChange={(paths) => editDraft(type, { ...drafts[type], more: paths })}
+                failed={failedFolder[type]}
+                disabled={busy}
+              />
+            )
             return (
               <div key={type} className="rounded-lg border border-line bg-surface p-4">
                 <h2 className="mb-3 text-lg font-semibold">{libraryLabel(type)}</h2>
                 {existing ? (
-                  <p className="text-sm text-emerald-400">
-                    ✓ {existing.name} — <code>{existing.path}</code>
-                  </p>
+                  <div className="space-y-3">
+                    <ul className="space-y-1 text-sm text-emerald-400">
+                      {(foldersOf(existing).length ? foldersOf(existing).map((f) => f.path) : [existing.path]).map((path, i) => (
+                        <li key={path}>
+                          ✓ {i === 0 ? `${existing.name} — ` : ''}<code className="[overflow-wrap:anywhere]">{path}</code>
+                        </li>
+                      ))}
+                    </ul>
+                    {more}
+                  </div>
                 ) : (
                   <LibraryForm
                     type={type}
                     value={drafts[type]}
-                    onChange={(v) => editDraft(type, v)}
+                    onChange={(v) => editDraft(type, { ...drafts[type], ...v })}
                     note={drafts[type].path.trim() && !busy ? 'Not added yet. Next adds it, or press Add library.' : null}
                     submitLabel="Add library"
                     busy={busy}
                     error={create[type].isError ? create[type].error.message : null}
-                    onSubmit={(v) => create[type].mutate(draftBody(type, v))}
-                  />
+                    onSubmit={() => void addOne(type)}
+                  >
+                    {more}
+                  </LibraryForm>
                 )}
               </div>
             )
@@ -208,6 +272,60 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
           </button>
         </section>
       )}
+    </div>
+  )
+}
+
+/**
+ * A card's other folders: a field each with Browse and Remove, and the way
+ * to add one more. They join the card's library when it is made, or the one
+ * it has.
+ */
+function MoreFolders({ type, paths, onChange, failed, disabled }: { type: LibraryType; paths: string[]; onChange: (paths: string[]) => void; failed?: FolderFailure; disabled: boolean }) {
+  return (
+    <div className="space-y-3">
+      {paths.map((path, i) => (
+        <AnotherFolder
+          // Fields are told apart by their place; each shows only the check made for what it holds now.
+          key={i}
+          type={type}
+          path={path}
+          onPath={(p) => onChange(paths.map((old, j) => (j === i ? p : old)))}
+          onRemove={() => onChange(paths.filter((_, j) => j !== i))}
+          error={failed && samePath(failed.path, path) ? failed.message : undefined}
+          disabled={disabled}
+        />
+      ))}
+      <button type="button" disabled={disabled} onClick={() => onChange([...paths, ''])} className={secondaryButton}>
+        Add another {type === 'tv' ? 'TV' : 'movies'} folder
+      </button>
+    </div>
+  )
+}
+
+function AnotherFolder({ type, path, onPath, onRemove, error, disabled }: { type: LibraryType; path: string; onPath: (path: string) => void; onRemove: () => void; error?: string; disabled: boolean }) {
+  const server = useQuery(serverQuery).data
+  const folder = useFolderCheck()
+  // The check is for the folder it was run on: a field that now holds another says nothing until it is checked.
+  const [checked, setChecked] = useState('')
+  const run = (p: string) => {
+    setChecked(p.trim())
+    return folder.run(p)
+  }
+  const current = folder.check && samePath(checked, path) ? folder.check : null
+  return (
+    <div>
+      <FolderField
+        type={type}
+        label="Another server folder"
+        path={path}
+        onPath={onPath}
+        folder={{ ...folder, check: current, run }}
+        error={error}
+        actions={<button type="button" disabled={disabled} onClick={onRemove} className={`${secondaryButton} min-h-[44px]`}>Remove<span className="sr-only"> {path.trim() || 'this folder'}</span></button>}
+      >
+        {current && !folder.checking && <FolderCheckNote type={type} check={current} platform={server?.platform} install={server?.install} />}
+      </FolderField>
     </div>
   )
 }
