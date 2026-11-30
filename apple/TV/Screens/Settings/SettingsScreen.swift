@@ -22,7 +22,7 @@ struct SettingsScreen: View {
         SettingsView(
             model: SettingsModel(servers: services.servers, auth: services.auth, preferences: services.preferences,
                                  facts: .current(client: services.client)),
-            homeRows: RowEditorModel(rows: services.rows, screen: .home, screenName: "Home"),
+            homeRows: RowEditorModel(rows: services.rows, screen: .home, screenName: "Home", liveTV: { services.liveTV.capabilities?.withheld != true }),
             requests: MyRequestsModel(requests: services.requests)
         )
     }
