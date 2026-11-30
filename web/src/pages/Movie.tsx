@@ -23,7 +23,7 @@ import { ReportProblemDialog } from '../components/ReportProblemDialog'
 import { downloadLabel, toneText } from '../lib/requests'
 import { firstTrailer } from '../lib/trailers'
 import { watchlistTitle } from '../lib/watchlists'
-import { planWords, playChoices, qualityLine, sizeAndRate, versionName, yourPlace } from '../lib/titlePage'
+import { planWords, playChoices, qualityLine, sizeAndRate, versionNames, yourPlace } from '../lib/titlePage'
 import { scoreWords } from '../lib/cardFacts'
 import { crewLine } from '../lib/personPage'
 import { collectionPartWords } from '../lib/collections'
@@ -57,6 +57,8 @@ function MovieView({ m }: { m: MovieDetail }) {
   const versions = m.files.filter((f) => f.status === 'present')
   const plans = usePlans(versions.map((f) => f.id))
   const selected = versions.find((f) => f.id === picked) ?? versions[0]
+  // Two versions with the same picture are told apart: by number, and for admins by the folder each is in.
+  const names = versionNames(versions, { folders: auth.user?.isAdmin ?? false })
   const label = `${m.title}${m.year ? ` (${m.year})` : ''}`
   const back = `/movies/${m.id}`
   const choices = playChoices({ audio: choice.audio === '' ? undefined : Number(choice.audio), subtitle: choice.subtitle || undefined })
@@ -179,7 +181,7 @@ function MovieView({ m }: { m: MovieDetail }) {
                     label="Version"
                     value={String(selected.id)}
                     onChange={(v) => pickVersion(Number(v))}
-                    options={versions.map((f) => ({ value: String(f.id), label: `${versionName(f)} · ${sizeAndRate(f).split(' · ')[0]}` }))}
+                    options={versions.map((f, i) => ({ value: String(f.id), label: `${names[i]} · ${sizeAndRate(f).split(' · ')[0]}` }))}
                   />
                 )}
                 <TrackChoices probe={selected.probe} choice={choice} onChange={setChoice} />

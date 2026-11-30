@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { components } from '../api/schema'
 import { knownLanguage, languageName } from '../lib/format'
-import { filesSummary, planWords, sizeAndRate, soundLabel, soundOptions, subtitleOptions, versionName, versionTags, type FileFacts } from '../lib/titlePage'
+import { filesSummary, planWords, sizeAndRate, soundLabel, soundOptions, subtitleOptions, versionName, versionNames, versionTags, type FileFacts } from '../lib/titlePage'
 import { RecordingProvenance } from './liveTV/RecordingProvenance'
 import { ChoiceSelect } from './TitleParts'
 
@@ -99,6 +99,8 @@ export function MovieFileDetails({
 }) {
   if (!files.length) return null
   const selected = files.find((f) => f.id === selectedId) ?? files[0]
+  // As the Version choice names them: same-named versions are told apart.
+  const names = versionNames(files, { folders: admin })
   return (
     <details id="file-details" className="tech scroll-mt-20" open={open} onToggle={(e) => onToggle(e.currentTarget.open)}>
       <summary>
@@ -113,7 +115,7 @@ export function MovieFileDetails({
               <div key={f.id} className={`flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-[10px] border bg-ground px-4 py-3.5 ${f.id === selected.id && files.length > 1 ? 'border-accent' : 'border-line'}`}>
                 <span className="min-w-0 flex-[1_1_260px]">
                   <span className="flex flex-wrap items-center gap-2 font-semibold">
-                    {versionName(f)}
+                    {names[i]}
                     {i === 0 && files.length > 1 && <span className="pill pill-gold">Plays by default</span>}
                   </span>
                   {words && <span className="mt-[3px] block text-[13px] text-neutral-400">{words}</span>}

@@ -23,7 +23,10 @@ export type FileFacts = {
   dvProfile?: number
   videoCodec?: string
   audioCodec?: string
+  /** From the library folder the file is in: two folders of one library can each hold the same relative path. */
   relativePath: string
+  /** Where the file is on the server. */
+  path?: string
   size: number
   durationMs?: number
   probe?: Pick<MediaInfo, 'audio' | 'subtitles' | 'bitRate'>
@@ -108,6 +111,57 @@ function hdrName(hdr?: string, dvProfile?: number, short = false): string {
 /** A version's name for a viewer: "4K HDR", "4K Dolby Vision", "1080p". */
 export function versionName(f: Pick<FileFacts, 'height' | 'width' | 'hdr' | 'relativePath'>): string {
   return [resolution(f.height, f.width), hdrName(f.hdr, undefined, true)].filter(Boolean).join(' ') || fileType(f.relativePath) || 'Version'
+}
+
+/** The library folder a file is in: its place on the server without its path inside that folder. Empty when it can't be told. */
+function folderOf(f: Pick<FileFacts, 'relativePath' | 'path'>): string {
+  const full = (f.path ?? '').replace(/\\/g, '/')
+  const inside = f.relativePath.replace(/\\/g, '/')
+  return inside && full.endsWith(`/${inside}`) ? full.slice(0, -(inside.length + 1)) : ''
+}
+
+/**
+ * What tells folders apart: each one without the start and the end they
+ * all share. /mnt/disk1/tv and /mnt/disk2/tv are "disk1" and "disk2";
+ * /media/movies and /media/movies-4k are "movies" and "movies-4k".
+ */
+export function foldersApart(folders: readonly string[]): string[] {
+  const parts = folders.map((f) => f.split('/').filter(Boolean))
+  // Every folder keeps at least one part, so none is left without a name.
+  let lead = 0
+  while (parts.every((p) => p.length > lead + 1 && p[lead] === parts[0][lead])) lead++
+  const rest = parts.map((p) => p.slice(lead))
+  let tail = 0
+  while (rest.every((p) => p.length > tail + 1 && p[p.length - 1 - tail] === rest[0][rest[0].length - 1 - tail])) tail++
+  return rest.map((p) => p.slice(0, p.length - tail).join('/'))
+}
+
+/**
+ * A title's versions, each named so it can be told from the others. A name
+ * that is a version's own stays as it is, so a title with one version, or
+ * with a 4K and a 1080p, reads as before. Two with the same picture, as the
+ * same film in two of a library's folders has, are numbered: "1080p" and
+ * "1080p (2)". With `folders`, for the people who run the server, they are
+ * told apart by the folder each is in instead, where the folders differ:
+ * "1080p in movies" and "1080p in movies-4k".
+ */
+export function versionNames(files: readonly Pick<FileFacts, 'height' | 'width' | 'hdr' | 'relativePath' | 'path'>[], options: { folders?: boolean } = {}): string[] {
+  const names = files.map(versionName)
+  const same = new Map<string, number[]>()
+  names.forEach((name, i) => same.set(name, [...(same.get(name) ?? []), i]))
+  for (const [name, at] of same) {
+    if (at.length < 2) continue
+    const where = at.map((i) => folderOf(files[i]))
+    const apart = options.folders && where.every(Boolean) && new Set(where).size > 1 ? foldersApart(where) : []
+    const used = new Map<string, number>()
+    at.forEach((i, k) => {
+      const label = apart[k] ? `${name} in ${apart[k]}` : name
+      const count = (used.get(label) ?? 0) + 1
+      used.set(label, count)
+      names[i] = count === 1 ? label : `${label} (${count})`
+    })
+  }
+  return names
 }
 
 /**
