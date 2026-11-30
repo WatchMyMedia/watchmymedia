@@ -153,15 +153,17 @@ export function versionLabel(f: Pick<FileFacts, 'height' | 'width' | 'hdr' | 're
 
 /**
  * A movie's or an episode's versions to choose between, those on disk with
- * the server's best first, and the one its page is on: the one chosen, else
- * the one the saved position belongs to, else the best. Play and Resume play
- * it, and Sound, Subtitles and File details are its own, so a track picked
- * from one version never plays on another.
+ * the server's best first; `resume`, the one the saved position belongs to,
+ * else the best; and `selected`, the one its page is on: the one chosen
+ * while it is still on disk, else `resume`. Play and Resume play `selected`,
+ * and Sound, Subtitles and File details are its own, so a track picked from
+ * one version never plays on another. The web and the TV app both read it.
  */
-export function titleVersions<F extends { id: number; status: string }>(files: readonly F[], picked?: number | null, savedFileId?: number): { versions: F[]; selected?: F } {
+export function titleVersions<F extends { id: number; status: string }>(files: readonly F[], picked?: number | null, savedFileId?: number): { versions: F[]; resume?: F; selected?: F } {
   const versions = files.filter((f) => f.status === 'present')
   const byId = (id?: number | null) => (id == null ? undefined : versions.find((f) => f.id === id))
-  return { versions, selected: byId(picked) ?? byId(savedFileId) ?? versions[0] }
+  const resume = byId(savedFileId) ?? versions[0]
+  return { versions, resume, selected: byId(picked) ?? resume }
 }
 
 /** A sound track to choose before playing. */

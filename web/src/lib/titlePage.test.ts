@@ -238,8 +238,14 @@ describe('titleVersions', () => {
     expect(titleVersions(files, null, 99).selected?.id).toBe(1)
   })
 
+  it('says which version Resume plays, whatever is chosen', () => {
+    expect(titleVersions(files, 3, 4)).toMatchObject({ resume: { id: 4 }, selected: { id: 3 } })
+    expect(titleVersions(files, 3)).toMatchObject({ resume: { id: 1 }, selected: { id: 3 } })
+    expect(titleVersions(files, null, 2)).toMatchObject({ resume: { id: 1 }, selected: { id: 1 } })
+  })
+
   it('has nothing to be on without a file on disk', () => {
-    expect(titleVersions([v(2, 'missing')], null, 2)).toEqual({ versions: [], selected: undefined })
+    expect(titleVersions([v(2, 'missing')], null, 2)).toEqual({ versions: [], resume: undefined, selected: undefined })
     expect(titleVersions([]).selected).toBeUndefined()
   })
 })
