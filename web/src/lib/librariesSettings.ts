@@ -88,11 +88,15 @@ export function addStepDone(draft: AddDraft, key: string, steps: readonly FlowSt
 /**
  * The step an Add a folder address opens. Once the folder is added it
  * can't be reopened here: its steps open the Added screen, and the flow's
- * own address (or its first step) starts another (`reset`).
+ * own address (or its first step) starts another (`reset`). The step that
+ * added never starts another, even when it is the first: its address is
+ * still the one open in the moment between the folder being added and the
+ * Added screen opening.
  */
 export function addFlowStep(draft: AddDraft, requested: string | undefined, steps: readonly FlowStep[] = ADD_STEPS): { step: FlowStep; reset: boolean } {
   if (draft.added) {
-    if (requested === undefined || requested === steps[0].key) return { step: steps[0], reset: true }
+    const adds = steps.find((s) => s.guarded)?.key
+    if (requested === undefined || (requested === steps[0].key && requested !== adds)) return { step: steps[0], reset: true }
     return { step: steps[steps.length - 1], reset: false }
   }
   return { step: resolveStep(steps, requested, (k) => addStepDone(draft, k, steps)), reset: false }

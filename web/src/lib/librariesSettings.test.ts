@@ -118,8 +118,13 @@ describe('Add a folder: a type that has a library', () => {
     const added = { ...checked, added: { id: 1, name: 'Movies', path: '/media/movies-4k', joined: true } }
     expect(addFlowStep(added, 'folder', ADD_FOLDER_STEPS)).toEqual({ step: expect.objectContaining({ key: 'added' }), reset: false })
     expect(addFlowStep(added, 'type', ADD_FOLDER_STEPS).reset).toBe(true)
-    expect(addFlowStep(added, 'folder', ADD_TO_LIBRARY_STEPS)).toEqual({ step: expect.objectContaining({ key: 'folder' }), reset: true })
     expect(addFlowStep(added, 'added', ADD_TO_LIBRARY_STEPS).step.key).toBe('added')
+    expect(addFlowStep(added, undefined, ADD_TO_LIBRARY_STEPS)).toEqual({ step: expect.objectContaining({ key: 'folder' }), reset: true })
+  })
+  it('never starts another from the step that just added, even when it is the first', () => {
+    // From a library's page Folder is the first step and the one that adds: its address is still open as Added opens.
+    const added = { ...checked, added: { id: 2, name: 'Movies 4K', path: '/media/movies-4k', joined: true } }
+    expect(addFlowStep(added, 'folder', ADD_TO_LIBRARY_STEPS)).toEqual({ step: expect.objectContaining({ key: 'added' }), reset: false })
   })
 })
 
