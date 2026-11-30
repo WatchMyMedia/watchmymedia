@@ -69,13 +69,15 @@ export function CardProgress({ pct }: { pct: number }) {
 
 /**
  * A file (or show folder) that is not matched yet: no artwork, just its name
- * on a plain tile, and a link to the library's Unmatched view to fix it.
+ * on a plain tile, and a link to its own library's Unmatched view to fix it.
+ * The library is named in the link: Movies and TV Shows alone open the first
+ * library of their type, which may not be the one the file is in.
  */
 function UnmatchedCard({ item, inRow }: { item: BrowseItem; inRow: boolean }) {
   const to = item.libraryType === 'movie' ? '/movies' : '/tv'
   const many = (item.fileCount ?? 1) > 1
   return (
-    <Link to={to} search={{ view: 'unmatched' }} className={`card group block shrink-0 snap-start ${inRow ? 'w-[168px]' : ''}`} title={item.fileName}>
+    <Link to={to} search={{ library: item.libraryId, view: 'unmatched' }} className={`card group block shrink-0 snap-start ${inRow ? 'w-[168px]' : ''}`} title={item.fileName}>
       <div className="relative flex aspect-[2/3] w-full flex-col justify-between overflow-hidden rounded-md border border-dashed border-line-2 bg-surface p-2.5">
         <div className="flex items-center justify-between">
           <Badge tone="warn">Unmatched</Badge>

@@ -51,7 +51,7 @@ export function LibraryHeader({ library }: { library: Library }) {
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <LibraryActions library={library} tmdbConfigured={tmdb} large />
-          <Link to={library.type === 'tv' ? '/tv' : '/movies'} className="btn btn-ghost">
+          <Link to={library.type === 'tv' ? '/tv' : '/movies'} search={{ library: library.id }} className="btn btn-ghost">
             Browse {browse} ›
           </Link>
         </div>

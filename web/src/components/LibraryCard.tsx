@@ -136,7 +136,7 @@ function ListRow({ item, columns, type }: { item: BrowseItem; columns: { quality
       </Link>
     )
   return (
-    <Link to={item.libraryType === 'tv' ? '/tv' : '/movies'} search={{ view: 'unmatched' }} className={row}>
+    <Link to={item.libraryType === 'tv' ? '/tv' : '/movies'} search={{ library: item.libraryId, view: 'unmatched' }} className={row}>
       {body}
     </Link>
   )
