@@ -75,7 +75,7 @@ export function PlaybackSettings() {
       <Section title="Skipping">
         <Card>
           {SKIP_KINDS.map((k) => (
-            <ChoiceRow key={k.kind} label={k.label} hint={k.hint} state={rows[`skip-${k.kind}`]}
+            <ChoiceRow key={k.kind} setting={`skip-${k.kind}`} label={k.label} hint={k.hint} state={rows[`skip-${k.kind}`]}
               value={shown(`skip-${k.kind}`, skipModeOf(p.skip, k.kind))}
               options={SKIP_MODES.map((m) => ({ value: m.value, label: m.label }))}
               onChange={(v) => skip(k.kind, v)} />
@@ -84,7 +84,7 @@ export function PlaybackSettings() {
       </Section>
       <Section title="Next episode">
         <Card>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
+          <div data-setting="autoplay" className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
             <div className="min-w-0 flex-1 basis-60">
               <h4 className="font-medium">Play the next episode by itself</h4>
               <div className="mt-0.5 text-sm text-neutral-400">
@@ -98,7 +98,7 @@ export function PlaybackSettings() {
       {reminders && (
         <Section title="Live TV reminders">
           <Card>
-            <ChoiceRow label="Remind me" hint="Before a programme you asked to be reminded of. Shows while WatchMyMedia is open in a tab." state={rows.reminder}
+            <ChoiceRow setting="reminders" label="Remind me" hint="Before a programme you asked to be reminded of. Shows while WatchMyMedia is open in a tab." state={rows.reminder}
               value={String(shown('reminder', lead))}
               options={LEAD_OPTIONS.map((o) => ({ value: String(o.minutes), label: o.label }))}
               onChange={(v) => remind(Number(v))} />
@@ -110,7 +110,9 @@ export function PlaybackSettings() {
 }
 
 /** A choice from a list that saves at once, with its result in the row. */
-function ChoiceRow({ label, hint, value, options, onChange, state }: {
+function ChoiceRow({ setting, label, hint, value, options, onChange, state }: {
+  /** Its anchor for Search settings. */
+  setting: string
   label: string
   hint: string
   value: string
@@ -120,7 +122,7 @@ function ChoiceRow({ label, hint, value, options, onChange, state }: {
 }) {
   const id = useId()
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
+    <div data-setting={setting} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
       <div className="min-w-0 flex-1 basis-56">
         <label htmlFor={id} className="font-medium">{label}</label>
         <div id={`${id}-note`} className="mt-0.5 text-sm text-neutral-400"><RowNote state={state} idle={hint} /></div>

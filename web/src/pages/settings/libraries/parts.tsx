@@ -10,9 +10,9 @@ const look = {
 }
 
 /** A link drawn as a button, for actions that open another page. */
-export function LinkButton({ href, children, variant = 'secondary', small, className = '' }: { href: string; children: ReactNode; variant?: keyof typeof look; small?: boolean; className?: string }) {
+export function LinkButton({ href, children, variant = 'secondary', small, className = '', setting }: { href: string; children: ReactNode; variant?: keyof typeof look; small?: boolean; className?: string; setting?: string }) {
   return (
-    <HrefLink href={href} className={`inline-flex items-center justify-center gap-2 rounded-md px-3.5 text-sm ${small ? 'min-h-[36px]' : 'min-h-[44px]'} ${look[variant]} ${className}`}>
+    <HrefLink href={href} data-setting={setting} className={`inline-flex items-center justify-center gap-2 rounded-md px-3.5 text-sm ${small ? 'min-h-[36px]' : 'min-h-[44px]'} ${look[variant]} ${className}`}>
       {children}
     </HrefLink>
   )

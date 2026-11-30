@@ -169,6 +169,24 @@ the user asks in this conversation; see Authority in the root file.
   drafts with the save bar. A button whose request asks for the password away
   from home is `guarded`, so it carries a lock there, and its call goes
   through `withConfirm`. Removes use `ConfirmDialog`, never `window.confirm`.
+  The sidebar's tabs, in order and with the conditions they show under, are
+  `SETTINGS_TABS` and `shownTabs` in `src/lib/settingsRoutes.ts`.
+- **Search settings**, at the top of the Settings sidebar, filters the tabs to
+  those whose name, or a setting on whose page, holds what is typed. What it
+  can find is `src/lib/settingsIndex.ts`: each setting's name, the heading it
+  sits under, other words people use for it, and the condition its row is
+  shown under, which must be the page's own. The row carries the entry's id as
+  `data-setting` (the `setting` prop of `Section`, `ItemRow` and a
+  `SetupGuide` item), and `/settings/<tab>#<id>` opens the page there,
+  centred, with its control focused and a ring for two seconds
+  (`useRevealSetting` in `src/components/settings/reveal.ts`).
+  `src/lib/settingsIndex.test.ts` fails when an id isn't drawn on its tab's
+  page or a page draws one the index lacks, so a new or renamed setting
+  changes both. The matching rules are `src/lib/settingsSearch.ts`, held to
+  `src/lib/settingsSearch.cases.json`, kept apart from the web's index so the
+  apps' settings searches can be held to the same cases. What is typed
+  lasts while Settings is open and goes when it is left; `/` stays the
+  library search's key.
 - **Libraries and their folders**: a library reads several folders, and every
   movie folder is meant for one Movies library and every TV folder for one TV
   Shows library, so Settings never makes a second library of a type: Add a

@@ -49,7 +49,7 @@ export function TranscodingHub() {
       <EncoderSection s={s} platform={server.data?.platform} host={server.data?.host} install={server.data?.install} testing={update.isPending || test === 'testing'} onTestAgain={testAgain} error={update.isError && visibleConfirmationError(update.error) ? errorText(update.error) : undefined} />
       <ThumbnailsSection />
       {s.upload && (
-        <Section title="Remote upload limit">
+        <Section title="Remote upload limit" setting="upload-limit">
           <Card>
             <ItemRow
               title={uploadTitle(s.upload)}
@@ -100,7 +100,7 @@ function EncoderSection({ s, platform, host, install, testing, onTestAgain, erro
     )
   }
   return (
-    <Section title="Encoder">
+    <Section title="Encoder" setting="encoder">
       <Card>
         {row}
         {caps && <CapabilityDetails s={s} />}
@@ -171,7 +171,7 @@ function ThumbnailsSection() {
   const s = status.data
   if (!s) {
     return (
-      <Section title="Seek thumbnails">
+      <Section title="Seek thumbnails" setting="seek-thumbnails">
         {status.isError ? <Message tone="err" title="Couldn’t load seek thumbnails">{errorText(status.error)}</Message> : <LoadingRows rows={2} />}
       </Section>
     )
@@ -183,7 +183,7 @@ function ThumbnailsSection() {
     : `${copy.pill} · ${filesLine(s)}. ${copy.note}`
   const words = deleteThumbnailsWords(s.bytes, s.enabled)
   return (
-    <Section title="Seek thumbnails">
+    <Section title="Seek thumbnails" setting="seek-thumbnails">
       <Card>
         <ItemRow
           title="Make seek thumbnails"

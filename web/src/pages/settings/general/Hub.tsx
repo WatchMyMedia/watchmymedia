@@ -40,7 +40,7 @@ export function GeneralHub() {
   return (
     <HubPage crumbs={crumbs} title="General" lede={lede} pill={running} banner={notice ? <Message tone="ok">{notice}</Message> : undefined}>
       {generalNextStep(s) === 'tmdb' && (
-        <NextStep title="Add a TMDB key" action={<Button variant="primary" onClick={() => go(settingsHref('general', 'tmdb'))}>Add a TMDB key</Button>}>
+        <NextStep title="Add a TMDB key" action={<Button variant="primary" data-setting="tmdb" onClick={() => go(settingsHref('general', 'tmdb'))}>Add a TMDB key</Button>}>
           Without one, files play but have no posters, details or trailers, and nothing can be matched or requested. The key is free.
         </NextStep>
       )}
@@ -66,7 +66,7 @@ function ServerNameSection({ s }: { s: Settings }) {
     update.mutate({ serverName: value.trim() }, { onSuccess: () => { setDraft(null); setSaved(true) } })
   }
   return (
-    <Section title="Server name">
+    <Section title="Server name" setting="server-name">
       <LeaveCheck when={dirty} what="The server name you typed isn’t saved." />
       <SaveBar dirty={dirty} saving={update.isPending} onDiscard={() => { setDraft(null); update.reset() }} onSave={save}
         error={update.isError && visibleConfirmationError(update.error) ? errorText(update.error) : undefined} />
@@ -91,7 +91,7 @@ function TmdbSection({ s, onRemoved }: { s: Settings; onRemoved: (line: string) 
   // Stays mounted after the key is removed, so the dialog's result reaches the page.
   return (
     <>
-    {s.tmdbConfigured && <Section title="Metadata">
+    {s.tmdbConfigured && <Section title="Metadata" setting="tmdb">
       <Card>
         <ItemRow
           title={fromConfigOnly ? 'TMDB key from config.yaml' : `TMDB key saved${s.tmdbKeyHint ? ` · ${s.tmdbKeyHint}` : ''}`}
@@ -127,7 +127,7 @@ function TrailersSection({ s }: { s: Settings }) {
   const save = useInstantSave()
   const on = s.trailersYouTube !== false
   return (
-    <Section title="Trailers">
+    <Section title="Trailers" setting="trailers">
       <Card>
         <ItemRow
           title="Trailers from YouTube"
@@ -151,7 +151,7 @@ function UpdatesSection() {
   if (!s?.enabled) return null
   const button = <Button small busy={check.isPending} busyLabel="Checking…" onClick={() => check.mutate()}>{s.checked ? 'Check again' : 'Check for updates'}</Button>
   return (
-    <Section title="Updates">
+    <Section title="Updates" setting="updates">
       <Card>
         <UpdateRow s={s} host={server.data?.host} control={button} />
       </Card>
@@ -238,7 +238,7 @@ function CastingSection({ cast }: { cast: Settings['cast'] }) {
   const secure = typeof window !== 'undefined' && window.isSecureContext
   const httpOnly = cast.urls.length > 0 && cast.urls.every((u) => u.startsWith('http://'))
   return (
-    <Section title="Casting">
+    <Section title="Casting" setting="casting">
       <Card>
         <ItemRow
           title={cast.enabled ? (cast.appId ? `On · receiver ${cast.appId}` : 'On · no receiver for browsers') : 'Off'}

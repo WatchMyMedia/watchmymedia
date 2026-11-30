@@ -137,19 +137,19 @@ function YourLanguages({ saved, draft: d, disabled, onEdit, extra }: { saved: La
   const changed = <Pill tone="now">Changed</Pill>
   return (
     <>
-      <Section title="Audio languages">
+      <Section title="Audio languages" setting="audio-languages">
         <LanguageList kind="audio" addLabel="Add an audio language" languages={d.audio} saved={saved.audio} disabled={disabled} onChange={(audio) => edit({ audio })}
           empty="No audio language yet. Videos play the file’s default audio."
           suggestion={suggestion}
           hint="Videos start in the first of these they have, otherwise the file’s default. Commentary and audio description are never chosen for you." />
       </Section>
       {extra && <SoundSection extra={extra} disabled={disabled} changed={changed} />}
-      <Section title="Subtitle languages">
+      <Section title="Subtitle languages" setting="subtitle-languages">
         <LanguageList kind="subtitle" addLabel="Add a subtitle language" languages={d.subtitles} saved={saved.subtitles} disabled={disabled} onChange={(subtitles) => edit({ subtitles })}
           empty={d.audio.length ? emptySubtitleText(d) : 'None yet. When subtitles start, your audio languages are used.'}
           hint="If your language isn’t listed, enter its code, such as pt-BR." />
       </Section>
-      <Section title="Start subtitles">
+      <Section title="Start subtitles" setting="start-subtitles">
         <fieldset className="border-0 p-0">
           <legend className="sr-only">Start subtitles</legend>
           {subtitleChoices.map((c) => (
@@ -159,7 +159,7 @@ function YourLanguages({ saved, draft: d, disabled, onEdit, extra }: { saved: La
             </Choice>
           ))}
         </fieldset>
-        <div className="mt-2.5">
+        <div className="mt-2.5" data-setting="automatic-download">
           <Choice type="checkbox" name="automatic-download" checked={d.automaticDownload} disabled={disabled || !!reason} reason={reason}
             onChange={(automaticDownload) => edit({ automaticDownload })}
             title={<span className="inline-flex flex-wrap items-center gap-2">Automatic download{d.automaticDownload !== saved.automaticDownload && changed}</span>}>
@@ -173,6 +173,9 @@ function YourLanguages({ saved, draft: d, disabled, onEdit, extra }: { saved: La
   )
 }
 
+/** Each sound setting's anchor for Search settings. */
+const SOUND_ANCHORS: Record<SoundSetting, string> = { dialogueBoost: 'boost-dialogue', reduceLoudSounds: 'reduce-loud-sounds' }
+
 /** Off, Medium or High for one sound setting, under its name on a phone and beside it from sm up. */
 function SoundSection({ extra, disabled, changed }: { extra: Extra; disabled: boolean; changed: ReactNode }) {
   const set = (id: SoundSetting, level: SoundLevel) => extra.onEdit({ ...extra.draft, sound: { ...extra.draft.sound, [id]: level } })
@@ -180,7 +183,7 @@ function SoundSection({ extra, disabled, changed }: { extra: Extra; disabled: bo
     <Section title="Sound">
       <Card>
         {SOUND_ROWS.map((row) => (
-          <div key={row.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
+          <div key={row.id} data-setting={SOUND_ANCHORS[row.id]} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
             <div className="min-w-0 flex-[1_1_15rem]">
               <h4 id={`sound-${row.id}`} className="flex flex-wrap items-center gap-2 font-medium">
                 {row.label}
@@ -208,7 +211,7 @@ function SoundSection({ extra, disabled, changed }: { extra: Extra; disabled: bo
 function SizeSection({ extra, disabled, changed }: { extra: Extra; disabled: boolean; changed: ReactNode }) {
   const size = extra.draft.size
   return (
-    <Section title={<span id="subtitle-size">Subtitle size</span>}>
+    <Section title={<span id="subtitle-size">Subtitle size</span>} setting="subtitle-size">
       <Card padded>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
           <Segmented label="subtitle-size" describedBy="subtitle-size-help" options={SUBTITLE_SIZES} value={size} disabled={disabled}

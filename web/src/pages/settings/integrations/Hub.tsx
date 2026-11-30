@@ -92,7 +92,7 @@ export function IntegrationsHub() {
         })}
       </Card>
 
-      <Section title="Requests">
+      <Section title="Requests" setting="who-needs-approval">
         {seerr ? (
           <Card padded>
             <h4 className="font-semibold">Who needs approval</h4>

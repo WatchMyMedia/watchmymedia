@@ -20,10 +20,10 @@ export function NotificationsSettings() {
   const reminders = useGuideExtras()
   return (
     <HubPage crumbs={settingsCrumbs('notifications')} title="Notifications" lede="The shows you follow are the same on every device. Each device has its own switch.">
-      <Section title="On this browser">
+      <Section title="On this browser" setting="new-episodes">
         <ThisBrowser />
       </Section>
-      <Section title="Shows you follow">
+      <Section title="Shows you follow" setting="shows-you-follow">
         <FollowedShows />
       </Section>
       {reminders && (

@@ -1,0 +1,123 @@
+import { SOUND_ROWS } from './sound'
+import { shownTabs, type SettingsCondition, type SettingsTab } from './settingsRoutes'
+import type { SearchGroup } from './settingsSearch'
+import { SKIP_KINDS } from './youSettings'
+
+// What Search settings finds: every tab, and on each tab's page the settings
+// and tasks people look for by name. Rows made of data (a library, a tuner, a
+// person), values, the choices inside a menu and helper text are left out.
+//
+// `id` is the setting's anchor: its row carries `data-setting` with it, and
+// `/settings/<tab>#<id>` opens the page there. `heading` is the section it
+// sits under on the page; `words` are other names people use for it; `when`
+// is the condition its row is shown under, as the page decides it.
+
+export type SettingsEntry = {
+  tab: SettingsTab
+  id: string
+  name: string
+  heading?: string
+  words?: readonly string[]
+  when?: SettingsCondition
+}
+
+/** Other words for a whole tab, for when what is typed is what the tab is about. */
+export const TAB_WORDS: Partial<Record<SettingsTab, readonly string[]>> = {
+  subtitles: ['captions', 'CC', 'language', 'dub'],
+  about: ['version', 'update'],
+  inbox: ['approve', 'problems', 'reports'],
+  libraries: ['folders', 'media'],
+  'live-tv': ['tuner', 'antenna', 'HDHomeRun', 'DVR', 'record'],
+  users: ['accounts', 'members'],
+  integrations: ['Radarr', 'Sonarr', 'Seerr'],
+  plex: ['import'],
+  history: ['plays', 'statistics'],
+  transcoding: ['GPU', 'encoder', 'hardware', 'ffmpeg'],
+  security: ['captcha'],
+}
+
+const soundName = (id: (typeof SOUND_ROWS)[number]['id']) => SOUND_ROWS.find((r) => r.id === id)!.label
+const SOUND_WORDS = ['loud', 'night', 'volume', 'dialogue']
+
+export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
+  ...SKIP_KINDS.map((k): SettingsEntry => ({ tab: 'playback', id: `skip-${k.kind}`, name: k.label, heading: 'Skipping' })),
+  { tab: 'playback', id: 'autoplay', name: 'Play the next episode by itself', heading: 'Next episode', words: ['autoplay', 'binge'] },
+  { tab: 'playback', id: 'reminders', name: 'Remind me', heading: 'Live TV reminders', when: 'reminders' },
+
+  { tab: 'subtitles', id: 'audio-languages', name: 'Audio languages', words: ['dub'] },
+  { tab: 'subtitles', id: 'boost-dialogue', name: soundName('dialogueBoost'), heading: 'Sound', words: SOUND_WORDS, when: 'sound' },
+  { tab: 'subtitles', id: 'reduce-loud-sounds', name: soundName('reduceLoudSounds'), heading: 'Sound', words: SOUND_WORDS, when: 'sound' },
+  { tab: 'subtitles', id: 'subtitle-languages', name: 'Subtitle languages', words: ['captions', 'CC'] },
+  { tab: 'subtitles', id: 'start-subtitles', name: 'Start subtitles', words: ['captions', 'CC', 'forced'] },
+  { tab: 'subtitles', id: 'automatic-download', name: 'Automatic download', heading: 'Start subtitles', words: ['OpenSubtitles', 'subtitle download'] },
+  { tab: 'subtitles', id: 'subtitle-size', name: 'Subtitle size', words: ['captions', 'CC', 'text size', 'font'], when: 'sound' },
+  { tab: 'subtitles', id: 'opensubtitles', name: 'OpenSubtitles account', heading: 'Server subtitle service', when: 'admin' },
+  { tab: 'subtitles', id: 'fallback-languages', name: 'Fallback languages', heading: 'Server subtitle service', when: 'admin' },
+  { tab: 'subtitles', id: 'who-can-download-subtitles', name: 'Who can download', heading: 'Server subtitle service', when: 'admin' },
+
+  { tab: 'notifications', id: 'new-episodes', name: 'New episodes', heading: 'On this browser', words: ['alerts', 'push'] },
+  { tab: 'notifications', id: 'shows-you-follow', name: 'Shows you follow' },
+
+  { tab: 'account', id: 'password', name: 'Your password', heading: 'Password', words: ['change password'] },
+  { tab: 'account', id: 'passkeys', name: 'Passkeys', when: 'passkeys' },
+  { tab: 'account', id: 'devices', name: 'Signed-in devices', words: ['sign out', 'log out', 'logout', 'sessions'] },
+  { tab: 'account', id: 'link-tv', name: 'Link a TV', heading: 'Signed-in devices', words: ['QR', 'pair', 'code'] },
+
+  { tab: 'general', id: 'server-name', name: 'Name', heading: 'Server name' },
+  { tab: 'general', id: 'updates', name: 'Check for updates', heading: 'Updates', words: ['version', 'upgrade'] },
+  { tab: 'general', id: 'tmdb', name: 'TMDB key', heading: 'Metadata', words: ['The Movie Database', 'posters', 'artwork', 'API key'] },
+  { tab: 'general', id: 'trailers', name: 'Trailers from YouTube', heading: 'Trailers' },
+  { tab: 'general', id: 'casting', name: 'Casting', words: ['Chromecast', 'cast', 'receiver'] },
+
+  { tab: 'libraries', id: 'add-folder', name: 'Add a folder', words: ['add a library'] },
+  { tab: 'libraries', id: 'scan', name: 'Scan every folder', heading: 'Scanning', words: ['rescan', 'refresh'] },
+
+  { tab: 'lists', id: 'mdblist', name: 'MDBList', heading: 'Sources', words: ['API key'] },
+  { tab: 'lists', id: 'household-lists', name: 'The household’s lists', words: ['make a list'] },
+  { tab: 'lists', id: 'default-rows', name: 'Default rows', words: ['home rows'] },
+
+  { tab: 'live-tv', id: 'tuners', name: 'Tuners', words: ['HDHomeRun', 'antenna', 'add a tuner'] },
+  { tab: 'live-tv', id: 'who-can-watch', name: 'Who can watch' },
+  { tab: 'live-tv', id: 'guide', name: 'Guide listings', words: ['EPG', 'program guide'] },
+  { tab: 'live-tv', id: 'recordings', name: 'Recordings', words: ['DVR', 'record'] },
+  { tab: 'live-tv', id: 'channels', name: 'Channels' },
+
+  { tab: 'users', id: 'add-person', name: 'Add a person', words: ['new user', 'account'] },
+  { tab: 'users', id: 'people', name: 'People', words: ['accounts', 'members'] },
+  { tab: 'users', id: 'who-can-delete', name: 'Who can delete movies and episodes', heading: 'What everyone can do' },
+  { tab: 'users', id: 'who-can-download', name: 'Who can download to watch offline', heading: 'What everyone can do', words: ['downloads'] },
+
+  { tab: 'integrations', id: 'who-needs-approval', name: 'Who needs approval', heading: 'Requests' },
+
+  { tab: 'history', id: 'keep-plays', name: 'Keep plays longer than' },
+  { tab: 'history', id: 'keep-history', name: 'Keep history for' },
+  { tab: 'history', id: 'group-plays', name: 'Count a resumed play as one' },
+  { tab: 'history', id: 'trim-stats', name: 'Trim statistics along with history' },
+  { tab: 'history', id: 'household', name: 'Let everyone see what’s playing', words: ['now playing'] },
+
+  { tab: 'transcoding', id: 'encoder', name: 'Encoder', words: ['GPU', 'hardware', 'NVENC', 'Quick Sync', 'VAAPI', 'VideoToolbox', 'AMF'] },
+  { tab: 'transcoding', id: 'seek-thumbnails', name: 'Make seek thumbnails', heading: 'Seek thumbnails', words: ['trickplay'] },
+  { tab: 'transcoding', id: 'upload-limit', name: 'Remote upload limit', words: ['bandwidth'] },
+
+  { tab: 'security', id: 'sign-in-protection', name: 'Sign-in protection', words: ['captcha', 'Turnstile', 'reCAPTCHA'] },
+  { tab: 'security', id: 'remote-admin', name: 'Let admins change server settings from anywhere, over HTTPS', heading: 'Admin settings away from home', words: ['remote'] },
+
+  { tab: 'backups', id: 'nightly', name: 'Nightly backups to keep', heading: 'Nightly' },
+  { tab: 'backups', id: 'back-up-now', name: 'Back up now', heading: 'By hand' },
+  { tab: 'backups', id: 'download-backup', name: 'Download a backup', heading: 'By hand' },
+  { tab: 'backups', id: 'restore', name: 'Restore from a backup' },
+]
+
+/**
+ * The tabs this person's sidebar shows and the settings on them that are
+ * there for this person, in order, ready for `searchGroups`. Each group's id
+ * is its tab; each item's id its anchor.
+ */
+export function settingsSearchGroups(holds: (c: SettingsCondition) => boolean): SearchGroup[] {
+  return shownTabs(holds).map((t) => ({
+    id: t.tab,
+    name: t.label,
+    words: TAB_WORDS[t.tab],
+    items: SETTINGS_ENTRIES.filter((e) => e.tab === t.tab && (!e.when || holds(e.when))),
+  }))
+}

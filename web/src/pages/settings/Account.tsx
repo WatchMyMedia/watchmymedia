@@ -86,6 +86,7 @@ function AccountHub() {
       <Section title="Password">
         <Card>
           <ItemRow
+            setting="password"
             title="Your password"
             detail={flash ? 'Changed just now.' : `Changing it signs out every device except this browser.${passkeys ? ' Your passkeys stay.' : ''}`}
             control={<Button small onClick={() => go(settingsHref('account', 'password'))}>Change password</Button>}
@@ -95,6 +96,7 @@ function AccountHub() {
       {passkeysOn && <PasskeysSection />}
       <Section
         title="Signed-in devices"
+        setting="devices"
         aside={
           <div className="flex flex-wrap items-center justify-end gap-2">
             {canSeeAll ? (
@@ -107,7 +109,7 @@ function AccountHub() {
                 </select>
               </>
             ) : isAdmin && <span className="text-[13px] text-neutral-400">Everyone’s devices are shown on your home network or tailnet.</span>}
-            <Button small onClick={() => go(linkHref('code'))}>Link a TV</Button>
+            <Button small data-setting="link-tv" onClick={() => go(linkHref('code'))}>Link a TV</Button>
           </div>
         }
       >

@@ -21,6 +21,11 @@ The details of how the sound is changed, and of subtitles and languages in gener
 | Samsung and LG TVs | Settings › Audio and subtitles, and the player's Audio and subtitles panel | Settings › Audio and subtitles, with a preview | The player's panel: Left and Right on the timing row |
 | Casting to a TV | The casting controls in the web app, the Android app, and the iPhone and iPad app | Follows the person who cast | The same casting controls |
 
+In the web app, **Search settings** at the top of Settings finds any of them by name ("subtitle
+size", "dialogue", "loud"). Choosing a match opens its page at the setting, with the setting's
+control focused. With a keyboard, Down and Up move through the matches, Enter opens one and
+Escape clears the search.
+
 ## Boost dialogue and Reduce loud sounds
 
 - **Boost dialogue** makes voices clearer over music and effects.

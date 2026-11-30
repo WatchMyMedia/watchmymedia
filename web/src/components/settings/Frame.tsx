@@ -210,6 +210,8 @@ export type GuideItem = {
   waits?: ReactNode
   optional?: boolean
   action?: ReactNode
+  /** Its anchor for Search settings, as on `Section`. */
+  setting?: string
 }
 
 /** The setup guide: never more than five tasks, with a count and a bar. */
@@ -225,7 +227,7 @@ export function SetupGuide({ items, done, total }: { items: GuideItem[]; done: n
       </div>
       <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((t, i) => (
-          <li key={t.key} aria-current={t.state === 'now' ? 'step' : undefined}
+          <li key={t.key} data-setting={t.setting} aria-current={t.state === 'now' ? 'step' : undefined}
             className={`flex flex-col gap-1.5 rounded-xl border bg-surface p-4 ${t.state === 'done' ? 'border-emerald-900' : t.state === 'now' ? 'border-accent' : 'border-line-2 opacity-70'}`}>
             <span className={`text-xs font-semibold tracking-wide uppercase ${t.state === 'done' ? 'text-emerald-300' : t.state === 'now' ? 'text-accent' : 'text-neutral-400'}`}>
               {i + 1} · {t.state === 'done' ? 'Done' : t.state === 'now' ? 'Now' : t.waits ?? 'To do'}{t.optional ? ' · Optional' : ''}
@@ -244,10 +246,13 @@ export function SectionLabel({ children, id }: { children: ReactNode; id?: strin
   return <h3 id={id} className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">{children}</h3>
 }
 
-/** A titled group of rows on a hub. */
-export function Section({ title, children, aside }: { title?: ReactNode; children: ReactNode; aside?: ReactNode }) {
+/**
+ * A titled group of rows on a hub. `setting` names it for Search settings,
+ * which opens the page at it (`data-setting`, the id in the settings index).
+ */
+export function Section({ title, children, aside, setting }: { title?: ReactNode; children: ReactNode; aside?: ReactNode; setting?: string }) {
   return (
-    <section>
+    <section data-setting={setting}>
       {(title || aside) && (
         <div className="mb-2 flex items-center justify-between gap-3">
           {title && <SectionLabel>{title}</SectionLabel>}
@@ -264,8 +269,8 @@ export function Card({ children, className = '', padded }: { children: ReactNode
   return <div className={`rounded-xl border border-line bg-surface ${padded ? 'p-5' : 'divide-y divide-line'} ${className}`}>{children}</div>
 }
 
-/** A row on a hub. With `href` the whole row opens that page. */
-export function ItemRow({ href, title, pill, detail, control, children }: { href?: string; title: ReactNode; pill?: ReactNode; detail?: ReactNode; control?: ReactNode; children?: ReactNode }) {
+/** A row on a hub. With `href` the whole row opens that page. `setting` names it for Search settings, as on `Section`. */
+export function ItemRow({ href, title, pill, detail, control, children, setting }: { href?: string; title: ReactNode; pill?: ReactNode; detail?: ReactNode; control?: ReactNode; children?: ReactNode; setting?: string }) {
   const body = (
     <>
       <div className="min-w-0 flex-1">
@@ -281,13 +286,13 @@ export function ItemRow({ href, title, pill, detail, control, children }: { href
   )
   if (href) {
     return (
-      <HrefLink href={href} className="flex min-h-[60px] items-center gap-4 px-5 py-3.5 hover:bg-surface-2 focus-visible:bg-surface-2">
+      <HrefLink href={href} data-setting={setting} className="flex min-h-[60px] items-center gap-4 px-5 py-3.5 hover:bg-surface-2 focus-visible:bg-surface-2">
         {body}
         <span aria-hidden="true" className="text-lg text-neutral-500">›</span>
       </HrefLink>
     )
   }
-  return <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">{body}</div>
+  return <div data-setting={setting} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">{body}</div>
 }
 
 /** Removes sit apart, at the bottom of the page they belong to. */

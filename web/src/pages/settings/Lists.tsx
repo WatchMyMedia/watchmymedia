@@ -55,6 +55,7 @@ function Sources() {
           detail={<>Charts, trending, searches, TMDB lists and collections. Set in <HrefLink href={settingsHref('general')} className="underline">General</HrefLink>.</>}
         />
         <ItemRow
+          setting="mdblist"
           title="MDBList"
           pill={refused ? <Pill tone="warn">Key refused</Pill> : on ? <Pill tone="ok">Key saved{s.listsMdblistKeyHint ? ` · ${s.listsMdblistKeyHint}` : ''}</Pill> : <Pill tone="off">No key</Pill>}
           detail={on
@@ -120,7 +121,7 @@ function HouseholdLists() {
   const libs = libraries.data?.items ?? []
   const household = (lists.data?.items ?? []).filter((l) => l.owner === 'everyone')
   return (
-    <Section title="The household’s lists" aside={<HrefLink href="/lists/new?screen=home&back=settings" className="text-sm text-neutral-300 underline hover:text-neutral-100">Make a list for everyone</HrefLink>}>
+    <Section title="The household’s lists" setting="household-lists" aside={<HrefLink href="/lists/new?screen=home&back=settings" className="text-sm text-neutral-300 underline hover:text-neutral-100">Make a list for everyone</HrefLink>}>
       {lists.isPending ? <LoadingRows rows={2} /> : lists.isError ? <Message tone="err" title="Couldn’t load the lists">{errorText(lists.error)}</Message> : (
         <Card>
           {household.length === 0 && <p className="px-5 py-4 text-sm text-neutral-400">No lists for everyone yet. Members can add these to their screens; only admins change them.</p>}
@@ -146,7 +147,7 @@ function DefaultRows() {
   const libs = libraries.data?.items ?? []
   const screens = [{ value: 'home', label: 'Home' }, ...libs.map((l) => ({ value: libraryScreen(l.id), label: l.name }))]
   return (
-    <Section title="Default rows">
+    <Section title="Default rows" setting="default-rows">
       <Card>
         <ItemRow
           title="Screen"
