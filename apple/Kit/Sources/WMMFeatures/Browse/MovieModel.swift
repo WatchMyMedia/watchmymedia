@@ -69,7 +69,7 @@ public final class MovieModel {
 
     public var selectedVersion: MediaVersion? {
         guard let movie else { return nil }
-        return movie.versions.first { $0.id == selectedVersionID } ?? movie.versions.first
+        return MediaVersion.playing(movie.versions, chosen: selectedVersionID)
     }
 
     public var watched: Bool { movie?.watched ?? false }

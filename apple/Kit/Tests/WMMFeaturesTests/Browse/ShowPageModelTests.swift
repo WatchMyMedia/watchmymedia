@@ -17,8 +17,24 @@ import WMMModel
 
     init() { FakeLatency.duration = .zero }
 
-    private func model(showID: Int = 100, _ arrival: ShowArrival = .episode(id: 100037, season: 3), requests: (any RequestsRepository)? = nil) -> ShowPageModel {
-        ShowPageModel(library: library, navigator: navigator, showID: showID, arrival: arrival, requests: requests ?? FakeRequestsRepository(library: library.fake), preferences: preferences)
+    private func model(showID: Int = 100, _ arrival: ShowArrival = .episode(id: 100037, season: 3), requests: (any RequestsRepository)? = nil, offersVersions: Bool = false) -> ShowPageModel {
+        ShowPageModel(library: library, navigator: navigator, showID: showID, arrival: arrival, requests: requests ?? FakeRequestsRepository(library: library.fake), preferences: preferences,
+                      offersVersions: offersVersions)
+    }
+
+    /// A 1080p copy beside the 4K file of season 3's fifth and sixth
+    /// episodes; with `placeInSecond`, the fifth's place is in that copy.
+    private func twoVersions(placeInSecond: Bool = false) {
+        library.seasonEdit = { season in
+            for index in season.episodes.indices where [100035, 100036].contains(season.episodes[index].id) {
+                let first = season.episodes[index].versions[0]
+                season.episodes[index].versions.append(MediaVersion(fileID: first.fileID + 50_000, label: "1080p.mkv", sizeBytes: 900_000_000, container: "MKV", videoCodec: "h264",
+                                                                    width: 1920, height: 1080, audioSummary: "AAC 2.0 · English"))
+                if placeInSecond, season.episodes[index].id == 100035 {
+                    season.episodes[index].watch?.fileID = first.fileID + 50_000
+                }
+            }
+        }
     }
 
     // MARK: Arriving
@@ -176,6 +192,80 @@ import WMMModel
         navigator.closePlayer()
         model.play(version: MediaVersion(fileID: 78, label: "elsewhere.mkv", sizeBytes: 1))
         #expect(navigator.playing == nil, "only a version of that episode")
+    }
+
+    @Test func aChosenVersionIsTheOnePlayPlays() async throws {
+        twoVersions()
+        let model = model(.episode(id: 100035, season: 3), offersVersions: true)
+        await model.retry()
+        let versions = model.episodeVersions
+        #expect(versions.count == 2)
+        #expect(model.playingVersion == versions[0], "none chosen and no place in either: the first")
+        model.choose(versions[1])
+        #expect(model.playingVersion == versions[1])
+        model.play()
+        let resume = try #require(navigator.playing)
+        #expect(resume.fileID == versions[1].fileID)
+        #expect(resume.startMs == nil, "Resume resumes, in the version chosen")
+        navigator.closePlayer()
+        model.play(fromStart: true)
+        #expect(navigator.playing?.fileID == versions[1].fileID)
+        #expect(navigator.playing?.startMs == 0)
+        navigator.closePlayer()
+        model.play(version: versions[0])
+        #expect(navigator.playing?.fileID == versions[0].fileID, "a version's Play this plays that one")
+        #expect(model.playingVersion == versions[1], "and leaves the choice as it was")
+    }
+
+    @Test func withNoneChosenPlayPlaysTheVersionTheSavedPlaceIsIn() async throws {
+        twoVersions(placeInSecond: true)
+        let model = model(.episode(id: 100035, season: 3), offersVersions: true)
+        await model.retry()
+        let versions = model.episodeVersions
+        #expect(model.playingVersion == versions[1])
+        model.play()
+        #expect(navigator.playing?.fileID == versions[1].fileID)
+        navigator.closePlayer()
+        model.choose(versions[0])
+        model.play()
+        #expect(navigator.playing?.fileID == versions[0].fileID, "a choice comes before the place")
+    }
+
+    @Test func theChoiceDoesNotCarryOverToAnotherEpisode() async throws {
+        twoVersions()
+        let model = model(.episode(id: 100035, season: 3), offersVersions: true)
+        await model.retry()
+        model.choose(model.episodeVersions[1])
+        let next = try #require(model.seasonEpisodes.first { $0.id == 100036 })
+        model.select(next)
+        #expect(model.episodeVersions.count == 2)
+        #expect(model.playingVersion == next.versions[0])
+        model.play()
+        #expect(navigator.playing?.fileID == next.versions[0].fileID)
+        navigator.closePlayer()
+        model.choose(MediaVersion(fileID: 78, label: "elsewhere.mkv", sizeBytes: 1))
+        #expect(model.playingVersion == next.versions[0], "only a version of the episode on top")
+    }
+
+    @Test func oneVersionListsNoVersions() async throws {
+        twoVersions()
+        let model = model(.episode(id: 100034, season: 3), offersVersions: true)
+        await model.retry()
+        #expect(model.episode?.versions.count == 1)
+        #expect(model.episodeVersions.isEmpty)
+        #expect(model.playingVersion == model.episode?.versions.first)
+    }
+
+    @Test func appleTVPlaysTheFirstVersionWhereverThePlaceIs() async throws {
+        twoVersions(placeInSecond: true)
+        let model = model(.episode(id: 100035, season: 3))
+        await model.retry()
+        let episode = try #require(model.episode)
+        #expect(model.episodeVersions.isEmpty, "More lists the versions there")
+        #expect(model.playingVersion == episode.versions[0])
+        model.choose(episode.versions[1])
+        model.play()
+        #expect(navigator.playing?.fileID == episode.versions[0].fileID)
     }
 
     @Test func anEpisodeYetToAirPlaysNothing() async {

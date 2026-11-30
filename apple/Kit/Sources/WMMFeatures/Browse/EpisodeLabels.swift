@@ -22,8 +22,11 @@ extension EpisodeDetail {
     public var shortTitle: String { String(format: "E%02d ", number) + displayTitle }
 
     /// After the file's tags: "Subtitles: English, Spanish · 4.2 GB".
-    public var pageFileLine: String? {
-        guard hasFile, let version = versions.first else { return fileNote }
+    public var pageFileLine: String? { pageFileLine(of: nil) }
+
+    /// The same line for `version` (the first by default): the one Play plays.
+    public func pageFileLine(of version: MediaVersion?) -> String? {
+        guard hasFile, let version = version ?? versions.first else { return fileNote }
         var languages: [String] = []
         for subtitle in version.subtitles {
             let name = subtitle.label.components(separatedBy: " · ").first ?? subtitle.label

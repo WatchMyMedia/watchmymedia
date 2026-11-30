@@ -356,7 +356,7 @@ extension Components.Schemas.OfflineToken {
 }
 
 extension Components.Schemas.WatchState {
-    var model: WatchProgress { WatchProgress(positionMs: Int(positionMs), durationMs: Int(durationMs), completed: completed) }
+    var model: WatchProgress { WatchProgress(positionMs: Int(positionMs), durationMs: Int(durationMs), completed: completed, fileID: fileId.map(Int.init)) }
 }
 
 /// A season as the show's list and the season's own page both send it.
