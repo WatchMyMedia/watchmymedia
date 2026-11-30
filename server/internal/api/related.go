@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/related"
 )
 
@@ -59,12 +60,22 @@ const similarTitle = "More like this"
 // like this when at least 3 of its titles have a card. A title whose
 // related data is old is fetched again in the background.
 func relatedRows(ctx context.Context, deps Deps, kind string, id int64) ([]ScreenRow, error) {
+	// A title outside the person's limits is not there for them, and the
+	// titles they can't see are left out before the rows are cut to size.
+	v := access.From(ctx)
+	if !v.Title(kind, id) {
+		return nil, huma.Error404NotFound(kind + " not found")
+	}
+	var keep func(int64) bool
+	if v.Limited() {
+		keep = func(other int64) bool { return v.Title(kind, other) }
+	}
 	var res related.Result
 	var err error
 	if kind == "movie" {
-		res, err = related.Movie(ctx, deps.Queries, id, time.Now())
+		res, err = related.MovieFor(ctx, deps.Queries, id, time.Now(), keep)
 	} else {
-		res, err = related.Show(ctx, deps.Queries, id, time.Now())
+		res, err = related.ShowFor(ctx, deps.Queries, id, time.Now(), keep)
 	}
 	if err != nil {
 		return nil, notFound(err, kind+" not found")
@@ -93,7 +104,7 @@ func relatedRows(ctx context.Context, deps Deps, kind string, id int64) ([]Scree
 	pick := func(ids []int64, limit int) []BrowseItem {
 		items := make([]BrowseItem, 0, min(len(ids), limit))
 		for _, id := range ids {
-			if c, ok := cards[id]; ok && len(items) < limit {
+			if c, ok := cards[id]; ok && len(items) < limit && v.Title(kind, id) {
 				items = append(items, c)
 			}
 		}

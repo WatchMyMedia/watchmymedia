@@ -8,7 +8,9 @@ import (
 // testLibrary is a small library over three folders: films, films in 4K
 // and a kids' shelf, with a show whose episodes are on both sides of 1080p.
 func testLibrary() *Library {
-	p := func(parts ...string) string { return filepath.Join(append([]string{string(filepath.Separator)}, parts...)...) }
+	p := func(parts ...string) string {
+		return filepath.Join(append([]string{string(filepath.Separator)}, parts...)...)
+	}
 	r := func(s string) string { return s }
 	lib := &Library{
 		Folders: []Folder{

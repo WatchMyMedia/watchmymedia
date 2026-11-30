@@ -10,6 +10,60 @@ import (
 	"strings"
 )
 
+const listEpisodeFileRefs = `-- name: ListEpisodeFileRefs :many
+SELECT ef.episode_id, f.id, f.path, f.height
+FROM episode_files ef
+CROSS JOIN media_files f ON f.id = ef.media_file_id
+WHERE ef.episode_id IN (/*SLICE:ids*/?) AND f.status = 'present'
+`
+
+type ListEpisodeFileRefsRow struct {
+	EpisodeID int64  `json:"episode_id"`
+	ID        int64  `json:"id"`
+	Path      string `json:"path"`
+	Height    *int64 `json:"height"`
+}
+
+// Some episodes' present files, with what a person's limits read from
+// each, to offer a person with limits a file they can play.
+func (q *Queries) ListEpisodeFileRefs(ctx context.Context, ids []int64) ([]ListEpisodeFileRefsRow, error) {
+	query := listEpisodeFileRefs
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEpisodeFileRefsRow{}
+	for rows.Next() {
+		var i ListEpisodeFileRefsRow
+		if err := rows.Scan(
+			&i.EpisodeID,
+			&i.ID,
+			&i.Path,
+			&i.Height,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMoviesByIDs = `-- name: ListMoviesByIDs :many
 SELECT id, library_id, tmdb_id, imdb_id, title, original_title, year, release_date, overview, tagline, runtime_min, genres, rating, poster_path, backdrop_path, created_at, updated_at, credits, content_rating, trailers, trailers_checked_at, poster_tmdb, poster_source, collection_id, collection_name, related_checked_at, crew, cast_checked_at FROM movies WHERE id IN (/*SLICE:ids*/?)
 `

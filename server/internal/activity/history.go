@@ -40,6 +40,8 @@ type Filter struct {
 	Ungrouped bool
 	Cursor    string
 	Limit     int
+	// Visible leaves out plays of what a person with limits can't see.
+	Visible *Visible
 	// noTotal skips counting, for callers that only want the newest rows.
 	noTotal bool
 }
@@ -141,6 +143,10 @@ func (t *Tracker) where(f Filter) (string, []any) {
 		add("p.history_item_id IN (SELECT id FROM history_items WHERE movie_id = ?)", f.MovieID)
 	case f.ShowID != 0:
 		add("p.history_item_id IN (SELECT id FROM history_items WHERE show_id = ?)", f.ShowID)
+	}
+	if f.Visible != nil {
+		c, a := f.Visible.cond()
+		add(c, a...)
 	}
 	return strings.Join(conds, " AND "), args
 }

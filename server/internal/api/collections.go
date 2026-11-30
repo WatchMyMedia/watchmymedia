@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/library"
@@ -73,7 +74,7 @@ func registerCollections(h huma.API, deps Deps) {
 		if lib.Type != library.TypeMovie {
 			return &struct{ Body LibraryCollections }{Body: out}, nil
 		}
-		rows, err := deps.Queries.ListLibraryCollections(ctx, lib.ID)
+		rows, err := deps.Queries.ListLibraryCollections(ctx, db.ListLibraryCollectionsParams{LibraryID: lib.ID, Viewer: viewerParam(ctx)})
 		if err != nil {
 			return nil, err
 		}
@@ -146,7 +147,9 @@ func libraryCollection(ctx context.Context, deps Deps, libraryID, collectionID i
 	if lib.Type != library.TypeMovie {
 		return LibraryCollectionDetail{}, notFound
 	}
-	rows, err := deps.Queries.ListLibraryCollections(ctx, lib.ID)
+	// For a person with limits only the films they can see count, so a
+	// collection of fewer than two of those is not there for them.
+	rows, err := deps.Queries.ListLibraryCollections(ctx, db.ListLibraryCollectionsParams{LibraryID: lib.ID, Viewer: viewerParam(ctx)})
 	if err != nil {
 		return LibraryCollectionDetail{}, err
 	}
@@ -162,10 +165,12 @@ func libraryCollection(ctx context.Context, deps Deps, libraryID, collectionID i
 		return LibraryCollectionDetail{}, notFound
 	}
 	out.Movies, out.Missing = []BrowseItem{}, []Requestable{}
-	ids, err := deps.Queries.ListLibraryCollectionMovieIDs(ctx, db.ListLibraryCollectionMovieIDsParams{LibraryID: lib.ID, CollectionID: &collectionID})
+	ids, err := collectionMovieIDs(ctx, deps, lib.ID, collectionID)
 	if err != nil {
 		return out, err
 	}
+	// A film the person can't see is one the library lacks, for them: it
+	// is among the films to request, as it would be on a server without it.
 	have := map[int64]bool{}
 	if len(ids) > 0 {
 		cards, err := deps.Queries.ListMovieCardsByIDs(ctx, ids)
@@ -246,7 +251,9 @@ func collectionRequestStates(ctx context.Context, deps Deps, items []Requestable
 	out := make([]Requestable, 0, len(items))
 	for _, r := range items {
 		r.State = "requestable"
-		libraryState(ctx, deps, &r)
+		if err := libraryStateInLimits(ctx, deps, &r); err != nil {
+			deps.Log.WarnContext(ctx, "could not read the library's copies of a collection's film", "err", err)
+		}
 		if r.State == "requestable" && requests {
 			if st, ok := open[r.TMDBID]; ok {
 				r.State = st
@@ -264,7 +271,7 @@ func movieCollection(ctx context.Context, deps Deps, m db.Movie) (*MovieCollecti
 		return nil, nil
 	}
 	out := &MovieCollection{ID: *m.CollectionID, Name: strings.TrimSpace(deref(m.CollectionName))}
-	ids, err := deps.Queries.ListLibraryCollectionMovieIDs(ctx, db.ListLibraryCollectionMovieIDsParams{LibraryID: m.LibraryID, CollectionID: m.CollectionID})
+	ids, err := collectionMovieIDs(ctx, deps, m.LibraryID, *m.CollectionID)
 	if err != nil {
 		return nil, err
 	}
@@ -294,4 +301,55 @@ func movieCollection(ctx context.Context, deps Deps, m db.Movie) (*MovieCollecti
 		}
 	}
 	return out, nil
+}
+
+// collectionMovieIDs are a library's films of a collection that the
+// request's viewer can see.
+func collectionMovieIDs(ctx context.Context, deps Deps, libraryID, collectionID int64) ([]int64, error) {
+	ids, err := deps.Queries.ListLibraryCollectionMovieIDs(ctx, db.ListLibraryCollectionMovieIDsParams{LibraryID: libraryID, CollectionID: &collectionID})
+	if err != nil {
+		return nil, err
+	}
+	return access.Filter(access.From(ctx), ids, func(id int64) (string, int64) { return access.KindMovie, id }), nil
+}
+
+// libraryStateInLimits is libraryState for the request's viewer: a title
+// they can't see is not in the library for them, unless another library's
+// copy is one they can.
+func libraryStateInLimits(ctx context.Context, deps Deps, r *Requestable) error {
+	libraryState(ctx, deps, r)
+	v := access.From(ctx)
+	if r.State != "available" || !v.Limited() {
+		return nil
+	}
+	if r.MovieID != 0 && !v.Movie(r.MovieID) {
+		copies, err := deps.Queries.ListMoviesByTMDB(ctx, r.TMDBID)
+		if err != nil {
+			return err
+		}
+		r.MovieID = 0
+		for _, m := range copies {
+			if v.Movie(m.ID) {
+				r.MovieID = m.ID
+				break
+			}
+		}
+	}
+	if r.ShowID != 0 && !v.Show(r.ShowID) {
+		copies, err := deps.Queries.ListShowsByTMDB(ctx, r.TMDBID)
+		if err != nil {
+			return err
+		}
+		r.ShowID = 0
+		for _, s := range copies {
+			if v.Show(s.ID) {
+				r.ShowID = s.ID
+				break
+			}
+		}
+	}
+	if r.MovieID == 0 && r.ShowID == 0 {
+		r.State = "requestable"
+	}
+	return nil
 }

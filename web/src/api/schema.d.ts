@@ -10981,7 +10981,7 @@ export interface components {
             /** @description Offer files above maxQuality, converted down as they play. Absent: they are left out, and a title only above it is hidden. */
             convertAbove?: boolean;
             /** @description The folders ticked (library folder ids), when allFolders is false. */
-            folderIds: number[];
+            folderIds?: number[];
             /** @description Hide titles with no US rating, unmatched files and recordings. Absent: they are shown. */
             hideUnrated?: boolean;
             /** @description custom only: the highest US movie rating allowed (G, PG, PG-13, R, NC-17). Absent: no limit on movies. */
@@ -11004,6 +11004,8 @@ export interface components {
             showRatings?: string[] | null;
             /** @description Titles allowed or hidden by name; they win over the rating, never over the folders or quality. */
             titles: components["schemas"]["LimitTitle"][];
+            /** @description When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unticked. */
+            undecidedFolderIds?: number[];
             /**
              * Format: int64
              * @description Replies: the limits' version. Saving: the version you opened, absent or 0 when the person had none; a save from an older one is refused (limits-changed).

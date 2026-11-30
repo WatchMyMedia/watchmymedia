@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"strings"
 )
 
 const countLibraryRemoval = `-- name: CountLibraryRemoval :one
@@ -169,6 +170,137 @@ func (q *Queries) HasLibraries(ctx context.Context) (bool, error) {
 	return exists, err
 }
 
+const listFileRefsByIDs = `-- name: ListFileRefsByIDs :many
+SELECT f.id, f.path, f.height, f.movie_id,
+    CAST(COALESCE((SELECT MIN(ef.episode_id) FROM episode_files ef WHERE ef.media_file_id = f.id), 0) AS INTEGER) AS episode_id
+FROM media_files f
+WHERE f.id IN (/*SLICE:ids*/?)
+`
+
+type ListFileRefsByIDsRow struct {
+	ID        int64  `json:"id"`
+	Path      string `json:"path"`
+	Height    *int64 `json:"height"`
+	MovieID   *int64 `json:"movie_id"`
+	EpisodeID int64  `json:"episode_id"`
+}
+
+// What a person's limits read from some files: their path for the folder,
+// their height for the quality, their movie or first episode for the title.
+func (q *Queries) ListFileRefsByIDs(ctx context.Context, ids []int64) ([]ListFileRefsByIDsRow, error) {
+	query := listFileRefsByIDs
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFileRefsByIDsRow{}
+	for rows.Next() {
+		var i ListFileRefsByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Path,
+			&i.Height,
+			&i.MovieID,
+			&i.EpisodeID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFileStatusKeys = `-- name: ListFileStatusKeys :many
+SELECT id, library_id, status FROM media_files INDEXED BY media_files_library_status_idx
+WHERE extra_kind IS NULL
+`
+
+type ListFileStatusKeysRow struct {
+	ID        int64  `json:"id"`
+	LibraryID int64  `json:"library_id"`
+	Status    string `json:"status"`
+}
+
+// Every library's files (trailers apart) by id and status, for a person
+// with limits to count the ones they can see: a present file by its id in
+// their view, a missing one, which their view doesn't hold, by its row. The
+// library index holds every column, so no row is read here.
+func (q *Queries) ListFileStatusKeys(ctx context.Context) ([]ListFileStatusKeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFileStatusKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFileStatusKeysRow{}
+	for rows.Next() {
+		var i ListFileStatusKeysRow
+		if err := rows.Scan(&i.ID, &i.LibraryID, &i.Status); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFilesToMatchKeys = `-- name: ListFilesToMatchKeys :many
+SELECT id, library_id, match_status
+FROM media_files INDEXED BY media_files_match_idx
+WHERE match_status IN ('pending', 'unmatched', 'failed') AND extra_kind IS NULL AND status = 'present' AND match_ignored = 0
+`
+
+type ListFilesToMatchKeysRow struct {
+	ID          int64  `json:"id"`
+	LibraryID   int64  `json:"library_id"`
+	MatchStatus string `json:"match_status"`
+}
+
+// CountMediaFilesByMatch's files by id, for a person with limits to count
+// the ones they can see.
+func (q *Queries) ListFilesToMatchKeys(ctx context.Context) ([]ListFilesToMatchKeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFilesToMatchKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFilesToMatchKeysRow{}
+	for rows.Next() {
+		var i ListFilesToMatchKeysRow
+		if err := rows.Scan(&i.ID, &i.LibraryID, &i.MatchStatus); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFolders = `-- name: ListFolders :many
 SELECT id, library_id, path, position, last_scanned_at, last_scan_error, last_scan_error_at, created_at, updated_at FROM library_folders ORDER BY library_id, position, id
 `
@@ -244,6 +376,62 @@ func (q *Queries) ListLibraries(ctx context.Context) ([]Library, error) {
 	return items, nil
 }
 
+const listLibraryFileKeys = `-- name: ListLibraryFileKeys :many
+SELECT f.id, f.status
+FROM media_files f
+WHERE f.library_id = ?1 AND f.extra_kind IS NULL
+  AND (?2 IS NULL OR f.status = ?2)
+  AND (?3 IS NULL OR f.match_status = ?3)
+  AND (?4 IS NULL OR f.path LIKE CAST(?4 AS TEXT) OR f.path LIKE CAST(?5 AS TEXT))
+ORDER BY f.path
+`
+
+type ListLibraryFileKeysParams struct {
+	LibraryID   int64       `json:"library_id"`
+	Status      interface{} `json:"status"`
+	MatchStatus interface{} `json:"match_status"`
+	PathLike    interface{} `json:"path_like"`
+	PathLikeNfd *string     `json:"path_like_nfd"`
+}
+
+type ListLibraryFileKeysRow struct {
+	ID     int64  `json:"id"`
+	Status string `json:"status"`
+}
+
+// ListMediaFiles' files by id and status without the page cut, for a person
+// with limits: their page is cut once the files they can't see are left
+// out, so it stays full. Only the path is read from each row, which comes
+// before the probe.
+func (q *Queries) ListLibraryFileKeys(ctx context.Context, arg ListLibraryFileKeysParams) ([]ListLibraryFileKeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLibraryFileKeys,
+		arg.LibraryID,
+		arg.Status,
+		arg.MatchStatus,
+		arg.PathLike,
+		arg.PathLikeNfd,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLibraryFileKeysRow{}
+	for rows.Next() {
+		var i ListLibraryFileKeysRow
+		if err := rows.Scan(&i.ID, &i.Status); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLibraryFolders = `-- name: ListLibraryFolders :many
 SELECT id, library_id, path, position, last_scanned_at, last_scan_error, last_scan_error_at, created_at, updated_at FROM library_folders WHERE library_id = ? ORDER BY position, id
 `
@@ -269,6 +457,96 @@ func (q *Queries) ListLibraryFolders(ctx context.Context, libraryID int64) ([]Li
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPresentFileFolders = `-- name: ListPresentFileFolders :many
+SELECT id, library_id, path FROM media_files INDEXED BY media_files_library_status_idx
+WHERE status = 'present' AND extra_kind IS NULL
+`
+
+type ListPresentFileFoldersRow struct {
+	ID        int64  `json:"id"`
+	LibraryID int64  `json:"library_id"`
+	Path      string `json:"path"`
+}
+
+// ListLibraryPresentPaths for every library with each file's id, for a
+// person with limits to count the files of each folder they can see.
+func (q *Queries) ListPresentFileFolders(ctx context.Context) ([]ListPresentFileFoldersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPresentFileFolders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPresentFileFoldersRow{}
+	for rows.Next() {
+		var i ListPresentFileFoldersRow
+		if err := rows.Scan(&i.ID, &i.LibraryID, &i.Path); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnreadableFileKeys = `-- name: ListUnreadableFileKeys :many
+SELECT f.id, f.status
+FROM media_files f INDEXED BY media_files_unreadable_idx
+WHERE f.library_id = ?1 AND f.probe_error IS NOT NULL AND f.extra_kind IS NULL
+  AND (?2 IS NULL OR f.status = ?2)
+  AND (?3 IS NULL OR f.match_status = ?3)
+  AND (?4 IS NULL OR f.path LIKE CAST(?4 AS TEXT) OR f.path LIKE CAST(?5 AS TEXT))
+ORDER BY f.path
+`
+
+type ListUnreadableFileKeysParams struct {
+	LibraryID   int64       `json:"library_id"`
+	Status      interface{} `json:"status"`
+	MatchStatus interface{} `json:"match_status"`
+	PathLike    interface{} `json:"path_like"`
+	PathLikeNfd *string     `json:"path_like_nfd"`
+}
+
+type ListUnreadableFileKeysRow struct {
+	ID     int64  `json:"id"`
+	Status string `json:"status"`
+}
+
+// ListLibraryFileKeys for the files ffprobe could not read, through their
+// own small index, as ListUnreadableMediaFiles reads them.
+func (q *Queries) ListUnreadableFileKeys(ctx context.Context, arg ListUnreadableFileKeysParams) ([]ListUnreadableFileKeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnreadableFileKeys,
+		arg.LibraryID,
+		arg.Status,
+		arg.MatchStatus,
+		arg.PathLike,
+		arg.PathLikeNfd,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnreadableFileKeysRow{}
+	for rows.Next() {
+		var i ListUnreadableFileKeysRow
+		if err := rows.Scan(&i.ID, &i.Status); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

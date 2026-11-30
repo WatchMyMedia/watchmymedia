@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
@@ -174,8 +175,12 @@ func resumeStart(w *WatchState) int64 {
 }
 
 // watchable checks that the movie or episode a mark is for exists, so no
-// watch state is written for an ID that names nothing.
+// watch state is written for an ID that names nothing. One outside the
+// person's limits doesn't exist for them.
 func watchable(ctx context.Context, deps Deps, itemType string, id int64) error {
+	if !access.From(ctx).Title(itemType, id) {
+		return huma.Error404NotFound(itemType + " not found")
+	}
 	var err error
 	if itemType == "movie" {
 		_, err = deps.Queries.GetMovie(ctx, id)
@@ -201,6 +206,9 @@ func registerWatch(h huma.API, deps Deps) {
 		f, err := deps.Queries.GetMediaFile(ctx, in.ID)
 		if err != nil {
 			return nil, notFound(err, "file not found")
+		}
+		if !progressFileVisible(ctx, deps, f) {
+			return nil, huma.Error404NotFound("file not found")
 		}
 		out := &ProgressOutput{}
 		// A running play worked out where its item counts as watched when
@@ -283,6 +291,11 @@ func registerWatch(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// Clearing a mark on what the person can't see changes nothing, as
+		// for an item that doesn't exist: their marks stay as they were.
+		if !access.From(ctx).Title(in.Type, in.ID) {
+			return nil, nil
+		}
 		return nil, deps.Watch.MarkUnwatched(ctx, user.ID, in.Type, in.ID)
 	})
 
@@ -297,6 +310,9 @@ func registerWatch(h huma.API, deps Deps) {
 		user, err := currentUser(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if !access.From(ctx).Show(in.ID) {
+			return nil, huma.Error404NotFound("season not found")
 		}
 		season, err := deps.Queries.GetSeasonByNumber(ctx, db.GetSeasonByNumberParams{ShowID: in.ID, Number: in.Number})
 		if err != nil {
@@ -316,6 +332,9 @@ func registerWatch(h huma.API, deps Deps) {
 		user, err := currentUser(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if !access.From(ctx).Show(in.ID) {
+			return nil, huma.Error404NotFound("season not found")
 		}
 		season, err := deps.Queries.GetSeasonByNumber(ctx, db.GetSeasonByNumberParams{ShowID: in.ID, Number: in.Number})
 		if err != nil {
@@ -337,8 +356,8 @@ func registerWatch(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := deps.Queries.GetShow(ctx, in.ID); err != nil {
-			return nil, notFound(err, "show not found")
+		if _, err := writableShow(ctx, deps, in.ID); err != nil {
+			return nil, err
 		}
 		return nil, deps.Watch.MarkShow(ctx, user.ID, in.ID, true)
 	})
@@ -355,8 +374,8 @@ func registerWatch(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := deps.Queries.GetShow(ctx, in.ID); err != nil {
-			return nil, notFound(err, "show not found")
+		if _, err := writableShow(ctx, deps, in.ID); err != nil {
+			return nil, err
 		}
 		return nil, deps.Watch.MarkShow(ctx, user.ID, in.ID, false)
 	})
@@ -374,6 +393,11 @@ func registerWatch(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// What the person can't see isn't on their row to take off, as for
+		// an item with no progress.
+		if !access.From(ctx).Title(in.Type, in.ID) {
+			return nil, nil
+		}
 		return nil, deps.Watch.Hide(ctx, user.ID, in.Type, in.ID)
 	})
 
@@ -390,6 +414,9 @@ func registerWatch(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		if !access.From(ctx).Title(in.Type, in.ID) {
+			return nil, nil
+		}
 		return nil, deps.Watch.Unhide(ctx, user.ID, in.Type, in.ID)
 	})
 
@@ -404,12 +431,32 @@ func registerWatch(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// The admin's own row isn't the person's they see the server as.
+		if !personal(ctx) {
+			return &ContinueOutput{Body: ContinueList{Items: []ContinueItem{}}}, nil
+		}
 		items, err := continueWatching(ctx, deps, user, 20)
 		if err != nil {
 			return nil, err
 		}
 		return &ContinueOutput{Body: ContinueList{Items: items}}, nil
 	})
+}
+
+// progressFileVisible reports whether the request's viewer can play a file: within
+// their folders and quality, and its movie or episode one they can see.
+func progressFileVisible(ctx context.Context, deps Deps, f db.MediaFile) bool {
+	v := access.From(ctx)
+	if !v.Limited() {
+		return true
+	}
+	var episodeID int64
+	if f.MovieID == nil && f.ExtraKind == nil {
+		if ids, err := deps.Queries.ListEpisodeIDsForFile(ctx, f.ID); err == nil && len(ids) > 0 {
+			episodeID = ids[0]
+		}
+	}
+	return v.File(f.Path, f.Height, deref(f.MovieID), episodeID)
 }
 
 // watchedPoint is where an item of duration counts as watched: the play's
@@ -458,9 +505,10 @@ func heartbeat(ctx context.Context, deps Deps, user auth.User, f db.MediaFile, i
 }
 
 // continueWatching lists the user's unfinished movies and episodes whose
-// file is still present, newest first.
+// file is still present, newest first, leaving out what is outside their
+// limits: its place is kept, and comes back if their limits widen.
 func continueWatching(ctx context.Context, deps Deps, user auth.User, limit int) ([]ContinueItem, error) {
-	rows, err := deps.Queries.ListContinueWatchingItems(ctx, db.ListContinueWatchingItemsParams{UserID: user.ID, Limit: int64(limit)})
+	rows, err := deps.Queries.ListContinueWatchingItems(ctx, db.ListContinueWatchingItemsParams{UserID: user.ID, Viewer: viewerParam(ctx), Limit: int64(limit)})
 	if err != nil {
 		return nil, err
 	}
@@ -486,9 +534,44 @@ func continueWatching(ctx context.Context, deps Deps, user auth.User, limit int)
 			item.PosterPath, item.BackdropPath, item.StillPath = deref(w.ShowPosterPath), deref(w.ShowBackdropPath), deref(w.EpisodeStillPath)
 			item.ContentRating, item.Overview = deref(w.ShowContentRating), deref(w.EpisodeOverview)
 		}
+		// The version last played may be one the person can no longer
+		// play, above their quality or in a folder kept back from them:
+		// resume in one they can, at the same place.
+		if v := access.From(ctx); !v.PresentFile(item.FileID) {
+			id, err := playableVersion(ctx, deps, v, w.ItemType, w.ItemID)
+			if err != nil {
+				return nil, err
+			}
+			if id == 0 {
+				continue
+			}
+			item.FileID = id
+		}
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// playableVersion is a present file of a movie or episode that v can play,
+// 0 for none.
+func playableVersion(ctx context.Context, deps Deps, v *access.Viewer, itemType string, itemID int64) (int64, error) {
+	var ids []int64
+	var err error
+	switch itemType {
+	case "movie":
+		ids, err = deps.Queries.ListPresentMovieFileIDs(ctx, &itemID)
+	case "episode":
+		ids, err = deps.Queries.ListPresentEpisodeFileIDs(ctx, itemID)
+	}
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range ids {
+		if v.PresentFile(id) {
+			return id, nil
+		}
+	}
+	return 0, nil
 }
 
 // seCode names an episode the way every list does: S01E02.
