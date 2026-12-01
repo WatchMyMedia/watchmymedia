@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import {
-  addRefusal, addSteps, cantRequest, deleteRefusal, deleteSavedNote, downloadSavedNote, freeNameFor, nameList, nameProblem, nameTaken, passwordProblem,
+  DOWNLOAD_APPS, addRefusal, addSteps, cantRequest, deleteRefusal, deleteSavedNote, downloadSavedNote, freeNameFor, nameList, nameProblem, nameTaken, passwordProblem,
   personId, personLine, possessive, removeUserPasskeysWords, resetPasswordBody, resetRefusal, resolveAddStep, seerrRefusal, seerrState, userPasskeysLine,
 } from './usersSettings'
 
@@ -131,6 +131,8 @@ describe('what everyone can do', () => {
   it('names the people who lose downloads', () => {
     expect(downloadSavedNote('everyone', 'admins', people)).toBe('Alex and Casey’s downloads are removed from their devices the next time each app syncs.')
     expect(downloadSavedNote('admins', 'none', people)).toBe('Robin’s downloads are removed from their devices the next time each app syncs.')
+    // iPhone and iPad download too, not only Android phones and tablets.
+    expect(DOWNLOAD_APPS).toBe('In the Android app on phones and tablets, and the iPhone and iPad app.')
     expect(downloadSavedNote('everyone', 'none', [...people, { name: 'Sam', isAdmin: false }])).toMatch(/^4 people’s downloads/)
   })
   it('says what opened up', () => {
