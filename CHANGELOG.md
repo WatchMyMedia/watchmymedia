@@ -5,6 +5,110 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 2.6.0
+
+Choose what each person can watch: an admin can limit a member by folder, quality, rating and
+title, and a title outside someone's limits is absent for them on every app. Settings has a
+search field on the web, on Android phones and tablets, and on iPhone and iPad. A weak antenna
+channel now says it has no signal.
+
+- This release changes the server's database. Back up before updating: Settings › Backups ›
+  Back up now, or `watchmymedia backup`. Going back to 2.5.1 afterwards needs that backup.
+
+**What each person can watch**
+
+- An admin can limit what a member watches, on the member's page in Settings › Users in the web
+  app. Limits have four parts: the folders they can watch from, the highest quality they can
+  play (4K, 1080p, 720p or SD), the ratings they can watch (Little kids, Older kids, Teens, or a
+  highest movie and show rating chosen apart), and movies or shows always allowed or always
+  hidden by name. A name wins over the rating, never over the folders or the quality. Admins
+  can't be limited.
+- Choose what *name* can watch opens a guided setup: folders, quality, rating, titles, then a
+  review that names what saving will stop. Nothing is saved before the review. Every step counts
+  what the person could watch as you choose, and the rating step shows titles from your library
+  on each side of the line. Afterwards each part has a screen of its own.
+- Copy limits from… starts from someone else's, and Add a person asks what a new member can
+  watch (everything, an age band, or the same as someone else), so their limits exist from the
+  account's first moment. Live TV is a switch on the person's page, beside the household's own.
+- A title outside someone's limits is absent for them everywhere, as if it weren't on the
+  server: Home, rows, search, lists and watchlists, related titles, a cast member's page, links,
+  history and activity. No lock is shown, and nothing in their apps says limits exist.
+- Saving applies at once, on every device. A play of a title that became hidden stops with
+  "This title isn't available any more.", its downloads are removed at the app's next sync, and
+  it leaves Continue watching with its place kept in case it's allowed again. History and
+  watched marks are kept.
+- A file above someone's quality isn't offered to play, to pick as a version or to download, and
+  the quality lists in every app stop at it: the player's, Settings' default quality and the
+  download choices. A title that exists only above it is hidden, unless you choose to have such
+  titles converted down as they play, which is the heaviest work the server does.
+- Ratings are TMDB's US ones, and every episode follows its show. Titles with no rating
+  (unmatched files, recordings, home videos) are shown unless you switch on hiding them. Someone
+  with a rating limit isn't offered titles from outside the library to request.
+- A folder added to the server later starts unticked for anyone with chosen folders. Their page
+  and the Users list say there is a folder to decide.
+- On the web, More › Who can watch this on a movie's or show's page lists every member, whether
+  they can watch it and why, with a choice per person: follow their limits, always allow or
+  always hide.
+- See as *name*, on the person's page, opens the web app as they see it, with a bar across the
+  top saying whose view it is. Playing and marking are off while it shows.
+- Saving, removing limits and a title by name ask for your password away from home. When two
+  admins save the same person's limits, the second is told to reload. Remove limits says what
+  comes back, and keeps the account, history, progress and downloads.
+
+**Search settings**
+
+- Settings has a Search settings field at its top on the web, on Android phones and tablets,
+  and on iPhone and iPad. Typing filters Settings to the groups and settings that match, with
+  the typed letters marked. A setting is found by its name, the heading it sits under, or
+  another word people use for it: "DVR" finds Live TV's recordings, "captions" the subtitle
+  settings.
+- Choosing a match opens its page at the setting, in the middle of the screen with a gold ring
+  round it for two seconds. On a phone, Back returns to the matches with what you typed kept; on
+  a tablet and the web the list stays beside the page.
+- With a keyboard on the web, Down and Up move through the matches, Enter opens one and Escape
+  clears the search. On iPad, ⌘F puts the cursor in the field and Return opens the first match.
+- Search finds only what Settings shows that person on that server, so a member finds no server
+  settings. In the Android, iPhone and iPad apps, an admin who types a server setting's name,
+  such as "libraries", is offered Server settings, which opens the web app at that page.
+- The TV apps' Settings have no search yet.
+
+**Fixes**
+
+- Tuning a weak antenna channel said "The tuner isn't answering" when the tuner had answered
+  that there's no signal: an HDHomeRun says so about 10 seconds in, and the server stopped
+  waiting after 8. It now waits up to 15 seconds for the tuner's first reply, so the no-signal
+  screen shows, with another channel to try. A tuner that really isn't answering is reported
+  after 15 seconds instead of 8.
+- On LG TVs, Settings › About said "webOS 2" on a webOS 25 TV. It now shows the TV's own webOS
+  version.
+- On Samsung and LG TVs, a movie or show that has left the server says "This movie isn't here
+  any more" with Back, rather than "Couldn't load this movie" with Try again. A play the server
+  ends while the TV is still playing from its buffer now stops with the server's words.
+- On iPhone, iPad and Apple TV, a play the server's admin stopped could show "Can't play this"
+  with Try again over the stop's message. When a cast was stopped, the bar under the tabs on
+  iPhone and iPad went on saying "Playing on TV"; it now says "Playback stopped".
+- On Apple TV and the Samsung and LG TVs, focus stays beside a card that leaves the screen while
+  it has focus, rather than jumping to the top of the screen or to nothing.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app, the Windows
+  app and the Android app are 2.6.0. The Mac and Windows apps of 2.5.1 offer the update under
+  Check for updates. The iPhone, iPad and Apple TV apps are 2.6.0 once the App Store approves
+  them, and the Samsung and LG TV apps' 2.6.0 follows their earlier versions through Samsung's
+  and LG's reviews.
+- Limits need the 2.6.0 server, and are set in the web app. The server keeps older apps to them
+  too: a hidden title can't be opened or played from any app, and plays stay within the
+  person's quality. The 2.6.0 apps add the rest: their quality lists stop at the limit, and a
+  title leaves an open screen as soon as an admin saves.
+- Search settings works with older servers, and the 2.6.0 apps work with older servers.
+- Limits were tested against test servers with made-up libraries, in browsers, emulators and
+  simulators. They haven't yet been tried on real phones, tablets or TVs, with a real library's
+  ratings, with a screen reader, or with the password step away from home. A card's counts
+  (episodes, versions) can still include files a person can't play inside a title they can see;
+  no hidden title is named.
+- The no-signal fix hasn't been tried with a real tuner, nor LG's About on a real LG TV.
+
 ## 2.5.1
 
 A library can hold more than one folder: Movies lists every movie folder and TV Shows every TV
