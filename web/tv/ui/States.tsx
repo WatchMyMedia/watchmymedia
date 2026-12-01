@@ -1,4 +1,5 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useFocus } from '../app/hooks'
 import { Button, type ButtonProps } from './Button'
 import type { IconName } from './Icon'
 import { CARDS_IN_VIEW } from './tones'
@@ -37,7 +38,15 @@ export type ProblemAction = Omit<ButtonProps, 'autoFocus' | 'children'> & { labe
  * goes behind a Details action, with `foot` saying what it holds.
  */
 export function ProblemScreen({ title, children, actions, extra, foot }: { icon?: IconName; title: string; children?: ReactNode; actions: ProblemAction[]; extra?: ReactNode; foot?: ReactNode }) {
-  return <section className="tv-problem" role="alert" aria-label={title}>
+  const ref = useRef<HTMLElement>(null)
+  const focus = useFocus()
+  // Drawn in place of a page that had focus (a title that went while it was open): its first action takes it. A
+  // screen arriving gets its focus from the shell, which runs first, so this finds focus taken and leaves it.
+  useEffect(() => {
+    const active = document.activeElement
+    if (!active || active === document.body) focus.focusFirst(ref.current)
+  }, [focus])
+  return <section ref={ref} className="tv-problem" role="alert" aria-label={title}>
     <h1 className="tv-problem__title">{title}</h1>
     {children && <div className="tv-problem__body">{children}</div>}
     {extra}

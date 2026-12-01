@@ -18,7 +18,7 @@ import { subtitleSizeOf } from '../lib/subtitleSize'
 import { subtitleTimingSaver } from '../api/subtitleTiming'
 import { preferencesQuery, serverQuery } from '../api/queries'
 import { useAuth } from '../authContext'
-import { AUTO, qualitiesFor, qualityById, saveQuality, savedQuality, stepName } from '../lib/quality'
+import { AUTO, qualitiesFor, qualitiesWithin, qualityById, qualityWithin, saveQuality, savedQuality, stepName } from '../lib/quality'
 
 type Props = { fileId: number; start?: number; title?: string; back?: string; onLocal: () => void }
 
@@ -43,6 +43,8 @@ export function RemotePlayer({ fileId, start, title, back, onLocal }: Props) {
   const prefs = useQuery(preferencesQuery)
   const prefsKnown = prefs.data !== undefined || prefs.failureCount > 0
   const [panel, setPanel] = useState(false)
+  // Someone whose admin limited their quality is offered nothing above it on the TV either.
+  const maxQuality = useAuth().user?.maxQuality
 
   // Start this file on the TV unless it is on already; once, so a TV that
   // refuses it is not asked again and again.
@@ -57,12 +59,12 @@ export function RemotePlayer({ fileId, start, title, back, onLocal }: Props) {
       audioIndex: h?.audioIndex,
       subtitleId: h?.subtitleId,
       subtitleMode: h?.subtitleMode,
-      quality: h?.quality ?? savedQuality(apiLevel).id,
+      quality: h?.quality ?? qualityWithin(savedQuality(apiLevel), maxQuality).id,
       title: h?.title ?? title,
       // The TV draws its subtitles at the person's size.
       subtitleSize: newer ? subtitleSizeOf(prefs.data) : undefined,
     }).catch(() => undefined)
-  }, [connected, playingHere, asked, fileId, start, title, levelKnown, apiLevel, prefsKnown, newer, prefs.data])
+  }, [connected, playingHere, asked, fileId, start, title, levelKnown, apiLevel, prefsKnown, newer, prefs.data, maxQuality])
 
   // The TV moved on to another file (the next episode): follow it.
   const moved = connected && asked && !!r?.fileId && r.fileId !== fileId && r.phase === 'playing'
@@ -236,7 +238,7 @@ export function RemotePlayer({ fileId, start, title, back, onLocal }: Props) {
                 }}
                 className="min-h-[36px] rounded-md border border-white/20 bg-black/60 px-2 text-sm"
               >
-                {qualitiesFor(apiLevel).map((q) => (
+                {qualitiesWithin(qualitiesFor(apiLevel), maxQuality).map((q) => (
                   <option key={q.id} value={q.id}>
                     {q.id === AUTO && state.quality === AUTO && state.autoStep ? `${q.label} · now ${stepName(state.autoStep)}` : q.label}
                   </option>

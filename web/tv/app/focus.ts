@@ -1,5 +1,5 @@
-import { nearest, type Direction } from './geometry'
-import { LeftRun, remember, type FocusMemory } from './focusRules'
+import { closest, nearest, type Box, type Direction } from './geometry'
+import { cardInPlaceOf, LeftRun, remember, type FocusMemory } from './focusRules'
 
 // The focus engine: which element the remote's arrows move to. Everything
 // focusable carries `data-focus="<id>"` (an id stable across redraws, which
@@ -23,11 +23,17 @@ import { LeftRun, remember, type FocusMemory } from './focusRules'
 // While a screen has nothing to focus yet (it is loading), focus parks on the
 // rail's current section without opening it (data-parked), and moves to the
 // screen as soon as it draws something focusable.
+// A focused card (a row's or grid's, in a data-index cell) that leaves the
+// page while it has focus, its title gone from what the server sent, hands
+// focus to the card now in its place, never to nothing.
 
 const FOCUSABLE = '[data-focus]'
 
 /** How long focus parked on the rail waits for a slow screen to draw before giving up. */
 const PARK_MS = 30_000
+
+/** How long a screen has to put focus somewhere itself after a card's whole row went. */
+const SETTLE_MS = 150
 
 function usable(el: HTMLElement) {
   return !el.hasAttribute('disabled') && !el.hasAttribute('data-skip') && !el.closest('[inert]') && el.getClientRects().length > 0
@@ -48,6 +54,28 @@ function inView(el: HTMLElement) {
 /** The scope an element is in: rail, content or modal. */
 export function scopeName(el: Element | null | undefined): string | undefined {
   return el?.closest<HTMLElement>('[data-scope]')?.dataset.scope
+}
+
+/** Whether some of an element shows on the screen, and in its row's view. */
+function onScreen(el: HTMLElement) {
+  const r = el.getBoundingClientRect()
+  return r.bottom > 0 && r.right > 0 && r.top < window.innerHeight && r.left < window.innerWidth && inView(el)
+}
+
+/** The index of the row or grid cell a card is in (`data-index`), or -1. */
+function cellIndex(el: Element): number {
+  const cell = el.closest('[data-index]')
+  return cell ? Number(cell.getAttribute('data-index')) : -1
+}
+
+/** A focused card, kept so focus can stay near it should it leave the page. */
+type HeldCard = { el: HTMLElement; id: string; index: number; group: HTMLElement | null; box: Box }
+
+function cardOf(el: HTMLElement, id: string): HeldCard | undefined {
+  const index = cellIndex(el)
+  if (index < 0) return undefined
+  const r = el.getBoundingClientRect()
+  return { el, id, index, group: el.closest<HTMLElement>('[data-group]'), box: { left: r.left, top: r.top, width: r.width, height: r.height } }
 }
 
 function groupsOf(el: HTMLElement): string[] {
@@ -76,13 +104,20 @@ export class FocusEngine {
   readonly run = new LeftRun()
   private memory?: FocusMemory
   private restoring?: () => void
+  private card?: HeldCard
+  private readonly watcher: MutationObserver
+  private settling?: ReturnType<typeof setTimeout>
 
   constructor(private root: HTMLElement, private hooks: FocusHooks = {}) {
     root.addEventListener('focusin', this.onFocusIn)
+    this.watcher = new MutationObserver(this.cardGone)
+    this.watcher.observe(root, { childList: true, subtree: true })
   }
 
   dispose() {
     this.root.removeEventListener('focusin', this.onFocusIn)
+    this.watcher.disconnect()
+    clearTimeout(this.settling)
     this.restoring?.()
   }
 
@@ -94,8 +129,47 @@ export class FocusEngine {
   private onFocusIn = (event: FocusEvent) => {
     const el = event.target as HTMLElement
     const id = el.dataset?.focus
-    if (!id || !this.memory || scopeName(el) !== 'content') return
+    const content = !!id && scopeName(el) === 'content'
+    this.card = content ? cardOf(el, id) : undefined
+    if (!content || !this.memory) return
     remember(this.memory, id, groupsOf(el))
+  }
+
+  /** Whether anything has focus: not the page itself, as when the focused element was taken away. */
+  private get anyFocused(): boolean {
+    const active = document.activeElement
+    return !!active && active !== document.body
+  }
+
+  /**
+   * The focused card left the page (its title went from the row or grid
+   * the server sent again): focus goes to the same card drawn anew, else
+   * the card now in its place in that row or grid, else the nearest before
+   * it. When the whole row or grid went, the screen has a moment to put
+   * focus somewhere itself (Home does), then it goes to what is nearest on
+   * screen. A new screen, a dialog or the rail taking focus is left alone.
+   */
+  private cardGone = () => {
+    const card = this.card
+    if (!card || card.el.isConnected) return
+    this.card = undefined
+    if (this.anyFocused || this.restoring || this.parked || this.scope('modal')) return
+    const content = this.scope('content')
+    if (!content) return
+    if (this.focusId(card.id, content)) return
+    if (card.group?.isConnected) {
+      const cards = all(card.group).filter((el) => cellIndex(el) >= 0)
+      const at = cardInPlaceOf(card.index, cards.map(cellIndex))
+      if (at >= 0) { this.focus(cards[at]); return }
+    }
+    clearTimeout(this.settling)
+    this.settling = setTimeout(() => {
+      const scope = this.scope('content')
+      if (!scope || this.anyFocused || this.restoring || this.parked || this.scope('modal')) return
+      const shown = all(scope).filter(onScreen)
+      const at = closest(card.box, shown.map((el) => el.getBoundingClientRect()))
+      if (at >= 0) this.focus(shown[at])
+    }, SETTLE_MS)
   }
 
   scope(name: 'rail' | 'content' | 'modal'): HTMLElement | null {

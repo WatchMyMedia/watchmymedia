@@ -1,7 +1,10 @@
 package media.watchmy.client.presentation
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import media.watchmy.client.fake.FakeLibraryRepository
 import media.watchmy.client.model.ContinueItem
+import media.watchmy.client.model.LibraryChange
 import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.MovieDetail
 import media.watchmy.client.model.SearchResults
@@ -12,6 +15,10 @@ import media.watchmy.client.model.ShowDetail
 class TestLibrary(private val fake: LibraryRepository = FakeLibraryRepository()) : LibraryRepository by fake {
     /** Thrown by every load and mark while set. */
     var failure: Exception? = null
+
+    /** What the server's events say changed, as a test sends them. */
+    val sent = MutableSharedFlow<LibraryChange>(extraBufferCapacity = 8)
+    override val libraryChanges: Flow<LibraryChange> = sent
     val watchCalls = mutableListOf<String>()
 
     private fun maybeFail() {

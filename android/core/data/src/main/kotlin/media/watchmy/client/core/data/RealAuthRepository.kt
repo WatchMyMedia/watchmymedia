@@ -64,7 +64,7 @@ internal class RealAuthRepository(
         }
         val token = reply.token ?: throw ApiException(null, "The server did not send a sign-in token. Update the server.")
         val user = User(reply.id, reply.name, reply.isAdmin)
-        keep(server, user, reply.sessionId, token, revision)
+        keep(server, user, reply.sessionId, token, revision, reply.maxQuality)
         return user
     }
 
@@ -120,7 +120,7 @@ internal class RealAuthRepository(
                     emit(PairingState.Failed("The server approved the code but sent no sign-in. Update the server."))
                 } else {
                     val user = account.toModel()
-                    keep(server, user, claim.sessionId, token, revision)
+                    keep(server, user, claim.sessionId, token, revision, account.maxQuality)
                     emit(PairingState.Approved(user))
                 }
                 return@flow
@@ -181,8 +181,8 @@ internal class RealAuthRepository(
 
     /**
      * Refreshes the signed-in user from GET /api/auth/me (a renamed account, a
-     * change of admin rights). A revoked session clears the sign-in through the
-     * 401; being offline changes nothing.
+     * change of admin rights, a new highest quality). A revoked session clears
+     * the sign-in through the 401; being offline changes nothing.
      */
     suspend fun refreshUser() {
         val session = store.session() ?: return
@@ -192,7 +192,7 @@ internal class RealAuthRepository(
             s.withServer(session.server.id) { server ->
                 val current = server.account
                 if (current?.token == account.token) {
-                    server.copy(account = current.copy(userId = me.id, userName = me.name, isAdmin = me.isAdmin))
+                    server.copy(account = current.copy(userId = me.id, userName = me.name, isAdmin = me.isAdmin, maxQuality = me.maxQuality))
                 } else {
                     server
                 }
@@ -200,7 +200,7 @@ internal class RealAuthRepository(
         }
     }
 
-    private suspend fun keep(server: StoredServer, user: User, sessionId: String?, token: String, revision: Long) {
+    private suspend fun keep(server: StoredServer, user: User, sessionId: String?, token: String, revision: Long, maxQuality: String?) {
         val serverId = server.id
         val sealed = withContext(Dispatchers.IO) { store.seal(token) }
         val replaced = store.value.servers.firstOrNull { it.id == serverId }?.let { kept -> kept.account?.let { kept to it } }
@@ -212,7 +212,7 @@ internal class RealAuthRepository(
                 throw CancellationException("The server or account changed during sign-in.")
             }
             s.withServer(serverId) {
-                it.copy(account = StoredAccount(user.id, user.name, user.isAdmin, sessionId, sealed), lastUserName = user.name)
+                it.copy(account = StoredAccount(user.id, user.name, user.isAdmin, sessionId, sealed, maxQuality), lastUserName = user.name)
             }
         }
         // Signing in again (another account, or the same one) ends the session it replaces.

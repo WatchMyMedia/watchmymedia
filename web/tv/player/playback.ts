@@ -6,7 +6,8 @@ import { requestedPlaylist, resumePlan, timelineOffset } from '../../src/lib/pla
 import type { StillWatchingSession } from '../../src/lib/stillWatching'
 import type { LiveProfile } from '../../src/api/liveTV'
 import { fetchImage, usableTrickplay } from '../../src/lib/trickplay'
-import { call, PlayerError, safeMessage, type ClientInfo, type Decision, type DecisionRequest, type Directive, type PlayerApi, type Preferences, type Profile, type Progress, type Segment, type SubtitlePreferences, type SubtitleSearch, type SubtitleTrack, type UpNext } from './api'
+import { call, PlayerError, safeMessage, type ClientInfo, type Decision, type DecisionRequest, type Directive, type PlayerApi, type Preferences, type Profile, type Progress, type ProgressBody, type Segment, type SubtitlePreferences, type SubtitleSearch, type SubtitleTrack, type UpNext } from './api'
+import { qualitiesWithin, withinCap } from './qualityCap'
 import { PlaybackFailure, uhd, type Player, type PlayerFailure, type PlayerState, type PlayerUpdate } from './player'
 import { systemClock, type Clock } from './clock'
 import type { Cue } from '../../src/lib/play/vtt'
@@ -14,7 +15,7 @@ import { cueTime } from '../../src/lib/play/cues'
 import { SubtitleTiming, type TimingTarget, type TimingView } from '../../src/lib/play/subtitleTiming'
 import { subtitleTimingSaver } from '../../src/api/subtitleTiming'
 import { SOUND_LEVEL, soundLevel, type SoundLevel, type SoundSetting } from '../../src/lib/sound'
-import { audioWords, automaticStepNote, episodeWords, onlineWords, SLOW_CONNECTION_NOTE, STOPPED_BY_ADMIN, streamPill, SUBTITLE_FAILED_NOTE, AUTOMATIC_SUBTITLE_FAILED, subtitleWords, videoWords, type OptionWords } from './labels'
+import { audioWords, automaticStepNote, episodeWords, onlineWords, GONE_MESSAGE, SLOW_CONNECTION_NOTE, STOPPED_BY_ADMIN, streamPill, SUBTITLE_FAILED_NOTE, AUTOMATIC_SUBTITLE_FAILED, subtitleWords, videoWords, type OptionWords } from './labels'
 import { Scrub, SEND_AFTER_MS, seekStepLabel } from './seek'
 import { STUCK_MESSAGE, StuckWatch } from './stuck'
 import { burnsIn, CueTracks, fetchCueText, trackKey, type SubtitleSize } from './subtitles'
@@ -43,6 +44,8 @@ export type PlaybackSettings = {
   subtitleSize: SubtitleSize
   /** HDR10 was proven on this model: the profile lists it. */
   hdr10?: boolean
+  /** The person's highest quality as a step (`qualityCap`, API level 38): Quality offers nothing above it. */
+  qualityCap?: string
 }
 
 export const DEFAULT_SETTINGS: PlaybackSettings = { quality: AUTO, skip: {}, autoplayNext: true, subtitleSize: 'normal' }
@@ -50,7 +53,7 @@ export const DEFAULT_SETTINGS: PlaybackSettings = { quality: AUTO, skip: {}, aut
 const SKIP_MODES: readonly string[] = ['none', 'ask', 'auto', 'auto-delay']
 
 /** The settings from the person's preferences (GET /api/me/preferences) and the TV's own. */
-export function playbackSettings(preferences: Preferences | undefined, device: Partial<Pick<PlaybackSettings, 'quality' | 'subtitleSize' | 'hdr10'>> = {}): PlaybackSettings {
+export function playbackSettings(preferences: Preferences | undefined, device: Partial<Pick<PlaybackSettings, 'quality' | 'subtitleSize' | 'hdr10' | 'qualityCap'>> = {}): PlaybackSettings {
   const skip: Record<string, SkipMode> = {}
   for (const [kind, mode] of Object.entries(preferences?.skip ?? {})) if (SKIP_MODES.includes(mode)) skip[kind] = mode as SkipMode
   return { ...DEFAULT_SETTINGS, ...device, skip, autoplayNext: preferences?.autoplayNext ?? true, subtitles: preferences?.subtitles }
@@ -187,7 +190,14 @@ const IDLE: FilePlaybackState = {
   askStillWatching: false, trickplay: false, exited: false,
 }
 
-const QUALITY_OPTIONS = QUALITIES.map((q) => ({ id: q.id, label: q.label }))
+const QUALITY_OPTIONS = new Map<string | undefined, readonly { id: string; label: string }[]>()
+
+/** Quality's choices under the person's cap, the same list each time for one cap, so a tick doesn't redraw the player. */
+function qualityOptions(cap: string | undefined) {
+  let options = QUALITY_OPTIONS.get(cap)
+  if (!options) QUALITY_OPTIONS.set(cap, options = qualitiesWithin(QUALITIES, cap).map((q) => ({ id: q.id, label: q.label })))
+  return options
+}
 
 /** One file being watched, from play (or the next episode starting) until it stops. */
 class Viewing {
@@ -530,7 +540,7 @@ export class FilePlayback {
   /** A pick in the player: it holds for this play, and becomes the TV's default. */
   setQuality(id: string) {
     this.noteInput()
-    const q = qualityById(id, Infinity).id
+    const q = withinCap(qualityById(id, Infinity).id, this.ctx.settings().qualityCap)
     const v = this.active()
     if (!v || q === v.quality.id) return
     v.quality.id = q
@@ -600,7 +610,8 @@ export class FilePlayback {
   }
 
   private begin(request: FileRequest): Promise<void> {
-    const quality = { id: qualityById(this.ctx.settings().quality, Infinity).id }
+    const settings = this.ctx.settings()
+    const quality = { id: withinCap(qualityById(settings.quality, Infinity).id, settings.qualityCap) }
     const v: Viewing = new Viewing(request, ++this.generation, quality, (playId, cancel) => this.automaticSubtitle(v, playId, cancel))
     this.viewing = v
     this.tokens.forget()
@@ -612,7 +623,7 @@ export class FilePlayback {
     this.startTicker()
     v.loading = true
     this.publish({ ...IDLE, phase: 'loading', request, title: request.title, positionMs: request.kind === 'trailer' ? 0 : request.startMs ?? 0,
-      quality: { id: quality.id, options: QUALITY_OPTIONS }, subtitles: { ...IDLE.subtitles, size: this.ctx.settings().subtitleSize } })
+      quality: { id: quality.id, options: qualityOptions(settings.qualityCap) }, subtitles: { ...IDLE.subtitles, size: settings.subtitleSize } })
     return this.firstLoad(v)
   }
 
@@ -804,9 +815,35 @@ export class FilePlayback {
   private fail(v: Viewing, error: unknown) {
     v.loading = false
     v.starting = false
+    const status = error instanceof PlayerError ? error.status : undefined
+    // Asked again and refused, or not there: the server may have ended the play (an admin, or limits that hide the
+    // title now) before a heartbeat could say so. One report asks, and the stop shows in its words.
+    if ((status === 403 || status === 404) && v.playId) { this.askWhyStopped(v, error); return }
+    if (status === 404) { this.adminStop(v, GONE_MESSAGE); return }
     v.error = safeMessage(error, 'Playback couldn’t start. Try again.')
     v.failure = failureOf(error)
     this.refresh(0)
+  }
+
+  /** After a refusal mid-play: the play's report gets the server's stop and its words, else the failure stands. */
+  private askWhyStopped(v: Viewing, error: unknown) {
+    const playId = v.playId
+    if (!playId) return
+    const body = { playId, state: 'paused' as const, positionMs: Math.round(this.position(v)), durationMs: Math.round(this.duration(v)) }
+    this.send(async () => {
+      let reply: Progress | undefined
+      let status: number | undefined
+      try { reply = await call<Progress>((signal) => this.progress(v, body, signal), 10_000) }
+      catch (e) { status = e instanceof PlayerError ? e.status : undefined }
+      if (this.viewing !== v || v.stopped || v.adminStopped) return
+      if (reply?.directive?.action === 'stop') this.adminStop(v, reply.directive.message)
+      else if (status === 404 || (error instanceof PlayerError && error.status === 404)) this.adminStop(v, GONE_MESSAGE)
+      else {
+        v.error = safeMessage(error, 'Playback couldn’t start. Try again.')
+        v.failure = failureOf(error)
+        this.refresh(0)
+      }
+    })
   }
 
   private end(state: 'stopped' | 'closed') {
@@ -1056,15 +1093,24 @@ export class FilePlayback {
       ...(v.bufferedMs !== undefined && { bufferedMs: Math.round(v.bufferedMs) }),
       ...v.meter.report(now),
     }
-    const r = v.request
     this.send(async () => {
       try {
-        const reply = await call<Progress>((signal) => r.kind === 'recording'
-          ? this.ctx.api.PUT('/api/live-tv/recordings/{id}/progress', { params: { path: { id: r.recordingId } }, body, signal })
-          : this.ctx.api.PUT('/api/files/{id}/progress', { params: { path: { id: r.fileId } }, body, signal }), 10_000)
+        const reply = await call<Progress>((signal) => this.progress(v, body, signal), 10_000)
         this.onReply(v, reply)
-      } catch { /* The next beat says it again. */ }
+      } catch (error) {
+        // Not there any more (removed, or the person's limits hide it now): it stops, as the server's own stop says.
+        if (error instanceof PlayerError && error.status === 404 && this.viewing === v && !v.stopped && !v.adminStopped) this.adminStop(v, GONE_MESSAGE)
+        // Anything else: the next beat says it again.
+      }
     })
+  }
+
+  /** One progress report of the play. */
+  private progress(v: Viewing, body: ProgressBody, signal: AbortSignal) {
+    const r = v.request
+    return r.kind === 'recording'
+      ? this.ctx.api.PUT('/api/live-tv/recordings/{id}/progress', { params: { path: { id: r.recordingId } }, body, signal })
+      : this.ctx.api.PUT('/api/files/{id}/progress', { params: { path: { id: r.fileId } }, body, signal })
   }
 
   private onReply(v: Viewing, reply: Progress) {
@@ -1164,9 +1210,11 @@ export class FilePlayback {
     if (!v || v.stopped || v.adminStopped) return
     const now = this.clock.now()
     const settings = this.ctx.settings()
+    // A cap that came (or went) during the play: the menu follows; the server already caps the stream.
+    v.quality.id = withinCap(v.quality.id, settings.qualityCap)
     const d = v.decision
     const base = {
-      request: v.request, title: v.request.title, quality: { id: v.quality.id, options: QUALITY_OPTIONS, autoStep: v.quality.id === AUTO ? d?.auto?.step : undefined },
+      request: v.request, title: v.request.title, quality: { id: v.quality.id, options: qualityOptions(settings.qualityCap), autoStep: v.quality.id === AUTO ? d?.auto?.step : undefined },
       askStillWatching: v.askStill, adminStop: undefined, exited: false, note: this.note && now < this.note.until ? this.note.text : undefined,
     }
     if (!d) {

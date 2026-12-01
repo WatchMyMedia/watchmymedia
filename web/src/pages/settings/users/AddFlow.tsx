@@ -1,45 +1,61 @@
 import { useEffect, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '../../../api/client'
+import { limitsCheckQuery, userLimitsQuery } from '../../../api/limits'
+import { serverQuery } from '../../../api/queries'
 import { visibleConfirmationError, withConfirm } from '../../../api/withConfirm'
 import { FlowFrame } from '../../../components/settings/Flow'
 import { LeaveCheck } from '../../../components/settings/Dialogs'
 import { Button, Choice, Field, HrefLink, Message, SectionLabel, fieldInput } from '../../../components/settings/Frame'
-import { useGo } from '../../../components/settings/hooks'
+import { errorText, useGo } from '../../../components/settings/hooks'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
-import { addRefusal, addSteps, nameProblem, passwordProblem, possessive, resolveAddStep, type FieldError, type StepError } from '../../../lib/usersSettings'
+import { BANDS, OPEN_DRAFT, addWatchDraft, addWatchWords, canLimit, draftBody, draftFrom, moviesAndShows, summaryLine, type LimitsDraft } from '../../../lib/limits'
+import { addRefusal, addSteps, nameList, nameProblem, passwordProblem, possessive, resolveAddStep, type AddWatch, type FieldError, type StepError } from '../../../lib/usersSettings'
 import { usePeople } from './data'
 import { clearAddDraft, noteDeleted, setAddDraft, useAddDraft } from './store'
+import { ChoiceCounts, Ratings, RatingsAnd, Tally } from './WatchParts'
 
 const crumbs = settingsCrumbs('users', { label: 'Add a person' })
 const stepHref = (key: string) => settingsHref('users', 'add', key)
 
+/** Whether this server keeps limits, so a member's step for what they can watch is there. */
+function useLimits() {
+  const server = useQuery(serverQuery)
+  return { limits: canLimit(server.data?.apiLevel), known: !server.isPending }
+}
+
 /**
- * Add a person: Name and role → Password → Added. Name and role are
- * only collected; Password adds them. A role can't be changed later, so it
- * is a choice with what it means, and Admin makes Password ask for the
+ * Add a person: Name and role → What they can watch (members, on a server
+ * that keeps limits) → Password → Added. Name and role and what they can
+ * watch are only collected; Password adds them, with their limits, so there
+ * is never a moment when everything is open. A role can't be changed later,
+ * so it is a choice with what it means, and Admin makes Password ask for the
  * password away from home. There are no invites, so Added says what to tell them.
  */
 export function AddPersonFlow({ step: requested }: { step?: string }) {
   const go = useGo()
   const draft = useAddDraft()
-  const step = resolveAddStep(requested, draft)
+  const { limits, known } = useLimits()
+  const step = resolveAddStep(requested, draft, limits)
   useEffect(() => { noteDeleted(null) }, [])
   useEffect(() => {
-    if (step.key !== requested) go(stepHref(step.key), { replace: true })
-  }, [go, requested, step.key])
-  if (step.key === 'name') return <NameStep />
-  if (step.key === 'password') return <PasswordStep />
-  return <AddedStep />
+    if (known && step.key !== requested) go(stepHref(step.key), { replace: true })
+  }, [go, known, requested, step.key])
+  if (!known) return null
+  if (step.key === 'name') return <NameStep limits={limits} />
+  if (step.key === 'watch') return <WatchStep />
+  if (step.key === 'password') return <PasswordStep limits={limits} />
+  return <AddedStep limits={limits} />
 }
 
-function NameStep() {
+function NameStep({ limits }: { limits: boolean }) {
   const go = useGo()
   const draft = useAddDraft()
   const people = usePeople()
   const names = people.users.data?.items.map((u) => u.name) ?? []
   const [problem, setProblem] = useState<StepError | null>(null)
-  const steps = addSteps(draft.admin)
+  const steps = addSteps(draft.admin, limits)
+  const watchNext = steps[1].key === 'watch'
   const name = draft.name.trim() || 'them'
   return (
     <FlowFrame
@@ -50,11 +66,11 @@ function NameStep() {
       stepHref={stepHref}
       title="Who are you adding?"
       next={{
-        label: 'Continue to password',
+        label: watchNext ? 'Continue to what they can watch' : 'Continue to password',
         onClick: () => {
           const p = nameProblem(draft.name, names)
           setProblem(p)
-          if (!p) go(stepHref('password'))
+          if (!p) go(stepHref(watchNext ? 'watch' : 'password'))
         },
       }}
     >
@@ -87,7 +103,105 @@ function NameStep() {
   )
 }
 
-function PasswordStep() {
+/**
+ * What can Riley watch? Everything (what it opens on), the three bands, or
+ * the same as someone else, with the no-rating tick and the count. Folders,
+ * quality and single titles are set afterwards, from their page.
+ */
+function WatchStep() {
+  const go = useGo()
+  const draft = useAddDraft()
+  const people = usePeople()
+  const name = draft.name.trim()
+  const watch: AddWatch = draft.watch ?? { choice: 'everything', hideUnrated: false }
+  const set = (change: Partial<AddWatch>) => setAddDraft({ watch: { ...watch, ...change } })
+  const limited = (people.users.data?.items ?? []).filter((u) => u.limits && !u.isAdmin)
+  const copied = useQuery({ ...userLimitsQuery(watch.copyFrom ?? 0), enabled: watch.choice === 'copy' && !!watch.copyFrom })
+  const copiedDraft = copied.data ? draftFrom(copied.data.limits) : undefined
+  const base = useQuery({ ...limitsCheckQuery(0, draftBody({ ...OPEN_DRAFT, hideUnrated: watch.hideUnrated })), placeholderData: keepPreviousData })
+  const chosen = addWatchDraft(watch, copiedDraft) ?? OPEN_DRAFT
+  const check = useQuery({ ...limitsCheckQuery(0, draftBody(chosen)), enabled: watch.choice !== 'copy' || !!copiedDraft, placeholderData: keepPreviousData })
+  const unrated = base.data?.unrated
+  const band = BANDS.find((b) => b.id === watch.choice)
+  const needsPerson = watch.choice === 'copy' && !watch.copyFrom
+  return (
+    <FlowFrame
+      tab="users"
+      crumbs={crumbs}
+      steps={addSteps(false, true)}
+      wide
+      current="watch"
+      stepHref={stepHref}
+      title={`What can ${name} watch?`}
+      lede={`The choice applies from the moment the account is made, so there is never a time when everything is open. Folders, quality and single titles can be set afterwards, from ${possessive(name)} page.`}
+      help={<>
+        <h4>Where the ratings come from</h4>
+        <p>The US rating TMDB gives each movie and show. Every episode follows its show.</p>
+        <h4>One title in the wrong place?</h4>
+        <p>After {name} is added, any title can be allowed or hidden for {name} by name, from {possessive(name)} page or the title’s own.</p>
+        <h4>Admins</h4>
+        <p>An admin can always watch everything, so this step is skipped for one.</p>
+      </>}
+      back={{ label: 'Name and role', href: stepHref('name') }}
+      next={{
+        label: 'Continue to password',
+        disabled: needsPerson || (watch.choice === 'copy' && copied.isError),
+        reason: needsPerson ? 'Choose whose limits to copy.' : undefined,
+        onClick: () => { setAddDraft({ watchPassed: true }); go(stepHref('password')) },
+      }}
+    >
+      <fieldset className="max-w-3xl">
+        <legend className="sr-only">What {name} can watch</legend>
+        <Choice name="watch" value="everything" checked={watch.choice === 'everything'} onChange={(on) => on && set({ choice: 'everything' })} title="Everything"
+          aside={<ChoiceCounts counts={base.data?.library} />}>
+          Every folder, quality and rating, and Live TV. This is what the step opens on.
+        </Choice>
+        {BANDS.slice(0, 3).map((b, i) => (
+          <Choice key={b.id} name="watch" value={b.id} checked={watch.choice === b.id} onChange={(on) => on && set({ choice: b.id as AddWatch['choice'] })} title={b.name}
+            aside={<ChoiceCounts counts={base.data?.bands.find((x) => x.band === b.id)?.counts} />}>
+            {i > 0 && 'Adds '}<Ratings list={b.adds} /> · {b.age}
+          </Choice>
+        ))}
+        <Choice name="watch" value="copy" checked={watch.choice === 'copy'} disabled={!limited.length} reason="No one has limits yet."
+          onChange={(on) => on && set({ choice: 'copy', copyFrom: watch.copyFrom ?? limited[0]?.id })} title="The same as someone else">
+          Copies their folders, quality, rating and titles by name.{limited.length > 0 && ` ${nameList(limited.map((u) => u.name))} ${limited.length === 1 ? 'has' : 'have'} limits.`}
+        </Choice>
+        {watch.choice === 'copy' && limited.length > 0 && (
+          <div className="mt-2.5 pl-1 sm:pl-[46px]">
+            <label className="flex flex-wrap items-center gap-2 text-sm">Copy the limits of
+              <select value={watch.copyFrom ?? ''} onChange={(e) => {
+                const id = Number(e.target.value)
+                const from = limited.find((u) => u.id === id)
+                set({ copyFrom: id || undefined, hideUnrated: from?.limits?.hideUnrated ?? watch.hideUnrated })
+              }} className={`${fieldInput} w-auto min-w-[12rem]`}>
+                {limited.map((u) => <option key={u.id} value={u.id}>{u.name}: {u.limits && summaryLine(u.limits, base.data?.folders.length)}</option>)}
+              </select>
+            </label>
+            {copied.isError && <p role="alert" className="mt-1.5 text-sm text-red-300">Couldn’t read those limits. {errorText(copied.error)}</p>}
+          </div>
+        )}
+      </fieldset>
+      <div className="mt-5 max-w-3xl">
+        <Choice name="hide-unrated" type="checkbox" checked={watch.hideUnrated} onChange={(on) => set({ hideUnrated: on })} title="Hide titles with no rating too">
+          {unrated && unrated.movies + unrated.shows > 0 ? `${moviesAndShows(unrated)} ${unrated.movies + unrated.shows === 1 ? 'has' : 'have'} no rating: home videos, files that weren’t matched, recordings.` : 'Home videos, files that weren’t matched and recordings have no rating.'} They are shown unless you tick this.
+        </Choice>
+      </div>
+      <div className="max-w-3xl">
+        <Tally live label={`${name} will be able to watch`} counts={check.data?.visible} library={check.data?.library}
+          note={band ? <>Rated up to <RatingsAnd list={band.highest ?? []} />{watch.hideUnrated ? '.' : unrated && unrated.movies + unrated.shows ? `, and the ${moviesAndShows(unrated)} with no rating.` : '.'}</>
+            : watch.choice === 'copy' ? (copiedDraft ? 'Their folders, quality, rating and titles by name.' : undefined)
+            : watch.hideUnrated ? 'Everything with a rating.' : 'Everything on this server.'} />
+      </div>
+      {(base.isError || check.isError) && (
+        <Message tone="err" className="mt-4 max-w-3xl" title="Couldn’t count what each choice leaves" actions={<Button small onClick={() => { void base.refetch(); void check.refetch() }}>Try again</Button>}>
+          The server didn’t answer. Your choice is kept, and no one has been added yet.
+        </Message>
+      )}
+    </FlowFrame>
+  )
+}
+
+function PasswordStep({ limits }: { limits: boolean }) {
   const qc = useQueryClient()
   const draft = useAddDraft()
   const people = usePeople()
@@ -99,9 +213,15 @@ function PasswordStep() {
   const [refusal, setRefusal] = useState<StepError | null>(null)
   const name = draft.name.trim()
   const role = draft.admin ? 'an admin' : 'a member'
+  const steps = addSteps(draft.admin, limits)
+  const watchStep = steps[1].key === 'watch'
   const create = useMutation({
     mutationFn: async () => {
-      const body = { name, password, isAdmin: draft.admin }
+      // The limits are made with the account: a copy reads the other person's as they are now.
+      let copied: LimitsDraft | undefined
+      if (watchStep && draft.watch?.choice === 'copy' && draft.watch.copyFrom) copied = draftFrom((await qc.fetchQuery(userLimitsQuery(draft.watch.copyFrom))).limits)
+      const made = watchStep ? addWatchDraft(draft.watch, copied) : null
+      const body = { name, password, isAdmin: draft.admin, ...(made ? { limits: draftBody(made) } : {}) }
       const add = async () => unwrap(await api.POST('/api/users', { body }))
       const user = draft.admin ? await withConfirm(add, 'add an admin') : await add()
       // There is no history choice on create; it is the person's own switch.
@@ -120,7 +240,8 @@ function PasswordStep() {
       void qc.invalidateQueries({ queryKey: ['activity', 'users'] })
       setPassword('')
       // Added is shown by the address effect once this has drawn, so the leave check is already off.
-      setAddDraft({ created: { id: user.id, name: user.name, admin: user.isAdmin, recordHistory: recordHistory && !historyFailed, historyFailed } })
+      const copiedFrom = people.users.data?.items.find((u) => u.id === draft.watch?.copyFrom)?.name
+      setAddDraft({ created: { id: user.id, name: user.name, admin: user.isAdmin, recordHistory: recordHistory && !historyFailed, historyFailed, watch: watchStep ? addWatchWords(draft.watch, copiedFrom) : undefined } })
     },
     onError: (error) => {
       if (!visibleConfirmationError(error)) return
@@ -140,12 +261,12 @@ function PasswordStep() {
     <FlowFrame
       tab="users"
       crumbs={crumbs}
-      steps={addSteps(draft.admin)}
+      steps={steps}
       current="password"
       stepHref={stepHref}
       title={`A password for ${name}`}
       lede="You set it and tell them. They can change it later under Account & devices."
-      back={{ label: 'Name and role', href: stepHref('name') }}
+      back={watchStep ? { label: 'What they can watch', href: stepHref('watch') } : { label: 'Name and role', href: stepHref('name') }}
       next={{
         label: `Add ${name} as ${role}`,
         guarded: draft.admin,
@@ -188,7 +309,7 @@ function PasswordStep() {
   )
 }
 
-function AddedStep() {
+function AddedStep({ limits }: { limits: boolean }) {
   const draft = useAddDraft()
   const people = usePeople()
   const [copied, setCopied] = useState(false)
@@ -201,17 +322,18 @@ function AddedStep() {
     people.hasSeerr && <>{created.name} can’t request yet. <HrefLink href={settingsHref('users', created.id)} className="text-neutral-100 underline">Link a Seerr user</HrefLink>.</>,
     plexConnected && <>To bring {possessive(created.name)} Plex history across, <HrefLink href={settingsHref('plex', 'link')} className="text-neutral-100 underline">link them in Plex</HrefLink>.</>,
     created.historyFailed && <>{possessive(created.name)} history is still recorded: turning it off didn’t save. <HrefLink href={settingsHref('users', created.id)} className="text-neutral-100 underline">Turn it off on their page</HrefLink>.</>,
+    created.watch && <>Folders, quality and single titles {created.name} can watch are set on <HrefLink href={settingsHref('users', created.id)} className="text-neutral-100 underline">{possessive(created.name)} page</HrefLink>.</>,
     <>Their history, Seerr user and password are on <HrefLink href={settingsHref('users', created.id)} className="text-neutral-100 underline">{possessive(created.name)} page</HrefLink>.</>,
   ].filter(Boolean)
   return (
     <FlowFrame
       tab="users"
       crumbs={crumbs}
-      steps={addSteps(created.admin)}
+      steps={addSteps(created.admin, limits)}
       current="added"
       finished="ok"
       title={`${created.name} is added`}
-      lede={`${created.admin ? 'Admin' : 'Member'} · ${created.recordHistory ? 'history recorded' : 'history not recorded'}`}
+      lede={[created.admin ? 'Admin' : 'Member', created.watch, created.recordHistory ? 'history recorded' : 'history not recorded'].filter(Boolean).join(' · ')}
       // Clearing the draft opens Name and role again; Users clears it on the way in.
       skip={{ label: 'Add another person', onClick: clearAddDraft }}
       next={{ label: 'Back to Users', href: settingsHref('users') }}

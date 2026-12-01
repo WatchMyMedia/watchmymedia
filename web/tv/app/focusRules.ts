@@ -73,3 +73,21 @@ export function gridWindow(focus: number, count: number, columns: number, visibl
     loadMore: row >= rows - 1 - ahead,
   }
 }
+
+/**
+ * The card that takes focus when the focused one leaves its row or grid
+ * (its title went from what the server sends, as when an admin limits what
+ * someone can watch): the one now in its place, else the nearest before it
+ * (it was the last), else the nearest after. `drawn` is the indexes of the
+ * cards still drawn; the answer is a position in it, -1 when it is empty.
+ */
+export function cardInPlaceOf(lost: number, drawn: readonly number[]): number {
+  let best = -1
+  drawn.forEach((index, at) => {
+    if (best < 0) { best = at; return }
+    const was = drawn[best]
+    const rank = (i: number) => (i === lost ? 0 : i < lost ? 1 + lost - i : 1_000_000 + i - lost)
+    if (rank(index) < rank(was)) best = at
+  })
+  return best
+}

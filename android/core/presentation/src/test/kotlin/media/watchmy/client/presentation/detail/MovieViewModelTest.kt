@@ -7,6 +7,7 @@ import media.watchmy.client.fake.FakeData
 import media.watchmy.client.fake.FakeLibraryRepository
 import media.watchmy.client.fake.FakeRequestRepository
 import media.watchmy.client.model.ApiException
+import media.watchmy.client.model.LibraryChange
 import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.PlayRequest
 import media.watchmy.client.model.ProblemKind
@@ -80,6 +81,23 @@ class MovieViewModelTest {
         assertEquals(Load.Loading, vm.state.value.movie)
         advanceUntilIdle()
         assertEquals("Dead Reckoning Bay", vm.state.value.movie.value?.title)
+    }
+
+    @Test
+    fun `a movie that leaves while its page is open leaves the page too, and a failure that isn't keeps it`() = runTest(main.dispatcher) {
+        val vm = MovieViewModel(library, 500)
+        advanceUntilIdle()
+        // The server can't be reached for a moment: the page stays, under a note.
+        library.failure = ApiException(null, "Couldn't reach the server.")
+        library.sent.emit(LibraryChange.Everything)
+        advanceUntilIdle()
+        assertEquals("Dead Reckoning Bay", vm.state.value.movie.value?.title)
+        assertEquals("Couldn't reach the server.", vm.state.value.message)
+        // An admin's limits now keep it from the person, which the server answers as a missing movie.
+        library.failure = ApiException(404, "movie not found")
+        library.sent.emit(LibraryChange.Everything)
+        advanceUntilIdle()
+        assertEquals(Load.Failed("movie not found"), vm.state.value.movie)
     }
 
     @Test

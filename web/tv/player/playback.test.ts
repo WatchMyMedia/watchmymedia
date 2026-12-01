@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS, failureOf, FilePlayback, playbackSettings, type FileR
 import { SEND_AFTER_MS } from './seek'
 import { samsungProfiles } from '../platform/samsung/profile'
 import { STUCK_MESSAGE, STUCK_MS, STUCK_UNSEEN_MS } from './stuck'
+import { GONE_MESSAGE as GONE } from './labels'
 
 const HOUR = 3_600_000
 type Sent = { method: string; path: string; body?: Record<string, unknown> }
@@ -233,6 +234,109 @@ describe('heartbeats and directives', () => {
     await started(h)
     await h.run(6000)
     expect(h.beats().at(-1)?.body?.playId).toBe('bbbbbbbbbbbbbbbb')
+  })
+})
+
+describe('a title the person can’t watch any more', () => {
+  const ok = { completed: false, positionMs: 0, durationMs: 0, updatedAt: '' } satisfies Progress
+  const stop = { ...ok, directive: { action: 'stop' as const, message: GONE } }
+  const refused = (status: number) => new Response(null, { status })
+
+  it('stops when a heartbeat says so, in the server’s words, before anything else fails', async () => {
+    let hidden = false
+    const h = harness({ progress: () => (hidden ? stop : ok) })
+    await started(h)
+    await h.run(10_000)
+    hidden = true
+    await h.run(10_000)
+    expect(h.c.snapshot()).toMatchObject({ adminStop: { message: GONE }, error: undefined, failure: undefined })
+    expect(h.player.calls.at(-1)).toBe('stop')
+  })
+
+  it('asks why when the stream and the play are refused first, and stops in the server’s words', async () => {
+    let hidden = false
+    const h = harness({ decide: () => (hidden ? refused(403) : hls()), progress: () => (hidden ? stop : ok) })
+    await started(h)
+    await h.run(5000)
+    hidden = true
+    // The stream's next piece is refused before the next heartbeat; asked again, the play is refused too.
+    h.player.emit({ state: 'error', failure: { code: 'X', kind: 'auth', httpStatus: 403 } }); await h.settle()
+    expect(h.decisions().at(-1)?.body?.playId).toBe('aaaaaaaaaaaaaaaa')
+    expect(h.beats().at(-1)?.body).toMatchObject({ playId: 'aaaaaaaaaaaaaaaa', state: 'paused' })
+    expect(h.c.snapshot()).toMatchObject({ adminStop: { message: GONE }, error: undefined, failure: undefined })
+  })
+
+  it('stops with a removed title’s words when the title and its play aren’t there any more', async () => {
+    let gone = false
+    const h = harness({ decide: () => (gone ? refused(404) : hls()), progress: () => (gone ? refused(404) : ok) })
+    await started(h)
+    await h.run(5000)
+    gone = true
+    h.player.emit({ state: 'error', failure: { code: 'X', kind: 'network', httpStatus: 404 } }); await h.settle()
+    expect(h.c.snapshot()).toMatchObject({ adminStop: { message: GONE }, error: undefined, failure: undefined })
+  })
+
+  it('stops when a heartbeat finds the title gone while the stream still plays', async () => {
+    let gone = false
+    const h = harness({ progress: () => (gone ? refused(404) : ok) })
+    await started(h)
+    await h.run(10_000)
+    gone = true
+    await h.run(10_000)
+    expect(h.c.snapshot().adminStop).toEqual({ message: GONE })
+    const count = h.beats().length
+    await h.run(30_000)
+    expect(h.beats()).toHaveLength(count)
+  })
+
+  it('says the same, and keeps no playback error, for a play of a title that isn’t there (a card left from before)', async () => {
+    const h = harness({ decide: () => refused(404) })
+    await started(h)
+    const s = h.c.snapshot()
+    expect(s.adminStop).toEqual({ message: GONE })
+    expect([s.error, s.failure]).toEqual([undefined, undefined])
+    expect(h.beats()).toHaveLength(0)
+  })
+
+  it('keeps a refusal the server doesn’t explain as the failure it was', async () => {
+    let refuse = false
+    const h = harness({ decide: () => (refuse ? refused(403) : hls()) })
+    await started(h)
+    await h.run(5000)
+    refuse = true
+    h.player.emit({ state: 'error', failure: { code: 'X', kind: 'auth', httpStatus: 403 } }); await h.settle()
+    expect(h.c.snapshot()).toMatchObject({ phase: 'error', failure: { kind: 'auth', status: 403 } })
+    expect(h.c.snapshot().adminStop).toBeUndefined()
+  })
+})
+
+describe('the person’s highest quality (API level 38)', () => {
+  const offered = (h: ReturnType<typeof harness>) => h.c.snapshot().quality.options.map((o) => o.id)
+
+  it('offers nothing above it, and plays a saved step above it at the cap without changing what was saved', async () => {
+    const h = harness({ decide: () => hls(), settings: { quality: '2160', qualityCap: '1080' } })
+    await started(h)
+    expect(offered(h)).toEqual(['auto', 'original', '1080', '720', '480', '360'])
+    expect(h.c.snapshot().quality.id).toBe('1080')
+    expect(h.decisions()[0].body).toMatchObject({ quality: '1080', profile: { maxHeight: 1080 } })
+    expect(h.saved).toEqual([])
+  })
+
+  it('follows a cap that comes or changes during the play, keeping Automatic', async () => {
+    const h = harness({ decide: () => hls() })
+    await started(h)
+    expect(offered(h)).toContain('2160')
+    h.settings.qualityCap = '480'
+    await h.run(250)
+    expect(offered(h)).toEqual(['auto', 'original', '480', '360'])
+    expect(h.c.snapshot().quality.id).toBe('auto')
+  })
+
+  it('takes a pick above it as the cap', async () => {
+    const h = harness({ decide: () => hls(), settings: { qualityCap: '720' } })
+    await started(h)
+    h.c.setQuality('2160'); await h.settle()
+    expect(h.decisions().at(-1)?.body).toMatchObject({ quality: '720', profile: { maxHeight: 720 } })
   })
 })
 

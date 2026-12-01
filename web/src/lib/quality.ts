@@ -34,6 +34,27 @@ export function qualitiesFor(apiLevel: number | undefined): Quality[] {
   return canAuto(apiLevel) ? QUALITIES : QUALITIES.filter((q) => q.id !== AUTO)
 }
 
+/** The highest step each of a person's quality limits allows (user.maxQuality). */
+const LIMIT_STEP: Record<string, number> = { '4K': 2160, '1080p': 1080, '720p': 720, SD: 480 }
+
+/**
+ * The qualities to offer someone whose admin limited their quality: the
+ * steps above it are left out. Automatic and Original stay, as the server
+ * caps them at the limit. No limit (or one this app doesn't know) offers all.
+ */
+export function qualitiesWithin(options: Quality[], maxQuality: string | undefined): Quality[] {
+  const top = maxQuality ? LIMIT_STEP[maxQuality] : undefined
+  if (!top) return options
+  return options.filter((q) => !q.maxHeight || q.maxHeight <= top)
+}
+
+/** A quality picked before the limit, as its nearest step within it: a saved 4K at 1080p plays as 1080p. */
+export function qualityWithin(q: Quality, maxQuality: string | undefined): Quality {
+  const top = maxQuality ? LIMIT_STEP[maxQuality] : undefined
+  if (!top || !q.maxHeight || q.maxHeight <= top) return q
+  return QUALITIES.find((x) => x.maxHeight !== undefined && x.maxHeight <= top) ?? q
+}
+
 /**
  * The quality an ID names for a server. An unknown ID plays as Original, and
  * so does Automatic on a server that cannot do it.

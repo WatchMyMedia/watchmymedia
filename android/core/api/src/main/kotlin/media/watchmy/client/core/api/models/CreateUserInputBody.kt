@@ -23,6 +23,7 @@
 
 package media.watchmy.client.core.api.models
 
+import media.watchmy.client.core.api.models.UserLimits
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -37,6 +38,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param name
  * @param password
  * @param isAdmin
+ * @param limits
  */
 @Serializable
 
@@ -49,7 +51,10 @@ data class CreateUserInputBody (
     val password: kotlin.String,
 
     @SerialName(value = "isAdmin")
-    val isAdmin: kotlin.Boolean? = null
+    val isAdmin: kotlin.Boolean? = null,
+
+    @SerialName(value = "limits")
+    val limits: UserLimits? = null
 
 ) {
 

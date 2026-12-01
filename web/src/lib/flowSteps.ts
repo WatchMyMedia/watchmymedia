@@ -9,6 +9,8 @@ export type FlowStep = {
   guarded?: boolean
   /** Can be skipped, and stays to do on the hub. */
   optional?: boolean
+  /** A word under the label in the stepper, as "Optional". */
+  note?: string
 }
 
 /**

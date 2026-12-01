@@ -3,7 +3,7 @@ import { preferencesQuery } from '../../../src/api/queries'
 import type { PlayRequest } from '../../app/routes'
 import { localSettings } from '../../app/localSettings'
 import { platform } from '../../platform/current'
-import { FilePlayback, playbackSettings, StillWatchingSession, type FilePlaybackState, type FileRequest, type PlaybackSettings, type Player, type Preferences, type UpNext } from '../../player'
+import { FilePlayback, playbackSettings, qualityCap, StillWatchingSession, type FilePlaybackState, type FileRequest, type PlaybackSettings, type Player, type Preferences, type UpNext } from '../../player'
 import type { ActiveSession } from '../../session/active'
 import type { Source } from '../../session/peerRegistry'
 import type { PlaybackMedia } from '../../app/playbackErrors'
@@ -74,10 +74,12 @@ function previewClock(): (() => number) | undefined {
 export class PlayerSession {
   readonly controller: FilePlayback
   private preferences?: Preferences
+  /** The person's highest quality on the play's server (`auth/me`, API level 38); none for any. */
+  private maxQuality?: string
   private quality: string
   /** The current server's level, whose preferences hold the person's subtitle size. */
   private readonly sizeLevel: number | undefined
-  private settingsMemo?: { preferences?: Preferences; size: string; quality: string; value: PlaybackSettings }
+  private settingsMemo?: { preferences?: Preferences; size: string; quality: string; maxQuality?: string; value: PlaybackSettings }
   private headings = new Map<string, Heading>()
   private unsubscribe: () => void
 
@@ -114,17 +116,24 @@ export class PlayerSession {
     })
   }
 
-  /** Read at each play and as it goes: the account's skip, autoplay and subtitle settings and size (the TV's own below API level 35), the TV's quality. */
+  /**
+   * Read at each play and as it goes: the account's skip, autoplay and
+   * subtitle settings and size (the TV's own below API level 35), the TV's
+   * quality, and the highest the person may play.
+   */
   private settings(): PlaybackSettings {
     const size = playerSubtitleSize(this.sizeLevel, this.preferences, localSettings().subtitleSize)
     const m = this.settingsMemo
-    if (m && m.preferences === this.preferences && m.size === size && m.quality === this.quality) return m.value
-    const value = playbackSettings(this.preferences, { quality: this.quality, subtitleSize: size, hdr10: platform.takesHdr10() })
-    this.settingsMemo = { preferences: this.preferences, size, quality: this.quality, value }
+    if (m && m.preferences === this.preferences && m.size === size && m.quality === this.quality && m.maxQuality === this.maxQuality) return m.value
+    const value = playbackSettings(this.preferences, { quality: this.quality, subtitleSize: size, hdr10: platform.takesHdr10(), qualityCap: qualityCap(this.maxQuality) })
+    this.settingsMemo = { preferences: this.preferences, size, quality: this.quality, maxQuality: this.maxQuality, value }
     return value
   }
 
   setPreferences(preferences: Preferences | undefined) { this.preferences = preferences }
+
+  /** The person's `maxQuality` on the play's server, as `auth/me` says it. */
+  setMaxQuality(maxQuality: string | undefined) { this.maxQuality = maxQuality }
 
   /** Plays what the route asks for. */
   start(play: PlayRequest, request: FileRequest) {

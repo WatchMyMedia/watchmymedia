@@ -31,7 +31,7 @@ const files = new FilePlayback({
   profiles,                // what the TV plays: the platform's DeviceProfiles
   mediaUrl: (path, token) => …, // the server's media URL for path with ?access_token=token; refuses other paths
   client: deviceInfo,      // components['schemas']['Client']
-  settings: () => playbackSettings(preferences, { quality, subtitleSize, hdr10 }),
+  settings: () => playbackSettings(preferences, { quality, subtitleSize, hdr10, qualityCap }),
   stillWatching,           // one StillWatchingSession for the app
   saveQuality: (id) => …,  // a pick in the player becomes the TV's default
 })
@@ -66,7 +66,7 @@ files.play({ kind: 'trailer', fileId, title })             // from 0, and leaves
 | `stream`, `mode` | The pill's words ("Direct play · 4K HDR · EAC3 5.1", "Auto · 720p") and the server's mode |
 | `audio` | `options` (label, detail, index) and `selected` |
 | `subtitles` | `options` (an image one has `burnIn`), `selected`, `automatic` (the account's settings apply), `online` (OpenSubtitles results, quota, `downloading`), `cues` showing now and `size` (`SUBTITLE_PX` gives pixels) |
-| `quality` | `id`, the `options`, and `autoStep` at Automatic |
+| `quality` | `id`, the `options`, and `autoStep` at Automatic; none above the settings' `qualityCap` |
 | `note` | A passing line: a quality change, a slow connection, a subtitle that failed |
 | `skip` | The Skip button: `label`, and `progress` (0–1) while auto-delay fills |
 | `next` | The Next episode card: `episode`, `heading`, `seconds` left (none when autoplay is off: Play now) |
@@ -74,7 +74,7 @@ files.play({ kind: 'trailer', fileId, title })             // from 0, and leaves
 | `scrub` | While seeking with the remote: `targetMs`, `step` ("+30 s"), `holding`, `thumbnail` (a box `width` × `height` with CSS `background` fields, and `loaded`) |
 | `recording` | `now` (still recording), `goToNow`, `starting` (the server isn't ready yet) |
 | `segments`, `upNext` | The decision's segments (the scrubber's bands) and, for a file, its next episode whenever there is one |
-| `adminStop` | An admin stopped it: their `message` |
+| `adminStop` | The server stopped it: an admin's `message`, or `GONE_MESSAGE` for a title that isn't there any more |
 | `error`, `failure`, `exited` | Words for a failure, and its `kind` and HTTP `status` (for the TV's list of playback errors); `exited` when the play ended by itself and the player should close |
 
 Commands: `pause`, `resume`, `togglePause`, `seekTo`, `seekBy`,
@@ -87,6 +87,18 @@ Commands: `pause`, `resume`, `togglePause`, `seekTo`, `seekBy`,
 `setQuality(id)`; `noteInput()` for any other key; `suspend` and `restore`
 when the app is hidden and shown; `stop` (resolves once the last report and
 the session's end have gone) and `release`.
+
+The person's highest quality (API level 38, `auth/me`'s `maxQuality`) is
+the settings' `qualityCap`, a step from `qualityCap()` in `qualityCap.ts`:
+Quality offers nothing above it, and a saved step above it plays at the cap
+(`withinCap`); a cap that changes during a play changes the menu, and the
+server caps the stream itself. A play the server stops mid-way (an admin, or
+limits that hide its title now) usually says so in a heartbeat's `stop`
+directive. When the stream or the play is refused first (a 403 or 404 on
+asking again), one report asks why, and the stop shows in the server's
+words; a 404 there, a heartbeat answered 404, or a first play of a title
+that isn't there stops with `GONE_MESSAGE` ("This title isn't available any
+more.", the server's own words for both), never as a playback error.
 
 A play left waiting with no error is got going again (`stuck.ts`): standing
 still 10 s with 10 s in hand, or 30 s when the player can't say what it holds

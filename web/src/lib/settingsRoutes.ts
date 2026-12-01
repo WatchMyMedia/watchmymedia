@@ -87,6 +87,9 @@ const PATTERNS: Partial<Record<SettingsTab, Pattern[]>> = {
   ],
   users: [
     { path: 'add/*step', kind: 'flow', task: 'add' },
+    // What a person can watch: the guided setup, then one part on one screen.
+    { path: ':id/watch/setup/*step', kind: 'flow', task: 'watch-setup' },
+    { path: ':id/watch/:part', kind: 'flow', task: 'watch-part' },
     { path: ':id', kind: 'item', task: 'person' },
   ],
   security: [{ path: 'sign-in-protection/*step', kind: 'flow', task: 'sign-in-protection' }],

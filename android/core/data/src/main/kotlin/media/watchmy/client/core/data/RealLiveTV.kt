@@ -97,6 +97,8 @@ internal class RealLiveRepository(
 
     init {
         events?.onEvent { if (it == ServerEvents.RECONNECTED) capabilitiesMemo.clear() }
+        // An admin saved the person's limits: their own Live TV switch may have changed.
+        events?.onAccessChange { capabilitiesMemo.clear() }
         // Another server or account: its reminders and listings aren't this one's.
         scope.launch {
             store.sessionChanges.drop(1).collect {
@@ -164,6 +166,8 @@ internal class RealLiveRepository(
             _reminders.value = (_reminders.value ?: LiveReminders(emptyList())).copy(leadMinutes = lead)
         }
     }
+
+    override val accessChanges: Flow<Unit> = events?.accessChanges ?: emptyFlow()
 
     override val personalChanges: Flow<LivePersonalChange> = merge(recordingChanges, events?.liveChanges?.mapNotNull {
         when (it) {

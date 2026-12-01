@@ -7,6 +7,7 @@ import { posterLinks } from '../lib/cardLinks'
 import { PeekHost } from './PeekCard'
 import { CheckIcon } from './icons'
 import { newFlag } from '../lib/browsePrefs'
+import { useSeeAsWhy } from './seeAs'
 
 export type BrowseItem = components['schemas']['BrowseItem']
 
@@ -27,6 +28,8 @@ export function PosterCard({ item, inRow = false, subtitle, showCount = false, r
 function MatchedCard({ item, inRow, subtitle, showCount, rank, peek }: { item: BrowseItem; inRow: boolean; subtitle?: string; showCount: boolean; rank?: number; peek: boolean }) {
   const links = posterLinks(item, subtitle)
   const flag = newFlag(item)
+  // Seeing as someone: why this shows when it isn't the rating alone.
+  const why = useSeeAsWhy(item)
   return (
     <PeekHost item={item} enabled={peek} className={`shrink-0 snap-start ${inRow ? 'w-[124px] md:w-[168px]' : ''}`}>
       <CardPicture {...links.picture}>
@@ -40,6 +43,7 @@ function MatchedCard({ item, inRow, subtitle, showCount, rank, peek }: { item: B
       </CardPicture>
       <CardTitle {...links.title} />
       <CardLine segments={links.line} />
+      {why && <CardLine segments={[{ text: why }]} className="text-accent" />}
     </PeekHost>
   )
 }

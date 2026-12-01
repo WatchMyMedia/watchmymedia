@@ -14,7 +14,7 @@ import { StillWatchingCard } from '../components/StillWatchingCard'
 import { reportProgress, type PlayState, type QualityDirective } from '../api/watch'
 import { onPlayStopped } from '../api/events'
 import { useAssRenderer } from '../lib/ass'
-import { AUTO, QUALITIES, qualitiesFor, qualityById, saveQuality, savedQuality, stepName, type Quality } from '../lib/quality'
+import { AUTO, QUALITIES, qualitiesFor, qualitiesWithin, qualityById, qualityWithin, saveQuality, savedQuality, stepName, type Quality } from '../lib/quality'
 import { QualityMenu } from '../components/QualityMenu'
 import { NextEpisodeCard } from '../components/NextEpisodeCard'
 import { SkipButton } from '../components/SkipButton'
@@ -159,7 +159,9 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   const levelKnown = server.data !== undefined || server.failureCount > 0
   // A pick in this player; until then, this browser's default.
   const [picked, setPicked] = useState<string | null>(null)
-  const quality = useMemo(() => (picked ? qualityById(picked, apiLevel) : savedQuality(apiLevel)), [picked, apiLevel])
+  // Someone whose admin limited their quality is offered nothing above it.
+  const maxQuality = useAuth().user?.maxQuality
+  const quality = useMemo(() => qualityWithin(picked ? qualityById(picked, apiLevel) : savedQuality(apiLevel), maxQuality), [picked, apiLevel, maxQuality])
   const [ended, setEnded] = useState(false)
   const [creditsDismissed, setCreditsDismissed] = useState(false)
   const [askStill, setAskStill] = useState(false)
@@ -1211,7 +1213,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
             <QualityMenu
               chip
               value={quality}
-              options={qualitiesFor(apiLevel)}
+              options={qualitiesWithin(qualitiesFor(apiLevel), maxQuality)}
               autoStep={decision?.adaptive ? observedHeight ? String(observedHeight) : undefined : decision?.auto?.step}
               onOpenChange={setMenuOpen}
               onPick={(q: Quality) => {

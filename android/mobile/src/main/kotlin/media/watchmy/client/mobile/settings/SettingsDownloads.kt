@@ -121,7 +121,7 @@ internal fun DownloadsPage(tablet: Boolean, onSpace: () -> Unit, modifier: Modif
     }
 
     when (dialog) {
-        DIALOG_QUALITY -> DownloadQualityDialog(downloads.settings.quality, device, onDismiss = { dialog = null }) {
+        DIALOG_QUALITY -> DownloadQualityDialog(downloads.settings.quality, downloads.qualities, device, onDismiss = { dialog = null }) {
             vm.setQuality(it)
             dialog = null
         }
@@ -129,9 +129,9 @@ internal fun DownloadsPage(tablet: Boolean, onSpace: () -> Unit, modifier: Modif
     }
 }
 
-/** Download quality: Original, said in full, then the steps. */
+/** Download quality: Original, said in full, then the steps [offered] (none above the person's highest quality). */
 @Composable
-internal fun DownloadQualityDialog(current: DownloadQuality, device: String, onDismiss: () -> Unit, onPick: (DownloadQuality) -> Unit) {
+internal fun DownloadQualityDialog(current: DownloadQuality, offered: List<DownloadQuality>, device: String, onDismiss: () -> Unit, onPick: (DownloadQuality) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WmmColors.Surface2,
@@ -144,7 +144,7 @@ internal fun DownloadQualityDialog(current: DownloadQuality, device: String, onD
                     modifier = Modifier.padding(bottom = 12.dp),
                 )
                 Column(Modifier.selectableGroup()) {
-                    DownloadQuality.entries.forEach { q ->
+                    offered.forEach { q ->
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = q == current, role = Role.RadioButton, onClick = { onPick(q) }),
                             verticalAlignment = Alignment.CenterVertically,

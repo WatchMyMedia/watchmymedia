@@ -22,7 +22,7 @@ import { playOn, SourceContext, useBack, useEntry, useFocus, useKeys, useNav, us
 import type { ScreenProps } from '../../app/routes'
 import { Clock } from '../../ui/Clock'
 import { ProblemScreen, Skeleton, SkeletonRow, SkeletonText } from '../../ui/States'
-import { problemWords, statusOf } from '../../ui/problemWords'
+import { problemWords, statusOf, titleGoneWords } from '../../ui/problemWords'
 import { RequestDialog, type RequestTarget } from '../requests/RequestDialog'
 import { useNow } from '../live/clock'
 import { Backdrop, RelatedSection, NoticeBanner } from './DetailParts'
@@ -90,6 +90,8 @@ function ShowLoading() {
 }
 
 function LoadProblem({ error, onRetry, onBack }: { error: unknown; onRetry(): void; onBack(): void }) {
+  const gone = titleGoneWords(error, 'show')
+  if (gone) return <div className="dt-page"><ProblemScreen title={gone.title} actions={[{ id: 'back', label: 'Back', onPress: onBack }]}>{gone.body}</ProblemScreen></div>
   const words = problemWords(error)
   return <div className="dt-page"><ProblemScreen title="Couldn’t load this show" actions={[
     { id: 'retry', label: 'Try again', onPress: onRetry }, { id: 'back', label: 'Back', onPress: onBack },

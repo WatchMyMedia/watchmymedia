@@ -216,6 +216,7 @@ export function Stepper({ steps, current, stepHref }: { steps: readonly FlowStep
               <span>
                 <span className="sr-only">{state === 'done' ? 'Done: ' : state === 'now' ? 'Current: ' : ''}</span>
                 {label}
+                {step.note && <small className="block text-[11.5px] font-normal text-neutral-500">{step.note}</small>}
                 {step.guarded && <GuardedStepNote />}
               </span>
             </li>

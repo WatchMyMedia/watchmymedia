@@ -17,4 +17,10 @@ describe('drafts', () => {
     expect(shouldAskToLeave(true, '/settings/plex/link/people', '/settings/plex/link/people/')).toBe(false)
     expect(shouldAskToLeave(false, '/a', '/b')).toBe(false)
   })
+  it('lets a flow move between its own steps, and asks when it is left', () => {
+    const within = '/settings/users/4/watch/setup'
+    expect(shouldAskToLeave(true, `${within}/folders`, `${within}/quality`, within)).toBe(false)
+    expect(shouldAskToLeave(true, `${within}/folders`, '/settings/users/4', within)).toBe(true)
+    expect(shouldAskToLeave(true, `${within}/folders`, `${within}x/quality`, within)).toBe(true)
+  })
 })

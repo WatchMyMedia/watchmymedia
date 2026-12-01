@@ -34,10 +34,13 @@ export type Problem =
   | 'sign-in-check-over-quota'
   /** 403: confirm it's you first. */
   | 'confirm-password'
+  /** 409: another admin saved a person's limits after these were opened. */
+  | 'limits-changed'
 
 const KNOWN: ReadonlySet<string> = new Set<Problem>([
   'passkey-unknown', 'passkey-refused', 'passkey-ceremony-gone', 'passkeys-off', 'passkey-limit', 'passkey-taken', 'passkey-not-verified',
   'passkey-address', 'passkey-browser-only', 'sign-in-check-failed', 'sign-in-check-unavailable', 'sign-in-check-over-quota', 'confirm-password',
+  'limits-changed',
 ])
 
 /** The problem a refusal names, or undefined for none, another error, or a type this page doesn't know. */

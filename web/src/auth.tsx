@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api, UNAUTHORIZED_EVENT, unwrap } from './api/client'
+import { onAccessChanged } from './api/events'
 import { AuthContext, type AuthState, type User } from './authContext'
 import { PasswordConfirmationHost } from './components/ConfirmPasswordDialog'
 import { changeAuthScope } from './lib/authScope'
@@ -38,9 +39,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void refresh()
     }
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+    // An admin changed what this person can watch: their highest quality comes with the status.
+    const offAccess = onAccessChanged(() => void refresh())
     return () => {
       window.clearTimeout(t)
       window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+      offAccess()
     }
   }, [refresh])
 

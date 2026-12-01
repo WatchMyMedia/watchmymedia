@@ -88,5 +88,11 @@ export function automaticStepNote(was: string | undefined, now: string): string 
 
 export const SLOW_CONNECTION_NOTE = 'Your connection is too slow to play this smoothly.'
 export const STOPPED_BY_ADMIN = 'Playback was stopped by the server’s admin.'
+/**
+ * A play whose title isn't there any more: removed, or hidden from this
+ * person by an admin's limits, which the server answers alike. The words
+ * are the server's own for that stop, so the two never read differently.
+ */
+export const GONE_MESSAGE = 'This title isn’t available any more.'
 export const SUBTITLE_FAILED_NOTE = 'Couldn’t load a subtitle. The video will keep playing.'
 export const AUTOMATIC_SUBTITLE_FAILED = 'Couldn’t get an automatic subtitle. Video will keep playing; choose a subtitle in the player or try again later.'

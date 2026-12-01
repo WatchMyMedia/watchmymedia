@@ -55,6 +55,20 @@ export function onPlayStopped(fn: (e: ActivityStopped) => void): () => void {
 
 const libraryListeners = new Set<(reason: 'changed' | 'reopened') => void>()
 
+const accessListeners = new Set<() => void>()
+
+/**
+ * Calls fn when what this person can see changed (a library.changed that
+ * names no library: an admin saved their limits); returns the unsubscribe
+ * function. Their highest quality may have changed with it.
+ */
+export function onAccessChanged(fn: () => void): () => void {
+  accessListeners.add(fn)
+  return () => {
+    accessListeners.delete(fn)
+  }
+}
+
 /**
  * Calls fn whenever a library's contents change (library.changed), and when
  * the stream comes back after a drop, which may have hidden one; returns the
@@ -101,7 +115,10 @@ function connect(qc: QueryClient) {
     'match.finished': (r: MatchFinished) =>
       set({ matches: without(state.matches, r.libraryId), lastMatch: { ...state.lastMatch, [r.libraryId]: { finished: r, at: Date.now() } } }),
     // New episodes are checked for a while after the last change.
-    'library.changed': () => libraryListeners.forEach((l) => l('changed')),
+    'library.changed': (e: { libraryId?: number }) => {
+      libraryListeners.forEach((l) => l('changed'))
+      if (!e.libraryId) accessListeners.forEach((l) => l())
+    },
     'activity.stopped': (e: ActivityStopped) => stopListeners.forEach((l) => l(e)),
   } as Record<string, ((data: never) => void) | undefined>
   // Then what each event refetches, from the table the TV app shares.
