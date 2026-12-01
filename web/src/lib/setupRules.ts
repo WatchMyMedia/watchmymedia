@@ -88,6 +88,17 @@ export function sourcesNext(saved: LibraryType[], drafts: FolderDrafts, tunerSav
   return { toAdd, plan, label, enabled: plan.canContinue }
 }
 
+/**
+ * The Done step's first line. Scan progress is Library status, in the
+ * account menu, as Home says too: there has been no ⟳ button since 2.2.0.
+ */
+export function setupDoneLine(hasLibraries: boolean, tmdbConfigured: boolean | undefined) {
+  if (!hasLibraries) return 'Your server opens on Live TV. Add movie or TV folders any time in Settings › Libraries; setup won’t ask again.'
+  return tmdbConfigured
+    ? 'Your folders are saved. Titles and posters appear as your files are scanned. Library status in your account menu says how the scan is going.'
+    : 'Your folders are saved. You can watch files now and add posters and title details later.'
+}
+
 /** Said under Next when adding a folder failed, so the way on is clear. */
 export function addFailedHint(added: LibraryType[], failed: LibraryType) {
   const fix = `Fix the ${libraryLabel(failed)} folder, or clear it to carry on without one.`

@@ -10,7 +10,7 @@ import { Panel, secondaryButton } from '../components/SettingsPanel'
 import { libraryRefusal } from '../lib/librariesSettings'
 import { foldersOf } from '../lib/libraryFolders'
 import { liveTVSetupPlan, type LiveSetupStep } from '../lib/liveTVSettingsRules'
-import { addFailedHint, folderFailedHint, libraryLabel, libraryTypes, readDrafts, samePath, setupStep, setupWork, sourcesNext, writeDrafts, type FolderDraft, type FolderDrafts, type LibraryType } from '../lib/setupRules'
+import { addFailedHint, folderFailedHint, libraryLabel, libraryTypes, readDrafts, samePath, setupDoneLine, setupStep, setupWork, sourcesNext, writeDrafts, type FolderDraft, type FolderDrafts, type LibraryType } from '../lib/setupRules'
 import { SetupTuner } from './settings/liveTV/AddTuner'
 import { FolderField } from './settings/libraries/FolderField'
 import { useFolderCheck } from './settings/libraries/useFolderCheck'
@@ -251,9 +251,7 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
         <section className="space-y-6">
           <h2 className="text-2xl font-semibold">Your server is ready</h2>
           <p className="text-neutral-300">
-            {plan.hasLibraries
-              ? settings.data?.tmdbConfigured ? 'Your folders are saved. Titles and posters appear as your files are scanned. Check progress with the ⟳ button.' : 'Your folders are saved. You can watch files now and add posters and title details later.'
-              : 'Your server opens on Live TV. Add movie or TV folders any time in Settings › Libraries; setup won’t ask again.'}
+            {setupDoneLine(plan.hasLibraries, settings.data?.tmdbConfigured)}
             {' '}Backups run nightly and can be changed in Settings.
           </p>
           {plan.hasLibraries && settings.data && !settings.data.tmdbConfigured && <div className="space-y-3 rounded-lg border border-warn/40 bg-warn/10 p-4">
