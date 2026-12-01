@@ -14,7 +14,7 @@ Tizen 9.0 with Chrome 120. It matches the Android TV app's features, Live TV
 included.
 It needs a server at API level 32 or newer (WatchMyMedia 1.8.0). It has
 been signed with a Samsung certificate and run on that TV (below). Its first
-version, 1.0.0, went to Samsung's review on 2026-11-20. This code is 2.5.0
+version, 1.0.0, went to Samsung's review on 2026-11-20. This code is 2.6.0
 (`platform/samsung/public/config.xml`): 2.0.0 added several servers, 2.1.0 added watchlists,
 which need a server at API level 33 (WatchMyMedia 2.1.0), 2.2.0 redraws
 the app for the couch, with people, Remove from Continue watching and one card
@@ -22,7 +22,9 @@ a title across servers, which need API level 34 (WatchMyMedia 2.2.0), 2.3.0 adds
 dialogue, Reduce loud sounds, subtitle timing and the person's subtitle size, which need API
 level 35 (WatchMyMedia 2.3.0), 2.4.0 adds More to watch under Home's first card, on any
 server, with another server's titles in rows this one has nothing in from WatchMyMedia 2.4.0,
-and 2.5.0 offers each of an episode's versions under More, on any server. It goes
+2.5.0 offers each of an episode's versions under More, on any server, and 2.6.0 follows what
+an admin lets a person watch: its quality lists stop at the person's highest quality, which
+needs API level 38 (WatchMyMedia 2.6.0), and a title that leaves the server says so. It goes
 to Samsung once 1.0.0 is approved.
 
 ### Where it stands
@@ -98,7 +100,7 @@ certificate.
 The LG TV app: a packaged webOS web app for 2024 and later LG TVs (webOS 24,
 whose web engine is Chromium 108), the same app as Samsung's with LG's
 half. It needs the same servers. Its store identity is `appinfo.json`'s id,
-`media.watchmy.client` (`platform/lg/public/appinfo.json`), at 2.5.0 with
+`media.watchmy.client` (`platform/lg/public/appinfo.json`), at 2.6.0 with
 the Samsung app.
 
 ### Where it stands
