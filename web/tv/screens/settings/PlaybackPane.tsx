@@ -7,8 +7,8 @@ import { skipModeOf } from '../../../src/lib/youSettings'
 import { setLocalSettings, useLocalSettings } from '../../app/localSettings'
 import { useSession } from '../../app/hooks'
 import { from35 } from '../../session/features'
-import { SUBTITLE_PX } from '../../player'
-import { setDefaultQuality, useDefaultQuality } from './defaultQuality'
+import { qualitiesWithin, SUBTITLE_PX } from '../../player'
+import { setDefaultQuality, useDefaultQuality, useQualityCap } from './defaultQuality'
 import { AccountNotLoaded, ChoicePanel } from './Panels'
 import { usePreferenceSaves } from './saves'
 import type { PaneProps } from './SettingsScreen'
@@ -32,6 +32,8 @@ export function PlaybackPane({ first }: PaneProps) {
   const session = useSession()
   const apiLevel = session.server.apiLevel
   const quality = useDefaultQuality(apiLevel)
+  // Nothing above the person's highest quality, when an admin has limited it.
+  const choices = qualitiesWithin(qualitiesFor(apiLevel), useQualityCap())
   const { subtitleSize } = useLocalSettings()
   const prefs = useQuery(preferencesQuery)
   const capabilities = useQuery(liveTVCapabilitiesQuery)
@@ -64,8 +66,8 @@ export function PlaybackPane({ first }: PaneProps) {
       onPress={saves.press('lead', () => setPanel({ kind: 'lead' }))}/>}
 
     {panel?.kind === 'quality' && <ChoicePanel idPrefix="choice/quality" title="Default quality" context="Playback · on this TV" onClose={close}
-      choices={qualitiesFor(apiLevel).map((q) => ({ value: q.id, label: q.label, detail: qualityDescription(q.id) }))} value={quality.id}
-      onChoose={(v) => { const q = qualitiesFor(apiLevel).find((x) => x.id === v); if (q) setDefaultQuality(q) }}
+      choices={choices.map((q) => ({ value: q.id, label: q.label, detail: qualityDescription(q.id) }))} value={quality.id}
+      onChoose={(v) => { const q = choices.find((x) => x.id === v); if (q) setDefaultQuality(q) }}
       note="The player’s Quality button changes it for one video."/>}
     {panel?.kind === 'size' && <ChoicePanel idPrefix="choice/size" title="Subtitle size" context="Playback · on this TV" onClose={close} keepOpen
       choices={SUBTITLE_SIZES.map((s) => ({ value: s.id, label: s.label }))} value={subtitleSize} onChoose={(v) => setLocalSettings({ subtitleSize: v })}>
