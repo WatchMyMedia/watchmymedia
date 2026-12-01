@@ -153,6 +153,20 @@ import WMMModel
         #expect(model.all.isEmpty)
         #expect(model.summary == "None")
     }
+
+    /// Settings › Downloads › Quality stops at the person's highest quality,
+    /// and a saved step above it reads as the one under it.
+    @Test func theQualitySettingStopsAtThePersonsQuality() {
+        let downloads = FakeDownloadRepository()
+        downloads.setQuality(.p1080)
+        let model = DownloadsModel(downloads: downloads, navigator: Navigator(), qualityCap: { .hd })
+        #expect(model.qualities == [.original, .p720, .p480])
+        #expect(model.quality == .p720)
+        #expect(model.settings.quality == .p1080, "the saved choice stays")
+        let any = DownloadsModel(downloads: downloads, navigator: Navigator())
+        #expect(any.qualities == DownloadQuality.allCases)
+        #expect(any.quality == .p1080)
+    }
 }
 
 @MainActor

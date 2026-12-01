@@ -34,11 +34,15 @@ public final class DownloadsModel {
     @ObservationIgnored private let navigator: Navigator
     /// "iPhone", "iPad".
     public let device: String
+    /// The person's highest quality on the server in use (``AppServices/qualityCap``); nil for any.
+    @ObservationIgnored private let qualityCap: @MainActor () -> StreamQuality?
 
-    public init(downloads: any DownloadRepository, navigator: Navigator, device: String = "iPhone") {
+    public init(downloads: any DownloadRepository, navigator: Navigator, device: String = "iPhone",
+                qualityCap: @escaping @MainActor () -> StreamQuality? = { nil }) {
         self.downloads = downloads
         self.navigator = navigator
         self.device = device
+        self.qualityCap = qualityCap
     }
 
     public var enabled: Bool { downloads.enabled }
@@ -165,6 +169,13 @@ public final class DownloadsModel {
     }
 
     // MARK: Settings
+
+    /// Settings › Downloads › Quality: nothing above the person's highest quality.
+    public var qualities: [DownloadQuality] { DownloadQuality.offered(cap: qualityCap()) }
+
+    /// The quality new downloads take: a saved step above the person's
+    /// highest quality reads as the one under it, and the saved choice stays.
+    public var quality: DownloadQuality { settings.quality.within(qualityCap()) }
 
     public func setQuality(_ quality: DownloadQuality) { downloads.setQuality(quality) }
 

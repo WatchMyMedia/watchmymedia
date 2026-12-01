@@ -16,7 +16,8 @@ struct DownloadsScreen: View {
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
-        DownloadsView(model: DownloadsModel(downloads: services.downloads, navigator: navigator, device: downloadsDevice(services.client)))
+        DownloadsView(model: DownloadsModel(downloads: services.downloads, navigator: navigator, device: downloadsDevice(services.client),
+                                            qualityCap: { services.qualityCap }))
     }
 }
 
@@ -174,8 +175,8 @@ private struct DownloadsView: View {
 
     private var settings: some View {
         Section {
-            Picker(selection: Binding(get: { model.settings.quality }, set: { model.setQuality($0) })) {
-                ForEach(DownloadQuality.allCases, id: \.self) { q in
+            Picker(selection: Binding(get: { model.quality }, set: { model.setQuality($0) })) {
+                ForEach(model.qualities, id: \.self) { q in
                     Text(q.label).tag(q)
                 }
             } label: {
