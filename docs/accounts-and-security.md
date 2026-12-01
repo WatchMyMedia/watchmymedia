@@ -142,10 +142,14 @@ one more way in: every account keeps its password.
 
 Admins can open every Server page over HTTPS. Away from the trusted networks,
 WatchMyMedia asks for the admin's password again before adding an admin, resetting a
-password or deleting an account; making or downloading a backup; changing sign-in
-protection; adding a library or moving its folder; signing in to Plex or connecting or
-disconnecting a Plex server; adding, testing or moving a tuner; and connecting, changing,
-testing or removing Radarr, Sonarr or Seerr.
+password, removing someone's passkeys or deleting an account; saving or removing
+someone's limits, or allowing or hiding a title for them; making or downloading a
+backup; changing sign-in protection or the remote upload limit, or turning admin
+settings away from home off; adding or removing a library, changing its folder, or
+adding, moving or removing one of its folders; signing in to Plex or connecting or
+disconnecting a Plex server; adding, testing, moving or removing a tuner; and
+connecting, changing, testing or removing Radarr, Sonarr or Seerr. **Settings ›
+Security** lists the same while admin settings away from home are on.
 
 Confirmation lasts ten minutes for that sign-in alone. A restart forgets it, and several
 wrong passwords trigger the sign-in throttle. Over plain HTTP away from home, admins can
