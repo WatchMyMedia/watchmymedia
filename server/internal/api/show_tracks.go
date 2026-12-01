@@ -47,9 +47,9 @@ func registerShowTracks(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			show, err := deps.Queries.GetShow(ctx, in.ID)
+			show, err := writableShow(ctx, deps, in.ID)
 			if err != nil {
-				return nil, notFound(err, "show not found")
+				return nil, err
 			}
 			audio, err := trackLanguage(in.Body.AudioLanguage, "audio")
 			if err != nil {
@@ -97,9 +97,9 @@ func registerShowTracks(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		show, err := deps.Queries.GetShow(ctx, in.ID)
+		show, err := writableShow(ctx, deps, in.ID)
 		if err != nil {
-			return nil, notFound(err, "show not found")
+			return nil, err
 		}
 		return nil, deps.Queries.DeleteShowTrackChoice(ctx, db.DeleteShowTrackChoiceParams{UserID: u.ID, TmdbID: show.TmdbID})
 	})

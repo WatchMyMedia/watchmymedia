@@ -214,8 +214,15 @@ type HealthOutput struct {
 // getLibraryFolderRemoval; planLibraryFolderMove and moveLibraryFolders,
 // which move folders between libraries and so combine libraries of one
 // type, a title both have becoming one; and ScanFailed.folder. A file's
-// relativePath is from the folder it is in.
-const APILevel = 37
+// relativePath is from the folder it is in. 38 lets an admin limit what a
+// person can watch by folder, quality, rating and title by name:
+// getUserLimits, checkUserLimits, saveUserLimits, removeUserLimits and
+// setUserLimitTitle; Account.limits in listUsers; createUser's limits;
+// getMovieViewers and getShowViewers; the X-View-As header on an admin's
+// reads; and User.maxQuality on getMe and the auth status, the highest
+// quality the person can play. A title outside someone's limits is absent
+// for them on every route, and their Live TV follows their own switch.
+const APILevel = 38
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

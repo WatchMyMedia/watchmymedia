@@ -15,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/netguard"
@@ -59,7 +60,7 @@ func offlineFetch(w http.ResponseWriter, r *http.Request, deps Deps) (offlineMed
 	if !may {
 		revokeForAccess(ctx, deps, u.ID)
 	}
-	st, err := offlineState(ctx, deps.Queries, rec, may)
+	st, err := offlineState(ctx, deps.Queries, rec, may, access.From(ctx))
 	if err != nil {
 		http.Error(w, "download failed", http.StatusInternalServerError)
 		return offlineMedia{}, false

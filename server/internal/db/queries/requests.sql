@@ -118,3 +118,25 @@ CROSS JOIN episode_files ef ON ef.episode_id = e.id
 CROSS JOIN media_files f ON f.id = ef.media_file_id AND f.status = 'present'
 WHERE e.show_id = ?
 LIMIT 3;
+
+-- name: ListLibraryMovieCopiesByTMDB :many
+-- Every library's copy with a present file of some movies, by TMDB id,
+-- lowest first: what tells a title someone with limits can't see from one
+-- the library doesn't have, when they search for something to request.
+SELECT m.id, m.tmdb_id
+FROM movies m INDEXED BY movies_tmdb_idx
+WHERE m.tmdb_id IN (sqlc.slice(tmdb_ids))
+  AND EXISTS (SELECT 1 FROM media_files f WHERE f.movie_id = m.id AND f.status = 'present')
+ORDER BY m.id;
+
+-- name: ListLibraryShowCopiesByTMDB :many
+-- ListLibraryMovieCopiesByTMDB for shows: a copy with an episode with a
+-- present file.
+SELECT s.id, s.tmdb_id
+FROM shows s INDEXED BY shows_tmdb_idx
+WHERE s.tmdb_id IN (sqlc.slice(tmdb_ids))
+  AND EXISTS (SELECT 1 FROM episodes e
+      CROSS JOIN episode_files ef ON ef.episode_id = e.id
+      CROSS JOIN media_files f ON f.id = ef.media_file_id
+      WHERE e.show_id = s.id AND f.status = 'present')
+ORDER BY s.id;

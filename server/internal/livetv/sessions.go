@@ -479,6 +479,26 @@ func (m *Sessions) StopMatching(source, channel, reason string) {
 		<-s.done
 	}
 }
+
+// StopUser stops one person's sessions, as when their own Live TV switch
+// is turned off.
+func (m *Sessions) StopUser(userID int64, reason string) {
+	m.mu.Lock()
+	var items []*session
+	for _, s := range m.items {
+		if s.owner.UserID == userID {
+			items = append(items, s)
+		}
+	}
+	m.mu.Unlock()
+	for _, s := range items {
+		m.stop(s, reason)
+	}
+	for _, s := range items {
+		<-s.done
+	}
+}
+
 func (m *Sessions) Activity(owner Owner, admin bool) []SessionView {
 	m.mu.Lock()
 	defer m.mu.Unlock()

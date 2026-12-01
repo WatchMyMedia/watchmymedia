@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/api"
 	"watchmymedia/server/internal/artwork"
@@ -259,6 +260,14 @@ func serve() error {
 		Bus: bus, Log: log, Disabled: !cfg.Lists.Enabled, Changed: api.ListsChangedPublisher(bus)})
 	listsDone := make(chan struct{})
 	go func() { defer close(listsDone); listService.Run(ctx) }()
+	// What each person with limits can see is worked out again at start,
+	// the safety net for anything changed while the server was off, and
+	// after every scan, match and change of folders.
+	limits := access.New(queries, conn, log)
+	if err := limits.RebuildAll(ctx); err != nil {
+		log.Warn("limits: working out what people can see failed", "err", err)
+	}
+	go limits.Watch(ctx, bus, 2*time.Second)
 	imageBase := cfg.TMDB.ImageBaseURL
 	if imageBase == "" {
 		imageBase = tmdb.DefaultImageBaseURL
@@ -487,7 +496,7 @@ func serve() error {
 		HSTS:   cfg.Auth.SecureCookies, Activity: tracker, Discovery: discoveryDep(advertiser), Challenge: bot,
 		Cast: api.CastOptions{Enabled: cfg.Cast.Enabled, AppID: cfg.Cast.AppID, URL: cfg.Cast.URL, ReceiverOrigins: cfg.Cast.ReceiverOrigins,
 			Host: cfg.Host, Port: cfg.Port},
-		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService})
+		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService, Access: limits})
 	log.Info("network", "trusted_proxies", cfg.Network.TrustedProxies, "admin_networks", cfg.Network.AdminNetworks, "secure_cookies", cfg.Auth.SecureCookies)
 	check := "off"
 	if p, _, _ := bot.Keys(); p != nil {

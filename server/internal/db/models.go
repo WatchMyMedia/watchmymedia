@@ -933,11 +933,45 @@ type User struct {
 	SeerrUserID   *int64 `json:"seerr_user_id"`
 }
 
+type UserLimit struct {
+	UserID       int64   `json:"user_id"`
+	AllFolders   int64   `json:"all_folders"`
+	MaxQuality   string  `json:"max_quality"`
+	ConvertAbove int64   `json:"convert_above"`
+	RatingBand   string  `json:"rating_band"`
+	MovieRatings *string `json:"movie_ratings"`
+	ShowRatings  *string `json:"show_ratings"`
+	HideUnrated  int64   `json:"hide_unrated"`
+	LiveTv       int64   `json:"live_tv"`
+	Version      int64   `json:"version"`
+	SavedBy      *int64  `json:"saved_by"`
+	SavedAt      string  `json:"saved_at"`
+}
+
+type UserLimitFolder struct {
+	UserID   int64 `json:"user_id"`
+	FolderID int64 `json:"folder_id"`
+	Allowed  int64 `json:"allowed"`
+}
+
+type UserLimitTitle struct {
+	UserID int64  `json:"user_id"`
+	Kind   string `json:"kind"`
+	TmdbID int64  `json:"tmdb_id"`
+	Allow  int64  `json:"allow"`
+}
+
 type UserPreference struct {
 	UserID    int64  `json:"user_id"`
 	Key       string `json:"key"`
 	Value     string `json:"value"`
 	UpdatedAt string `json:"updated_at"`
+}
+
+type UserVisibleTitle struct {
+	UserID int64  `json:"user_id"`
+	Kind   string `json:"kind"`
+	ItemID int64  `json:"item_id"`
 }
 
 type WatchGuard struct {

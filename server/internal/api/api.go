@@ -21,6 +21,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/artwork"
 	"watchmymedia/server/internal/auth"
@@ -151,6 +152,8 @@ type Deps struct {
 	// Lists makes the lists rows come from and fetches them
 	// again; nil makes one that doesn't run its refresh job.
 	Lists *lists.Service
+	// Access decides what each person with limits can see; nil makes one.
+	Access *access.Service
 	// listsState keeps the list routes' caches.
 	listsState *listsState
 	// automaticSubtitles binds opt-in work to the exact sign-in and play.
@@ -192,6 +195,9 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	if deps.Offline == nil {
 		deps.Offline = offline.NewTransfers(nil)
 	}
+	if deps.Access == nil && deps.Queries != nil && deps.Conn != nil {
+		deps.Access = access.New(deps.Queries, deps.Conn, deps.Log)
+	}
 	if deps.listsState == nil {
 		deps.listsState = newListsState()
 	}
@@ -224,6 +230,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 			cast = castRoute
 		}
 		r.Use(deps.Auth.Middleware(exemptPath, mediaPath, cast, offlineRoute))
+		r.Use(viewerMiddleware(deps))
 	}
 	if deps.Upload != nil {
 		r.Use(uploadMiddleware(deps.Upload))
@@ -244,6 +251,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	h := humachi.New(r, cfg)
 	registerSystem(h, deps)
 	registerAuth(h, deps)
+	registerLimits(h, deps)
 	registerPasskeys(h, deps)
 	registerCast(h, deps)
 	registerPairing(h, deps)

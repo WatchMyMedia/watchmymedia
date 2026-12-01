@@ -13,6 +13,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/challenge"
@@ -143,6 +144,8 @@ type Account struct {
 	RecordHistory bool  `json:"recordHistory" doc:"Plays are kept in history; off, they show only in Now playing."`
 	SeerrUserID   int64 `json:"seerrUserId,omitempty" required:"false" doc:"The Seerr user this person requests as; absent when not linked."`
 	Passkeys      int64 `json:"passkeys,omitempty" required:"false" doc:"How many passkeys this person has, at every address. Absent when none."`
+	// Limits is what the person can watch, in a line; absent without limits.
+	Limits *LimitSummary `json:"limits,omitempty" required:"false" doc:"What the person can watch, when an admin has limited it (getUserLimits has the whole of it). Absent: no limits."`
 }
 
 type AccountOutput struct{ Body Account }
@@ -170,6 +173,9 @@ type CreateUserInput struct {
 		Name     string `json:"name" minLength:"1" maxLength:"64"`
 		Password string `json:"password" minLength:"8" maxLength:"256"`
 		IsAdmin  bool   `json:"isAdmin" required:"false"`
+		// Limits exist from the account's first moment, so a new person
+		// never sees more than they should, even briefly.
+		Limits *UserLimits `json:"limits,omitempty" required:"false" doc:"What the new person can watch (not for an admin). Absent: no limits."`
 	}
 }
 
@@ -238,6 +244,10 @@ func adminOp(api huma.API, op huma.Operation) huma.Operation {
 	}
 	op.Metadata[adminOnly] = true
 	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
+		if access.SeenAs(ctx.Context()) != 0 {
+			_ = huma.WriteErr(api, ctx, http.StatusForbidden, "admin settings are off while seeing the server as someone else")
+			return
+		}
 		if _, err := requireAdmin(ctx.Context()); err != nil {
 			status := http.StatusForbidden
 			if se, ok := errors.AsType[huma.StatusError](err); ok {
@@ -349,6 +359,7 @@ func registerAuth(h huma.API, deps Deps) {
 		}
 		out.Body.SetupRequired = need
 		if u, ok := auth.UserFrom(ctx); ok {
+			u.MaxQuality = access.From(ctx).MaxQuality()
 			out.Body.User = &u
 			confirmed, ok := deps.Auth.Confirmation(u)
 			if ok {
@@ -589,6 +600,7 @@ func registerAuth(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		u.MaxQuality = access.From(ctx).MaxQuality()
 		return &struct{ Body auth.User }{Body: u}, nil
 	})
 
@@ -645,10 +657,15 @@ func registerAuth(h huma.API, deps Deps) {
 		for _, c := range counts {
 			keys[c.UserID] = c.Passkeys
 		}
+		summaries, err := limitSummaries(ctx, deps)
+		if err != nil {
+			return nil, err
+		}
 		out := &UserListOutput{Body: UserList{Items: make([]Account, 0, len(rows))}}
 		for _, r := range rows {
 			a := accountFromDB(r)
 			a.Passkeys = keys[r.ID]
+			a.Limits = summaries[r.ID]
 			out.Body.Items = append(out.Body.Items, a)
 		}
 		return out, nil
@@ -737,10 +754,35 @@ func registerAuth(h huma.API, deps Deps) {
 			if err := requireConfirmed(ctx, deps, "createUser", nil); err != nil {
 				return nil, err
 			}
+			if in.Body.Limits != nil {
+				return nil, huma.Error422UnprocessableEntity("admins can't be limited: an admin manages everything")
+			}
+		}
+		var limits *access.Limits
+		if in.Body.Limits != nil {
+			var err error
+			if limits, err = readLimits(ctx, deps, *in.Body.Limits); err != nil {
+				return nil, err
+			}
+			if err := foldersExist(ctx, deps, limits); err != nil {
+				return nil, err
+			}
 		}
 		u, err := deps.Auth.CreateUser(ctx, in.Body.Name, in.Body.Password, in.Body.IsAdmin)
 		if err != nil {
 			return nil, inputError(err)
+		}
+		if limits != nil {
+			me, err := currentUser(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := deps.Access.Save(ctx, u.ID, me.ID, limits, 0); err != nil {
+				// The account must not exist without the limits it was
+				// made with.
+				_ = deps.Auth.DeleteUser(ctx, u.ID)
+				return nil, limitsSaveError(err)
+			}
 		}
 		setAdminAuditTarget(ctx, u.ID)
 		return &CreateUserOutput{Status: http.StatusCreated, Body: u}, nil
@@ -763,6 +805,9 @@ func registerAuth(h huma.API, deps Deps) {
 		}
 		if me.ID == in.ID {
 			return nil, huma.Error409Conflict("you cannot delete your own account")
+		}
+		if deps.Access != nil {
+			defer deps.Access.Forget(in.ID)
 		}
 		if _, err := deps.Queries.GetUser(ctx, in.ID); err != nil {
 			return nil, notFound(err, "user not found")

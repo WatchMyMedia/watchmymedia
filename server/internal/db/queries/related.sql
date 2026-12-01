@@ -149,20 +149,28 @@ SELECT * FROM tmdb_collections WHERE id = ?;
 -- name: ListLibraryCollections :many
 -- A library's collections with two of their movies or more with a present
 -- file, with what TMDB lists in each when it is kept, and the first film's
--- picture for one without its own.
+-- picture for one without its own. viewer is a person with limits, for whom
+-- only the movies they can see count, give a picture or make two; 0 is
+-- everyone else.
 SELECT m.collection_id, CAST(MAX(m.collection_name) AS TEXT) AS collection_name, COUNT(*) AS movies,
     MIN(m.year) AS first_year, MAX(m.year) AS last_year,
     (SELECT m2.poster_path FROM movies m2 INDEXED BY movies_collection_idx
         WHERE m2.collection_id = m.collection_id AND m2.library_id = m.library_id
+          AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+               WHERE v.user_id = sqlc.arg(viewer) AND v.kind = 'movie' AND v.item_id = m2.id))
         ORDER BY m2.release_date, m2.id LIMIT 1) AS first_poster_path,
     (SELECT m2.backdrop_path FROM movies m2 INDEXED BY movies_collection_idx
         WHERE m2.collection_id = m.collection_id AND m2.library_id = m.library_id
+          AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+               WHERE v.user_id = sqlc.arg(viewer) AND v.kind = 'movie' AND v.item_id = m2.id))
         ORDER BY m2.release_date, m2.id LIMIT 1) AS first_backdrop_path,
     c.name AS tmdb_name, c.poster_path, c.backdrop_path, c.parts
 FROM movies m INDEXED BY movies_collection_idx
 LEFT JOIN tmdb_collections c ON c.id = m.collection_id
 WHERE m.collection_id IS NOT NULL AND m.library_id = sqlc.arg(library_id)
   AND EXISTS (SELECT 1 FROM media_files f WHERE f.movie_id = m.id AND f.status = 'present')
+  AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+       WHERE v.user_id = sqlc.arg(viewer) AND v.kind = 'movie' AND v.item_id = m.id))
 GROUP BY m.collection_id
 HAVING COUNT(*) >= 2;
 

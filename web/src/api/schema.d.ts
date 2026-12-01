@@ -2690,6 +2690,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/movies/{id}/viewers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who can watch a movie (admin)
+         * @description Everyone on the server, whether they can watch the movie, and why.
+         */
+        get: operations["getMovieViewers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/offline/downloads": {
         parameters: {
             query?: never;
@@ -3935,6 +3955,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shows/{id}/viewers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who can watch a show (admin)
+         * @description Everyone on the server, whether they can watch the show, and why.
+         */
+        get: operations["getShowViewers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shows/{id}/watched": {
         parameters: {
             query?: never;
@@ -4070,6 +4110,74 @@ export interface paths {
         patch: operations["updateUser"];
         trace?: never;
     };
+    "/api/users/{id}/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a person can watch (admin)
+         * @description Their limits (absent for none), every library folder with whether they can watch from it, and how much of the library they can see.
+         */
+        get: operations["getUserLimits"];
+        /**
+         * Set what a person can watch (admin)
+         * @description Replaces the person's limits. Applies at once on every device: plays of titles now hidden stop, their downloads are removed at the device's next sync, and they leave Continue watching with their place kept. Send the version you opened; a save from an older one is refused (limits-changed). Away from trusted networks requires HTTPS and password confirmation.
+         */
+        put: operations["saveUserLimits"];
+        post?: never;
+        /**
+         * Remove a person's limits (admin)
+         * @description They see the whole library again, on every device. Away from trusted networks requires HTTPS and password confirmation.
+         */
+        delete: operations["removeUserLimits"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{id}/limits/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check limits before saving them (admin)
+         * @description A dry run: what the limits would leave after each part, each band and quality, the titles at the line, what saving would stop, and what is wrong. Changes nothing and never asks for the password. Use id 0 for a person not added yet.
+         */
+        post: operations["checkUserLimits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{id}/limits/titles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Allow or hide one title for a person (admin)
+         * @description Allows or hides a movie or show by its TMDB id, or clears that so its rating decides. A person without limits gets limits of that one title. Applies at once, as saving limits does. Away from trusted networks requires HTTPS and password confirmation.
+         */
+        put: operations["setUserLimitTitle"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users/{id}/passkeys": {
         parameters: {
             query?: never;
@@ -4177,6 +4285,10 @@ export interface components {
             /** Format: int64 */
             id: number;
             isAdmin: boolean;
+            /** @description What the person can watch, when an admin has limited it (getUserLimits has the whole of it). Absent: no limits. */
+            limits?: components["schemas"]["LimitSummary"];
+            /** @description The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any. */
+            maxQuality?: string;
             name: string;
             /**
              * Format: int64
@@ -5266,6 +5378,8 @@ export interface components {
         };
         CreateUserInputBody: {
             isAdmin?: boolean;
+            /** @description What the new person can watch (not for an admin). Absent: no limits. */
+            limits?: components["schemas"]["UserLimits"];
             name: string;
             password: string;
         };
@@ -6363,6 +6477,159 @@ export interface components {
             recentlyReleased: components["schemas"]["BrowseItem"][];
             /** @description With arranged=true: the library screen's rows in the person's order, and the three arrays above are empty. From API level 22. */
             rows?: components["schemas"]["ScreenRow"][];
+        };
+        LimitBand: {
+            /** @description littleKids, olderKids, teens, or none for no rating limit. */
+            band: string;
+            counts: components["schemas"]["LimitCounts"];
+            movieRatings: string[];
+            showRatings: string[];
+        };
+        LimitCounts: {
+            /** Format: int64 */
+            episodes: number;
+            /** Format: int64 */
+            movies: number;
+            /** Format: int64 */
+            shows: number;
+        };
+        LimitFolder: {
+            /** @description The person can watch from it. */
+            allowed: boolean;
+            /** Format: int64 */
+            files: number;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            libraryId: number;
+            libraryName: string;
+            /** @description movie or tv */
+            libraryType: string;
+            /** Format: int64 */
+            movies: number;
+            path: string;
+            /** Format: int64 */
+            shows: number;
+            /** @description Added since the person's folders were chosen: kept back until an admin decides. */
+            undecided?: boolean;
+        };
+        LimitProblem: {
+            /** @description noFolders (folders chosen, none ticked), folderGone (a ticked folder no longer exists), titleGone (a title by name is no longer in the library), nothingVisible (the person would see nothing). A plain string: show message for codes you don't know. */
+            code: string;
+            message: string;
+        };
+        LimitQuality: {
+            counts: components["schemas"]["LimitCounts"];
+            /** @description SD, 720p, 1080p, 4K, or any for no limit. */
+            quality: string;
+        };
+        LimitStops: {
+            /**
+             * Format: int64
+             * @description Titles that would leave Continue watching, their place kept.
+             */
+            continueWatching: number;
+            /**
+             * Format: int64
+             * @description Downloads of titles that would be hidden, removed from the device at its next sync.
+             */
+            downloads: number;
+            /**
+             * Format: int64
+             * @description Plays of titles that would be hidden, which stop on save.
+             */
+            plays: number;
+        };
+        LimitSummary: {
+            allFolders: boolean;
+            /**
+             * Format: int64
+             * @description Folders they can watch from.
+             */
+            folders: number;
+            hideUnrated?: boolean;
+            liveTv: boolean;
+            maxQuality?: string;
+            /**
+             * Format: int64
+             * @description Movies they can see.
+             */
+            movies: number;
+            ratingBand?: string;
+            /**
+             * Format: int64
+             * @description Shows they can see.
+             */
+            shows: number;
+            /**
+             * Format: int64
+             * @description Titles allowed or hidden by name.
+             */
+            titles?: number;
+            /** Format: int64 */
+            undecidedFolders?: number;
+        };
+        LimitTitle: {
+            /** @description True allows the title whatever its rating; false hides it. */
+            allow: boolean;
+            /**
+             * Format: int64
+             * @description Replies: the title's id here, absent when the library no longer has it.
+             */
+            id?: number;
+            /** @description Replies: allowed by name, but none of its files is within the folders and quality, so it stays absent. */
+            noFiles?: boolean;
+            posterPath?: string;
+            rating?: string;
+            title?: string;
+            /** Format: int64 */
+            tmdbId: number;
+            /** @enum {string} */
+            type: "movie" | "show";
+            /** Format: int64 */
+            year?: number;
+        };
+        LimitTitleRef: {
+            /** Format: int64 */
+            id: number;
+            posterPath?: string;
+            rating?: string;
+            title: string;
+            /** Format: int64 */
+            tmdbId: number;
+            /** @enum {string} */
+            type: "movie" | "show";
+            /** Format: int64 */
+            year?: number;
+        };
+        LimitsCheck: {
+            /** @description Left after the folders. */
+            afterFolders: components["schemas"]["LimitCounts"];
+            /** @description Left after the folders and the quality. */
+            afterQuality: components["schemas"]["LimitCounts"];
+            /** @description Left after the rating too, before names. */
+            afterRating: components["schemas"]["LimitCounts"];
+            /** @description What each rating band would leave, with these folders, quality and names. */
+            bands: components["schemas"]["LimitBand"][];
+            folders: components["schemas"]["LimitFolder"][];
+            /** @description Titles within the folders and quality that the rating hides, by name; at most 60. */
+            hiddenByRating: components["schemas"]["LimitTitleRef"][];
+            /** @description The whole library. */
+            library: components["schemas"]["LimitCounts"];
+            problems: components["schemas"]["LimitProblem"][];
+            /** @description What each highest quality would leave with these folders, before the rating. */
+            qualities: components["schemas"]["LimitQuality"][];
+            /** @description Movies and episodes in the folders that exist only above the quality: hidden unless converted. */
+            qualityOnly: components["schemas"]["LimitCounts"];
+            stops: components["schemas"]["LimitStops"];
+            /** @description The titles by name, filled in from the library. */
+            titles: components["schemas"]["LimitTitle"][];
+            /** @description Titles with no rating within the folders and quality. */
+            unrated: components["schemas"]["LimitCounts"];
+            /** @description Titles with no rating that would be shown; at most 60. */
+            unratedShown: components["schemas"]["LimitTitleRef"][];
+            /** @description What the person would see: after names too. */
+            visible: components["schemas"]["LimitCounts"];
         };
         LineUp: {
             /**
@@ -10127,6 +10394,8 @@ export interface components {
             /** Format: int64 */
             id: number;
             isAdmin: boolean;
+            /** @description The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any. */
+            maxQuality?: string;
             name: string;
             /** @description Names this sign-in in the signed-in devices list. */
             sessionId: string;
@@ -10322,6 +10591,23 @@ export interface components {
         };
         TestTMDBInputBody: {
             apiKey: string;
+        };
+        TitleViewer: {
+            canWatch: boolean;
+            isAdmin: boolean;
+            name: string;
+            /** @description admin, noLimits, withinLimits, allowedByName, hiddenByName, rating (above theirs), unrated (they hide titles with none), folders (no file in their folders), quality (only above their quality), notInLibrary. A plain string. */
+            reason: string;
+            /**
+             * @description The title is allowed or hidden for them by name.
+             * @enum {string}
+             */
+            rule?: "allow" | "hide";
+            /** Format: int64 */
+            userId: number;
+        };
+        TitleViewersOutputBody: {
+            items: components["schemas"]["TitleViewer"][];
         };
         TranscoderLoad: {
             /** @description Owned temporary playback output and volume headroom; shown to admins only. A missing freeBytes means measurement failed. */
@@ -10674,7 +10960,74 @@ export interface components {
             /** Format: int64 */
             id: number;
             isAdmin: boolean;
+            /** @description The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any. */
+            maxQuality?: string;
             name: string;
+        };
+        UserLimitTitleInputBody: {
+            /**
+             * @description allow shows the title whatever its rating; hide hides it; clear goes back to the rating.
+             * @enum {string}
+             */
+            rule: "allow" | "hide" | "clear";
+            /** Format: int64 */
+            tmdbId: number;
+            /** @enum {string} */
+            type: "movie" | "show";
+        };
+        UserLimits: {
+            /** @description Every folder, now and later. False: only the folders in folderIds, and a folder added later starts kept back. */
+            allFolders: boolean;
+            /** @description Offer files above maxQuality, converted down as they play. Absent: they are left out, and a title only above it is hidden. */
+            convertAbove?: boolean;
+            /** @description The folders ticked (library folder ids), when allFolders is false. */
+            folderIds?: number[];
+            /** @description Hide titles with no US rating, unmatched files and recordings. Absent: they are shown. */
+            hideUnrated?: boolean;
+            /** @description custom only: the highest US movie rating allowed (G, PG, PG-13, R, NC-17). Absent: no limit on movies. */
+            highestMovieRating?: string;
+            /** @description custom only: the highest US TV rating allowed (TV-Y, TV-Y7, TV-G, TV-PG, TV-14, TV-MA). Absent: no limit on shows. */
+            highestShowRating?: string;
+            /** @description Whether the person can watch Live TV, beside the household's switch. Absent when saving keeps it on. */
+            liveTv?: boolean;
+            /** @description The highest quality the person can play: SD, 720p, 1080p or 4K. Absent: any. */
+            maxQuality?: string;
+            /** @description Replies: the movie ratings allowed. Absent: no limit on movies. */
+            movieRatings?: string[] | null;
+            /** @description littleKids (G, TV-Y, TV-G), olderKids (adds PG, TV-Y7, TV-PG), teens (adds PG-13, TV-14) or custom. Absent: no rating limit. */
+            ratingBand?: string;
+            /** @description Replies: when they were last saved. */
+            savedAt?: string;
+            /** @description Replies: the admin who last saved them. */
+            savedBy?: string;
+            /** @description Replies: the TV ratings allowed. Absent: no limit on shows. */
+            showRatings?: string[] | null;
+            /** @description Titles allowed or hidden by name; they win over the rating, never over the folders or quality. */
+            titles: components["schemas"]["LimitTitle"][];
+            /** @description When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unticked. */
+            undecidedFolderIds?: number[];
+            /**
+             * Format: int64
+             * @description Replies: the limits' version. Saving: the version you opened, absent or 0 when the person had none; a save from an older one is refused (limits-changed).
+             */
+            version?: number;
+        };
+        UserLimitsState: {
+            /** @description Every library folder, with whether the person can watch from it. */
+            folders: components["schemas"]["LimitFolder"][];
+            /** @description The whole library. */
+            library: components["schemas"]["LimitCounts"];
+            /** @description Absent: the person has no limits. */
+            limits?: components["schemas"]["UserLimits"];
+            /**
+             * Format: int64
+             * @description Folders added since the person's folders were chosen.
+             */
+            undecidedFolders: number;
+            /** Format: int64 */
+            userId: number;
+            /** @description What the person can see now. */
+            visible: components["schemas"]["LimitCounts"];
         };
         UserList: {
             items: components["schemas"]["Account"][];
@@ -16987,6 +17340,37 @@ export interface operations {
             };
         };
     };
+    getMovieViewers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitleViewersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     listOfflineDownloads: {
         parameters: {
             query?: {
@@ -19601,6 +19985,37 @@ export interface operations {
             };
         };
     };
+    getShowViewers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitleViewersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     markShowWatched: {
         parameters: {
             query?: never;
@@ -19940,6 +20355,171 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getUserLimits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserLimitsState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    saveUserLimits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserLimits"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserLimitsState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeUserLimits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    checkUserLimits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserLimits"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LimitsCheck"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setUserLimitTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserLimitTitleInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserLimitsState"];
                 };
             };
             /** @description Error */

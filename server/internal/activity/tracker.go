@@ -504,6 +504,15 @@ func (t *Tracker) MarkServerPaced(playID string, generation uint64) {
 	t.mu.Unlock()
 }
 
+// Stopped returns the message a play was stopped with by Terminate, if it
+// was, without touching the play.
+func (t *Tracker) Stopped(playID string) (string, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	term, ok := t.terminated[playID]
+	return term.message, ok
+}
+
 // Terminate stops a play for an admin: ffmpeg stops, bytes are refused, and
 // the player is told to exit with the message.
 func (t *Tracker) Terminate(ctx context.Context, playID, message string) error {
@@ -688,33 +697,14 @@ func (t *Tracker) Live(v Viewer) ([]LivePlay, Summary) {
 		}
 	}
 	out := make([]LivePlay, 0, len(ps))
-	var sum Summary
 	for _, p := range ps {
 		lp := p.view(now)
 		if !v.Admin && p.userID != v.UserID {
 			lp.IP = ""
 		}
 		out = append(out, lp)
-		sum.Streams++
-		switch playback.Mode(p.stream.Mode) {
-		case playback.ModeDirect:
-			sum.Direct++
-		case playback.ModeRemux:
-			sum.Remux++
-		case playback.ModeAudio:
-			sum.Audio++
-		case playback.ModeTranscode:
-			sum.Transcode++
-		}
-		switch p.network {
-		case netguard.NetLocal:
-			sum.Bandwidth.Local += lp.Bandwidth
-		case netguard.NetTailnet:
-			sum.Bandwidth.Tailnet += lp.Bandwidth
-		default:
-			sum.Bandwidth.Remote += lp.Bandwidth
-		}
 	}
+	sum := Summarize(out)
 	t.mu.Unlock()
 	for i := range out {
 		if sid := ps[i].stream.SessionID; sid != "" && t.sessions != nil {

@@ -14513,6 +14513,10 @@ extension Components {
             public var id: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/SignIn/isAdmin`.
             public var isAdmin: Swift.Bool
+            /// The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SignIn/maxQuality`.
+            public var maxQuality: Swift.String?
             /// - Remark: Generated from `#/components/schemas/SignIn/name`.
             public var name: Swift.String
             /// Names this sign-in in the signed-in devices list.
@@ -14529,6 +14533,7 @@ extension Components {
             ///   - expiresAt: Device sign-ins only: when the token lapses if unused; every use slides it forward.
             ///   - id:
             ///   - isAdmin:
+            ///   - maxQuality: The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any.
             ///   - name:
             ///   - sessionId: Names this sign-in in the signed-in devices list.
             ///   - token: Device sign-ins only: send as Authorization: Bearer on every request. Browsers get an HttpOnly cookie instead.
@@ -14536,6 +14541,7 @@ extension Components {
                 expiresAt: Foundation.Date? = nil,
                 id: Swift.Int64,
                 isAdmin: Swift.Bool,
+                maxQuality: Swift.String? = nil,
                 name: Swift.String,
                 sessionId: Swift.String,
                 token: Swift.String? = nil
@@ -14543,6 +14549,7 @@ extension Components {
                 self.expiresAt = expiresAt
                 self.id = id
                 self.isAdmin = isAdmin
+                self.maxQuality = maxQuality
                 self.name = name
                 self.sessionId = sessionId
                 self.token = token
@@ -14551,6 +14558,7 @@ extension Components {
                 case expiresAt
                 case id
                 case isAdmin
+                case maxQuality
                 case name
                 case sessionId
                 case token
@@ -15406,6 +15414,10 @@ extension Components {
             public var id: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/User/isAdmin`.
             public var isAdmin: Swift.Bool
+            /// The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any.
+            ///
+            /// - Remark: Generated from `#/components/schemas/User/maxQuality`.
+            public var maxQuality: Swift.String?
             /// - Remark: Generated from `#/components/schemas/User/name`.
             public var name: Swift.String
             /// Creates a new `User`.
@@ -15413,19 +15425,23 @@ extension Components {
             /// - Parameters:
             ///   - id:
             ///   - isAdmin:
+            ///   - maxQuality: The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any.
             ///   - name:
             public init(
                 id: Swift.Int64,
                 isAdmin: Swift.Bool,
+                maxQuality: Swift.String? = nil,
                 name: Swift.String
             ) {
                 self.id = id
                 self.isAdmin = isAdmin
+                self.maxQuality = maxQuality
                 self.name = name
             }
             public enum CodingKeys: String, CodingKey {
                 case id
                 case isAdmin
+                case maxQuality
                 case name
             }
         }

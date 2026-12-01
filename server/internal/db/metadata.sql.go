@@ -64,11 +64,19 @@ const countMovies = `-- name: CountMovies :one
 SELECT COUNT(DISTINCT m.id)
 FROM movies m
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
-WHERE m.library_id = ?
+WHERE m.library_id = ?1
+  AND (CAST(?2 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+       WHERE v.user_id = ?2 AND v.kind = 'movie' AND v.item_id = m.id))
 `
 
-func (q *Queries) CountMovies(ctx context.Context, libraryID int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countMovies, libraryID)
+type CountMoviesParams struct {
+	LibraryID int64 `json:"library_id"`
+	Viewer    int64 `json:"viewer"`
+}
+
+// The movies ListMovies lists, for the same viewer.
+func (q *Queries) CountMovies(ctx context.Context, arg CountMoviesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countMovies, arg.LibraryID, arg.Viewer)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -80,11 +88,19 @@ FROM shows s
 JOIN episodes e ON e.show_id = s.id
 JOIN episode_files ef ON ef.episode_id = e.id
 JOIN media_files f ON f.id = ef.media_file_id AND f.status = 'present'
-WHERE s.library_id = ?
+WHERE s.library_id = ?1
+  AND (CAST(?2 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+       WHERE v.user_id = ?2 AND v.kind = 'episode' AND v.item_id = e.id))
 `
 
-func (q *Queries) CountShows(ctx context.Context, libraryID int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countShows, libraryID)
+type CountShowsParams struct {
+	LibraryID int64 `json:"library_id"`
+	Viewer    int64 `json:"viewer"`
+}
+
+// The shows ListShows lists, for the same viewer.
+func (q *Queries) CountShows(ctx context.Context, arg CountShowsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countShows, arg.LibraryID, arg.Viewer)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -879,16 +895,19 @@ const listMovies = `-- name: ListMovies :many
 SELECT m.id, m.library_id, m.tmdb_id, m.imdb_id, m.title, m.original_title, m.year, m.release_date, m.overview, m.tagline, m.runtime_min, m.genres, m.rating, m.poster_path, m.backdrop_path, m.created_at, m.updated_at, m.credits, m.content_rating, m.trailers, m.trailers_checked_at, m.poster_tmdb, m.poster_source, m.collection_id, m.collection_name, m.related_checked_at, m.crew, m.cast_checked_at, COUNT(f.id) AS file_count
 FROM movies m
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
-WHERE m.library_id = ?
+WHERE m.library_id = ?1
+  AND (CAST(?2 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+       WHERE v.user_id = ?2 AND v.kind = 'movie' AND v.item_id = m.id))
 GROUP BY m.id
 ORDER BY m.title COLLATE NOCASE
-LIMIT ? OFFSET ?
+LIMIT ?4 OFFSET ?3
 `
 
 type ListMoviesParams struct {
 	LibraryID int64 `json:"library_id"`
-	Limit     int64 `json:"limit"`
+	Viewer    int64 `json:"viewer"`
 	Offset    int64 `json:"offset"`
+	Limit     int64 `json:"limit"`
 }
 
 type ListMoviesRow struct {
@@ -896,8 +915,15 @@ type ListMoviesRow struct {
 	FileCount int64 `json:"file_count"`
 }
 
+// viewer is a person with limits, whose visible movies alone are listed,
+// so a page stays full; 0 lists every movie.
 func (q *Queries) ListMovies(ctx context.Context, arg ListMoviesParams) ([]ListMoviesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listMovies, arg.LibraryID, arg.Limit, arg.Offset)
+	rows, err := q.db.QueryContext(ctx, listMovies,
+		arg.LibraryID,
+		arg.Viewer,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1413,16 +1439,19 @@ FROM shows s
 JOIN episodes e ON e.show_id = s.id
 JOIN episode_files ef ON ef.episode_id = e.id
 JOIN media_files f ON f.id = ef.media_file_id AND f.status = 'present'
-WHERE s.library_id = ?
+WHERE s.library_id = ?1
+  AND (CAST(?2 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+       WHERE v.user_id = ?2 AND v.kind = 'episode' AND v.item_id = e.id))
 GROUP BY s.id
 ORDER BY s.title COLLATE NOCASE
-LIMIT ? OFFSET ?
+LIMIT ?4 OFFSET ?3
 `
 
 type ListShowsParams struct {
 	LibraryID int64 `json:"library_id"`
-	Limit     int64 `json:"limit"`
+	Viewer    int64 `json:"viewer"`
 	Offset    int64 `json:"offset"`
+	Limit     int64 `json:"limit"`
 }
 
 type ListShowsRow struct {
@@ -1430,8 +1459,16 @@ type ListShowsRow struct {
 	EpisodeCount int64 `json:"episode_count"`
 }
 
+// viewer is a person with limits, whose visible episodes alone are
+// counted: a show with none of them is left out, so a page stays full. 0
+// counts every episode with a present file.
 func (q *Queries) ListShows(ctx context.Context, arg ListShowsParams) ([]ListShowsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listShows, arg.LibraryID, arg.Limit, arg.Offset)
+	rows, err := q.db.QueryContext(ctx, listShows,
+		arg.LibraryID,
+		arg.Viewer,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}

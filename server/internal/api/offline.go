@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
@@ -268,29 +270,42 @@ type recordState struct {
 	revokedBy  string
 	replacedBy int64
 	file       *db.MediaFile
+	// hidden is a download of something its person can no longer see: it
+	// reads as revoked, and its title is not shown to them.
+	hidden bool
 }
 
-// offlineState works out a record's state. may is whether its person may
-// download now: without it the record reads as revoked, and is revoked
-// for good at the next sync or token.
-func offlineState(ctx context.Context, q *db.Queries, rec db.OfflineDownload, may bool) (recordState, error) {
-	if rec.State == offlineRevoked {
-		return recordState{state: offlineRevoked, revokedBy: rec.RevokedBy}, nil
+// offlineState works out a record's state for its person, whose viewer is
+// v. may is whether they may download now: without it the record reads as
+// revoked, and is revoked for good at the next sync or token. A download
+// of something outside their limits reads as revoked too, with reason
+// access; it comes back should the limits allow it again.
+func offlineState(ctx context.Context, q *db.Queries, rec db.OfflineDownload, may bool, v *access.Viewer) (recordState, error) {
+	hidden, err := downloadHidden(ctx, q, v, rec)
+	if err != nil {
+		return recordState{}, err
 	}
-	if !may {
-		return recordState{state: offlineRevoked, revokedBy: "access"}, nil
+	if rec.State == offlineRevoked {
+		return recordState{state: offlineRevoked, revokedBy: rec.RevokedBy, hidden: hidden}, nil
+	}
+	if !may || hidden {
+		return recordState{state: offlineRevoked, revokedBy: "access", hidden: hidden}, nil
 	}
 	if rec.MediaFileID != nil {
 		f, err := q.GetMediaFile(ctx, *rec.MediaFileID)
 		switch {
 		case err == nil && f.Status == "present" && f.Size == rec.FileSize && f.Mtime == rec.FileMtime:
+			// The title is there for them, but this file may not be: a
+			// version outside their folders or above their quality.
+			if !fileSeenBy(ctx, q, v, f) {
+				return recordState{state: offlineRevoked, revokedBy: "access"}, nil
+			}
 			return recordState{state: rec.State, file: &f}, nil
 		case err != nil && !errors.Is(err, sql.ErrNoRows):
 			return recordState{}, err
 		}
 	}
 	var ids []int64
-	var err error
 	switch rec.ItemType {
 	case watchstate.Movie:
 		ids, err = q.ListPresentMovieFileIDs(ctx, &rec.ItemID)
@@ -300,10 +315,42 @@ func offlineState(ctx context.Context, q *db.Queries, rec db.OfflineDownload, ma
 	if err != nil {
 		return recordState{}, err
 	}
+	// The item's file now: the first one its person may have.
+	for _, id := range ids {
+		if v.Limited() {
+			f, err := q.GetMediaFile(ctx, id)
+			if err != nil || !fileSeenBy(ctx, q, v, f) {
+				continue
+			}
+		}
+		return recordState{state: offlineReplaced, replacedBy: id}, nil
+	}
 	if len(ids) > 0 {
-		return recordState{state: offlineReplaced, replacedBy: ids[0]}, nil
+		return recordState{state: offlineRevoked, revokedBy: "access"}, nil
 	}
 	return recordState{state: offlineGone}, nil
+}
+
+// downloadHidden reports whether a download is of something v can't see:
+// a movie or episode outside v's limits, or a file matched to nothing that
+// v may not have. A file that is gone hides nothing.
+func downloadHidden(ctx context.Context, q *db.Queries, v *access.Viewer, rec db.OfflineDownload) (bool, error) {
+	switch {
+	case !v.Limited():
+		return false, nil
+	case rec.ItemType != "":
+		return !v.Title(rec.ItemType, rec.ItemID), nil
+	case rec.MediaFileID == nil:
+		return false, nil
+	}
+	f, err := q.GetMediaFile(ctx, *rec.MediaFileID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return !fileSeenBy(ctx, q, v, f), nil
 }
 
 func offlineURL(id, mode string) (url, protocol string) {
@@ -369,6 +416,8 @@ func offlineDecide(ctx context.Context, deps Deps, row db.MediaFile, info *probe
 		caps = deps.Playback.Capabilities()
 	}
 	req.Download = true
+	// A download is kept at the person's quality, original or not.
+	req.Profile = capToViewer(ctx, deref(row.Height), req.Profile)
 	d := playback.Decide(info, filepath.Ext(row.Path), req, sidecars, caps)
 	for _, r := range deps.OnlineSubtitles.List(ctx, row.ID) {
 		d.Subtitles = append(d.Subtitles, downloadedTrack(r))
@@ -476,7 +525,13 @@ func registerOffline(h huma.API, r *chi.Mux, deps Deps) {
 			return nil, err
 		}
 		out := OfflinePlan{FileID: row.ID, DurationMs: info.DurationMs, Qualities: []OfflineQuality{}}
+		most := access.From(ctx).MaxHeight()
 		for _, q := range offlineQualities {
+			// Steps above the person's quality aren't offered; original
+			// stays, made at their quality when the file is above it.
+			if h, err := strconv.Atoi(q); err == nil && most > 0 && h > most {
+				continue
+			}
 			d, _, _ := offlineDecidePreferred(ctx, deps, row, info, playback.Request{Profile: stepProfile(q, in.Body.Profile), Playlist: "vod"}, prefs.Audio.Languages)
 			size, about := offlineSize(row, info.DurationMs, d)
 			out.Qualities = append(out.Qualities, OfflineQuality{Quality: q, Mode: string(d.Mode), Protocol: d.Protocol, SizeBytes: size, SizeEstimated: about,
@@ -600,7 +655,16 @@ func registerOffline(h huma.API, r *chi.Mux, deps Deps) {
 			return nil, err
 		}
 		out := OfflineDownloadList{Items: []OfflineDownload{}, Transfers: []OfflineTransfer{}}
+		// Someone's downloads are theirs alone: an admin seeing the server
+		// as someone else sees none.
+		if !personal(ctx) {
+			if in.All {
+				return nil, huma.Error403Forbidden("admin only")
+			}
+			return &OfflineDownloadListOutput{Body: out}, nil
+		}
 		scope := u.ID
+		hidden := map[string]bool{}
 		if in.All {
 			if !u.IsAdmin {
 				return nil, huma.Error403Forbidden("admin only")
@@ -610,9 +674,14 @@ func registerOffline(h huma.API, r *chi.Mux, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			access := offline.Access(ctx, deps.Settings)
+			allowed := offline.Access(ctx, deps.Settings)
 			for _, r := range rows {
-				st, err := offlineState(ctx, deps.Queries, r.OfflineDownload, offline.Allowed(access, r.UserIsAdmin == 1))
+				// Each download reads as its own person sees it.
+				who, err := deps.Access.For(ctx, r.OfflineDownload.UserID, r.UserIsAdmin == 1)
+				if err != nil {
+					return nil, err
+				}
+				st, err := offlineState(ctx, deps.Queries, r.OfflineDownload, offline.Allowed(allowed, r.UserIsAdmin == 1), who)
 				if err != nil {
 					return nil, err
 				}
@@ -627,9 +696,16 @@ func registerOffline(h huma.API, r *chi.Mux, deps Deps) {
 			}
 			may := mayDownload(ctx, deps, u)
 			for _, r := range rows {
-				st, err := offlineState(ctx, deps.Queries, r, may)
+				st, err := offlineState(ctx, deps.Queries, r, may, access.From(ctx))
 				if err != nil {
 					return nil, err
+				}
+				// A download of something they can no longer see is left
+				// out of their list; their devices delete it at the next
+				// sync.
+				if st.hidden {
+					hidden[r.PublicID] = true
+					continue
 				}
 				v := offlineView(r, st)
 				v.User = &OfflineUser{ID: u.ID, Name: u.Name}
@@ -637,6 +713,9 @@ func registerOffline(h huma.API, r *chi.Mux, deps Deps) {
 			}
 		}
 		for _, t := range deps.Offline.List(scope) {
+			if hidden[t.Record] {
+				continue
+			}
 			out.Transfers = append(out.Transfers, transferView(deps, t, u.IsAdmin))
 		}
 		return &OfflineDownloadListOutput{Body: out}, nil
@@ -700,7 +779,7 @@ func registerOffline(h huma.API, r *chi.Mux, deps Deps) {
 		if !may {
 			revokeForAccess(ctx, deps, u.ID)
 		}
-		st, err := offlineState(ctx, deps.Queries, rec, may)
+		st, err := offlineState(ctx, deps.Queries, rec, may, access.From(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -776,11 +855,16 @@ func registerOffline(h huma.API, r *chi.Mux, deps Deps) {
 			return nil, err
 		}
 		for _, rec := range recs {
-			st, err := offlineState(ctx, deps.Queries, rec, out.Offline)
+			st, err := offlineState(ctx, deps.Queries, rec, out.Offline, access.From(ctx))
 			if err != nil {
 				return nil, err
 			}
-			out.Downloads = append(out.Downloads, offlineView(rec, st))
+			v := offlineView(rec, st)
+			// The device deletes it; the reply doesn't name what it was.
+			if st.hidden {
+				v.Item = OfflineItem{Type: v.Item.Type}
+			}
+			out.Downloads = append(out.Downloads, v)
 		}
 		return &OfflineSyncOutput{Body: out}, nil
 	})
@@ -879,6 +963,10 @@ func applyOffline(ctx context.Context, deps Deps, u auth.User, p OfflineSyncProg
 	if err != nil {
 		return "", nil, err
 	}
+	// A file the person may no longer have is as one deleted.
+	if !fileSeen(ctx, deps, f) {
+		return watchstate.Unavailable, nil, nil
+	}
 	// A download whose file is gone syncs no progress.
 	if p.DownloadID != "" {
 		rec, ok := recs[p.DownloadID]
@@ -889,7 +977,7 @@ func applyOffline(ctx context.Context, deps Deps, u auth.User, p OfflineSyncProg
 			recs[p.DownloadID] = rec
 		}
 		if rec != nil {
-			st, err := offlineState(ctx, deps.Queries, *rec, true)
+			st, err := offlineState(ctx, deps.Queries, *rec, true, access.From(ctx))
 			if err != nil {
 				return "", nil, err
 			}

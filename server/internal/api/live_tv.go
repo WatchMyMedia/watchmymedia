@@ -139,12 +139,14 @@ func registerLiveTV(h huma.API, deps Deps) {
 			for _, s := range sources {
 				out.Body.Enabled = out.Body.Enabled || s.Enabled
 			}
-			out.Body.Allowed = deps.LiveTV.Allowed(ctx, u.IsAdmin)
+			out.Body.Allowed = deps.LiveTV.Allowed(ctx, liveAdmin(ctx, deps, u))
 			out.Body.Guide = deps.Guide != nil && deps.Guide.Available(ctx)
 		}
 		if deps.Recordings != nil {
 			out.Body.Recording = deps.Recordings.Available(ctx)
-			out.Body.CanRecord = out.Body.Recording && deps.Recordings.Allowed(ctx, liveOwner(u))
+			owner := liveOwner(u)
+			owner.Admin = liveAdmin(ctx, deps, u)
+			out.Body.CanRecord = out.Body.Recording && deps.Recordings.Allowed(ctx, owner)
 		}
 		out.Body.Cast = deps.Cast.Enabled && out.Body.Playback && out.Body.Allowed
 		return &out, nil
@@ -242,7 +244,7 @@ func registerLiveTV(h huma.API, deps Deps) {
 		if err := available(); err != nil {
 			return nil, err
 		}
-		if !deps.LiveTV.Allowed(ctx, u.IsAdmin) {
+		if !deps.LiveTV.Allowed(ctx, liveAdmin(ctx, deps, u)) {
 			return nil, liveError(livetv.ErrDisabled)
 		}
 		channels, err := deps.LiveTV.Channels(ctx, false)

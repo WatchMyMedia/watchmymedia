@@ -46,6 +46,10 @@ const (
 	// passkeyBrowserOnlyType: 403, a device's token managing passkeys.
 	passkeyBrowserOnlyType = problemBase + "passkey-browser-only"
 
+	// limitsChangedType: 409, someone else saved a person's limits since
+	// they were opened: open them again.
+	limitsChangedType = problemBase + "limits-changed"
+
 	// signInCheckFailedType: 403, the sign-in check's token didn't pass:
 	// show the check again.
 	signInCheckFailedType = problemBase + "sign-in-check-failed"

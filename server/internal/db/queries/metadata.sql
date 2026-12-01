@@ -37,19 +37,26 @@ UPDATE movies SET trailers = ?, trailers_checked_at = ? WHERE id = ?;
 SELECT * FROM movies WHERE id = ?;
 
 -- name: ListMovies :many
+-- viewer is a person with limits, whose visible movies alone are listed,
+-- so a page stays full; 0 lists every movie.
 SELECT sqlc.embed(m), COUNT(f.id) AS file_count
 FROM movies m
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
-WHERE m.library_id = ?
+WHERE m.library_id = sqlc.arg(library_id)
+  AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+       WHERE v.user_id = sqlc.arg(viewer) AND v.kind = 'movie' AND v.item_id = m.id))
 GROUP BY m.id
 ORDER BY m.title COLLATE NOCASE
-LIMIT ? OFFSET ?;
+LIMIT sqlc.arg(limit) OFFSET sqlc.arg(offset);
 
 -- name: CountMovies :one
+-- The movies ListMovies lists, for the same viewer.
 SELECT COUNT(DISTINCT m.id)
 FROM movies m
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
-WHERE m.library_id = ?;
+WHERE m.library_id = sqlc.arg(library_id)
+  AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+       WHERE v.user_id = sqlc.arg(viewer) AND v.kind = 'movie' AND v.item_id = m.id));
 
 -- name: ListMovieFiles :many
 SELECT * FROM media_files WHERE movie_id = ? ORDER BY path;
@@ -75,23 +82,31 @@ SELECT * FROM shows WHERE id = ?;
 SELECT * FROM shows WHERE library_id = ? AND tmdb_id = ?;
 
 -- name: ListShows :many
+-- viewer is a person with limits, whose visible episodes alone are
+-- counted: a show with none of them is left out, so a page stays full. 0
+-- counts every episode with a present file.
 SELECT sqlc.embed(s), COUNT(DISTINCT e.id) AS episode_count
 FROM shows s
 JOIN episodes e ON e.show_id = s.id
 JOIN episode_files ef ON ef.episode_id = e.id
 JOIN media_files f ON f.id = ef.media_file_id AND f.status = 'present'
-WHERE s.library_id = ?
+WHERE s.library_id = sqlc.arg(library_id)
+  AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+       WHERE v.user_id = sqlc.arg(viewer) AND v.kind = 'episode' AND v.item_id = e.id))
 GROUP BY s.id
 ORDER BY s.title COLLATE NOCASE
-LIMIT ? OFFSET ?;
+LIMIT sqlc.arg(limit) OFFSET sqlc.arg(offset);
 
 -- name: CountShows :one
+-- The shows ListShows lists, for the same viewer.
 SELECT COUNT(DISTINCT s.id)
 FROM shows s
 JOIN episodes e ON e.show_id = s.id
 JOIN episode_files ef ON ef.episode_id = e.id
 JOIN media_files f ON f.id = ef.media_file_id AND f.status = 'present'
-WHERE s.library_id = ?;
+WHERE s.library_id = sqlc.arg(library_id)
+  AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+       WHERE v.user_id = sqlc.arg(viewer) AND v.kind = 'episode' AND v.item_id = e.id));
 
 -- name: ListMoviesWithoutContentRating :many
 -- Movies matched before content ratings were kept.

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/settings"
@@ -162,9 +163,13 @@ func (s *Service) Access(ctx context.Context) string {
 	}
 	return access
 }
+
+// Allowed reports whether the household's switch lets someone watch Live
+// TV, and, on a request, whether the person's own switch does: an admin can
+// turn it off for one person beside the household's.
 func (s *Service) Allowed(ctx context.Context, admin bool) bool {
-	access := s.Access(ctx)
-	return access == "everyone" || (access == "admins" && admin)
+	household := s.Access(ctx)
+	return (household == "everyone" || (household == "admins" && admin)) && access.From(ctx).LiveTV()
 }
 func (s *Service) SetAccess(ctx context.Context, access string) error {
 	if access != "none" && access != "admins" && access != "everyone" {

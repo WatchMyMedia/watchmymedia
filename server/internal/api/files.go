@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"golang.org/x/text/unicode/norm"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/library"
 	"watchmymedia/server/internal/livetv/dvr"
@@ -154,7 +155,43 @@ func registerFiles(h huma.API, deps Deps) {
 		like, likeNFD := pathPatterns(in.Q)
 		var total int64
 		var rows []db.MediaFile
-		if in.Probe == "failed" {
+		v := access.From(ctx)
+		if v.Limited() {
+			// The files the person can't see are left out before the page
+			// is cut, so it stays full and the counts are theirs.
+			filter := db.ListLibraryFileKeysParams{LibraryID: lib.ID, Status: status, MatchStatus: match, PathLike: like, PathLikeNfd: likeNFD}
+			var keys []fileKey
+			if in.Probe == "failed" {
+				found, err := deps.Queries.ListUnreadableFileKeys(ctx, db.ListUnreadableFileKeysParams(filter))
+				for _, k := range found {
+					keys = append(keys, fileKey{k.ID, k.Status})
+				}
+				if err != nil {
+					return nil, err
+				}
+			} else {
+				found, err := deps.Queries.ListLibraryFileKeys(ctx, filter)
+				for _, k := range found {
+					keys = append(keys, fileKey{k.ID, k.Status})
+				}
+				if err != nil {
+					return nil, err
+				}
+			}
+			ids, err := filesSeen(ctx, deps, v, keys)
+			if err != nil {
+				return nil, err
+			}
+			total = int64(len(ids))
+			page := ids[min(in.Offset, total):min(in.Offset+in.Limit, total)]
+			if len(page) > 0 {
+				found, err := deps.Queries.ListMediaFilesByIDs(ctx, page)
+				if err != nil {
+					return nil, err
+				}
+				rows = inOrder(page, found, func(f db.MediaFile) int64 { return f.ID })
+			}
+		} else if in.Probe == "failed" {
 			if total, err = deps.Queries.CountUnreadableMediaFiles(ctx, db.CountUnreadableMediaFilesParams{LibraryID: lib.ID, Status: status, MatchStatus: match, PathLike: like, PathLikeNfd: likeNFD}); err != nil {
 				return nil, err
 			}
@@ -170,7 +207,17 @@ func registerFiles(h huma.API, deps Deps) {
 		}
 		out := &ListFilesOutput{}
 		out.Body.Total, out.Body.Limit, out.Body.Offset = total, in.Limit, in.Offset
-		if out.Body.Unreadable, err = deps.Queries.CountUnreadableMediaFiles(ctx, db.CountUnreadableMediaFilesParams{LibraryID: lib.ID, Status: "present"}); err != nil {
+		if v.Limited() {
+			found, err := deps.Queries.ListUnreadableFileKeys(ctx, db.ListUnreadableFileKeysParams{LibraryID: lib.ID, Status: "present"})
+			if err != nil {
+				return nil, err
+			}
+			for _, k := range found {
+				if v.PresentFile(k.ID) {
+					out.Body.Unreadable++
+				}
+			}
+		} else if out.Body.Unreadable, err = deps.Queries.CountUnreadableMediaFiles(ctx, db.CountUnreadableMediaFilesParams{LibraryID: lib.ID, Status: "present"}); err != nil {
 			return nil, err
 		}
 		roots, err := library.Roots(ctx, deps.Queries, lib)
@@ -206,15 +253,22 @@ func registerFiles(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &GetFileOutput{Body: MediaFileDetail{MediaFile: mediaFileFromDB(row, lib.Path)}}
+		var episodeID int64
+		if row.MovieID == nil {
+			if e, err := deps.Queries.GetFileEpisode(ctx, row.ID); err == nil {
+				episodeID = e.EpisodeID
+				out.Body.EpisodeID, out.Body.ShowID = &e.EpisodeID, &e.ShowID
+				out.Body.SeasonNumber, out.Body.EpisodeNumber = &e.SeasonNumber, &e.EpisodeNumber
+			}
+		}
+		// A file outside the person's limits is not there for them, in the
+		// words a file that isn't there gets.
+		if !mediaFileSeen(access.From(ctx), row, episodeID) {
+			return nil, huma.Error404NotFound("file not found")
+		}
 		if row.Probe != nil {
 			if info, err := probe.Parse(*row.Probe); err == nil {
 				out.Body.Probe = info
-			}
-		}
-		if row.MovieID == nil {
-			if e, err := deps.Queries.GetFileEpisode(ctx, row.ID); err == nil {
-				out.Body.EpisodeID, out.Body.ShowID = &e.EpisodeID, &e.ShowID
-				out.Body.SeasonNumber, out.Body.EpisodeNumber = &e.SeasonNumber, &e.EpisodeNumber
 			}
 		}
 		if err := decorateRecordingFiles(ctx, deps, []*MediaFile{&out.Body.MediaFile}); err != nil {
