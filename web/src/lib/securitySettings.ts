@@ -138,6 +138,27 @@ export function turnOffRefusal(error: unknown): string {
   return errorText(error, 'Something went wrong, and protection is still on. Try again.')
 }
 
+/**
+ * What asks for the password again away from home, as Settings › Security
+ * lists it. Each line names the server operations it stands for: the
+ * server's `requireConfirmed` calls are the truth, and the test holds this
+ * list to them, so a guard added or dropped there fails it until the words
+ * here change too.
+ */
+export const ASKS_PASSWORD_AWAY: readonly { words: string; operations: readonly string[] }[] = [
+  { words: 'Adding a library or changing its folder, and removing a library', operations: ['createLibrary', 'updateLibrary', 'deleteLibrary'] },
+  { words: 'Adding a folder to a library, moving one to another, or removing one', operations: ['addLibraryFolder', 'moveLibraryFolders', 'removeLibraryFolder'] },
+  { words: 'Testing, adding, moving or removing a tuner', operations: ['testLiveTVSource', 'createLiveTVSource', 'updateLiveTVSource', 'deleteLiveTVSource'] },
+  { words: 'Adding an admin, resetting a password, removing someone’s passkeys, deleting a person', operations: ['createUser', 'resetUserPassword', 'removeUserPasskeys', 'deleteUser'] },
+  { words: 'Saving or removing someone’s limits, or allowing or hiding a title for them', operations: ['saveUserLimits', 'removeUserLimits', 'setUserLimitTitle'] },
+  { words: 'Testing or changing a Radarr, Sonarr or Seerr connection', operations: ['testIntegration', 'createIntegration', 'updateIntegration', 'deleteIntegration', 'connectIntegrationWebhook'] },
+  { words: 'Signing in to Plex, connecting or disconnecting a Plex server', operations: ['startPlexSignIn', 'connectPlex', 'disconnectPlex'] },
+  { words: 'Turning sign-in protection on or off, changing its keys, or switching which check it uses', operations: ['updateSettings'] },
+  { words: 'Turning admin settings away from home off', operations: ['updateSettings'] },
+  { words: 'The remote upload limit', operations: ['updateSettings'] },
+  { words: 'Backing up now, or downloading a backup', operations: ['createBackup', 'prepareBackupDownload', 'downloadBackup'] },
+]
+
 /** The remote admin switch was refused. */
 export function remoteAdminRefusal(error: unknown): string {
   if (error instanceof ApiError) {
