@@ -67,7 +67,7 @@ struct SettingsScreen: View {
             if sizeClass.isWide {
                 SettingsSplit(model: model)
             } else {
-                SettingsRoot(model: model, rows: services.rows)
+                SettingsRoot(model: model, rows: services.rows, liveTV: { services.liveTV.capabilities?.withheld != true })
             }
         }
         .modifier(SettingsTasks())
@@ -139,7 +139,7 @@ private struct SettingsSplit: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            SettingsRoot(model: model, selection: $selection, mark: $mark, rows: services.rows)
+            SettingsRoot(model: model, selection: $selection, mark: $mark, rows: services.rows, liveTV: { services.liveTV.capabilities?.withheld != true })
                 .disabled(flow.addingServer != nil)
                 .navigationBarTitleDisplayMode(.large)
                 .navigationSplitViewColumnWidth(min: 320, ideal: 372, max: 420)
@@ -323,9 +323,11 @@ private struct SettingsRoot: View {
     @Environment(FollowsStore.self) private var follows
     @Environment(\.openURL) private var openURL
 
-    init(model: SettingsModel, selection: Binding<SettingsPage?>? = nil, mark: Binding<SettingsMark?>? = nil, rows: any RowsRepository) {
+    /// - Parameter liveTV: whether the person has Live TV; without it Home rows leaves its row out.
+    init(model: SettingsModel, selection: Binding<SettingsPage?>? = nil, mark: Binding<SettingsMark?>? = nil, rows: any RowsRepository,
+         liveTV: @escaping @MainActor () -> Bool = { true }) {
         _model = State(initialValue: model)
-        _homeRows = State(initialValue: RowEditorModel(rows: rows, screen: .home, screenName: "Home"))
+        _homeRows = State(initialValue: RowEditorModel(rows: rows, screen: .home, screenName: "Home", liveTV: liveTV))
         self.selection = selection
         markBinding = mark
     }

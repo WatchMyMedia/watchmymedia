@@ -1068,8 +1068,8 @@ hardware verification.
 
 From API level 38 an admin can limit the highest quality a person plays
 (`User.maxQuality`, read with `StreamQuality.cap(of:apiLevel:)`). The player's
-and the Cast remote's quality lists, Settings › Playback and the download sheet
-then offer nothing above it (`StreamQuality.within`,
+and the Cast remote's quality lists, Settings › Playback, Settings › Downloads
+and the download sheet then offer nothing above it (`StreamQuality.within`,
 `DownloadPlan.within`); Automatic and Original stay, as the server keeps them
 within it. A saved quality above it asks for it, and the saved choice stays
 for other servers and for when the limit is lifted. Each server's own account
@@ -1121,7 +1121,7 @@ place in the tab bar; the profile picture opens Settings. Older servers keep
 all their existing tabs. Someone the server has Live TV set up for but doesn't
 allow it (`LiveTVCapabilities.withheld`: the household's setting, or from API
 level 38 their own switch an admin turned off) never sees it: no tab, row,
-reminders or Home rows entry, a Live TV link opens Home, and someone on Live TV
+reminders, Home rows entry or Settings search result, a Live TV link opens Home, and someone on Live TV
 when it goes is moved to Home. A server without Live TV set up still says so. Tuner setup and Activity remain in the server's web
 app. On Apple TV, Live TV sits between Movies and Settings in the tab bar, with a
 focusable channel grid and a channel row on Home. Recording requires API level 19
