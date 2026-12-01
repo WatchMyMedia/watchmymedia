@@ -9,8 +9,17 @@ import { invalidateWatchlists } from './watchlists'
 /** A server event's name and what it refetches, given the event's parsed data. */
 export type EventInvalidations = Readonly<Record<string, (data: unknown) => void>>
 
-/** What a library.changed refetches: everything that shows what the library holds. */
+/**
+ * What a library.changed refetches: everything that shows what the library
+ * holds. One that names no library (0) is the server telling this person
+ * that what they can see changed (an admin saved their limits): any reply
+ * may hold a title that is gone for them now, so everything is read again.
+ */
 export function invalidateLibrary(qc: QueryClient, libraryId: number) {
+  if (!libraryId) {
+    void qc.invalidateQueries()
+    return
+  }
   void qc.invalidateQueries({ queryKey: ['libraries'] })
   void qc.invalidateQueries({ queryKey: ['files', libraryId] })
   void qc.invalidateQueries({ queryKey: ['items', libraryId] })
@@ -45,7 +54,7 @@ export function eventInvalidations(qc: QueryClient): EventInvalidations {
     'scan.finished': libraries,
     'scan.failed': libraries,
     'match.finished': libraries,
-    'library.changed': (e) => invalidateLibrary(qc, (e as { libraryId: number }).libraryId),
+    'library.changed': (e) => invalidateLibrary(qc, (e as { libraryId?: number }).libraryId ?? 0),
     // Plays starting, changing and ending: Now playing refetches; history and
     // statistics change only when a play ends.
     'activity.started': livePlays,

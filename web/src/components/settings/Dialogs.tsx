@@ -11,10 +11,12 @@ import { Button, GuardedCaption, Message, fieldInput } from './Frame'
  * name to be typed before the button works.
  */
 export function ConfirmDialog({
-  title, lede, stays, deleted, stops, typeToConfirm, confirmLabel, cancelLabel = 'Cancel', danger = true, guarded, busy, error, onConfirm, onClose, children,
+  title, lede, back, stays, deleted, stops, typeToConfirm, confirmLabel, cancelLabel = 'Cancel', danger = true, guarded, busy, error, onConfirm, onClose, children,
 }: {
   title: ReactNode
   lede?: ReactNode
+  /** What shows again, first: for a remove that gives something back. */
+  back?: ReactNode[]
   stays?: ReactNode[]
   deleted?: ReactNode[]
   stops?: ReactNode[]
@@ -38,6 +40,7 @@ export function ConfirmDialog({
       <form className="px-6 pt-3 pb-6" onSubmit={(e) => { e.preventDefault(); if (matches && !busy) onConfirm() }}>
         {lede && <p className="text-sm text-neutral-300">{lede}</p>}
         <div className="mt-4 space-y-3">
+          {back && back.length > 0 && <Kept tone="ok" label="Shows again" items={back} />}
           {deleted && deleted.length > 0 && <Kept tone="err" label="Deleted" items={deleted} />}
           {stops && stops.length > 0 && <Kept tone="warn" label="Stops" items={stops} />}
           {stays && stays.length > 0 && <Kept tone="ok" label="Stays" items={stays} />}
@@ -75,11 +78,12 @@ function Kept({ tone, label, items }: { tone: 'ok' | 'warn' | 'err'; label: stri
 /**
  * The leave check: while `when` is true, leaving this
  * address by Exit, Back, a breadcrumb, the browser's back button or closing
- * the tab asks first. `what` says what isn't saved.
+ * the tab asks first. `what` says what isn't saved. Addresses under `within`
+ * (the other steps of a flow that keeps its choices) don't ask.
  */
-export function LeaveCheck({ when, what = 'What you typed on this step isn’t saved. The steps before it are.' }: { when: boolean; what?: ReactNode }) {
+export function LeaveCheck({ when, what = 'What you typed on this step isn’t saved. The steps before it are.', within }: { when: boolean; what?: ReactNode; within?: string }) {
   const blocker = useBlocker({
-    shouldBlockFn: ({ current, next }) => shouldAskToLeave(when, current.pathname, next.pathname),
+    shouldBlockFn: ({ current, next }) => shouldAskToLeave(when, current.pathname, next.pathname, within),
     enableBeforeUnload: when,
     withResolver: true,
   })

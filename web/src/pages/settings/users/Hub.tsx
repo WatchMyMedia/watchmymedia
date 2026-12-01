@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../authContext'
 import { deleteSettingsQuery, useUpdateDeleteSettings } from '../../../api/delete'
+import { limitsCheckQuery } from '../../../api/limits'
+import { serverQuery } from '../../../api/queries'
 import { offlineSettingsQuery, useUpdateOfflineSettings } from '../../../api/offline'
 import { Button, Card, HrefLink, HubPage, ItemRow, LoadingRows, Message, Pill, SaveNote, Section, fieldInput } from '../../../components/settings/Frame'
 import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
+import { canLimit, hubLine } from '../../../lib/limits'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { cantRequest, deleteSavedNote, downloadSavedNote, personLine, seerrState, type DeleteAccess, type DownloadAccess } from '../../../lib/usersSettings'
 import { usePeople } from './data'
@@ -20,11 +23,18 @@ export function UsersHub() {
   // Someone added is done with: Add a person starts again at Name and role.
   useEffect(() => { if (added) clearAddDraft() }, [added])
   const items = people.users.data?.items
+  const server = useQuery(serverQuery)
+  const limits = canLimit(server.data?.apiLevel)
+  // The library's size and its folders, for "414 of 1,240 movies", once anyone has limits.
+  const anyLimited = !!items?.some((u) => u.limits && !u.isAdmin)
+  const whole = useQuery({ ...limitsCheckQuery(0, { allFolders: true, folderIds: [], titles: [] }), enabled: limits && anyLimited })
   return (
     <HubPage
       crumbs={settingsCrumbs('users')}
       title="Users"
-      lede="People who can sign in to this server. There are no invites: you add a person and give them their password."
+      lede={limits
+        ? 'People who can sign in to this server, and what each of them can watch. There are no invites: you add a person and give them their password.'
+        : 'People who can sign in to this server. There are no invites: you add a person and give them their password.'}
       actions={<Button variant="primary" small data-setting="add-person" onClick={() => go(settingsHref('users', 'add'))}>Add a person</Button>}
       banner={deleted && (
         <Message tone="ok" title={`${deleted} is deleted`} actions={<Button small variant="quiet" onClick={() => noteDeleted(null)}>Dismiss</Button>}>
@@ -44,6 +54,8 @@ export function UsersHub() {
             {items?.map((u) => {
               const seerr = people.hasSeerr ? seerrState(u.seerrUserId, people.seerrUsers.data?.items) : undefined
               const you = u.id === auth.user?.id
+              const watch = limits ? hubLine(u.limits, u.isAdmin, whole.data?.library, whole.data?.folders.length) : null
+              const undecided = u.limits?.undecidedFolders ?? 0
               return (
                 <ItemRow
                   key={u.id}
@@ -51,9 +63,14 @@ export function UsersHub() {
                   title={u.name}
                   pill={<>
                     {(u.isAdmin || you) && <Pill tone={u.isAdmin ? 'now' : 'off'}>{[u.isAdmin && 'Admin', you && 'you'].filter(Boolean).join(' · ')}</Pill>}
+                    {watch && u.limits && !u.isAdmin && <Pill tone="now">Limited</Pill>}
+                    {watch && undecided > 0 && !u.isAdmin && <Pill tone="warn">{undecided === 1 ? '1 new folder' : `${undecided} new folders`} to decide</Pill>}
                     {cantRequest(seerr) && <Pill tone="warn">Can’t request</Pill>}
                   </>}
-                  detail={personLine({ recordHistory: u.recordHistory, plexLinked: !!people.plexPerson(u.id), seerr, devices: people.devices(u.id), passkeys: u.passkeys })}
+                  detail={<>
+                    {watch && <span className="block">{watch.counts && <b className="font-semibold text-neutral-200">{watch.counts}</b>} {watch.line}</span>}
+                    <span className="block">{personLine({ recordHistory: u.recordHistory, plexLinked: !!people.plexPerson(u.id), seerr, devices: people.devices(u.id), passkeys: u.passkeys })}</span>
+                  </>}
                 />
               )
             })}
@@ -68,7 +85,7 @@ export function UsersHub() {
       <Section title="What everyone can do">
         <Card>
           <WhoCanDelete />
-          <WhoCanDownload people={items ?? []} />
+          <WhoCanDownload people={items ?? []} limits={limits} />
         </Card>
       </Section>
     </HubPage>
@@ -111,7 +128,7 @@ function WhoCanDelete() {
 }
 
 /** No one, admins only (the default) or everyone may download to watch offline. */
-function WhoCanDownload({ people }: { people: { name: string; isAdmin: boolean }[] }) {
+function WhoCanDownload({ people, limits }: { people: { name: string; isAdmin: boolean }[]; limits: boolean }) {
   const settings = useQuery(offlineSettingsQuery)
   const update = useUpdateOfflineSettings()
   const save = useInstantSave()
@@ -122,7 +139,7 @@ function WhoCanDownload({ people }: { people: { name: string; isAdmin: boolean }
       setting="who-can-download"
       title={<label htmlFor="who-can-download">Who can download to watch offline</label>}
       detail={save.state.status === 'idle' ? (
-        <>In the Android app on phones and tablets. Everyone’s downloads are under <HrefLink href="/activity/downloads" className="text-neutral-200 underline">Activity › Downloads</HrefLink>.</>
+        <>In the Android app on phones and tablets. Everyone’s downloads are under <HrefLink href="/activity/downloads" className="text-neutral-200 underline">Activity › Downloads</HrefLink>.{limits && ' Someone with limits can download only what they can watch.'}</>
       ) : <SaveNote state={save.state} />}
       control={
         <select

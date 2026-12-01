@@ -1,5 +1,6 @@
 import createClient, { type Client } from 'openapi-fetch'
 import type { paths } from './schema'
+import { SEE_AS_READ_ONLY, seeAsRequest } from '../lib/seeAs'
 
 export type ApiClient = Client<paths>
 
@@ -10,7 +11,31 @@ export const UNAUTHORIZED_EVENT = 'watchmymedia:unauthorized'
 // for the page's own server with its cookie.
 const pageClient = createClient<paths>({ baseUrl: '/' })
 
+// See as a person: an admin's reads name them with X-View-As, so the server
+// answers as they would see it; what would change something is refused here.
+let viewAs = 0
+
+/** Sees the server as a person from now on (0 stops). The web app's See as sets it. */
+export function setViewAs(id: number) {
+  viewAs = id
+}
+
+export function viewingAs() {
+  return viewAs
+}
+
 pageClient.use({
+  onRequest({ request }) {
+    if (!viewAs) return undefined
+    const path = new URL(request.url, 'http://local').pathname
+    const how = seeAsRequest(request.method, path, typeof window === 'undefined' ? '/' : window.location.pathname)
+    if (how === 'plain') return undefined
+    if (how === 'refuse') {
+      return new Response(JSON.stringify({ title: 'Forbidden', status: 403, detail: SEE_AS_READ_ONLY }), { status: 403, headers: { 'Content-Type': 'application/problem+json' } })
+    }
+    request.headers.set('X-View-As', String(viewAs))
+    return request
+  },
   onResponse({ response }) {
     if (response.status === 401 && !response.url.includes('/api/auth/') && !response.url.includes('/api/setup')) {
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))

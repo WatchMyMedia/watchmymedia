@@ -43,6 +43,54 @@ way. A request from its address with no header at all counts as that machine's o
 menu bar app's are, so a trusted proxy that never sends the header would make every client
 it forwards look local: check yours does.
 
+### What each person can watch
+
+An admin can limit what a member watches, on the member's page under **Settings › Users**
+(servers from API level 38; the web app is where they are set). Admins can't be limited:
+an admin manages everything. Limits have four parts:
+
+- **Folders**: every folder, or only the ones you tick. A title shows when at least one of
+  its files is in a ticked folder. A folder added to the server later starts unticked for
+  anyone with chosen folders, and their page and the Users list say there is a folder to
+  decide.
+- **Quality**: the highest of 4K, 1080p, 720p and SD they can play. A file above it isn't
+  offered to play, pick as a version or download, and the player's quality menu stops at it.
+  A title that exists only above it is hidden, unless you choose to have such titles
+  converted down as they play (the heaviest work the server does). HDR isn't part of it.
+- **Rating**: Little kids (G, TV-Y, TV-G), Older kids (adds PG, TV-Y7, TV-PG), Teens (adds
+  PG-13, TV-14), no rating limit, or a highest movie and show rating chosen apart. Ratings
+  are TMDB's US ones, and every episode follows its show. Titles with no rating (unmatched
+  files, recordings, home videos) are shown unless you switch on hiding them.
+- **Titles by name**: a movie or show always allowed or always hidden. A name wins over the
+  rating, never over the folders or the quality.
+
+The first time, **Choose what *name* can watch** opens a guided setup (folders, quality,
+rating, titles, then a review); afterwards each part has a screen of its own. Every screen
+counts what the person could watch as you choose, and the rating shows titles from your
+library on each side of the line. **Copy limits from…** starts from someone else's, and
+**Add a person** asks what a new member can watch (everything, an age band, or the same as
+someone else), so their limits exist from the account's first moment. **Live TV** is a
+switch on the person's page, beside the household's own.
+
+Saving applies at once, on every device: a play of a title that became hidden stops with
+"This title isn't available any more.", its downloads are removed at the app's next sync,
+and it leaves Continue watching with its place kept in case it is allowed again. The review
+names what will stop first. A title outside someone's limits is absent everywhere (Home,
+search, rows, lists, related titles, a cast member's page, links), as if it weren't on the
+server, and nothing in their apps says limits exist. Saving, removing limits and a title by
+name ask for the password away from home; looking and counting never do. When two admins
+save the same person's limits, the second is told to reload. **Remove limits** says what
+comes back, and keeps their account, history, progress and downloads.
+
+From a movie's or show's page, **More › Who can watch this** lists every member, whether
+they can watch it and why, with a choice per person: follow their limits, always allow or
+always hide. Where a folder or the quality is the reason, the row offers that person's
+folders or quality instead. **See as *name***, on the person's page, opens the web app as
+they see it (any page with `?as=` and their id): a bar across the top says whose view it
+is, playing and marking are off, and rows of what they have watched are left out. Requests
+carry `X-View-As`, which the server accepts only from an admin and only on reads. Opening
+Settings or Activity, or **Stop seeing as**, ends it.
+
 ## Passkeys
 
 A passkey signs you in with your fingerprint, face or screen lock, with nothing to type. It is

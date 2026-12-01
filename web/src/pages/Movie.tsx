@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { movieQuery } from '../api/queries'
+import { movieQuery, serverQuery } from '../api/queries'
 import { RematchDialog } from '../components/RematchDialog'
 import { ChangePosterDialog } from '../components/ChangePosterDialog'
 import { useAuth } from '../authContext'
@@ -28,6 +28,9 @@ import { scoreWords } from '../lib/cardFacts'
 import { crewLine } from '../lib/personPage'
 import { collectionPartWords } from '../lib/collections'
 import { WatchlistButton } from '../components/watchlists/WatchlistButton'
+import { WhoCanWatchDialog } from '../components/WhoCanWatch'
+import { useSeeAs } from '../components/seeAs'
+import { canLimit } from '../lib/limits'
 
 type MovieDetail = components['schemas']['MovieDetail']
 
@@ -44,12 +47,16 @@ function MovieView({ m }: { m: MovieDetail }) {
   const [picked, setPicked] = useState<number | null>(null)
   const [choice, setChoice] = useState<TrackChoice>({ audio: '', subtitle: '' })
   const [filesOpen, setFilesOpen] = useState(false)
-  const [acting, setActing] = useState<'fix' | 'poster' | 'report' | null>(null)
+  const [acting, setActing] = useState<'fix' | 'poster' | 'report' | 'who' | null>(null)
   // The file to replace is held, so the dialog can say what happened once the page has refetched without it.
   const [managing, setManaging] = useState<{ kind: 'delete' } | { kind: 'replace'; file: components['schemas']['MediaFile']; app: string } | null>(null)
   const manage = useCanManage()
   const auth = useAuth()
-  const admin = (auth.user?.isAdmin ?? false) && auth.adminAllowed
+  const seeAs = useSeeAs()
+  // Seeing the app as someone is read-only: no admin's actions.
+  const admin = (auth.user?.isAdmin ?? false) && auth.adminAllowed && !seeAs
+  // Who can watch this: on a server that keeps per-person limits.
+  const limits = canLimit(useQuery(serverQuery).data?.apiLevel)
   const canDelete = useCanDelete()
   const navigate = useNavigate()
   const mark = useMarkWatched()
@@ -89,6 +96,7 @@ function MovieView({ m }: { m: MovieDetail }) {
   if (selected) items.push({ label: 'Report a problem…', icon: 'flag', onSelect: () => setActing('report') })
   if (versions.length) items.push({ label: 'File details', icon: 'file', onSelect: showFiles })
   if (admin) {
+    if (limits) items.push({ label: 'Who can watch this…', group: 'Admin', onSelect: () => setActing('who') })
     items.push({ label: 'Fix match…', icon: 'match', group: 'Admin', onSelect: () => setActing('fix') })
     items.push({ label: 'Change poster…', icon: 'poster', group: 'Admin', onSelect: () => setActing('poster') })
   }
@@ -139,8 +147,8 @@ function MovieView({ m }: { m: MovieDetail }) {
                   Trailer
                 </Link>
               )}
-              {saving && <WatchlistButton target={saving} title={m.title} holding={m.watchlists ?? []} look="hero" />}
-              <button
+              {saving && !seeAs && <WatchlistButton target={saving} title={m.title} holding={m.watchlists ?? []} look="hero" />}
+              {!seeAs && <button
                 type="button"
                 aria-pressed={!!watch?.completed}
                 disabled={mark.isPending}
@@ -149,7 +157,7 @@ function MovieView({ m }: { m: MovieDetail }) {
               >
                 <CheckIcon />
                 {watch?.completed ? 'Watched' : 'Mark watched'}
-              </button>
+              </button>}
               <MoreMenu items={items} label={`More for ${m.title}`} look="hero" />
             </div>
             {mark.error && <p className="text-sm text-warn">{mark.error.message}</p>}
@@ -238,6 +246,7 @@ function MovieView({ m }: { m: MovieDetail }) {
       {managing?.kind === 'replace' && <ReplaceFileDialog file={managing.file} app={managing.app} what="movie" onClose={() => setManaging(null)} />}
       {acting === 'report' && selected && <ReportProblemDialog itemType="movie" itemId={m.id} fileId={selected.id} title={label} onClose={() => setActing(null)} />}
       {acting === 'poster' && <ChangePosterDialog title={label} targets={[{ kind: 'movie', id: m.id, label: 'Movie' }]} onClose={() => setActing(null)} />}
+      {acting === 'who' && <WhoCanWatchDialog title={{ kind: 'movie', id: m.id, tmdbId: m.tmdbId, title: m.title, year: m.year, rating: m.contentRating || undefined }} onClose={() => setActing(null)} />}
       {acting === 'fix' && (
         <RematchDialog
           kind="movie"

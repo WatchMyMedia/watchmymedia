@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
-import { fileQuery, seasonQuery, showQuery } from '../api/queries'
+import { fileQuery, seasonQuery, serverQuery, showQuery } from '../api/queries'
 import { useCanDelete, useCanManage } from '../api/delete'
 import { requestOptionsQuery, useMonitorEpisodes, useSearchMissing } from '../api/requests'
 import type { components } from '../api/schema'
@@ -55,6 +55,9 @@ import { useHideSpoilers } from '../components/useHideSpoilers'
 import { watchlistTitle } from '../lib/watchlists'
 import { hasShowTracks, pickBody, rememberedChoice } from '../lib/showTracks'
 import { forgetShowTracks, setShowTracks } from '../api/showTracks'
+import { WhoCanWatchDialog } from '../components/WhoCanWatch'
+import { useSeeAs } from '../components/seeAs'
+import { canLimit } from '../lib/limits'
 import { showToast } from '../lib/toast'
 import { WatchlistButton } from '../components/watchlists/WatchlistButton'
 
@@ -186,7 +189,9 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
   const manage = useCanManage()
   const canDelete = useCanDelete()
   const auth = useAuth()
-  const admin = (auth.user?.isAdmin ?? false) && auth.adminAllowed
+  const seeAs = useSeeAs()
+  // Seeing the app as someone is read-only: no admin's actions.
+  const admin = (auth.user?.isAdmin ?? false) && auth.adminAllowed && !seeAs
   const navigate = useNavigate()
   const now = useNow()
   const plans = usePlans(versions.map((f) => f.id))
@@ -714,12 +719,16 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
   const manage = useCanManage()
   const auth = useAuth()
   // Fixing the match and changing the poster are for admins (the server refuses members).
-  const admin = (auth.user?.isAdmin ?? false) && auth.adminAllowed
+  const seeAs = useSeeAs()
+  // Seeing the app as someone is read-only: no admin's actions.
+  const admin = (auth.user?.isAdmin ?? false) && auth.adminAllowed && !seeAs
   const navigate = useNavigate()
   const { pick } = usePickSeason(s)
   // Saving keeps the whole show, by its TMDB id; following stays apart.
   const saving = watchlistTitle('show', s.tmdbId)
-  const [acting, setActing] = useState<'fix' | 'poster' | 'request' | 'deleteSeason' | 'deleteShow' | null>(null)
+  const [acting, setActing] = useState<'fix' | 'poster' | 'request' | 'deleteSeason' | 'deleteShow' | 'who' | null>(null)
+  // Who can watch this: on a server that keeps per-person limits.
+  const limits = canLimit(useQuery(serverQuery).data?.apiLevel)
   const today = new Date().toISOString().slice(0, 10)
   const askable = options.data?.shows ? askableSeasons(s.seasons, today) : []
   const mark = showMark(s.seasons)
@@ -736,6 +745,7 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
           .then(() => showToast({ text: `${s.title} starts with your language settings again.` }))
           .catch((err: Error) => showToast({ text: `Not forgotten: ${err.message}` })),
     })
+  if (admin && limits) items.push({ label: 'Who can watch this…', onSelect: () => setActing('who') })
   if (admin) items.push({ label: 'Change poster…', icon: 'poster', onSelect: () => setActing('poster') })
   if (manage) {
     if (open) items.push({ label: `Delete ${seasonName(open.number)}…`, icon: 'delete', divider: true, onSelect: () => setActing('deleteSeason') })
@@ -755,12 +765,12 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
             </h2>
             {s.overview && <p className="max-w-[70ch] text-[14.5px] leading-[1.55] text-neutral-200">{s.overview}</p>}
             <div className="mt-1 flex flex-wrap items-center gap-2">
-              {mark && (
+              {mark && !seeAs && (
                 <button type="button" disabled={markShow.isPending} onClick={() => markShow.mutate({ showId: s.id, watched: mark.watched })} className="btn btn-sm">
                   {mark.label}
                 </button>
               )}
-              {saving && <WatchlistButton target={saving} title={s.title} holding={s.watchlists ?? []} look="small" />}
+              {saving && !seeAs && <WatchlistButton target={saving} title={s.title} holding={s.watchlists ?? []} look="small" />}
               {askable.length > 0 && (
                 <button type="button" onClick={() => setActing('request')} className="btn btn-sm">
                   Request missing seasons
@@ -807,6 +817,7 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
           onClose={() => setActing(null)}
         />
       )}
+      {acting === 'who' && <WhoCanWatchDialog title={{ kind: 'show', id: s.id, tmdbId: s.tmdbId, title: s.title, year: s.firstAirDate ? Number(s.firstAirDate.slice(0, 4)) : undefined, rating: s.contentRating || undefined }} onClose={() => setActing(null)} />}
       {acting === 'poster' && (
         <ChangePosterDialog
           title={s.title}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { QUALITIES, applyQuality, autoNow, qualitiesFor, qualityById, saveQuality, savedQuality, stepName } from './quality'
+import { QUALITIES, applyQuality, autoNow, qualitiesFor, qualitiesWithin, qualityById, qualityWithin, saveQuality, savedQuality, stepName } from './quality'
 import type { Profile } from './capabilities'
 
 const store = new Map<string, string>()
@@ -55,5 +55,24 @@ describe('applyQuality', () => {
   })
   it('caps it at a step', () => {
     expect(applyQuality(p, qualityById('360', 3))).toMatchObject({ maxWidth: 640, maxHeight: 360, maxBitrate: 1_000_000 })
+  })
+})
+
+describe('a person’s highest quality', () => {
+  const ids = (max?: string) => qualitiesWithin(QUALITIES, max).map((q) => q.id)
+  it('leaves the steps above it out of the menu, and keeps Automatic and Original, which the server caps', () => {
+    expect(ids(undefined)).toEqual(QUALITIES.map((q) => q.id))
+    expect(ids('4K')).toEqual(QUALITIES.map((q) => q.id))
+    expect(ids('1080p')).toEqual(['auto', 'original', '1080', '720', '480', '360'])
+    expect(ids('720p')).toEqual(['auto', 'original', '720', '480', '360'])
+    expect(ids('SD')).toEqual(['auto', 'original', '480', '360'])
+    expect(ids('8K')).toEqual(QUALITIES.map((q) => q.id))
+  })
+  it('plays a step picked before the limit at the nearest one within it', () => {
+    expect(qualityWithin(qualityById('2160', 30), '1080p').id).toBe('1080')
+    expect(qualityWithin(qualityById('1080', 30), 'SD').id).toBe('480')
+    expect(qualityWithin(qualityById('720', 30), '1080p').id).toBe('720')
+    expect(qualityWithin(qualityById('original', 30), 'SD').id).toBe('original')
+    expect(qualityWithin(qualityById('2160', 30), undefined).id).toBe('2160')
   })
 })
