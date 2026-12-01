@@ -82,7 +82,7 @@ type UserLimits struct {
 	// on yet, so saving one part of someone's limits doesn't decide new
 	// folders behind the admin's back.
 	UndecidedFolderIDs []int64 `json:"undecidedFolderIds,omitempty" required:"false" nullable:"false" doc:"When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unticked."`
-	MaxQuality string  `json:"maxQuality,omitempty" required:"false" doc:"The highest quality the person can play: SD, 720p, 1080p or 4K. Absent: any."`
+	MaxQuality         string  `json:"maxQuality,omitempty" required:"false" doc:"The highest quality the person can play: SD, 720p, 1080p or 4K. Absent: any."`
 	// ConvertAbove makes titles that exist only above the quality play
 	// converted down, rather than be hidden.
 	ConvertAbove bool   `json:"convertAbove,omitempty" required:"false" doc:"Offer files above maxQuality, converted down as they play. Absent: they are left out, and a title only above it is hidden."`

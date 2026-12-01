@@ -10,6 +10,7 @@
 package access
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -226,6 +227,24 @@ func (l *Limits) Limited() bool {
 		l.HideUnrated || !l.LiveTV || len(l.Titles) > 0)
 }
 
+// Under reports whether path is dir or below it. On Windows either
+// separator counts, so a folder typed as D:/Media holds the scanner's
+// D:\Media\film.mkv: a limit that missed it would hide the whole folder.
+func Under(dir, path string) bool {
+	if _, ok := library.Below(dir, path); ok {
+		return true
+	}
+	if filepath.Separator == '/' {
+		return false
+	}
+	dir, path = filepath.ToSlash(dir), filepath.ToSlash(path)
+	if path == dir {
+		return true
+	}
+	prefix := strings.TrimSuffix(dir, "/") + "/"
+	return len(path) > len(prefix) && strings.HasPrefix(path, prefix)
+}
+
 // Folder is a library folder as limits read it.
 type Folder struct {
 	ID        int64
@@ -282,7 +301,7 @@ func (lib *Library) FolderOf(path string) int64 {
 	var best int64
 	bestLen := -1
 	for _, fo := range lib.Folders {
-		if _, ok := library.Below(fo.Path, path); ok && len(fo.Path) > bestLen {
+		if Under(fo.Path, path) && len(fo.Path) > bestLen {
 			best, bestLen = fo.ID, len(fo.Path)
 		}
 	}
