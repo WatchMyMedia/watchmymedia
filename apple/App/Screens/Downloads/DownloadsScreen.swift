@@ -180,20 +180,22 @@ private struct DownloadsView: View {
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Quality")
+                    Text(SettingsWords.quality)
                     Text("For new downloads; each can pick another").font(.caption).foregroundStyle(Palette.muted)
                 }
             }
             .pickerStyle(.menu)
+            .settingAnchor(.downloadQuality, inList: true)
             Toggle(isOn: Binding(get: { model.settings.wifiOnly }, set: { model.setWifiOnly($0) })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Wi-Fi only")
+                    Text(SettingsWords.wifiOnly)
                     Text(model.wifiLine).font(.caption).foregroundStyle(Palette.muted)
                 }
             }
             .tint(Palette.gold)
+            .settingAnchor(.wifiOnly, inList: true)
             if !model.all.isEmpty {
-                Button("Remove all downloads", role: .destructive) { model.confirmingRemoveAll = true }
+                Button(SettingsWords.removeAllDownloadsTitle, role: .destructive) { model.confirmingRemoveAll = true }
                     .frame(maxWidth: .infinity)
                     // Asks from the button, with the count on the button and what stays.
                     .confirmationDialog(removeAll.title, isPresented: $model.confirmingRemoveAll, titleVisibility: .visible) {
@@ -202,9 +204,10 @@ private struct DownloadsView: View {
                     } message: {
                         Text(removeAll.message)
                     }
+                    .settingAnchor(.removeAllDownloads, inList: true)
             }
         } header: {
-            Text("Download settings")
+            Text(SettingsWords.downloadSettings)
         } footer: {
             Text("Downloads keep going in the background and play until you remove them, even with no connection. Signing out deletes them.")
         }

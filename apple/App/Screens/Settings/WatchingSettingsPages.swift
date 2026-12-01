@@ -50,6 +50,7 @@ struct PlaybackSettingsPage: View {
                     choices: model.qualities.map { .init(value: $0, title: $0.checklistTitle, line: $0.checklistDetail) },
                     selection: model.quality) { model.setQuality($0) }
                 .accessibilityIdentifier("playback-quality")
+                .settingAnchor(.quality)
         } note: {
             SectionNote(SettingsWords.qualityNote(auto: model.qualities.contains(.auto)))
         }
@@ -63,6 +64,7 @@ struct PlaybackSettingsPage: View {
                         choices: SkipMode.allCases.map { .init(value: $0, title: $0.label, line: $0.line) },
                         selection: model.skipMode(kind), disabled: state.isSaving) { mode in Task { await model.setSkip(kind, mode: mode) } }
                     .accessibilityIdentifier("playback-skip-\(kind.rawValue)")
+                    .settingAnchor(.skip(kind))
             }
         } note: {
             SectionNote(SettingsWords.skippingNote)
@@ -75,6 +77,7 @@ struct PlaybackSettingsPage: View {
             SwitchRow(title: SettingsWords.nextEpisodeTitle, line: state.rowLine(rest: SettingsWords.nextEpisodeLine),
                       isOn: model.autoplayNext, disabled: state.isSaving) { on in Task { await model.setAutoplayNext(on) } }
                 .accessibilityIdentifier("playback-autoplay")
+                .settingAnchor(.autoplay)
         }
     }
 }
@@ -94,11 +97,13 @@ struct LiveRemindersSettingsSection: View {
                     choices: LiveReminderLead.choices.map { .init(value: $0, title: liveLeadChoice($0)) },
                     selection: extras.leadMinutes, disabled: extras.leadSave.isSaving) { minutes in Task { await extras.setLead(minutes, inRow: true) } }
                 .accessibilityIdentifier("playback-remind-me")
+                .settingAnchor(.remindMe)
             NavigationLink { LiveRemindersScreen() } label: {
                 LinkRowLabel(title: SettingsWords.reminders, value: SettingsWords.remindersValue(extras.reminders.count))
             }
             .buttonStyle(SettingsRowStyle())
             .accessibilityIdentifier("playback-reminders")
+            .settingAnchor(.reminderList)
             Button { notificationsTapped() } label: {
                 AdaptiveRow {
                     RowTitle(title: SettingsWords.notifications, line: notificationsDetail.isEmpty ? nil : .plain(notificationsDetail))

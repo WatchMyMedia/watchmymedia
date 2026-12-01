@@ -82,11 +82,8 @@ struct MainTabView: View {
         }
         .sheet(isPresented: Binding(get: { settingsPresented || unavailableLivePresented }, set: { if !$0 && (!liveAvailable || navigator.tab == .settings) { navigator.select(.home) } })) {
             Group {
-                if unavailableLivePresented { NavigationStack { LiveTVScreen() } }
+                if unavailableLivePresented { NavigationStack { LiveTVScreen() }.modifier(CornerDone()) }
                 else { SettingsSheet { destination($0) } }
-            }
-            .safeAreaInset(edge: .top, alignment: .trailing) {
-                Button("Done") { navigator.select(.home) }.padding().disabled(flow.addingServer != nil)
             }
             .presentationBackground(Palette.ground)
             .interactiveDismissDisabled(flow.addingServer != nil)
@@ -168,7 +165,7 @@ struct MainTabView: View {
     }
 }
 
-/// What the tabs do besides showing: ⌘F for Search on a hardware keyboard,
+/// What the tabs do besides showing: ⌘F for Search (or Search settings) on a hardware keyboard,
 /// and keeping where the person was for when the system evicts the app.
 private struct TabShellKeys: ViewModifier {
     @Environment(Navigator.self) private var navigator
@@ -178,7 +175,8 @@ private struct TabShellKeys: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
-                Button("Search") { navigator.findInSearch() }
+                // In Settings, with its root showing, Search settings; anywhere else the Search tab.
+                Button("Search") { navigator.find() }
                     .keyboardShortcut("f", modifiers: .command)
                     .disabled(flow.addingServer != nil)
                     .opacity(0)
@@ -212,15 +210,53 @@ private extension TabContent {
 private struct SettingsSheet<Destination: View>: View {
     @ViewBuilder let destination: (Route) -> Destination
     @Environment(Navigator.self) private var navigator
+    @Environment(AppFlow.self) private var flow
     @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// Closes the sheet; nothing while a server is being added.
+    private var done: (@MainActor () -> Void)? {
+        guard flow.addingServer == nil else { return nil }
+        return { [navigator] in navigator.select(.home) }
+    }
 
     var body: some View {
         if sizeClass.isWide {
-            SettingsScreen()
+            SettingsScreen().modifier(CornerDone())
         } else {
+            // Done in the navigation bar, where the system puts Cancel while Search settings is in use.
             NavigationStack(path: Binding(get: { navigator.path(for: .settings).pushed }, set: { navigator.setPath($0.keepingTask(of: navigator.path(for: .settings)), for: .settings) })) {
-                SettingsScreen().navigationDestination(for: Route.self, destination: destination)
+                SettingsScreen()
+                    .navigationDestination(for: Route.self) { destination($0).toolbar { SheetDone() } }
+                    .toolbar { SheetDone() }
             }
+            // Settings' own pages pushed over the root carry Done too (`SettingsPageView`).
+            .environment(\.settingsSheetDone, done)
+        }
+    }
+}
+
+/// Done in the navigation bar of Settings' sheet on iPhone.
+private struct SheetDone: ToolbarContent {
+    @Environment(Navigator.self) private var navigator
+    @Environment(AppFlow.self) private var flow
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) {
+            Button(SettingsWords.done) { navigator.select(.home) }
+                .disabled(flow.addingServer != nil)
+                .accessibilityIdentifier("settings-sheet-done")
+        }
+    }
+}
+
+/// Done over the top corner of a sheet the tabs present.
+private struct CornerDone: ViewModifier {
+    @Environment(Navigator.self) private var navigator
+    @Environment(AppFlow.self) private var flow
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, alignment: .trailing) {
+            Button(SettingsWords.done) { navigator.select(.home) }.padding().disabled(flow.addingServer != nil)
         }
     }
 }

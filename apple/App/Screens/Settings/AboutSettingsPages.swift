@@ -49,6 +49,7 @@ struct ServerSettingsPage: View {
                     .disabled(!row.enabled)
                     .accessibilityHint(row.enabled ? "Opens the web app in Safari" : row.note)
                     .accessibilityIdentifier("server-settings")
+                    .settingAnchor(.serverSettings)
                 } note: {
                     SectionNote(row.noteIsProblem ? .failed(row.note) : .plain(row.note))
                 }
@@ -82,7 +83,8 @@ struct ServerSettingsPage: View {
     /// opening its page, then Add a server.
     private var yourServers: some View {
         let rows = servers.settingsRows
-        return SettingsSection(title: ServersWords.yourServers, description: ServersWords.yourServersLede(device: device, count: rows.count)) {
+        return SettingsSection(title: ServersWords.yourServers, description: ServersWords.yourServersLede(device: device, count: rows.count),
+                               anchor: .yourServers) {
             ForEach(rows) { row in
                 Button { openServer = row.id } label: {
                     AdaptiveRow {
@@ -106,6 +108,7 @@ struct ServerSettingsPage: View {
             .buttonStyle(SettingsRowStyle())
             .disabled(!servers.canAdd)
             .accessibilityIdentifier("server-add")
+            .settingAnchor(.addServer)
         }
     }
 
@@ -232,7 +235,8 @@ struct AboutSettingsPage: View {
             }
 
             Section {
-                webLink("Privacy policy", privacyPolicyURL)
+                webLink(SettingsWords.privacyPolicy, privacyPolicyURL)
+                    .settingAnchor(.privacyPolicy, inList: true)
                 webLink("watchmy.media", projectSiteURL)
             }
 

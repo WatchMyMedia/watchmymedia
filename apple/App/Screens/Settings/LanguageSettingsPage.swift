@@ -59,7 +59,7 @@ struct LanguageSettingsPage: View {
 
     private var audioSection: some View {
         section(SettingsWords.audioLanguages, SettingsWords.audioLanguagesNote,
-                note: line(.audioLanguages, rest: model.addLanguageOffReason(for: .audio) ?? SettingsWords.audioLanguagesFootnote)) {
+                note: line(.audioLanguages, rest: model.addLanguageOffReason(for: .audio) ?? SettingsWords.audioLanguagesFootnote), anchor: .audioLanguages) {
             languageRows(.audio)
             if model.audio.languages.isEmpty {
                 Text(SettingsWords.noAudioLanguage)
@@ -106,7 +106,8 @@ struct LanguageSettingsPage: View {
     }
 
     private var startSection: some View {
-        section(SettingsWords.startingSubtitles, SettingsWords.whenAVideoStarts, note: line(.subtitleChoice, rest: SettingsWords.playerTrackWins)) {
+        section(SettingsWords.startingSubtitles, SettingsWords.whenAVideoStarts, note: line(.subtitleChoice, rest: SettingsWords.playerTrackWins),
+                anchor: .startSubtitles) {
             ForEach(model.subtitleChoices, id: \.self) { choice in
                 let selected = model.subtitleChoice == choice
                 Button { Task { await model.setSubtitleChoice(choice) } } label: {
@@ -139,7 +140,8 @@ struct LanguageSettingsPage: View {
 
     private var subtitleSection: some View {
         section(SettingsWords.subtitleLanguages, SettingsWords.subtitleLanguagesNote,
-                note: line(.subtitleLanguages, rest: model.addLanguageOffReason(for: .subtitles) ?? (model.subtitlesUseAudioLanguages ? "Until you add one, subtitles use your audio languages." : nil))) {
+                note: line(.subtitleLanguages, rest: model.addLanguageOffReason(for: .subtitles) ?? (model.subtitlesUseAudioLanguages ? "Until you add one, subtitles use your audio languages." : nil)),
+                anchor: .subtitleLanguages) {
             languageRows(.subtitles)
             if let suggested = model.suggestion(for: .subtitles) {
                 Button { Task { await model.addLanguage(suggested, to: .subtitles) } } label: {
@@ -177,6 +179,7 @@ struct LanguageSettingsPage: View {
                     .padding(.bottom, 12)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("settings-sound-\(setting.rawValue)")
+                    .settingAnchor(.sound(setting))
                 }
             }
         }
@@ -187,7 +190,8 @@ struct LanguageSettingsPage: View {
     @ViewBuilder private var sizeSection: some View {
         if model.supportsDialogueAndSubtitles {
             let save = model.saveState(.subtitleSize)
-            section(SubtitleSizeWords.title, nil, note: .plain("\(SubtitleSizeWords.burnedInKeep) \(SubtitleSizeWords.timingInPlayer)")) {
+            section(SubtitleSizeWords.title, nil, note: .plain("\(SubtitleSizeWords.burnedInKeep) \(SubtitleSizeWords.timingInPlayer)"),
+                    anchor: .subtitleSize) {
                 SubtitleSizePreview(size: model.subtitleSize)
                 VStack(alignment: .leading, spacing: 8) {
                     Picker(SubtitleSizeWords.title, selection: Binding(get: { model.subtitleSize },
@@ -220,6 +224,7 @@ struct LanguageSettingsPage: View {
             .padding(.horizontal, 14)
             .frame(minHeight: 48)
             .accessibilityIdentifier("subtitle-automatic-download")
+            .settingAnchor(.automaticDownload)
         }
     }
 
@@ -257,7 +262,9 @@ struct LanguageSettingsPage: View {
         model.saveState(key).rowLine(rest: rest)
     }
 
-    private func section(_ title: String, _ description: String?, note: RowLine?, @ViewBuilder rows: () -> some View) -> some View {
+    /// A section; given an anchor, its group of rows is where Search settings opens the page.
+    private func section(_ title: String, _ description: String?, note: RowLine?, anchor: SettingsAnchor? = nil,
+                         @ViewBuilder rows: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             GroupHeading(title).padding(.horizontal, 16)
             if let description {
@@ -268,7 +275,7 @@ struct LanguageSettingsPage: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 2)
             }
-            RoundedGroup(content: rows)
+            if let anchor { RoundedGroup(content: rows).settingAnchor(anchor) } else { RoundedGroup(content: rows) }
             if let note { SectionNote(note).padding(.horizontal, 16).padding(.top, 2) }
         }
     }

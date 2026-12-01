@@ -69,6 +69,7 @@ struct NotificationSettingsPage: View {
                           isOn: section.switchOn, disabled: !section.switchEnabled) { on in switchTurned(on) }
                     .opacity(section.switchEnabled ? 1 : 0.45)
                     .accessibilityIdentifier("notifications-new-episodes")
+                    .settingAnchor(.newEpisodes)
             }
             if section.notice == .backgroundRefreshOff {
                 NoticeBox(systemImage: "arrow.clockwise", message: NewEpisodeWords.backgroundRefreshOff,
@@ -100,6 +101,27 @@ struct NotificationSettingsPage: View {
     private var followedSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             GroupHeading(NewEpisodeWords.followedTitle).padding(.horizontal, 16)
+            followedList.settingAnchor(.showsYouFollow)
+            // Only where Playback shows Live TV reminders; Playback is a link to it.
+            if extras.available {
+                NavigationLink { PlaybackSettingsPage(model: model) } label: {
+                    Text("Live TV reminders are in \(Text(NewEpisodeWords.liveTVPointerLink).foregroundStyle(Palette.gold)).")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.faint)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .padding(.top, 2)
+                .accessibilityLabel(NewEpisodeWords.liveTVPointer)
+                .accessibilityIdentifier("notifications-live-tv")
+            }
+        }
+    }
+
+    /// The shows followed, or why there are none to show.
+    @ViewBuilder private var followedList: some View {
+        VStack(alignment: .leading, spacing: 6) {
             if !follows.loaded, follows.error != nil {
                 NoticeBox(systemImage: "exclamationmark.triangle", title: NewEpisodeWords.listFailedTitle, message: NewEpisodeWords.listFailedLine,
                           action: (NewEpisodeWords.tryAgain, { Task { await follows.refresh() } }))
@@ -132,20 +154,6 @@ struct NotificationSettingsPage: View {
                         }
                     }
                 }
-            }
-            // Only where Playback shows Live TV reminders; Playback is a link to it.
-            if extras.available {
-                NavigationLink { PlaybackSettingsPage(model: model) } label: {
-                    Text("Live TV reminders are in \(Text(NewEpisodeWords.liveTVPointerLink).foregroundStyle(Palette.gold)).")
-                        .font(.footnote)
-                        .foregroundStyle(Palette.faint)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 16)
-                .padding(.top, 2)
-                .accessibilityLabel(NewEpisodeWords.liveTVPointer)
-                .accessibilityIdentifier("notifications-live-tv")
             }
         }
     }

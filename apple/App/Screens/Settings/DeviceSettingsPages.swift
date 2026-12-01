@@ -39,12 +39,12 @@ struct AccountSettingsPage: View {
                     linkTV
                     signOut.padding(.top, 10)
                 } right: {
-                    devices
+                    devicesAnchored
                 }
             } narrow: {
                 thisDevice
                 password
-                devices
+                devicesAnchored
                 linkTV
                 signOut.padding(.top, 10)
             }
@@ -79,6 +79,7 @@ struct AccountSettingsPage: View {
             .accessibilityLabel([SettingsWords.name, model.deviceName, model.deviceNameSave.line].compactMap(\.self).joined(separator: ", "))
             .accessibilityHint(SettingsWords.renameTitle(device: model.facts.family))
             .accessibilityIdentifier("account-rename")
+            .settingAnchor(.deviceName)
         } note: {
             SectionNote(model.thisDeviceLine)
         }
@@ -93,6 +94,7 @@ struct AccountSettingsPage: View {
             }
             .buttonStyle(SettingsRowStyle())
             .accessibilityIdentifier("account-changePassword")
+            .settingAnchor(.password)
             passkeys
         } note: {
             SectionNote(model.changePasswordLine)
@@ -118,6 +120,7 @@ struct AccountSettingsPage: View {
             .buttonStyle(SettingsRowStyle())
             .accessibilityHint(PasskeyWords.rowHint)
             .accessibilityIdentifier("account-passkeys")
+            .settingAnchor(.passkeys)
         case .unavailable(let why):
             AdaptiveRow {
                 RowTitle(title: PasskeyWords.title, line: .plain(why), titleColor: Palette.muted)
@@ -126,6 +129,7 @@ struct AccountSettingsPage: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("account-passkeys")
+            .settingAnchor(.passkeys)
         case nil:
             EmptyView()
         }
@@ -133,12 +137,18 @@ struct AccountSettingsPage: View {
 
     // MARK: Signed-in devices
 
+    /// Signed-in devices, where Search settings opens the page for them.
+    private var devicesAnchored: some View {
+        VStack(alignment: .leading, spacing: 22) { devices }.settingAnchor(.devices)
+    }
+
     @ViewBuilder private var devices: some View {
         if model.canSeeEveryone {
             SettingsSection(title: SettingsWords.signedInDevices) {
                 SwitchRow(title: SettingsWords.everyonesDevices, line: .plain(SettingsWords.everyonesDevicesLine),
                           isOn: model.everyone) { on in Task { await model.setEveryone(on) } }
                     .accessibilityIdentifier("account-everyone")
+                    .settingAnchor(.everyonesDevices)
             }
         }
         let heading = model.canSeeEveryone ? nil : SettingsWords.signedInDevices
@@ -194,6 +204,7 @@ struct AccountSettingsPage: View {
             }
             .buttonStyle(SettingsRowStyle())
             .accessibilityIdentifier("account-linkTV")
+            .settingAnchor(.linkTV)
         } note: {
             SectionNote(SettingsWords.linkATVLine)
         }
@@ -215,6 +226,7 @@ struct AccountSettingsPage: View {
             .buttonStyle(SettingsRowStyle())
             .disabled(model.signingOut)
             .accessibilityIdentifier("account-signOut")
+            .settingAnchor(.signOut)
             // A dialog from the button that asked: a popover on iPhone and iPad alike.
             .confirmationDialog(words.title, isPresented: $confirmingSignOut, titleVisibility: .visible) {
                 // With another server signed in to, the app moves to it rather than to this one's sign-in.

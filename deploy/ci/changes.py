@@ -99,10 +99,11 @@ AREAS = {
     # api/. Not apple/Tools, the generator apple-api builds. Not the scripts
     # only a release or a person runs (version.sh, generate.sh,
     # live-tv-fixture.py): version.sh's test is in the scripts job. The
-    # Kit's tests, which apple runs, read the pick's cases.
+    # Kit's tests, which apple runs, read the pick's cases and Search
+    # settings' cases.
     'apple': ['apple/App/', 'apple/UITests/', 'apple/Kit/', 'apple/project.yml', 'apple/scripts/select-xcode.sh',
               'apple/scripts/install-xcodegen.sh', 'apple/scripts/simulator.sh', 'apple/scripts/check-release-binary.sh',
-              PICK_CASES],
+              PICK_CASES, SEARCH_CASES],
     'apple-tv': ['apple/TV/', 'apple/TVUITests/', 'apple/TopShelf/', 'apple/Kit/', 'apple/project.yml',
                  'apple/scripts/select-xcode.sh', 'apple/scripts/install-xcodegen.sh', 'apple/scripts/simulator.sh',
                  'apple/scripts/check-release-binary.sh', 'apple/scripts/tv-ui-shard.py'],

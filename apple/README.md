@@ -756,10 +756,34 @@ On iPhone and iPad (`App/Screens/Settings/`):
 - **A page that isn't offered says why** (`KeptOutPage`): Your requests,
   Downloads and Audio & subtitles opened by a link or `-settingsPage` when the
   server or the account keeps them out.
+- **Search settings** is the system's search field at the top of the root,
+  always shown (on iPad, at the top of the sidebar). Typing filters the root
+  to a card per matching group: the group's row, then its matching settings,
+  the typed letters marked, with the heading or other word that matched
+  under a setting whose name doesn't hold them; "5 results" above, said to
+  VoiceOver. A match opens its page scrolled to the setting, ringed in gold
+  for two seconds (`SettingsPageView` scrolls and times the ring; each row
+  carries `settingAnchor`, in `Components/Account/SettingAnchor.swift`); on
+  iPhone Back comes back to the matches with the text kept, on iPad the list
+  stays beside the page. What it
+  finds is the Kit's `settingsIndex(_:)`, made from `settingsHub` so it holds
+  only rows the root shows, each setting under the condition its page draws
+  it (`WMMFeatures/Account/SettingsIndex.swift`); the matching rules are
+  `SettingsSearch`, the web's, held by `SettingsSearchTests` to
+  `web/src/lib/settingsSearch.cases.json`. Nothing matching is said in the
+  system's words, with Open Server settings under it for an admin; the web
+  app's Server tab names are other words for Open Server settings, which then
+  opens the web app at that tab. Where Live TV makes Settings a sheet on
+  iPhone, Done is in the navigation bar of the root and of the pages pushed
+  over it, so Cancel can take it while the field is in use. On iPad ⌘F puts the cursor in the field while the root shows
+  (`Navigator.find()`), and Return opens the first match; on iPhone the
+  keyboard's Search key only puts the keyboard away. Leaving Settings
+  forgets the text.
 
 `-settingsPage` takes `playback`, `subtitles`, `notifications`, `account`, `requests`,
 `downloads`, `server`, `inbox` and `about` (and the old `skip`, `liveTV`,
 `thisDevice` and `devices`, which open the page they moved into);
+`-settingsSearch sub` opens Settings with that typed in Search settings;
 `-open 'watchmymedia://link?code=K7M4PQ'` opens Link a TV at its second step,
 `-linkTVApprove` at its last; `-settingsPage server -addServer` starts
 Add a server (`-addServerAddress <address>` connects to an address at once),
@@ -770,6 +794,9 @@ above reach a row's failed line and Change password's errors.
 fakes, with Back and Cancel, a row that saves and one that fails, Rename,
 Change password and its errors, and both sign-outs; on an iPad, a task
 across a window resize and the pages' two columns in landscape.
+`UITests/SettingsSearchTests.swift` drives Search settings: a match opened
+and Back, nothing matching for an admin and a member, a web tab's name, the
+Live TV sheet's Done and Cancel, and ⌘F and Return on an iPad.
 
 ## New episodes
 
