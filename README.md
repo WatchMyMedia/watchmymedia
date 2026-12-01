@@ -37,7 +37,7 @@ accounts and what you watch stay on your own computer.
   <img src="docs/screenshots/home.webp" width="49%" alt="The web app's Home page: Continue watching, with The Hitch-Hiker part-way through and Plan 9 from Outer Space below it.">
   <img src="docs/screenshots/movie.webp" width="49%" alt="The page for Plan 9 from Outer Space: its poster and summary, with Resume, From the start, Trailer and Watchlist buttons.">
   <img src="docs/screenshots/show.webp" width="49%" alt="The page for the 1954 series Sherlock Holmes, with its next episode ready to resume and the season below.">
-  <img src="docs/screenshots/libraries.webp" width="49%" alt="Settings, Libraries: the Movies and TV Shows folders, and a note that six movie files couldn't be matched.">
+  <img src="docs/screenshots/libraries.webp" width="49%" alt="Settings, Libraries: a next step saying six files in Movies couldn't be matched, with Review 6 unmatched, then the Movies library and its folder, and Search settings at the top of the Settings list.">
 </p>
 
 <p align="center"><sub>
