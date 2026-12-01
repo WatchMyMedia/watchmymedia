@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -524,7 +525,13 @@ func registerOffline(h huma.API, r *chi.Mux, deps Deps) {
 			return nil, err
 		}
 		out := OfflinePlan{FileID: row.ID, DurationMs: info.DurationMs, Qualities: []OfflineQuality{}}
+		most := access.From(ctx).MaxHeight()
 		for _, q := range offlineQualities {
+			// Steps above the person's quality aren't offered; original
+			// stays, made at their quality when the file is above it.
+			if h, err := strconv.Atoi(q); err == nil && most > 0 && h > most {
+				continue
+			}
 			d, _, _ := offlineDecidePreferred(ctx, deps, row, info, playback.Request{Profile: stepProfile(q, in.Body.Profile), Playlist: "vod"}, prefs.Audio.Languages)
 			size, about := offlineSize(row, info.DurationMs, d)
 			out.Qualities = append(out.Qualities, OfflineQuality{Quality: q, Mode: string(d.Mode), Protocol: d.Protocol, SizeBytes: size, SizeEstimated: about,
