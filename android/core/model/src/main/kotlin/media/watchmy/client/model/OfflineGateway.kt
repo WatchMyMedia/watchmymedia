@@ -1,5 +1,7 @@
 package media.watchmy.client.model
 
+import kotlinx.coroutines.flow.StateFlow
+
 /**
  * The account a download belongs to: the server and the person signed in
  * there when it was made. Downloads stay with it; signing it out deletes
@@ -70,6 +72,9 @@ interface OfflineGateway {
 
     /** Whether [owner] is still signed in on its server. */
     fun signedIn(owner: OfflineOwner): Boolean
+
+    /** The highest quality the person in use may play ([PreferencesRepository.qualityCap]); null for any. */
+    val qualityCap: StateFlow<StreamQuality?> get() = NoQualityCap
 
     /**
      * Called whenever a sign-in on this device changes: another server or

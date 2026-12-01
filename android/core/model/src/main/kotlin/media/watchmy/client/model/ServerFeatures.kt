@@ -24,6 +24,13 @@ const val DECISION_TOKEN_API_LEVEL = 28
 const val REDESIGN_API_LEVEL = 34
 
 /**
+ * The level that brought viewing limits: an admin limits what a person can
+ * watch, and the person's highest quality comes with their account
+ * ([StreamQuality.capOf]), so the quality pickers stop there.
+ */
+const val VIEWING_LIMITS_API_LEVEL = 38
+
+/**
  * What a server at API [level] offers, by name, so a check says what it gates
  * rather than a number. The levels are the
  * server's (`APILevel` in server/internal/api/system.go, whose comment says
@@ -137,4 +144,7 @@ value class ServerFeatures(val level: Int) {
      * ([Server.passkeys]), and passkeys sign in on its own page.
      */
     val passkeys: Boolean get() = level >= PASSKEYS_API_LEVEL
+
+    /** 38: the person's highest quality, which the quality pickers offer nothing above. */
+    val qualityCap: Boolean get() = level >= VIEWING_LIMITS_API_LEVEL
 }

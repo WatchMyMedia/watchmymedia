@@ -55,7 +55,8 @@ internal data class ServerEvent(val event: String, val data: String, val id: Str
  * What [e] says changed in the library, or
  * null for an event about something else. watch.changed names its item type
  * and ids; the scan events and library.changed their libraryId. One the app
- * can't read counts as [LibraryChange.Everything].
+ * can't read counts as [LibraryChange.Everything], and so does library.changed
+ * for every library ([everyLibrary]).
  */
 internal fun libraryChange(e: ServerEvent): LibraryChange? = when (e.event) {
     ServerEvents.RECONNECTED -> LibraryChange.Everything
@@ -69,9 +70,18 @@ internal fun libraryChange(e: ServerEvent): LibraryChange? = when (e.event) {
             else -> LibraryChange.Everything
         }
     }
-    in ServerEvents.LIBRARY_EVENTS -> eventField(e.data, "libraryId")?.toLongOrNull()?.let { LibraryChange(libraries = setOf(it)) } ?: LibraryChange.Everything
+    in ServerEvents.LIBRARY_EVENTS -> eventField(e.data, "libraryId")?.toLongOrNull()?.takeIf { it > 0 }?.let { LibraryChange(libraries = setOf(it)) } ?: LibraryChange.Everything
     else -> null
 }
+
+/**
+ * library.changed with no library (its libraryId 0 or left out): what the
+ * server sends a person whose viewing limits an admin has just saved. Titles
+ * may have left or come back in any library, and their highest quality and
+ * Live TV may differ.
+ */
+internal fun everyLibrary(e: ServerEvent): Boolean =
+    e.event == ServerEvents.LIBRARY_CHANGED && (eventField(e.data, "libraryId")?.toLongOrNull() ?: 0L) <= 0L
 
 /**
  * The values that arrive within [windowMs] of the first of a burst, as one
@@ -225,6 +235,18 @@ internal class ServerEvents(
         listeners += listener
     }
 
+    private val accessListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    /**
+     * Calls [listener] when the person's viewing limits changed ([everyLibrary])
+     * while the stream is connected, before the event reaches [accessChanges]'
+     * collectors: for what the data layer keeps of the person (their highest
+     * quality, Live TV's capabilities).
+     */
+    fun onAccessChange(listener: () -> Unit) {
+        accessListeners += listener
+    }
+
     /** The events screens refetch for, and [RECONNECTED]. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val events: Flow<ServerEvent> = combine(store.sessionChanges, front, network.network) { revision, inFront, net ->
@@ -258,6 +280,7 @@ internal class ServerEvents(
                             }
                             WATCH_CHANGED, in LIBRARY_EVENTS, in REQUEST_EVENTS, in LIVE_EVENTS, in ROW_EVENTS, FOLLOWS_CHANGED -> {
                                 listeners.forEach { it(e.event) }
+                                if (everyLibrary(e)) accessListeners.forEach { it() }
                                 emit(e)
                             }
                         }
@@ -324,6 +347,13 @@ internal class ServerEvents(
      * what waits for a change (the new-episode check).
      */
     val contentsChanged: Flow<Unit> = names.filter { it == LIBRARY_CHANGED }.map { }
+
+    /**
+     * The person's viewing limits changed ([everyLibrary]), or the stream came
+     * back after a gap in which they may have: what they can watch, their
+     * highest quality and their Live TV may differ.
+     */
+    val accessChanges: Flow<Unit> = events.filter { it.event == RECONNECTED || everyLibrary(it) }.map { }
 
     /** The raw events of one connection; completes when the server closes it. */
     private fun stream(session: Session): Flow<ServerEvent> = callbackFlow {

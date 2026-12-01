@@ -27,11 +27,15 @@ import java.io.IOException
 import okhttp3.Call
 import okhttp3.HttpUrl
 
+import media.watchmy.client.core.api.models.AddLibraryFolderInputBody
 import media.watchmy.client.core.api.models.CreateLibraryInputBody
 import media.watchmy.client.core.api.models.ErrorModel
 import media.watchmy.client.core.api.models.Library
+import media.watchmy.client.core.api.models.LibraryFolderMove
+import media.watchmy.client.core.api.models.LibraryFolderRemoval
 import media.watchmy.client.core.api.models.LibraryList
 import media.watchmy.client.core.api.models.LibraryRemoval
+import media.watchmy.client.core.api.models.MoveLibraryFoldersInputBody
 import media.watchmy.client.core.api.models.ScanRequested
 import media.watchmy.client.core.api.models.UpdateLibraryInputBody
 
@@ -61,6 +65,83 @@ open class LibrariesApi(basePath: kotlin.String = defaultBasePath, client: Call.
         val defaultBasePath: String by lazy {
             System.getProperties().getProperty(ApiClient.BASE_URL_KEY, "http://localhost")
         }
+    }
+
+    /**
+     * POST /api/libraries/{id}/folders
+     * Add a folder to a library (admin)
+     * The folder is read as a root of its own: a show&#39;s folder is the top-level folder under it. A title with a file in it and in another of the library&#39;s folders is one title. Away from home it needs the password entered again (confirmPassword). From API level 37.
+     * @param id Library ID.
+     * @param addLibraryFolderInputBody 
+     * @return Library
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun addLibraryFolder(id: kotlin.Long, addLibraryFolderInputBody: AddLibraryFolderInputBody) : Library = withContext(Dispatchers.IO) {
+        val localVarResponse = addLibraryFolderWithHttpInfo(id = id, addLibraryFolderInputBody = addLibraryFolderInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as Library
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/libraries/{id}/folders
+     * Add a folder to a library (admin)
+     * The folder is read as a root of its own: a show&#39;s folder is the top-level folder under it. A title with a file in it and in another of the library&#39;s folders is one title. Away from home it needs the password entered again (confirmPassword). From API level 37.
+     * @param id Library ID.
+     * @param addLibraryFolderInputBody 
+     * @return ApiResponse<Library?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun addLibraryFolderWithHttpInfo(id: kotlin.Long, addLibraryFolderInputBody: AddLibraryFolderInputBody) : ApiResponse<Library?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = addLibraryFolderRequestConfig(id = id, addLibraryFolderInputBody = addLibraryFolderInputBody)
+
+        return@withContext request<AddLibraryFolderInputBody, Library>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation addLibraryFolder
+     *
+     * @param id Library ID.
+     * @param addLibraryFolderInputBody 
+     * @return RequestConfig
+     */
+    fun addLibraryFolderRequestConfig(id: kotlin.Long, addLibraryFolderInputBody: AddLibraryFolderInputBody) : RequestConfig<AddLibraryFolderInputBody> {
+        val localVariableBody = addLibraryFolderInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/libraries/{id}/folders".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
     }
 
     /**
@@ -282,6 +363,82 @@ open class LibrariesApi(basePath: kotlin.String = defaultBasePath, client: Call.
     }
 
     /**
+     * GET /api/libraries/{id}/folders/{folderId}/removal
+     * What removing a folder from a library would remove (admin)
+     * Counts for the dialog before removeLibraryFolder. Nothing changes. 409 for the library&#39;s only folder. From API level 37.
+     * @param id Library ID.
+     * @param folderId Folder ID, as the library&#39;s folders list it.
+     * @return LibraryFolderRemoval
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getLibraryFolderRemoval(id: kotlin.Long, folderId: kotlin.Long) : LibraryFolderRemoval = withContext(Dispatchers.IO) {
+        val localVarResponse = getLibraryFolderRemovalWithHttpInfo(id = id, folderId = folderId)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as LibraryFolderRemoval
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/libraries/{id}/folders/{folderId}/removal
+     * What removing a folder from a library would remove (admin)
+     * Counts for the dialog before removeLibraryFolder. Nothing changes. 409 for the library&#39;s only folder. From API level 37.
+     * @param id Library ID.
+     * @param folderId Folder ID, as the library&#39;s folders list it.
+     * @return ApiResponse<LibraryFolderRemoval?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getLibraryFolderRemovalWithHttpInfo(id: kotlin.Long, folderId: kotlin.Long) : ApiResponse<LibraryFolderRemoval?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getLibraryFolderRemovalRequestConfig(id = id, folderId = folderId)
+
+        return@withContext request<Unit, LibraryFolderRemoval>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getLibraryFolderRemoval
+     *
+     * @param id Library ID.
+     * @param folderId Folder ID, as the library&#39;s folders list it.
+     * @return RequestConfig
+     */
+    fun getLibraryFolderRemovalRequestConfig(id: kotlin.Long, folderId: kotlin.Long) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/libraries/{id}/folders/{folderId}/removal".replace("{"+"id"+"}", encodeURIComponent(id.toString())).replace("{"+"folderId"+"}", encodeURIComponent(folderId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * GET /api/libraries/{id}/removal
      * What removing a library would remove (admin)
      * Counts for the dialog before deleteLibrary. Nothing changes.
@@ -358,6 +515,7 @@ open class LibrariesApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * GET /api/libraries
      * List libraries
      * 
+     * @param folderCounts Also count each folder&#39;s files (folders[].fileCount), for the page that lists folders. From API level 37. (optional)
      * @return LibraryList
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -367,8 +525,8 @@ open class LibrariesApi(basePath: kotlin.String = defaultBasePath, client: Call.
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun listLibraries() : LibraryList = withContext(Dispatchers.IO) {
-        val localVarResponse = listLibrariesWithHttpInfo()
+    suspend fun listLibraries(folderCounts: kotlin.Boolean? = null) : LibraryList = withContext(Dispatchers.IO) {
+        val localVarResponse = listLibrariesWithHttpInfo(folderCounts = folderCounts)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as LibraryList
@@ -389,14 +547,15 @@ open class LibrariesApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * GET /api/libraries
      * List libraries
      * 
+     * @param folderCounts Also count each folder&#39;s files (folders[].fileCount), for the page that lists folders. From API level 37. (optional)
      * @return ApiResponse<LibraryList?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun listLibrariesWithHttpInfo() : ApiResponse<LibraryList?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = listLibrariesRequestConfig()
+    suspend fun listLibrariesWithHttpInfo(folderCounts: kotlin.Boolean?) : ApiResponse<LibraryList?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = listLibrariesRequestConfig(folderCounts = folderCounts)
 
         return@withContext request<Unit, LibraryList>(
             localVariableConfig
@@ -406,11 +565,17 @@ open class LibrariesApi(basePath: kotlin.String = defaultBasePath, client: Call.
     /**
      * To obtain the request config of the operation listLibraries
      *
+     * @param folderCounts Also count each folder&#39;s files (folders[].fileCount), for the page that lists folders. From API level 37. (optional)
      * @return RequestConfig
      */
-    fun listLibrariesRequestConfig() : RequestConfig<Unit> {
+    fun listLibrariesRequestConfig(folderCounts: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
-        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (folderCounts != null) {
+                    put("folderCounts", listOf(folderCounts.toString()))
+                }
+            }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
         localVariableHeaders["Accept"] = "application/json, application/problem+json"
 
@@ -506,6 +671,238 @@ open class LibrariesApi(basePath: kotlin.String = defaultBasePath, client: Call.
     }
 
     /**
+     * POST /api/libraries/{id}/folders/move
+     * Move folders into a library (admin)
+     * Folders move together or not at all. From a library of the same type, every folder of it has to move (409 otherwise): its titles join this library&#39;s, a title both have becoming one, and it is removed. From a library of the other type, the folder&#39;s files are read again as this library&#39;s type. From API level 37. 409 while a library involved is being scanned or matched. Away from home it needs the password entered again (confirmPassword).
+     * @param id The library the folders move into.
+     * @param moveLibraryFoldersInputBody 
+     * @return LibraryFolderMove
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun moveLibraryFolders(id: kotlin.Long, moveLibraryFoldersInputBody: MoveLibraryFoldersInputBody) : LibraryFolderMove = withContext(Dispatchers.IO) {
+        val localVarResponse = moveLibraryFoldersWithHttpInfo(id = id, moveLibraryFoldersInputBody = moveLibraryFoldersInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as LibraryFolderMove
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/libraries/{id}/folders/move
+     * Move folders into a library (admin)
+     * Folders move together or not at all. From a library of the same type, every folder of it has to move (409 otherwise): its titles join this library&#39;s, a title both have becoming one, and it is removed. From a library of the other type, the folder&#39;s files are read again as this library&#39;s type. From API level 37. 409 while a library involved is being scanned or matched. Away from home it needs the password entered again (confirmPassword).
+     * @param id The library the folders move into.
+     * @param moveLibraryFoldersInputBody 
+     * @return ApiResponse<LibraryFolderMove?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun moveLibraryFoldersWithHttpInfo(id: kotlin.Long, moveLibraryFoldersInputBody: MoveLibraryFoldersInputBody) : ApiResponse<LibraryFolderMove?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = moveLibraryFoldersRequestConfig(id = id, moveLibraryFoldersInputBody = moveLibraryFoldersInputBody)
+
+        return@withContext request<MoveLibraryFoldersInputBody, LibraryFolderMove>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation moveLibraryFolders
+     *
+     * @param id The library the folders move into.
+     * @param moveLibraryFoldersInputBody 
+     * @return RequestConfig
+     */
+    fun moveLibraryFoldersRequestConfig(id: kotlin.Long, moveLibraryFoldersInputBody: MoveLibraryFoldersInputBody) : RequestConfig<MoveLibraryFoldersInputBody> {
+        val localVariableBody = moveLibraryFoldersInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/libraries/{id}/folders/move".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/libraries/{id}/folders/move
+     * What moving folders into a library would do (admin)
+     * Counts for the review before moveLibraryFolders. Nothing changes. Folders move together or not at all. From a library of the same type, every folder of it has to move (409 otherwise): its titles join this library&#39;s, a title both have becoming one, and it is removed. From a library of the other type, the folder&#39;s files are read again as this library&#39;s type. From API level 37.
+     * @param id The library the folders would move into.
+     * @param folders Folder IDs, comma separated.
+     * @return LibraryFolderMove
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun planLibraryFolderMove(id: kotlin.Long, folders: kotlin.collections.List<kotlin.Long>) : LibraryFolderMove = withContext(Dispatchers.IO) {
+        val localVarResponse = planLibraryFolderMoveWithHttpInfo(id = id, folders = folders)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as LibraryFolderMove
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/libraries/{id}/folders/move
+     * What moving folders into a library would do (admin)
+     * Counts for the review before moveLibraryFolders. Nothing changes. Folders move together or not at all. From a library of the same type, every folder of it has to move (409 otherwise): its titles join this library&#39;s, a title both have becoming one, and it is removed. From a library of the other type, the folder&#39;s files are read again as this library&#39;s type. From API level 37.
+     * @param id The library the folders would move into.
+     * @param folders Folder IDs, comma separated.
+     * @return ApiResponse<LibraryFolderMove?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun planLibraryFolderMoveWithHttpInfo(id: kotlin.Long, folders: kotlin.collections.List<kotlin.Long>) : ApiResponse<LibraryFolderMove?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = planLibraryFolderMoveRequestConfig(id = id, folders = folders)
+
+        return@withContext request<Unit, LibraryFolderMove>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation planLibraryFolderMove
+     *
+     * @param id The library the folders would move into.
+     * @param folders Folder IDs, comma separated.
+     * @return RequestConfig
+     */
+    fun planLibraryFolderMoveRequestConfig(id: kotlin.Long, folders: kotlin.collections.List<kotlin.Long>) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (folders != null) {
+                    put("folders", toMultiValue(folders.toList(), "csv"))
+                }
+            }
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/libraries/{id}/folders/move".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * DELETE /api/libraries/{id}/folders/{folderId}
+     * Remove a folder from a library (admin)
+     * Files on disk are untouched. The folder&#39;s files leave the library; a title with no file in another of its folders is removed, with the watch history on it. 409 for the library&#39;s only folder: remove the library instead. Away from home it needs the password entered again (confirmPassword). From API level 37.
+     * @param id Library ID.
+     * @param folderId Folder ID, as the library&#39;s folders list it.
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun removeLibraryFolder(id: kotlin.Long, folderId: kotlin.Long) : Unit = withContext(Dispatchers.IO) {
+        val localVarResponse = removeLibraryFolderWithHttpInfo(id = id, folderId = folderId)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * DELETE /api/libraries/{id}/folders/{folderId}
+     * Remove a folder from a library (admin)
+     * Files on disk are untouched. The folder&#39;s files leave the library; a title with no file in another of its folders is removed, with the watch history on it. 409 for the library&#39;s only folder: remove the library instead. Away from home it needs the password entered again (confirmPassword). From API level 37.
+     * @param id Library ID.
+     * @param folderId Folder ID, as the library&#39;s folders list it.
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun removeLibraryFolderWithHttpInfo(id: kotlin.Long, folderId: kotlin.Long) : ApiResponse<Unit?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = removeLibraryFolderRequestConfig(id = id, folderId = folderId)
+
+        return@withContext request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation removeLibraryFolder
+     *
+     * @param id Library ID.
+     * @param folderId Folder ID, as the library&#39;s folders list it.
+     * @return RequestConfig
+     */
+    fun removeLibraryFolderRequestConfig(id: kotlin.Long, folderId: kotlin.Long) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.DELETE,
+            path = "/api/libraries/{id}/folders/{folderId}".replace("{"+"id"+"}", encodeURIComponent(id.toString())).replace("{"+"folderId"+"}", encodeURIComponent(folderId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * POST /api/libraries/{id}/scan
      * Scan a library now
      * Queues a scan of the library folder. Progress is reported on the events stream.
@@ -580,7 +977,7 @@ open class LibrariesApi(basePath: kotlin.String = defaultBasePath, client: Call.
 
     /**
      * PUT /api/libraries/{id}
-     * Rename a library or move its folder (admin)
+     * Rename a library or move its first folder (admin)
      * 
      * @param id 
      * @param updateLibraryInputBody 
@@ -613,7 +1010,7 @@ open class LibrariesApi(basePath: kotlin.String = defaultBasePath, client: Call.
 
     /**
      * PUT /api/libraries/{id}
-     * Rename a library or move its folder (admin)
+     * Rename a library or move its first folder (admin)
      * 
      * @param id 
      * @param updateLibraryInputBody 

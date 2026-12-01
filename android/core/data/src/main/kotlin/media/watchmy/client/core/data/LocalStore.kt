@@ -41,6 +41,8 @@ internal data class StoredAccount(
     val isAdmin: Boolean,
     val sessionId: String? = null,
     val token: String,
+    /** The highest quality an admin lets the person play ("4K", "1080p", "720p", "SD"); null for any. */
+    val maxQuality: String? = null,
 )
 
 /** The person's subtitle and audio preferences, kept for offline plays, which choose their tracks on the device. */
@@ -161,6 +163,7 @@ internal class LocalStore(
     private val nameState: MutableStateFlow<String>
     private val qualityState: MutableStateFlow<StreamQuality>
     private val autoState: MutableStateFlow<Boolean>
+    private val capState: MutableStateFlow<StreamQuality?>
     private val deviceState: MutableStateFlow<DevicePlayback>
 
     /** Opened tokens by sealed value, so the Keystore is asked once per token. */
@@ -185,6 +188,7 @@ internal class LocalStore(
         nameState = MutableStateFlow(initial.deviceName.orEmpty())
         qualityState = MutableStateFlow(quality(initial))
         autoState = MutableStateFlow(autoQuality(initial))
+        capState = MutableStateFlow(qualityCap(initial))
         deviceState = MutableStateFlow(device(initial))
         sessionKey = sessionKey(initial)
         signInsKey = signInsKey(initial)
@@ -216,6 +220,9 @@ internal class LocalStore(
     val deviceName: StateFlow<String> = nameState.asStateFlow()
     val quality: StateFlow<StreamQuality> = qualityState.asStateFlow()
     val autoQuality: StateFlow<Boolean> = autoState.asStateFlow()
+
+    /** The person's highest quality on the server in use ([qualityCap]); null for any. */
+    val qualityCap: StateFlow<StreamQuality?> = capState.asStateFlow()
     val device: StateFlow<DevicePlayback> = deviceState.asStateFlow()
 
     /** The server in use and its sign-in, or null before one is chosen. */
@@ -347,6 +354,7 @@ internal class LocalStore(
             nameState.value = next.deviceName.orEmpty()
             qualityState.value = quality(next)
             autoState.value = autoQuality(next)
+            capState.value = qualityCap(next)
             deviceState.value = device(next)
             val key = sessionKey(next)
             if (key != sessionKey) {
@@ -397,20 +405,26 @@ internal class LocalStore(
 
     /**
      * Automatic when none was saved; an ID this app doesn't know is Original,
-     * and so is a saved Automatic on a server that can't do it.
+     * and so is a saved Automatic on a server that can't do it. A step above
+     * the person's highest quality reads as that quality; what was saved
+     * stays, for other servers and for when the limit is lifted.
      */
     private fun quality(s: Stored): StreamQuality {
         val saved = if (s.quality == null) StreamQuality.Auto else StreamQuality.byId(s.quality) ?: StreamQuality.Original
-        return if (saved == StreamQuality.Auto && !autoQuality(s)) StreamQuality.Original else saved
+        return (if (saved == StreamQuality.Auto && !autoQuality(s)) StreamQuality.Original else saved).within(qualityCap(s))
     }
 
     private fun autoQuality(s: Stored) = ServerFeatures(s.current?.apiLevel ?: 0).automaticQuality
+
+    /** The highest quality the person in use may play, from servers that say ([ServerFeatures.qualityCap]); null for any. */
+    private fun qualityCap(s: Stored): StreamQuality? =
+        s.current?.takeIf { ServerFeatures(it.apiLevel).qualityCap }?.account?.maxQuality?.let(StreamQuality::capOf)
 
     /** What a value this app doesn't know reads as: the default. */
     private fun device(s: Stored): DevicePlayback {
         val mobile = s.mobileQuality?.let { StreamQuality.byId(it) ?: StreamQuality.Original }
         return DevicePlayback(
-            mobileQuality = if (mobile == StreamQuality.Auto && !autoQuality(s)) StreamQuality.Original else mobile,
+            mobileQuality = (if (mobile == StreamQuality.Auto && !autoQuality(s)) StreamQuality.Original else mobile)?.within(qualityCap(s)),
             matchFrameRate = s.matchFrameRate,
             audioPassthrough = AudioPassthrough.entries.firstOrNull { it.name == s.passthrough } ?: AudioPassthrough.Auto,
             subtitleSize = SubtitleSize.entries.firstOrNull { it.name == s.subtitleSize } ?: SubtitleSize.Normal,

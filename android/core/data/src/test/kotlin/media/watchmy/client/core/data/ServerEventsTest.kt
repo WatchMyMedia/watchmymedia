@@ -124,6 +124,17 @@ class ServerEventsTest {
     }
 
     @Test
+    fun `library changed for no library in particular reloads every page`() {
+        // What the server sends a person whose viewing limits an admin saved.
+        assertEquals(LibraryChange.Everything, libraryChange(ServerEvent("library.changed", """{"libraryId":0}""")))
+        assertEquals(LibraryChange.Everything, libraryChange(ServerEvent("library.changed", "{}")))
+        assertTrue(everyLibrary(ServerEvent("library.changed", """{"libraryId":0}""")))
+        assertFalse(everyLibrary(ServerEvent("library.changed", """{"libraryId":2}""")))
+        assertFalse(everyLibrary(ServerEvent("scan.finished", "{}")))
+        assertEquals(LibraryChange(libraries = setOf(2)), libraryChange(ServerEvent("library.changed", """{"libraryId":2}""")))
+    }
+
+    @Test
     fun `merging changes keeps every id, and everything wins`() {
         val a = LibraryChange(movies = setOf(1), libraries = setOf(7))
         val b = LibraryChange(episodes = setOf(2), libraries = setOf(8))

@@ -8,6 +8,7 @@ import media.watchmy.client.fake.FakeData
 import media.watchmy.client.fake.FakeLibraryRepository
 import media.watchmy.client.fake.FakeRequestRepository
 import media.watchmy.client.model.ApiException
+import media.watchmy.client.model.LibraryChange
 import media.watchmy.client.model.MissingEpisode
 import media.watchmy.client.model.ProblemKind
 import media.watchmy.client.model.OnTopReason
@@ -100,6 +101,17 @@ class ShowPageViewModelTest {
         assertTrue("No error over a page that's there", s.page is Load.Ready)
         assertEquals("The Long Dark", s.episode?.title)
         assertEquals("Couldn't reach the server.", s.message)
+    }
+
+    @Test
+    fun `a show that leaves while its page is open leaves the page too`() = runTest(main.dispatcher) {
+        val vm = ShowPageViewModel(library, 100, ShowArrival.Episode(100035, 3), requests = requests)
+        advanceUntilIdle()
+        // An admin's limits now keep it from the person, which the server answers as a missing show.
+        library.failure = ApiException(404, "show not found")
+        library.sent.emit(LibraryChange.Everything)
+        advanceUntilIdle()
+        assertEquals(Load.Failed("show not found"), vm.state.value.page)
     }
 
     @Test

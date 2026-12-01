@@ -31,6 +31,7 @@ import media.watchmy.client.model.PlaybackProfile
 import media.watchmy.client.model.ProgressReport
 import media.watchmy.client.model.SignedOutException
 import media.watchmy.client.model.StreamProtocol
+import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.model.SubtitleOption
 import media.watchmy.client.model.SyncOutcome
 import media.watchmy.client.model.SyncReply
@@ -440,6 +441,23 @@ class DownloadRepositoryTest {
         assertEquals(DownloadQuality.P720, repo().settings.value.quality)
     }
 
+    @Test
+    fun `nothing above the person's highest quality is offered or made`() = runTest {
+        val r = repo()
+        r.setQuality(DownloadQuality.P1080)
+        gateway.planQualities = DownloadQuality.entries.toList()
+        gateway.qualityCap.value = StreamQuality.Hd
+        assertEquals(listOf(DownloadQuality.Original, DownloadQuality.P720, DownloadQuality.P480), r.qualities.value)
+        assertEquals("The saved 1080p reads as 720p", DownloadQuality.P720, r.settings.value.quality)
+        assertEquals(listOf(DownloadQuality.Original, DownloadQuality.P720, DownloadQuality.P480), r.plan(42).options.map { it.quality })
+        r.download(DownloadChoice(42, DownloadQuality.P1080))
+        assertEquals(DownloadQuality.P720, gateway.created.single().quality)
+        // Lifted: the saved quality is back.
+        gateway.qualityCap.value = null
+        assertEquals(DownloadQuality.P1080, r.settings.value.quality)
+        assertEquals(DownloadQuality.entries.toList(), r.qualities.value)
+    }
+
     private fun report(pos: Long, state: PlayState) = ProgressReport(42, pos, 3_000_000, OfflinePlaybackGateway.OFFLINE_PLAY, state, 0)
 
     private class FakeEngine : DownloadEngine {
@@ -505,6 +523,10 @@ class DownloadRepositoryTest {
         /** A 401: the sign-in is cleared, as the data layer does, and the call throws. */
         var signOutOnSync = false
         var planSize = 1L shl 30
+        /** The qualities the server's plan lists. */
+        var planQualities = listOf(DownloadQuality.Original)
+        override val qualityCap = kotlinx.coroutines.flow.MutableStateFlow<StreamQuality?>(null)
+        val created = mutableListOf<DownloadChoice>()
         var createdSize = 4_200_000_000L
         val profiles = mutableListOf<PlaybackProfile>()
         private val records = HashMap<String, OfflineRecord>()
@@ -526,12 +548,13 @@ class DownloadRepositoryTest {
         override suspend fun allowed(owner: OfflineOwner) = allowed
         override suspend fun plan(owner: OfflineOwner, fileId: Long, profile: PlaybackProfile) = DownloadPlan(
             fileId, 3_000_000,
-            listOf(media.watchmy.client.model.DownloadOption(DownloadQuality.Original, PlaybackMode.Direct, StreamProtocol.File, planSize, false)),
+            planQualities.map { media.watchmy.client.model.DownloadOption(it, PlaybackMode.Direct, StreamProtocol.File, planSize, false) },
             emptyList(), emptyList(),
         )
 
         override suspend fun create(owner: OfflineOwner, choice: DownloadChoice, profile: PlaybackProfile, client: ClientInfo): CreatedDownload {
             profiles += profile
+            created += choice
             val id = if (choice.fileId == 42L) RECORD_ID else "bbbbbbbbbbbbbbbb"
             val url = "${owner.baseUrl}/api/offline/$id/stream"
             val decision = PlaybackDecision(

@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream
 import media.watchmy.client.model.ImageSize
 import okhttp3.Request
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import media.watchmy.client.core.api.apis.OfflineApi
 import media.watchmy.client.core.api.apis.RequestsApi
@@ -30,6 +31,7 @@ import media.watchmy.client.model.MediaToken
 import media.watchmy.client.model.OfflineGateway
 import media.watchmy.client.model.OfflineItem
 import media.watchmy.client.model.OfflineOwner
+import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.model.OfflineProgress
 import media.watchmy.client.model.OfflineRecord
 import media.watchmy.client.model.OfflineRecordState
@@ -66,6 +68,8 @@ internal class RealOfflineGateway(
         store.value.servers.firstOrNull { it.id == owner.serverId }?.account?.userId == owner.userId
 
     override fun onSessionChange(listener: () -> Unit) = store.onSignInsChange(listener)
+
+    override val qualityCap: StateFlow<StreamQuality?> get() = store.qualityCap
 
     override fun beforeSignOut(hook: suspend (owner: OfflineOwner) -> Unit) = auth.beforeSignOut(hook)
 

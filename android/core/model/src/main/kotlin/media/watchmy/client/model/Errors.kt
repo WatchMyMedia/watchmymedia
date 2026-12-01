@@ -36,3 +36,9 @@ inline fun <T> attempt(block: () -> T): Result<T> = try {
 
 /** The server could not be reached at all (no network, or it is away), as against a refusal or a reply this app can't read. */
 fun Throwable.isUnreachable(): Boolean = this is ApiException && status == null && cause is java.io.IOException
+
+/**
+ * The server has no such title for this person (404): one removed, or one
+ * an admin's limits now keep from them, which the server answers the same.
+ */
+fun Throwable.isNotFound(): Boolean = this is ApiException && status == 404

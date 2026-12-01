@@ -95,6 +95,8 @@ class LiveChannelsViewModel(
         }
         // A favourite changed elsewhere, or the event stream came back (it then reports every kind).
         viewModelScope.launch { live.personalChanges.collect { if (it == LivePersonalChange.Favourites) load(quiet = true) } }
+        // Live TV turned off or on for the person: the tab and the rows follow at once.
+        viewModelScope.launch { live.accessChanges.collect { if (_state.value.supported) load(quiet = true) } }
     }
 
     /**

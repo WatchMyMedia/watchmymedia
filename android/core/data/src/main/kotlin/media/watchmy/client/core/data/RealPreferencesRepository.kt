@@ -46,6 +46,8 @@ internal class RealPreferencesRepository(private val store: LocalStore, private 
 
     override val autoQuality: StateFlow<Boolean> = store.autoQuality
 
+    override val qualityCap: StateFlow<StreamQuality?> = store.qualityCap
+
     /**
      * Bumped by every change and reset, and by a load sent with no change
      * [unanswered]: a reply applies only if nothing started after its request,

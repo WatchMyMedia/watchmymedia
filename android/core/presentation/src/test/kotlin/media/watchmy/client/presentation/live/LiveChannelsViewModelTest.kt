@@ -2,6 +2,8 @@ package media.watchmy.client.presentation.live
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.advanceTimeBy
@@ -41,6 +43,8 @@ class LiveChannelsViewModelTest {
         var channels = listOf(channel, weather)
         var failure: ApiException? = null
         var pending: CompletableDeferred<List<LiveChannel>>? = null
+        val access = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        override val accessChanges: Flow<Unit> = access
         override suspend fun capabilities(): LiveCapabilities {
             capabilitiesCalls++
             failure?.let { throw it }
@@ -83,6 +87,26 @@ class LiveChannelsViewModelTest {
         assertEquals(0, live.channelCalls)
         live.capabilities = enabled
         vm.refresh()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.available)
+        assertEquals(listOf(channel, weather), vm.state.value.channels)
+    }
+
+    @Test
+    fun `Live TV leaves at once when the person's own switch is turned off`() = runTest(main.dispatcher) {
+        servers.select(LivingRoom.copy(apiLevel = 11))
+        val vm = model()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.available)
+        // An admin saves the person's limits with Live TV off; the server says so with library.changed.
+        live.capabilities = enabled.copy(allowed = false)
+        live.access.emit(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.available)
+        assertEquals(emptyList<LiveChannel>(), vm.state.value.channels)
+        // And back on.
+        live.capabilities = enabled
+        live.access.emit(Unit)
         advanceUntilIdle()
         assertTrue(vm.state.value.available)
         assertEquals(listOf(channel, weather), vm.state.value.channels)

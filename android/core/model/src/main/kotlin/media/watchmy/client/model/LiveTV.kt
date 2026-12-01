@@ -170,6 +170,14 @@ interface LiveRepository {
      */
     val personalChanges: Flow<LivePersonalChange> get() = emptyFlow()
 
+    /**
+     * What the person may watch changed (an admin saved their viewing
+     * limits), or the event stream reconnected: Live TV may now be on or off
+     * for them, so [capabilities] is asked again. Connected only while
+     * collected.
+     */
+    val accessChanges: Flow<Unit> get() = emptyFlow()
+
     suspend fun recordings(section: RecordingSection, cursor: String? = null): RecordingPage = throw ApiException(404, "Recordings need a newer server.")
     suspend fun record(programme: LiveProgramme, options: RecordingOptions = RecordingOptions()): LiveRecording? = throw ApiException(404, "Recordings need a newer server.")
     suspend fun recordManual(request: ManualRecording): LiveRecording? = throw ApiException(404, "Recordings need a newer server.")

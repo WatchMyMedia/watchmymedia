@@ -72,7 +72,7 @@ class SettingsViewModel(
         val deviceName: String = "",
         val playback: PlaybackPreferences = PlaybackPreferences(),
         val quality: StreamQuality = StreamQuality.Original,
-        /** The Default quality list: Automatic first where the server can do it. */
+        /** The Default quality list: Automatic first where the server can do it, and nothing above the person's highest quality. */
         val qualities: List<StreamQuality> = StreamQuality.offered(auto = false),
         /** This device's own settings beside the quality. */
         val device: DevicePlayback = DevicePlayback(),
@@ -195,7 +195,7 @@ class SettingsViewModel(
     val state: StateFlow<State> = combine(
         combine(auth.user, servers.current, auth.deviceName) { user, server, name -> Triple(user, server, name) },
         preferences.playback,
-        combine(preferences.quality, preferences.autoQuality, preferences.device) { q, auto, device -> Triple(q, StreamQuality.offered(auto), device) },
+        combine(preferences.quality, preferences.autoQuality, preferences.qualityCap, preferences.device) { q, auto, cap, device -> Triple(q, StreamQuality.offered(auto, cap), device) },
         local,
     ) { (user, server, name), playback, (quality, qualities, device), l ->
         State(

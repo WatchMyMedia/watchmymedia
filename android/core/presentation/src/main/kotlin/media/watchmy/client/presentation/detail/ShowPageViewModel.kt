@@ -49,6 +49,7 @@ import media.watchmy.client.model.asRequestable
 import media.watchmy.client.model.attempt
 import media.watchmy.client.model.deletedMessage
 import media.watchmy.client.model.errorMessage
+import media.watchmy.client.model.isNotFound
 import media.watchmy.client.model.followRefused
 import media.watchmy.client.model.WatchlistRepository
 import media.watchmy.client.model.watchlistTitle
@@ -788,7 +789,8 @@ class ShowPageViewModel(
                     _state.update {
                         when {
                             offline != null && it.page !is Load.Ready -> it.copy(page = Load.Ready(Page(offline.first, offline.second)), offline = true, pendingSeason = null)
-                            quiet && it.page is Load.Ready -> it.copy(message = text, pendingSeason = null)
+                            // A show gone (or kept from the person since) leaves the page, which says so, rather than staying under a note.
+                            quiet && it.page is Load.Ready && !e.isNotFound() -> it.copy(message = text, pendingSeason = null)
                             else -> it.copy(page = Load.Failed(text), pendingSeason = null)
                         }
                     }

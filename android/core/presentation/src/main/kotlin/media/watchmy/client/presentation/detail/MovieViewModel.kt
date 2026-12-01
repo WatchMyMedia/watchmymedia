@@ -27,6 +27,7 @@ import media.watchmy.client.model.WatchlistRepository
 import media.watchmy.client.model.watchlistTitle
 import media.watchmy.client.model.attempt
 import media.watchmy.client.model.errorMessage
+import media.watchmy.client.model.isNotFound
 import media.watchmy.client.model.isUnreachable
 import media.watchmy.client.model.markWatched
 import media.watchmy.client.model.markedMessage
@@ -322,7 +323,8 @@ class MovieViewModel(
                     _state.update {
                         when {
                             offline != null && it.movie !is Load.Ready -> it.copy(movie = Load.Ready(offline), offline = true)
-                            quiet && it.movie is Load.Ready -> it.copy(message = errorMessage(e))
+                            // A movie gone (or kept from the person since) leaves the page, which says so, rather than staying under a note.
+                            quiet && it.movie is Load.Ready && !e.isNotFound() -> it.copy(message = errorMessage(e))
                             else -> it.copy(movie = Load.Failed(errorMessage(e)))
                         }
                     }

@@ -1,6 +1,8 @@
 package media.watchmy.client.model
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 enum class SegmentKind { Intro, Recap, Credits, Preview, Commercial }
 
@@ -55,10 +57,42 @@ enum class StreamQuality(val id: String, val label: String, val maxWidth: Int?, 
         /** The quality [id] names; null for one this app doesn't know. */
         fun byId(id: String?): StreamQuality? = entries.firstOrNull { it.id == id }
 
-        /** What a picker offers: Automatic first when the server can do it, then the fixed steps. */
-        fun offered(auto: Boolean): List<StreamQuality> = if (auto) entries else entries - Auto
+        /**
+         * What a picker offers: Automatic first when the server can do it,
+         * then Original and the fixed steps, none above [cap] (the person's
+         * highest quality; null for any).
+         */
+        fun offered(auto: Boolean, cap: StreamQuality? = null): List<StreamQuality> =
+            entries.filter { (auto || it != Auto) && it.within(cap) == it }
+
+        /**
+         * The highest fixed step an admin lets the person play, from their
+         * account's `maxQuality` ("4K", "1080p", "720p", "SD"); null for any,
+         * and for a value this app doesn't know, since the server caps a
+         * play anyway.
+         */
+        fun capOf(maxQuality: String?): StreamQuality? = when (maxQuality) {
+            "4K" -> Uhd
+            "1080p" -> FullHd
+            "720p" -> Hd
+            "SD" -> Sd
+            else -> null
+        }
+    }
+
+    /**
+     * This quality for someone who can play nothing above [cap]: a fixed step
+     * above it is [cap] itself. Automatic and Original stay, as the server
+     * keeps them within the person's quality.
+     */
+    fun within(cap: StreamQuality?): StreamQuality {
+        val most = cap?.maxHeight ?: return this
+        return if (maxHeight != null && maxHeight > most) cap else this
     }
 }
+
+/** No highest quality: anything the server offers. */
+internal val NoQualityCap: StateFlow<StreamQuality?> = MutableStateFlow<StreamQuality?>(null).asStateFlow()
 
 /** The server API level that brought Automatic quality; older servers play a saved Automatic as Original. */
 const val AUTO_API_LEVEL = 3
@@ -142,6 +176,15 @@ interface PreferencesRepository {
 
     /** The server in use can do [StreamQuality.Auto] (API level [AUTO_API_LEVEL]). */
     val autoQuality: StateFlow<Boolean>
+
+    /**
+     * The highest fixed step the person signed in may play, when an admin
+     * has limited it (from [VIEWING_LIMITS_API_LEVEL]); null for any. Every
+     * quality picker stops there, and [quality] and [device]'s mobile
+     * quality read as no higher, while what was saved stays for other
+     * servers and for when the limit is lifted.
+     */
+    val qualityCap: StateFlow<StreamQuality?> get() = NoQualityCap
 
     suspend fun setQuality(quality: StreamQuality)
 

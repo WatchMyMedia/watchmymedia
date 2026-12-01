@@ -23,6 +23,7 @@
 
 package media.watchmy.client.core.api.models
 
+import media.watchmy.client.core.api.models.LibraryFolder
 import media.watchmy.client.core.api.models.MatchProgress
 import media.watchmy.client.core.api.models.ScanProgress
 import media.watchmy.client.core.api.models.WatchStatus
@@ -42,11 +43,12 @@ import kotlinx.serialization.encoding.Encoder
  * @param id Library ID.
  * @param missingCount Files seen before that are gone now.
  * @param name
- * @param path Root folder of the library on the server.
+ * @param path The library's folder on the server: its first, when it has several (folders).
  * @param pendingCount Present files not yet matched to TMDB.
  * @param type Kind of content in the library.
  * @param unmatchedCount Present files with no confident TMDB match, or whose lookup failed.
  * @param updatedAt
+ * @param folders The folders the library reads, the first (path) first. A title with files in more than one is one title. From API level 37.
  * @param lastScanError Why the last scan failed, such as an unmounted or unreadable folder; gone once a full scan succeeds.
  * @param lastScanErrorAt When the last scan failed.
  * @param lastScannedAt
@@ -76,7 +78,7 @@ data class Library (
     @SerialName(value = "name")
     val name: kotlin.String,
 
-    /* Root folder of the library on the server. */
+    /* The library's folder on the server: its first, when it has several (folders). */
     @SerialName(value = "path")
     val path: kotlin.String,
 
@@ -94,6 +96,10 @@ data class Library (
 
     @SerialName(value = "updatedAt")
     val updatedAt: kotlin.String,
+
+    /* The folders the library reads, the first (path) first. A title with files in more than one is one title. From API level 37. */
+    @SerialName(value = "folders")
+    val folders: kotlin.collections.List<LibraryFolder>? = null,
 
     /* Why the last scan failed, such as an unmounted or unreadable folder; gone once a full scan succeeds. */
     @SerialName(value = "lastScanError")
