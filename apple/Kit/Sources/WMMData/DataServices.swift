@@ -123,9 +123,15 @@ public final class DataServices {
             preferencesRepository.reset()
             if signedIn { Task { await self.loadSession() } }
         }
-        // A server that restarted (the event stream came back) may have been upgraded.
+        // A server that restarted (the event stream came back) may have been upgraded,
+        // and what the person may watch may have changed while it was away.
         let servers = serverRepository
-        events.onReconnect = { [weak servers] in await servers?.refreshCurrent(fresh: true) }
+        events.onReconnect = { [weak servers, weak self] in
+            Task { await self?.refreshAccess() }
+            await servers?.refreshCurrent(fresh: true)
+        }
+        // An admin saved the person's viewing limits: their highest quality and Live TV may differ.
+        events.onAccessChange = { [weak self] in await self?.refreshAccess() }
         if store.currentCredential != nil { Task { await loadSession() } }
         // On another network a kept address can be another machine: the other
         // servers are asked which they are again before their sign-ins go out.
@@ -243,6 +249,15 @@ public final class DataServices {
         store.state.servers.first { $0.server.id == serverID }?.server.apiLevel
     }
 
+    /// The highest quality the person signed in may play on the server in
+    /// use (``StreamQuality/cap(of:apiLevel:)``); nil for any.
+    public var qualityCap: StreamQuality? { StreamQuality.cap(of: store.user?.maxQuality, apiLevel: apiLevel) }
+
+    /// The same on another server signed in to, as its account was last read.
+    public func qualityCap(serverID: String) -> StreamQuality? {
+        StreamQuality.cap(of: store.credentials[serverID]?.user.maxQuality, apiLevel: apiLevel(serverID: serverID))
+    }
+
     /// The library of another server signed in to, which talks to it alone.
     public func library(serverID: String) -> any LibraryRepository {
         let servers = serverRepository
@@ -264,6 +279,14 @@ public final class DataServices {
     /// The services for the screens, with `playback` from WMMPlayback and `downloads` from WMMDownloads.
     public func makeAppServices(playback: any PlaybackControllerFactory, livePlayback: (any LivePlaybackControllerFactory)? = nil, downloads: any DownloadRepository = UnavailableDownloads()) -> AppServices {
         AppServices(servers: servers, auth: auth, library: library, requests: requests, preferences: preferences, playback: playback, images: images, client: client, liveTV: liveTV, livePlayback: livePlayback, downloads: downloads, casting: casting, rows: rows, follows: follows, watchlists: watchlists)
+    }
+
+    /// What the person may watch, as their apps hold it: their account (its
+    /// highest quality) and Live TV's capabilities (their own Live TV switch).
+    private func refreshAccess() async {
+        guard store.currentCredential != nil else { return }
+        await authRepository.refreshUser()
+        try? await liveTV.refresh()
     }
 
     /// The account and its playback settings, side by side.

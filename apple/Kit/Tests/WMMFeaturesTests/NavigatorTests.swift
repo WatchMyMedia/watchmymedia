@@ -121,6 +121,23 @@ import WMMModel
         #expect(DeepLink(url: try #require(URL(string: "watchmymedia://live-tv"))) == .liveTV(channelID: nil))
     }
 
+    /// Someone whose Live TV is off (theirs, or the household's for them)
+    /// never sees it: a link to it, or to recordings, opens Home.
+    @Test func aLiveLinkForSomeoneWithoutLiveTVOpensHome() async throws {
+        FakeLatency.duration = .zero
+        let liveTV = FakeLiveTVRepository()
+        liveTV.offered.allowed = false
+        let navigator = Navigator()
+        navigator.select(.movies)
+        await navigator.open(.liveTV(channelID: "channel-7"), library: FakeLibraryRepository(), liveTV: liveTV)
+        #expect(navigator.tab == .home)
+        #expect(navigator.livePlaying == nil)
+        navigator.select(.movies)
+        await navigator.open(.liveRecordings, library: FakeLibraryRepository(), liveTV: liveTV)
+        #expect(navigator.tab == .home)
+        #expect(navigator.path(for: .liveTV).isEmpty)
+    }
+
     @Test func oldServersCannotTuneFromALiveLink() async {
         let navigator = Navigator()
         await navigator.open(.liveTV(channelID: "channel-7"), library: FakeLibraryRepository(), liveTV: UnavailableLiveTVRepository())

@@ -377,9 +377,33 @@ public enum StreamQuality: String, CaseIterable, Hashable, Sendable {
     public static let lowest = StreamQuality.low
 
     /// What a server at `apiLevel` can be asked for: Automatic only from
-    /// ``autoQualityAPILevel``; nil is a server not known.
-    public static func offered(apiLevel: Int?) -> [StreamQuality] {
-        supportsAuto(apiLevel) ? allCases : allCases.filter { $0 != .auto }
+    /// ``autoQualityAPILevel``, and no step above `cap`, the person's highest
+    /// quality (``cap(of:apiLevel:)``); nil is a server not known.
+    public static func offered(apiLevel: Int?, cap: StreamQuality? = nil) -> [StreamQuality] {
+        allCases.filter { (supportsAuto(apiLevel) || $0 != .auto) && $0.within(cap) == $0 }
+    }
+
+    /// The highest step an admin lets someone play, from their account's
+    /// `maxQuality` ("4K", "1080p", "720p", "SD") on a server at `apiLevel`;
+    /// nil for any, below ``ServerFeatures/qualityCap``, and for a value this
+    /// app doesn't know, since the server caps a play anyway.
+    public static func cap(of maxQuality: String?, apiLevel: Int?) -> StreamQuality? {
+        guard ServerFeatures(apiLevel: apiLevel).qualityCap else { return nil }
+        return switch maxQuality {
+        case "4K": .uhd
+        case "1080p": .fullHD
+        case "720p": .hd
+        case "SD": .sd
+        default: nil
+        }
+    }
+
+    /// This quality for someone who may play nothing above `cap`: a step above
+    /// it is `cap` itself. Automatic and Original stay, as the server keeps
+    /// them within the person's quality.
+    public func within(_ cap: StreamQuality?) -> StreamQuality {
+        guard let cap, let most = cap.maxHeight, let height = maxHeight, height > most else { return self }
+        return cap
     }
 
     /// This quality as a server at `apiLevel` plays it: a saved Automatic is

@@ -69,7 +69,7 @@ enum Mapping {
 }
 
 extension Components.Schemas.User {
-    var model: User { User(id: Int(id), name: name, isAdmin: isAdmin) }
+    var model: User { User(id: Int(id), name: name, isAdmin: isAdmin, maxQuality: maxQuality) }
 }
 
 extension Components.Schemas.BrowseItem {

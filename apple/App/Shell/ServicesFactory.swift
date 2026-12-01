@@ -68,7 +68,8 @@ enum ServicesFactory {
             library: data.library,
             images: data.images,
             servers: data.servers,
-            viewerIsAdmin: { data.auth.user?.isAdmin == true }
+            viewerIsAdmin: { data.auth.user?.isAdmin == true },
+            qualityCap: { data.qualityCap }
         )
         let services = data.makeAppServices(
             playback: playback, livePlayback: LivePlaybackEngine(repository: data.liveTV, profile: profile, userAgent: APIPlaybackGateway.userAgent), downloads: downloads.repository
@@ -78,7 +79,8 @@ enum ServicesFactory {
             let library = data.library(serverID: serverID)
             let playback = PlaybackEngine(
                 gateway: APIPlaybackGateway(api: { try data.api(serverID: serverID) }, apiLevel: { data.apiLevel(serverID: serverID) }),
-                preferences: data.preferences, client: { data.client }, profile: profile, library: library, images: data.images
+                preferences: data.preferences, client: { data.client }, profile: profile, library: library, images: data.images,
+                qualityCap: { data.qualityCap(serverID: serverID) }
             )
             return data.makeScopedServices(serverID: serverID, library: library, playback: playback)
         }

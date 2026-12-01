@@ -15,7 +15,7 @@ struct TVRowEditor: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
-        TVRowEditorView(model: RowEditorModel(rows: services.rows, screen: screen, screenName: screenName, autosave: true))
+        TVRowEditorView(model: RowEditorModel(rows: services.rows, screen: screen, screenName: screenName, autosave: true, liveTV: { services.liveTV.capabilities?.withheld != true }))
     }
 }
 

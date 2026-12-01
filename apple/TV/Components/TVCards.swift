@@ -211,18 +211,38 @@ struct ShelfRow<Item: Identifiable, Card: View>: View {
     @State private var remembered: Item.ID?
     @State private var cards = RowStartCards<Item.ID>()
     @State private var bumps = 0
+    /// The focused card and its place, kept on the row while it has focus
+    /// after it left `items` (``drawn``).
+    @State private var kept: Kept?
+
+    private struct Kept {
+        let index: Int
+        let item: Item
+    }
+
+    /// The row's cards, and the focused one that left them (a title hidden
+    /// from the person, one taken off Continue watching) until focus has
+    /// moved to the card now in its place: taken away with focus on it, the
+    /// focus engine sent focus to the top of Home.
+    private var drawn: [Item] {
+        guard let kept, focused == kept.item.id, !items.contains(where: { $0.id == kept.item.id }) else { return items }
+        var all = items
+        all.insert(kept.item, at: min(kept.index, all.count))
+        return all
+    }
 
     var body: some View {
+        let drawn = drawn
         VStack(alignment: .leading, spacing: 0) {
             RowHeading(title: title, detail: detail, counter: counter)
                 .padding(.horizontal, TVLayout.gutter)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: spacing) {
-                    ForEach(items) { item in
+                    ForEach(drawn) { item in
                         card(item)
                             .focused($focused, equals: item.id)
                             .rowStartCard(item.id, in: cards)
-                            .rowStartBump(first: item.id == items.first?.id) { bumps += 1 }
+                            .rowStartBump(first: item.id == drawn.first?.id) { bumps += 1 }
                     }
                 }
                 .padding(.top, 28)
@@ -231,7 +251,7 @@ struct ShelfRow<Item: Identifiable, Card: View>: View {
             .contentMargins(.horizontal, TVLayout.gutter, for: .scrollContent)
             .scrollClipDisabled()
             .scrollIndicators(.hidden)
-            .modifier(RowStartScrolling(ids: items.map(\.id), focused: focused, cards: cards, bumps: bumps))
+            .modifier(RowStartScrolling(ids: drawn.map(\.id), focused: focused, cards: cards, bumps: bumps))
             .focusSection()
             .defaultFocus($focused, remembered ?? items.first?.id, priority: .userInitiated)
             .onChange(of: focused) { old, id in
@@ -244,6 +264,15 @@ struct ShelfRow<Item: Identifiable, Card: View>: View {
                 }
                 remembered = id
                 focusedItem?.wrappedValue = id
+                kept = items.firstIndex(where: { $0.id == id }).map { Kept(index: $0, item: items[$0]) } ?? kept
+            }
+            // The focused card left the row: focus moves to the card now in
+            // its place, or the last, and the card it left goes with it.
+            .onChange(of: items.map(\.id)) { _, ids in
+                guard let gone = remembered, !ids.contains(gone), !ids.isEmpty else { return }
+                let next = ids[min(kept?.index ?? 0, ids.count - 1)]
+                remembered = next
+                if focused == gone { focused = next }
             }
         }
     }

@@ -529,7 +529,7 @@ final class Harness {
 
     /// - Parameter quality: the device's saved quality, which the controller reads as it is made.
     init(preferences: PlaybackPreferences = PlaybackPreferences(), quality: StreamQuality = .original, lookups: any PlaybackLookups = NoLookups(), servers: (any ServerRepository)? = nil,
-         level: Int? = nil, admin: Bool = false) {
+         level: Int? = nil, admin: Bool = false, cap: StreamQuality? = nil) {
         gateway = FakeGateway(clock: clock)
         gateway.level = level
         prefs = TestPreferences(preferences)
@@ -548,7 +548,8 @@ final class Harness {
             lookups: lookups,
             servers: servers,
             clock: clock,
-            viewerIsAdmin: { admin }
+            viewerIsAdmin: { admin },
+            qualityCap: { cap }
         )
         let events = controller.events
         listening = Task { [weak self] in

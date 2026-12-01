@@ -15,7 +15,7 @@ struct RowEditorSheet: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
-        RowEditorView(model: RowEditorModel(rows: services.rows, screen: screen, screenName: screenName))
+        RowEditorView(model: RowEditorModel(rows: services.rows, screen: screen, screenName: screenName, liveTV: { services.liveTV.capabilities?.withheld != true }))
     }
 }
 

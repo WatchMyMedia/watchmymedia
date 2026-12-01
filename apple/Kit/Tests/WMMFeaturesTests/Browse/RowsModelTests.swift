@@ -107,6 +107,26 @@ import WMMModel
         #expect(await eventually { model.state.value?.rows?.first?.id == "live" }, "the saved order, from rows.changed")
     }
 
+    /// Someone without Live TV doesn't find its row in Home rows, and saving
+    /// their order leaves it where it was, for if Live TV comes back.
+    @Test func theEditorLeavesOutLiveTVForSomeoneWithoutIt() async throws {
+        let services = fakes()
+        let editor = RowEditorModel(rows: services.rows, screen: .home, liveTV: { false })
+        await editor.load()
+        #expect(!editor.rows.contains { $0.style == .live })
+        #expect(editor.placements.map(\.id).first == "continue")
+        let before = editor.placements.map(\.id)
+        #expect(before.contains("live"))
+        editor.moveDown("continue")
+        #expect(await editor.save())
+        let saved = try await services.rows.layout(.home).rows.map(\.id)
+        #expect(saved.firstIndex(of: "live") == before.firstIndex(of: "live"), "Live TV keeps its place")
+        #expect(saved.filter { $0 != "live" } == editor.rows.map(\.id), "the rest in the order chosen")
+        let withLive = RowEditorModel(rows: services.rows, screen: .home)
+        await withLive.load()
+        #expect(withLive.rows.contains { $0.style == .live })
+    }
+
     // MARK: The library's rows
 
     @Test func theMoviesScreenHasItsRowsAboveTheGrid() async throws {

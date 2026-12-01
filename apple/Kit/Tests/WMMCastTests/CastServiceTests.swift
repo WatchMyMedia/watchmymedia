@@ -42,6 +42,29 @@ import WMMFakes
         #expect(service.ownsMedia)
     }
 
+    /// The server stops what is cast (a title hidden from the person): the
+    /// TV says so with the server's words, and the cast stays up to say it.
+    @Test func aPlayTheServerStopsKeepsItsWords() async {
+        let service = await service()
+        #expect(await service.play(file, quality: .original))
+        transport.stopByServer("This title isn't available any more.")
+        await until { service.state.stopMessage != nil }
+        #expect(service.state.stopMessage == "This title isn't available any more.")
+        #expect(service.active)
+        #expect(!service.ownsMedia, "the TV holds no play now")
+    }
+
+    /// A cast stops at the person's highest quality: the remote offers nothing above it.
+    @Test func theRemoteOffersNothingAboveThePersonsQuality() async throws {
+        gateway.apiLevel = ServerFeatures.Level.viewingLimits
+        gateway.qualityCap = .hd
+        let service = await service()
+        #expect(await service.play(file, quality: .uhd))
+        #expect(try #require(transport.loads.last).data.quality == "720")
+        #expect(!service.state.qualities.contains(.fullHD))
+        #expect(service.state.qualities.contains(.hd))
+    }
+
     @Test func failedLoadKeepsLocalPlaybackAndItsSelectedTracks() async {
         let service = await service()
         transport.failLoads = true

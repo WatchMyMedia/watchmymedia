@@ -72,6 +72,10 @@ public struct ServerFeatures: Hashable, Sendable {
         public static let dialogueAndSubtitles = 35
         /// Passkeys, which work in a browser: the server says whether the address it was reached at has some.
         public static let passkeys = 36
+        /// Viewing limits: an admin limits what a person can watch, and the
+        /// person's highest quality comes with their account
+        /// (``User/maxQuality``), so the quality pickers stop there.
+        public static let viewingLimits = 38
     }
 
     /// The server's API level; 0 when it isn't known.
@@ -155,6 +159,9 @@ public struct ServerFeatures: Hashable, Sendable {
     /// through the server's own page (``Server/passkeys`` says this address has
     /// some), and add or remove them on its web page.
     public var passkeys: Bool { apiLevel >= Level.passkeys }
+    /// 38: the person's highest quality (``User/maxQuality``), which the
+    /// quality pickers offer nothing above.
+    public var qualityCap: Bool { apiLevel >= Level.viewingLimits }
 }
 
 extension Server {

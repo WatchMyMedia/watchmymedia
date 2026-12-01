@@ -41,6 +41,7 @@ import WMMModel
         ("titlesByTMDB", 34, "several servers", { $0.titlesByTMDB }),
         ("dialogueAndSubtitles", 35, "dialogue and subtitles", { $0.dialogueAndSubtitles }),
         ("passkeys", 36, "passkeys", { $0.passkeys }),
+        ("qualityCap", 38, "User.maxQuality", { $0.qualityCap }),
     ]
 
     @Test(arguments: table.indices)
@@ -83,7 +84,8 @@ import WMMModel
             .appending(path: "server/internal/api/system.go")
     }
 
-    /// `const APILevel = N` and the comment above it, by level ("2: cast tokens and castAppId …").
+    /// `const APILevel = N` and the comment above it, by level ("2: cast
+    /// tokens and castAppId …", and from 37 "38 lets an admin …").
     static func history(_ source: String) throws -> (current: Int, entries: [Int: String]) {
         let lines = source.components(separatedBy: "\n")
         let constant = try #require(lines.firstIndex { $0.hasPrefix("const APILevel = ") })
@@ -94,11 +96,11 @@ import WMMModel
             comment.insert(String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces), at: 0)
         }
         let text = comment.joined(separator: " ")
-        let starts = try Regex(#"(?:^|\s)(\d{1,3}): "#)
+        let starts = try Regex(#"(?:^|\s)(\d{1,3})(?::| lets) "#)
         let matches = text.matches(of: starts)
         var entries: [Int: String] = [:]
         for (i, match) in matches.enumerated() {
-            guard let level = Int(text[match.range].trimmingCharacters(in: .whitespaces).dropLast()) else { continue }
+            guard let digits = match.output[1].substring, let level = Int(digits) else { continue }
             let end = i + 1 < matches.count ? matches[i + 1].range.lowerBound : text.endIndex
             entries[level] = String(text[match.range.upperBound..<end])
         }

@@ -1066,6 +1066,15 @@ older receiver uses fixed 1080p. On debug fakes,
 previews each state. A real AirPlay target and device decoder still need
 hardware verification.
 
+From API level 38 an admin can limit the highest quality a person plays
+(`User.maxQuality`, read with `StreamQuality.cap(of:apiLevel:)`). The player's
+and the Cast remote's quality lists, Settings › Playback, Settings › Downloads
+and the download sheet then offer nothing above it (`StreamQuality.within`,
+`DownloadPlan.within`); Automatic and Original stay, as the server keeps them
+within it. A saved quality above it asks for it, and the saved choice stays
+for other servers and for when the limit is lifted. Each server's own account
+caps its plays and downloads.
+
 ## Google Cast
 
 On a compatible server with casting enabled, the iPhone/iPad Cast button opens
@@ -1086,7 +1095,9 @@ SPM; the Kit and Apple TV target have no Google SDK dependency. SDK analytics
 are disabled, bearer credentials never enter the SDK, and shared metadata has no
 authenticated artwork. Account/server changes clear the Cast binding.
 `-fakes -fakesCast -open watchmymedia://play/9101` previews the remote without
-discovery or a TV; add `-fakesCastError` for failed LOAD/local fallback.
+discovery or a TV; add `-fakesCastError` for failed LOAD/local fallback, or
+use `-fakesCastStopped` for a play the server stops 5 s in (Playback stopped
+with its message, on the remote and the mini controller).
 
 The web receiver source in this change also adopts API 18 subtitle defaults and
 preserves explicit Off across reloads. That behavior requires a separate deployment
@@ -1107,7 +1118,11 @@ so type `localhost:27588` in the server picker, or let Bonjour find it.
 On servers at API level 11 or later, viewers with Live TV access get a Live TV
 channel list and a channel row on Home. On iPhone and iPad, Live TV takes Settings'
 place in the tab bar; the profile picture opens Settings. Older servers keep
-all their existing tabs. Tuner setup and Activity remain in the server's web
+all their existing tabs. Someone the server has Live TV set up for but doesn't
+allow it (`LiveTVCapabilities.withheld`: the household's setting, or from API
+level 38 their own switch an admin turned off) never sees it: no tab, row,
+reminders, Home rows entry or Settings search result, a Live TV link opens Home, and someone on Live TV
+when it goes is moved to Home. A server without Live TV set up still says so. Tuner setup and Activity remain in the server's web
 app. On Apple TV, Live TV sits between Movies and Settings in the tab bar, with a
 focusable channel grid and a channel row on Home. Recording requires API level 19
 and the server’s recording capability and permission; iPhone/iPad casting is
@@ -1658,7 +1673,10 @@ brand views and the QR code in `WMMUI`. The two targets share no files.
   accessibility labels on icon-only ones.
 - **Changes come from the server's events**:
   `LibraryRepository.libraryChanges()` says what changed (`LibraryChange`:
-  which movies or episodes were marked, which library changed, a scan). A
+  which movies or episodes were marked, which library changed, a scan;
+  `library.changed` for library 0 is every library, which the server sends a
+  person whose viewing limits an admin saved, and which also has their
+  account and Live TV read again). A
   screen model follows them through `ScreenChanges`, which keeps listening
   while the screen is away, so coming back loads nothing unless something
   changed meanwhile or the screen is five minutes old. A mark made here

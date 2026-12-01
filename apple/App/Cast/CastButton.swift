@@ -67,6 +67,8 @@ final class CastMiniState {
     private(set) var active = false
     private(set) var title = ""
     private(set) var playing = false
+    /// The server stopped the play (``PlayerState/stopMessage``): its words, or empty for none.
+    private(set) var stopped: String?
     @ObservationIgnored private weak var cast: CastService?
     @ObservationIgnored private static var shared: [ObjectIdentifier: CastMiniState] = [:]
 
@@ -86,13 +88,14 @@ final class CastMiniState {
         guard let cast else { return }
         let now = withObservationTracking {
             let state = cast.state
-            return (active: cast.active, title: state.title, playing: state.status == .playing)
+            return (active: cast.active, title: state.title, playing: state.status == .playing, stopped: state.stopMessage)
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.update() }
         }
         if active != now.active { active = now.active }
         if title != now.title { title = now.title }
         if playing != now.playing { playing = now.playing }
+        if stopped != now.stopped { stopped = now.stopped }
     }
 }
 
@@ -107,15 +110,18 @@ struct CastMiniController: View {
                     HStack(spacing: 12) {
                         Image(systemName: "tv.fill").foregroundStyle(Palette.gold)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(mini.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Text("On \(cast.deviceName)").font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
+                            // A play the server stopped says so, as the remote does, with nothing left to play.
+                            Text(mini.stopped == nil ? mini.title : "Playback stopped").font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text(mini.stopped.flatMap { $0.isEmpty ? nil : $0 } ?? "On \(cast.deviceName)").font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Open Cast remote for \(cast.deviceName)")
-                Button { cast.togglePlayPause() } label: {
-                    Image(systemName: mini.playing ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
-                }.accessibilityLabel(mini.playing ? "Pause on TV" : "Play on TV")
+                if mini.stopped == nil {
+                    Button { cast.togglePlayPause() } label: {
+                        Image(systemName: mini.playing ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
+                    }.accessibilityLabel(mini.playing ? "Pause on TV" : "Play on TV")
+                }
                 CastButton()
             }
             .padding(.horizontal, 16).padding(.vertical, 6)

@@ -41,7 +41,7 @@ final class RealAuthRepository: AuthRepository {
             throw APIError(status: 403, message: "This server asks for a browser check before password sign-in. Sign in with a code instead.")
         }
         guard let token = reply.token else { throw APIError(status: nil, message: "The server did not send a sign-in token. Update the server.") }
-        let user = User(id: Int(reply.id), name: reply.name, isAdmin: reply.isAdmin)
+        let user = User(id: Int(reply.id), name: reply.name, isAdmin: reply.isAdmin, maxQuality: reply.maxQuality)
         guard keep(server: server, user: user, sessionID: reply.sessionId, token: token, revision: revision) else { throw CancellationError() }
         return user
     }

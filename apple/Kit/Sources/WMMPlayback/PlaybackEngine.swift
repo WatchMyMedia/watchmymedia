@@ -31,6 +31,7 @@ public final class PlaybackEngine: PlaybackControllerFactory {
     private let stillWatching: StillWatching
     private let system: any PlaybackSystem
     private let viewerIsAdmin: @MainActor () -> Bool
+    private let qualityCap: @MainActor () -> StreamQuality?
     /// This device's profile, with HDR read afresh at every request.
     public let profile: any ProfileProvider
 
@@ -41,6 +42,8 @@ public final class PlaybackEngine: PlaybackControllerFactory {
     ///   - images: loads Now Playing's picture (with `library`); nil shows none.
     ///   - servers: finds the server's LAN address when AirPlay starts; nil never looks.
     ///   - viewerIsAdmin: whether the person signed in is an admin, who may save a subtitle timing for everyone.
+    ///   - qualityCap: the highest quality the person may play on this server
+    ///     (``StreamQuality/cap(of:apiLevel:)``); nil for any. The quality menu stops there.
     public init(
         gateway: any PlaybackGateway,
         preferences: any PreferencesRepository,
@@ -50,9 +53,11 @@ public final class PlaybackEngine: PlaybackControllerFactory {
         images: (any ImageLoader)? = nil,
         servers: (any ServerRepository)? = nil,
         system: any PlaybackSystem = AppleSystem(),
-        viewerIsAdmin: @escaping @MainActor () -> Bool = { false }
+        viewerIsAdmin: @escaping @MainActor () -> Bool = { false },
+        qualityCap: @escaping @MainActor () -> StreamQuality? = { nil }
     ) {
         self.viewerIsAdmin = viewerIsAdmin
+        self.qualityCap = qualityCap
         self.gateway = gateway
         self.preferences = preferences
         self.client = client
@@ -77,7 +82,8 @@ public final class PlaybackEngine: PlaybackControllerFactory {
             lookups: lookups,
             servers: servers,
             clock: clock,
-            viewerIsAdmin: viewerIsAdmin
+            viewerIsAdmin: viewerIsAdmin,
+            qualityCap: qualityCap
         )
     }
 

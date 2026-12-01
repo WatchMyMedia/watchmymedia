@@ -17,8 +17,11 @@ public struct CastCapability: Hashable, Sendable {
     public var identity: CastIdentity
     public var apiLevel: Int
     public var appID: String
-    public init(identity: CastIdentity, apiLevel: Int, appID: String = watchMyMediaCastAppID) {
-        self.identity = identity; self.apiLevel = apiLevel; self.appID = appID
+    /// The highest quality the person casting may play
+    /// (``StreamQuality/cap(of:apiLevel:)``); nil for any.
+    public var qualityCap: StreamQuality?
+    public init(identity: CastIdentity, apiLevel: Int, appID: String = watchMyMediaCastAppID, qualityCap: StreamQuality? = nil) {
+        self.identity = identity; self.apiLevel = apiLevel; self.appID = appID; self.qualityCap = qualityCap
     }
 }
 

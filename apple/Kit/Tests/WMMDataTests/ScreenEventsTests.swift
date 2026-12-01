@@ -62,6 +62,51 @@ struct ScreenEventsTests {
         #expect(await eventually { changes.count == 2 })
     }
 
+    /// An admin saving someone's limits tells their apps with library 0:
+    /// every library's screens read it as theirs.
+    @Test func libraryZeroReachesEveryLibrary() async throws {
+        let events = try await connect()
+        let seen = Seen()
+        let listening = Task { for await change in h.services.library.libraryChanges() { seen.changes.append(change) } }
+        defer { listening.cancel() }
+        #expect(await eventually { events.openCount == 1 })
+        events.send(event: "ping", data: #"{"time":"t"}"#)
+        events.send(event: "library.changed", data: #"{"libraryId":0}"#)
+        events.send(event: "library.changed", data: #"{"libraryId":2}"#)
+        #expect(await eventually { seen.changes.count == 2 })
+        #expect(seen.changes == [.library(id: nil), .library(id: 2)])
+        #expect(seen.changes.first?.touches(library: 5) == true, "the Movies grid of library 5 reloads")
+        #expect(seen.changes.last?.touches(library: 5) == false)
+    }
+
+    /// Library 0 is also the person's highest quality and Live TV changing:
+    /// their account and Live TV's capabilities are read again.
+    @Test func libraryZeroReadsTheAccountAndLiveTVAgain() async throws {
+        h.tuning.eventBackoff = { _ in .seconds(30) }
+        h.router.always("GET /api/server", .json(#"{"id":"srv-test","name":"Test server","version":"1.0.0","apiLevel":38,"setupRequired":false,"turnstile":false}"#))
+        h.router.always("GET /api/auth/me", .json(#"{"id":2,"name":"viewer","isAdmin":false}"#))
+        h.router.always("GET /api/live-tv/capabilities", .json(#"{"enabled":true,"allowed":true,"playback":true,"guide":false}"#))
+        h.router.always("GET /api/live-tv/channels", .json(#"{"items":[]}"#))
+        let events = h.liveEvents()
+        try await h.signIn()
+        await h.services.servers.refreshCurrent()
+        // A screen following the library keeps the stream open.
+        let listening = Task { for await _ in h.services.library.libraryChanges() {} }
+        defer { listening.cancel() }
+        #expect(await eventually { events.openCount >= 1 && h.services.apiLevel == ServerFeatures.Level.viewingLimits })
+        events.send(event: "ping", data: #"{"time":"t"}"#)
+        #expect(h.services.qualityCap == nil)
+
+        // An admin saves the person's limits: 720p at most, and no Live TV.
+        h.router.always("GET /api/auth/me", .json(#"{"id":2,"name":"viewer","isAdmin":false,"maxQuality":"720p"}"#))
+        h.router.always("GET /api/live-tv/capabilities", .json(#"{"enabled":true,"allowed":false,"playback":true,"guide":false}"#))
+        events.send(event: "library.changed", data: #"{"libraryId":0}"#)
+        #expect(await eventually { h.services.auth.user?.maxQuality == "720p" })
+        #expect(h.services.qualityCap == .hd)
+        #expect(await eventually { h.services.liveTV.capabilities?.allowed == false })
+        #expect(h.services.liveTV.capabilities?.available == false)
+    }
+
     @Test func aMarkLoadsTheShowAndItsSeasonOnce() async throws {
         let events = try await connect()
         h.router.always("GET /api/shows/11", .json(Fixtures.show))
@@ -99,4 +144,10 @@ struct ScreenEventsTests {
         events.send(event: "library.changed", data: #"{"libraryId":1}"#)
         #expect(await eventually { count("GET /api/home") == 2 })
     }
+}
+
+/// The changes a task heard, on the main actor.
+@MainActor
+private final class Seen {
+    var changes: [LibraryChange] = []
 }

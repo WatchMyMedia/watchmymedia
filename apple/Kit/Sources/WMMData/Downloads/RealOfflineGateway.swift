@@ -88,6 +88,8 @@ final class RealOfflineGateway: OfflineGateway {
             audio: plan.audioTracks.map(PlaybackMapping.audio),
             subtitles: plan.subtitles.map(PlaybackMapping.subtitle)
         )
+        // Nothing above the person's highest quality on that server.
+        .within(StreamQuality.cap(of: store.credentials[owner.serverID]?.user.maxQuality, apiLevel: level(owner)))
     }
 
     func create(_ owner: OfflineOwner, choice: DownloadChoice, profile: PlaybackProfile, client: ClientInfo) async throws -> CreatedDownload {

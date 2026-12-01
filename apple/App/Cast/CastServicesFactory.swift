@@ -14,7 +14,15 @@ enum CastServicesFactory {
             let transport = FakeCastTransport()
             transport.failLoads = arguments.contains("-fakesCastError")
             let service = CastService(gateway: gateway, transport: transport, client: services.client)
-            if arguments.contains("-fakesCast") || arguments.contains("-fakesCastError") { transport.connect() }
+            if arguments.contains("-fakesCast") || arguments.contains("-fakesCastError") || arguments.contains("-fakesCastStopped") { transport.connect() }
+            // The server stops what is cast 5 s after it starts, as for a title hidden from the person.
+            if arguments.contains("-fakesCastStopped") {
+                Task {
+                    while transport.loads.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
+                    try? await Task.sleep(for: .seconds(5))
+                    transport.stopByServer("This title isn't available any more.")
+                }
+            }
             return service
         }
         #endif

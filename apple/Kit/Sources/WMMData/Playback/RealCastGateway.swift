@@ -32,7 +32,8 @@ final class RealCastGateway: CastGateway {
         guard self.identity == identity else { throw SignedOutError() }
         guard info.id == identity.serverID, ServerFeatures(apiLevel: Int(info.apiLevel)).castTokens, info.casting == true,
               let appID = info.castAppId, appID == watchMyMediaCastAppID else { return nil }
-        return CastCapability(identity: identity, apiLevel: Int(info.apiLevel), appID: appID)
+        let cap = StreamQuality.cap(of: store.user?.maxQuality, apiLevel: Int(info.apiLevel))
+        return CastCapability(identity: identity, apiLevel: Int(info.apiLevel), appID: appID, qualityCap: cap)
     }
 
     func grant() async throws -> CastGrant {

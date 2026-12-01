@@ -150,6 +150,27 @@ import WMMModel
         #expect(kept?.opensWebApp == false)
     }
 
+    /// Someone whose Live TV is withheld (their own Live TV an admin turned
+    /// off, or the household's setting) finds no Live TV setting: Settings'
+    /// reminders follow Live TV's extras (`extras.available`), which aren't
+    /// offered to them.
+    @Test func someoneWithoutLiveTVFindsNoLiveTVSetting() {
+        func facts(_ capabilities: LiveTVCapabilities) -> SettingsHubFacts {
+            var f = member()
+            f.remindersAvailable = capabilities.extrasAvailable
+            return f
+        }
+        let withheld = LiveTVCapabilities(enabled: true, allowed: false, playback: true, guide: true, extras: true)
+        #expect(withheld.withheld)
+        let index = settingsIndex(facts(withheld))
+        for typed in ["live tv", "live", "reminders", "remind me"] {
+            #expect(index.matches(typed, serverSettingsOpen: false).count == 0, "\(typed)")
+        }
+        #expect(!ids(index).contains(SettingsAnchor.remindMe.rawValue))
+        let allowed = settingsIndex(facts(LiveTVCapabilities(enabled: true, allowed: true, playback: true, guide: true, extras: true)))
+        #expect(allowed.matches("live tv", serverSettingsOpen: false).groups.map(\.row.title) == ["Playback"])
+    }
+
     @Test func otherWordsFindWhatTheAppCallsSomethingElse() {
         let index = settingsIndex(admin())
         func names(_ typed: String) -> [String] { index.matches(typed, serverSettingsOpen: true).groups.flatMap(\.settings).map(\.entry.name) }

@@ -33,15 +33,22 @@ public final class RowEditorModel {
 
     @ObservationIgnored private let repository: any RowsRepository
     @ObservationIgnored private let autosave: Bool
+    /// Whether the person has Live TV: without it (``LiveTVCapabilities/withheld``)
+    /// its row isn't listed, and keeps its place in the order saved.
+    @ObservationIgnored private let liveTV: @MainActor () -> Bool
+    /// The rows left out of ``rows``, with their place in the full order.
+    @ObservationIgnored private var heldBack: [(index: Int, entry: RowLayoutEntry)] = []
     /// The save running on Apple TV; tests await it.
     @ObservationIgnored public private(set) var pendingSave: Task<Void, Never>?
     @ObservationIgnored private var dirty = false
 
-    public init(rows: any RowsRepository, screen: RowScreen, screenName: String? = nil, autosave: Bool = false) {
+    public init(rows: any RowsRepository, screen: RowScreen, screenName: String? = nil, autosave: Bool = false,
+                liveTV: @escaping @MainActor () -> Bool = { true }) {
         repository = rows
         self.screen = screen
         self.screenName = screenName ?? (screen == .home ? "Home" : "this screen")
         self.autosave = autosave
+        self.liveTV = liveTV
     }
 
     // MARK: Wording
@@ -132,7 +139,10 @@ public final class RowEditorModel {
     }
 
     private func apply(_ layout: RowLayout) {
-        rows = layout.rows
+        // Someone without Live TV doesn't see its row; the order saved keeps it where it was.
+        let held = liveTV() ? [] : layout.rows.enumerated().filter { $0.element.style == .live }
+        heldBack = held.map { (index: $0.offset, entry: $0.element) }
+        rows = held.isEmpty ? layout.rows : layout.rows.filter { $0.style != .live }
         customized = layout.customized
         changed = false
     }
@@ -191,9 +201,12 @@ public final class RowEditorModel {
         ].filter { !$0.1.isEmpty }
     }
 
-    /// The order to save, every row with whether it is hidden (a row left out would come back shown).
+    /// The order to save, every row with whether it is hidden (a row left out
+    /// would come back shown), the rows not listed back in their places.
     public var placements: [RowPlacement] {
-        rows.map { RowPlacement(id: $0.id, hidden: $0.hidden) }
+        var all = rows
+        for held in heldBack { all.insert(held.entry, at: min(held.index, all.count)) }
+        return all.map { RowPlacement(id: $0.id, hidden: $0.hidden) }
     }
 
     private func edited() {

@@ -66,7 +66,7 @@ public final class CastService {
     }
     public var active: Bool { connected && (loading || receiver.map { $0.phase != "idle" } == true) }
     public var state: PlayerState {
-        var state = receiver?.playerState(status: media, request: ownsMedia ? request : nil, apiLevel: capability?.apiLevel) ?? PlayerState()
+        var state = receiver?.playerState(status: media, request: ownsMedia ? request : nil, apiLevel: capability?.apiLevel, qualityCap: capability?.qualityCap) ?? PlayerState()
         if loading { state.status = .loading; state.title = request?.title ?? "Connecting to TV" }
         if let message, receiver == nil || receiver?.phase == "error" { state.error = message }
         return state

@@ -43,6 +43,8 @@ public final class RealPlaybackController: PlaybackController {
     @ObservationIgnored let clock: any PlaybackClock
     /// Whether the person watching is an admin, who may save a subtitle timing for everyone.
     @ObservationIgnored let viewerIsAdmin: @MainActor () -> Bool
+    /// The highest quality the person may play on this server; nil for any.
+    @ObservationIgnored let qualityCap: @MainActor () -> StreamQuality?
 
     @ObservationIgnored var media: (any MediaPlayer)?
     @ObservationIgnored var session: (any SystemSession)?
@@ -92,6 +94,9 @@ public final class RealPlaybackController: PlaybackController {
     ///     says whether it can do Automatic quality; nil never looks, and
     ///     plays a saved Automatic as Original.
     ///   - viewerIsAdmin: whether the person is an admin, read when the player shows Save for everyone.
+    ///   - qualityCap: the highest quality the person may play on this server
+    ///     (``StreamQuality/cap(of:apiLevel:)``), read at each request: the
+    ///     menu offers nothing above it, and a saved quality above it asks for it.
     public init(
         gateway: any PlaybackGateway,
         preferences: any PreferencesRepository,
@@ -103,9 +108,11 @@ public final class RealPlaybackController: PlaybackController {
         lookups: any PlaybackLookups = NoLookups(),
         servers: (any ServerRepository)? = nil,
         clock: any PlaybackClock,
-        viewerIsAdmin: @escaping @MainActor () -> Bool = { false }
+        viewerIsAdmin: @escaping @MainActor () -> Bool = { false },
+        qualityCap: @escaping @MainActor () -> StreamQuality? = { nil }
     ) {
         self.viewerIsAdmin = viewerIsAdmin
+        self.qualityCap = qualityCap
         self.gateway = gateway.bound()
         self.preferences = preferences
         self.client = client
@@ -463,7 +470,7 @@ public final class RealPlaybackController: PlaybackController {
         s.posterPath = request.posterPath
         s.positionMs = request.startMs ?? 0
         s.quality = asked
-        s.qualities = StreamQuality.offered(apiLevel: apiLevel)
+        s.qualities = StreamQuality.offered(apiLevel: apiLevel, cap: qualityCap())
         state = s
         showArtwork(for: request)
         startTicker()
@@ -827,8 +834,12 @@ public final class RealPlaybackController: PlaybackController {
         v.loading = false
         media?.stop()
         stopTicker()
+        // The stream may have failed first (its session was ended with the
+        // play): the stop is what happened, so its words replace the error.
+        v.error = nil
         var s = state
         s.status = .paused
+        s.error = nil
         s.stopMessage = message
         s.skip = nil
         s.upNext = nil
@@ -1032,7 +1043,7 @@ public final class RealPlaybackController: PlaybackController {
         s.cues = cues(v, d, p)
         s.online = v.online
         s.quality = asked
-        s.qualities = StreamQuality.offered(apiLevel: apiLevel)
+        s.qualities = StreamQuality.offered(apiLevel: apiLevel, cap: qualityCap())
         s.autoStep = asked == .auto ? d.autoStep : nil
         s.qualityNote = now < v.qualityNoteUntil ? v.qualityNote : nil
         s.mode = d.mode
@@ -1191,7 +1202,8 @@ public final class RealPlaybackController: PlaybackController {
         return growing
     }
 
-    var asked: StreamQuality { quality.playable(apiLevel: apiLevel) }
+    /// What the next request asks for: nothing above the person's highest quality.
+    var asked: StreamQuality { quality.playable(apiLevel: apiLevel).within(qualityCap()) }
 
     /// The play has a stream that is playing or about to, which a reload leaves going.
     func playsOn(_ v: Viewing) -> Bool {

@@ -32,4 +32,10 @@ import WMMModel
         #expect(Set(reasons.map(LiveTVError.message)).count == reasons.count)
         #expect(LiveTVError.message("Tuners_busy.") == LiveTVError.message("tuners_busy"))
     }
+
+    /// The server stops a person's Live TV with access_changed when who may
+    /// watch changes: worded as Android's, never "Try again".
+    @Test func accessChangedIsWordedAsAndroidWordsIt() {
+        #expect(LiveTVError.message("access_changed") == "Live TV access changed. Return to the channels to see what is available.")
+    }
 }

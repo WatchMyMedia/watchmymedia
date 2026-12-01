@@ -50,7 +50,8 @@ enum ServicesFactory {
             library: data.library,
             // Now Playing's picture. No `servers`: the AirPlay restart is the sender's, never the TV's.
             images: data.images,
-            viewerIsAdmin: { data.auth.user?.isAdmin == true }
+            viewerIsAdmin: { data.auth.user?.isAdmin == true },
+            qualityCap: { data.qualityCap }
         )
         let services = data.makeAppServices(playback: playback, livePlayback: LivePlaybackEngine(repository: data.liveTV, profile: profile, userAgent: APIPlaybackGateway.userAgent))
         // Another server signed in to, for one card: a title opened in place, a copy played from there.
@@ -58,7 +59,8 @@ enum ServicesFactory {
             let library = data.library(serverID: serverID)
             let playback = PlaybackEngine(
                 gateway: APIPlaybackGateway(api: { try data.api(serverID: serverID) }, apiLevel: { data.apiLevel(serverID: serverID) }),
-                preferences: data.preferences, client: { data.client }, profile: profile, library: library, images: data.images
+                preferences: data.preferences, client: { data.client }, profile: profile, library: library, images: data.images,
+                qualityCap: { data.qualityCap(serverID: serverID) }
             )
             return data.makeScopedServices(serverID: serverID, library: library, playback: playback)
         }
