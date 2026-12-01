@@ -173,6 +173,21 @@ server, and on iPad in both a regular and a compact width.
   rather than a page-wide error. A new such control gets a `SettingKey`, a
   Saved line that says what the change did and a failed line that names
   what it is still, with a test that moves the save's sleep.
+- **Search settings finds what the index holds** (README, Settings). A
+  setting or task people look for by name has an entry in
+  `settingsEntries(_:_:)` (`Kit/Sources/WMMFeatures/Account/SettingsIndex.swift`)
+  under the same condition its page draws it, and its row carries
+  `.settingAnchor(_:)` with the entry's `SettingsAnchor`, so a match opens the
+  page there. `SettingsAnchor.all` lists every anchor, and
+  `SettingsIndexTests` fails when it and the index differ. The matching rules
+  are the web app's: change `web/src/lib/settingsSearch.cases.json`, the
+  web's matcher and `SettingsSearch` together. The page (`SettingsPageView`)
+  scrolls to the anchor and times its ring, not the row: a `List` makes a row
+  only once it is on screen, and remakes it as the rows around it change (a
+  download's progress), so a row that scrolled or timed itself never rang
+  (Downloads' Wi-Fi only, iOS 27.2). A `List` row's ring is an overlay
+  reaching out to the row's edges: a row's `listRowBackground` lost to its
+  Section's.
 - **Notifications have one delegate**, `NotificationRouter`
   (`App/Shell/NotificationRouter.swift`): it hands each category to its
   owner (`LiveReminderNotifier`, `NewEpisodeNotifier`) and registers every
@@ -601,6 +616,12 @@ didn't start.
   ⌘F: `UITests/KeyboardTests.swift`, on an iPad), but its Escape reached
   neither `onKeyPress`, a cancel action nor a `UIKeyCommand` on iPadOS 27.2:
   check Escape with a real keyboard.
+  The first key press after the app is launched again in the same run can
+  be lost: ⌘F in `UITests/SettingsSearchTests.swift` reached the app on one
+  launch in two (an `NSLog` in the key command's action showed one press of
+  two), which also failed `KeyboardTests` after other tests had run. A test
+  whose press changed nothing presses once more; check a real keyboard
+  before calling the app's key handling broken.
 - XCTest's own waits look late in the Apple TV UI tests (tvOS 27.2
   simulator): `waitForExistence`, `waitForNonExistence` and an
   `XCTNSPredicateExpectation` waited on with `XCTWaiter` first look about a

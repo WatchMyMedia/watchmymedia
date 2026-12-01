@@ -233,6 +233,39 @@ struct FindInSearchTests {
         #expect(navigator.tab == .home)
         #expect(!navigator.searchFieldRequested)
     }
+
+    @Test func commandFInSettingsPutsTheCursorInSearchSettingsWhileItsRootShows() {
+        let navigator = Navigator()
+        navigator.select(.settings)
+        navigator.settingsFieldsShown = 1
+        navigator.find()
+        #expect(navigator.tab == .settings)
+        #expect(navigator.settingsFieldRequested)
+        #expect(!navigator.searchFieldRequested)
+        // A page pushed over the iPhone's root: the field isn't there, so Search it is.
+        navigator.settingsFieldRequested = false
+        navigator.settingsFieldsShown = 0
+        navigator.find()
+        #expect(navigator.tab == .search)
+        #expect(navigator.searchFieldRequested)
+        #expect(!navigator.settingsFieldRequested)
+        // Two roots for a moment, as when the window changes width: one going leaves the other.
+        navigator.select(.settings)
+        navigator.searchFieldRequested = false
+        navigator.settingsFieldsShown = 2
+        navigator.settingsFieldsShown -= 1
+        navigator.find()
+        #expect(navigator.tab == .settings)
+        #expect(navigator.settingsFieldRequested)
+        navigator.settingsFieldRequested = false
+        // Elsewhere ⌘F is Search, whatever Settings last said.
+        navigator.searchFieldRequested = false
+        navigator.select(.movies)
+        navigator.settingsFieldsShown = 1
+        navigator.find()
+        #expect(navigator.tab == .search)
+        #expect(!navigator.settingsFieldRequested)
+    }
 }
 
 /// The Home Screen quick actions and App Shortcuts open the app's own links,

@@ -290,6 +290,8 @@ struct SettingsRowStyle: ButtonStyle {
 struct SettingsSection<Rows: View, Note: View>: View {
     var title: String?
     var description: String?
+    /// Where Search settings opens the page, when the whole group is the setting.
+    var anchor: SettingsAnchor?
     @ViewBuilder let rows: Rows
     @ViewBuilder let note: Note
 
@@ -304,7 +306,7 @@ struct SettingsSection<Rows: View, Note: View>: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 2)
             }
-            RoundedGroup { rows }
+            if let anchor { RoundedGroup { rows }.settingAnchor(anchor) } else { RoundedGroup { rows } }
             note
                 .padding(.horizontal, 16)
                 .padding(.top, 2)
@@ -313,8 +315,8 @@ struct SettingsSection<Rows: View, Note: View>: View {
 }
 
 extension SettingsSection where Note == EmptyView {
-    init(title: String? = nil, description: String? = nil, @ViewBuilder rows: () -> Rows) {
-        self.init(title: title, description: description, rows: rows, note: { EmptyView() })
+    init(title: String? = nil, description: String? = nil, anchor: SettingsAnchor? = nil, @ViewBuilder rows: () -> Rows) {
+        self.init(title: title, description: description, anchor: anchor, rows: rows, note: { EmptyView() })
     }
 }
 
