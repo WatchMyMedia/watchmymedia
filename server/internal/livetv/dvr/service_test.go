@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -566,6 +567,52 @@ func mustRel(t testing.TB, a, b string) string {
 		t.Fatal(err)
 	}
 	return r
+}
+
+// Recordings can go into any of a TV library's folders, not only its first:
+// on Unraid the first is the read-only /tv and /recordings is added to the
+// library as another. A folder that isn't one of the library's is refused.
+func TestRecordingsGoToAnyOfTheLibrarysFolders(t *testing.T) {
+	t.Parallel()
+	f := setup(t, nil)
+	ctx := t.Context()
+	second, err := f.q.CreateLibraryFolder(ctx, db.CreateLibraryFolderParams{LibraryID: f.lib.ID, Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := f.s.Settings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.TVPath = second.Path
+	if err = f.s.SetSettings(ctx, settings); err != nil {
+		t.Fatalf("the library's second folder was refused: %v", err)
+	}
+	if !f.s.Available(ctx) {
+		t.Fatal("recordings aren't available into the second folder")
+	}
+	lib, err := f.s.libraryAt(ctx, f.lib.ID, second.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	season, episode := 1, 2
+	path, err := f.s.recordingPath(ctx, lib, record{Title: "Coastline Rescue", Season: &season, Episode: &episode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(path, second.Path+string(filepath.Separator)) {
+		t.Fatalf("a recording went to %s, outside the chosen folder %s", path, second.Path)
+	}
+
+	other := t.TempDir()
+	settings.TVPath = other
+	if err = f.s.SetSettings(ctx, settings); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a folder of no library: %v", err)
+	}
+	settings.TVPath = f.lib.Path
+	if err = f.s.SetSettings(ctx, settings); err != nil {
+		t.Fatalf("the library's first folder: %v", err)
+	}
 }
 
 func TestMovieRecordingRequiresItsOwnLibraryKind(t *testing.T) {

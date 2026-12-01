@@ -11,13 +11,13 @@ import { sameValue } from '../../../lib/drafts'
 import { PADDING_MINUTES } from '../../../lib/liveRecordings'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import {
-  RECORDING_STEPS, WARNING_SECONDS, keepFreeError, minutesWords, recordAccessLabel, recordingNeedWarning, recordingNeeds, recordingSaveError, recordingSetupStep,
-  secondsWords, timingSummary, type RecordingNeed,
+  RECORDING_STEPS, WARNING_SECONDS, chosenFolder, keepFreeError, minutesWords, recordAccessLabel, recordingDraft, recordingFolders, recordingNeedWarning, recordingNeeds,
+  recordingSaveError, recordingSetupStep, secondsWords, timingSummary, type RecordingFolder, type RecordingNeed,
 } from '../../../lib/liveTVSettings'
 import { tvHref, useLibraries, useLiveActivity, useLiveSettings, useRecordingSettings } from './data'
 import { LoadFailed, Loading, StayCheck } from './Parts'
 
-type Library = { id: number; name: string; path: string }
+type Library = { id: number; name: string; path: string; folders?: { path: string }[] }
 
 /** Everything recordings need, loaded together. */
 function useRecordingContext() {
@@ -82,14 +82,12 @@ export function RecordingsPage() {
     )
   }
 
-  const tvLib = ctx.tv.find((l) => l.id === r.tvLibraryId)
-  const movieLib = ctx.movies.find((l) => l.id === r.movieLibraryId)
   const recordingNow = running.filter((x) => x.state === 'recording').length
   return (
     <HubPage crumbs={crumbs} title="Recordings" lede={`${recordAccessLabel(r.access)} can record.`} pill={{ tone: 'ok', label: 'On' }}
       banner={<>{banner}{warning && <Message tone="warn" title={warning.title}>{warning.body} Recordings can’t start until it’s fixed.</Message>}</>}>
       <Card>
-        <ReviewRows r={r} tvLib={tvLib} movieLib={movieLib} href={(step) => tvHref('recordings', 'setup', step)} />
+        <ReviewRows r={r} href={(step) => tvHref('recordings', 'setup', step)} />
       </Card>
       <p className="text-sm text-neutral-400">Scheduled and finished recordings are listed on <HrefLink href="/live-tv/recordings" className="underline">Live TV › Recordings</HrefLink>.</p>
       <RemoveSection title="Turn off">
@@ -108,12 +106,13 @@ export function RecordingsPage() {
   )
 }
 
-function ReviewRows({ r, tvLib, movieLib, href }: { r: RecordingSettings; tvLib?: Library; movieLib?: Library; href: (step: string) => string }) {
+/** The folders are the ones saved, which can be any of a library's folders, not only its first. */
+function ReviewRows({ r, href }: { r: RecordingSettings; href: (step: string) => string }) {
   const change = (step: string, label: string) => <HrefLink href={href(step)} aria-label={`Change ${label}`} className="text-sm text-neutral-200 underline">Change</HrefLink>
   return (
     <>
       <ItemRow title="Who can record" detail={recordAccessLabel(r.access)} control={change('who', 'who can record')} />
-      <ItemRow title="Folders" detail={`TV: ${tvLib?.path ?? r.tvPath ?? 'not chosen'} · Movies: ${movieLib?.path ?? (r.moviePath || 'not recorded')}`} control={change('folders', 'folders')} />
+      <ItemRow title="Folders" detail={`TV: ${r.tvPath || 'not chosen'} · Movies: ${r.moviePath || 'not recorded'}`} control={change('folders', 'folders')} />
       <ItemRow title="Timing and space" detail={timingSummary(r)} control={change('timing', 'timing and space')} />
     </>
   )
@@ -143,7 +142,9 @@ export function RecordingsSetupFlow({ step }: { step?: string }) {
 function RecordingsSetup({ requested, saved, tv, movies, tuners, liveAccess }: { requested?: string; saved: RecordingSettings; tv: Library[]; movies: Library[]; tuners: number; liveAccess: string }) {
   const go = useGo()
   const qc = useQueryClient()
-  const [draft, setDraft] = useState<RecordingSettings>(() => startingDraft(saved, tv))
+  const tvFolders = recordingFolders(tv)
+  const movieFolders = recordingFolders(movies)
+  const [draft, setDraft] = useState<RecordingSettings>(() => recordingDraft(saved, tvFolders))
   const [keepFree, setKeepFree] = useState(() => String(Math.round(saved.minFreeBytes / 1e9)))
   const [reached, setReached] = useState<string[]>([])
   const [done, setDone] = useState<RecordingSettings | null>(null)
@@ -156,8 +157,8 @@ function RecordingsSetup({ requested, saved, tv, movies, tuners, liveAccess }: {
   const advance = (from: string, to: string) => { setReached((r) => (r.includes(from) ? r : [...r, from])); go(tvHref('recordings', 'setup', to)) }
   const dirty = !done && !sameValue({ ...draft, enabled: true }, { ...saved, enabled: true })
   const freeError = keepFreeError(keepFree)
-  const tvLib = tv.find((l) => l.id === draft.tvLibraryId)
-  const movieLib = movies.find((l) => l.id === draft.movieLibraryId)
+  const tvFolder = chosenFolder(tvFolders, draft.tvLibraryId, draft.tvPath)
+  const movieFolder = chosenFolder(movieFolders, draft.movieLibraryId ?? 0, draft.moviePath)
 
   const frame = {
     tab: 'live-tv' as const, crumbs: settingsCrumbs('live-tv', { label: saved.enabled ? 'Recordings' : 'Set up recordings', href: saved.enabled ? tvHref('recordings') : undefined }, ...(saved.enabled ? [{ label: 'Change' }] : [])),
@@ -186,25 +187,25 @@ function RecordingsSetup({ requested, saved, tv, movies, tuners, liveAccess }: {
     return (
       <FlowFrame {...frame} title="Where do recordings go?" lede="Into your libraries’ folders, so recordings show up like everything else."
         back={{ label: 'Who can record', href: tvHref('recordings', 'setup', 'who') }}
-        next={{ label: 'Continue', onClick: () => advance('folders', 'timing'), disabled: !tvLib, reason: tvLib ? undefined : 'Choose a TV Shows library first.' }}
-        help={<><h4>Why a library?</h4><p>Recorded episodes are saved as files in the library’s folder and show in it like everything else. Movies are recorded only if you choose a Movies library.</p></>}>
+        next={{ label: 'Continue', onClick: () => advance('folders', 'timing'), disabled: !tvFolder, reason: tvFolder ? undefined : 'Choose a folder for TV recordings first.' }}
+        help={<><h4>Why a library?</h4><p>Recorded episodes are saved as files in the folder you choose and show in its library like everything else. Any of a library’s folders will do; add one under Settings › Libraries. Movies are recorded only if you choose a Movies folder.</p></>}>
         {leave}
         <fieldset>
           <legend className="text-sm font-semibold">TV recordings</legend>
           <p className="mb-2 text-[13px] text-neutral-400">Series, news and manual recordings go here.</p>
-          {tv.map((l) => (
-            <Choice key={l.id} name="rec-tv" value={String(l.id)} checked={draft.tvLibraryId === l.id} onChange={() => patch({ tvLibraryId: l.id, tvPath: l.path })} title={l.name}>
-              <span className="font-mono">{l.path}</span>
+          {tvFolders.map((f) => (
+            <Choice key={`${f.libraryId} ${f.path}`} name="rec-tv" value={f.path} checked={f === tvFolder} onChange={() => patch({ tvLibraryId: f.libraryId, tvPath: f.path })} title={<FolderTitle f={f} />}>
+              <FolderDetail f={f} />
             </Choice>
           ))}
         </fieldset>
         <fieldset className="mt-6">
           <legend className="text-sm font-semibold">Movie recordings <span className="font-normal text-neutral-400">Optional</span></legend>
           <p className="mb-2 text-[13px] text-neutral-400">Films from the guide go here.{movies.length ? '' : ' Add a Movies library to record them.'}</p>
-          <Choice name="rec-movie" value="0" checked={!movieLib} onChange={() => patch({ movieLibraryId: 0, moviePath: '' })} title="Don’t record movies" />
-          {movies.map((l) => (
-            <Choice key={l.id} name="rec-movie" value={String(l.id)} checked={draft.movieLibraryId === l.id} onChange={() => patch({ movieLibraryId: l.id, moviePath: l.path })} title={l.name}>
-              <span className="font-mono">{l.path}</span>
+          <Choice name="rec-movie" value="" checked={!movieFolder} onChange={() => patch({ movieLibraryId: 0, moviePath: '' })} title="Don’t record movies" />
+          {movieFolders.map((f) => (
+            <Choice key={`${f.libraryId} ${f.path}`} name="rec-movie" value={f.path} checked={f === movieFolder} onChange={() => patch({ movieLibraryId: f.libraryId, moviePath: f.path })} title={<FolderTitle f={f} />}>
+              <FolderDetail f={f} />
             </Choice>
           ))}
         </fieldset>
@@ -248,7 +249,7 @@ function RecordingsSetup({ requested, saved, tv, movies, tuners, liveAccess }: {
         back={{ label: 'Timing and space', href: tvHref('recordings', 'setup', 'timing') }}
         next={{ label: saved.enabled ? 'Save recordings' : 'Turn on recordings', onClick: submit, busy: save.isPending, busyLabel: 'Saving…' }}>
         {leave}
-        <Card><ReviewRows r={draft} tvLib={tvLib} movieLib={movieLib} href={(s) => tvHref('recordings', 'setup', s)} /></Card>
+        <Card><ReviewRows r={draft} href={(s) => tvHref('recordings', 'setup', s)} /></Card>
         {refusal && <Message tone="err" className="mt-4" title={refusal.title} focus>{refusal.body}</Message>}
       </FlowFrame>
     )
@@ -270,12 +271,13 @@ function RecordingsSetup({ requested, saved, tv, movies, tuners, liveAccess }: {
   )
 }
 
-/** Today's settings, with recording access as Admins when it was No one, and the only TV Shows library chosen. */
-function startingDraft(saved: RecordingSettings, tv: Library[]): RecordingSettings {
-  const d = { ...saved }
-  if (d.access === 'none') d.access = 'admins'
-  if (!tv.some((l) => l.id === d.tvLibraryId) && tv.length === 1) { d.tvLibraryId = tv[0].id; d.tvPath = tv[0].path }
-  return d
+/** A folder choice's name: a library of one folder by its name, one of several by the folder itself. */
+function FolderTitle({ f }: { f: RecordingFolder }) {
+  return f.byFolder ? <span className="font-mono [overflow-wrap:anywhere]">{f.title}</span> : <>{f.title}</>
+}
+
+function FolderDetail({ f }: { f: RecordingFolder }) {
+  return f.byFolder ? <>{f.detail}</> : <span className="font-mono [overflow-wrap:anywhere]">{f.detail}</span>
 }
 
 function Select({ label, hint, value, options, onChange }: { label: ReactNode; hint?: ReactNode; value: number; options: [number, string][]; onChange: (v: number) => void }) {

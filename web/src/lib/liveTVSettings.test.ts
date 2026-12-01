@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import {
-  accessSaveLabel, accessWarning, addTunerStep, addTunerSteps, asksAccess, channelCounts, channelRowNote, channelSaveError, guideMatchLine, guideNotice,
-  guideRefreshError, guideSetupStep, keepFreeError, listingsPill, liveSetupGuide, liveViewers, recordingNeedWarning, recordingNeeds, recordingSaveError,
+  accessSaveLabel, accessWarning, addTunerStep, addTunerSteps, asksAccess, channelCounts, channelRowNote, channelSaveError, chosenFolder, guideMatchLine, guideNotice,
+  guideRefreshError, guideSetupStep, keepFreeError, listingsPill, liveSetupGuide, liveViewers, recordingDraft, recordingFolders, recordingNeedWarning, recordingNeeds, recordingSaveError,
   recordingSetupStep, refreshSummary, secondsWords, timingSummary, tunerAddError, tunerMoveError, tunerPill, tunerRefreshError, tunerRemoval, tunerTestError,
   tunerUse, tunerUseLine,
 } from './liveTVSettings'
@@ -187,6 +187,43 @@ describe('Recordings', () => {
     expect(secondsWords(0)).toBe('No warning')
     expect(timingSummary({ padBefore: 1, padAfter: 2, minFreeBytes: 50e9, tunersReserved: 0, warningSeconds: 120, findAds: false }))
       .toBe('Start 1 min early, end 2 min late · keep 50 GB free · no tuners kept back · 2 min warning · ad breaks off')
+  })
+
+  // Unraid's template mounts a read-only /tv, the TV library's first folder,
+  // and /recordings, which people add to it as a second.
+  const unraidTV = { id: 2, name: 'TV Shows', path: '/tv', folders: [{ path: '/tv' }, { path: '/recordings' }] }
+  const saved = { access: 'none' as const, tvLibraryId: 0, tvPath: '' }
+
+  it('offers every folder of each library, not only its first', () => {
+    const folders = recordingFolders([unraidTV, { id: 5, name: 'Kids TV', path: '/kids', folders: [{ path: '/kids' }] }])
+    expect(folders.map((f) => [f.libraryId, f.path])).toEqual([[2, '/tv'], [2, '/recordings'], [5, '/kids']])
+  })
+
+  it('names each folder of a library with several by the folder, and a library of one by its name', () => {
+    const [tv, recordings, kids] = recordingFolders([unraidTV, { id: 5, name: 'Kids TV', path: '/kids', folders: [{ path: '/kids' }] }])
+    expect([tv.title, tv.detail, tv.byFolder]).toEqual(['/tv', 'TV Shows', true])
+    expect([recordings.title, recordings.detail]).toEqual(['/recordings', 'TV Shows'])
+    expect(tv.title).not.toBe(recordings.title)
+    expect([kids.title, kids.detail, kids.byFolder]).toEqual(['Kids TV', '/kids', false])
+    expect(recordingFolders([{ id: 9, name: 'TV', path: '/media/tv' }]).map((f) => [f.title, f.detail])).toEqual([['TV', '/media/tv']])
+  })
+
+  it('keeps a saved later folder chosen, and nothing once it left its library', () => {
+    const folders = recordingFolders([unraidTV])
+    expect(chosenFolder(folders, 2, '/recordings')?.path).toBe('/recordings')
+    expect(chosenFolder(folders, 2, '/recordings/')?.path).toBe('/recordings')
+    expect(chosenFolder(folders, 3, '/recordings')).toBeUndefined()
+    expect(chosenFolder(folders, 2, '/elsewhere')).toBeUndefined()
+    expect(chosenFolder(folders, 2, '')).toBeUndefined()
+    const draft = recordingDraft({ ...saved, access: 'admins', tvLibraryId: 2, tvPath: '/recordings' }, folders)
+    expect([draft.tvLibraryId, draft.tvPath]).toEqual([2, '/recordings'])
+  })
+
+  it('chooses the only TV folder to start with, and none of several', () => {
+    const one = recordingDraft(saved, recordingFolders([{ id: 2, name: 'TV Shows', path: '/tv', folders: [{ path: '/tv' }] }]))
+    expect([one.access, one.tvLibraryId, one.tvPath]).toEqual(['admins', 2, '/tv'])
+    const several = recordingDraft(saved, recordingFolders([unraidTV]))
+    expect([several.tvLibraryId, several.tvPath]).toEqual([0, ''])
   })
 
   it('words a refused save', () => {

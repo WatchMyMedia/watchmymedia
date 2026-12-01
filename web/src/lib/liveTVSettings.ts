@@ -5,6 +5,7 @@ import { ApiError } from '../api/client'
 import { resolveStep, guideProgress, type FlowStep, type GuideTask } from './flowSteps'
 import { joinNames } from './liveRecordings'
 import { liveTVChannelSetting, liveGuideMatch } from './liveTVSettingsRules'
+import { samePath } from './setupRules'
 
 export type LiveAccess = 'none' | 'admins' | 'everyone'
 export type Wording = { title: string; body: string }
@@ -298,6 +299,46 @@ export function recordingSetupStep(requested: string | undefined, reached: reado
 }
 
 export type RecordingNeed = { key: 'tuner' | 'access' | 'library'; met: boolean; title: string; detail: string; action: string }
+
+/**
+ * A folder recordings can be saved into. The server takes any of a
+ * library's own folders, so each one is offered, not only the library's
+ * first: on Unraid the first TV folder is the read-only `/tv`, and
+ * `/recordings` is a later one. A library of one folder is named by its
+ * name, with the folder under it; in a library of several, each choice is
+ * named by its folder, with the library under it, so no two read alike.
+ */
+export type RecordingFolder = { libraryId: number; path: string; title: string; detail: string; byFolder: boolean }
+
+export function recordingFolders(libraries: readonly { id: number; name: string; path: string; folders?: readonly { path: string }[] }[]): RecordingFolder[] {
+  return libraries.flatMap((lib) => {
+    const paths = lib.folders?.length ? lib.folders.map((f) => f.path) : [lib.path]
+    const byFolder = paths.length > 1
+    return paths.map((path) => ({ libraryId: lib.id, path, title: byFolder ? path : lib.name, detail: byFolder ? lib.name : path, byFolder }))
+  })
+}
+
+/** The offered folder a saved choice is, while it is still one of its library's folders. */
+export function chosenFolder(folders: readonly RecordingFolder[], libraryId: number, path: string | undefined): RecordingFolder | undefined {
+  return path ? folders.find((f) => f.libraryId === libraryId && samePath(f.path, path)) : undefined
+}
+
+/**
+ * Set up recordings' first draft: today's settings, with recording access
+ * as Admins when it was No one. A saved TV folder that is still offered
+ * stays chosen, whichever of its library's folders it is; when it isn't and
+ * there is only one TV folder, that one is chosen. With several, none is,
+ * since the first is often one the server can only read.
+ */
+export function recordingDraft<T extends { access: LiveAccess; tvLibraryId: number; tvPath: string }>(saved: T, tvFolders: readonly RecordingFolder[]): T {
+  const d = { ...saved }
+  if (d.access === 'none') d.access = 'admins'
+  if (!chosenFolder(tvFolders, d.tvLibraryId, d.tvPath) && tvFolders.length === 1) {
+    d.tvLibraryId = tvFolders[0].libraryId
+    d.tvPath = tvFolders[0].path
+  }
+  return d
+}
 
 /** What recordings need before they can be set up, each with the way to get it. */
 export function recordingNeeds({ sources, access, tvLibraries, movieLibraries }: { sources: readonly Pick<SourceLike, 'name' | 'enabled'>[]; access: LiveAccess; tvLibraries: readonly { name: string }[]; movieLibraries: number }): RecordingNeed[] {

@@ -24,8 +24,10 @@
   <ExtraSearchTerms>media server live tv dvr hdhomerun chromecast</ExtraSearchTerms>
   <Requires>Intel or AMD GPU: keep the /dev/dri device below (remove it if this server has no /dev/dri). NVIDIA: install the Nvidia Driver plugin, add --runtime=nvidia to Extra Parameters (Advanced View) and put your GPU's UUID in NVIDIA_VISIBLE_DEVICES. Open the WebUI once the container is running to finish setup.</Requires>
   <MinVer>6.12.0</MinVer>
-  <Date>2026-11-20</Date>
+  <Date>2026-12-01</Date>
   <Changes>
+### 2026-12-01
+- Recordings says to add /recordings as a TV folder before choosing it for recordings.
 ### 2026-11-20
 - The Readme explains installing on Unraid, each setting, the GPU and everyday use.
 ### 2026-11-07
@@ -36,7 +38,7 @@
   <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/watchmymedia" Mode="rw" Description="Database, settings, artwork, seek thumbnails and backups. Keep it on a cache pool." Type="Path" Display="advanced" Required="true" Mask="false"/>
   <Config Name="Movies" Target="/movies" Default="/mnt/user/Movies" Mode="ro" Description="Your movies folder, read-only. Becomes a library on first start if it holds anything; more folders are added in Settings." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="TV Shows" Target="/tv" Default="/mnt/user/TV" Mode="ro" Description="Your TV folder, read-only. Point it at an empty folder if you have no TV shows." Type="Path" Display="always" Required="true" Mask="false"/>
-  <Config Name="Recordings" Target="/recordings" Default="/mnt/user/Recordings" Mode="rw" Description="Where Live TV recordings go, chosen in Settings, Live TV, Recordings. Remove it if you have no tuner." Type="Path" Display="always" Required="false" Mask="false"/>
+  <Config Name="Recordings" Target="/recordings" Default="/mnt/user/Recordings" Mode="rw" Description="Where Live TV recordings go. Add /recordings as a TV folder in Settings, Libraries, then choose it in Settings, Live TV, Recordings. Remove it if you have no tuner." Type="Path" Display="always" Required="false" Mask="false"/>
   <Config Name="Transcode" Target="/transcode" Default="/mnt/user/appdata/watchmymedia/transcode" Mode="rw" Description="Converted video while it plays. To use RAM instead, remove this and add --mount type=tmpfs,destination=/transcode,tmpfs-size=4g to Extra Parameters." Type="Path" Display="advanced" Required="true" Mask="false"/>
   <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="The user the server runs as (99 is nobody)." Type="Variable" Display="advanced" Required="true" Mask="false"/>
   <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Its group (100 is users)." Type="Variable" Display="advanced" Required="true" Mask="false"/>
