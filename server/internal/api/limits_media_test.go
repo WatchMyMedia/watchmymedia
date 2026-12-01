@@ -8,11 +8,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
@@ -72,6 +74,7 @@ func method(m string) func(int64) string { return func(int64) string { return m 
 
 func TestLimitsMediaHiddenFileIsMissing(t *testing.T) {
 	t.Parallel()
+	skipPlayingOnWindows(t)
 	srv := newTestServerWith(t, castServerDeps)
 	w := seedLimitsWorld(t, srv)
 	// Hidden by its rating, and outside the member's folders.
@@ -153,6 +156,7 @@ func memberFolders(w limitsWorld) string {
 // converted down to it and never as it is; a file within it plays as asked.
 func TestLimitsMediaQualityCap(t *testing.T) {
 	t.Parallel()
+	skipPlayingOnWindows(t)
 	srv := newTestServer(t)
 	w := seedLimitsWorld(t, srv)
 	tall := seedTallKite(t, srv)
@@ -203,6 +207,7 @@ func TestLimitsMediaQualityCap(t *testing.T) {
 // above their quality downloads converted down to it.
 func TestLimitsMediaDownloads(t *testing.T) {
 	t.Parallel()
+	skipPlayingOnWindows(t)
 	srv := newTestServer(t)
 	w := seedLimitsWorld(t, srv)
 	tall := seedTallKite(t, srv)
@@ -306,6 +311,76 @@ func TestLimitsMediaDownloads(t *testing.T) {
 		if q.Mode == string(playback.ModeDirect) || q.Video.Copy || q.Video.Height > 1080 {
 			t.Errorf("a 4K file's %s download at a 1080p limit: %+v", q.Quality, q)
 		}
+	}
+	// The steps offered stop at the person's quality.
+	saveMemberLimits(t, srv, w, `{`+memberFolders(w)+`,"maxQuality":"720p","convertAbove":true}`)
+	plan = OfflinePlan{}
+	doJSON(t, w.member, http.MethodPost, at("/offline/plan")(tall), `{"profile":`+playProfile+`}`, &plan)
+	var steps []string
+	for _, q := range plan.Qualities {
+		steps = append(steps, q.Quality)
+	}
+	if !slices.Equal(steps, []string{"original", "720", "480"}) {
+		t.Errorf("download steps at a 720p limit: %v, want original, 720, 480", steps)
+	}
+}
+
+// A play whose title leaves the person's limits hears why from its next
+// report, rather than a 404 a player takes for a failed stream: the message
+// saving gave it, or, for one still running, a stop made then.
+func TestLimitsMediaHiddenPlayHearsWhy(t *testing.T) {
+	t.Parallel()
+	var tracker *activity.Tracker
+	var limits *access.Service
+	srv := newTestServerWith(t, func(d *Deps) {
+		tracker = activity.New(d.Conn, d.Bus, nil, activity.Options{})
+		d.Activity = tracker
+		limits = access.New(d.Queries, d.Conn, nil)
+		d.Access = limits
+	})
+	w := seedLimitsWorld(t, srv)
+	ctx := t.Context()
+	id := w.visibleMovie
+	begin := func() string {
+		t.Helper()
+		play, err := tracker.Begin(ctx, activity.Start{UserID: w.memberID, UserName: "limited", FileID: w.visibleFile,
+			Item: activity.Item{Type: "movie", ItemID: id, MovieID: &id, Title: "Lantern Kite"}, DurationMs: 5000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return play
+	}
+	report := func(play string) Progress {
+		t.Helper()
+		var out Progress
+		r := doJSON(t, w.member, http.MethodPut, fmt.Sprintf("%s/api/files/%d/progress", srv.URL, w.visibleFile), fmt.Sprintf(`{"positionMs":1000,"durationMs":5000,"playId":%q,"state":"playing"}`, play), &out)
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("report: %d %s", r.StatusCode, r.Body)
+		}
+		return out
+	}
+	// Hidden by a save: the stop the save made.
+	play := begin()
+	saveMemberLimits(t, srv, w, `{`+memberFolders(w)+`,"ratingBand":"littleKids"}`)
+	if got := report(play); got.Directive == nil || got.Directive.Action != "stop" || got.Directive.Message != hiddenTitleMessage {
+		t.Errorf("after the save: %+v", got.Directive)
+	}
+	// Hidden without a save stopping it (a scan or match moved it out):
+	// the report stops it.
+	saveMemberLimits(t, srv, w, `{`+memberFolders(w)+`,"ratingBand":"olderKids"}`)
+	play = begin()
+	if _, err := srv.conn.ExecContext(ctx, `UPDATE movies SET content_rating = 'R' WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := limits.RebuildAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := report(play); got.Directive == nil || got.Directive.Action != "stop" {
+		t.Errorf("after a rebuild hid it: %+v", got.Directive)
+	}
+	// Someone else's play id, or none, is a plain 404.
+	if r := doJSON(t, w.member, http.MethodPut, fmt.Sprintf("%s/api/files/%d/progress", srv.URL, w.visibleFile), `{"positionMs":1000,"durationMs":5000}`, nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("a report with no play: %d", r.StatusCode)
 	}
 }
 
@@ -663,6 +738,7 @@ func TestLimitsMediaActivity(t *testing.T) {
 // hides what has no rating.
 func TestLimitsMediaUnmatchedDownloadOutlivesASave(t *testing.T) {
 	t.Parallel()
+	skipPlayingOnWindows(t)
 	srv := newTestServer(t)
 	w := seedLimitsWorld(t, srv)
 	res, err := srv.conn.ExecContext(t.Context(), `INSERT INTO media_files (library_id, path, size, mtime, status, parsed, probe, height, width, video_codec, container, duration_ms, added_at, match_status)
@@ -697,5 +773,17 @@ func TestLimitsMediaUnmatchedDownloadOutlivesASave(t *testing.T) {
 	saveMemberLimits(t, srv, w, `{`+memberFolders(w)+`,"hideUnrated":true}`)
 	if got := state(); got.State != offlineRevoked || got.RevokedBy != "access" {
 		t.Errorf("the home video's download once unrated files are hidden: %+v", got)
+	}
+}
+
+// skipPlayingOnWindows skips a test that plays or downloads the test
+// library's files on Windows. Their made-up paths use /, which the playback
+// and download routes there read as outside the library before limits are
+// asked; a real library's paths and folders agree. What the tests check of
+// limits is the same on every system.
+func skipPlayingOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the test library's / paths are outside its library to Windows' playback routes")
 	}
 }

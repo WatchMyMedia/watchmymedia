@@ -320,8 +320,15 @@ func TestLimitsRoutes(t *testing.T) {
 	if check.AfterFolders.Movies != 2 || check.Visible.Movies != 0 || len(check.Bands) != 4 || len(check.Qualities) != 5 {
 		t.Errorf("check: after folders %+v, visible %+v, %d bands, %d qualities", check.AfterFolders, check.Visible, len(check.Bands), len(check.Qualities))
 	}
-	if check.Stops.ContinueWatching != 2 {
-		t.Errorf("hiding both films would take 2 out of Continue watching, check says %d", check.Stops.ContinueWatching)
+	if check.Stops.ContinueWatching != 1 {
+		t.Errorf("hiding the PG film would take it out of Continue watching; the R one is out already: check says %d", check.Stops.ContinueWatching)
+	}
+	// Limits that change nothing stop nothing, though an R film the
+	// person can't see is in their Continue watching.
+	var same LimitsCheck
+	doJSON(t, srv.client, http.MethodPost, base+"/check", fmt.Sprintf(`{"allFolders":false,"folderIds":[%d,%d],"ratingBand":"olderKids","titles":[]}`, w.kidsFolder, w.tvFolder), &same)
+	if same.Stops != (LimitStops{}) {
+		t.Errorf("limits as they are would stop %+v", same.Stops)
 	}
 	if slices.ContainsFunc(check.Problems, func(p LimitProblem) bool { return p.Code == "nothingVisible" }) {
 		t.Errorf("no movies and one show isn't nothing: %+v", check.Problems)

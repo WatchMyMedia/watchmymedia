@@ -208,6 +208,12 @@ func registerWatch(h huma.API, deps Deps) {
 			return nil, notFound(err, "file not found")
 		}
 		if !progressFileVisible(ctx, deps, f) {
+			// A play whose title has just left the person's limits hears
+			// why from its heartbeat, as a play an admin stops does,
+			// rather than a 404 a player takes for a failed stream.
+			if d := hiddenPlayStop(ctx, deps, user.ID, f.ID, in.Body.PlayID); d != nil {
+				return &ProgressOutput{Body: Progress{Directive: d}}, nil
+			}
 			return nil, huma.Error404NotFound("file not found")
 		}
 		out := &ProgressOutput{}
@@ -502,6 +508,26 @@ func heartbeat(ctx context.Context, deps Deps, user auth.User, f db.MediaFile, i
 	}
 	dir, _ = deps.Activity.Heartbeat(ctx, id, user.ID, f.ID, report)
 	return dir, id
+}
+
+// hiddenPlayStop is the stop a play of a file the person can no longer see
+// gets: the message it was stopped with when saving their limits stopped
+// it, or, for a play still running (a rebuild after a scan hid it), a stop
+// made now. Nil when playID names no play of theirs on that file.
+func hiddenPlayStop(ctx context.Context, deps Deps, userID, fileID int64, playID string) *activity.Directive {
+	if deps.Activity == nil || playID == "" {
+		return nil
+	}
+	if msg, ok := deps.Activity.Stopped(playID); ok {
+		return &activity.Directive{Action: "stop", Message: msg}
+	}
+	if deps.Activity.Known(playID, userID, fileID) != nil {
+		return nil
+	}
+	if err := deps.Activity.Terminate(ctx, playID, hiddenTitleMessage); err != nil {
+		return nil
+	}
+	return &activity.Directive{Action: "stop", Message: hiddenTitleMessage}
 }
 
 // continueWatching lists the user's unfinished movies and episodes whose
