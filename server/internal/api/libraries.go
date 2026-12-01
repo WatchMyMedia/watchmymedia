@@ -10,7 +10,6 @@ import (
 
 	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/db"
-	"watchmymedia/server/internal/library"
 	"watchmymedia/server/internal/metadata"
 	"watchmymedia/server/internal/scanner"
 )
@@ -308,7 +307,16 @@ func pathsByFolder(folders []db.LibraryFolder, paths []string) map[string]int64 
 		counts[roots[i]] = 0
 	}
 	for _, p := range paths {
-		counts[library.RootOf(roots, p)]++
+		root := ""
+		for _, r := range roots {
+			if access.Under(r, p) && len(r) > len(root) {
+				root = r
+			}
+		}
+		if root == "" && len(roots) > 0 {
+			root = roots[0]
+		}
+		counts[root]++
 	}
 	return counts
 }

@@ -82,7 +82,7 @@ type UserLimits struct {
 	// on yet, so saving one part of someone's limits doesn't decide new
 	// folders behind the admin's back.
 	UndecidedFolderIDs []int64 `json:"undecidedFolderIds,omitempty" required:"false" nullable:"false" doc:"When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unticked."`
-	MaxQuality string  `json:"maxQuality,omitempty" required:"false" doc:"The highest quality the person can play: SD, 720p, 1080p or 4K. Absent: any."`
+	MaxQuality         string  `json:"maxQuality,omitempty" required:"false" doc:"The highest quality the person can play: SD, 720p, 1080p or 4K. Absent: any."`
 	// ConvertAbove makes titles that exist only above the quality play
 	// converted down, rather than be hidden.
 	ConvertAbove bool   `json:"convertAbove,omitempty" required:"false" doc:"Offer files above maxQuality, converted down as they play. Absent: they are left out, and a title only above it is hidden."`
@@ -842,14 +842,19 @@ func playHidden(v *access.Viewer, it activity.Item) bool {
 	return false
 }
 
-// limitStops counts what saving limits that make viewer v would stop for
-// person id now.
-func limitStops(ctx context.Context, deps Deps, id int64, v *access.Viewer) (LimitStops, error) {
+// limitStops counts what saving limits that make viewer next would stop for
+// person id now: only what they can see today and next would hide, so a
+// title already outside their limits isn't counted again on every save.
+func limitStops(ctx context.Context, deps Deps, id int64, next *access.Viewer) (LimitStops, error) {
 	var out LimitStops
+	now, err := deps.Access.For(ctx, id, false)
+	if err != nil {
+		return out, err
+	}
 	if deps.Activity != nil {
 		plays, _ := deps.Activity.Live(activity.Viewer{UserID: id})
 		for _, p := range plays {
-			if p.User.ID == id && playHidden(v, p.Item) {
+			if p.User.ID == id && !playHidden(now, p.Item) && playHidden(next, p.Item) {
 				out.Plays++
 			}
 		}
@@ -859,7 +864,18 @@ func limitStops(ctx context.Context, deps Deps, id int64, v *access.Viewer) (Lim
 		return out, err
 	}
 	for _, d := range downloads {
-		if hidden, err := downloadHidden(ctx, deps.Queries, v, d); d.State != offlineRevoked && err == nil && hidden {
+		if d.State == offlineRevoked {
+			continue
+		}
+		hiddenNow, err := downloadHidden(ctx, deps.Queries, now, d)
+		if err != nil {
+			return out, err
+		}
+		hiddenNext, err := downloadHidden(ctx, deps.Queries, next, d)
+		if err != nil {
+			return out, err
+		}
+		if !hiddenNow && hiddenNext {
 			out.Downloads++
 		}
 	}
@@ -868,7 +884,7 @@ func limitStops(ctx context.Context, deps Deps, id int64, v *access.Viewer) (Lim
 		return out, err
 	}
 	for _, w := range cw {
-		if !v.Title(w.ItemType, w.ItemID) {
+		if now.Title(w.ItemType, w.ItemID) && !next.Title(w.ItemType, w.ItemID) {
 			out.ContinueWatching++
 		}
 	}
