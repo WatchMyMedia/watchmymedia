@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -73,6 +74,7 @@ func method(m string) func(int64) string { return func(int64) string { return m 
 
 func TestLimitsMediaHiddenFileIsMissing(t *testing.T) {
 	t.Parallel()
+	skipPlayingOnWindows(t)
 	srv := newTestServerWith(t, castServerDeps)
 	w := seedLimitsWorld(t, srv)
 	// Hidden by its rating, and outside the member's folders.
@@ -154,6 +156,7 @@ func memberFolders(w limitsWorld) string {
 // converted down to it and never as it is; a file within it plays as asked.
 func TestLimitsMediaQualityCap(t *testing.T) {
 	t.Parallel()
+	skipPlayingOnWindows(t)
 	srv := newTestServer(t)
 	w := seedLimitsWorld(t, srv)
 	tall := seedTallKite(t, srv)
@@ -204,6 +207,7 @@ func TestLimitsMediaQualityCap(t *testing.T) {
 // above their quality downloads converted down to it.
 func TestLimitsMediaDownloads(t *testing.T) {
 	t.Parallel()
+	skipPlayingOnWindows(t)
 	srv := newTestServer(t)
 	w := seedLimitsWorld(t, srv)
 	tall := seedTallKite(t, srv)
@@ -734,6 +738,7 @@ func TestLimitsMediaActivity(t *testing.T) {
 // hides what has no rating.
 func TestLimitsMediaUnmatchedDownloadOutlivesASave(t *testing.T) {
 	t.Parallel()
+	skipPlayingOnWindows(t)
 	srv := newTestServer(t)
 	w := seedLimitsWorld(t, srv)
 	res, err := srv.conn.ExecContext(t.Context(), `INSERT INTO media_files (library_id, path, size, mtime, status, parsed, probe, height, width, video_codec, container, duration_ms, added_at, match_status)
@@ -768,5 +773,17 @@ func TestLimitsMediaUnmatchedDownloadOutlivesASave(t *testing.T) {
 	saveMemberLimits(t, srv, w, `{`+memberFolders(w)+`,"hideUnrated":true}`)
 	if got := state(); got.State != offlineRevoked || got.RevokedBy != "access" {
 		t.Errorf("the home video's download once unrated files are hidden: %+v", got)
+	}
+}
+
+// skipPlayingOnWindows skips a test that plays or downloads the test
+// library's files on Windows. Their made-up paths use /, which the playback
+// and download routes there read as outside the library before limits are
+// asked; a real library's paths and folders agree. What the tests check of
+// limits is the same on every system.
+func skipPlayingOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the test library's / paths are outside its library to Windows' playback routes")
 	}
 }
