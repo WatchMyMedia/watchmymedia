@@ -256,3 +256,25 @@ func TestNilViewerAllowsEverything(t *testing.T) {
 		t.Fatal("a nil viewer must allow everything")
 	}
 }
+
+func TestUnder(t *testing.T) {
+	for _, c := range []struct {
+		dir, path string
+		want      bool
+	}{
+		{"/k", "/k/Film.mkv", true},
+		{"/k", "/k", true},
+		{"/k/", "/k/a/b.mkv", true},
+		{"/k", "/kids/Film.mkv", false},
+		{"/movies", "/movies 2/Film.mkv", false},
+	} {
+		if got := Under(c.dir, c.path); got != c.want {
+			t.Errorf("Under(%q, %q) = %v", c.dir, c.path, got)
+		}
+	}
+	if filepath.Separator == '\\' {
+		if !Under(`D:/Media`, `D:\Media\Film.mkv`) || !Under(`D:\Media`, `D:/Media/Film.mkv`) || Under(`D:\Media`, `D:\Media 2\Film.mkv`) {
+			t.Error("on Windows either separator should count, and a folder whose name starts like another's should not")
+		}
+	}
+}

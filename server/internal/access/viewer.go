@@ -2,8 +2,6 @@ package access
 
 import (
 	"context"
-
-	"watchmymedia/server/internal/library"
 )
 
 // Viewer is what one person with limits can see, as every route asks it. A
@@ -121,7 +119,7 @@ func (v *Viewer) FileAllowed(path string, height *int64) bool {
 	if v.folders != nil {
 		in := false
 		for _, f := range v.folders {
-			if _, ok := library.Below(f, path); ok {
+			if Under(f, path) {
 				in = true
 				break
 			}
