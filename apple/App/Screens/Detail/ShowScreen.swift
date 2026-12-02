@@ -650,11 +650,12 @@ private struct ShowPageView: View {
     private func seasonBar(margin: CGFloat) -> some View {
         HStack(spacing: 10) {
             if let line = model.seasonLine {
-                Text(line).scaledFont(wide ? 14 : 13).foregroundStyle(Palette.muted).lineLimit(wide ? 1 : 3).fixedSize(horizontal: false, vertical: true)
+                // Upright on a phone it wraps as far as it needs: Mark season watched's picture took the room it had.
+                Text(line).scaledFont(wide ? 14 : 13).foregroundStyle(Palette.muted).lineLimit(wide ? 1 : nil).fixedSize(horizontal: false, vertical: true)
             }
             if !wide { Spacer(minLength: 4) }
             if model.canMarkSeason {
-                Button(model.seasonToggleLabel) { Task { await model.toggleSeasonWatched() } }
+                Button { Task { await model.toggleSeasonWatched() } } label: { WatchToggleLabel(watched: model.seasonWatched, title: model.seasonToggleLabel) }
                     .lineLimit(1)
                     .buttonStyle(GhostButtonStyle(height: 36, fullWidth: false))
                     .fixedSize()
