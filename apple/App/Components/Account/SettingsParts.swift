@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import WMMFeatures
+import WMMModel
 import WMMUI
 
 // The pieces every Settings page shares:
@@ -67,7 +68,7 @@ struct RowTitle: View {
                 Text("Saving…").font(.footnote).foregroundStyle(Palette.muted)
             }
         case .saved(let text):
-            Text("\(Text("✓").foregroundStyle(Palette.gold).fontWeight(.bold)) \(text)")
+            Text.done(text)
                 .font(.footnote)
                 .foregroundStyle(Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -340,7 +341,7 @@ struct SectionNote: View {
                 Text("Saving…").font(.footnote).foregroundStyle(Palette.muted)
             }
         case .saved(let text):
-            Text("\(Text("✓").foregroundStyle(Palette.gold).fontWeight(.bold)) \(text)")
+            Text.done(text)
                 .font(.footnote)
                 .foregroundStyle(Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -437,14 +438,14 @@ struct SettingsBanner: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: kind == .info ? "checkmark.circle" : "exclamationmark.circle")
+            Image(systemName: kind == .info ? "checkmark.circle" : Symbol.warning.name)
                 .foregroundStyle(kind == .info ? Palette.gold : Palette.warning)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
                 Text(message).font(.footnote).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
                 if let action {
-                    Button(action.title, action: action.run)
+                    Button(action: action.run) { ActionWords(action.title) }
                         .buttonStyle(SmallGhostButtonStyle())
                         .padding(.top, 6)
                 }
@@ -456,6 +457,18 @@ struct SettingsBanner: View {
         .background((kind == .info ? Palette.gold : Palette.warning).opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder((kind == .info ? Palette.gold.opacity(0.32) : Palette.warning.opacity(0.45))))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A banner's or notice's button: its words, and Try again with its arrow,
+/// as it is wherever it is.
+struct ActionWords: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        if title == Symbol.tryAgainTitle { TryAgainLabel() } else { Text(title) }
     }
 }
 

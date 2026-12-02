@@ -144,7 +144,7 @@ private struct HomeView: View {
                     .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("homeOpenWeb")
             }
-            Button(checkAgainTitle) { Task { await model.refresh() } }
+            Button { Task { await model.refresh() } } label: { Label(checkAgainTitle, symbol: .tryAgain) }
                 .buttonStyle(GoldTextButtonStyle())
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("homeCheckAgain")
@@ -626,10 +626,10 @@ private struct LeadPanel: View {
                     HStack(spacing: 10) {
                         ForEach(Array(panel.buttons.enumerated()), id: \.offset) { index, button in
                             if index == 0 {
-                                Button { perform(button.action) } label: { Text(button.label).frame(minWidth: compact ? 150 : 114) }
+                                Button { perform(button.action) } label: { PanelButtonLabel(button: button).frame(minWidth: compact ? 150 : 114) }
                                     .buttonStyle(PrimaryButtonStyle(height: 46, fullWidth: false))
                             } else {
-                                Button { perform(button.action) } label: { Text(button.label).frame(minWidth: compact ? 150 : 122) }
+                                Button { perform(button.action) } label: { PanelButtonLabel(button: button).frame(minWidth: compact ? 150 : 122) }
                                     .buttonStyle(GhostButtonStyle(height: 46, fullWidth: false))
                             }
                         }
@@ -659,9 +659,9 @@ private struct LeadPanel: View {
                 if index == 0 && !panel.facts.isEmpty { dot }
                 Tag(tag)
             }
-            if let rating = panel.rating {
+            if let score = panel.score {
                 if !panel.facts.isEmpty || !panel.tags.isEmpty { dot }
-                Text(rating).scaledFont(14).foregroundStyle(Color(hex: 0xE5E5E5))
+                Text(score: score).scaledFont(14).foregroundStyle(Color(hex: 0xE5E5E5))
             }
         }
         .accessibilityElement(children: .combine)
@@ -726,7 +726,7 @@ private struct HomeHero: View {
     private var buttons: some View {
         HStack(spacing: 10) {
             if canPlay {
-                Button(action: onPlay) { Label("Play", systemImage: "play.fill").frame(minWidth: wide ? 114 : nil) }
+                Button(action: onPlay) { Label("Play", symbol: .play).frame(minWidth: wide ? 114 : nil) }
                     .buttonStyle(PrimaryButtonStyle(height: wide ? 46 : 44, fullWidth: !wide))
             }
             Button(action: onOpen) { Text(hero.pageLabel).frame(minWidth: wide ? 122 : nil) }
@@ -780,5 +780,14 @@ private struct HomeHero: View {
 
     private var dot: some View {
         Text("·").scaledFont(wide ? 15 : 13).foregroundStyle(Palette.faint).accessibilityHidden(true)
+    }
+}
+
+/// A row panel's button: its words, with its picture where it has one.
+private struct PanelButtonLabel: View {
+    let button: RowPanel.Button
+
+    var body: some View {
+        if let symbol = button.symbol { Label(button.label, symbol: symbol) } else { Text(button.label) }
     }
 }

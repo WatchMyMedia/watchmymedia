@@ -15,13 +15,13 @@ import WMMModel
         #expect(panel.title == "Harbor Lights")
         #expect(panel.facts == ["2022", "24 episodes", "Drama"])
         #expect(panel.tags == ["4K", "HDR"])
-        #expect(panel.rating == "★ 7.0")
+        #expect(panel.score?.text == "7.0")
         #expect(panel.picturePath == FakeBackdrops.path(for: "Harbor Lights"))
         #expect(panel.opens == "opens the episode")
-        #expect(panel.hint() == "opens the episode · ◀ ▶ more in this row · ▼ next row")
+        #expect(panel.hint() == "opens the episode · Left and Right for more in this row · Down for the next row")
         #expect(panel.buttons.map(\.label) == ["Go to episode", "Go to show"])
         #expect(panel.buttons.last?.action == .openShow(id: 100))
-        #expect(panel.accessibilityLabel.hasPrefix("Recently added · S03 E07 · added today. Harbor Lights. 2022, 24 episodes, Drama, 4K, HDR, ★ 7.0. A storm"))
+        #expect(panel.accessibilityLabel.hasPrefix("Recently added · S03 E07 · added today. Harbor Lights. 2022, 24 episodes, Drama, 4K, HDR, rated 7.0. A storm"))
 
         // The card with that key, not the first.
         let second = try #require(RowPanel.panel(for: row, card: home.recentlyAddedShows[1].cardID, today: testToday))
@@ -82,14 +82,14 @@ import WMMModel
         #expect(panel.buttons.map(\.label) == ["Resume", "Go to movie"])
         let episode = try #require(RowPanel.panel(for: row, card: nil))
         #expect(episode.facts == ["S02 E04", "Drift"])
-        #expect(episode.hint(moreInRow: false) == "resumes · ▼ next row")
+        #expect(episode.hint(moreInRow: false) == "resumes · Down for the next row")
     }
 
     @Test func theFirstCardsHintOffersOnlyRight() throws {
         let row = ScreenRow(id: "recentlyAddedShows", style: .poster, title: "Recently added · TV Shows", items: home.recentlyAddedShows)
         let panel = try #require(RowPanel.panel(for: row, card: nil, today: testToday))
-        #expect(panel.hint(atStart: true) == "opens the episode · ▶ more in this row · ▼ next row")
-        #expect(panel.hint(moreInRow: false, atStart: true) == "opens the episode · ▼ next row")
+        #expect(panel.hint(atStart: true) == "opens the episode · Right for more in this row · Down for the next row")
+        #expect(panel.hint(moreInRow: false, atStart: true) == "opens the episode · Down for the next row")
 
         #expect(row.isFirstCard(nil), "before focus has moved, the panel is the first card's")
         #expect(row.isFirstCard(home.recentlyAddedShows[0].cardID))
@@ -111,7 +111,8 @@ import WMMModel
         #expect(panel.facts == ["23 min left", "News"])
         #expect(panel.overview == "Local and national headlines.")
         #expect(panel.opens == "watches 7.1")
-        #expect(panel.buttons.map(\.label) == ["Watch 7.1", "Full guide"])
+        #expect(panel.buttons.map(\.label) == ["Watch 7.1", "Guide"])
+        #expect(panel.buttons.map(\.symbol) == [.play, .guide])
         #expect(panel.buttons.first?.action == .watchChannel(id: "live-1"))
 
         let bare = RowPanel(channel: LiveChannel(id: "live-2", number: "5.1", name: "Northline"), now: testToday, clock: clock)

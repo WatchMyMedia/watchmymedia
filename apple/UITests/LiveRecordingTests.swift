@@ -25,11 +25,11 @@ final class LiveRecordingTests: XCTestCase {
         XCTAssertFalse(app.buttons["manual-recording-save"].isEnabled, "An unnamed recording without a channel cannot be submitted")
         snapshot("dvr-manual")
     }
-    @MainActor func testGrowingRecordingUsesTheOrdinaryPlayerWithGoToNow() {
+    @MainActor func testGrowingRecordingUsesTheOrdinaryPlayerWithGoLive() {
         let app = launch(); defer { app.terminate() }
         let watch = app.buttons["Watch from the start"].firstMatch
         XCTAssertTrue(watch.waitForExistence(timeout: 20)); watch.tap()
-        let now = app.buttons["Go to now"].firstMatch
+        let now = app.buttons["Go live"].firstMatch
         XCTAssertTrue(now.waitForExistence(timeout: 10))
         snapshot("dvr-growing-player")
         now.tap()

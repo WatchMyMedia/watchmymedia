@@ -49,8 +49,11 @@ public final class GoToChannelModel {
     public static let title = "Go to channel"
     public static let matchesHeading = "Matching channels"
     public static let help = "Tunes the first match after two seconds, or press Select. Digit keys type here; Back closes."
+    /// The keypad's delete key. Never drawn as a character: the keypad draws
+    /// ``Symbol/deleteLetter`` for it, named "Delete".
+    public static let deleteKey: Character = "\u{7F}"
     /// The keypad, in the order it is drawn: three across.
-    public static let keys: [Character] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"]
+    public static let keys: [Character] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", deleteKey]
 
     @ObservationIgnored private let channels: @MainActor () -> [LiveChannel]
     @ObservationIgnored private let tune: @MainActor (LiveChannel) -> Void
@@ -86,10 +89,10 @@ public final class GoToChannelModel {
     }
 
     /// One of the keypad's keys, or a digit key on the remote: types it
-    /// (⌫ deletes) and waits two seconds again.
+    /// (``deleteKey`` deletes) and waits two seconds again.
     public func press(_ key: Character) {
         switch key {
-        case "⌫": delete()
+        case Self.deleteKey: delete()
         case "0"..."9", ".":
             guard typed.count < Self.maxLength, !(key == "." && (typed.isEmpty || typed.contains("."))) else { return }
             typed.append(key)

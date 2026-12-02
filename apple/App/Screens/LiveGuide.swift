@@ -104,11 +104,11 @@ struct LiveGuideScreen: View {
             }
             if extras.available && !wide {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    if recordings.available { extrasButton("record.circle", label: "Recordings", on: panel == .recordings, id: "live-guide-recordings") { if panelBeside { panel = .recordings } else { navigator.open(.liveRecordings) } } }
-                    extrasButton("magnifyingglass", label: liveSearchListingsTitle, on: panelBeside && panel == .search, id: "live-guide-search") {
+                    if recordings.available { extrasButton(.recording, label: "Recordings", on: panel == .recordings, id: "live-guide-recordings") { if panelBeside { panel = .recordings } else { navigator.open(.liveRecordings) } } }
+                    extrasButton(.search, label: liveSearchListingsTitle, on: panelBeside && panel == .search, id: "live-guide-search") {
                         if panelBeside { panel = panel == .search ? .programme : .search } else { navigator.open(.liveSearch) }
                     }
-                    extrasButton("bell", label: liveRemindersTitle, on: panelBeside && panel == .reminders, id: "live-guide-reminders") {
+                    extrasButton(.remindMe, label: liveRemindersTitle, on: panelBeside && panel == .reminders, id: "live-guide-reminders") {
                         if panelBeside { panel = panel == .reminders ? .programme : .reminders } else { navigator.open(.liveReminders) }
                     }
                 }
@@ -154,12 +154,12 @@ struct LiveGuideScreen: View {
         HStack(spacing: 10) {
             Text("Live TV").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 16)
-            if recordings.available { extrasButton("record.circle", label: "Recordings", on: panel == .recordings, id: "live-guide-recordings") { if panelBeside { panel = .recordings } else { navigator.open(.liveRecordings) } } }
+            if recordings.available { extrasButton(.recording, label: "Recordings", on: panel == .recordings, id: "live-guide-recordings") { if panelBeside { panel = .recordings } else { navigator.open(.liveRecordings) } } }
             if extras.available {
-                extrasButton("magnifyingglass", label: liveSearchListingsTitle, on: panelBeside && panel == .search, id: "live-guide-search") {
+                extrasButton(.search, label: liveSearchListingsTitle, on: panelBeside && panel == .search, id: "live-guide-search") {
                     if panelBeside { panel = panel == .search ? .programme : .search } else { navigator.open(.liveSearch) }
                 }
-                extrasButton("bell", label: liveRemindersTitle, on: panelBeside && panel == .reminders, id: "live-guide-reminders") {
+                extrasButton(.remindMe, label: liveRemindersTitle, on: panelBeside && panel == .reminders, id: "live-guide-reminders") {
                     if panelBeside { panel = panel == .reminders ? .programme : .reminders } else { navigator.open(.liveReminders) }
                 }
             }
@@ -168,15 +168,15 @@ struct LiveGuideScreen: View {
     }
 
     /// A toolbar button for Search listings or Reminders; gold while its panel shows on a wide iPad.
-    private func extrasButton(_ systemImage: String, label: String, on: Bool, id: String, action: @escaping () -> Void) -> some View {
+    private func extrasButton(_ symbol: Symbol, label: String, on: Bool, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: systemImage).font(.system(size: 17, weight: .semibold))
+            Image(symbol: symbol).font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(on ? Palette.gold : Palette.text)
                 .frame(width: 44, height: 44)
                 .background(on ? Palette.gold.opacity(0.16) : wide ? .white.opacity(0.08) : .clear, in: Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        .iconOnly(label, symbol: symbol)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier(id)
     }
@@ -252,14 +252,14 @@ struct LiveGuideScreen: View {
 
     private var nowControls: some View {
         HStack(spacing: 4) {
-            Button { model.earlier() } label: { Image(systemName: "chevron.left").frame(width: 32, height: 44) }
-                .disabled(!model.canGoEarlier).accessibilityLabel("Earlier")
+            Button { model.earlier() } label: { Image(symbol: .earlier).frame(width: 32, height: 44) }
+                .disabled(!model.canGoEarlier).iconOnly("Earlier", symbol: .earlier)
             Button("Now") { model.goNow() }
                 .font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize().padding(.horizontal, 14).frame(minHeight: 36)
                 .background(Palette.surfaceRaised, in: Capsule())
                 .accessibilityAddTraits(model.showingNow ? .isSelected : [])
-            Button { model.later() } label: { Image(systemName: "chevron.right").frame(width: 32, height: 44) }
-                .disabled(!model.canGoLater).accessibilityLabel("Later")
+            Button { model.later() } label: { Image(symbol: .later).frame(width: 32, height: 44) }
+                .disabled(!model.canGoLater).iconOnly("Later", symbol: .later)
         }
         .buttonStyle(.plain)
         .foregroundStyle(Palette.text)
@@ -269,7 +269,7 @@ struct LiveGuideScreen: View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 if model.hasFavourites {
-                    Chip(liveFavouritesTitle, systemImage: "star.fill", selected: model.showingFavourites) {
+                    Chip(liveFavouritesTitle, systemImage: Symbol.favourited.name, selected: model.showingFavourites) {
                         if model.showingFavourites { model.showAll() } else { model.showFavourites() }
                     }
                     .accessibilityIdentifier("live-filter-favourites")
@@ -288,8 +288,8 @@ struct LiveGuideScreen: View {
             ProgressView(liveLoadingListings).frame(maxWidth: .infinity).padding(40)
         } else if let error = model.error {
             ContentUnavailableView {
-                Label(liveListingsFailedTitle, systemImage: "list.bullet.rectangle")
-            } description: { Text(liveListingsFailed(error)) } actions: { Button("Try again") { Task { await model.load() } } }
+                Label(liveListingsFailedTitle, symbol: .warning)
+            } description: { Text(liveListingsFailed(error)) } actions: { Button { Task { await model.load() } } label: { TryAgainLabel() } }
         } else if model.rows.isEmpty {
             ContentUnavailableView("No channels", systemImage: "tv",
                                    description: Text(model.query.isEmpty && model.filter == nil ? "Your server's administrator can add channels in the web app." : liveNoChannelMatches))
@@ -526,7 +526,8 @@ private struct LiveGuideCell: View, Equatable {
             let reminded = extras.isReminded(p)
             let mark = recordings.mark(for: p)
             let detail = p.episodeLine ?? clock.shortRange(p.start, p.end)
-            let title = (cell.startsBefore ? "‹ " : "") + p.title
+            // Began before the guide's first hour: the earlier chevron before the title.
+            let title = cell.startsBefore ? Text("\(Image(symbol: .earlier)) \(p.title)") : Text(p.title)
             var spokenProgramme = p
             let _ = { spokenProgramme.recording = mark }()
             let spoken = liveCellAccessibilityLabel(spokenProgramme, reminded: reminded, channel: row.channel, clock: clock)
@@ -537,7 +538,7 @@ private struct LiveGuideCell: View, Equatable {
                         if reminded {
                             Image(systemName: "bell.fill").font(.system(size: 10)).foregroundStyle(Palette.gold).accessibilityHidden(true)
                         }
-                        Text(title)
+                        title
                             .font(.system(size: 15, weight: .semibold)).lineLimit(1)
                     }
                     HStack(spacing: 5) {
@@ -763,10 +764,10 @@ struct LiveProgrammeDetails: View {
                         if extras.available { LiveStarButton(channel: channel, size: 20) }
                         if let close {
                             Button(action: close) {
-                                Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.textSecondary)
+                                Image(symbol: .close).font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.textSecondary)
                                     .frame(width: 30, height: 30).background(Palette.outline, in: Circle()).frame(width: 44, height: 44)
                             }
-                            .buttonStyle(.plain).accessibilityLabel("Close")
+                            .buttonStyle(.plain).iconOnly("Close", symbol: .close)
                         }
                     }
                     .frame(minHeight: 44)

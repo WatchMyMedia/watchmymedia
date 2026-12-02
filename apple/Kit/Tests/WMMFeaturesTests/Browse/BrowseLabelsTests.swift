@@ -74,12 +74,13 @@ import WMMModel
 
     @Test func showFactsAndStatus() {
         var show = FakeData.show(id: 100)
-        #expect(show.facts == "2022– · 3 seasons · 21 episodes · Drama, Crime · TV-14 · ★ 7.0")
+        #expect(show.facts == "2022– · 3 seasons · 21 episodes · Drama, Crime · TV-14")
+        #expect(show.score?.text == "7.0")
         #expect(show.statusPill == StatusPill(text: "Continuing · next Nov 5", active: true))
         #expect(show.nextUpLabel == "Play next · S03 E05")
         #expect(!show.allWatched)
         show.contentRating = nil
-        #expect(show.facts == "2022– · 3 seasons · 21 episodes · Drama, Crime · ★ 7.0", "the episodes on disk")
+        #expect(show.facts == "2022– · 3 seasons · 21 episodes · Drama, Crime", "the episodes on disk")
         let ended = FakeData.show(id: 106)
         #expect(ended.facts.hasPrefix("2020 · 2 seasons"))
         #expect(ended.statusPill == StatusPill(text: "Ended", active: false))
@@ -113,7 +114,7 @@ import WMMModel
         #expect(seventh.rowTitle == "7. Lantern Rock")
         #expect(seventh.kicker(showTitle: "Harbor Lights") == "Harbor Lights · S02 E07")
         #expect(seventh.meta(today: testToday) == "Aired Oct 17 · 49 min")
-        #expect(seventh.sheetMeta(today: testToday) == "Aired Oct 17 · 49 min · ★ 7.8")
+        #expect(seventh.score?.text == "7.8")
         #expect(seventh.runtimeLabel == "49 min")
         #expect(seventh.fileNote == "2.2 GB")
         let version = try #require(seventh.versions.first)
@@ -147,7 +148,8 @@ import WMMModel
 
     @Test func movieFactsTagsAndDetails() {
         let movie = FakeData.movie(id: 500)
-        #expect(movie.facts == "2026 · 1 h 52 min · Thriller · R · ★ 6.5")
+        #expect(movie.facts == "2026 · 1 h 52 min · Thriller · R")
+        #expect(movie.score?.spoken == "rated 6.5")
         #expect(movie.tags == ["4K", "Dolby Vision", "7.1"])
         #expect(movie.versions[0].tags == ["MKV", "HEVC", "DV P8", "TrueHD 7.1", "56.8 GB"])
         #expect(movie.versions[1].title == "1080p")

@@ -120,13 +120,14 @@ private struct LivePlayerContent: View {
                                 Text(liveOnNowHeading(now: context.date)).font(.title3.bold())
                             }
                             Spacer()
-                            Button("Full guide") { model.close(); navigator.select(.liveTV) }
+                            Button { model.close(); navigator.select(.liveTV) } label: { Label("Guide", symbol: .guide) }
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.gold).frame(minHeight: 44)
+                                .accessibilityHint("Stops watching and opens the guide")
                         } else {
                             Text("Channels").font(.title2.bold())
                             Spacer()
                         }
-                        Button { model.channelsOpen = false } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Close channels")
+                        Button { model.channelsOpen = false } label: { Image(symbol: .close).frame(width: 44, height: 44) }.iconOnly("Close channels", symbol: .close)
                     }.padding(.horizontal, 16).padding(.top, 8 + frame.safeArea.top)
                     channelList(model.channels)
                 }
@@ -149,7 +150,7 @@ private struct LivePlayerContent: View {
                     VStack(alignment: .leading, spacing: 0) {
                         LiveNowBanner(channel: channel, now: context.date, wide: sizeClass.isWide, cellular: state.cellular) {
                             HStack(spacing: 10) {
-                                Button { model.close(); navigator.select(.liveTV) } label: { Label("Guide", systemImage: "rectangle.split.3x1") }
+                                Button { model.close(); navigator.select(.liveTV) } label: { Label("Guide", symbol: .guide) }
                                     .buttonStyle(GhostButtonStyle(height: 44, fullWidth: !sizeClass.isWide))
                                     .accessibilityHint("Stops watching and opens the guide")
                                 qualityMenu.menuStyle(.button).buttonStyle(GhostButtonStyle(height: 44, fullWidth: !sizeClass.isWide))
@@ -199,7 +200,7 @@ private struct LivePlayerContent: View {
             else if model.showsControls && !pip.isActive {
                 VStack(spacing: 12) {
                     HStack(spacing: 10) {
-                        RoundIconButton(systemImage: "xmark", label: "Stop and close live TV", size: metrics.button, iconSize: metrics.buttonIcon) { model.close() }
+                        RoundIconButton(symbol: .close, label: "Stop and close live TV", size: metrics.button, iconSize: metrics.buttonIcon) { model.close() }
                         VideoFitButton(frame: frame, area: frame.size, metrics: metrics) { model.input() }
                         if !portrait {
                             let programme = model.listedChannel?.programme(at: .now)
@@ -211,9 +212,9 @@ private struct LivePlayerContent: View {
                         AirPlayButton()
                             .frame(width: metrics.button, height: metrics.button)
                             .background(PlayerStyle.scrim, in: Circle())
-                            .accessibilityLabel("AirPlay")
+                            .iconOnly("AirPlay", systemImage: AirPlayButton.symbol)
                         if pip.isPossible {
-                            RoundIconButton(systemImage: "pip.enter", label: "Picture in Picture", size: metrics.button, iconSize: metrics.buttonIcon) {
+                            RoundIconButton(symbol: .pictureInPicture, label: "Picture in Picture", size: metrics.button, iconSize: metrics.buttonIcon) {
                                 model.input()
                                 pip.toggle()
                             }
@@ -224,11 +225,11 @@ private struct LivePlayerContent: View {
                         ProgressView(state.status == .tuning ? "Tuning channel" : "Buffering").tint(.white)
                     } else {
                         HStack(spacing: portrait ? 32 : metrics.transportSpacing) {
-                            RoundIconButton(systemImage: "chevron.down", label: "Previous channel", size: metrics.seekButton, iconSize: 24) { model.previousChannel() }
-                            RoundIconButton(systemImage: state.status == .paused ? "play.fill" : "pause.fill", label: state.status == .paused ? "Play live TV" : "Pause live TV",
+                            RoundIconButton(symbol: .channelDown, label: "Channel down", size: metrics.seekButton, iconSize: 24) { model.previousChannel() }
+                            RoundIconButton(symbol: state.status == .paused ? .play : .pause, label: state.status == .paused ? "Play live TV" : "Pause live TV",
                                             size: portrait ? 56 : metrics.playButton, iconSize: portrait ? 32 : metrics.playIcon, background: .clear) { model.togglePlayPause() }
                                 .accessibilityIdentifier("live-play-pause")
-                            RoundIconButton(systemImage: "chevron.up", label: "Next channel", size: metrics.seekButton, iconSize: 24) { model.nextChannel() }
+                            RoundIconButton(symbol: .channelUp, label: "Channel up", size: metrics.seekButton, iconSize: 24) { model.nextChannel() }
                         }
                     }
                     Spacer(minLength: 0)
@@ -239,9 +240,9 @@ private struct LivePlayerContent: View {
                     }
                     HStack(spacing: 16) {
                         if state.isAtLiveEdge && state.status != .paused {
-                            Label("LIVE", systemImage: "circle.fill").font(.caption.bold()).foregroundStyle(Palette.gold)
+                            LiveBadge(size: 12)
                         } else {
-                            Button("Go live") { model.goLive() }.font(.subheadline.bold()).foregroundStyle(Palette.gold)
+                            Button { model.goLive() } label: { Label("Go live", symbol: .goLive) }.font(.subheadline.bold()).foregroundStyle(Palette.gold)
                         }
                         if state.status == .paused {
                             Text(liveTunerReleasesIn(seconds: state.pauseRemainingSeconds))
@@ -255,7 +256,7 @@ private struct LivePlayerContent: View {
                         // A phone's window turns as chosen until Live TV closes. A wide one turns
                         // with the device (the iPhone Duo's inner screen refuses to be turned from code).
                         if PlayerWindow(horizontal: sizeClass, vertical: verticalClass) == .phone {
-                            RoundIconButton(systemImage: portrait ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left", label: portrait ? "Full screen" : "Portrait view",
+                            RoundIconButton(symbol: portrait ? .fullScreen : .leaveFullScreen, label: portrait ? "Full screen" : "Portrait view",
                                             size: metrics.button, iconSize: metrics.buttonIcon) {
                                 model.input()
                                 OrientationLock.allow(portrait ? .landscape : .portrait, in: .phone)
@@ -300,7 +301,7 @@ private struct LivePlayerContent: View {
         Menu {
             ForEach(state.qualities, id: \.self) { quality in
                 Button { model.selectQuality(quality) } label: {
-                    if quality == state.quality { Label(quality == .auto ? state.qualityLabel : quality.title, systemImage: "checkmark") }
+                    if quality == state.quality { Label(quality == .auto ? state.qualityLabel : quality.title, symbol: .chosen) }
                     else { Text(quality.title) }
                 }
             }
@@ -310,7 +311,7 @@ private struct LivePlayerContent: View {
             Color.clear.frame(width: 0, height: 0)
                 .onAppear { model.qualityMenuOpen = true }
                 .onDisappear { model.qualityMenuOpen = false }
-        } label: { Label("Quality · \(state.qualityLabel)", systemImage: "slider.horizontal.3").font(.subheadline) }
+        } label: { Label("Quality · \(state.qualityLabel)", symbol: .quality).font(.subheadline) }
         .frame(minHeight: 44).accessibilityIdentifier("live-quality")
     }
 
@@ -401,7 +402,9 @@ private struct LivePlayerContent: View {
             Button("Watch it from the start") { model.close(); navigator.play(.init(fileID: 0, startMs: 0, title: taken.title, recordingID: taken.recordingID)) }
                 .accessibilityIdentifier("live-watch-recording")
         }
-        Button(state.status == .error ? "Try again" : "Watch live") { model.retry() }
+        Button { model.retry() } label: {
+            if state.status == .error { TryAgainLabel() } else { Text("Watch live") }
+        }
         Button("Channels") { model.close() }
     }
 

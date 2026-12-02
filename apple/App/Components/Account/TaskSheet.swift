@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import WMMFeatures
+import WMMModel
 import WMMUI
 
 // The frame every Settings task shares: a sheet with Cancel, the
@@ -123,7 +124,7 @@ struct TaskFrame<Content: View, Actions: View>: View {
             if let back {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(action: back.action) {
-                        Label(back.title, systemImage: "chevron.left").labelStyle(.titleAndIcon)
+                        Label(back.title, symbol: .back).labelStyle(.titleAndIcon)
                     }
                     .disabled(busy)
                     .accessibilityLabel("Back to \(back.title)")

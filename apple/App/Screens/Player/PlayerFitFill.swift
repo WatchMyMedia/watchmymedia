@@ -1,6 +1,7 @@
 import AVFoundation
 import SwiftUI
 import WMMFeatures
+import WMMModel
 import WMMUI
 
 // Fit and fill on iPhone and iPad:
@@ -54,7 +55,7 @@ struct VideoFitButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(fit.buttonLabel)
+        .iconOnly(fit.buttonLabel, systemImage: fit.buttonSymbol)
         .accessibilityAddTraits(fit.filled ? .isSelected : [])
         .accessibilityIdentifier("player-fit-fill")
     }

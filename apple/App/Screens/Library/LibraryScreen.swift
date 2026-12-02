@@ -183,7 +183,7 @@ private struct LibraryView: View {
                 HStack(spacing: 8) {
                     Text(line).scaledFont(12).foregroundStyle(Palette.muted).lineLimit(2)
                     if model.merged?.retryable != nil {
-                        Button("Try again") { Task { await model.retryOtherServer() } }
+                        Button { Task { await model.retryOtherServer() } } label: { TryAgainLabel() }
                             .buttonStyle(SmallGhostButtonStyle())
                     }
                 }
@@ -197,7 +197,7 @@ private struct LibraryView: View {
         Button {
             if panelAvailable { filtersExpanded.toggle() } else { filterSheet = true }
         } label: {
-            Label("Filters · \(model.activeFilterCount)", systemImage: "line.3.horizontal.decrease")
+            Label("Filters · \(model.activeFilterCount)", symbol: .filter)
                 .scaledFont(15, weight: .semibold)
                 .foregroundStyle(Palette.gold)
                 .frame(minHeight: 44)
@@ -315,7 +315,7 @@ private struct LibraryView: View {
         } label: {
             HStack(spacing: 4) {
                 Text(model.sortLabel)
-                Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold))
+                Image(symbol: .opensList).font(.system(size: 12, weight: .bold))
             }
             .scaledFont(15, weight: .semibold)
             .foregroundStyle(Palette.gold)
@@ -369,7 +369,7 @@ private struct LibraryView: View {
         if let error = model.moreError {
             VStack(spacing: 8) {
                 Text(error).scaledFont(13).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                Button("Try again") { Task { await model.retryMore() } }
+                Button { Task { await model.retryMore() } } label: { TryAgainLabel() }
                     .buttonStyle(GhostButtonStyle(height: 44, fullWidth: false))
             }
             .frame(maxWidth: .infinity)

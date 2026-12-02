@@ -331,14 +331,14 @@ private struct OptionRow: View {
         switch trailing {
         case .check:
             if selected {
-                Image(systemName: "checkmark")
+                Image(symbol: .chosen)
                     .font(.system(size: large ? 12 : 11, weight: .heavy))
                     .foregroundStyle(Palette.ground)
                     .frame(width: large ? 24 : 22, height: large ? 24 : 22)
                     .background(Palette.gold, in: Circle())
             }
         case .download:
-            Image(systemName: "arrow.down.to.line")
+            Image(symbol: .download)
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(Palette.text)
                 .frame(width: 22, height: 22)
@@ -502,7 +502,7 @@ struct TimingOptions: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if timing.savedForEveryone {
-                Text("\(Text("✓").foregroundStyle(Palette.gold).fontWeight(.bold)) \(TimingWords.savedForEveryone)")
+                Text.done(TimingWords.savedForEveryone)
                     .font(.system(size: large ? 13 : 12, weight: .semibold))
                     .foregroundStyle(Palette.textSecondary)
                     .padding(.top, 4)

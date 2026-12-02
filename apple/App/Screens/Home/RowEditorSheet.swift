@@ -96,7 +96,7 @@ private struct RowEditorView: View {
                 }
                 Button { adding = model.offered.map(\.id) } label: {
                     Label { Text("Add a row").foregroundStyle(Palette.gold) } icon: {
-                        Image(systemName: "plus").fontWeight(.bold).foregroundStyle(Palette.gold)
+                        Image(symbol: .add).fontWeight(.bold).foregroundStyle(Palette.gold)
                     }
                     .frame(minHeight: 36)
                     .contentShape(Rectangle())
@@ -176,7 +176,7 @@ private struct EditorRow: View {
                         .padding(.top, 2)
                 }
                 if let note = entry.notShownLine {
-                    Label { Text(note) } icon: { Image(systemName: "info.circle") }
+                    Label { Text(note) } icon: { Image(symbol: .info) }
                         .labelStyle(NoteLabelStyle())
                         .scaledFont(12)
                         .foregroundStyle(Palette.textSecondary)
@@ -298,7 +298,7 @@ private struct AddRowSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             if entry.hidden {
-                Button("Add") { model.add(entry.id) }
+                Button { model.add(entry.id) } label: { Label("Add", symbol: .add) }
                     .buttonStyle(AddPillStyle())
                     .accessibilityLabel("Add \(entry.title)")
                     .accessibilityIdentifier("add-\(entry.id)")

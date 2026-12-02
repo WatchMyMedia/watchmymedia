@@ -1360,10 +1360,10 @@ forgotten and loads again on return) and the guide's span while
 a change made on this device asks for nothing more. Only the
 setter or an admin can cancel upcoming recordings, stop active ones or edit a
 series. Recording-now progress comes from the clock. Watch from the start reuses
-the ordinary player with a Recording pill, an extending duration and Go to now
+the ordinary player with a Recording pill, an extending duration and Go live
 (shown more than 10 s behind). The length grows from the server's recorded
 length on the device's monotonic clock; at the planned end, or when the stream
-ends early, the pill and Go to now go and the play carries on. It sends
+ends early, the pill and Go live go and the play carries on. It sends
 progress against the recording until the server links its library file.
 Growing recordings stay on this device; finished files use ordinary downloads,
 Cast, AirPlay, resume and watched behavior.
@@ -1416,7 +1416,8 @@ their own:
   space, the arrows and ⌘F on an iPad simulator; XCUITest's Escape never
   reached the app there, so Escape needs a real keyboard.
 - **A pointer on iPad.** Cards (`CardButtonStyle`) lift and Search's and
-  Settings' rows highlight under the pointer, as the system draws it.
+  Settings' rows highlight under the pointer, as the system draws it, and a
+  picture-only button shows its name (`.iconOnly`, which sets `.help`).
 - **Settings' tasks** take Return for their filled button and Escape for
   Cancel (`keyboardShortcut(.defaultAction)` and `.cancelAction`).
 - **Quick actions and App Shortcuts** (`App/Shell/QuickActions.swift`):
@@ -1668,9 +1669,22 @@ brand views and the QR code in `WMMUI`. The two targets share no files.
   load under way, and keeps decodes by address and size step in a byte budget
   (128 MB, 192 MB on Apple TV), so a small decode never stands in for a large one.
 - **Look**: dark only. `Palette` for colours (gold for progress, selection
-  and badges; burgundy for primary fills; orange for warnings), the system
-  font with Dynamic Type, 44 pt touch targets, real `Button`s with
-  accessibility labels on icon-only ones.
+  and badges; burgundy for primary fills; orange for warnings; red only for
+  Live and Recording), the system font with Dynamic Type, 44 pt touch
+  targets, real `Button`s.
+- **Pictures**: one SF Symbol for each idea, on both apps. A screen asks the
+  Kit's `Symbol` for the idea (`Image(symbol: .watched)`,
+  `Label("Trailer", symbol: .trailer)`), never for a symbol by name, so an
+  idea doesn't gain a second picture or a picture a second meaning. Only the
+  pictures people know without a word stand alone (`Symbol.standsAlone`:
+  play, close, search, More, the chevrons); every other one sits beside its
+  word. A picture alone is named with `.iconOnly(_:symbol:)`, which VoiceOver
+  reads, the large content viewer shows on a long press and an iPad's
+  pointer shows. Try again is `TryAgainLabel`, a Saved line `Text.done(_:)`
+  and a score `Text(score:)`. A typed character is never a picture: ✓, ‹, ⌫,
+  ★, the arrows and "Ch −" fail `SymbolTests` in `Kit/Tests/WMMUITests`;
+  what stays text is › between the words of a path, · between facts and …
+  ending a label.
 - **Changes come from the server's events**:
   `LibraryRepository.libraryChanges()` says what changed (`LibraryChange`:
   which movies or episodes were marked, which library changed, a scan;
@@ -1704,7 +1718,7 @@ brand views and the QR code in `WMMUI`. The two targets share no files.
   back, the card before the focused one stays whole in view, so at the
   start focus itself moves into the first place; cards scrolled past fade
   at the screen's edge; and Left on the first card, which has nowhere to
-  go, gives the row a small bump, with the panel's hint offering only ▶
+  go, gives the row a small bump, with the panel's hint offering only Right
   there. A row that isn't a `ShelfRow` (the Live TV rows, the show page's
   episodes) puts `rowStartCard` on its cards and the modifier on its
   `ScrollView`. Secondary actions are a long-press `contextMenu`.

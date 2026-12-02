@@ -655,7 +655,7 @@ private struct AboutShow: View, Equatable {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .accessibilityAddTraits(.isHeader)
-            FactsLine(parts: facts.before, rating: show.contentRating, after: facts.after)
+            FactsLine(parts: facts.before, rating: show.contentRating, after: facts.after, score: show.score)
             if !show.overview.isEmpty {
                 Text(show.overview)
                     .font(.tv(.body))

@@ -286,8 +286,8 @@ public struct StatusPill: Hashable, Sendable {
 }
 
 extension ShowDetail {
-    /// "2022– · 3 seasons · 23 episodes · Drama, Crime · TV-14 · ★ 7.0", counting the seasons and episodes on disk
-    /// (a season only Show missing lists does not count).
+    /// "2022– · 3 seasons · 23 episodes · Drama, Crime · TV-14", counting the seasons and episodes on disk
+    /// (a season only Show missing lists does not count). The ``score`` is drawn after it.
     public var facts: String {
         let seasonCount = seasons.filter { $0.number > 0 && $0.availableCount > 0 }.count
         let ended = status != nil && !continuing
@@ -297,9 +297,11 @@ extension ShowDetail {
             episodesOnDisk > 0 ? plural(episodesOnDisk, "episode") : nil,
             genres.isEmpty ? nil : genres.prefix(2).joined(separator: ", "),
             contentRating,
-            formatRating(rating),
         ].compactMap { $0 }.joined(separator: " · ")
     }
+
+    /// TMDB's score, drawn after the facts with its star.
+    public var score: Score? { Score(rating) }
 
     /// "Continuing · next Nov 5" (gold), "Ended" or "Cancelled"; nil when the server has no status.
     public var statusPill: StatusPill? {
@@ -367,10 +369,8 @@ extension EpisodeDetail {
         return [day.map { "Aired \($0)" }, runtimeLabel].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// The sheet's line: the meta with the rating, "Aired yesterday · 52 min · ★ 7.8".
-    public func sheetMeta(today: Date = .now) -> String {
-        [meta(today: today), formatRating(rating)].compactMap { $0 }.joined(separator: " · ")
-    }
+    /// TMDB's score, drawn after the sheet's meta line with its star.
+    public var score: Score? { Score(rating) }
 
     /// "52 min", the badge on the still.
     public var runtimeLabel: String? { runtimeMin.map { formatDuration(ms: $0 * 60_000) } }
@@ -412,16 +412,18 @@ public func channelsLabel(_ summary: String?) -> String? {
 }
 
 extension MovieDetail {
-    /// "2026 · 1 h 52 min · Thriller · R · ★ 6.5".
+    /// "2026 · 1 h 52 min · Thriller · R"; the ``score`` is drawn after it.
     public var facts: String {
         [
             year.map(String.init),
             runtimeMin.map { formatDuration(ms: $0 * 60_000) },
             genres.isEmpty ? nil : genres.prefix(2).joined(separator: ", "),
             contentRating,
-            formatRating(rating),
         ].compactMap { $0 }.joined(separator: " · ")
     }
+
+    /// TMDB's score, drawn after the facts with its star.
+    public var score: Score? { Score(rating) }
 
     /// "4K", "Dolby Vision", "7.1", from the movie and its first version.
     public var tags: [String] {

@@ -52,11 +52,12 @@ extension MovieDetail {
         return pictureAndSoundLine(quality: v.quality ?? quality, hdr: v.hdr, audioSummary: v.audioSummary)
     }
 
-    /// Facts at Body size, the rating drawn in its box apart: "2024", "1 h 52 min" before it, "Thriller, Mystery", "★ 7.8" after.
+    /// Facts at Body size, the rating drawn in its box apart: "2024", "1 h 52 min" before it, "Thriller, Mystery" after,
+    /// then the ``score``.
     public var tvFacts: (before: [String], after: [String]) {
         (
             [year.map(String.init), runtimeMin.map { formatDuration(ms: $0 * 60_000) }].compactMap { $0 },
-            [genres.isEmpty ? nil : genres.prefix(2).joined(separator: ", "), formatRating(rating)].compactMap { $0 }
+            [genres.isEmpty ? nil : genres.prefix(2).joined(separator: ", ")].compactMap { $0 }
         )
     }
 }
@@ -281,13 +282,14 @@ extension ShowDetail {
         return line.isEmpty ? nil : line
     }
 
-    /// About the show's facts at Body size, the rating apart: "2021–", "3 seasons" before it, "Drama, Mystery", "★ 8.4" after.
+    /// About the show's facts at Body size, the rating apart: "2021–", "3 seasons" before it, "Drama, Mystery" after,
+    /// then the ``score``.
     public var tvFacts: (before: [String], after: [String]) {
         let count = seasons.filter { $0.number > 0 && $0.availableCount > 0 }.count
         let ended = status != nil && !continuing
         return (
             [year.map { ended ? "\($0)" : "\($0)–" }, count > 0 ? plural(count, "season") : nil].compactMap { $0 },
-            [genres.isEmpty ? nil : genres.prefix(2).joined(separator: ", "), formatRating(rating)].compactMap { $0 }
+            [genres.isEmpty ? nil : genres.prefix(2).joined(separator: ", ")].compactMap { $0 }
         )
     }
 }

@@ -28,7 +28,7 @@ private struct MyRequestsView: View {
             case .failed(let message):
                 ErrorState(message: message, retry: model.retry)
             case .loaded(let list) where list.isEmpty:
-                EmptyState(systemImage: "tray", title: "No requests yet", message: model.emptyMessage)
+                EmptyState(systemImage: Symbol.requests.name, title: "No requests yet", message: model.emptyMessage)
             case .loaded(let list):
                 ScrollView {
                     VStack(spacing: 0) {
@@ -70,7 +70,7 @@ private struct MyRequestsView: View {
             }
             Spacer(minLength: 0)
             if request.status == .available, page(request) != nil {
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.faint).padding(.top, 20)
+                Image(symbol: .opensPage).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.faint).padding(.top, 20)
             }
         }
         .padding(.horizontal, 12)

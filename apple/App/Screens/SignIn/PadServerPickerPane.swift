@@ -53,7 +53,7 @@ struct PadServerPickerPane: View {
                 ForEach(remembered) { row in
                     serverRow(row)
                         .contextMenu {
-                            Button("Forget", systemImage: "trash", role: .destructive) { Task { await picker.forget(row) } }
+                            Button("Forget", systemImage: Symbol.delete.name, role: .destructive) { Task { await picker.forget(row) } }
                                 .disabled(picker.connecting != nil)
                         }
                         .accessibilityAction(named: "Forget") {

@@ -15,6 +15,15 @@ public enum PickerTab: String, CaseIterable, Hashable, Sendable {
         case .quality: "Quality"
         }
     }
+
+    /// The picture beside the title.
+    public var symbol: Symbol {
+        switch self {
+        case .audio: .audio
+        case .subtitles: .subtitles
+        case .quality: .quality
+        }
+    }
 }
 
 /// One row of the picker: the name and a muted detail.

@@ -22,7 +22,7 @@ struct SeasonDownloadSheet: View {
                         ProgressView().tint(Palette.muted).frame(maxWidth: .infinity, minHeight: 180)
                     case .failed(let message):
                         ErrorLine(message: message)
-                        Button("Try again") { Task { await model.load() } }
+                        Button { Task { await model.load() } } label: { TryAgainLabel() }
                             .buttonStyle(GhostButtonStyle())
                     case .loaded:
                         if model.count == 0 {
@@ -92,7 +92,7 @@ struct SeasonDownloadSheet: View {
                                 Text(downloadSize(option.sizeBytes, estimated: option.estimated))
                                     .font(.subheadline.monospacedDigit())
                                     .foregroundStyle(model.fits(option) ? Palette.muted : Palette.warning)
-                                Image(systemName: "checkmark")
+                                Image(symbol: .chosen)
                                     .foregroundStyle(Palette.gold)
                                     .opacity(option.quality == model.chosen?.quality ? 1 : 0)
                             }
@@ -110,7 +110,7 @@ struct SeasonDownloadSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 Label("Original files keep their tracks. Converted downloads use each episode’s audio in your languages, or its default, and its text subtitles.", systemImage: "captions.bubble")
                 Label(model.wifiLine, systemImage: "wifi")
-                Label(model.spaceLine, systemImage: model.chosen.map(model.fits) == false ? "exclamationmark.triangle" : "internaldrive")
+                Label(model.spaceLine, systemImage: model.chosen.map(model.fits) == false ? Symbol.warning.name : "internaldrive")
                     .foregroundStyle(model.chosen.map(model.fits) == false ? Palette.warning : Palette.muted)
             }
             .font(.footnote)

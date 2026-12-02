@@ -122,7 +122,7 @@ struct RequestSheet: View {
         let ticked = model.isTicked(season)
         return Button { model.toggle(season) } label: {
             HStack(spacing: 12) {
-                Image(systemName: "checkmark")
+                Image(symbol: .chosen)
                     .font(.system(size: 13, weight: .heavy))
                     .foregroundStyle(season.askable ? Palette.ground : Palette.muted)
                     .opacity(ticked ? 1 : 0)

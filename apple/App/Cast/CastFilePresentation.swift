@@ -28,7 +28,7 @@ struct CastFilePresentation: View {
                     if starting { ProgressView("Connecting to TV") }
                     else {
                         if let message = cast.message { Text(message).foregroundStyle(Palette.muted).multilineTextAlignment(.center) }
-                        Button("Try again") { Task { await start() } }.buttonStyle(PrimaryButtonStyle())
+                        Button { Task { await start() } } label: { TryAgainLabel() }.buttonStyle(PrimaryButtonStyle())
                         Button("Play on this device") { local = true }.buttonStyle(GhostButtonStyle())
                         Button("Back") { dismiss() }
                     }
@@ -62,7 +62,7 @@ struct CastHandoverButton: View {
             else if cast.connected {
                 Button { Task { await transfer() } } label: {
                     Image(systemName: "tv").frame(width: 44, height: 44)
-                }.accessibilityLabel("Move playback to \(cast.deviceName)")
+                }.iconOnly("Move playback to \(cast.deviceName)", systemImage: "tv")
             } else {
                 CastButton(tapped: { choseTV = true })
             }

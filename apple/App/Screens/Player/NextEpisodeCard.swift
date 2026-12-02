@@ -71,7 +71,7 @@ private struct CountdownButton: View {
         prompt.countdownMs = prompt.countdownMs == nil ? nil : clock.upNextCountdownMs
         return Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: "play.fill").font(.system(size: 14))
+                Image(symbol: .play).font(.system(size: 14))
                 Text(prompt.buttonLabel).monospacedDigit()
             }
             .font(.system(size: 14, weight: .semibold))

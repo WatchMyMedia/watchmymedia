@@ -122,7 +122,7 @@ struct PlayerControlsView: View {
             .padding(.top, metrics.streamChip ? 8 : 0)
             .frame(minHeight: metrics.button)
             HStack(spacing: metrics.streamChip ? 12 : 10) {
-                RoundIconButton(systemImage: "xmark", label: "Close", size: metrics.button, iconSize: metrics.buttonIcon) { model.close() }
+                RoundIconButton(symbol: .close, label: "Close", size: metrics.button, iconSize: metrics.buttonIcon) { model.close() }
                 if let fitButton { fitButton }
                 Spacer(minLength: 0)
                 if cast.available && !state.isOffline {
@@ -133,8 +133,9 @@ struct PlayerControlsView: View {
                 AirPlayButton()
                     .frame(width: metrics.button, height: metrics.button)
                     .background(PlayerStyle.scrim, in: Circle())
+                    .iconOnly("AirPlay", systemImage: AirPlayButton.symbol)
                 if pictureInPicture.isPossible {
-                    RoundIconButton(systemImage: "pip.enter", label: "Picture in Picture", size: metrics.button, iconSize: metrics.buttonIcon) {
+                    RoundIconButton(symbol: .pictureInPicture, label: "Picture in Picture", size: metrics.button, iconSize: metrics.buttonIcon) {
                         model.showControls()
                         pictureInPicture.toggle()
                     }
@@ -146,17 +147,17 @@ struct PlayerControlsView: View {
     private func transport(_ state: PlayerState) -> some View {
         let playing = state.status == .playing || state.status == .buffering || state.status == .loading
         return HStack(spacing: metrics.transportSpacing) {
-            RoundIconButton(systemImage: "gobackward.10", label: "Back 10 seconds", size: metrics.seekButton, iconSize: metrics.seekIcon, weight: .medium, background: .clear) {
+            RoundIconButton(symbol: .back10, label: "Back 10 seconds", size: metrics.seekButton, iconSize: metrics.seekIcon, weight: .medium, background: .clear) {
                 model.seek(byMs: -DoubleTapSeek.stepMs)
             }
             ZStack {
                 if model.isWaiting { SpinnerRing(size: metrics.playButton + 8, lineWidth: 3) }
-                RoundIconButton(systemImage: playing ? "pause.fill" : "play.fill", label: playing ? "Pause" : "Play", size: metrics.playButton, iconSize: metrics.playIcon, background: .clear) {
+                RoundIconButton(symbol: playing ? .pause : .play, label: playing ? "Pause" : "Play", size: metrics.playButton, iconSize: metrics.playIcon, background: .clear) {
                     model.togglePlayPause()
                 }
                 .accessibilityIdentifier("player-play-pause")
             }
-            RoundIconButton(systemImage: "goforward.10", label: "Forward 10 seconds", size: metrics.seekButton, iconSize: metrics.seekIcon, weight: .medium, background: .clear) {
+            RoundIconButton(symbol: .forward10, label: "Forward 10 seconds", size: metrics.seekButton, iconSize: metrics.seekIcon, weight: .medium, background: .clear) {
                 model.seek(byMs: DoubleTapSeek.stepMs)
             }
         }
@@ -178,7 +179,7 @@ struct PlayerControlsView: View {
                     .frame(minWidth: 48, alignment: .trailing)
                     .accessibilityHidden(true)
                 if case .more = options {
-                    RoundIconButton(systemImage: "ellipsis", label: model.pickerTitle, iconSize: metrics.buttonIcon + 2, background: .clear) {
+                    RoundIconButton(symbol: .more, label: model.pickerTitle, iconSize: metrics.buttonIcon + 2, background: .clear) {
                         model.openPicker(.subtitles)
                     }
                 }
@@ -197,11 +198,11 @@ struct PlayerControlsView: View {
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 ForEach(model.pickerTabs, id: \.self) { tab in
-                    Button(tab.title) { model.openPicker(tab) }
+                    Button { model.openPicker(tab) } label: { Label(tab.title, symbol: tab.symbol) }
                         .buttonStyle(PanelToggleStyle(on: false, height: 36))
                 }
                 if let onEpisodes {
-                    Button("Episodes", action: onEpisodes)
+                    Button(action: onEpisodes) { Label("Episodes", symbol: .episodes) }
                         .buttonStyle(PanelToggleStyle(on: false, height: 36))
                 }
             }
@@ -209,11 +210,11 @@ struct PlayerControlsView: View {
             HStack(spacing: 16) {
                 Spacer()
                 ForEach(model.pickerTabs, id: \.self) { tab in
-                    Button(tab.title) { model.openPicker(tab, pausesPlayback: false) }
+                    Button { model.openPicker(tab, pausesPlayback: false) } label: { Label(tab.title, symbol: tab.symbol) }
                         .buttonStyle(OutlineButtonStyle())
                 }
                 if let onEpisodes {
-                    Button(action: onEpisodes) { Label("Episodes", systemImage: "list.bullet") }
+                    Button(action: onEpisodes) { Label("Episodes", symbol: .episodes) }
                         .buttonStyle(OutlineButtonStyle())
                 }
             }
@@ -221,11 +222,11 @@ struct PlayerControlsView: View {
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 let tracks = PlayerSidePanel.options(.audio)
-                Button(tracks.title) { toggle(tracks) }
+                Button { toggle(tracks) } label: { Label(tracks.title, symbol: tracks.symbol) }
                     .buttonStyle(PanelToggleStyle(on: choice.isOpen(tracks)))
                     .accessibilityAddTraits(choice.isOpen(tracks) ? .isSelected : [])
                 if onEpisodes != nil {
-                    Button { toggle(.episodes) } label: { Label("Episodes", systemImage: "list.bullet") }
+                    Button { toggle(.episodes) } label: { Label("Episodes", symbol: .episodes) }
                         .buttonStyle(PanelToggleStyle(on: choice.isOpen(.episodes)))
                         .accessibilityAddTraits(choice.isOpen(.episodes) ? .isSelected : [])
                 }
@@ -318,14 +319,16 @@ struct PlayerTime: View {
     }
 }
 
-/// "Go to now" on a recording that is still recording, once the play is more than 10 s behind it.
+/// Go live on a recording that is still recording, once the play is more than
+/// 10 s behind it: the name and picture Live TV's Go live has.
 struct GoToNowButton: View {
     let model: PlayerChromeModel
 
     var body: some View {
         let clock = model.clock
         if clock.durationMs - clock.positionMs > PlayerState.goToNowBehindMs {
-            Button("Go to now") { model.seek(toMs: max(model.clock.durationMs - 3000, 0)) }.font(.caption.bold()).foregroundStyle(Palette.gold).frame(minHeight: 44)
+            Button { model.seek(toMs: max(model.clock.durationMs - 3000, 0)) } label: { Label("Go live", symbol: .goLive) }
+                .font(.caption.bold()).foregroundStyle(Palette.gold).frame(minHeight: 44)
         }
     }
 }

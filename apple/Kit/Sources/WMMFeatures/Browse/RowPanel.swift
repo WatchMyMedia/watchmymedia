@@ -33,6 +33,16 @@ public struct RowPanel: Hashable, Sendable {
             self.label = label
             self.action = action
         }
+
+        /// The picture beside the words: play for what plays, the guide's
+        /// for the guide; none for a button that opens a page.
+        public var symbol: Symbol? {
+            switch action {
+            case .playEpisode, .resume, .watchChannel: .play
+            case .openGuide: .guide
+            case .open, .openShow, .openEpisode, .openPage: nil
+            }
+        }
     }
 
     /// "Recently added · S03 E07 · added today", "New episode · aired yesterday", "#1 on the list".
@@ -42,8 +52,8 @@ public struct RowPanel: Hashable, Sendable {
     public var facts: [String]
     /// "4K", "HDR": outlined tags after the facts.
     public var tags: [String]
-    /// "★ 7.0", after the tags; nil when the item has none.
-    public var rating: String?
+    /// TMDB's score, after the tags with its star; nil when the item has none.
+    public var score: Score?
     /// Two lines on screen; may be empty.
     public var overview: String
     /// The 16:9 picture's library path (backdrop or still), for `imageURL(_:size:)`.
@@ -59,12 +69,12 @@ public struct RowPanel: Hashable, Sendable {
     /// The iPad's buttons, the main one first; empty for a card with nowhere to go.
     public var buttons: [Button]
 
-    public init(kicker: String, title: String, facts: [String], tags: [String] = [], rating: String? = nil, overview: String = "", picturePath: String? = nil, pictureURL: URL? = nil, seed: String, opens: String, buttons: [Button]) {
+    public init(kicker: String, title: String, facts: [String], tags: [String] = [], score: Score? = nil, overview: String = "", picturePath: String? = nil, pictureURL: URL? = nil, seed: String, opens: String, buttons: [Button]) {
         self.kicker = kicker
         self.title = title
         self.facts = facts
         self.tags = tags
-        self.rating = rating
+        self.score = score
         self.overview = overview
         self.picturePath = picturePath
         self.pictureURL = pictureURL
@@ -73,19 +83,19 @@ public struct RowPanel: Hashable, Sendable {
         self.buttons = buttons
     }
 
-    /// The TV's hint after the Select key: "opens the episode · ◀ ▶ more in this row · ▼ next row".
-    /// `moreInRow` is false for a row of one card. `atStart`: the panel is the
-    /// row's first card's, which has nothing before it, so only ▶ moves along
-    /// the row (Android TV adds "◀ menu" for its rail,
-    /// which Apple TV, with its tabs at the top, doesn't have).
+    /// The TV's hint after the Select key: "opens the episode · Left and Right
+    /// for more in this row · Down for the next row". The directions are words,
+    /// not typed arrows, as Apple TV's hints are. `moreInRow` is false for a
+    /// row of one card. `atStart`: the panel is the row's first card's, which
+    /// has nothing before it, so only Right moves along the row.
     public func hint(moreInRow: Bool = true, atStart: Bool = false) -> String {
-        let along = moreInRow ? (atStart ? "▶ more in this row" : "◀ ▶ more in this row") : nil
-        return [opens, along, "▼ next row"].compactMap { $0 }.joined(separator: " · ")
+        let along = moreInRow ? (atStart ? "Right for more in this row" : "Left and Right for more in this row") : nil
+        return [opens, along, "Down for the next row"].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// What VoiceOver says for the panel: the kicker, title, facts, tags and overview, in that order.
     public var accessibilityLabel: String {
-        [kicker, title, (facts + tags + [rating].compactMap { $0 }).joined(separator: ", "), overview].filter { !$0.isEmpty }.joined(separator: ". ")
+        [kicker, title, (facts + tags + [score?.spoken].compactMap { $0 }).joined(separator: ", "), overview].filter { !$0.isEmpty }.joined(separator: ". ")
     }
 
     /// The main button's action: what Select does on TV and the picture does on iPad.
@@ -143,7 +153,7 @@ extension RowPanel {
         self.init(
             kicker: kicker, title: item.title, facts: facts,
             tags: item.kind == .unmatched ? [] : [item.quality, item.hdr ? "HDR" : nil].compactMap { $0 },
-            rating: formatRating(item.rating), overview: item.overview,
+            score: Score(item.rating), overview: item.overview,
             picturePath: item.backdropPath, seed: item.title, opens: opens, buttons: buttons
         )
         server = item.server
@@ -192,14 +202,14 @@ extension RowPanel {
             overview: programme?.description ?? "",
             pictureURL: programme?.picture(wide: true)?.url, seed: programme?.title ?? channel.name,
             opens: "watches \(channel.number)",
-            buttons: [Button(liveWatchLabel(channel, programme: programme, now: now), .watchChannel(id: channel.id)), Button("Full guide", .openGuide)]
+            buttons: [Button(liveWatchLabel(channel, programme: programme, now: now), .watchChannel(id: channel.id)), Button("Guide", .openGuide)]
         )
     }
 
-    /// The Live TV row's Full guide card.
+    /// The Live TV row's guide card.
     public static let fullGuide = RowPanel(
-        kicker: "Live TV", title: "Full guide", facts: ["Every channel and what’s next"], seed: "Full guide",
-        opens: "opens the guide", buttons: [Button("Full guide", .openGuide)]
+        kicker: "Live TV", title: "Guide", facts: ["Every channel and what’s next"], seed: "Guide",
+        opens: "opens the guide", buttons: [Button("Guide", .openGuide)]
     )
 
     /// The panel for the card with `key` in `row` (``BrowseItem/cardID``,

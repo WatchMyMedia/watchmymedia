@@ -142,7 +142,7 @@ struct PlayerEpisodeRows: View {
                 ProgressView("Loading episodes…").tint(Palette.gold)
             } else if let error = episodes.error {
                 Text(error).font(.footnote).foregroundStyle(Palette.muted)
-                Button("Try again") { Task { await episodes.load(for: model.request) } }
+                Button { Task { await episodes.load(for: model.request) } } label: { TryAgainLabel() }
                     .buttonStyle(GoldTextButtonStyle())
             } else if let season = episodes.season {
                 if heading && !upNext {
@@ -176,7 +176,7 @@ struct PlayerEpisodeRows: View {
                     .clipped()
                     .clipShape(RoundedRectangle(cornerRadius: dense ? 8 : 10))
                     .overlay(alignment: .topTrailing) {
-                        if episode.watched { Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.gold).padding(dense ? 4 : 6) }
+                        if episode.watched { Image(symbol: .watched).foregroundStyle(Palette.gold).padding(dense ? 4 : 6) }
                     }
                 VStack(alignment: .leading, spacing: dense ? 3 : 5) {
                     Text("\(episode.number). \(episode.title)")
@@ -189,7 +189,7 @@ struct PlayerEpisodeRows: View {
                     if playing { Text("Playing").font(.caption.weight(.semibold)).foregroundStyle(Palette.gold) }
                 }
                 Spacer(minLength: 0)
-                Image(systemName: playing ? "speaker.wave.2.fill" : "play.fill").foregroundStyle(playing ? Palette.gold : Palette.text)
+                Image(systemName: playing ? "speaker.wave.2.fill" : Symbol.play.name).foregroundStyle(playing ? Palette.gold : Palette.text)
             }
             .padding(dense ? 8 : 10)
             .frame(maxWidth: .infinity, alignment: .leading)
