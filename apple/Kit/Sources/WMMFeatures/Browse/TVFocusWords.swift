@@ -143,8 +143,8 @@ extension TVFocusWords {
         )
     }
 
-    /// The On now row's Full guide card.
-    public static let fullGuide = TVFocusWords(kicker: "Live TV", title: "Full guide", facts: ["Every channel, today and later"])
+    /// The On now row's Guide card: the guide's one name.
+    public static let fullGuide = TVFocusWords(kicker: "Live TV", title: "Guide", facts: ["Every channel, today and later"])
 }
 
 /// "1 of 7", beside the row's heading on Apple TV's Home: `index` counts the drawn rows from 0.

@@ -100,7 +100,7 @@ struct RequestDialog: View {
         if model.inLibrary {
             Text("It’s in your library already.").font(.tv(.caption2)).foregroundStyle(Palette.textSecondary).padding(.top, 10)
         } else if let note = model.approvalNote {
-            Label(note, systemImage: "info.circle").font(.tv(.caption2)).foregroundStyle(Palette.muted).padding(.top, 10)
+            Label(note, systemImage: Symbol.info.name).font(.tv(.caption2)).foregroundStyle(Palette.muted).padding(.top, 10)
         }
         if let error = model.error {
             Text(error).font(.tv(.caption2)).foregroundStyle(Palette.warning)
@@ -123,7 +123,7 @@ struct RequestDialog: View {
     @ViewBuilder private var sent: some View {
         if let text = model.sentMessage {
             HStack(spacing: 20) {
-                Image(systemName: "checkmark")
+                Image(symbol: .chosen)
                     .font(.tv(.caption1, .bold))
                     .foregroundStyle(Palette.ground)
                     .frame(width: 56, height: 56)
@@ -153,7 +153,7 @@ private struct SeasonRow: View {
 
     var body: some View {
         HStack(spacing: 18) {
-            Image(systemName: "checkmark")
+            Image(symbol: .chosen)
                 .font(.tv(.caption2, .bold))
                 .foregroundStyle(season.askable ? Palette.ground : Palette.muted)
                 .opacity(ticked ? 1 : 0)

@@ -38,16 +38,18 @@ public struct TVLivePlayerAction: Hashable, Sendable, Identifiable {
         }
         return [name, channel].compactMap { $0 }.joined(separator: ", ")
     }
-    public var systemImage: String {
+    public var systemImage: String { symbol.name }
+
+    /// The picture, the same as the idea has everywhere else.
+    public var symbol: Symbol {
         switch kind {
-        case .record: "record.circle"
-        case .stopRecording: "stop.circle"
-        case .lastChannel: "arrow.counterclockwise"
-        case .previousChannel: "chevron.down"
-        case .nextChannel: "chevron.up"
-        case .goToChannel: "number"
-        case .goLive: "dot.radiowaves.left.and.right"
-        case .stop: "stop.fill"
+        case .record: .recording
+        case .stopRecording, .stop: .stop
+        case .lastChannel: .lastChannel
+        case .previousChannel: .channelDown
+        case .nextChannel: .channelUp
+        case .goToChannel: .goToChannel
+        case .goLive: .goLive
         }
     }
 

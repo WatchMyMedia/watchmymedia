@@ -117,7 +117,7 @@ struct CardCaption: View {
                 .lineLimit(1)
             if let server {
                 // The icon inside the text: a focused borderless button enlarges an Image of its own (apple/AGENTS.md).
-                Text("\(Text(Image(systemName: "server.rack")).foregroundStyle(Palette.gold)) \(server)")
+                Text("\(Text(Image(symbol: .servers)).foregroundStyle(Palette.gold)) \(server)")
                     .font(.tv(.caption2, .semibold))
                     .foregroundStyle(Color.tvTitle)
                     .lineLimit(1)
@@ -287,7 +287,7 @@ struct WatchToggleButton: View {
         Button {
             Task { await action(!watched) }
         } label: {
-            Label(watchToggleLabel(watched: watched), systemImage: watched ? "eye.slash" : "checkmark.circle")
+            Label(watchToggleLabel(watched: watched), symbol: watched ? .markUnwatched : .watched)
         }
     }
 }

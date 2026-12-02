@@ -44,6 +44,8 @@ public enum Symbol: String, CaseIterable, Sendable {
     case opensList
     case closesList
     case channelDown, channelUp
+    /// Back to the channel watched before: the two swapped.
+    case lastChannel
     /// A guide's earlier hours, and a programme that began before them.
     case earlier
     /// A guide's later hours.
@@ -142,6 +144,7 @@ public enum Symbol: String, CaseIterable, Sendable {
         case .goesOn: "arrow.right"
         case .opensList, .channelDown: "chevron.down"
         case .closesList, .channelUp: "chevron.up"
+        case .lastChannel: "rectangle.2.swap"
         case .earlier: "chevron.left"
         case .later: "chevron.right"
         case .opensOutside: "arrow.up.right.square"

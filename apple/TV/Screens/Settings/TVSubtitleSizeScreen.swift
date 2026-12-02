@@ -35,7 +35,7 @@ struct TVSubtitleSizeScreen: View {
                         let saved = size == model.subtitleSize
                         Button { Task { await model.setSubtitleSize(size) } } label: {
                             // The tick in the words, so the focused button doesn't enlarge it.
-                            if saved { Text("\(Image(systemName: "checkmark")) \(size.label)") } else { Text(size.label) }
+                            if saved { Text("\(Image(symbol: .chosen)) \(size.label)") } else { Text(size.label) }
                         }
                         .buttonStyle(SizeChoiceStyle(saved: saved))
                         .focused($focused, equals: size)
@@ -72,7 +72,7 @@ struct TVSubtitleSizeScreen: View {
             switch state {
             case .rest: Text(SubtitleSizeWords.normalFollows).foregroundStyle(Palette.textSecondary)
             case .saving: Text("Saving…").foregroundStyle(Palette.textSecondary)
-            case .saved(let text): Text("\(Text("✓").foregroundStyle(Palette.gold).fontWeight(.bold)) \(text)").foregroundStyle(Palette.textSecondary)
+            case .saved(let text): Text.done(text).foregroundStyle(Palette.textSecondary)
             case .failed(let text): Text(text).foregroundStyle(Palette.warning)
             }
         }

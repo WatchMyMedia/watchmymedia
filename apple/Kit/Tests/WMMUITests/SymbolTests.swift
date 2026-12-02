@@ -50,7 +50,7 @@ import AppKit
     /// Words that stood for a picture.
     static let typedWords = ["Ch −", "Ch +"]
     /// The folders whose code draws what people see, under `apple/`.
-    static let drawn = ["App", "TopShelf", "Kit/Sources"]
+    static let drawn = ["App", "TV", "TopShelf", "Kit/Sources"]
 
     /// What stays text: "›" between two words of a path ("Settings › Users"),
     /// "·" between facts and "…" ending a label. Anything else on the list

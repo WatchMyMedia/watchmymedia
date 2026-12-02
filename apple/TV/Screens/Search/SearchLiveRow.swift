@@ -59,12 +59,12 @@ struct TVSearchLiveRow: View {
             case .set?:
                 Button { Task { await extras.removeReminder(for: hit.programme) } } label: { Label(liveRemoveReminder, systemImage: "bell.slash") }
             case .offered?:
-                Button { Task { await extras.remind(hit.programme, on: hit.channel) } } label: { Label(liveRemindMe, systemImage: "bell") }
+                Button { Task { await extras.remind(hit.programme, on: hit.channel) } } label: { Label(liveRemindMe, systemImage: Symbol.remindMe.name) }
             case .unavailable?, nil:
                 EmptyView()
             }
             Button { navigator.playLive(.init(channel: hit.channel)) } label: {
-                Label(liveWatchLabel(hit.channel, programme: hit.programme, now: now), systemImage: "play.fill")
+                Label(liveWatchLabel(hit.channel, programme: hit.programme, now: now), systemImage: Symbol.play.name)
             }
             .disabled(!actions.watch)
         }
@@ -116,7 +116,7 @@ private struct SearchLiveCard: View {
                 }
                 .overlay {
                     if reminded && !onNow {
-                        Text("\(Image(systemName: "bell.fill"))")
+                        Text("\(Image(symbol: .reminderSet))")
                             .font(.tv(.caption2, .bold))
                             .foregroundStyle(Palette.ground)
                             .frame(width: 40, height: 40)

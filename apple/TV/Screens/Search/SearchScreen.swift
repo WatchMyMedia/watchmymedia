@@ -277,7 +277,7 @@ private struct SearchView: View {
         .contextMenu {
             if found.server == nil {
                 if episode.playRequest != nil {
-                    Button { model.play(episode) } label: { Label("Play", systemImage: "play.fill") }
+                    Button { model.play(episode) } label: { Label("Play", systemImage: Symbol.play.name) }
                 }
                 WatchToggleButton(watched: episode.watched) { await model.setWatched(episode, $0) }
             }
@@ -290,7 +290,7 @@ private struct SearchView: View {
             Button { model.retry(server) } label: {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(server.line).fixedSize(horizontal: false, vertical: true)
-                    Text(SearchWords.tryAgain).font(.tv(.caption2, .bold))
+                    Text("\(Image(symbol: .tryAgain)) \(SearchWords.tryAgain)").font(.tv(.caption2, .bold))
                 }
             }
             .buttonStyle(SearchTileStyle())

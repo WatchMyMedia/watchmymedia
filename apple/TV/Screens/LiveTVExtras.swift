@@ -30,7 +30,7 @@ struct TVLiveReminderBanner: View {
             .frame(width: 192, height: 108)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 5) {
-                Text("\(Image(systemName: "bell.fill")) \(liveStartingIn(leadMinutes: extras.leadMinutes).uppercased())")
+                Text("\(Image(symbol: .reminderSet)) \(liveStartingIn(leadMinutes: extras.leadMinutes).uppercased())")
                     .font(.tv(.caption2, .bold)).tracking(1.6).foregroundStyle(Palette.gold)
                 Text(reminder.title).font(.tv(.callout, .bold)).lineLimit(1)
                 HStack(spacing: 10) {
@@ -125,7 +125,7 @@ struct TVLiveRemindersScreen: View {
                         if extras.loading && !extras.loaded {
                             ProgressView().frame(maxWidth: .infinity, minHeight: 300)
                         } else {
-                            TVEmptyState(systemImage: "bell", title: liveNoReminders, message: "Choose a programme in the guide, then Remind me.")
+                            TVEmptyState(systemImage: Symbol.remindMe.name, title: liveNoReminders, message: "Choose a programme in the guide, then Remind me.")
                                 .frame(minHeight: 300)
                         }
                     } else {
@@ -260,7 +260,7 @@ struct TVLiveGoneReminderScreen: View {
                 TVLiveReminderStat(reminder: reminder, now: .now).padding(.top, 4)
                 HStack(spacing: 24) {
                     Button { if let channel { navigator.playLive(.init(channel: channel)) } } label: {
-                        Text("\(Image(systemName: "play.fill")) Watch \(reminder.number) now")
+                        Text("\(Image(symbol: .play)) Watch \(reminder.number) now")
                     }
                     .buttonStyle(TVButtonStyle(kind: .primary))
                     .disabled(channel?.available != true)
@@ -365,12 +365,12 @@ struct TVLiveSearchSection: View {
             case .set?:
                 Button { Task { await extras.removeReminder(for: hit.programme) } } label: { Label(liveRemoveReminder, systemImage: "bell.slash") }
             case .offered?:
-                Button { Task { await extras.remind(hit.programme, on: hit.channel) } } label: { Label(liveRemindMe, systemImage: "bell") }
+                Button { Task { await extras.remind(hit.programme, on: hit.channel) } } label: { Label(liveRemindMe, systemImage: Symbol.remindMe.name) }
             case .unavailable?, nil:
                 EmptyView()
             }
             Button { navigator.playLive(.init(channel: hit.channel)) } label: {
-                Label(liveWatchLabel(hit.channel, programme: hit.programme, now: now), systemImage: "play.fill")
+                Label(liveWatchLabel(hit.channel, programme: hit.programme, now: now), systemImage: Symbol.play.name)
             }
             .disabled(!actions.watch)
         }
@@ -414,7 +414,7 @@ private struct TVLiveSearchCard: View {
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if reminded && !onNow {
-                        Text("\(Image(systemName: "bell.fill"))").font(.system(size: 18)).foregroundStyle(Palette.ground)
+                        Text("\(Image(symbol: .reminderSet))").font(.system(size: 18)).foregroundStyle(Palette.ground)
                             .frame(width: 40, height: 40).background(Palette.gold, in: Circle()).padding(12)
                     }
                 }

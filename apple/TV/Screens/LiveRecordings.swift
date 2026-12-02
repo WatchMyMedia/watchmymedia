@@ -150,7 +150,7 @@ struct TVLiveRecordingsScreen: View {
                 .padding(.horizontal, TVLayout.gutter)
                 .padding(.bottom, 20)
                 if !recordings.available {
-                    TVEmptyState(systemImage: "record.circle", title: liveRecordingUnavailable, message: "Ask the server’s admin to turn recording on and allow your account.")
+                    TVEmptyState(systemImage: Symbol.recording.name, title: liveRecordingUnavailable, message: "Ask the server’s admin to turn recording on and allow your account.")
                         .padding(.top, 140)
                 } else if isEmpty {
                     TVRecordingsEmpty(openGuide: openGuide)
@@ -229,7 +229,7 @@ struct TVLiveRecordingsScreen: View {
             if let error = recordings.errors[section] {
                 HStack(spacing: 24) {
                     Text("\(liveRecordingsFailed(section)). \(error)").font(.tv(.body)).foregroundStyle(Palette.textSecondary)
-                    Button("Try again") { Task { await recordings.load(section, force: true) } }.buttonStyle(TVButtonStyle())
+                    Button { Task { await recordings.load(section, force: true) } } label: { TVTryAgain() }.buttonStyle(TVButtonStyle())
                 }
                 .padding(.horizontal, TVLayout.gutter)
                 .focusSection()
@@ -252,10 +252,12 @@ struct TVLiveRecordingsScreen: View {
             if item.recordings.count == 1 {
                 let actions = item.first.actions
                 if actions.cancel {
-                    Button(actions.cancelTitle) { Task { await recordings.cancel(item.first.mark, programmeID: item.first.programmeID) } }
+                    Button { Task { await recordings.cancel(item.first.mark, programmeID: item.first.programmeID) } } label: {
+                        Label(actions.cancelTitle, symbol: .stop)
+                    }
                 }
                 // Delete last, and it asks first.
-                if actions.delete { Button(liveDeleteRecording) { deleting = item.first } }
+                if actions.delete { Button { deleting = item.first } label: { Label(liveDeleteRecording, symbol: .delete) } }
             }
         }
         .accessibilityIdentifier("recording-\(item.id)")
@@ -361,13 +363,8 @@ private struct TVRecordingCard: View {
     @ViewBuilder private var tagView: some View {
         switch tag {
         case .recording?:
-            HStack(spacing: 8) {
-                Circle().fill(Color(hex: 0xFF4A3D)).frame(width: 14, height: 14)
-                Text("Recording")
-            }
-            .font(.tv(.caption2, .bold)).foregroundStyle(.white)
-            .padding(.horizontal, 12).frame(height: 38)
-            .background(Color(hex: 0x0A0A0B).opacity(0.82), in: RoundedRectangle(cornerRadius: 8))
+            // The one Recording mark: the word on red with its dot.
+            RecordingBadge(size: TVText.caption2.rawValue)
         case .when(let text)?:
             TVBadge(text)
         case .warning(let text)?:
@@ -407,7 +404,7 @@ private struct TVRecordingsEmpty: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Image(systemName: "record.circle").font(.system(size: 64, weight: .medium)).foregroundStyle(Palette.muted)
+            Image(symbol: .recording).font(.system(size: 64, weight: .medium)).foregroundStyle(Palette.muted)
                 .accessibilityHidden(true)
             Text("Nothing recorded yet").font(.tv(.title2)).foregroundStyle(Palette.text)
             Text("Choose a programme in the guide, then Record. It shows up here as soon as it starts.")
@@ -513,7 +510,7 @@ private struct TVRecordedEpisodes: View {
                             navigator.play(recording.playRequest(fromStart: recording.state == .recording))
                         }
                         .contextMenu {
-                            if recording.actions.delete { Button(liveDeleteRecording) { dismiss(); delete(recording) } }
+                            if recording.actions.delete { Button { dismiss(); delete(recording) } label: { Label(liveDeleteRecording, symbol: .delete) } }
                         }
                     }
                 }

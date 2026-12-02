@@ -456,7 +456,7 @@ private struct SettingsView: View {
         switch model.saveState(.signedInDevices) {
         case .saved(let line):
             let gone = model.lastSignOut?.result == .alreadyGone
-            Text(gone ? line : "✓ \(line)")
+            (gone ? Text(line) : Text.done(line))
                 .font(.system(size: 16)).foregroundStyle(Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 18)

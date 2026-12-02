@@ -201,7 +201,7 @@ struct PlaybackOptions: View {
             Note(text: TimingWords.saveForEveryoneLine)
         }
         if timing.savedForEveryone {
-            Text("\(Text("✓").foregroundStyle(Palette.gold).fontWeight(.bold)) \(TimingWords.savedForEveryone)")
+            Text.done(TimingWords.savedForEveryone)
                 .font(.tv(.caption2, .semibold))
                 .foregroundStyle(Palette.textSecondary)
                 .padding(.horizontal, 24)
@@ -311,7 +311,7 @@ private struct SoundPillLabel: View {
                 ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 22, height: 22)
             } else if chosen {
                 // In the words, so the focused button doesn't enlarge an image beside them.
-                Text("\(Image(systemName: "checkmark"))").font(.tv(.caption2, .bold))
+                Text("\(Image(symbol: .chosen))").font(.tv(.caption2, .bold))
             }
             Text(level.label)
         }
@@ -362,7 +362,7 @@ private struct TimingRow: View {
         ZStack {
             TimingStepper(value: timing.value, move: move, focused: $focused)
             HStack(spacing: 16) {
-                Text("\(Image(systemName: "chevron.left")) \(TimingWords.earlier)")
+                Text("\(Image(symbol: .earlier)) \(TimingWords.earlier)")
                     .font(.tv(.caption1, .semibold))
                     .foregroundStyle(focused ? Color(hex: 0x3A3A3F) : Palette.muted)
                     .frame(width: 170, alignment: .leading)
@@ -371,7 +371,7 @@ private struct TimingRow: View {
                     .foregroundStyle(focused ? Palette.ground : Palette.text)
                     .contentTransition(.numericText())
                     .frame(maxWidth: .infinity)
-                Text("\(TimingWords.later) \(Image(systemName: "chevron.right"))")
+                Text("\(TimingWords.later) \(Image(symbol: .later))")
                     .font(.tv(.caption1, .semibold))
                     .foregroundStyle(focused ? Color(hex: 0x3A3A3F) : Palette.muted)
                     .frame(width: 170, alignment: .trailing)
@@ -401,7 +401,7 @@ private struct MenuRow: View {
     var body: some View {
         HStack(spacing: 16) {
             if back {
-                Image(systemName: "chevron.left").font(.tv(.caption2, .bold)).accessibilityHidden(true)
+                Image(symbol: .back).font(.tv(.caption2, .bold)).accessibilityHidden(true)
             }
             Text(label.label).lineLimit(1).layoutPriority(1)
             Spacer(minLength: 12)
@@ -415,7 +415,7 @@ private struct MenuRow: View {
                     .truncationMode(.middle)
             }
             if chevron {
-                Image(systemName: "chevron.right").font(.tv(.caption2, .bold)).accessibilityHidden(true)
+                Image(symbol: .opensPage).font(.tv(.caption2, .bold)).accessibilityHidden(true)
             }
         }
     }
@@ -441,7 +441,7 @@ private struct MenuItemStyle: ButtonStyle {
         var body: some View {
             let pressed = configuration.isPressed && focused
             HStack(spacing: 16) {
-                Image(systemName: "checkmark")
+                Image(symbol: .chosen)
                     .font(.tv(.caption1, .bold))
                     .foregroundStyle(focused ? Palette.ground : Palette.gold)
                     .frame(width: 32)

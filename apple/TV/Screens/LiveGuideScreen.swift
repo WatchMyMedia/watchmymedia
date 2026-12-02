@@ -126,13 +126,15 @@ struct TVLiveGuideScreen: View {
         return HStack(spacing: 16) {
             if model.hasFavourites {
                 Button { if model.showingFavourites { model.showAll() } else { model.showFavourites() } } label: {
-                    Text("\(Image(systemName: "star.fill")) \(liveFavouritesTitle)")
+                    Text("\(Image(symbol: .favourited)) \(liveFavouritesTitle)")
                 }
                 .buttonStyle(TVChipStyle(selected: model.showingFavourites)).fixedSize()
                 .accessibilityAddTraits(model.showingFavourites ? .isSelected : [])
                 .accessibilityIdentifier("live-filter-favourites")
             }
-            Button(liveAllChannels) { model.showAll() }.buttonStyle(TVChipStyle(selected: model.showingAll)).fixedSize()
+            Button { model.showAll() } label: { Text("\(Image(symbol: .list)) \(liveAllChannels)") }
+                .buttonStyle(TVChipStyle(selected: model.showingAll)).fixedSize()
+                .accessibilityLabel(liveAllChannels)
                 .accessibilityAddTraits(model.showingAll ? .isSelected : [])
                 .accessibilityIdentifier("live-filter-all")
             ForEach(model.filters.prefix(max(8 - fixed, 0)), id: \.self) { filter in
@@ -146,7 +148,7 @@ struct TVLiveGuideScreen: View {
                         model.choose(day)
                     } label: {
                         if model.clock.calendar.isDate(day.date, inSameDayAs: model.start) {
-                            Label(day.title, systemImage: "checkmark")
+                            Label(day.title, symbol: .chosen)
                         } else {
                             Text(day.title)
                         }
@@ -159,17 +161,21 @@ struct TVLiveGuideScreen: View {
             .accessibilityLabel("Day")
             .accessibilityValue(model.days.first { model.clock.calendar.isDate($0.date, inSameDayAs: model.start) }?.title ?? model.dayLabel)
             .accessibilityIdentifier("live-guide-day")
-            Button(liveGoToChannel) { openGoTo() }
+            Button { openGoTo() } label: { Text("\(Image(symbol: .goToChannel)) \(liveGoToChannel)") }
                 .buttonStyle(TVChipStyle(selected: false)).fixedSize()
+                .accessibilityLabel(liveGoToChannel)
                 .accessibilityIdentifier("live-guide-goto")
             if extras.available {
-                Button(liveRemindersTitle) { navigator.open(.liveReminders) }
+                Button { navigator.open(.liveReminders) } label: { Text("\(Image(symbol: .remindMe)) \(liveRemindersTitle)") }
                     .buttonStyle(TVChipStyle(selected: false)).fixedSize()
+                    .accessibilityLabel(liveRemindersTitle)
                     .accessibilityIdentifier("live-guide-reminders")
             }
             if recordings.available {
-                Button("Recordings") { navigator.open(.liveRecordings) }
+                // Recording's mark is red wherever it is.
+                Button { navigator.open(.liveRecordings) } label: { Text("\(Text(Image(symbol: .recording)).foregroundStyle(Palette.liveText)) Recordings") }
                     .buttonStyle(TVChipStyle(selected: false)).fixedSize()
+                    .accessibilityLabel("Recordings")
                     .accessibilityIdentifier("live-guide-recordings")
             }
         }
@@ -199,7 +205,7 @@ struct TVLiveGuideScreen: View {
         } else if let error = model.error {
             TVGuideProblem(title: liveListingsFailedTitle, message: liveListingsFailed(error), retry: { await model.load() })
         } else if rows.isEmpty {
-            TVEmptyState(systemImage: "magnifyingglass", title: "No channels match", message: liveNoChannelMatches)
+            TVEmptyState(systemImage: Symbol.search.name, title: "No channels match", message: liveNoChannelMatches)
                 .padding(.top, 80)
         } else {
             VStack(alignment: .leading, spacing: 0) {
@@ -283,7 +289,7 @@ struct TVLiveGuideScreen: View {
                 Button { Task { await extras.toggleFavourite(row.channel) } } label: {
                     Label(liveFavouriteAction(favourite: favourite), systemImage: favourite ? "star.slash" : "star")
                 }
-                Button { navigator.playLive(.init(channel: row.channel)) } label: { Label("Watch \(row.channel.number)", systemImage: "play.fill") }
+                Button { navigator.playLive(.init(channel: row.channel)) } label: { Label("Watch \(row.channel.number)", systemImage: Symbol.play.name) }
             }
             .accessibilityLabel("Watch \(row.channel.number) \(row.channel.name)\(favourite ? ", favourite" : "")\(watched ? ", watching" : "")")
             .accessibilityIdentifier("live-channel-\(row.channel.number)")
@@ -472,12 +478,14 @@ private struct TVGuideCell: View, Equatable {
             let later = p.start > now
             Button { if later { open(p) } else { navigator.playLive(.init(channel: row.channel)) } } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text((cell.startsBefore ? "‹ " : "") + p.title)
+                    // Began before the guide's first hour: the earlier chevron before the title.
+                    (cell.startsBefore ? Text("\(Image(symbol: .earlier)) \(p.title)") : Text(p.title))
                         .font(.tv(.body, .semibold)).lineLimit(1)
                     HStack(spacing: 10) {
                         Text(clock.shortRange(p.start, p.end)).lineLimit(1)
-                        if p.isNew { Text("New").fontWeight(.bold).foregroundStyle(focused ? Color(hex: 0x7A5200) : Palette.gold) }
-                        if reminded { Text("\(Image(systemName: "bell.fill"))").foregroundStyle(focused ? Color(hex: 0x7A5200) : Palette.gold) }
+                        // New is the gold badge, as on cards.
+                        if p.isNew { NewBadge(size: TVText.caption2.rawValue * 0.85) }
+                        if reminded { Text("\(Image(symbol: .reminderSet))").foregroundStyle(focused ? Color(hex: 0x7A5200) : Palette.gold) }
                         if let mark, mark.state.marked { TVGuideRecordingMark(mark: mark, focused: focused) }
                     }
                     .font(.tv(.caption2))
@@ -520,15 +528,15 @@ private struct TVGuideCell: View, Equatable {
         switch actions.recording {
         case .marked?:
             if let cancel = actions.cancel {
-                Button(liveCancelRecordingTitle(cancel.state)) { Task { await recordings.cancel(cancel, programmeID: p.id) } }
+                Button { Task { await recordings.cancel(cancel, programmeID: p.id) } } label: { Label(liveCancelRecordingTitle(cancel.state), symbol: .stop) }
             }
         case .record(let rest, _, _)?:
-            Button(liveRecordTitle(rest: rest)) { Task { await recordings.record(p, options: .init()) } }
+            Button { Task { await recordings.record(p, options: .init()) } } label: { Label(liveRecordTitle(rest: rest), symbol: .recording) }
         case nil:
             EmptyView()
         }
         Button { navigator.playLive(.init(channel: row.channel)) } label: {
-            Label(liveWatchLabel(row.channel, programme: p, now: now), systemImage: "play.fill")
+            Label(liveWatchLabel(row.channel, programme: p, now: now), systemImage: Symbol.play.name)
         }
     }
 }
@@ -551,10 +559,17 @@ private struct TVGuideRecordingMark: View {
     let focused: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
-            Circle().fill(mark.state == .conflict ? Palette.warning : Color(hex: 0xFF4A3D)).frame(width: 12, height: 12)
-            Text(mark.state == .recording ? "Recording" : mark.state == .conflict ? "Won’t record" : "Will record")
-                .foregroundStyle(mark.state == .conflict ? (focused ? Color(hex: 0xA34A00) : Palette.warning) : focused ? Color.tvOnWhiteMuted : Palette.muted)
+        Group {
+            if mark.state == .recording {
+                // The one Recording mark: the word on red with its dot.
+                RecordingBadge(size: TVText.caption2.rawValue * 0.85)
+            } else {
+                HStack(spacing: 8) {
+                    Circle().fill(mark.state == .conflict ? Palette.warning : Color(hex: 0xFF4A3D)).frame(width: 12, height: 12)
+                    Text(mark.state == .conflict ? "Won’t record" : "Will record")
+                        .foregroundStyle(mark.state == .conflict ? (focused ? Color(hex: 0xA34A00) : Palette.warning) : focused ? Color.tvOnWhiteMuted : Palette.muted)
+                }
+            }
         }
         .accessibilityHidden(true)
     }
@@ -619,7 +634,7 @@ struct TVLiveChannelLabel: View {
                 HStack(spacing: 8) {
                     Text(channel.number).font(.tv(.callout, .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                     if favourite {
-                        Text("\(Image(systemName: "star.fill"))").font(.tv(.caption2)).foregroundStyle(focused ? Color(hex: 0xB7791F) : Palette.gold)
+                        Text("\(Image(symbol: .favourited))").font(.tv(.caption2)).foregroundStyle(focused ? Color(hex: 0xB7791F) : Palette.gold)
                             .accessibilityHidden(true)
                     }
                 }
@@ -712,7 +727,7 @@ struct TVGuideProblem: View {
             Text(title).font(.tv(.title2)).foregroundStyle(Palette.text)
             Text(message).font(.tv(.body)).foregroundStyle(Palette.textSecondary).frame(maxWidth: 860, alignment: .leading)
             HStack(spacing: 24) {
-                Button("Try again") { Task { await retry() } }
+                Button { Task { await retry() } } label: { TVTryAgain() }
                     .buttonStyle(TVButtonStyle(kind: .primary))
                     .focused($tryAgain)
                 if recordings.available {

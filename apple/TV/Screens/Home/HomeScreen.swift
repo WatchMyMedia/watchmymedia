@@ -391,7 +391,7 @@ private struct HomeRowScreen: View {
         services.library.imageURL(path, size: size, on: server)
     }
 
-    /// The focused channel on the Live TV row, the first with nothing focused yet; nil on Full guide.
+    /// The focused channel on the Live TV row, the first with nothing focused yet; nil on Guide.
     private func liveChannel() -> LiveChannel? {
         guard focusedChannel != TVLiveHomeRow.guideKey else { return nil }
         let channels = services.liveTV.channels.filter(\.available)
@@ -510,12 +510,12 @@ private struct HomeLeadScreen: View {
                 .accessibilityIdentifier("homeLeadCard")
                 .playPauseCard(.card(item)) { model.resume(item) }
                 .contextMenu {
-                    Button { model.resume(item) } label: { Label("Resume", systemImage: "play.fill") }
+                    Button { model.resume(item) } label: { Label("Resume", systemImage: Symbol.play.name) }
                     if let target = item.watchTarget {
                         WatchToggleButton(watched: false) { await model.setWatched(target, $0) }
                     }
                     if item.pageRoute != nil {
-                        Button { model.openPage(of: item) } label: { Label(item.pageLabel, systemImage: "info.circle") }
+                        Button { model.openPage(of: item) } label: { Label(item.pageLabel, systemImage: Symbol.info.name) }
                     }
                     if model.canRemoveFromContinueWatching {
                         Button { Task { await model.removeFromContinueWatching(item) } } label: { Label(removeFromContinueLabel, systemImage: "minus.circle") }
@@ -530,10 +530,10 @@ private struct HomeLeadScreen: View {
                 .playPauseCard(play.map(CardPlayPause.play) ?? .select) { model.openHero() }
                 .contextMenu {
                     if play != nil {
-                        Button { model.playHero() } label: { Label("Play", systemImage: "play.fill") }
+                        Button { model.playHero() } label: { Label("Play", systemImage: Symbol.play.name) }
                     }
                     if hero.pageRoute != nil {
-                        Button { model.openHero() } label: { Label(hero.pageLabel, systemImage: "info.circle") }
+                        Button { model.openHero() } label: { Label(hero.pageLabel, systemImage: Symbol.info.name) }
                     }
                 }
         }
@@ -900,7 +900,7 @@ private struct HomeProblem: View {
 
     var body: some View {
         HomeStatePage(
-            systemImage: "icloud.slash",
+            systemImage: Symbol.offline.name,
             title: TVHomeWords.failedTitle(serverName: services.servers.current?.server.name, message: message),
             message: TVHomeWords.failedMessage(message)
         ) {

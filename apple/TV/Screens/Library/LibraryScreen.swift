@@ -213,7 +213,7 @@ private struct LibraryView: View {
                 Text(line).font(.tv(.caption1)).foregroundStyle(Palette.muted).lineLimit(1)
                     .accessibilityIdentifier("library-other-servers")
                 if model.merged?.retryable != nil {
-                    Button("Try again") { Task { await model.retryOtherServer() } }
+                    Button { Task { await model.retryOtherServer() } } label: { TVTryAgain() }
                         .buttonStyle(TVChipStyle(selected: false))
                         .accessibilityIdentifier("library-other-servers-retry")
                 }
@@ -352,7 +352,7 @@ private struct LibraryView: View {
         if let error = model.moreError {
             VStack(spacing: 20) {
                 Text(error).font(.tv(.body)).foregroundStyle(Palette.textSecondary)
-                Button("Try again") { Task { await model.retryMore() } }.buttonStyle(TVButtonStyle())
+                Button { Task { await model.retryMore() } } label: { TVTryAgain() }.buttonStyle(TVButtonStyle())
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 100)

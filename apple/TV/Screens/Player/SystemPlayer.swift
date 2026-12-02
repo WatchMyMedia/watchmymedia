@@ -186,7 +186,7 @@ extension SystemPlayerBehavior where Action == TVPlayerAction {
             uiAction: { action in
                 UIAction(
                     title: action.title,
-                    image: action.kind == .nextEpisode ? UIImage(systemName: "forward.end.fill") : nil,
+                    image: action.symbol.flatMap { UIImage(systemName: $0.name) },
                     identifier: UIAction.Identifier("media.watchmy.player.\(action.kind.rawValue)")
                 ) { [weak model] _ in
                     model?.perform(action.kind)

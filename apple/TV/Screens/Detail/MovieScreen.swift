@@ -175,7 +175,7 @@ private struct MovieView: View {
                 Text(also).font(.tv(.caption1)).foregroundStyle(Palette.muted).accessibilityIdentifier("title-also-on")
             }
             if let recording = model.selectedVersion?.recording ?? movie.versions.first?.recording {
-                Text("\(Image(systemName: "record.circle")) \(recording.line())").font(.tv(.caption1)).foregroundStyle(Palette.liveText)
+                Text("\(Image(symbol: .recording)) \(recording.line())").font(.tv(.caption1)).foregroundStyle(Palette.liveText)
             }
             if !movie.overview.isEmpty {
                 Text(movie.overview)
@@ -190,7 +190,7 @@ private struct MovieView: View {
             buttons(movie).padding(.top, 10)
             // Where Trailer goes, while it has the focus; the line keeps its place so the page doesn't move.
             if let hint = trailerHint {
-                Text("\(Image(systemName: youTubeApp ? "arrow.up.right" : "qrcode")) \(hint)")
+                Text("\(Image(systemName: youTubeApp ? Symbol.opensOutside.name : "qrcode")) \(hint)")
                     .font(.tv(.caption1))
                     .foregroundStyle(Palette.muted)
                     .opacity(focus == .trailer ? 1 : 0)
@@ -213,29 +213,30 @@ private struct MovieView: View {
         return HStack(spacing: 20) {
             if !movie.versions.isEmpty {
                 Button { model.play() } label: {
-                    Text("\(Image(systemName: "play.fill")) \(model.resumable ? "Resume" : "Play")\(model.copies?.resumeFrom.map { " · \($0)" } ?? "")")
+                    Text("\(Image(symbol: .play)) \(model.resumable ? "Resume" : "Play")\(model.copies?.resumeFrom.map { " · \($0)" } ?? "")")
                 }
                 .buttonStyle(TVButtonStyle(kind: .primary))
                 .focused($focus, equals: .play)
                 .accessibilityLabel(model.playLabel)
                 // On two servers or more: the copy Play uses, which opens the versions grouped by server.
                 if model.offersCopies, let chosen = model.copies?.chosen {
-                    Button { panel = .copies } label: { Text("\(chosen.label) \(Image(systemName: "chevron.down"))") }
+                    Button { panel = .copies } label: { Text("\(chosen.label) \(Image(symbol: .opensList))") }
                         .buttonStyle(TVButtonStyle())
                         .focused($focus, equals: .chooser)
                         .accessibilityLabel("Plays \(chosen.label). Choose a version")
                         .accessibilityIdentifier("title-copies")
                 }
                 if model.resumable {
-                    Button("From the start") { model.play(fromStart: true) }
+                    Button { model.play(fromStart: true) } label: { Text("\(Image(symbol: .fromTheStart)) From the start") }
                         .buttonStyle(TVButtonStyle())
                         .focused($focus, equals: .fromStart)
+                        .accessibilityLabel("From the start")
                 }
             }
             if model.trailer != nil {
                 // With two or more, Trailer lists them all.
                 Button { if model.trailers.count > 1 { panel = .trailers } else { model.playTrailer(openApp: openYouTubeApp) } } label: {
-                    Text("\(Image(systemName: "film")) \(model.trailers.count > 1 ? "Trailers" : "Trailer")")
+                    Text("\(Image(symbol: .trailer)) \(model.trailers.count > 1 ? "Trailers" : "Trailer")")
                 }
                     .buttonStyle(TVButtonStyle())
                     .focused($focus, equals: .trailer)
@@ -248,9 +249,10 @@ private struct MovieView: View {
                 TVWatchlistButton(title: watchlist, said: movie.watchlists)
                     .focused($focus, equals: .watchlist)
             }
-            Button("More") { panel = .more }
+            Button { panel = .more } label: { Text("\(Image(symbol: .more)) More") }
                 .buttonStyle(TVButtonStyle())
                 .focused($focus, equals: .more)
+                .accessibilityLabel("More")
                 .accessibilityIdentifier("title-more")
         }
         // Across the page, so Up from the shelves comes back here.
@@ -512,15 +514,15 @@ private extension MoviePanels {
         switch row {
         case .version:
             // On two servers or more, Version opens the same versions grouped by server.
-            Button { go(model.offersCopies ? .copies : .version) } label: { TVRowLabel(title: "Version", value: model.offersCopies ? model.copies?.chosen?.label : version?.choiceLabel) }
+            Button { go(model.offersCopies ? .copies : .version) } label: { TVRowLabel(title: "Version", value: model.offersCopies ? model.copies?.chosen?.label : version?.choiceLabel, opens: true) }
                 .buttonStyle(TVListRowStyle())
                 .accessibilityIdentifier("title-version")
         case .sound:
-            Button { go(.sound) } label: { TVRowLabel(title: "Sound", value: version?.soundValue(model.tracks)) }
+            Button { go(.sound) } label: { TVRowLabel(title: "Sound", value: version?.soundValue(model.tracks), opens: true) }
                 .buttonStyle(TVListRowStyle())
                 .accessibilityIdentifier("title-sound")
         case .subtitles:
-            Button { go(.subtitles) } label: { TVRowLabel(title: "Subtitles", value: version?.subtitlesValue(model.tracks)) }
+            Button { go(.subtitles) } label: { TVRowLabel(title: "Subtitles", value: version?.subtitlesValue(model.tracks), opens: true) }
                 .buttonStyle(TVListRowStyle())
                 .accessibilityIdentifier("title-subtitles")
         case .watched:
@@ -530,11 +532,11 @@ private extension MoviePanels {
                 .disabled(model.busy)
                 .accessibilityIdentifier("title-watched")
         case .files:
-            Button { go(.files) } label: { TVRowLabel(title: "File details", value: "›") }
+            Button { go(.files) } label: { TVRowLabel(title: "File details", opens: true) }
                 .buttonStyle(TVListRowStyle())
                 .accessibilityIdentifier("title-file-details")
         case .report:
-            Button(action: report) { TVRowLabel(title: reportProblemTitle) }
+            Button(action: report) { TVRowLabel(title: reportProblemTitle, opens: true) }
                 .buttonStyle(TVListRowStyle())
         }
     }

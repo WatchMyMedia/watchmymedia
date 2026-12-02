@@ -141,7 +141,7 @@ struct TVTunerOffline: View {
             Text("The server can’t reach its antenna tuner. It may be unplugged or restarting. What you have recorded still plays.")
                 .font(.tv(.body)).foregroundStyle(Palette.textSecondary).frame(maxWidth: 860, alignment: .leading)
             HStack(spacing: 24) {
-                Button("Try again") { Task { await retry() } }
+                Button { Task { await retry() } } label: { TVTryAgain() }
                     .buttonStyle(TVButtonStyle(kind: .primary))
                     .focused($tryAgain)
                 if recordings.available {
@@ -190,7 +190,7 @@ struct TVLiveChannelCard: View {
 /// there are no files: with listings, the On now row; without, the
 /// channels. On Home's screens `counter` is "7 of 7" and `focusedChannel`
 /// receives the focused channel's id, or ``TVLiveHomeRow/guideKey`` on the
-/// All channels or Full guide card.
+/// All channels or Guide card.
 struct TVLiveHomeRow: View {
     private enum Focus: Hashable { case channel(String), all }
     var counter: String?
@@ -257,7 +257,7 @@ struct TVLiveHomeRow: View {
     }
 }
 
-/// The Full guide (or All channels) tile at the end of a Live TV row.
+/// The Guide (or All channels) tile at the end of a Live TV row.
 private struct LiveGuideTile: View {
     let title: String
     let line: String
@@ -281,7 +281,7 @@ private struct LiveGuideTile: View {
 
 /// Home's On now row: each channel's programme as a 16:9 card (its picture,
 /// the channel as a tag, how far it has got in gold), its title and when it
-/// ends; then Full guide. The words above the row are Home's.
+/// ends; then Guide. The words above the row are Home's.
 private struct TVLiveOnNowRow: View {
     private enum Focus: Hashable { case channel(String), guide }
     var counter: String?
@@ -315,7 +315,7 @@ private struct TVLiveOnNowRow: View {
                             .rowStartBump(first: channel.id == channels.first?.id) { bumps += 1 }
                             .accessibilityIdentifier("home-live-channel-\(channel.id)")
                         }
-                        Button { navigator.select(.liveTV) } label: { LiveGuideTile(title: "Full guide", line: "Every channel, today and later") }
+                        Button { navigator.select(.liveTV) } label: { LiveGuideTile(title: "Guide", line: "Every channel, today and later") }
                             .buttonStyle(TVLiveCardButtonStyle())
                             .focused($focused, equals: .guide)
                             .rowStartCard(Focus.guide, in: cards)
@@ -379,7 +379,7 @@ struct TVLiveOnNowCard: View {
             .frame(width: width, height: (width * 9 / 16).rounded())
             .overlay(alignment: .topLeading) { TVBadge("\(channel.number) \(channel.name)").padding(12) }
             .overlay(alignment: .topTrailing) {
-                Text("\(Image(systemName: "bell.fill")) \(LiveClock.device.time(reminder.start))")
+                Text("\(Image(symbol: .reminderSet)) \(LiveClock.device.time(reminder.start))")
                     .font(.tv(.caption2, .bold)).foregroundStyle(Palette.ground)
                     .padding(.horizontal, 12).frame(height: 38)
                     .background(Palette.gold, in: RoundedRectangle(cornerRadius: 8))

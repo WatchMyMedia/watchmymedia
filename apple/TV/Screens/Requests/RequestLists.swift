@@ -33,7 +33,7 @@ private struct MyRequestsView: View {
                 case .failed(let message):
                     TVErrorState(title: "Couldn't load your requests", message: message, retry: model.retry)
                 case .loaded(let list) where list.isEmpty:
-                    TVEmptyState(systemImage: "tray", title: "No requests yet", message: model.emptyMessage)
+                    TVEmptyState(systemImage: Symbol.requests.name, title: "No requests yet", message: model.emptyMessage)
                 case .loaded(let list):
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(list) { request in
@@ -158,7 +158,7 @@ private struct InboxView: View {
             }
         }
         if model.requestList.isEmpty && !model.viaSeerr {
-            TVEmptyState(systemImage: "tray", title: "Nothing to approve", message: "Requests from people who need approval wait here.")
+            TVEmptyState(systemImage: Symbol.requests.name, title: "Nothing to approve", message: "Requests from people who need approval wait here.")
         } else {
             ForEach(model.requestList) { request in
                 card {
