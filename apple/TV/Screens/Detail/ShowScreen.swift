@@ -217,7 +217,7 @@ private struct ShowPageView: View {
                     }
                 }
                 seasons.padding(.top, 38)
-                Text("\(Image(systemName: "chevron.down"))  \(belowLine(show))")
+                Text("\(Image(symbol: .opensList))  \(belowLine(show))")
                     .font(.tv(.caption1))
                     .foregroundStyle(Palette.muted)
                     .padding(.horizontal, TVLayout.gutter)
@@ -303,7 +303,7 @@ private struct ShowPageView: View {
                     .frame(maxWidth: 860, alignment: .leading)
             }
             if let recording = episode.versions.first?.recording {
-                Text("\(Image(systemName: "record.circle")) \(recording.line())").font(.tv(.caption1)).foregroundStyle(Palette.liveText)
+                Text("\(Image(symbol: .recording)) \(recording.line())").font(.tv(.caption1)).foregroundStyle(Palette.liveText)
             }
             if model.reason == .watchedItAll {
                 Text(watchedItAllLine).font(.tv(.caption1)).foregroundStyle(Palette.textSecondary)
@@ -328,7 +328,7 @@ private struct ShowPageView: View {
         return HStack(spacing: 20) {
             if model.canPlay(episode) {
                 Button { model.play() } label: {
-                    Text("\(Image(systemName: "play.fill")) \(resumes ? "Resume" : "Play")\(copies?.resumeFrom.map { " · \($0)" } ?? "")")
+                    Text("\(Image(symbol: .play)) \(resumes ? "Resume" : "Play")\(copies?.resumeFrom.map { " · \($0)" } ?? "")")
                 }
                 .buttonStyle(TVButtonStyle(kind: .primary))
                 .focused($focus, equals: .play)
@@ -336,19 +336,21 @@ private struct ShowPageView: View {
                 .accessibilityLabel(episode.pagePlayLabel ?? "Play")
                 // While the show is on two servers, the copy Play uses, for every episode, so the row doesn't move.
                 if model.showOnSeveralServers, let chosen = copies?.chosen {
-                    Button { panel = .episode(.copies) } label: { Text("\(chosen.label) \(Image(systemName: "chevron.down"))") }
+                    Button { panel = .episode(.copies) } label: { Text("\(chosen.label) \(Image(symbol: .opensList))") }
                         .buttonStyle(TVButtonStyle())
                         .focused($focus, equals: .chooser)
                         .accessibilityLabel("Plays \(chosen.label). Choose a version")
                         .accessibilityIdentifier("episode-copies")
                 }
                 if actions.fromStart || (copies?.resumeMs != nil && !episode.resumable) {
-                    Button("From the start") { model.play(fromStart: true) }
+                    Button { model.play(fromStart: true) } label: { Text("\(Image(symbol: .fromTheStart)) From the start") }
                         .buttonStyle(TVButtonStyle())
+                        .accessibilityLabel("From the start")
                 }
                 if episode.playable {
-                    Button("More") { panel = .episode(.more) }
+                    Button { panel = .episode(.more) } label: { Text("\(Image(symbol: .more)) More") }
                         .buttonStyle(TVButtonStyle())
+                        .accessibilityLabel("More")
                         .focused($focus, equals: .more)
                         .disabled(model.busy)
                         .accessibilityIdentifier("episode-more")
@@ -359,7 +361,7 @@ private struct ShowPageView: View {
                         .buttonStyle(TVButtonStyle(kind: .primary))
                         .focused($focus, equals: .play)
                 } else if model.seasonRequested {
-                    Text("\(Image(systemName: "checkmark")) Requested")
+                    Text("\(Image(symbol: .chosen)) Requested")
                         .font(.tv(.body, .semibold))
                         .foregroundStyle(Palette.muted)
                         .padding(.horizontal, 40)
@@ -427,7 +429,7 @@ private struct ShowPageView: View {
         case .failed(let message):
             VStack(alignment: .leading, spacing: 20) {
                 Text(message).font(.tv(.body)).foregroundStyle(Palette.textSecondary)
-                Button("Try again") { Task { await model.retrySeason() } }.buttonStyle(TVButtonStyle())
+                Button { Task { await model.retrySeason() } } label: { TVTryAgain() }.buttonStyle(TVButtonStyle())
             }
             .padding(.horizontal, TVLayout.gutter)
             .frame(maxWidth: .infinity, minHeight: 260, alignment: .leading)
@@ -591,7 +593,7 @@ private struct SeasonTabs: View, Equatable {
                     let detail = season.tvTabDetail(missingShown: missingShown)
                     Button { Task { await model.selectSeason(season.number) } } label: {
                         if season.allWatched && detail == nil {
-                            Text("\(Text(Image(systemName: "checkmark")).foregroundStyle(Color(hex: 0x7AD492))) \(season.chipName)")
+                            Text("\(Text(Image(symbol: .watched)).foregroundStyle(Palette.gold)) \(season.chipName)")
                         } else {
                             Text([season.chipName, detail].compactMap { $0 }.joined(separator: " · "))
                         }
@@ -667,7 +669,7 @@ private struct AboutShow: View, Equatable {
                 if canFollow {
                     // The icon inside the Text: a focused button lifts an Image of its own (apple/AGENTS.md).
                     Button { Task { await follows.toggle(show) } } label: {
-                        Text("\(Image(systemName: following ? "bell.fill" : "bell"))  \(NewEpisodeWords.bell(following: following))")
+                        Text("\(Image(symbol: following ? .reminderSet : .remindMe))  \(NewEpisodeWords.bell(following: following))")
                     }
                     .buttonStyle(TVButtonStyle(kind: following ? .goldText : .secondary))
                     .focused(focus, equals: .bell)
@@ -679,8 +681,9 @@ private struct AboutShow: View, Equatable {
                         .focused(focus, equals: .watchlist)
                 }
                 if hasMore {
-                    Button("More", action: openMore)
+                    Button(action: openMore) { Text("\(Image(symbol: .more)) More") }
                         .buttonStyle(TVButtonStyle())
+                        .accessibilityLabel("More")
                         .focused(focus, equals: .aboutMore)
                         .accessibilityIdentifier("show-more")
                 }
@@ -695,7 +698,7 @@ private struct AboutShow: View, Equatable {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("show-notify-failed")
             } else if canFollow && bellFocused {
-                Text("\(Image(systemName: "info.circle"))  \(NewEpisodeWords.tvLine)")
+                Text("\(Image(symbol: .info))  \(NewEpisodeWords.tvLine)")
                     .font(.tv(.caption1))
                     .foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("show-notify-line")
@@ -766,7 +769,7 @@ private struct ShowPanels: View {
             Button {
                 go(nil)
                 model.requestMissingSeasons()
-            } label: { TVRowLabel(title: "Request missing seasons") }
+            } label: { TVRowLabel(title: "Request missing seasons", opens: true) }
             .buttonStyle(TVListRowStyle())
         case .showMissing:
             Button { Task { await model.setShowMissing(!model.showMissing) } } label: {
@@ -887,11 +890,11 @@ private struct ShowPanels: View {
                 .buttonStyle(TVListRowStyle())
             }
         case .sound:
-            Button { go(.episode(.sound)) } label: { TVRowLabel(title: "Sound", value: episode.versions.first?.soundValue(model.tracks)) }
+            Button { go(.episode(.sound)) } label: { TVRowLabel(title: "Sound", value: episode.versions.first?.soundValue(model.tracks), opens: true) }
                 .buttonStyle(TVListRowStyle())
                 .accessibilityIdentifier("title-sound")
         case .subtitles:
-            Button { go(.episode(.subtitles)) } label: { TVRowLabel(title: "Subtitles", value: episode.versions.first?.subtitlesValue(model.tracks)) }
+            Button { go(.episode(.subtitles)) } label: { TVRowLabel(title: "Subtitles", value: episode.versions.first?.subtitlesValue(model.tracks), opens: true) }
                 .buttonStyle(TVListRowStyle())
                 .accessibilityIdentifier("title-subtitles")
         case .watched:
@@ -901,20 +904,20 @@ private struct ShowPanels: View {
             .disabled(model.busy)
             .accessibilityIdentifier("episodeWatchToggle")
         case .files:
-            Button { go(.episode(.files)) } label: { TVRowLabel(title: "File details", value: "›") }
+            Button { go(.episode(.files)) } label: { TVRowLabel(title: "File details", opens: true) }
                 .buttonStyle(TVListRowStyle())
                 .accessibilityIdentifier("title-file-details")
         case .report:
             Button {
                 go(nil)
                 model.reportProblem()
-            } label: { TVRowLabel(title: reportProblemTitle) }
+            } label: { TVRowLabel(title: reportProblemTitle, opens: true) }
             .buttonStyle(TVListRowStyle())
         case .replace:
             Button {
                 go(nil)
                 model.askReplace()
-            } label: { TVRowLabel(title: "Replace file") }
+            } label: { TVRowLabel(title: "Replace file", opens: true) }
             .buttonStyle(TVListRowStyle())
         case .delete:
             Button {
@@ -986,7 +989,7 @@ private struct EpisodeDialogView: View {
                     .focused($cancelFocused)
                 if let confirm = dialog.confirm {
                     Button(action: onConfirm) {
-                        Text("\(Image(systemName: dialog.kind == .delete ? "trash" : "arrow.triangle.2.circlepath")) \(confirm)")
+                        Text("\(Image(symbol: dialog.kind == .delete ? .delete : .replace)) \(confirm)")
                     }
                     .buttonStyle(TVButtonStyle(kind: .danger))
                     .disabled(busy)
@@ -1012,13 +1015,13 @@ private struct EpisodeDialogView: View {
 
     @ViewBuilder private var icon: some View {
         if dialog.kind == .cantDelete {
-            Image(systemName: "exclamationmark.triangle")
+            Image(symbol: .warning)
                 .font(.system(size: 52, weight: .semibold))
                 .foregroundStyle(Palette.ground)
                 .frame(width: 112, height: 112)
                 .background(Palette.warning, in: Circle())
         } else {
-            Image(systemName: dialog.kind == .delete ? "trash" : "arrow.triangle.2.circlepath")
+            Image(symbol: dialog.kind == .delete ? .delete : .replace)
                 .font(.system(size: 48))
                 .foregroundStyle(Color(hex: 0xFCA5A5))
                 .frame(width: 112, height: 112)

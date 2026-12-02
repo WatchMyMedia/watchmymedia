@@ -16,7 +16,7 @@ struct OnServerPage<Content: View>: View {
             content().environment(scoped)
         } else {
             let words = OneCardWords.unavailable(OneCardWords.name(of: serverID, in: services.servers))
-            TVEmptyState(systemImage: "server.rack", title: words.title, message: words.message)
+            TVEmptyState(systemImage: Symbol.servers.name, title: words.title, message: words.message)
         }
     }
 }

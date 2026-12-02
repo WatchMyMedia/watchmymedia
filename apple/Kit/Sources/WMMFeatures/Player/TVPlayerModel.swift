@@ -41,6 +41,16 @@ public struct TVPlayerAction: Hashable, Sendable, Identifiable {
     }
 
     public static let nextEpisode = TVPlayerAction(kind: .nextEpisode, title: "Next Episode")
+
+    /// The picture the system draws on the button: Next Episode's and Go
+    /// live's, as Live TV's actions have theirs; Skip is the system's own words.
+    public var symbol: Symbol? {
+        switch kind {
+        case .nextEpisode: .nextEpisode
+        case .goToNow: .goLive
+        case .skip: nil
+        }
+    }
 }
 
 /// The Apple TV player screen's state around a ``PlaybackController``. The
@@ -183,7 +193,8 @@ public final class TVPlayerModel {
     /// and pause for as long as it showed.
     public var transportBarActions: [TVPlayerAction] {
         guard videoTakesInput else { return [] }
-        if state.showsGoToNow { return [.init(kind: .goToNow, title: "Go to now")] }
+        // A recording still being made: Go live, as Live TV names it.
+        if state.showsGoToNow { return [.init(kind: .goToNow, title: "Go live")] }
         return state.nextEpisode != nil ? [.nextEpisode] : []
     }
 

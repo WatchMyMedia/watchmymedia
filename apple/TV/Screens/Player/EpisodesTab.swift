@@ -34,7 +34,7 @@ struct EpisodesTab: View {
             case .failed(let message):
                 HStack(spacing: 24) {
                     Text(message).font(.tv(.body)).foregroundStyle(Palette.textSecondary)
-                    Button("Try again") { Task { await episodes.retry() } }
+                    Button { Task { await episodes.retry() } } label: { TVTryAgain() }
                         .buttonStyle(TVButtonStyle(kind: .primary))
                         .accessibilityIdentifier("player-episodes-retry")
                 }

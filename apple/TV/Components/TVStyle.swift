@@ -244,7 +244,7 @@ struct ChipMenuLabel: View {
     let title: String
 
     var body: some View {
-        Text("\(title)  \(Text(Image(systemName: "chevron.down")).font(.tv(.caption2, .bold)))")
+        Text("\(title)  \(Text(Image(symbol: .opensList)).font(.tv(.caption2, .bold)))")
             .font(.tv(.body, .semibold))
             .fixedSize()
     }
@@ -273,7 +273,7 @@ struct TVListRowStyle: ButtonStyle {
             let pressed = configuration.isPressed && focused
             HStack(spacing: 18) {
                 if let checked {
-                    Image(systemName: "checkmark")
+                    Image(symbol: .chosen)
                         .font(.tv(.caption1, .bold))
                         .foregroundStyle(focused ? Palette.ground : Palette.gold)
                         .frame(width: 32)
@@ -310,6 +310,8 @@ struct TVRowLabel: View {
     var value: String?
     /// The line in orange: something to notice (a clash, "Won't record").
     var warns = false
+    /// The row opens a list or page of its own: it ends in the chevron symbol.
+    var opens = false
     @Environment(\.tvRowFocused) private var focused
 
     var body: some View {
@@ -324,12 +326,21 @@ struct TVRowLabel: View {
                 }
             }
             Spacer(minLength: 0)
-            if let value {
-                Text(value)
+            if value != nil || opens {
+                trailing
                     .font(.tv(.caption1))
                     .foregroundStyle(focused ? Color.tvOnWhiteMuted : Palette.muted)
                     .lineLimit(1)
             }
+        }
+    }
+
+    /// The value, then the chevron inside the text, so it grows with the row's focus.
+    private var trailing: Text {
+        switch (value, opens) {
+        case (let value?, true): Text("\(value)  \(Image(symbol: .opensPage))")
+        case (let value?, false): Text(value)
+        default: Text(Image(symbol: .opensPage))
         }
     }
 }
@@ -679,10 +690,16 @@ struct TVErrorState: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
+            // A failure's one picture, as an empty screen has its own.
+            Image(symbol: .warning)
+                .font(.system(size: 56, weight: .medium))
+                .foregroundStyle(Palette.muted)
+                .accessibilityHidden(true)
             Text(title).font(.tv(.title2)).foregroundStyle(Palette.text)
             Text(message).font(.tv(.body)).foregroundStyle(Palette.textSecondary).frame(maxWidth: 860, alignment: .leading)
             if let retry {
-                Button("Try again") { Task { await retry() } }
+                // The arrow inside the text, so it grows with the button's focus.
+                Button { Task { await retry() } } label: { TVTryAgain() }
                     .buttonStyle(TVButtonStyle(kind: .primary))
                     .padding(.top, 16)
             }
@@ -690,6 +707,14 @@ struct TVErrorState: View {
         .padding(.horizontal, TVLayout.gutter)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .focusSection()
+    }
+}
+
+/// Try again with its arrow inside the words, so it grows with the button's
+/// focus; read as "Try again".
+struct TVTryAgain: View {
+    var body: some View {
+        Text("\(Image(symbol: .tryAgain)) \(Symbol.tryAgainTitle)").accessibilityLabel(Symbol.tryAgainTitle)
     }
 }
 

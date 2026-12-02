@@ -178,12 +178,12 @@ struct TVRowCards {
         .accessibilityHint(resumesPlayingHint)
         .playPauseCard(.card(item)) { actions.resume(item) }
         .contextMenu {
-            Button { actions.resume(item) } label: { Label("Resume", systemImage: "play.fill") }
+            Button { actions.resume(item) } label: { Label("Resume", systemImage: Symbol.play.name) }
             if let target = item.watchTarget {
                 WatchToggleButton(watched: false) { await actions.setWatched(target, $0) }
             }
             if item.pageRoute != nil {
-                Button { actions.openPage(item) } label: { Label(item.pageLabel, systemImage: "info.circle") }
+                Button { actions.openPage(item) } label: { Label(item.pageLabel, systemImage: Symbol.info.name) }
             }
             if let remove = actions.removeFromContinue {
                 Button { Task { await remove(item) } } label: { Label(removeFromContinueLabel, systemImage: "minus.circle") }
@@ -212,7 +212,7 @@ struct TVRowCards {
         .playPauseCard(.card(episode)) { actions.openEpisode(episode) }
         .contextMenu {
             if episode.playRequest != nil {
-                Button { actions.playEpisode(episode) } label: { Label("Play", systemImage: "play.fill") }
+                Button { actions.playEpisode(episode) } label: { Label("Play", systemImage: Symbol.play.name) }
             }
             WatchToggleButton(watched: episode.watched) { await actions.setWatched(episode.watchTarget, $0) }
         }
@@ -290,7 +290,7 @@ private struct ServerTile: View {
                 if !retry { ProgressView().tint(Palette.muted) }
                 Text(words).font(.tv(.caption1)).foregroundStyle(focused ? Palette.ground : Palette.textSecondary)
                 if retry {
-                    Text("Try again").font(.tv(.caption1, .semibold)).foregroundStyle(focused ? Palette.ground : Palette.gold)
+                    Text("\(Image(symbol: .tryAgain)) \(Symbol.tryAgainTitle)").font(.tv(.caption1, .semibold)).foregroundStyle(focused ? Palette.ground : Palette.gold)
                 }
             }
             .lineLimit(4)
@@ -355,7 +355,7 @@ struct TVEditRowsButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) { Text("\(Image(systemName: "slider.horizontal.3")) Edit rows") }
+        Button(action: action) { Text("\(Image(symbol: .edit)) Edit rows") }
             .buttonStyle(TVButtonStyle())
             .accessibilityIdentifier("editRows")
     }

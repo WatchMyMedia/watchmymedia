@@ -258,7 +258,7 @@ private struct ServerRowLabel: View {
             Group {
                 switch row.state {
                 case .current:
-                    Text("\(Image(systemName: "checkmark")) \(ServersWords.current)")
+                    Text("\(Image(symbol: .chosen)) \(ServersWords.current)")
                         .foregroundStyle(focused ? Palette.ground : Palette.gold)
                 case .switching:
                     HStack(spacing: 14) {
@@ -286,7 +286,7 @@ struct ServerNoteBanner: View {
 
     var body: some View {
         HStack(spacing: 20) {
-            Image(systemName: "server.rack")
+            Image(symbol: .servers)
                 .font(.tv(.body, .semibold))
                 .foregroundStyle(Palette.gold)
                 .frame(width: 64, height: 64)

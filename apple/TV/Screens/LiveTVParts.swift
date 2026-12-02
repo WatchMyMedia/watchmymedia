@@ -61,11 +61,13 @@ struct TVSheetRow: View {
     var warns = false
     /// A red dot before the title: Record.
     var recordDot = false
+    /// The picture before the title, inside its text so it grows with the focus.
+    var symbol: Symbol?
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            RowContent(title: title, value: value, line: line, warns: warns, recordDot: recordDot)
+            RowContent(title: title, value: value, line: line, warns: warns, recordDot: recordDot, symbol: symbol)
         }
         .buttonStyle(TVListRowStyle())
     }
@@ -76,13 +78,14 @@ struct TVSheetRow: View {
         let line: String?
         let warns: Bool
         let recordDot: Bool
+        let symbol: Symbol?
         @Environment(\.tvRowFocused) private var focused
 
         var body: some View {
             HStack(spacing: 16) {
                 if recordDot { Circle().fill(Color(hex: 0xFF4A3D)).frame(width: 14, height: 14) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).lineLimit(2)
+                    (symbol.map { Text("\(Image(symbol: $0))  \(title)") } ?? Text(title)).lineLimit(2)
                     if let line {
                         Text(line).font(.tv(.caption2)).foregroundStyle(focused ? Color.tvOnWhiteMuted : Palette.muted).lineLimit(2)
                     }

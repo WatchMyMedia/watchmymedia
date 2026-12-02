@@ -30,7 +30,7 @@ struct TrailerCodePanel: View {
                     .lineSpacing(6)
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("\(Image(systemName: "film")) \(trailer.name)")
+                Text("\(Image(symbol: .trailer)) \(trailer.name)")
                     .font(.tv(.caption2))
                     .foregroundStyle(Palette.muted)
                 Button("Done", action: onClose)

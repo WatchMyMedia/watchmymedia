@@ -29,7 +29,8 @@ struct UpNextCard: View {
                 Text(next.title).font(.tv(.callout)).foregroundStyle(Palette.text).lineLimit(2)
                 Text(next.tvMeta).font(.tv(.caption1)).foregroundStyle(Palette.textSecondary)
                 HStack(spacing: 16) {
-                    Button(action: onPlay) { Text(prompt.tvButtonLabel).monospacedDigit() }
+                    Button(action: onPlay) { Text("\(Image(symbol: .play)) \(prompt.tvButtonLabel)").monospacedDigit() }
+                    .accessibilityLabel(prompt.tvButtonLabel)
                     .buttonStyle(CountdownButtonStyle(progress: prompt.countdownProgress))
                     .focused($focus, equals: .play)
                     Button("Watch credits", action: onWatchCredits)
@@ -110,12 +111,13 @@ struct StillWatchingPrompt: View {
                 Text(title).font(.tv(.body)).foregroundStyle(Palette.textSecondary).lineLimit(2)
             }
             HStack(spacing: 20) {
-                Button { onAnswer(true) } label: { Text("\(Image(systemName: "play.fill")) Keep watching") }
+                Button { onAnswer(true) } label: { Text("\(Image(symbol: .play)) Keep watching") }
                     .buttonStyle(TVButtonStyle(kind: .primary))
                     .focused($focus, equals: true)
                     .accessibilityLabel("Keep watching")
-                Button("Stop") { onAnswer(false) }
+                Button { onAnswer(false) } label: { Text("\(Image(symbol: .stop)) Stop") }
                     .buttonStyle(TVButtonStyle())
+                    .accessibilityLabel("Stop")
                     .focused($focus, equals: false)
             }
             .padding(.top, 12)
@@ -195,7 +197,7 @@ struct PlayerEndState: View {
                     .buttonStyle(TVButtonStyle(kind: .primary))
                     .focused($focus, equals: .primary)
             case .failed(_, let lower, let details):
-                Button("Try again", action: onRetry)
+                Button(action: onRetry) { TVTryAgain() }
                     .buttonStyle(TVButtonStyle(kind: .primary))
                     .focused($focus, equals: .primary)
                 if let lower {

@@ -50,11 +50,20 @@ enum RowNote: Equatable {
         }
     }
 
+    /// The words, said by VoiceOver.
     var text: String {
         switch self {
         case .saving: "Saving…"
-        case .saved(let line): "✓ \(line)"
+        case .saved(let line): line
         case .failed(let reason): reason
+        }
+    }
+
+    /// As drawn: Saved's tick is the symbol before the words.
+    var label: Text {
+        switch self {
+        case .saved(let line): Text.done(line)
+        default: Text(text)
         }
     }
 }
@@ -78,8 +87,8 @@ struct SettingsRow<Accessory: View>: View {
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(red ? (focused ? Color.tvDanger : redText) : focused ? Palette.ground : Palette.text)
                     .lineLimit(1)
-                if let line = note?.text ?? detail {
-                    Text(line)
+                if let line = note?.label ?? detail.map({ Text($0) }) {
+                    line
                         .font(.system(size: 16))
                         .lineSpacing(2)
                         .foregroundStyle(lineColor)
@@ -115,7 +124,7 @@ struct RowValue: View {
     var body: some View {
         HStack(spacing: 8) {
             if let text { Text(text) }
-            if chevron { Image(systemName: "chevron.right").font(.system(size: 17, weight: .bold)) }
+            if chevron { Image(symbol: .opensPage).font(.system(size: 17, weight: .bold)) }
         }
     }
 }
@@ -407,7 +416,7 @@ struct TVStepsBar: View {
                 let done = step.done.contains(index + 1)
                 let now = index + 1 == step.number && !done
                 HStack(spacing: 10) {
-                    Text(done ? "✓" : "\(index + 1)")
+                    (done ? Text(Image(symbol: .chosen)) : Text("\(index + 1)"))
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(now ? Palette.ground : done ? Palette.gold : Palette.textSecondary)
                         .frame(width: 34, height: 34)

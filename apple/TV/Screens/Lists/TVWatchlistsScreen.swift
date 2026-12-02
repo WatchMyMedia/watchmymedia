@@ -32,7 +32,7 @@ struct TVWatchlistsScreen: View {
                 }
                 if watchlists.loaded && watchlists.lists.isEmpty {
                     VStack(spacing: 30) {
-                        TVEmptyState(systemImage: "bookmark", title: WatchlistWords.noneTitle, message: WatchlistWords.noneMessage)
+                        TVEmptyState(systemImage: Symbol.watchlist.name, title: WatchlistWords.noneTitle, message: WatchlistWords.noneMessage)
                         newButton
                     }
                     .padding(.top, 60)
@@ -101,7 +101,7 @@ private struct NewTile: View {
                     .fill(focused ? Palette.text : .white.opacity(0.06))
                     .frame(width: 400, height: 225)
                     .overlay {
-                        Image(systemName: "bookmark")
+                        Image(symbol: .watchlist)
                             .font(.system(size: 64, weight: .medium))
                             .foregroundStyle(focused ? Palette.ground : Palette.gold)
                             .overlay(alignment: .bottomTrailing) {

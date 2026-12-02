@@ -74,7 +74,7 @@ private struct ServerPickerContent: View {
                         ForEach(model.remembered) { row in
                             serverButton(row)
                                 .contextMenu {
-                                    Button("Forget", role: .destructive) { Task { await model.forget(row) } }
+                                    Button(role: .destructive) { Task { await model.forget(row) } } label: { Label("Forget", symbol: .delete) }
                                 }
                         }
                         if let error = model.error { WarningLine(text: error) }
@@ -200,7 +200,7 @@ private struct ServerChoiceLabel: View {
             if connecting {
                 TVSpinner().tint(focused ? Palette.ground : Palette.text)
             } else if row.current {
-                Text("\(Image(systemName: "checkmark")) \(TVServerPickerWords.inUse)")
+                Text("\(Image(symbol: .chosen)) \(TVServerPickerWords.inUse)")
                     .font(.tv(.caption1, .semibold))
                     .foregroundStyle(focused ? Palette.ground : Palette.gold)
             }

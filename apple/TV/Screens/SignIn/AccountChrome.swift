@@ -46,7 +46,7 @@ struct WarningLine: View {
     let text: String
 
     var body: some View {
-        Label(text, systemImage: "exclamationmark.circle.fill")
+        Label(text, systemImage: Symbol.warning.name)
             .font(.tv(.caption1))
             .foregroundStyle(Palette.warning)
             .fixedSize(horizontal: false, vertical: true)

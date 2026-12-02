@@ -122,7 +122,7 @@ struct TVWatchlistPicker: View {
                         Text(limit).font(.tv(.caption1)).foregroundStyle(Palette.muted).padding(.horizontal, 28)
                     } else {
                         Button { picker.startNaming() } label: {
-                            Text("\(Image(systemName: "bookmark"))  \(WatchlistWords.newWatchlistRow)")
+                            Text("\(Image(symbol: .watchlist))  \(WatchlistWords.newWatchlistRow)")
                         }
                         .buttonStyle(TVListRowStyle())
                         .focused($focus, equals: .new)
@@ -177,7 +177,7 @@ struct TVWatchlistPicker: View {
                 .fill(on ? Palette.gold : .clear)
                 .strokeBorder(on ? Palette.gold : (focused ? Palette.ground : Palette.faint), lineWidth: 2)
                 .frame(width: 40, height: 40)
-                .overlay { if on { Image(systemName: "checkmark").font(.tv(.caption2, .bold)).foregroundStyle(Palette.ground) } }
+                .overlay { if on { Image(symbol: .chosen).font(.tv(.caption2, .bold)).foregroundStyle(Palette.ground) } }
                 .accessibilityHidden(true)
         }
     }

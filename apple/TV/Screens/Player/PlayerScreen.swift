@@ -220,7 +220,7 @@ struct VideoOverlay: View {
             }
 
             if bar, state.growing != nil {
-                Text("\(Image(systemName: "record.circle")) Recording")
+                Text("\(Image(symbol: .recording)) Recording")
                     .font(.tv(.caption1, .bold))
                     .foregroundStyle(Palette.liveText)
                     .padding(.top, TVLayout.safeTop)

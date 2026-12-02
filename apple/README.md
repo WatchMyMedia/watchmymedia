@@ -1721,7 +1721,11 @@ brand views and the QR code in `WMMUI`. The two targets share no files.
   go, gives the row a small bump, with the panel's hint offering only Right
   there. A row that isn't a `ShelfRow` (the Live TV rows, the show page's
   episodes) puts `rowStartCard` on its cards and the modifier on its
-  `ScrollView`. Secondary actions are a long-press `contextMenu`.
+  `ScrollView`. Secondary actions are a long-press `contextMenu`, with a
+  picture on every item. A picture on a button sits inside its `Text`, so it
+  grows with the focus; a row that opens a list or a page ends in the chevron
+  symbol (`TVRowLabel(opens:)`), and the tabs, Settings' rows and a panel's
+  Delete stay words.
 - **Tests**: Swift Testing. Run `make apple-test` before handing work back,
   `make apple-test-sim` when the iPhone app or anything UIKit changed, and
   `make apple-tv-test-sim` when the Apple TV app did.

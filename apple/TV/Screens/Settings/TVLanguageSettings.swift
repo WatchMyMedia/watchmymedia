@@ -25,7 +25,7 @@ struct TVLanguageSettings: View {
                 .focusSection()
                 if model.foreignAudioNotice {
                     HStack(spacing: 16) {
-                        Text("\(Image(systemName: "info.circle"))").foregroundStyle(Palette.gold)
+                        Text("\(Image(symbol: .info))").foregroundStyle(Palette.gold)
                         Text("Subtitles now start when the audio isn’t in your languages. You can change this under Starting subtitles.")
                     }
                     .font(.system(size: 23))
@@ -67,7 +67,7 @@ struct TVLanguageSettings: View {
                             ForEach(model.subtitleChoices, id: \.self) { choice in
                                 Button { Task { await model.setSubtitleChoice(choice) } } label: {
                                     if model.subtitleChoice == choice {
-                                        Label { Text(choice.label); Text(choice.line) } icon: { Image(systemName: "checkmark") }
+                                        Label { Text(choice.label); Text(choice.line) } icon: { Image(symbol: .chosen) }
                                     } else {
                                         Text(choice.label)
                                         Text(choice.line)
@@ -157,7 +157,7 @@ struct TVLanguageSettings: View {
     /// How the column's last change went: Saving, Saved and what it did, or why it couldn't.
     @ViewBuilder private func note(_ key: SettingKey) -> some View {
         if let note = RowNote(model.saveState(key)) {
-            Text(note.text)
+            note.label
                 .font(.system(size: 21))
                 .foregroundStyle({ if case .failed = note { Palette.warning } else { Palette.textSecondary } }())
                 .fixedSize(horizontal: false, vertical: true)
@@ -210,7 +210,7 @@ struct TVLanguageSettings: View {
     /// Add language opens the names in a grid; at 16 it is off and the line under it says why.
     @ViewBuilder private func addLanguage(_ list: LanguageList) -> some View {
         Button { adding = AddingLanguage(list: list) } label: {
-            Text("\(Image(systemName: "plus")) Add language")
+            Text("\(Image(symbol: .add)) Add language")
                 .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
         }
         .disabled(!model.canAdd(to: list))

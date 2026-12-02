@@ -84,7 +84,7 @@ private struct TVRowEditorView: View {
                 Text(entry.title).font(.system(size: 24, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(1)
                 Text(model.line(entry)).font(.system(size: 18)).foregroundStyle(Palette.muted).lineLimit(1)
                 if let note = entry.notShownLine {
-                    Text("\(Image(systemName: "info.circle")) \(note)").font(.system(size: 17)).foregroundStyle(Palette.textSecondary)
+                    Text("\(Image(symbol: .info)) \(note)").font(.system(size: 17)).foregroundStyle(Palette.textSecondary)
                 }
             }
             .opacity(entry.hidden ? 0.45 : 1)
@@ -161,7 +161,7 @@ private struct TVRowEditorView: View {
                 Text(listsMadeOnTheWeb)
             }
         } label: {
-            Text("\(Image(systemName: "plus")) Add a row")
+            Text("\(Image(symbol: .add)) Add a row")
                 .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
         }
         .buttonStyle(TVButtonStyle(height: 76, fontSize: 23))

@@ -72,7 +72,7 @@ private struct TVMediaListView: View {
                     .focusSection()
                     if model.isWatchlist { watchlistControls }
                     if model.isWatchlist && model.countsLine == nil {
-                        TVEmptyState(systemImage: "bookmark", title: WatchlistWords.emptyTitle, message: WatchlistWords.emptyMessage).padding(.top, 40)
+                        TVEmptyState(systemImage: Symbol.watchlist.name, title: WatchlistWords.emptyTitle, message: WatchlistWords.emptyMessage).padding(.top, 40)
                     } else {
                         LazyVGrid(columns: columns, alignment: .leading, spacing: 56) {
                             ForEach(model.entries) { entry in card(entry).focused($focusedRank, equals: entry.rank) }
@@ -118,10 +118,10 @@ private struct TVMediaListView: View {
 
     private func callout(_ text: String) -> some View {
         HStack(spacing: 18) {
-            Text("\(Image(systemName: "exclamationmark.triangle"))").foregroundStyle(Palette.warning)
+            Text("\(Image(symbol: .warning))").foregroundStyle(Palette.warning)
             Text(text).font(.tv(.caption1)).lineSpacing(4).foregroundStyle(Palette.text).frame(maxWidth: .infinity, alignment: .leading)
             if model.canRefresh {
-                Button("Try again") { Task { await model.refreshNow() } }
+                Button { Task { await model.refreshNow() } } label: { TVTryAgain() }
                     .buttonStyle(TVButtonStyle())
                     .disabled(model.working)
             }
@@ -159,7 +159,7 @@ private struct TVMediaListView: View {
             .contextMenu {
                 watchlistItem(entry)
                 if model.canRequest(entry) {
-                    Button { model.openRequest(entry) } label: { Label("Request", systemImage: "plus") }
+                    Button { model.openRequest(entry) } label: { Label("Request", systemImage: Symbol.add.name) }
                 }
             }
         }
@@ -180,7 +180,7 @@ private struct TVMediaListView: View {
     private var watchlistControls: some View {
         VStack(alignment: .leading, spacing: 24) {
             HStack(spacing: 18) {
-                Button { newName = model.title; renaming = true } label: { Text("\(Image(systemName: "pencil"))  \(WatchlistWords.rename)") }
+                Button { newName = model.title; renaming = true } label: { Text("\(Image(symbol: .edit))  \(WatchlistWords.rename)") }
                     .buttonStyle(TVButtonStyle())
                     .accessibilityIdentifier("watchlist-rename")
                 Button { Task { await model.setRemovesWatched(!model.removesWatched) } } label: {
@@ -316,9 +316,9 @@ private struct EntryFace: View {
             case .requestable? where canRequest:
                 Text("Request").fontWeight(.semibold).foregroundStyle(Palette.gold)
             case .requested?, .available?:
-                Text("\(Image(systemName: "checkmark")) Requested").fontWeight(.semibold).foregroundStyle(Palette.textSecondary)
+                Text("\(Image(symbol: .chosen)) Requested").fontWeight(.semibold).foregroundStyle(Palette.textSecondary)
             case .downloading?:
-                Text("\(Image(systemName: "arrow.down.to.line")) Downloading").fontWeight(.semibold).foregroundStyle(Palette.gold)
+                Text("\(Image(symbol: .download)) Downloading").fontWeight(.semibold).foregroundStyle(Palette.gold)
             default:
                 Text("Not in your library").foregroundStyle(Palette.textSecondary)
             }

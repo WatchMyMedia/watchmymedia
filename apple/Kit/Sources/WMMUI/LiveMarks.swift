@@ -191,3 +191,23 @@ public struct LiveBadge: View {
             .accessibilityLabel("Live")
     }
 }
+
+/// The Recording mark while a recording is being made: the word in white on
+/// red with a white dot, as Live's is.
+public struct RecordingBadge: View {
+    let size: CGFloat
+
+    public init(size: CGFloat = 10) { self.size = size }
+
+    public var body: some View {
+        Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: size * 0.6))) Recording")
+            .font(.system(size: size, weight: .bold))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, size * 0.7)
+            .padding(.vertical, size * 0.2)
+            .foregroundStyle(.white)
+            .background(Palette.liveRed, in: RoundedRectangle(cornerRadius: size * 0.5))
+            .accessibilityLabel("Recording")
+    }
+}

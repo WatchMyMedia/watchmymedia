@@ -132,10 +132,13 @@ private struct TVLivePlayerContent: View {
                     Text("Live TV stops in \(model.state.stillWatchingSeconds) seconds so the tuner is free for someone else.")
                         .font(.tv(.body)).foregroundStyle(Palette.textSecondary)
                     VStack(spacing: 12) {
-                        TVSheetRow(title: "Keep watching") { model.answerStillWatching(keepWatching: true) }
+                        TVSheetRow(title: "Keep watching", symbol: .play) { model.answerStillWatching(keepWatching: true) }
                             .focused($focused, equals: "keep")
+                            .accessibilityLabel("Keep watching")
                             .accessibilityIdentifier("live-keep-watching")
-                        TVSheetRow(title: "Stop watching") { model.answerStillWatching(keepWatching: false) }
+                        // Stop, as the film player's prompt names it.
+                        TVSheetRow(title: "Stop", symbol: .stop) { model.answerStillWatching(keepWatching: false) }
+                            .accessibilityLabel("Stop")
                             .accessibilityIdentifier("live-stop-watching")
                     }
                     .padding(.top, 8)
