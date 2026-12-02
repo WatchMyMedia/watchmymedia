@@ -2,6 +2,7 @@ package playback
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -25,13 +27,22 @@ import (
 // tracks wanted, and requests wait for them without owning them: a client
 // that gives up does not stop the work, and the next request finds it done.
 // Those whole-file reads run at low priority, as trickplay's do, so they wait
-// for playback's reads of the same disk rather than starving them.
+// for playback's reads of the same disk rather than starving them. A read
+// someone waits for (get) runs Awaited, and a read is stopped only when it
+// stops moving (subtitleStall), never for being slow: on a busy Mac the
+// background policy made a 1 GB episode take over 90 s, the old limit, and
+// each new request started the read again from the beginning (2026-12-02).
+// HLS segments don't wait for any of it: EmbeddedWindow cuts them from the
+// stretch of the file they cover.
 type Subtitles struct {
 	ffmpeg string
 	dir    string
 	// PrepareDelay holds back Prepare's extraction so it does not compete
 	// with the start of playback for the disk.
 	PrepareDelay time.Duration
+	// stall is how long a whole-file read may go without reading another
+	// packet before it is stopped; 0 is subtitleStall.
+	stall time.Duration
 
 	mu     sync.Mutex
 	jobs   map[string]*extraction // by cache key, while running or waiting to run
@@ -46,7 +57,33 @@ type Subtitles struct {
 const maxSubtitleJobs = 2
 const maxSubtitleBytes = 64 << 20
 
+// subtitleStall stops a whole-file read that has read nothing for this long.
+// subtitleCeiling bounds one however it goes, so a starved read can't hold
+// one of the maxSubtitleJobs slots for good.
+const (
+	subtitleStall   = time.Minute
+	subtitleCeiling = time.Hour
+)
+
+// The window cuts (EmbeddedWindow). A cut seeks subtitleWindowLead before
+// the window, for a cue already showing where it starts: Matroska seeks to a
+// video keyframe, and a cue that began before that is not read. It reads on
+// until the video is subtitleWindowPast beyond the window, since a cue's
+// packet sits only near its time in the file, then gives the subtitle output
+// subtitleWindowSettle to write what it was handed. subtitleWindowLimit
+// bounds the cut; past it, the segment waits for the whole track instead.
+const (
+	subtitleWindowLead   = 15 * time.Second
+	subtitleWindowPast   = 5 * time.Second
+	subtitleWindowSettle = 150 * time.Millisecond
+	subtitleWindowLimit  = 10 * time.Second
+)
+
 var ErrSubtitleBusy = errors.New("too many subtitle conversions; try again shortly")
+
+// ErrNoSubtitleWindow is SubtitleWindow's answer for a track it does not cut
+// from the file: a sidecar or a downloaded subtitle, which are small files.
+var ErrNoSubtitleWindow = errors.New("subtitle track is not cut from the video")
 
 func NewSubtitles(ffmpeg, dir string) *Subtitles {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -65,6 +102,10 @@ type extraction struct {
 	start chan struct{} // closed to run at once rather than after the delay
 	once  sync.Once
 	err   error
+	// awaited is set when someone waits for the run before it starts: it
+	// then runs Awaited (ffexec.Cmd.Awaited). A run already going keeps the
+	// policy it started with.
+	awaited atomic.Bool
 }
 
 func (e *extraction) kick() { e.once.Do(func() { close(e.start) }) }
@@ -89,6 +130,205 @@ func (s *Subtitles) Embedded(ctx context.Context, fileID int64, videoPath string
 	return s.get(ctx, key, videoPath, "", []output{{key, fmt.Sprintf("0:%d", streamIndex), format}}, true)
 }
 
+// EmbeddedWindow returns an embedded track's cues that overlap [from, to),
+// µs of file time, as WebVTT in file time, without waiting for the whole
+// track. When the track is cached it returns that instead, with whole set.
+// Otherwise it hurries the background read of the whole track along (for
+// later requests, without waiting for it) and cuts the window from the
+// file: ffmpeg seeks to just before from and is stopped once its read has
+// passed to. That reads a few megabytes, so it runs at normal priority.
+func (s *Subtitles) EmbeddedWindow(ctx context.Context, fileID int64, videoPath string, streamIndex int, from, to int64) (data []byte, whole bool, err error) {
+	key := embeddedKey(fileID, streamIndex, "webvtt")
+	if b, ok := s.fresh(key, videoPath); ok {
+		return b, true, nil
+	}
+	s.start(videoPath, "", []output{{key, fmt.Sprintf("0:%d", streamIndex), "webvtt"}}, 0, true, false).kick()
+	b, err := s.cut(ctx, videoPath, streamIndex, from, to)
+	return b, false, err
+}
+
+// cut runs one window cut (EmbeddedWindow). The cues go to a file, flushed
+// one by one, and the copied video and audio to framecrc on stdout, whose
+// lines say how far the read has got: an output time limit alone stops a
+// subtitle output only at its next cue, which after a quiet stretch can be
+// minutes of video later, and ffmpeg's -progress follows the subtitle
+// output's time, which stands still in that stretch.
+//
+// The cut keeps file time (-copyts, less the file's start time as the whole
+// track has it, -start_at_zero), so its limit is -to, not -t. Without it the
+// output's time starts at the first cue it writes, not at -ss: a cue that
+// began between the keyframe ffmpeg seeks to and -ss moved every cue after
+// it, 1.5 s on a real episode (2026-12-02).
+func (s *Subtitles) cut(ctx context.Context, videoPath string, streamIndex int, from, to int64) ([]byte, error) {
+	seek := max(from-subtitleWindowLead.Microseconds(), 0)
+	limit := to + subtitleWindowPast.Microseconds()
+	ctx, cancel := context.WithTimeout(ctx, subtitleWindowLimit)
+	defer cancel()
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+		return nil, err
+	}
+	f, err := os.CreateTemp(s.dir, ".window-*.vtt")
+	if err != nil {
+		return nil, err
+	}
+	tmp := f.Name()
+	_ = f.Close()
+	defer func() { _ = os.Remove(tmp) }()
+	passed := make(chan struct{})
+	var once sync.Once
+	read := &frameTimes{packet: func(us int64) {
+		if us >= limit {
+			once.Do(func() { close(passed) })
+		}
+	}}
+	args := ffexec.FFmpegArgs("-y", "-copyts", "-start_at_zero", "-ss", ffexec.Seconds(seek/1000), "-i", videoPath,
+		"-map", fmt.Sprintf("0:%d", streamIndex), "-to", ffexec.Seconds(limit/1000), "-flush_packets", "1", "-f", "webvtt", tmp,
+		"-map", "0:V:0?", "-map", "0:a:0?", "-c", "copy", "-f", "framecrc", "-")
+	cmd := ffexec.Command(ctx, s.ffmpeg, args...)
+	cmd.Stdout = read
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	stopped := false
+	select {
+	case err = <-exited: // the end of the file, or a failure
+	case <-passed:
+		settle := time.NewTimer(subtitleWindowSettle)
+		select {
+		case err = <-exited:
+		case <-settle.C:
+			stopped = true
+			cancel()
+			err = <-exited
+		}
+		settle.Stop()
+	case <-ctx.Done():
+		err = <-exited
+	}
+	switch {
+	case stopped:
+		// Stopped once past the window: the kill it reports is no failure.
+	case ctx.Err() != nil:
+		return nil, fmt.Errorf("cut subtitles: %w", ctx.Err())
+	case err != nil:
+		return nil, fmt.Errorf("cut subtitles: %w", err)
+	}
+	data, err := readSubtitle(tmp)
+	if err != nil {
+		return nil, err
+	}
+	var b strings.Builder
+	b.WriteString("WEBVTT\n\n")
+	for _, c := range parseVTT(data) {
+		if c.end <= from || c.start >= to {
+			continue
+		}
+		b.WriteString(formatVTTTime(c.start) + " --> " + formatVTTTime(c.end))
+		if c.settings != "" {
+			b.WriteString(" " + c.settings)
+		}
+		b.WriteString("\n" + c.text + "\n\n")
+	}
+	return []byte(b.String()), nil
+}
+
+// stallWatch notices a run that has gone quiet (watchStall).
+type stallWatch struct {
+	last atomic.Int64 // when it last showed signs of life, Unix ns
+}
+
+// seen notes a sign of life.
+func (w *stallWatch) seen() { w.last.Store(time.Now().UnixNano()) }
+
+// watchStall calls stalled, once, when seen has not been called for d,
+// looking a few times every d, until ctx ends.
+func watchStall(ctx context.Context, d time.Duration, stalled func()) *stallWatch {
+	w := &stallWatch{}
+	w.seen()
+	go func() {
+		tick := time.NewTicker(d / 4)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if time.Since(time.Unix(0, w.last.Load())) >= d {
+					stalled()
+					return
+				}
+			}
+		}
+	}()
+	return w
+}
+
+// frameTimes reads ffmpeg's framecrc output as it comes and calls packet
+// with each packet's time in µs (from the stream's own time base, which a
+// "#tb" line gives).
+type frameTimes struct {
+	packet  func(us int64)
+	partial []byte
+	tb      map[string][2]int64
+}
+
+func (f *frameTimes) Write(p []byte) (int, error) {
+	n := len(p)
+	f.partial = append(f.partial, p...)
+	for {
+		i := bytes.IndexByte(f.partial, '\n')
+		if i < 0 {
+			break
+		}
+		f.line(string(f.partial[:i]))
+		f.partial = f.partial[i+1:]
+	}
+	if len(f.partial) > 4096 {
+		f.partial = f.partial[:0]
+	}
+	return n, nil
+}
+
+func (f *frameTimes) line(l string) {
+	if rest, ok := strings.CutPrefix(l, "#tb "); ok {
+		// "#tb 0: 1/1000"
+		stream, base, ok := strings.Cut(rest, ":")
+		num, den, ok2 := strings.Cut(strings.TrimSpace(base), "/")
+		n, err1 := strconv.ParseInt(num, 10, 64)
+		d, err2 := strconv.ParseInt(den, 10, 64)
+		if ok && ok2 && err1 == nil && err2 == nil && n > 0 && d > 0 {
+			if f.tb == nil {
+				f.tb = map[string][2]int64{}
+			}
+			f.tb[strings.TrimSpace(stream)] = [2]int64{n, d}
+		}
+		return
+	}
+	if strings.HasPrefix(l, "#") {
+		return
+	}
+	// "stream, dts, pts, duration, size, hash"
+	fields := strings.Split(l, ",")
+	if len(fields) < 3 {
+		return
+	}
+	tb, ok := f.tb[strings.TrimSpace(fields[0])]
+	if !ok {
+		return
+	}
+	ts, err := strconv.ParseInt(strings.TrimSpace(fields[2]), 10, 64)
+	if err != nil {
+		if ts, err = strconv.ParseInt(strings.TrimSpace(fields[1]), 10, 64); err != nil {
+			return
+		}
+	}
+	if f.packet != nil {
+		f.packet(ts * 1_000_000 * tb[0] / tb[1])
+	}
+}
+
 // Prepare starts extracting a video's text tracks in the background, in one
 // read of the file and after PrepareDelay, so a track is usually ready by
 // the time someone picks it. Tracks already cached or on their way are
@@ -110,7 +350,7 @@ func (s *Subtitles) Prepare(fileID int64, videoPath string, tracks []Track) {
 		}
 	}
 	if len(outs) > 0 {
-		s.start(videoPath, "", outs, s.PrepareDelay, true)
+		s.start(videoPath, "", outs, s.PrepareDelay, true, false)
 	}
 }
 
@@ -176,7 +416,7 @@ func (s *Subtitles) get(ctx context.Context, key, source, charset string, outs [
 	if b, ok := s.fresh(key, source); ok {
 		return b, nil
 	}
-	e := s.start(source, charset, outs, 0, low)
+	e := s.start(source, charset, outs, 0, low, true)
 	e.kick()
 	select {
 	case <-e.done:
@@ -207,8 +447,9 @@ func readSubtitle(path string) ([]byte, error) {
 // someone kicks it. The cache is looked at again here, under the lock: a
 // run renames its files into the cache before it leaves s.jobs, so a run
 // that finished since the caller looked is not started again. low runs
-// ffmpeg at low priority.
-func (s *Subtitles) start(input, charset string, outs []output, delay time.Duration, low bool) *extraction {
+// ffmpeg at low priority; awaited says the caller will wait for the run,
+// which then runs Awaited if it has not started yet.
+func (s *Subtitles) start(input, charset string, outs []output, delay time.Duration, low, awaited bool) *extraction {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.jobs == nil {
@@ -223,6 +464,9 @@ func (s *Subtitles) start(input, charset string, outs []output, delay time.Durat
 	if len(todo) > 0 {
 		if s.active >= maxSubtitleJobs {
 			if existing := s.jobs[outs[0].key]; existing != nil {
+				if awaited {
+					existing.awaited.Store(true)
+				}
 				return existing
 			}
 			e := &extraction{done: make(chan struct{}), start: make(chan struct{}), err: ErrSubtitleBusy}
@@ -230,6 +474,7 @@ func (s *Subtitles) start(input, charset string, outs []output, delay time.Durat
 			return e
 		}
 		e := &extraction{done: make(chan struct{}), start: make(chan struct{})}
+		e.awaited.Store(awaited)
 		s.active++
 		for _, o := range todo {
 			s.jobs[o.key] = e
@@ -238,6 +483,9 @@ func (s *Subtitles) start(input, charset string, outs []output, delay time.Durat
 		go s.run(e, input, charset, todo, delay, low)
 	}
 	if e := s.jobs[outs[0].key]; e != nil {
+		if awaited {
+			e.awaited.Store(true)
+		}
 		return e
 	}
 	// Cached meanwhile: nothing to wait for.
@@ -257,7 +505,7 @@ func (s *Subtitles) run(e *extraction, input, charset string, outs []output, del
 		}
 		t.Stop()
 	}
-	e.err = s.convert(input, charset, outs, low)
+	e.err = s.convert(input, charset, outs, low, e.awaited.Load())
 	s.mu.Lock()
 	s.active--
 	for _, o := range outs {
@@ -270,17 +518,21 @@ func (s *Subtitles) run(e *extraction, input, charset string, outs []output, del
 }
 
 // convert runs ffmpeg once for every output, writing each to the cache.
-// It has a minute and a half plus a minute for every 2 GB of input: a
-// whole-file read at about 35 MB/s, slower than any disk worth streaming from.
-// low runs it at low CPU and disk priority (ffexec.Cmd.LowPriority): reading a
-// large video end to end at full speed on a spinning disk starved the stream
-// of the same file, so playback buffered until it gave up.
-func (s *Subtitles) convert(input, charset string, outs []output, low bool) error {
-	timeout := 90 * time.Second
-	if st, err := os.Stat(input); err == nil {
-		timeout += time.Duration(st.Size()/(2<<30)) * time.Minute
+//
+// low marks a read of the video: it runs at low CPU and disk priority
+// (ffexec.Cmd.LowPriority), Awaited when someone waits for it, since reading
+// a large video end to end at full speed on a spinning disk starved the
+// stream of the same file, so playback buffered until it gave up. Such a
+// read also copies the video and audio to framecrc on stdout, whose lines
+// say it is still reading: it is stopped when it has read nothing for
+// s.stall, however long the whole read takes (up to subtitleCeiling).
+// A subtitle file has a minute and a half.
+func (s *Subtitles) convert(input, charset string, outs []output, low, awaited bool) error {
+	limit := 90 * time.Second
+	if low {
+		limit = subtitleCeiling
 	}
-	ctx, cancel := context.WithTimeout(s.ctx, timeout)
+	ctx, cancel := context.WithTimeout(s.ctx, limit)
 	defer cancel()
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return err
@@ -300,9 +552,24 @@ func (s *Subtitles) convert(input, charset string, outs []output, low bool) erro
 			_ = os.Remove(t)
 		}
 	}()
+	var stalled atomic.Bool
+	if low {
+		args = append(args, "-map", "0:V:0?", "-map", "0:a:0?", "-c", "copy", "-f", "framecrc", "-")
+	}
 	cmd := ffexec.Command(ctx, s.ffmpeg, args...)
 	cmd.LowPriority = low
+	cmd.Awaited = awaited
+	if low {
+		w := watchStall(ctx, cmp.Or(s.stall, subtitleStall), func() {
+			stalled.Store(true)
+			cancel()
+		})
+		cmd.Stdout = &frameTimes{packet: func(int64) { w.seen() }}
+	}
 	if err := cmd.Run(); err != nil {
+		if stalled.Load() {
+			return fmt.Errorf("convert subtitles: read nothing for %s: %w", cmp.Or(s.stall, subtitleStall), err)
+		}
 		return fmt.Errorf("convert subtitles: %w", err)
 	}
 	for i, o := range outs {

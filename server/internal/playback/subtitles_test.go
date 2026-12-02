@@ -17,7 +17,8 @@ import (
 )
 
 // slowFFmpeg is a stand-in ffmpeg that takes a while, counts its runs, and
-// writes one cue to every output it is given (the argument after -f's).
+// writes one cue to every output file it is given (the argument after -f's;
+// not stdout, where a read of the video sends framecrc).
 func slowFFmpeg(t *testing.T, delay string) (bin, runs string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -30,7 +31,7 @@ func slowFFmpeg(t *testing.T, delay string) (bin, runs string) {
 echo run >> "` + runs + `"
 sleep ` + delay + `
 while [ $# -gt 0 ]; do
-  if [ "$1" = "-f" ]; then shift; shift; printf 'WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n' > "$1"; fi
+  if [ "$1" = "-f" ]; then shift; shift; [ "$1" = "-" ] || printf 'WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n' > "$1"; fi
   shift
 done
 `
@@ -132,7 +133,7 @@ func TestStartLooksAtTheCacheAgain(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(subs.dir, key), []byte("WEBVTT\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e := subs.start(video, "", []output{{key, "0:2", "webvtt"}}, 0, true)
+	e := subs.start(video, "", []output{{key, "0:2", "webvtt"}}, 0, true, false)
 	select {
 	case <-e.done:
 	default:
@@ -159,7 +160,7 @@ func TestVideoReadsRunAtLowPriority(t *testing.T) {
 	script := `#!/bin/sh
 ps -o nice= -p $$ | tr -d ' ' >> "` + niceness + `"
 while [ $# -gt 0 ]; do
-  if [ "$1" = "-f" ]; then shift; shift; printf 'WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n' > "$1"; fi
+  if [ "$1" = "-f" ]; then shift; shift; [ "$1" = "-" ] || printf 'WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n' > "$1"; fi
   shift
 done
 `

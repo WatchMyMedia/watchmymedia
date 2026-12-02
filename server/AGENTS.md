@@ -419,6 +419,27 @@ transcodes are that load. `TestDownloadSession` (`internal/playback`) is the
 one test that runs a download's ffmpeg at low priority, before its package's
 parallel tests; tests of what a download serves call
 `Manager.DownloadsAtNormalPriority` first, as `TestOfflineHLSDownloads` does.
+Test the timing of such a process on a fake clock (`TestStallWatch`), not by
+waiting on one.
+
+**Embedded subtitles.** A player waits for a VOD subtitle segment before it
+loads more video (Media3 loads no further than one segment past the
+subtitles), so a segment never waits for the whole-file extraction. Until the
+track is cached, `Subtitles.EmbeddedWindow` cuts a minute of cues from the
+file at normal priority: an input `-ss` 15 s early, the cues to a file, and
+the video and audio copied to `framecrc` on stdout, which says how far the
+read has got, so the cut stops just past the window. An output `-t` alone
+stops a subtitle output only at its next cue, minutes of video later after a
+quiet stretch; an input `-t` doesn't stop it at all; and `-progress` follows
+the subtitle output's time, which stands still in a quiet stretch. The cut
+keeps file time (`-copyts -start_at_zero`, and `-to` for its end, since
+`-t` then counts from zero): without it the output's time starts at its
+first cue, and a cue between the keyframe ffmpeg seeks to and `-ss` moved
+every later cue by that much. The
+whole-file extraction is stopped only when its `framecrc` goes quiet for a
+minute, not after a set time: under the background policy on a busy Mac a
+1 GB episode took over the 90 s it once had, was killed, and started again
+from the beginning for each request (2026-12-02).
 
 **Event sessions of copied video.** ffmpeg starts copied video at the
 keyframe at or before an input `-ss`, while converted audio starts on the
