@@ -22,14 +22,14 @@ import { SegmentEditorDialog } from '../components/SegmentEditorDialog'
 import { BackLink, DetailsPanel, FactsLine, PeopleRow, TitleBand, WatchedHere } from '../components/TitleParts'
 import { usePlans } from '../components/usePlans'
 import { EpisodeFileDetails, TrackChoices, VersionChoice, VersionsFileDetails, type TrackChoice } from '../components/TitleFiles'
-import { CheckIcon, PlayIcon } from '../components/icons'
+import { Icon, OpensElsewhere, Tip } from '../components/Icon'
 import { useEpisodesView } from '../components/useEpisodesView'
 import { useNow } from '../components/useNow'
 import { episodeActions, episodeFacts, episodeLine, episodeMinutes, isPartlyWatched, pageEpisodes, rowCode, showYears } from '../lib/episode'
 import { endsAt, leftAndEnds } from '../lib/endTime'
 import { formatDate, plural, seCode } from '../lib/format'
 import { canRequestSeason, missingStatus, toneDot, toneText } from '../lib/requests'
-import { scoreWords } from '../lib/cardFacts'
+import { scoreFact } from '../lib/cardFacts'
 import { crewLine } from '../lib/personPage'
 import {
   afterEpisodeDelete,
@@ -60,6 +60,7 @@ import { useSeeAs } from '../components/seeAs'
 import { canLimit } from '../lib/limits'
 import { showToast } from '../lib/toast'
 import { WatchlistButton } from '../components/watchlists/WatchlistButton'
+import { NewMark, WatchedMark } from '../components/Marks'
 
 type Episode = components['schemas']['Episode']
 type SeasonDetail = components['schemas']['SeasonDetail']
@@ -156,7 +157,7 @@ function ShowHeader({ show: s }: { show: ShowDetail }) {
     <>
       <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-3">
         <h1 className="text-[clamp(26px,2.8vw,38px)] font-bold leading-[1.1] tracking-[-.02em]">{s.title}</h1>
-        <FactsLine className="text-[14.5px] text-neutral-100" facts={[showYears(s), onDisk ? plural(onDisk, 'season') : '', s.genres.slice(0, 2).join(', '), scoreWords(s.rating)]} rating={s.contentRating} />
+        <FactsLine className="text-[14.5px] text-neutral-100" facts={[showYears(s), onDisk ? plural(onDisk, 'season') : '', s.genres.slice(0, 2).join(', '), scoreFact(s.rating)]} rating={s.contentRating} />
         {state && <span className={`pill min-h-[26px] ${state.gold ? 'pill-gold' : ''}`}>{state.label}</span>}
         {notify.able && (
           <span className="md:ml-auto">
@@ -227,7 +228,7 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
   const choices = playChoices({ audio: choice.audio === '' ? undefined : Number(choice.audio), subtitle: choice.subtitle || undefined })
   const durationMs = e.watch?.durationMs || selected?.durationMs || (minutes ? minutes * 60_000 : 0)
   const left = isPartlyWatched(e) && e.watch ? leftAndEnds(e.watch.positionMs, durationMs, now) : undefined
-  const facts = episodeFacts(e).filter((f) => !f.endsWith(' left'))
+  const facts = episodeFacts(e).filter((f) => typeof f !== 'string' || !f.endsWith(' left'))
   const gap = missingActions(e, {
     admin: !!options.data?.manage,
     canRequest: !!options.data?.shows,
@@ -242,9 +243,9 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
   const items: MoreItem[] = []
   if (e.hasFile) {
     items.push({ label: 'Report a problem…', icon: 'flag', onSelect: () => setActing('report') })
-    if (manage && s.managedBy && selected) items.push({ label: 'Replace file…', icon: 'replace', onSelect: () => setActing('replace') })
+    if (manage && s.managedBy && selected) items.push({ label: 'Replace file…', icon: 'swap', onSelect: () => setActing('replace') })
     if (admin && selected) items.push({ label: 'Skip segments…', icon: 'skip', onSelect: () => setActing('segments') })
-    if (canDelete) items.push({ label: 'Delete episode…', icon: 'delete', divider: true, onSelect: () => setActing('delete') })
+    if (canDelete) items.push({ label: 'Delete episode…', icon: 'trash', divider: true, onSelect: () => setActing('delete') })
   }
   const playLabel = primary.kind === 'play' ? (fromStart ? 'Resume' : 'Play') : ''
   const hidden = spoilerHidden(e, useHideSpoilers().on)
@@ -256,10 +257,10 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
       ) : (
         <Poster path={e.stillPath ?? s.backdropPath} size="w780" alt="" ratio="aspect-video" className={`rounded-none ${hidden ? 'opacity-35' : ''}`} />
       )}
-      {e.isNew && !e.watch?.completed && <span className="absolute left-2.5 top-2.5 rounded-[5px] bg-accent px-[7px] py-0.5 text-[11px] font-bold text-ground">New</span>}
+      {e.isNew && !e.watch?.completed && <NewMark className="absolute left-2.5 top-2.5" />}
       {e.watch?.completed && (
-        <span role="img" aria-label="Watched" className="absolute right-2.5 top-2.5 grid size-[22px] place-items-center rounded-full bg-ground/80 text-accent ring-1 ring-inset ring-accent/70">
-          <CheckIcon size={13} />
+        <span className="absolute right-2.5 top-2.5 grid size-[22px] place-items-center rounded-full bg-ground/80">
+          <WatchedMark size={22} />
         </span>
       )}
       {minutes > 0 && e.hasFile && <span className="absolute bottom-3.5 right-2.5 rounded-[5px] bg-ground/80 px-[7px] py-0.5 text-[11px] font-bold ring-1 ring-inset ring-white/15">{minutes} min</span>}
@@ -301,12 +302,13 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
         <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
           {primary.kind === 'play' && (
             <Link to="/play/$fileId" params={{ fileId: String(primary.fileId) }} search={{ start: primary.start, title: playTitle, back: here, ...choices }} aria-label={`${playLabel} ${title}`} className="btn btn-primary btn-lg max-md:flex-1">
-              <PlayIcon />
+              <Icon name="play" />
               {playLabel}
             </Link>
           )}
           {fromStart && (
             <Link to="/play/$fileId" params={{ fileId: String(fromStart.fileId) }} search={{ start: fromStart.start, title: playTitle, back: here, ...choices }} className="btn btn-clear btn-lg max-md:flex-1">
+              <Icon name="restart" />
               {fromStart.label}
             </Link>
           )}
@@ -318,13 +320,14 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
               onClick={() => mark.mutate({ type: 'episode', id: e.id, watched: toggle.watched })}
               className={`btn btn-clear btn-lg ${toggle.watched ? '' : 'text-accent'}`}
             >
-              <CheckIcon />
+              <Icon name="check" />
               {toggle.watched ? 'Mark watched' : 'Watched'}
             </button>
           )}
           <MoreMenu look="hero" label={`More for this episode: ${title}`} items={items} />
           {gap.request && (
             <button type="button" onClick={() => setActing('request')} className="btn btn-primary btn-lg">
+              <Icon name="plus" />
               Request {seasonName(se.number).toLowerCase()}
             </button>
           )}
@@ -508,12 +511,14 @@ function SeasonSection({
       <div className="mb-2 mt-3.5 flex flex-wrap items-center gap-x-[18px] gap-y-2.5">
         <p className="text-[13.5px] text-neutral-300">{seasonLine(se.episodes)}</p>
         {mark && (
-          <button type="button" disabled={markSeason.isPending} onClick={() => markSeason.mutate({ showId: s.id, number: se.number, watched: mark.watched })} className="btn btn-sm">
+          <button type="button" disabled={markSeason.isPending} onClick={() => markSeason.mutate({ showId: s.id, number: se.number, watched: mark.watched })} className={`btn btn-sm ${mark.watched ? '' : 'text-accent'}`}>
+            <Icon name="check" size={16} />
             {mark.label}
           </button>
         )}
         {options.data?.shows && se.number > 0 && canRequestSeason(se, today) && (
           <button type="button" onClick={() => setRequesting(true)} className="btn btn-sm">
+            <Icon name="plus" size={16} />
             Request {seasonName(se.number).toLowerCase()}
           </button>
         )}
@@ -544,7 +549,7 @@ function SeasonSection({
       </div>
       {deleted && (
         <p role="status" className="mb-3 flex items-center gap-2.5 rounded-[10px] border border-emerald-900 bg-emerald-950/60 px-4 py-3.5 text-[15px] font-medium text-emerald-300">
-          <CheckIcon />
+          <Icon name="check" />
           {deleted}
         </p>
       )}
@@ -610,8 +615,8 @@ function EpisodeList({ show: s, se, episodes, current, hide }: { show: ShowDetai
               <Link {...play} tabIndex={-1} aria-hidden="true" className="relative block w-[168px] shrink-0 overflow-hidden rounded-lg ring-1 ring-inset ring-white/[.07] hover:ring-2 hover:ring-accent max-md:w-full">
                 <Poster path={x.stillPath ?? s.backdropPath} size="w300" alt="" ratio="aspect-video" className={`rounded-none ${hidden ? 'opacity-35' : ''}`} />
                 {x.watch?.completed && (
-                  <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-ground/80 text-accent ring-1 ring-inset ring-accent/70">
-                    <CheckIcon size={11} />
+                  <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-ground/80">
+                    <WatchedMark size={20} />
                   </span>
                 )}
                 {pct > 0 && (
@@ -627,7 +632,7 @@ function EpisodeList({ show: s, se, episodes, current, hide }: { show: ShowDetai
                 <Link {...onTopLink(s, se, x)} aria-current={sel ? 'page' : undefined} className={`text-[15px] font-semibold hover:text-accent ${st ? 'text-neutral-400' : ''}`}>
                   {title}
                 </Link>
-                {x.isNew && !x.watch?.completed && x.hasFile && <span className="pill pill-gold">New</span>}
+                {x.isNew && !x.watch?.completed && x.hasFile && <NewMark />}
               </p>
               <p className="mt-0.5 text-[13px] text-neutral-400">{episodeRowFacts(x)}</p>
               {st && st.thumb === 'Missing' && (
@@ -640,8 +645,9 @@ function EpisodeList({ show: s, se, episodes, current, hide }: { show: ShowDetai
             </div>
             {state && <span className={`whitespace-nowrap text-[13px] max-md:hidden ${state.gold ? 'text-accent' : 'text-neutral-400'}`}>{state.text}</span>}
             {play ? (
-              <Link {...play} aria-label={playName} className="ib shrink-0">
-                <PlayIcon size={17} />
+              <Link {...play} aria-label={playName} className="tip-host ib shrink-0">
+                <Icon name="play" size={17} />
+                <Tip place="below-end">{playName}</Tip>
               </Link>
             ) : (
               <span className="size-10 shrink-0 max-md:hidden" />
@@ -687,11 +693,11 @@ function EpisodeStrip({ show: s, se, episodes, current, hide }: { show: ShowDeta
                 <span className="relative block overflow-hidden rounded-lg ring-1 ring-inset ring-white/[.07] group-hover:ring-2 group-hover:ring-accent">
                   <Poster path={x.stillPath ?? s.backdropPath} size="w300" alt="" ratio="aspect-video" className={`rounded-none ${spoilerHidden(x, hide) ? 'opacity-35' : ''}`} />
                   {x.watch?.completed && (
-                    <span className="absolute right-2 top-2 grid size-[22px] place-items-center rounded-full bg-ground/80 text-accent ring-1 ring-inset ring-accent/70">
-                      <CheckIcon size={13} />
+                    <span className="absolute right-2 top-2 grid size-[22px] place-items-center rounded-full bg-ground/80">
+                      <WatchedMark size={22} />
                     </span>
                   )}
-                  {x.isNew && !x.watch?.completed && <span className="absolute left-2 top-2 rounded-[5px] bg-accent px-[7px] py-0.5 text-[11px] font-bold text-ground">New</span>}
+                  {x.isNew && !x.watch?.completed && <NewMark className="absolute left-2 top-2" />}
                   {min > 0 && <span className="absolute bottom-2 right-2 rounded-[5px] bg-ground/80 px-1.5 py-0.5 text-[11px] font-bold">{min} min</span>}
                   {pct > 0 && (
                     <span className="absolute inset-x-0 bottom-0 h-1 bg-black/60">
@@ -740,16 +746,17 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
   if (hasShowTracks(s.tracks))
     items.push({
       label: 'Forget sound and subtitles',
+      icon: 'globe',
       onSelect: () =>
         void forgetShowTracks(qc, s.id)
           .then(() => showToast({ text: `${s.title} starts with your language settings again.` }))
           .catch((err: Error) => showToast({ text: `Not forgotten: ${err.message}` })),
     })
-  if (admin && limits) items.push({ label: 'Who can watch this…', onSelect: () => setActing('who') })
+  if (admin && limits) items.push({ label: 'Who can watch this…', icon: 'users', onSelect: () => setActing('who') })
   if (admin) items.push({ label: 'Change poster…', icon: 'poster', onSelect: () => setActing('poster') })
   if (manage) {
-    if (open) items.push({ label: `Delete ${seasonName(open.number)}…`, icon: 'delete', divider: true, onSelect: () => setActing('deleteSeason') })
-    items.push({ label: 'Delete show…', icon: 'delete', divider: !open, onSelect: () => setActing('deleteShow') })
+    if (open) items.push({ label: `Delete ${seasonName(open.number)}…`, icon: 'trash', divider: true, onSelect: () => setActing('deleteSeason') })
+    items.push({ label: 'Delete show…', icon: 'trash', divider: !open, onSelect: () => setActing('deleteShow') })
   }
 
   return (
@@ -766,13 +773,15 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
             {s.overview && <p className="max-w-[70ch] text-[14.5px] leading-[1.55] text-neutral-200">{s.overview}</p>}
             <div className="mt-1 flex flex-wrap items-center gap-2">
               {mark && !seeAs && (
-                <button type="button" disabled={markShow.isPending} onClick={() => markShow.mutate({ showId: s.id, watched: mark.watched })} className="btn btn-sm">
+                <button type="button" disabled={markShow.isPending} onClick={() => markShow.mutate({ showId: s.id, watched: mark.watched })} className={`btn btn-sm ${mark.watched ? '' : 'text-accent'}`}>
+                  <Icon name="check" size={16} />
                   {mark.label}
                 </button>
               )}
               {saving && !seeAs && <WatchlistButton target={saving} title={s.title} holding={s.watchlists ?? []} look="small" />}
               {askable.length > 0 && (
                 <button type="button" onClick={() => setActing('request')} className="btn btn-sm">
+                  <Icon name="plus" size={16} />
                   Request missing seasons
                 </button>
               )}
@@ -803,6 +812,7 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
               'More',
               <a key="tmdb" href={`https://www.themoviedb.org/tv/${s.tmdbId}`} target="_blank" rel="noreferrer" className="underline hover:text-accent">
                 TMDB
+                <OpensElsewhere />
               </a>,
             ],
           ]}

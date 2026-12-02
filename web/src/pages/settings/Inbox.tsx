@@ -9,6 +9,7 @@ import { actionFailed, appSaid, decisionNote, inboxWaiting, requestApp, type Row
 import { requestStateLabel, whatLabel } from '../../lib/requests'
 import { settingsCrumbs, settingsHref } from '../../lib/settingsRoutes'
 import { ServerOnly } from './SettingsLayout'
+import { DoneTick, OpensElsewhere } from '../../components/Icon'
 
 const kindLabel: Record<Problem['kind'], string> = { video: 'Video', audio: 'Audio', subtitles: 'Subtitles', other: 'Other' }
 const LEDE = 'Requests waiting for you, and problems people reported.'
@@ -44,7 +45,7 @@ function InboxHub() {
                   <ItemRow
                     title="Requests are approved in Seerr"
                     detail={data.seerr.pending === undefined ? 'Seerr didn’t answer, so its count isn’t known.' : data.seerr.pending === 0 ? 'Nothing is waiting in Seerr.' : `${data.seerr.pending.toLocaleString()} waiting in Seerr.`}
-                    control={<a href={data.seerr.requestsUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-line-2 px-3.5 text-sm hover:bg-surface-2">Open in Seerr <span aria-hidden="true">↗</span></a>}
+                    control={<a href={data.seerr.requestsUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-line-2 px-3.5 text-sm hover:bg-surface-2">Open in Seerr<OpensElsewhere /></a>}
                   />
                 </Card>
               </Section>
@@ -88,7 +89,7 @@ function RequestsSection({ title, requests }: { title: string; requests: MediaRe
           onConfirm={() => {
             const r = declining
             decline.mutate({ id: r.id, approve: false, note: note.trim() || undefined }, {
-              onSuccess: () => { setDeclining(null); setDeclined(`✓ Declined ${titleOf(r)}. ${r.requestedBy} has been told.`) },
+              onSuccess: () => { setDeclining(null); setDeclined(`Declined ${titleOf(r)}. ${r.requestedBy} has been told.`) },
             })
           }}
         >
@@ -135,7 +136,7 @@ function RequestRow({ r, onDecline }: { r: MediaRequest; onDecline: () => void }
         <Button small variant="primary" busy={decide.isPending} busyLabel={r.status === 'failed' ? 'Retrying…' : 'Approving…'} onClick={approve}>{r.status === 'failed' ? 'Retry' : 'Approve'}</Button>
       </> : undefined}
     >
-      {note && <p role={note.tone === 'err' ? 'alert' : 'status'} className={`settings-fade mt-0.5 text-sm ${note.tone === 'err' ? 'text-red-300' : 'text-emerald-300'}`}>{note.text}</p>}
+      {note && <p role={note.tone === 'err' ? 'alert' : 'status'} className={`settings-fade mt-0.5 text-sm ${note.tone === 'err' ? 'text-red-300' : 'text-emerald-300'}`}>{note.tone === 'ok' && <DoneTick />}{note.text}</p>}
     </ItemRow>
   )
 }
@@ -149,7 +150,7 @@ function ProblemsSection({ problems }: { problems: Problem[] }) {
     setDone(null)
     setFailed(null)
     resolve.mutate(p.id, {
-      onSuccess: () => setDone(`✓ Marked ${p.title} resolved. ${p.reportedBy} sees it as fixed.`),
+      onSuccess: () => setDone(`Marked ${p.title} resolved. ${p.reportedBy} sees it as fixed.`),
       onError: (error) => setFailed({ id: p.id, ...actionFailed('resolve', error, errorText) }),
     })
   }

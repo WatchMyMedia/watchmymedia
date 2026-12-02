@@ -20,6 +20,7 @@ import { CONNECT_STEPS, connectMessage, connectStep, plexLinked, signInMessage }
 import type { Crumb } from '../../../lib/settingsRoutes'
 import { FlowWaiting, ListCard, PlexNote, Working } from './parts'
 import { plexCrumbs, plexHref, signInKey, usePlexConnection, useStored } from './state'
+import { OpensElsewhere } from '../../../components/Icon'
 
 /** Connect a Plex server: Sign in → Choose server → Connected.
  * With a server already connected it is Reconnect, which keeps the links. */
@@ -112,7 +113,8 @@ function Connect({ step, existing }: { step?: string; existing?: PlexConnection 
             <Working title="Waiting for you to sign in on Plex">
               <p>The sign-in page opened in a new tab. Didn’t open? Use the button. This page moves on as soon as you’ve signed in.</p>
               <a href={authUrl} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-[40px] items-center rounded-md border border-line-2 px-3.5 text-sm text-neutral-100 hover:bg-surface-2">
-                Open Plex sign-in ↗
+                Open Plex sign-in
+                <OpensElsewhere />
               </a>
             </Working>
           ) : (
@@ -268,7 +270,7 @@ function Connected({ crumbs, connection, reconnect }: { crumbs: Crumb[]; connect
       title={`${name} is connected`}
       lede={reconnect && linked ? 'Your links to people and libraries are kept. Nothing new has been imported.' : 'Nothing has been imported yet.'}
       skip={{ label: 'Back to Plex', href: plexHref() }}
-      next={linked ? { label: 'Check what will change →', href: plexHref('import') } : { label: 'Link people and libraries →', href: plexHref('link') }}
+      next={linked ? { label: 'Check what will change', href: plexHref('import'), onward: true } : { label: 'Link people and libraries', href: plexHref('link'), onward: true }}
     >
       <div className="grid gap-4 md:grid-cols-2">
         <ListCard

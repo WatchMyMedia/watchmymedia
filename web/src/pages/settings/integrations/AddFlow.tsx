@@ -87,7 +87,7 @@ function ArrConnected({ connection: c, frame }: { connection: Integration; frame
       finished="ok"
       title={`${app} is connected`}
       lede={[c.name, `${app} ${shortVersion(c.status.version)}`.trim()].join(' · ')}
-      skip={items.some((x) => x.kind === other) ? undefined : { label: `Add ${APP[other]} →`, href: settingsHref('integrations', 'add', other) }}
+      skip={items.some((x) => x.kind === other) ? undefined : { label: `Add ${APP[other]}`, href: settingsHref('integrations', 'add', other), onward: true }}
       next={{ label: 'Back to Integrations', href: hubHref }}
     >
       {detail.isPending ? <LoadingRows rows={2} /> : <Outcome changed={outcome.changed} next={outcome.next} />}

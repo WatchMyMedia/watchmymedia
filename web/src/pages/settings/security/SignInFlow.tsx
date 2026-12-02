@@ -12,6 +12,7 @@ import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { CHECKS, CHECK_PROVIDERS, checkProvider, type CheckProvider } from '../../../lib/checkProviders'
 import { leavingFlow, noteTurnedOff, setFlowFlags, setLeavingFlow, useFlowFlags } from './store'
 import { TurnOffProtectionDialog } from './TurnOffDialogs'
+import { Icon, OpensElsewhere } from '../../../components/Icon'
 
 const hub = settingsHref('security')
 
@@ -102,7 +103,8 @@ function ChooseStep({ common, on }: { common: Common; on: CheckProvider | null }
 function Outside({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a href={href} target="_blank" rel="noreferrer" className="text-neutral-100 underline">
-      {children} <span aria-hidden="true">↗</span><span className="sr-only">(opens in a new tab)</span>
+      {children}
+      <OpensElsewhere />
     </a>
   )
 }
@@ -251,7 +253,7 @@ function TryStep({ common, check, siteKey }: { common: Common; check: CheckProvi
           }}
           onError={() => setResult({ ok: false, widget: true, message: '' })}
         />
-        {result?.ok && <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-neutral-300" role="status"><Pill tone="ok">✓ Success</Pill> {title}</p>}
+        {result?.ok && <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-neutral-300" role="status"><Pill tone="ok"><Icon name="check" size={12} strokeWidth={2.8} />Success</Pill> {title}</p>}
         {google && !result?.ok && (
           <p className="mt-2 text-[13px] text-neutral-400">If the box shows an error for the site owner, the key isn’t set up for {host}, or it isn’t an “I’m not a robot” checkbox key.</p>
         )}

@@ -11,11 +11,11 @@ import {
 import {
   dueReminders, leadText, movedTo, nextReminderAt, noticeKey, reminderNotice, reminderWhen, remindState, type LiveReminder,
 } from '../../lib/liveReminders'
+import { Icon, IconButton } from '../Icon'
 
-export function BellIcon({ size = 15, filled, crossed }: { size?: number; filled?: boolean; crossed?: boolean }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15z" /><path d="M10 20.5a2 2 0 0 0 4 0" fill="none" />{crossed && <path d="M4 4l16 16" />}
-  </svg>
+/** Remind me's bell; filled once a reminder is set. */
+export function BellIcon({ size = 15, filled }: { size?: number; filled?: boolean }) {
+  return <Icon name={filled ? 'bell-on' : 'bell'} size={size} />
 }
 
 export const primaryAction = 'btn btn-primary min-h-11 disabled:opacity-50'
@@ -79,7 +79,7 @@ export function RemindersList({ items, lead, now, channels, onOpen, onClose, hea
   return <>
     <div className="flex items-center gap-2 py-2 pl-4 pr-2">
       <H id="reminders-head" className="flex-1 text-base font-semibold">Reminders</H>
-      <button type="button" onClick={onClose} aria-label="Close reminders" className="grid h-11 w-11 place-items-center rounded-md border border-line-2 bg-surface hover:bg-surface-2"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+      <IconButton label="Close reminders" icon="close" size={16} tip="below-end" onClick={onClose} className="grid h-11 w-11 place-items-center rounded-md border border-line-2 bg-surface hover:bg-surface-2" />
     </div>
     {items.length > 0 ? <ul>{items.map((r) => {
       const logo = channels.find((c) => c.id === r.channelId)?.logoUrl
@@ -183,7 +183,7 @@ function ReminderBanner({ heading, title, line, picture, logo, watch, onWatch, o
       </div>
     </div>
     <div className="flex gap-2">
-      {watch && <Link to="/live-tv/watch/$channelId" params={{ channelId: watch.channelId }} onClick={onWatch} className={`${primaryAction} flex-1`}><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg>Watch {watch.number}</Link>}
+      {watch && <Link to="/live-tv/watch/$channelId" params={{ channelId: watch.channelId }} onClick={onWatch} className={`${primaryAction} flex-1`}><Icon name="play" size={14} />Watch {watch.number}</Link>}
       <button type="button" onClick={onDismiss} className={secondaryAction}>Dismiss</button>
     </div>
   </section>

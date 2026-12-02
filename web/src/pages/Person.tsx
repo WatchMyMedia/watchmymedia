@@ -4,7 +4,7 @@ import { personQuery } from '../api/queries'
 import { ApiError } from '../api/client'
 import type { components } from '../api/schema'
 import { LibraryCard } from '../components/LibraryCard'
-import { ChevronLeftIcon } from '../components/icons'
+import { Icon } from '../components/Icon'
 import { initials } from '../lib/titlePage'
 import { onlyTitle, personCountLine, roleWords } from '../lib/personPage'
 
@@ -40,12 +40,12 @@ function Back() {
   const className = 'inline-flex min-h-9 items-center gap-1.5 text-[13.5px] text-neutral-300 hover:text-accent'
   return canGoBack ? (
     <button type="button" onClick={() => router.history.back()} className={className}>
-      <ChevronLeftIcon size={16} />
+      <Icon name="arrow-left" size={16} />
       Back
     </button>
   ) : (
     <Link to="/" className={className}>
-      <ChevronLeftIcon size={16} />
+      <Icon name="arrow-left" size={16} />
       Home
     </Link>
   )

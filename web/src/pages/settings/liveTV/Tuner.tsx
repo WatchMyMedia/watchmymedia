@@ -12,6 +12,7 @@ import { settingsCrumbs } from '../../../lib/settingsRoutes'
 import { liveViewers, refreshSummary, sourceChannels, tunerPill, tunerRefreshError, tunerRemoval, tunerSwitchNote, tunerUse, tunerUseLine, type Wording } from '../../../lib/liveTVSettings'
 import { setFlash, tvHref, useLiveActivity, useLiveMutation, useLiveSettings } from './data'
 import { FlashBanner, LoadFailed, Loading } from './Parts'
+import { DoneTick } from '../../../components/Icon'
 
 /** One tuner's page: its switch, Refresh channels, name and address, and Remove apart at the bottom. */
 export function TunerPage({ id }: { id: string }) {
@@ -71,7 +72,7 @@ function Tuner({ source }: { source: LiveSource }) {
   // A failure the server remembered from an earlier refresh shows too.
   const failure = refresh.status === 'failed' ? refresh.error : refresh.status !== 'done' && source.lastError ? tunerRefreshError(source) : undefined
   const channelLine = refresh.status === 'done'
-    ? <span className="text-emerald-300">✓ Refreshed just now · {refresh.summary}</span>
+    ? <span className="text-emerald-300"><DoneTick size={13} />Refreshed just now · {refresh.summary}</span>
     : `${channels.length} ${channels.length === 1 ? 'channel' : 'channels'} · ${source.refreshedAt ? `read ${relativeTime(source.refreshedAt)}` : 'not read yet'}`
   const checked = pending ?? source.enabled
 

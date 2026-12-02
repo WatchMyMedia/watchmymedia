@@ -1,0 +1,33 @@
+{
+  "about": "Lines of source the typed-picture check must flag, with the characters it finds, and lines it must leave alone. The web app's and the TV app's tests read these.",
+  "flagged": [
+    { "source": "<button aria-label=\"Close\">✕</button>", "chars": ["✕"] },
+    { "source": "text: `✓ Saved. ${message}`", "chars": ["✓"] },
+    { "source": "          See all ›", "chars": ["›"] },
+    { "source": "<span aria-hidden=\"true\">›</span>", "chars": ["›"] },
+    { "source": "label: 'Set up recordings →'", "chars": ["→"] },
+    { "source": "<span aria-hidden=\"true\">←</span> {back.label}", "chars": ["←"] },
+    { "source": "{paused ? '▶' : '❚❚'}", "chars": ["▶", "❚", "❚"] },
+    { "source": "rating ? `★ ${rating.toFixed(1)}` : ''", "chars": ["★"] },
+    { "source": "Watch on YouTube ↗", "chars": ["↗"] },
+    { "source": "{locked ? ' 🔒' : ''}", "chars": ["🔒"] },
+    { "source": "<span className=\"text-neutral-500\">📁</span>", "chars": ["📁"] },
+    { "source": "<Key>▲▼</Key> Channel", "chars": ["▲", "▼"] },
+    { "source": "{ key: 'del', label: '⌫' }, { key: 'shift', label: '⇧ abc' }", "chars": ["⌫", "⇧"] },
+    { "source": "<span className=\"dot\">●</span> Recording", "chars": ["●"] },
+    { "source": "              ‹ Previous", "chars": ["‹"] }
+  ],
+  "allowed": [
+    "Change it in Settings › Playback",
+    "label: 'Settings › Lists'",
+    "<a href=\"#\">Settings › API</a> › Create.",
+    "`${from} → ${to}`",
+    "{time(p.startedAt)} → {time(p.stoppedAt)}",
+    "'4K HDR → SDR pipeline'",
+    "<span>{first}</span> · <span>{second}</span>",
+    "label: 'Delete movie…'",
+    "// A comment may say ✕ and ✓, and name ▶.",
+    "/* or ★ and › in a block */ const a = 1",
+    "const url = 'https://example.com/a' // ✓ after an address"
+  ]
+}

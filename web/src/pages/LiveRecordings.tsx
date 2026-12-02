@@ -35,7 +35,8 @@ import { textInput } from '../components/SettingsPanel'
 import { primaryAction, secondaryAction } from '../components/liveTV/LiveReminders'
 import { ClashDialog, RecordingOptions, RuleOptions } from '../components/liveTV/LiveRecordings'
 import { LiveTabs } from '../components/liveTV/LiveTabs'
-import { CheckIcon, MoreIcon, PlayIcon, PlusIcon, WarnIcon } from '../components/icons'
+import { Icon, IconButton } from '../components/Icon'
+import { WatchedMark } from '../components/Marks'
 
 type Tab = 'recorded' | 'scheduled' | 'series'
 const TABS: { id: Tab; label: string }[] = [
@@ -63,7 +64,7 @@ export function LiveRecordings() {
   if (pending) return <p role="status" className="py-10 text-sm text-neutral-400">Loading recordings…</p>
   if (!allowed) return <section className="mx-auto max-w-2xl space-y-4 py-10"><h1 className="text-2xl font-semibold">Recordings aren’t available</h1><p className="text-neutral-400">An admin can set up recording and choose who may record in Live TV settings.</p><Link to="/live-tv" className={secondaryAction}>Back to Live TV</Link></section>
   return <div className="flex flex-col">
-    <LiveTabs active="recordings" right={<button type="button" onClick={() => setManual(true)} className="btn"><PlusIcon size={16} />New recording</button>} />
+    <LiveTabs active="recordings" right={<button type="button" onClick={() => setManual(true)} className="btn"><Icon name="plus" size={16} />New recording</button>} />
     <RecordingsBody />
     {manual && <ManualRecordingDialog onClose={() => setManual(false)} />}
   </div>
@@ -95,7 +96,7 @@ function RecordingsBody() {
   const seriesCount = sections?.series.items ?? series.rules.length
   const counts: Record<Tab, ReactNode> = {
     recorded: unwatched ? <span className="n">{unwatched} unwatched</span> : recordedCount ? <span className="n">{recordedCount}{!sections && recorded.query.hasNextPage ? '+' : ''}</span> : null,
-    scheduled: <>{scheduledCount ? <span className="n">{scheduledCount}</span> : null}{conflicts.items.length > 0 && <span role="img" aria-label=", one won’t record" className="text-warn"><WarnIcon size={14} /></span>}</>,
+    scheduled: <>{scheduledCount ? <span className="n">{scheduledCount}</span> : null}{conflicts.items.length > 0 && <span role="img" aria-label=", one won’t record" className="text-warn"><Icon name="warning" size={14} /></span>}</>,
     series: seriesCount ? <span className="n">{seriesCount}</span> : null,
   }
   function onTabKey(event: KeyboardEvent<HTMLButtonElement>, i: number) {
@@ -137,7 +138,7 @@ function Still({ r, className, flag }: { r: Pick<Recording, 'pictureUrl' | 'titl
   return <span className={`relative block aspect-video shrink-0 overflow-hidden rounded-lg bg-surface-2 ring-1 ring-inset ring-white/[.07] ${className}`}>
     {r.pictureUrl && !broken ? <img src={r.pictureUrl} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" /> : <span aria-hidden="true" className="absolute inset-x-2 bottom-2 line-clamp-2 text-[12px] font-semibold uppercase tracking-wide text-neutral-300">{r.title}</span>}
     {flag}
-    {r.watched && <span role="img" aria-label="Watched" className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-ground/80 text-accent ring-1 ring-inset ring-accent/70"><CheckIcon size={11} /></span>}
+    {r.watched && <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-ground/80"><WatchedMark size={20} /></span>}
     {pct > 0 && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1 bg-black/60"><span className="block h-full bg-accent" style={{ width: `${pct}%` }} /></span>}
   </span>
 }
@@ -159,7 +160,7 @@ function RecordingNowPanel({ r, now }: { r: Recording; now: number }) {
         <span className="whitespace-nowrap text-[13px] text-neutral-300">{sofar} min so far</span>
       </div>
       <div className="mt-1 flex flex-wrap gap-2">
-        <WatchLink r={r} className="btn btn-primary btn-sm"><PlayIcon size={13} />Watch from the start</WatchLink>
+        <WatchLink r={r} className="btn btn-primary btn-sm"><Icon name="play" size={13} />Watch from the start</WatchLink>
         {r.canCancel && <button type="button" onClick={() => setStop(true)} className="btn btn-sm">Stop</button>}
       </div>
     </div>
@@ -198,7 +199,7 @@ function ClashAlert({ r, now, onLeave }: { r: Recording; now: number; onLeave: (
   const [open, setOpen] = useState(false)
   const words = clashAlert(r, now)
   return <section role="alert" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-xl border border-warn/60 bg-warn/[.07] px-4 py-3.5">
-    <span className="text-warn"><WarnIcon size={18} /></span>
+    <span className="text-warn"><Icon name="warning" size={18} /></span>
     <p className="min-w-[240px] flex-1"><b className="font-semibold">{words.heading}</b> <span className="text-neutral-300">{words.detail}</span>{r.repeat && r.nextAiring && <span className="text-neutral-300"> It’s a repeat. {alsoOnWords(r.nextAiring, now)}.</span>}</p>
     {r.canCancel && canChooseClash(r) && <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className="btn btn-sm">Record it instead of…</button>}
     <button type="button" onClick={onLeave} className="btn btn-ghost btn-sm">Leave it</button>
@@ -251,7 +252,7 @@ function ShowGroup({ g, now, recording, watchState }: { g: RecordingGroup; now: 
         <p className="mt-0.5 text-[13.5px] text-neutral-300">{groupLine(g.items, watchState)}{recording ? ` · ${recordingEpisodeWords(recording)} is recording now` : ''}</p>
         <p className="text-[13px] text-neutral-400">{[`Latest recorded ${latest === 'Today' || latest === 'Yesterday' ? latest.toLowerCase() : latest}`, g.rule?.keep ? `keeps the latest ${g.rule.keep}` : ''].filter(Boolean).join(' · ')}</p>
       </div>
-      {newest && <WatchLink r={newest} className="btn btn-primary btn-sm"><PlayIcon size={13} />Watch {newest.season != null && newest.episode != null ? `S${newest.season} E${newest.episode}` : 'the latest'}</WatchLink>}
+      {newest && <WatchLink r={newest} className="btn btn-primary btn-sm"><Icon name="play" size={13} />Watch {newest.season != null && newest.episode != null ? `S${newest.season} E${newest.episode}` : 'the latest'}</WatchLink>}
     </div>
     <ul>{g.items.map((r) => <EpisodeRow key={r.id} r={r} show={g.title} now={now} />)}</ul>
   </section>
@@ -266,7 +267,7 @@ function EpisodeRow({ r, show, now }: { r: Recording; show: string; now: number 
     <div className="min-w-[180px] flex-1">
       <p className="flex flex-wrap items-center gap-2 font-semibold">{name}{r.new && !r.watched && <span className="pill pill-gold">New</span>}</p>
       <p className="text-[13px] text-neutral-400">{recordedWords(r, now)}{r.mediaFileId ? '' : r.state === 'done' ? ' · joining your library' : ''}</p>
-      {problem && <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-warn"><WarnIcon size={13} />{problem}</p>}
+      {problem && <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-warn"><Icon name="warning" size={13} />{problem}</p>}
     </div>
     {recordingLeftWords(r) && <span className={`whitespace-nowrap text-[13px] ${r.watched ? 'text-neutral-400' : 'text-accent'}`}>{recordingLeftWords(r)}</span>}
     {playable && <WatchLink r={r} className="btn btn-sm">Watch</WatchLink>}
@@ -305,7 +306,7 @@ function RecordingMenu({ r, name, onPicture = false }: { r: Recording; name: str
   }, [open])
   if (!r.canDelete) return null
   return <div ref={root} className="relative">
-    <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`More for ${name}: delete, or don’t record it again`} onClick={() => setOpen((o) => !o)} className={`ib ib-sm ${onPicture ? 'border-white/15 bg-ground/70' : 'ib-ghost'}`}><MoreIcon size={16} /></button>
+    <IconButton aria-haspopup="menu" aria-expanded={open} label={`More for ${name}: delete, or don’t record it again`} onClick={() => setOpen((o) => !o)} className={`ib ib-sm ${onPicture ? 'border-white/15 bg-ground/70' : 'ib-ghost'}`} icon="more" size={16} tip="below-end" />
     {open && <div role="menu" className="menu absolute right-0 top-[calc(100%+6px)] w-56">
       <button type="button" role="menuitem" autoFocus onClick={() => { setOpen(false); setDeleting(true) }} className="menu-item">Delete…</button>
     </div>}
@@ -344,7 +345,7 @@ function ScheduledRow({ r, rule, you, now }: { r: Recording; rule?: RecordingRul
     <div className="min-w-[200px] flex-1">
       <p className="font-semibold">{r.title}</p>
       <p className="text-[13px] text-neutral-400">{sub}</p>
-      {conflict && <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-warn"><WarnIcon size={13} />{conflictWords(r.reason, r.conflictsWith)}</p>}
+      {conflict && <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-warn"><Icon name="warning" size={13} />{conflictWords(r.reason, r.conflictsWith)}</p>}
       {conflict && r.repeat && r.nextAiring && <p className="text-[13px] text-neutral-400">A repeat. {alsoOnWords(r.nextAiring, now)}.</p>}
     </div>
     <span className="flex-[0_1_250px] text-[13px] text-neutral-400">{how}</span>

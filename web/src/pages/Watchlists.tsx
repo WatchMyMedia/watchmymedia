@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useCreateWatchlist, watchlistsQuery } from '../api/watchlists'
 import { Poster } from '../components/Poster'
-import { PlusIcon } from '../components/icons'
+import { Icon } from '../components/Icon'
 import { BookmarkIcon } from '../components/watchlists/WatchlistPicker'
 import { WatchlistNameDialog } from '../components/watchlists/WatchlistNameDialog'
 import { emptyWatchlists, keepsWatchedWords, limitWords, watchlistCounts, type Watchlist } from '../lib/watchlists'
@@ -28,7 +28,7 @@ export function Watchlists() {
           <h1 className="text-[28px] font-bold leading-[1.1] tracking-[-.02em] md:text-[34px]">Watchlists</h1>
         </div>
         <button type="button" disabled={!lists.data || atLimit} onClick={() => setNaming(true)} className="btn">
-          <PlusIcon size={16} />
+          <Icon name="plus" size={16} />
           New watchlist
         </button>
         {atLimit && <p className="basis-full text-[13px] text-neutral-400">{limitWords(lists.data?.max)}</p>}
@@ -79,9 +79,7 @@ function WatchlistCard({ watchlist: w }: { watchlist: Watchlist }) {
       <span className="mt-0.5 text-sm text-neutral-400">{watchlistCounts(w)}</span>
       {!w.removeWatched && (
         <span className="pill pill-line mt-2.5 self-start font-medium text-neutral-400">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="m5 12 5 5 9-10" />
-          </svg>
+          <Icon name="check" size={13} strokeWidth={2.5} />
           {keepsWatchedWords}
         </span>
       )}

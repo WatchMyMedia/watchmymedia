@@ -41,7 +41,7 @@ function Restore({ connection, step }: { connection: PlexConnection; step?: stri
         title={`Ready to check ${name} again`}
         lede="Updates are paused until you import."
         skip={{ label: 'Back to Plex', href: plexHref() }}
-        next={{ label: 'Check what will change →', href: plexHref('import') }}
+        next={{ label: 'Check what will change', href: plexHref('import'), onward: true }}
       >
         <div className="grid gap-4 md:grid-cols-2">
           <ListCard title="What changed" items={['Updates from Plex are paused.', 'The restored server can be read again.']} />

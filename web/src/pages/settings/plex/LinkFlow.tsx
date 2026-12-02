@@ -108,7 +108,7 @@ function Link({ connection, step }: { connection: PlexConnection; step?: string 
         title={saved.accounts.length && saved.libraries.length ? 'People and libraries are linked' : 'Links saved'}
         lede={`${count(saved.accounts.length, 'person', 'people')} and ${count(saved.libraries.length, 'library', 'libraries')}. ${saved.firstTime ? 'Nothing has been imported yet.' : 'Nothing new has been imported.'}`}
         skip={saved.accounts.length && saved.libraries.length ? { label: 'Back to Plex', href: plexHref() } : undefined}
-        next={saved.accounts.length && saved.libraries.length ? { label: 'Check what will change →', href: plexHref('import') } : { label: 'Back to Plex', href: plexHref() }}
+        next={saved.accounts.length && saved.libraries.length ? { label: 'Check what will change', href: plexHref('import'), onward: true } : { label: 'Back to Plex', href: plexHref() }}
       >
         <div className="grid gap-4 md:grid-cols-2">
           <ListCard

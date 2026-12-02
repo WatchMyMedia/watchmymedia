@@ -12,6 +12,7 @@ import type { Passkey } from '../../../lib/passkeys'
 import { settingsHref } from '../../../lib/settingsRoutes'
 import { addOff, canRename, cantUseHere, passkeyLine, passkeyPill, removeTellsBrowser, removeWords } from '../../../lib/youSettings'
 import { CantUseHere } from './CantUseHere'
+import { Icon } from '../../../components/Icon'
 
 /**
  * Account & devices › Passkeys: each of your passkeys with when it was
@@ -35,7 +36,7 @@ export function PasskeysSection() {
     <Section
       title="Passkeys"
       setting="passkeys"
-      aside={items && !(none && support.ok) && <Button small disabled={!!off} onClick={add}>Add a passkey</Button>}
+      aside={items && !(none && support.ok) && <Button small disabled={!!off} onClick={add}><Icon name="plus" size={16} />Add a passkey</Button>}
     >
       <div className="space-y-3">
         {why && (
@@ -57,7 +58,7 @@ export function PasskeysSection() {
             <Card padded>
               <h4 className="font-semibold">No passkeys yet</h4>
               <p className="mt-1 text-sm text-neutral-400">A passkey signs you in with your fingerprint, face or screen lock, with nothing to type. It works at {location.hostname}, and your password still works.</p>
-              <div className="mt-3"><Button variant="primary" onClick={add}>Add a passkey</Button></div>
+              <div className="mt-3"><Button variant="primary" onClick={add}><Icon name="plus" size={16} />Add a passkey</Button></div>
             </Card>
           )
         ) : (

@@ -5,6 +5,7 @@ import { visibleConfirmationError, withConfirm } from '../../../api/withConfirm'
 import { Button, Choice, GuardedCaption, Message, fieldInput } from '../../../components/settings/Frame'
 import { passkeyCount } from '../../../lib/passkeys'
 import { MIN_PASSWORD, possessive, passwordProblem, resetPasswordBody, resetRefusal } from '../../../lib/usersSettings'
+import { IconButton } from '../../../components/Icon'
 
 /**
  * The approved Reset password dialog. A native modal, so the password
@@ -57,8 +58,8 @@ export function ResetPasswordDialog({ user, passkeys = 0, onClose, onSuccess }: 
       <div className="p-6">
         <div className="flex items-start justify-between gap-3">
           <h2 id={`${id}-title`} className="min-w-0 text-xl font-bold break-words">Reset password for {user.name}</h2>
-          <button type="button" onClick={close} disabled={reset.isPending} aria-label="Close"
-            className="-mt-2 -mr-2 min-h-[44px] min-w-[44px] rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100 disabled:opacity-50">✕</button>
+          <IconButton label="Close" icon="close" onClick={close} disabled={reset.isPending} tip="below-end"
+            className="-mt-2 -mr-2 grid min-h-[44px] min-w-[44px] place-items-center rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100 disabled:opacity-50" />
         </div>
         <p id={`${id}-description`} className="mt-2 text-sm text-neutral-400">
           {user.name} is signed out on every device and signs in again with the new password. Their watch history and settings stay.

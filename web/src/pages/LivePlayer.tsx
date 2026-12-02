@@ -20,11 +20,12 @@ import { RecordControls } from '../components/liveTV/LiveRecordings'
 import { duration, episodeLine, FETCH_HOURS, fetchBlock, nowAndNext, progress, shortDayTime, showListings, timeOfDay, timeRange } from '../lib/liveGuide'
 import { behindWords, liveModeWords, livePlaybackWords, parseVolume } from '../lib/liveWords'
 import { recordingMarkWords, markLook } from '../lib/liveRecordings'
-import { ArrowLeftIcon, CloseIcon, FullscreenIcon, GuideIcon, InfoIcon, PauseIcon, PipIcon, PlayIcon, VolumeIcon } from '../components/icons'
+import { Icon, IconButton, Tip } from '../components/Icon'
 import { RECEIVER_WAIT_MS, liveCastMode, serverCastsLive } from '../lib/liveCast'
 import { useCast } from '../cast/sender'
 import { CastButton } from '../components/Cast'
 import { LiveRemote } from './LiveRemote'
+import { LiveMark, NewMark, RecordingDot } from '../components/Marks'
 
 const control = 'btn btn-clear min-h-11 text-white disabled:opacity-40'
 // A round button on the picture.
@@ -132,6 +133,13 @@ function LocalLivePlayer({ channelId, controller, hold, notLive, castOffered }: 
     if (document.fullscreenElement) void document.exitFullscreen()
     else void container.current?.requestFullscreen().catch(() => setNotice('Full screen isn’t available in this browser.'))
   }, [])
+  // The button's picture and name follow full screen, however it was entered or left.
+  const [fullscreen, setFullscreen] = useState(false)
+  useEffect(() => {
+    const onFull = () => setFullscreen(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', onFull)
+    return () => document.removeEventListener('fullscreenchange', onFull)
+  }, [])
   const togglePip = useCallback(() => {
     const element = video.current
     if (!element) return
@@ -212,7 +220,7 @@ function LocalLivePlayer({ channelId, controller, hold, notLive, castOffered }: 
 
     {/* The top: back to the guide, the channel and what is on, Record, Cast and About. */}
     <header className={`absolute inset-x-0 top-0 z-20 flex items-center gap-2.5 bg-gradient-to-b from-black/75 to-transparent px-3 pb-11 pt-3 md:gap-3.5 md:px-7 md:pt-5 ${guide ? 'md:left-[420px]' : ''} ${info ? 'md:right-[400px]' : ''}`}>
-      <Link to="/live-tv" className="btn btn-ghost min-h-11 shrink-0 pl-1.5 pr-3 text-neutral-100" aria-label="Stop watching and go back to the guide"><ArrowLeftIcon size={18} /><span className="hidden sm:inline">Guide</span></Link>
+      <Link to="/live-tv" className="tip-host btn btn-ghost min-h-11 shrink-0 pl-1.5 pr-3 text-neutral-100" aria-label="Stop watching and go back to the guide"><Icon name="arrow-left" size={18} /><span className="hidden sm:inline">Guide</span><Tip place="below-start" className="sm:hidden">Back to the guide</Tip></Link>
       {channel && <span className="inline-flex min-h-9 shrink-0 items-center gap-2 rounded-[9px] bg-ground/60 py-1 pl-1.5 pr-3 ring-1 ring-inset ring-white/15"><ChannelName channel={channel} /></span>}
       <div className="flex min-w-0 flex-col leading-tight">
         <h1 className="truncate text-base font-[650] md:text-xl">{onNow?.title ?? channel?.name ?? 'Live TV'}</h1>
@@ -221,7 +229,7 @@ function LocalLivePlayer({ channelId, controller, hold, notLive, castOffered }: 
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {onNow && playing && <span className="hidden flex-wrap items-center gap-1.5 md:flex [&_.btn]:border-white/15 [&_.btn]:bg-ground/55 [&_[role=status]]:text-[13px]"><RecordControls programme={onNow} now={now} /></span>}
         {castOffered && <CastButton variant="player" notLive={notLive} />}
-        <button ref={infoButton} type="button" className={round} aria-expanded={info} aria-controls="live-info" aria-label="About this programme and how it plays" onClick={() => { setGuide(false); setInfo((open) => !open) }}><InfoIcon size={21} /></button>
+        <IconButton ref={infoButton} className={round} aria-expanded={info} aria-controls="live-info" label="About this programme and how it plays" tip="below-end" icon="info" size={21} onClick={() => { setGuide(false); setInfo((open) => !open) }} />
       </div>
     </header>
 
@@ -256,33 +264,35 @@ function LocalLivePlayer({ channelId, controller, hold, notLive, castOffered }: 
         {upNext && <section aria-label="Next" className="ml-auto hidden min-w-0 flex-col gap-1 text-right md:flex">
           <p className="text-xs font-bold uppercase tracking-[.08em] text-neutral-300">Next · {timeOfDay(Date.parse(upNext.start))}</p>
           <p className="truncate font-semibold">{upNext.title}</p>
-          {(episodeLine(upNext) || markLook(upNext.recording)) && <p className="inline-flex items-center justify-end gap-[7px] text-[13px] text-neutral-300">{episodeLine(upNext)}{markLook(upNext.recording) && markLook(upNext.recording) !== 'hollow' && <><span aria-hidden="true" className="size-2 rounded-full bg-red-400" />{recordingMarkWords(upNext.recording).toLowerCase()}</>}</p>}
+          {(episodeLine(upNext) || markLook(upNext.recording)) && <p className="inline-flex items-center justify-end gap-[7px] text-[13px] text-neutral-300">{episodeLine(upNext)}{markLook(upNext.recording) && markLook(upNext.recording) !== 'hollow' && <><RecordingDot />{recordingMarkWords(upNext.recording).toLowerCase()}</>}</p>}
         </section>}
       </div>
       {playing && videoState.paused && <p role="status" className="mt-3 text-sm text-neutral-300">Paused · About one minute buffered. Tuner releases in {Math.floor(pauseSeconds / 60)}:{String(pauseSeconds % 60).padStart(2, '0')}.</p>}
       <div className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-2">
-        <button type="button" className={round} disabled={!playing} onClick={togglePlay} aria-label={videoState.paused ? 'Play' : 'Pause'}>{videoState.paused ? <PlayIcon size={22} /> : <PauseIcon size={22} />}</button>
+        <IconButton className={round} disabled={!playing} onClick={togglePlay} label={videoState.paused ? 'Play' : 'Pause'} icon={videoState.paused ? 'play' : 'pause'} size={22} tip="above-start" />
         {playing && (behind ? <>
           <span className="inline-flex min-h-[26px] items-center rounded-md bg-ground/70 px-2.5 text-xs font-semibold tabular-nums">{behind}</span>
-          <button type="button" className="btn btn-clear btn-sm" onClick={goLive}>Go live</button>
-        </> : <span className="inline-flex min-h-[26px] items-center gap-1.5 rounded-md bg-red-700 px-2.5 text-xs font-bold text-white"><span aria-hidden="true" className="size-[7px] rounded-full bg-white" />Live</span>)}
+          <button type="button" className="btn btn-clear btn-sm" onClick={goLive}><Icon name="next" size={15} />Go live</button>
+        </> : <LiveMark large />)}
         {!playing && <span className="text-xs text-neutral-300">Tuning…</span>}
         <span className="ml-1.5 flex items-center gap-1.5 md:ml-3.5">
-          <button type="button" className={`${control} px-3`} onClick={() => changeChannel(-1)} aria-label={prev ? `Channel down: ${prev.number} ${prev.name}` : 'Channel down'}>Ch −</button>
-          <button type="button" className={`${control} px-3`} onClick={() => changeChannel(1)} aria-label={nextChannel ? `Channel up: ${nextChannel.number} ${nextChannel.name}` : 'Channel up'}>Ch +</button>
-          <button ref={guideButton} type="button" className={`${control} px-3`} aria-expanded={guide} aria-controls="live-mini-guide" onClick={() => { setInfo(false); setGuide((open) => !open) }}><GuideIcon size={17} /><span className="hidden sm:inline">Guide</span></button>
+          <IconButton className={`${control} px-2.5`} onClick={() => changeChannel(-1)} label={prev ? `Channel down: ${prev.number} ${prev.name}` : 'Channel down'} icon="chev-down" size={18} tip="above" />
+          <span aria-hidden="true" className="text-sm font-semibold text-neutral-100">Ch</span>
+          <IconButton className={`${control} px-2.5`} onClick={() => changeChannel(1)} label={nextChannel ? `Channel up: ${nextChannel.number} ${nextChannel.name}` : 'Channel up'} icon="chev-up" size={18} tip="above" />
+          <button ref={guideButton} type="button" className={`tip-host ${control} px-3`} aria-label="Guide" aria-expanded={guide} aria-controls="live-mini-guide" onClick={() => { setInfo(false); setGuide((open) => !open) }}><Icon name="guide" size={17} /><span className="hidden sm:inline">Guide</span><Tip place="above" className="sm:hidden">Guide</Tip></button>
         </span>
         <span className="ml-auto flex items-center gap-1.5">
           <label className="relative">
             <span className="sr-only">Live TV quality</span>
-            <select aria-label="Live TV quality" value={selectedQuality} onChange={(event) => chooseQuality(event.target.value)} className="chip min-h-9 appearance-none border-white/30 bg-transparent pr-3 text-neutral-100 [&>option]:bg-surface [&>option]:text-neutral-100">
+            <Icon name="sliders" size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-100" />
+            <select aria-label="Live TV quality" value={selectedQuality} onChange={(event) => chooseQuality(event.target.value)} className="chip min-h-9 appearance-none border-white/30 bg-transparent pl-8 pr-3 text-neutral-100 [&>option]:bg-surface [&>option]:text-neutral-100">
               {LIVE_QUALITIES.filter((value) => value !== 'auto' || caps.data?.automatic).map((value) => <option key={value} value={value}>{qualityLabel(value)}</option>)}
             </select>
           </label>
-          <button type="button" className={round} onClick={toggleMute} aria-label={videoState.muted || volume === 0 ? 'Unmute' : 'Mute'}><VolumeIcon muted={videoState.muted || volume === 0} size={21} /></button>
+          <IconButton className={round} onClick={toggleMute} label={videoState.muted || volume === 0 ? 'Unmute' : 'Mute'} icon={videoState.muted || volume === 0 ? 'mute' : 'volume'} size={21} tip="above" />
           <label className="hidden md:block"><span className="sr-only">Volume</span><input type="range" min={0} max={100} value={Math.round((videoState.muted ? 0 : volume) * 100)} onChange={(event) => changeVolume(Number(event.target.value) / 100)} className="w-[110px] accent-neutral-100" /></label>
-          {pipOffered && <button type="button" className={`${round} ${pip ? 'text-accent' : ''}`} disabled={!playing} onClick={togglePip} aria-pressed={pip} aria-label="Picture in picture"><PipIcon size={21} /></button>}
-          <button type="button" className={`${round} max-sm:hidden`} onClick={toggleFullscreen} aria-label="Full screen"><FullscreenIcon size={21} /></button>
+          {pipOffered && <IconButton className={`${round} ${pip ? 'text-accent' : ''}`} disabled={!playing} onClick={togglePip} aria-pressed={pip} label="Picture in picture" icon="pip" size={21} tip="above" />}
+          <IconButton className={`${round} max-sm:hidden`} onClick={toggleFullscreen} label={fullscreen ? 'Leave full screen' : 'Full screen'} aria-pressed={fullscreen} icon={fullscreen ? 'unfull' : 'full'} size={21} tip="above-end" />
         </span>
       </div>
       {session?.automatic && session.switchStatus && session.switchStatus !== 'ready' && <p role="status" className="mt-2 text-xs text-neutral-300">{session.switchStatus === 'preparing' ? 'Preparing another quality while this channel keeps playing.' : session.switchStatus === 'waiting_capacity' ? 'Keeping this quality until the server has room to improve it.' : session.switchStatus === 'source_wait' ? 'Waiting for new broadcast segments.' : 'Keeping the current quality after a switch could not finish.'}</p>}
@@ -293,7 +303,7 @@ function LocalLivePlayer({ channelId, controller, hold, notLive, castOffered }: 
       <div className="flex items-center gap-2.5">
         <div className="min-w-0 flex-1"><h2 className="text-lg font-[650]">{listings ? 'On now' : 'Channels'}</h2>{guideState.data?.stale && <p className="text-xs text-neutral-400">Listings last updated {guideState.data.updatedAt ? shortDayTime(Date.parse(guideState.data.updatedAt), now) : 'over 36 hours ago'} and may be out of date</p>}</div>
         <span className="text-[13px] text-neutral-400">{timeOfDay(now)}</span>
-        <button type="button" className={`${round} size-10 md:size-10`} aria-label="Close the guide" onClick={() => { setGuide(false); guideButton.current?.focus() }}><CloseIcon size={18} /></button>
+        <IconButton className={`${round} size-10 md:size-10`} label="Close the guide" icon="close" size={18} tip="below-end" onClick={() => { setGuide(false); guideButton.current?.focus() }} />
       </div>
       <ul className="-mx-2.5 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">{channels_.map((item) => {
         const { now: p, next } = listings ? nowAndNext(item, now) : { now: undefined, next: undefined }
@@ -307,7 +317,7 @@ function LocalLivePlayer({ channelId, controller, hold, notLive, castOffered }: 
             <span className="block truncate text-[12.5px] text-neutral-400">{p ? `Until ${timeOfDay(Date.parse(p.end))}${next ? ` · next ${next.title}` : ''}` : item.available ? 'No listings' : 'Not in the tuner’s latest lineup'}</span>
           </span>
           {current && <span className="pill pill-gold">Watching</span>}
-          {recording && <span role="img" aria-label="Recording now" className="size-2 shrink-0 rounded-full bg-red-400" />}
+          {recording && <RecordingDot label="Recording now" />}
         </button></li>
       })}</ul>
       <Link to="/live-tv" className="btn btn-sm self-start">Open the full guide</Link>
@@ -315,13 +325,13 @@ function LocalLivePlayer({ channelId, controller, hold, notLive, castOffered }: 
 
     {/* About this programme, and how it plays here: the sentence first, the numbers closed. */}
     {info && <aside id="live-info" aria-label="About this programme" className="absolute inset-y-0 right-0 z-30 flex w-full flex-col gap-3.5 overflow-y-auto border-l border-line-2 bg-surface/97 px-4 pb-6 pt-5 md:w-[400px] md:px-[22px]">
-      <div className="flex items-center gap-2.5"><h2 className="flex-1 text-lg font-[650]">About this programme</h2><button type="button" className={`${round} size-10 md:size-10`} aria-label="Close" onClick={() => { setInfo(false); infoButton.current?.focus() }}><CloseIcon size={18} /></button></div>
+      <div className="flex items-center gap-2.5"><h2 className="flex-1 text-lg font-[650]">About this programme</h2><IconButton className={`${round} size-10 md:size-10`} label="Close" icon="close" size={18} tip="below-end" onClick={() => { setInfo(false); infoButton.current?.focus() }} /></div>
       {onNow ? <>
         <div>
           <p className="text-[17px] font-[650]">{onNow.title}</p>
           <p className="mt-0.5 text-[13.5px] text-neutral-300">{[episodeLine(onNow), timeRange(Date.parse(onNow.start), Date.parse(onNow.end))].filter(Boolean).join(' · ')}</p>
         </div>
-        {(onNow.new || onNow.rating || onNow.categories?.length) && <p className="flex flex-wrap gap-1.5">{onNow.new && <span className="pill pill-gold">New</span>}{onNow.rating && <span className="pill pill-line">{onNow.rating}</span>}{onNow.categories?.length ? <span className="pill">{onNow.categories.join(' · ')}</span> : null}</p>}
+        {(onNow.new || onNow.rating || onNow.categories?.length) && <p className="flex flex-wrap gap-1.5">{onNow.new && <NewMark />}{onNow.rating && <span className="pill pill-line">{onNow.rating}</span>}{onNow.categories?.length ? <span className="pill">{onNow.categories.join(' · ')}</span> : null}</p>}
         {onNow.description && <p className="text-[13.5px] leading-relaxed text-neutral-300">{onNow.description}</p>}
         {playing && <span className="flex flex-wrap items-center gap-2 md:hidden"><RecordControls programme={onNow} now={now} /></span>}
       </> : <p className="text-sm text-neutral-300">{channel ? `${channel.number} ${channel.name}` : 'This channel'} has no listings now. It still plays.</p>}
@@ -441,5 +451,5 @@ function LiveVideo({ session, controller, videoRef, volume, onState }: { session
       hls?.destroy(); element.pause(); element.removeAttribute('src'); element.load()
     }
   }, [session.id, sourceURL, controller, videoRef, onState])
-  return <><video ref={videoRef} playsInline disableRemotePlayback x-webkit-airplay="deny" className="absolute inset-0 h-full w-full object-contain" aria-label={`${session.channel.number} ${session.channel.name} live broadcast`} />{blocked && <div className="absolute inset-0 z-10 grid place-items-center"><button type="button" onClick={() => { controller.noteInput(); void videoRef.current?.play().catch(() => setBlocked(true)) }} className="btn btn-primary btn-lg min-h-14 rounded-full px-8 text-lg"><PlayIcon size={20} />Play channel</button></div>}</>
+  return <><video ref={videoRef} playsInline disableRemotePlayback x-webkit-airplay="deny" className="absolute inset-0 h-full w-full object-contain" aria-label={`${session.channel.number} ${session.channel.name} live broadcast`} />{blocked && <div className="absolute inset-0 z-10 grid place-items-center"><button type="button" onClick={() => { controller.noteInput(); void videoRef.current?.play().catch(() => setBlocked(true)) }} className="btn btn-primary btn-lg min-h-14 rounded-full px-8 text-lg"><Icon name="play" size={20} />Play channel</button></div>}</>
 }

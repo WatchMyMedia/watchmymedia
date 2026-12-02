@@ -4,6 +4,7 @@ import { formatDuration } from '../lib/format'
 import { episodePath } from '../lib/showPage'
 import type { components } from '../api/schema'
 import { RemoveFromContinue } from './RemoveFromContinue'
+import { Icon } from './Icon'
 
 type ContinueItem = components['schemas']['ContinueItem']
 
@@ -30,7 +31,7 @@ export function ContinueCard({ item }: { item: ContinueItem }) {
       >
         <div className="relative">
           <Poster path={item.stillPath ?? item.backdropPath ?? item.posterPath} size="w780" alt={item.title} ratio="aspect-video" />
-          <div className="absolute inset-0 grid place-items-center text-3xl text-white/0 transition group-hover:text-white/90">▶</div>
+          <div aria-hidden="true" className="absolute inset-0 grid place-items-center text-white/0 transition group-hover:text-white/90"><Icon name="play" size={30} /></div>
           <div className="absolute inset-x-0 bottom-0 h-1 bg-black/60">
             <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
           </div>

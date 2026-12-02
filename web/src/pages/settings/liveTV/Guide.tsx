@@ -128,7 +128,7 @@ function GuideOn({ frame, data }: { frame: Frame; data: LiveGuideSettings }) {
   return (
     <FlowFrame {...frame} finished="ok" title="Guide listings are on" lede="The first fetch starts within 10 minutes."
       skip={offerRecordings ? { label: 'Back to Live TV', href: tvHref() } : undefined}
-      next={offerRecordings ? { label: 'Set up recordings →', href: tvHref('recordings') } : { label: 'Back to Live TV', href: tvHref() }}>
+      next={offerRecordings ? { label: 'Set up recordings', href: tvHref('recordings'), onward: true } : { label: 'Back to Live TV', href: tvHref() }}>
       <Outcome
         changed={['Listings are fetched about once a day.', data.tmdb ? 'TMDB fills in missing pictures.' : 'Pictures come only from the listings.']}
         next={[

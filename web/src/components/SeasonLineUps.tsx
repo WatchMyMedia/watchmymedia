@@ -18,6 +18,7 @@ import {
   type SeasonRule,
 } from '../lib/seasonLineUp'
 import type { components } from '../api/schema'
+import { Icon, IconButton } from './Icon'
 
 type Group = components['schemas']['UnmatchedGroup']
 type GroupResult = components['schemas']['GroupResult']
@@ -69,23 +70,19 @@ export function SeasonRows({
                 <div className="text-sm font-semibold">Season {lu.season}</div>
                 <div className="text-xs text-neutral-400">{filesLabel(lu)}</div>
               </div>
-              <span className="hidden text-lg text-neutral-500 sm:block" aria-hidden="true">
-                →
-              </span>
+              <Icon name="arrow-right" className="hidden shrink-0 text-neutral-500 sm:block" />
               {s ? (
                 <>
                   <div className="min-w-0 flex-[1_1_320px] space-y-0.5">
                     <div className="text-sm font-semibold">
-                      <span className="sm:hidden" aria-hidden="true">
-                        ↓{' '}
-                      </span>
+                      <Icon name="arrow-down" size={14} className="mr-1 inline-block align-[-0.15em] sm:hidden" />
                       {targetLabel(s)}
                     </div>
                     <div className="text-xs text-neutral-400">{s.detail}</div>
                   </div>
                   <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] text-accent">
-                    <span className="grid h-4 w-4 place-items-center rounded-full bg-accent text-[10px] font-bold text-ground" aria-hidden="true">
-                      ✓
+                    <span className="grid h-4 w-4 place-items-center rounded-full bg-accent text-ground" aria-hidden="true">
+                      <Icon name="check" size={11} strokeWidth={3.2} />
                     </span>
                     {fitLabel(s.found, lu.fileIds.length)}
                   </span>
@@ -211,9 +208,7 @@ function SeasonLineUpDialog({
               {[g.folder || g.title, filesLabel(lu)].filter(Boolean).join(' · ')}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="min-h-[44px] min-w-[44px] rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100">
-            ✕
-          </button>
+          <IconButton label="Close" icon="close" onClick={onClose} tip="below-end" className="grid min-h-[44px] min-w-[44px] place-items-center rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100" />
         </div>
 
         <div className="space-y-5 px-6 pt-5">
@@ -353,9 +348,7 @@ function SeasonLineUpDialog({
                 return (
                   <li key={f.fileId} className="grid grid-cols-1 items-center gap-x-3 gap-y-1 px-3.5 py-2.5 text-[13px] sm:grid-cols-[minmax(0,1fr)_20px_minmax(0,1fr)]">
                     <span className="break-all font-mono text-xs text-neutral-300">{paths.get(f.fileId) ?? `File ${f.fileId}`}</span>
-                    <span className="hidden text-neutral-500 sm:block" aria-hidden="true">
-                      →
-                    </span>
+                    <Icon name="arrow-right" size={16} className="hidden text-neutral-500 sm:block" />
                     <span className={to.ok ? '' : 'text-warn'}>{to.text}</span>
                   </li>
                 )

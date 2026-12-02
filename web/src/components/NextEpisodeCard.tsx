@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Poster } from './Poster'
 import { formatRuntime } from '../lib/format'
-import { PlayIcon } from './icons'
+import { Icon } from './Icon'
 import type { components } from '../api/schema'
 
 type UpNext = components['schemas']['UpNext']
@@ -64,7 +64,7 @@ export function NextEpisodeCard({
         <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" onClick={onPlayNow} className="btn btn-primary btn-sm relative overflow-hidden">
             <span className="absolute inset-y-0 left-0 bg-brand-hover transition-[width] duration-1000 ease-linear" style={{ width: `${filled}%` }} aria-hidden="true" />
-            <PlayIcon size={13} className="relative" />
+            <Icon name="play" size={13} className="relative" />
             <span className="relative">Play now</span>
           </button>
           <button type="button" onClick={onDismiss} className="btn btn-sm">

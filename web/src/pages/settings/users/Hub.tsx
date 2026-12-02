@@ -12,6 +12,7 @@ import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { DOWNLOAD_APPS, cantRequest, deleteSavedNote, downloadSavedNote, personLine, seerrState, type DeleteAccess, type DownloadAccess } from '../../../lib/usersSettings'
 import { usePeople } from './data'
 import { clearAddDraft, noteDeleted, useAddDraft, useDeletedNotice } from './store'
+import { Icon } from '../../../components/Icon'
 
 /** Settings › Users: people as rows that open a page each, and what everyone can do. */
 export function UsersHub() {
@@ -35,7 +36,7 @@ export function UsersHub() {
       lede={limits
         ? 'People who can sign in to this server, and what each of them can watch. There are no invites: you add a person and give them their password.'
         : 'People who can sign in to this server. There are no invites: you add a person and give them their password.'}
-      actions={<Button variant="primary" small data-setting="add-person" onClick={() => go(settingsHref('users', 'add'))}>Add a person</Button>}
+      actions={<Button variant="primary" small data-setting="add-person" onClick={() => go(settingsHref('users', 'add'))}><Icon name="plus" size={16} />Add a person</Button>}
       banner={deleted && (
         <Message tone="ok" title={`${deleted} is deleted`} actions={<Button small variant="quiet" onClick={() => noteDeleted(null)}>Dismiss</Button>}>
           Their watch history and sign-ins are gone. Their devices show the sign-in page.

@@ -5,7 +5,7 @@ import { liveTVActivityQuery, liveTVCapabilitiesQuery } from '../../api/queries'
 import { useAuth } from '../../authContext'
 import { Avatar } from '../../components/activity/StreamDetail'
 import { tile } from '../../components/activity/styles'
-import { ChevronLeftIcon, ChevronRightIcon } from '../../components/icons'
+import { Icon, PageChevron } from '../../components/Icon'
 import { Poster } from '../../components/Poster'
 import { historyResult, NETWORK_WORDS, watchedWords } from '../../lib/activityWords'
 import { relativeTime } from '../../lib/format'
@@ -62,7 +62,7 @@ function PersonCard({ summary: u, now }: { summary: UserSummary; now: ReturnType
           <b className="block truncate text-[17px] font-semibold group-hover:text-accent">{u.user.name}</b>
           <span className="text-[13px] text-neutral-400">{role}</span>
         </span>
-        <ChevronRightIcon size={18} className="text-neutral-400" />
+        <Icon name="chev" size={18} className="text-neutral-400" />
       </Link>
       <p className="flex min-h-[22px] items-center gap-2 text-[13.5px]">
         {now ? (
@@ -147,7 +147,7 @@ export function UserDetail({ userId }: { userId: number }) {
   return (
     <div>
       <Link to="/activity/users" className="btn btn-sm btn-ghost -ml-3 mt-4">
-        <ChevronLeftIcon size={15} />
+        <Icon name="arrow-left" size={15} />
         People
       </Link>
       <header className="mt-2.5 flex flex-wrap items-center gap-x-[18px] gap-y-3.5">
@@ -169,10 +169,12 @@ export function UserDetail({ userId }: { userId: number }) {
           </p>
         </div>
         <Link to="/activity/history" search={{ user: userId }} className="btn">
-          Full history ›
+          Full history
+          <Icon name="chev" size={16} />
         </Link>
         <Link to="/activity/stats" search={{ user: userId }} className="btn">
-          Stats ›
+          Stats
+          <Icon name="chev" size={16} />
         </Link>
       </header>
       {!u.recordHistory && <p className="mt-4 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-neutral-200">History is off for {name}: their plays show in Now playing but aren’t kept.</p>}
@@ -194,7 +196,8 @@ export function UserDetail({ userId }: { userId: number }) {
           <div className="rowh">
             <h2 id="h-late">Lately</h2>
             <Link to="/activity/history" search={{ user: userId }} className="more">
-              Full history ›
+              Full history
+              <PageChevron />
             </Link>
           </div>
           {rows.length === 0 ? (

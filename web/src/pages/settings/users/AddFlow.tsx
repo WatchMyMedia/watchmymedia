@@ -14,6 +14,7 @@ import { addRefusal, addSteps, nameList, nameProblem, passwordProblem, possessiv
 import { usePeople } from './data'
 import { clearAddDraft, noteDeleted, setAddDraft, useAddDraft } from './store'
 import { ChoiceCounts, Ratings, RatingsAnd, Tally } from './WatchParts'
+import { DoneTick, Icon } from '../../../components/Icon'
 
 const crumbs = settingsCrumbs('users', { label: 'Add a person' })
 const stepHref = (key: string) => settingsHref('users', 'add', key)
@@ -335,7 +336,7 @@ function AddedStep({ limits }: { limits: boolean }) {
       title={`${created.name} is added`}
       lede={[created.admin ? 'Admin' : 'Member', created.watch, created.recordHistory ? 'history recorded' : 'history not recorded'].filter(Boolean).join(' · ')}
       // Clearing the draft opens Name and role again; Users clears it on the way in.
-      skip={{ label: 'Add another person', onClick: clearAddDraft }}
+      skip={{ label: <><Icon name="plus" size={16} />Add another person</>, onClick: clearAddDraft }}
       next={{ label: 'Back to Users', href: settingsHref('users') }}
     >
       <div className="grid gap-4 md:grid-cols-2">
@@ -348,7 +349,7 @@ function AddedStep({ limits }: { limits: boolean }) {
           </ul>
           {canCopy && (
             <div className="mt-3">
-              <Button small onClick={() => void navigator.clipboard.writeText(address).then(() => setCopied(true), () => setCopied(false))}>{copied ? '✓ Copied' : 'Copy address'}</Button>
+              <Button small onClick={() => void navigator.clipboard.writeText(address).then(() => setCopied(true), () => setCopied(false))}>{copied ? <><DoneTick />Copied</> : 'Copy address'}</Button>
             </div>
           )}
         </div>

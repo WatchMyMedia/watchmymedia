@@ -4,7 +4,7 @@ import type { components } from '../api/schema'
 import { hideFromContinueWatching, showInContinueWatching } from '../api/watch'
 import { continueTarget, hiddenWords } from '../lib/continueWatching'
 import { showToast } from '../lib/toast'
-import { CloseIcon } from './icons'
+import { IconButton } from './Icon'
 
 type ContinueItem = components['schemas']['ContinueItem']
 
@@ -31,8 +31,6 @@ export function RemoveFromContinue({ item, name, className = '' }: { item: Conti
       .finally(() => setBusy(false))
   }
   return (
-    <button type="button" disabled={busy} onClick={remove} aria-label={`Remove ${name} from Continue watching`} title="Remove from this row. Your place is kept." className={`ib ib-sm ${className}`}>
-      <CloseIcon size={16} />
-    </button>
+    <IconButton disabled={busy} onClick={remove} label={`Remove ${name} from Continue watching`} icon="close" size={16} tip="below-end" className={`ib ib-sm ${className}`} />
   )
 }

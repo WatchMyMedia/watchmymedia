@@ -7,7 +7,7 @@ import { LiveSessionCard, RecordingNowCard } from '../../components/liveTV/LiveA
 import { Poster } from '../../components/Poster'
 import { Avatar, StreamFacts, StreamReasons, StreamTable } from '../../components/activity/StreamDetail'
 import { cardTech } from '../../components/activity/styles'
-import { WarnIcon } from '../../components/icons'
+import { Icon, PageChevron } from '../../components/Icon'
 import { useNow } from '../../components/useNow'
 import { bandwidthLine, clockWords, kindsLine, liveKind, NETWORK_WORDS, nowSentence, playDecision, playKind, rateWords } from '../../lib/activityWords'
 import { endsAt } from '../../lib/endTime'
@@ -52,7 +52,7 @@ export function NowPlaying() {
             {bandwidth && <li>{bandwidth}</li>}
             {warnings.map((w) => (
               <li key={w} role="status" className="flex items-center gap-1.5 text-warn">
-                <WarnIcon size={15} />
+                <Icon name="warning" size={15} />
                 {w}
               </li>
             ))}
@@ -95,7 +95,8 @@ export function NowPlaying() {
             <h2 id="h-rec">Recording now</h2>
             <span className="note">{recordings.length === 1 ? '1 recording' : `${recordings.length} recordings`}</span>
             <Link to="/live-tv/recordings" className="more">
-              Recordings ›
+              Recordings
+              <PageChevron />
             </Link>
           </div>
           <div className="mt-3.5 flex flex-col gap-3">

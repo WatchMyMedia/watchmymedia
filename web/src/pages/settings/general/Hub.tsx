@@ -14,6 +14,7 @@ import { generalLede, generalNextStep, removeKeyWords, serverNameError, tmdbDone
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { dockerUpdateSteps, packageUpdateSteps, updateDownload } from '../../../lib/updates'
 import { clearNotice, peekNotice } from './notice'
+import { DoneTick } from '../../../components/Icon'
 
 type Settings = components['schemas']['Settings']
 
@@ -76,7 +77,7 @@ function ServerNameSection({ s }: { s: Settings }) {
             {(p) => <input {...p} value={value} maxLength={63} placeholder={s.serverNameDefault} onChange={(e) => { setSaved(false); setDraft(e.target.value) }} className={fieldInput} />}
           </Field>
         </div>
-        {saved && !dirty && <p role="status" className="settings-fade mt-2 text-sm text-emerald-300">✓ Saved. The apps on your network see the new name within a minute.</p>}
+        {saved && !dirty && <p role="status" className="settings-fade mt-2 text-sm text-emerald-300"><DoneTick />Saved. The apps on your network see the new name within a minute.</p>}
       </Card>
     </Section>
   )

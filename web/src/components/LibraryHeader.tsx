@@ -7,6 +7,7 @@ import { HrefLink } from './settings/Frame'
 import { settingsHref } from '../lib/settingsRoutes'
 import { filesSummary } from '../lib/libraryFiles'
 import type { components } from '../api/schema'
+import { Icon } from './Icon'
 
 type Library = components['schemas']['Library']
 
@@ -52,7 +53,8 @@ export function LibraryHeader({ library }: { library: Library }) {
         <div className="flex flex-wrap items-center gap-2.5">
           <LibraryActions library={library} tmdbConfigured={tmdb} large />
           <Link to={library.type === 'tv' ? '/tv' : '/movies'} search={{ library: library.id }} className="btn btn-ghost">
-            Browse {browse} ›
+            Browse {browse}
+            <Icon name="chev" size={16} />
           </Link>
         </div>
       </header>

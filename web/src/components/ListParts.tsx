@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { listFilterChips, meterParts, progressWords, type ListFilter, type ListTally } from '../lib/listProgress'
-import { MoreIcon } from './icons'
+import { IconButton } from './Icon'
 
 /**
  * How much of a list the person has and has watched: a line, a bar in
@@ -81,9 +81,7 @@ export function ListMoreMenu({ label, children }: { label: string; children: (cl
         if (open && e.relatedTarget && !root.current?.contains(e.relatedTarget)) setOpen(false)
       }}
     >
-      <button type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="ib">
-        <MoreIcon />
-      </button>
+      <IconButton label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="ib" icon="more" size={20} tip="below-end" />
       {open && (
         <div role="menu" aria-label={label} className="menu absolute right-0 top-[calc(100%+6px)]">
           {children(() => setOpen(false))}

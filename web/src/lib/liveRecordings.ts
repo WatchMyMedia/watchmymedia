@@ -154,7 +154,7 @@ export function stillRecording(growing: { startedAt?: string; endsAt?: string } 
   const planned = plannedRecordingMs(growing)
   return planned === undefined || Math.max(0, durationMs) + Math.max(0, sinceMs) < planned
 }
-/** Go to now shows only when the viewer is more than this far behind what is written. */
+/** A recording's Go live shows only when the viewer is more than this far behind what is written. */
 export const GO_TO_NOW_BEHIND_MS = 10_000
 export function showGoToNow(recording: boolean, positionMs: number, availableMs: number): boolean {
   return recording && availableMs - positionMs > GO_TO_NOW_BEHIND_MS

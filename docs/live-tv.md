@@ -121,7 +121,7 @@ overlapping padding, and live viewers share a recording's tuner without retuning
 when it finishes.
 
 **Watch from the start** plays a growing recording through the ordinary player,
-without a second tuner. **Go to now** stays within the part written. The server
+without a second tuner. **Go live** stays within the part written. The server
 keeps captured bytes after a stop, signal loss or disk limit and labels missing
 parts. A restart resumes a recording whose end is still ahead. Finished files
 join their library with recording provenance, so existing resume, download and

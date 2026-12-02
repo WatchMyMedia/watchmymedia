@@ -15,6 +15,7 @@ import { FolderField, FolderResultMessage } from './FolderField'
 import { useFolderCheck } from './useFolderCheck'
 import { MatchingOff, PathText, RefusalMessage } from './parts'
 import type { components } from '../../../api/schema'
+import { Icon } from '../../../components/Icon'
 
 type Library = components['schemas']['Library']
 
@@ -325,7 +326,7 @@ function AddedStep({ common, draft, back, onAnother }: { common: Common; draft: 
       finished="ok"
       title={<PathText text={words.title} paths={[added.path]} />}
       lede={<PathText text={scan || !scanned ? `Scanning ${added.path} now.` : `${added.path} is scanned.`} paths={[added.path]} />}
-      skip={{ label: 'Add another folder', onClick: onAnother }}
+      skip={{ label: <><Icon name="plus" size={16} />Add another folder</>, onClick: onAnother }}
       next={review
         ? { label: `Review ${unmatched.toLocaleString()} unmatched`, href: settingsHref('libraries', added.id, 'unmatched') }
         : back}

@@ -7,6 +7,7 @@ import { errorText, useInstantSave } from '../../../components/settings/hooks'
 import { backupFailure, backupFolder, backupMadeLine, backupPill, keepChoices, keepLine } from '../../../lib/backupSettings'
 import { formatBytes, plural, relativeTime } from '../../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
+import { DoneTick } from '../../../components/Icon'
 
 const LEDE = 'Copies of the server’s database and settings, so a failed disk or a bad change doesn’t lose your library’s matches, people or history.'
 
@@ -65,7 +66,7 @@ export function BackupsHub() {
           <ItemRow
             setting="back-up-now"
             title="Back up now"
-            detail={made ? <span role="status" className="settings-fade text-emerald-300">✓ Saved {made}</span> : `Saves a backup in ${folder}${s.backupKeep > 0 ? `, alongside the nightly ones; the newest ${s.backupKeep} are kept` : ''}.`}
+            detail={made ? <span role="status" className="settings-fade text-emerald-300"><DoneTick />Saved {made}</span> : `Saves a backup in ${folder}${s.backupKeep > 0 ? `, alongside the nightly ones; the newest ${s.backupKeep} are kept` : ''}.`}
             control={<Button small guarded busy={create.isPending} busyLabel="Backing up…" onClick={backUp}>Back up now</Button>}
           />
           <DownloadRow />
@@ -125,7 +126,7 @@ function DownloadRow() {
       setting="download-backup"
       title="Download a backup"
       detail={download.isSuccess
-        ? <span role="status" className="settings-fade text-emerald-300">✓ Your browser is downloading watchmymedia-backup.tar.gz. It isn’t kept on the server.</span>
+        ? <span role="status" className="settings-fade text-emerald-300"><DoneTick />Your browser is downloading watchmymedia-backup.tar.gz. It isn’t kept on the server.</span>
         : 'Makes a fresh backup and sends it to this browser. It isn’t kept on the server.'}
       control={<Button small guarded busy={download.isPending} busyLabel="Preparing…" onClick={() => download.mutate()}>Download</Button>}
     >

@@ -1,5 +1,5 @@
 import type { KeyboardEvent, RefObject } from 'react'
-import { CloseIcon, SearchIcon } from '../../components/icons'
+import { Icon, IconButton } from '../../components/Icon'
 import { markedParts, type Marked } from '../../lib/settingsSearch'
 
 // Search settings' pieces: the field at the top of the sidebar, and the
@@ -33,7 +33,7 @@ export function SearchField({ value, onChange, onDown, onEnter, inputRef }: {
     <div role="search" className="mb-1">
       <label htmlFor="settings-search" className="sr-only">Search settings</label>
       <div className={`flex min-h-12 items-center gap-2 rounded-lg border bg-ground pl-3 pr-1.5 text-neutral-400 md:min-h-10 md:pl-2.5 ${value ? 'border-accent ring-1 ring-accent' : 'border-line-3 focus-within:border-neutral-400'}`}>
-        <SearchIcon size={16} className="shrink-0" />
+        <Icon name="search" size={16} className="shrink-0" />
         <input
           ref={inputRef}
           id="settings-search"
@@ -48,10 +48,8 @@ export function SearchField({ value, onChange, onDown, onEnter, inputRef }: {
           className="min-w-0 flex-1 border-0 bg-transparent text-base text-neutral-100 outline-none placeholder:text-neutral-400 md:text-[14.5px] [&::-webkit-search-cancel-button]:hidden"
         />
         {value && (
-          <button type="button" aria-label="Clear search" onClick={() => { onChange(''); inputRef.current?.focus() }}
-            className="grid size-9 shrink-0 place-items-center rounded-md text-neutral-300 hover:bg-surface-2 hover:text-neutral-100 md:size-7">
-            <CloseIcon size={14} />
-          </button>
+          <IconButton label="Clear search" icon="close" size={14} tip="below-end" onClick={() => { onChange(''); inputRef.current?.focus() }}
+            className="grid size-9 shrink-0 place-items-center rounded-md text-neutral-300 hover:bg-surface-2 hover:text-neutral-100 md:size-7" />
         )}
       </div>
     </div>

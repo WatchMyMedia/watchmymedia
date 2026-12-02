@@ -5,6 +5,7 @@ import { phoneStepLine, stepStates, type FlowStep } from '../../lib/flowSteps'
 import { parentOf, tabInfo, type Crumb, type SettingsTab } from '../../lib/settingsRoutes'
 import { AwayChips, Breadcrumb, Button, GuardedCaption, HrefLink, Help, Outcome } from './Frame'
 import { useGo, usePrefersReducedMotion } from './hooks'
+import { Icon } from '../Icon'
 
 export type FooterAction = {
   label: ReactNode
@@ -19,6 +20,8 @@ export type FooterAction = {
   /** Why it is off, said beside it. */
   reason?: ReactNode
   variant?: 'primary' | 'secondary' | 'danger'
+  /** It goes on to another task: an arrow after its words. */
+  onward?: boolean
 }
 
 /**
@@ -126,7 +129,7 @@ export function FlowFrame({
       <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 md:px-7">
           <HrefLink href={exit.href ?? '/settings'} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md pr-2 text-sm text-neutral-300 hover:text-neutral-100">
-            <span aria-hidden="true">✕</span>
+            <Icon name="close" size={16} />
             <span className="sm:hidden">Exit</span>
             <span className="hidden sm:inline">Exit to {exit.label}</span>
           </HrefLink>
@@ -143,7 +146,7 @@ export function FlowFrame({
       {(back || skip || footerNext || extra) && (
         <footer className="sticky bottom-0 z-20 border-t border-line bg-surface/95 backdrop-blur">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3 md:px-7">
-            {back && !member && !closed && <FooterButton action={{ variant: 'secondary', ...back, label: <><span aria-hidden="true">←</span> {back.label}</> }} className="flex-1 sm:flex-none" />}
+            {back && !member && !closed && <FooterButton action={{ variant: 'secondary', ...back, label: <><Icon name="arrow-left" size={16} />{back.label}</> }} className="flex-1 sm:flex-none" />}
             <span className="hidden flex-1 sm:block" />
             {footerNext?.guarded && !member && !closed && <GuardedCaption className="order-first basis-full sm:order-none sm:max-w-[16rem] sm:basis-auto sm:text-right" />}
             {footerNext?.reason && footerNext.disabled && <span className="order-first basis-full text-[13px] text-warn sm:order-none sm:max-w-[18rem] sm:basis-auto sm:text-right">{footerNext.reason}</span>}
@@ -172,6 +175,7 @@ function FooterButton({ action, submitFor, className = '' }: { action: FooterAct
       className={className}
     >
       {action.label}
+      {action.onward && <Icon name="arrow-right" size={16} />}
     </Button>
   )
 }
@@ -180,7 +184,7 @@ function FinishedHead({ tone, title, lede, headingRef }: { tone: 'ok' | 'partial
   return (
     <div className="flex items-start gap-3.5">
       <span aria-hidden="true" className={`grid h-10 w-10 shrink-0 place-items-center rounded-full border-[1.5px] text-xl font-bold ${tone === 'ok' ? 'border-emerald-800 bg-emerald-950/60 text-emerald-300' : 'border-orange-900 bg-orange-950/50 text-warn'}`}>
-        {tone === 'ok' ? '✓' : '!'}
+        {tone === 'ok' ? <Icon name="check" size={20} strokeWidth={2.6} /> : '!'}
       </span>
       <div className="min-w-0">
         <h2 ref={headingRef} tabIndex={-1} className="text-xl font-semibold tracking-tight outline-none sm:text-[22px]">{title}</h2>
@@ -205,7 +209,7 @@ export function Stepper({ steps, current, stepHref }: { steps: readonly FlowStep
       <ol aria-label="Steps" className="hidden sm:flex">
         {steps.map((step, i) => {
           const state = states[i]
-          const mark = state === 'done' ? '✓' : String(i + 1)
+          const mark = state === 'done' ? <Icon name="check" size={14} strokeWidth={2.8} /> : String(i + 1)
           const label = state === 'done' && stepHref && i < steps.length - 1 ? (
             <HrefLink href={stepHref(step.key)} className="underline decoration-line-2 underline-offset-[3px] hover:text-neutral-100">{step.label}</HrefLink>
           ) : step.label

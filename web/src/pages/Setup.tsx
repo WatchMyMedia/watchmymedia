@@ -14,6 +14,7 @@ import { addFailedHint, folderFailedHint, libraryLabel, libraryTypes, readDrafts
 import { SetupTuner } from './settings/liveTV/AddTuner'
 import { FolderField } from './settings/libraries/FolderField'
 import { useFolderCheck } from './settings/libraries/useFolderCheck'
+import { DoneTick, Icon } from '../components/Icon'
 
 /** A card's other folder that the server refused, and why. */
 type FolderFailure = { path: string; message: string }
@@ -157,7 +158,7 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
                     <ul className="space-y-1 text-sm text-emerald-400">
                       {(foldersOf(existing).length ? foldersOf(existing).map((f) => f.path) : [existing.path]).map((path, i) => (
                         <li key={path}>
-                          ✓ {i === 0 ? `${existing.name} — ` : ''}<code className="[overflow-wrap:anywhere]">{path}</code>
+                          <DoneTick />{i === 0 ? `${existing.name} — ` : ''}<code className="[overflow-wrap:anywhere]">{path}</code>
                         </li>
                       ))}
                     </ul>
@@ -185,7 +186,7 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
               {liveSettings.isPending ? <p role="status" className="text-sm text-neutral-400">Loading tuner settings…</p>
                 : liveSettings.isError ? <div role="alert" className="space-y-2 text-sm text-warn"><p>{liveSettings.error.message}</p><button type="button" onClick={() => void liveSettings.refetch()} className={secondaryButton}>Retry tuner settings</button></div>
                   : sources.length > 0 ? <>
-                    {sources.map((source) => <p key={source.id} className="break-words text-sm text-emerald-400">✓ {source.name} — {source.device.model}{source.enabled ? '' : ' (disabled)'}</p>)}
+                    {sources.map((source) => <p key={source.id} className="break-words text-sm text-emerald-400"><DoneTick />{source.name} — {source.device.model}{source.enabled ? '' : ' (disabled)'}</p>)}
                     <p className="text-sm text-neutral-400">Tuner saved. Admins can watch for now. Choose who can watch, which channels show and guide listings in Settings › Live TV.</p>
                   </> : <SetupTuner />}
             </div>
@@ -257,7 +258,7 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
           {plan.hasLibraries && settings.data && !settings.data.tmdbConfigured && <div className="space-y-3 rounded-lg border border-warn/40 bg-warn/10 p-4">
             <h3 className="font-semibold">Posters and title details are off</h3>
             <p className="text-sm text-neutral-300">TMDB supplies posters, descriptions and episode details. Add your free TMDB key now, or add it later in Settings › General.</p>
-            <button type="button" onClick={() => setStep('tmdb')} className={secondaryButton}>Add a key</button>
+            <button type="button" onClick={() => setStep('tmdb')} className={`inline-flex items-center gap-2 ${secondaryButton}`}><Icon name="plus" size={16} />Add a key</button>
           </div>}
           {plan.hasLibraries && <p className="text-sm text-neutral-400">Your scan has already started. Go to Home does not start it again.</p>}
           <BackupSection />
@@ -297,7 +298,8 @@ function MoreFolders({ type, paths, onChange, failed, disabled }: { type: Librar
           disabled={disabled}
         />
       ))}
-      <button type="button" disabled={disabled} onClick={() => onChange([...paths, ''])} className={secondaryButton}>
+      <button type="button" disabled={disabled} onClick={() => onChange([...paths, ''])} className={`inline-flex items-center gap-2 ${secondaryButton}`}>
+        <Icon name="plus" size={16} />
         Add another {type === 'tv' ? 'TV' : 'movies'} folder
       </button>
     </div>

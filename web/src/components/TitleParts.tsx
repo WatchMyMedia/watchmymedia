@@ -6,7 +6,9 @@ import { useAuth } from '../authContext'
 import { relativeTime } from '../lib/format'
 import { img } from '../lib/images'
 import { historyWords, initials } from '../lib/titlePage'
-import { ChevronDownIcon, ChevronLeftIcon } from './icons'
+import { Icon, PageChevron } from './Icon'
+import { FactText } from './Marks'
+import { factKey, type Fact } from '../lib/score'
 
 // The pieces a movie's and a show's page are built from: the band at the top
 // with the backdrop, the choices made before playing, the cast, the side
@@ -31,24 +33,24 @@ export function TitleBand({ backdropPath, children }: { backdropPath?: string; c
   )
 }
 
-/** "‹ Movies": the way back to the section, at the top of the band. */
+/** The way back to the section: an arrow and its name, at the top of the band. */
 export function BackLink({ link, label }: { link: LinkProps; label: string }) {
   return (
     <Link {...link} className="inline-flex min-h-9 items-center gap-1.5 text-[13.5px] text-neutral-300 hover:text-accent">
-      <ChevronLeftIcon size={16} />
+      <Icon name="arrow-left" size={16} />
       {label}
     </Link>
   )
 }
 
 /** One line of facts with a dot between each; a content rating drawn as a tag. */
-export function FactsLine({ facts, rating, className = '' }: { facts: string[]; rating?: string; className?: string }) {
+export function FactsLine({ facts, rating, className = '' }: { facts: Fact[]; rating?: string; className?: string }) {
   const [first, ...rest] = facts.filter(Boolean)
   return (
     <p className={`meta ${className}`}>
-      {first && <span>{first}</span>}
+      {first && <span><FactText fact={first} /></span>}
       {rest.slice(0, 1).map((f) => (
-        <span key={f}>{f}</span>
+        <span key={factKey(f)}><FactText fact={f} /></span>
       ))}
       {rating && (
         <span>
@@ -58,7 +60,7 @@ export function FactsLine({ facts, rating, className = '' }: { facts: string[]; 
         </span>
       )}
       {rest.slice(1).map((f) => (
-        <span key={f}>{f}</span>
+        <span key={factKey(f)}><FactText fact={f} /></span>
       ))}
     </p>
   )
@@ -91,7 +93,7 @@ export function ChoiceSelect({
           </option>
         ))}
       </select>
-      <ChevronDownIcon size={15} className="pointer-events-none absolute right-2.5 text-neutral-400" />
+      <Icon name="chev-down" size={15} className="pointer-events-none absolute right-2.5 text-neutral-400" />
     </label>
   )
 }
@@ -217,7 +219,8 @@ export function WatchedHere({ movie, show, you }: { movie?: number; show?: numbe
       </ul>
       {rows.length > 0 && (
         <Link to="/activity/history" search={movie ? { movie } : { show }} className="mt-3.5 inline-block text-[13px] text-neutral-300 hover:text-accent">
-          Full history ›
+          Full history
+          <PageChevron />
         </Link>
       )}
     </section>

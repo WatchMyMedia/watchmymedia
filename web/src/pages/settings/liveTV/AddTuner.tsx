@@ -13,6 +13,7 @@ import {
 } from '../../../lib/liveTVSettings'
 import { tvHref, useGuideSettings, useLiveLevels, useLiveMutation, useLiveSettings, useRecordingSettings } from './data'
 import { LoadFailed, Loading, StayCheck } from './Parts'
+import { Icon } from '../../../components/Icon'
 
 type Inspection = Awaited<ReturnType<typeof testLiveSource>>
 type Tested = { address: string; result: Inspection }
@@ -204,7 +205,7 @@ function AddedStep({ frame, source, first }: { frame: Frame; source: LiveSource;
   const access = settings.data?.access ?? 'admins'
   const guideOff = levels.guide && guide.data && !guide.data.enabled
   const next = guideOff
-    ? { label: 'Get guide listings →', href: tvHref('guide', 'setup') }
+    ? { label: 'Get guide listings', href: tvHref('guide', 'setup'), onward: true }
     : { label: 'Back to Live TV', href: tvHref() }
   const changed: ReactNode[] = [
     first ? accessOutcome(access) : 'Its channels join the same guide as your other tuners.',
@@ -248,7 +249,7 @@ export function SetupTuner() {
         <FoundScreen inspection={tested.result} name={name} onName={(v) => { setName(v); add.reset() }} busy={add.isPending} repeat={repeat}
           error={add.isError && visibleConfirmationError(add.error) ? tunerAddError(add.error, tested.address, repeat) : null} />
         <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={() => { setTested(null); add.reset() }} disabled={add.isPending}><span aria-hidden="true">←</span> Address</Button>
+          <Button onClick={() => { setTested(null); add.reset() }} disabled={add.isPending}><Icon name="arrow-left" size={16} />Address</Button>
           <span className="flex-1" />
           <GuardedCaption />
           <Button type="submit" variant="primary" guarded busy={add.isPending} busyLabel="Saving…" disabled={!!repeat}>Save tuner</Button>

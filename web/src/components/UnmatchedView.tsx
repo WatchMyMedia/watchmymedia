@@ -10,6 +10,7 @@ import { ID_SEARCH_HINT } from '../lib/searchHint'
 import { settingsHref } from '../lib/settingsRoutes'
 import { HrefLink } from './settings/Frame'
 import type { components } from '../api/schema'
+import { Icon, IconButton } from './Icon'
 
 type Group = components['schemas']['UnmatchedGroup']
 type Candidate = components['schemas']['Candidate']
@@ -107,9 +108,7 @@ export function UnmatchedView({ libraryId, type }: { libraryId: number; type: Li
 
       {done.map((d) => (
         <div key={d.key} role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-accent bg-surface-2 px-4 py-3">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="text-accent" aria-hidden="true">
-            <path d="m5 12.5 4.5 4.5L19 7.5" />
-          </svg>
+          <Icon name="check" size={20} strokeWidth={2.4} className="text-accent" />
           <p className="min-w-0 flex-[1_1_220px] text-sm text-neutral-200">{d.text}</p>
           {d.showId != null && (
             <Link to="/shows/$showId" params={{ showId: String(d.showId) }} className="min-h-[36px] content-center rounded-md border border-line-2 px-3 text-sm hover:bg-surface">
@@ -266,9 +265,7 @@ function FolderLine({ g }: { g: Group }) {
   if (!path) return null
   return (
     <div className="flex items-center gap-2 break-all font-mono text-xs text-neutral-400">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
-        <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H10l2 2h7.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
-      </svg>
+      <Icon name="folder" size={14} className="shrink-0" />
       {path}
     </div>
   )
@@ -740,9 +737,7 @@ function MatchGroupDialog({
             </h2>
             <p className="mt-1 break-all font-mono text-xs text-neutral-400">{[g.folder || g.files[0].relativePath, seasonsLabel(g.seasons)].filter(Boolean).join(' · ')}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="min-h-[44px] min-w-[44px] rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100">
-            ✕
-          </button>
+          <IconButton label="Close" icon="close" onClick={onClose} tip="below-end" className="grid min-h-[44px] min-w-[44px] place-items-center rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100" />
         </div>
 
         <form

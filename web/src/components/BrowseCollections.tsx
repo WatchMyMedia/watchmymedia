@@ -7,7 +7,7 @@ import { requestableLine, requestableState } from '../lib/searchPage'
 import { LibraryCard } from './LibraryCard'
 import { Poster } from './Poster'
 import { RequestDialog } from './RequestDialog'
-import { ArrowLeftIcon, PlusIcon } from './icons'
+import { Icon } from './Icon'
 
 /**
  * A movie library's Collections tab: each TMDB collection it has two films of
@@ -43,7 +43,7 @@ function CollectionView({ libraryId, id, onBack }: { libraryId: number; id: numb
   const [asking, setAsking] = useState<Requestable | null>(null)
   const back = (
     <button type="button" onClick={onBack} className="inline-flex min-h-9 items-center gap-1.5 text-sm text-neutral-300 hover:text-accent">
-      <ArrowLeftIcon size={15} />
+      <Icon name="arrow-left" size={15} />
       All collections
     </button>
   )
@@ -100,7 +100,7 @@ function CollectionView({ libraryId, id, onBack }: { libraryId: number; id: numb
                   ) : (
                     canRequest && (
                       <button type="button" onClick={() => setAsking(r)} aria-label={`Request ${r.title}`} className="btn btn-sm mt-2.5 w-full max-md:min-h-11">
-                        <PlusIcon size={14} />
+                        <Icon name="plus" size={14} />
                         Request
                       </button>
                     )

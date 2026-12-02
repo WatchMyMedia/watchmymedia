@@ -7,10 +7,10 @@ import { type Requestable } from '../api/requests'
 import { Poster } from '../components/Poster'
 import { RequestDialog } from '../components/RequestDialog'
 import { useLiveSearch, useNotInLibrary } from '../components/SearchHooks'
-import { CheckIcon, PlayIcon, PlusIcon } from '../components/icons'
+import { Icon, Tip } from '../components/Icon'
 import { OnLiveTV } from '../components/liveTV/OnLiveTV'
 import { useNow } from '../components/useNow'
-import { scoreWords, showStatusWords } from '../lib/cardFacts'
+import { factKey, scoreFact, showStatusWords } from '../lib/cardFacts'
 import { leftWords, percentWatched } from '../lib/endTime'
 import { formatRuntime, plural } from '../lib/format'
 import { requestSource } from '../lib/requests'
@@ -19,6 +19,7 @@ import {
   type BestMatch, type SearchSection,
 } from '../lib/searchPage'
 import { episodePath } from '../lib/showPage'
+import { FactText, WatchedMark } from '../components/Marks'
 
 type SearchResults = components['schemas']['SearchResults']
 type Movie = components['schemas']['Movie']
@@ -168,7 +169,7 @@ function BestMovie({ movie: m }: { movie: Movie }) {
   const duration = watch?.durationMs || file?.durationMs
   const left = resume ? leftWords(watch.positionMs, duration) : undefined
   const pct = resume ? percentWatched(watch.positionMs, duration) : 0
-  const facts = [m.year ? String(m.year) : '', m.runtimeMin ? formatRuntime(m.runtimeMin) : '', m.contentRating ?? '', m.genres.slice(0, 2).join(', '), scoreWords(m.rating)].filter(Boolean)
+  const facts = [m.year ? String(m.year) : '', m.runtimeMin ? formatRuntime(m.runtimeMin) : '', m.contentRating ?? '', m.genres.slice(0, 2).join(', '), scoreFact(m.rating)].filter(Boolean)
   const to: TitleTarget = { to: '/movies/$movieId', params: { movieId: String(m.id) } }
   return (
     <BestFrame to={to} posterPath={m.posterPath}>
@@ -177,16 +178,13 @@ function BestMovie({ movie: m }: { movie: Movie }) {
       {facts.length > 0 && (
         <p className="meta">
           {facts.map((f) => (
-            <span key={f}>{f}</span>
+            <span key={factKey(f)}><FactText fact={f} /></span>
           ))}
         </p>
       )}
       {watch?.completed && (
         <p className="flex flex-wrap gap-2">
-          <span className="pill pill-gold">
-            <CheckIcon size={13} />
-            Watched
-          </span>
+          <WatchedMark withWord />
         </p>
       )}
       {left && (
@@ -200,7 +198,7 @@ function BestMovie({ movie: m }: { movie: Movie }) {
       <div className="mt-auto flex flex-wrap gap-2.5 pt-1">
         {file && (
           <Link to="/play/$fileId" params={{ fileId: String(file.id) }} search={{ title: m.title, back: `/movies/${m.id}` }} className="btn btn-primary">
-            <PlayIcon size={15} />
+            <Icon name="play" size={15} />
             {resume ? 'Resume' : 'Play'}
           </Link>
         )}
@@ -218,7 +216,7 @@ function BestShow({ show: s }: { show: Show }) {
   const d = detail.data
   const seasons = d?.seasons?.filter((x) => x.number > 0).length ?? 0
   const years = s.year ? (d?.status === 'Ended' && d.lastAirDate ? `${s.year}–${d.lastAirDate.slice(0, 4)}` : `${s.year}–`) : ''
-  const facts = [years, seasons ? plural(seasons, 'season') : s.episodeCount ? plural(s.episodeCount, 'episode') : '', s.contentRating ?? '', s.genres.slice(0, 2).join(', '), scoreWords(s.rating)].filter(Boolean)
+  const facts = [years, seasons ? plural(seasons, 'season') : s.episodeCount ? plural(s.episodeCount, 'episode') : '', s.contentRating ?? '', s.genres.slice(0, 2).join(', '), scoreFact(s.rating)].filter(Boolean)
   const status = showStatusWords(s, now)
   const next = d?.nextEpisode
   // The next episode's place, from its season: a show's reply names the episode, not how far in it is.
@@ -235,7 +233,7 @@ function BestShow({ show: s }: { show: Show }) {
       {facts.length > 0 && (
         <p className="meta">
           {facts.map((f) => (
-            <span key={f}>{f}</span>
+            <span key={factKey(f)}><FactText fact={f} /></span>
           ))}
         </p>
       )}
@@ -268,7 +266,7 @@ function BestShow({ show: s }: { show: Show }) {
             search={{ title: `${s.title} · S${next.seasonNumber}E${next.episodeNumber}${next.title ? ` ${next.title}` : ''}`, back: episodePath(s.id, next.seasonNumber, next.episodeId) }}
             className="btn btn-primary"
           >
-            <PlayIcon size={15} />
+            <Icon name="play" size={15} />
             {resume ? 'Resume' : 'Play'} S{next.seasonNumber} E{next.episodeNumber}
           </Link>
         )}
@@ -304,9 +302,7 @@ function Episodes({ episodes }: { episodes: readonly SearchEpisode[] }) {
                 </span>
               </Link>
               {e.watched && (
-                <span role="img" aria-label="Watched" className="hidden size-[22px] shrink-0 place-items-center rounded-full text-accent ring-1 ring-inset ring-accent/70 sm:grid">
-                  <CheckIcon size={13} />
-                </span>
+                <WatchedMark size={22} className="hidden sm:block" />
               )}
               {e.fileId ? (
                 <Link
@@ -314,9 +310,10 @@ function Episodes({ episodes }: { episodes: readonly SearchEpisode[] }) {
                   params={{ fileId: String(e.fileId) }}
                   search={{ title: `${e.showTitle} · S${e.seasonNumber}E${e.number}${e.title ? ` ${e.title}` : ''}`, back: at }}
                   aria-label={`Play ${w.label}`}
-                  className="ib rounded-full"
+                  className="tip-host ib rounded-full"
                 >
-                  <PlayIcon size={16} />
+                  <Icon name="play" size={16} />
+                  <Tip place="below-end">{`Play ${w.label}`}</Tip>
                 </Link>
               ) : (
                 <span className="shrink-0 text-xs text-neutral-400">No file</span>
@@ -382,7 +379,7 @@ function NotInLibrary({ missing }: { missing: ReturnType<typeof useNotInLibrary>
                   <span className={`pill mt-2.5 ${state.gold ? 'pill-gold' : ''}`}>{state.label}</span>
                 ) : (
                   <button type="button" onClick={() => setOpen(r)} aria-label={`Request ${r.title}`} className="btn btn-sm mt-2.5 w-full max-md:min-h-11">
-                    <PlusIcon size={14} />
+                    <Icon name="plus" size={14} />
                     Request
                   </button>
                 )}

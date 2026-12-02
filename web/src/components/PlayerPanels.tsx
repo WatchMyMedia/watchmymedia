@@ -4,7 +4,7 @@ import type { components } from '../api/schema'
 import { audioWords, onlineWords, playbackRows, streamStory, subtitleWords } from '../lib/play/words'
 import { SOUND_CHANGING, SOUND_LEVELS, SOUND_NOTE, SOUND_ROWS, SOUND_SAVED, soundFailed, type Sound, type SoundChangeState, type SoundLevel, type SoundSetting } from '../lib/sound'
 import { SHARE_DONE, SHARE_HELP, SHARE_LABEL, TIMING_BURNED, TIMING_FAILED, TIMING_HELP, TIMING_SHARED, type TimingView } from '../lib/play/subtitleTiming'
-import { BurnedSubtitlesIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, MoreIcon, PeopleIcon, SearchIcon } from './icons'
+import { Icon, IconButton } from './Icon'
 import { PHONE_SHEET_TOP, capClass, moveInGroup, playerButton } from './playerStyles'
 
 type Decision = components['schemas']['Decision']
@@ -42,9 +42,7 @@ export function PlayerSheet({ title, onClose, children }: { title: string; onClo
     >
       <div className="flex items-center gap-2.5">
         <h2 className="flex-1 text-lg font-[650]">{title}</h2>
-        <button type="button" onClick={onClose} aria-label="Close" className="grid size-10 place-items-center rounded-full text-neutral-100 hover:bg-white/14">
-          <CloseIcon size={20} />
-        </button>
+        <IconButton onClick={onClose} label="Close" icon="close" size={20} tip="below-end" className="grid size-10 place-items-center rounded-full text-neutral-100 hover:bg-white/14" />
       </div>
       {children}
     </aside>
@@ -61,7 +59,7 @@ export function Choice({ on, title, detail, disabled, onPick }: { on: boolean; t
         {title}
         {detail && <small className="block truncate text-[12.5px] font-normal text-neutral-400">{detail}</small>}
       </span>
-      {on && <CheckIcon size={18} className="shrink-0 text-accent" />}
+      {on && <Icon name="check" size={18} className="shrink-0 text-accent" />}
     </button>
   )
 }
@@ -147,7 +145,7 @@ export function TracksPanel({
       </div>
       {showOnline && !more && (
         <button type="button" onClick={() => setMore(true)} className={`${optClass(false)} text-neutral-300`}>
-          <SearchIcon size={16} />
+          <Icon name="search" size={16} />
           Find more subtitles…
         </button>
       )}
@@ -211,7 +209,7 @@ export function SoundSection({ sound, change, onPick, onRetry }: { sound: Sound;
                 })}
               </div>
               {mine?.phase === 'busy' && <p role="status" className="flex items-center gap-1.5 text-[12.5px] text-neutral-300"><Spin />{SOUND_CHANGING}</p>}
-              {mine?.phase === 'ok' && <p role="status" className="flex items-center gap-1.5 text-[12.5px] text-emerald-300"><CheckIcon size={14} />{SOUND_SAVED}</p>}
+              {mine?.phase === 'ok' && <p role="status" className="flex items-center gap-1.5 text-[12.5px] text-emerald-300"><Icon name="check" size={14} />{SOUND_SAVED}</p>}
               {mine?.phase === 'err' && (
                 <p role="alert" className="text-[12.5px] text-red-300">
                   {soundFailed(mine.stayed ?? 'off')}{' '}
@@ -286,12 +284,12 @@ export function TimingSection({ view, onStep, onReset, onShare, onRetry }: { vie
             }
           }}
         >
-          <button type="button" className={button} {...earlier}><ChevronLeftIcon size={16} />Earlier</button>
+          <button type="button" className={button} {...earlier}><Icon name="chev-left" size={16} />Earlier</button>
           <output aria-live="polite" className="flex min-w-0 flex-auto flex-col items-center text-center text-[14.5px] font-semibold whitespace-nowrap tabular-nums">
             {view.words}
             {view.setForEveryone && <small className="text-[11.5px] font-medium text-neutral-400">{TIMING_SHARED}</small>}
           </output>
-          <button type="button" className={button} {...later}>Later<ChevronRightIcon size={16} /></button>
+          <button type="button" className={button} {...later}>Later<Icon name="chev" size={16} /></button>
           {view.canReset ? (
             <button type="button" onClick={onReset} className="btn btn-ghost min-h-10 w-[66px] shrink-0 px-0">Reset</button>
           ) : (
@@ -301,7 +299,7 @@ export function TimingSection({ view, onStep, onReset, onShare, onRetry }: { vie
         <p id="player-timing-help" className="text-[12.5px] leading-[1.45] text-neutral-400">{TIMING_HELP}</p>
         {view.burned && (
           <p className="flex gap-[9px] rounded-lg border border-line-2 p-3 text-[12.5px] leading-[1.45] text-neutral-300">
-            <BurnedSubtitlesIcon size={16} className="mt-px shrink-0" />
+            <Icon name="burned-cc" size={16} className="mt-px shrink-0" />
             <span>{TIMING_BURNED}</span>
           </p>
         )}
@@ -313,12 +311,12 @@ export function TimingSection({ view, onStep, onReset, onShare, onRetry }: { vie
         )}
         {view.canShare && (
           <div className="flex flex-col items-start gap-[7px] border-t border-line-2 pt-3">
-            <button type="button" onClick={onShare} aria-describedby="player-share-help" className="btn btn-sm gap-1.5"><PeopleIcon size={16} />{SHARE_LABEL}</button>
+            <button type="button" onClick={onShare} aria-describedby="player-share-help" className="btn btn-sm gap-1.5"><Icon name="users" size={16} />{SHARE_LABEL}</button>
             <p id="player-share-help" className="text-[12.5px] leading-[1.45] text-neutral-400">{SHARE_HELP}</p>
           </div>
         )}
         {view.status === 'shared' && (
-          <p role="status" className="flex items-center gap-1.5 border-t border-line-2 pt-3 text-[12.5px] text-emerald-300"><CheckIcon size={14} />{SHARE_DONE}</p>
+          <p role="status" className="flex items-center gap-1.5 border-t border-line-2 pt-3 text-[12.5px] text-emerald-300"><Icon name="check" size={14} />{SHARE_DONE}</p>
         )}
       </div>
     </>
@@ -392,9 +390,7 @@ export function PlayerMoreMenu({ items, onOpenChange }: { items: { label: string
   if (!items.length) return null
   return (
     <div ref={root} className="relative" data-player-keys="off" onClick={(e) => e.stopPropagation()}>
-      <button ref={button} type="button" aria-haspopup="menu" aria-expanded={open} aria-label="More: playback info, report a problem" onClick={() => setOpen(!open)} className={playerButton}>
-        <MoreIcon size={20} />
-      </button>
+      <IconButton ref={button} aria-haspopup="menu" aria-expanded={open} label="More: playback info, report a problem" onClick={() => setOpen(!open)} className={playerButton} icon="more" size={20} tip="below-end" />
       {open && (
         <div
           role="menu"

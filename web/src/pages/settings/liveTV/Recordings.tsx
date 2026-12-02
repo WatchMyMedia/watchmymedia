@@ -16,6 +16,7 @@ import {
 } from '../../../lib/liveTVSettings'
 import { tvHref, useLibraries, useLiveActivity, useLiveSettings, useRecordingSettings } from './data'
 import { LoadFailed, Loading, StayCheck } from './Parts'
+import { DoneTick } from '../../../components/Icon'
 
 type Library = { id: number; name: string; path: string; folders?: { path: string }[] }
 
@@ -69,7 +70,7 @@ export function RecordingsPage() {
         )}
         <Card>
           {ctx.needs.map((n) => (
-            <ItemRow key={n.key} title={<span className={n.met ? '' : 'text-warn'}>{n.met ? '✓ ' : ''}{n.title}</span>} detail={n.detail}
+            <ItemRow key={n.key} title={<span className={n.met ? '' : 'text-warn'}>{n.met && <DoneTick />}{n.title}</span>} detail={n.detail}
               control={n.met ? undefined : <Button small onClick={() => go(needHref(n, firstTuner))}>{n.key === 'library' ? 'Add' : n.key === 'tuner' && !firstTuner ? 'Add' : 'Change'}</Button>} />
           ))}
         </Card>

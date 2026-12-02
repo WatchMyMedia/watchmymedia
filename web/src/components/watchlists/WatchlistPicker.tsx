@@ -3,15 +3,12 @@ import { useWatchlistPicker, type WatchlistTarget } from '../../api/watchlists'
 import type { Watchlist } from '../../lib/watchlists'
 import { canUseName, failureWords, limitWords, MAX_NAME, nameProblem, removeFailedWords, saveFailedWords, titlesWords } from '../../lib/watchlists'
 import { nameInput, pickerButton } from './styles'
+import { Icon } from '../Icon'
 
 
 /** The bookmark the Watchlist button, the picker and its messages carry: filled, in gold, when saved. */
 export function BookmarkIcon({ filled = false, size = 16, className = '' }: { filled?: boolean; size?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`${filled ? 'text-accent' : ''} ${className}`}>
-      <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z" />
-    </svg>
-  )
+  return <Icon name={filled ? 'bookmark-on' : 'bookmark'} size={size} className={`${filled ? 'text-accent' : ''} ${className}`} />
 }
 
 /**
@@ -140,7 +137,8 @@ function WatchlistPicker({ target, title, align, onClose, anchor }: { target: Wa
           </p>
         )}
         {loaded && !naming && !atLimit && (
-          <button type="button" onClick={() => setNaming(true)} className="flex min-h-11 w-full items-center rounded-md pl-[38px] pr-2 text-left text-sm font-medium hover:bg-surface-2 max-sm:min-h-12">
+          <button type="button" onClick={() => setNaming(true)} className="flex min-h-11 w-full items-center gap-3 rounded-md pl-2 pr-2 text-left text-sm font-medium hover:bg-surface-2 max-sm:min-h-12">
+            <Icon name="plus" />
             New watchlist…
           </button>
         )}

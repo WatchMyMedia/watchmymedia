@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { continueWords, movieLine, peekFacts, scoreWords, showStatusWords } from './cardFacts'
+import { continueWords, movieLine, peekFacts, scoreFact, scoreText, showStatusWords } from './cardFacts'
 
 describe('card facts', () => {
   it('says a movie’s year and length', () => {
@@ -9,8 +9,9 @@ describe('card facts', () => {
   })
 
   it('words the score', () => {
-    expect(scoreWords(7.25)).toBe('★ 7.3')
-    expect(scoreWords(0)).toBe('')
+    expect(scoreFact(7.25)).toEqual({ score: 7.25 })
+    expect(scoreFact(0)).toBe('')
+    expect(scoreText(7.25)).toEqual({ shown: '7.3', said: 'Rated 7.3 of 10' })
   })
 
   it('says where a show stands', () => {
@@ -22,7 +23,7 @@ describe('card facts', () => {
   })
 
   it('lists the hover card’s facts', () => {
-    expect(peekFacts({ kind: 'movie', year: 2025, runtimeMin: 118, contentRating: 'PG-13', rating: 7.2 })).toEqual(['2025', '1 h 58 min', 'PG-13', '★ 7.2'])
+    expect(peekFacts({ kind: 'movie', year: 2025, runtimeMin: 118, contentRating: 'PG-13', rating: 7.2 })).toEqual(['2025', '1 h 58 min', 'PG-13', { score: 7.2 }])
     expect(peekFacts({ kind: 'show', year: 2020, episodeCount: 1 })).toEqual(['2020', '1 episode'])
   })
 

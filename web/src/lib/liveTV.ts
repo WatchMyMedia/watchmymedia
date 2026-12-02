@@ -53,7 +53,7 @@ export function liveFailure(reason?: string, { watchRecording = true }: { watchR
     case 'signal_lost': case 'stream_stalled': return { title: 'The broadcast stopped', detail: 'The signal was lost or the server could not keep up. Try again, or choose a lower quality.' }
     case 'protected_channel': return { title: 'This channel is protected', detail: 'WatchMyMedia can play clear antenna channels only.' }
     case 'tuner_unavailable': return { title: 'The tuner is not answering', detail: 'Check its power and network connection, then try again.' }
-    case 'device_changed': return { title: 'A different tuner is at this address', detail: 'An admin needs to check the tuner address in Settings → Live TV.' }
+    case 'device_changed': return { title: 'A different tuner is at this address', detail: 'An admin needs to check the tuner address in Settings › Live TV.' }
     case 'pause_expired': return { title: 'Your tuner was released', detail: 'A pause keeps the tuner for five minutes. Resume starts a new session at live and needs a free tuner.' }
     case 'lease_expired': return { title: 'Your session ended', detail: 'The server lost contact with this player. Start again at the live broadcast.' }
     case 'inactive': return { title: 'Still watching?', detail: 'Your tuner was released after four hours without input. Resume to keep watching.' }

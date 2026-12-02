@@ -5,12 +5,12 @@ import { liveTVCapabilitiesQuery, liveTVChannelsQuery, serverQuery } from '../ap
 import { useAuth } from '../authContext'
 import { filterLiveChannels, guideTimes } from '../lib/liveTV'
 import { LiveTabs } from '../components/liveTV/LiveTabs'
-import { LiveBadge } from '../components/liveTV/LiveBadge'
 import { ListingsGuide } from '../components/liveTV/LiveGuide'
 import { showListings } from '../lib/liveGuide'
 import { serverRecords } from '../lib/liveRecordings'
 import type { GuideSearch } from '../lib/routeSearch'
-import { PlayIcon } from '../components/icons'
+import { Icon } from '../components/Icon'
+import { LiveMark } from '../components/Marks'
 
 export function LiveTV({ open }: { open?: GuideSearch } = {}) {
   const auth = useAuth()
@@ -31,7 +31,7 @@ export function LiveTV({ open }: { open?: GuideSearch } = {}) {
   if (caps.isPending) return <p className="text-neutral-400">Loading Live TV…</p>
   if (caps.isError) return <p role="alert" className="text-warn">{caps.error.message}</p>
   if (!caps.data.enabled || !caps.data.allowed) return <section className="mx-auto my-14 max-w-lg space-y-4 text-center">
-    <AntennaIcon />
+    <Icon name="live" size={48} strokeWidth={1.6} className="mx-auto text-accent" />
     <h1 className="text-2xl font-semibold">{!caps.data.enabled ? (caps.data.setupComplete ? 'Live TV is off' : 'Live TV is not set up') : 'Live TV is not available to this account'}</h1>
     <p className="text-neutral-400">{admin ? (caps.data.setupComplete ? 'Enable your tuner and choose who can watch in Live TV settings.' : 'Connect your HDHomeRun antenna tuner and choose who can watch.') : 'Ask your server’s admin to enable Live TV for your account.'}</p>
     {admin && <Link to="/settings/live-tv" className="btn btn-primary min-h-11">{caps.data.setupComplete ? 'Open Live TV settings' : 'Set up Live TV'}</Link>}
@@ -44,8 +44,8 @@ export function LiveTV({ open }: { open?: GuideSearch } = {}) {
     {channels.isPending && <p className="py-10 text-neutral-400">Loading channels…</p>}
     {selected && <section aria-label="Selected channel" className="panel flex flex-wrap items-center gap-5 p-5 sm:gap-8 sm:p-6">
       <div className="grid h-24 w-28 shrink-0 place-items-center rounded-lg border border-line-2 bg-ground text-4xl font-bold tabular-nums tracking-tight text-accent">{selected.number}</div>
-      <div className="min-w-0 flex-1 space-y-2"><LiveBadge /><h2 className="break-words text-xl font-semibold sm:text-2xl">{selected.name}</h2><p className="text-sm text-neutral-400">{selected.available ? 'No programme listings. Watch the current broadcast.' : 'This channel is no longer in the tuner’s latest lineup.'}</p></div>
-      {selected.available && caps.data.playback ? <Link to="/live-tv/watch/$channelId" params={{ channelId: selected.id }} className="btn btn-primary min-h-11 w-full sm:w-auto"><PlayIcon size={15} />Watch live</Link> : <span className="text-sm text-warn">{selected.available ? 'Playback unavailable' : 'Unavailable'}</span>}
+      <div className="min-w-0 flex-1 space-y-2"><LiveMark /><h2 className="break-words text-xl font-semibold sm:text-2xl">{selected.name}</h2><p className="text-sm text-neutral-400">{selected.available ? 'No programme listings. Watch the current broadcast.' : 'This channel is no longer in the tuner’s latest lineup.'}</p></div>
+      {selected.available && caps.data.playback ? <Link to="/live-tv/watch/$channelId" params={{ channelId: selected.id }} className="btn btn-primary min-h-11 w-full sm:w-auto"><Icon name="play" size={15} />Watch live</Link> : <span className="text-sm text-warn">{selected.available ? 'Playback unavailable' : 'Unavailable'}</span>}
     </section>}
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-semibold">Channels <span className="ml-2 text-sm font-normal text-neutral-400">Today</span></h2>
@@ -70,4 +70,3 @@ export function LiveTV({ open }: { open?: GuideSearch } = {}) {
   </div>
 }
 
-function AntennaIcon() { return <svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2" className="mx-auto h-12 w-12 text-accent"><rect x="7" y="16" width="34" height="25" rx="5" /><path d="m15 6 9 10L34 6M18 41v3m12-3v3" /><path d="m21 23 10 6-10 6z" /></svg> }

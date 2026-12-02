@@ -15,6 +15,7 @@ import { LinkTVFlow } from './you/LinkTV'
 import { useFlash, without } from './you/hooks'
 import { clearAddPasskey } from './you/passkeyStore'
 import { PasskeysSection } from './you/Passkeys'
+import { Icon } from '../../components/Icon'
 
 /**
  * Settings › You › Account & devices: who you
@@ -164,11 +165,5 @@ function AccountHub() {
 function DeviceIcon({ session: s }: { session: Session }) {
   const label = `${s.product ?? ''} ${s.name ?? ''}`
   const kind = /\btv\b/i.test(label) ? 'tv' : s.kind === 'device' || /android|iphone|ipad|ios/i.test(label) ? 'phone' : 'computer'
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-neutral-400">
-      {kind === 'tv' && <><rect x="2" y="5" width="20" height="13" rx="2" /><path d="M8 21h8" /></>}
-      {kind === 'phone' && <><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M11 18h2" /></>}
-      {kind === 'computer' && <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M2 20h20" /></>}
-    </svg>
-  )
+  return <Icon name={kind} className="shrink-0 text-neutral-400" />
 }

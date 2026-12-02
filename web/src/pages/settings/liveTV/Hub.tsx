@@ -10,6 +10,7 @@ import {
 import { joinNames } from '../../../lib/liveRecordings'
 import { tvHref, useGuideSettings, useLiveActivity, useLiveLevels, useLiveSettings, useRecordingSettings } from './data'
 import { FlashBanner, LoadFailed, Loading } from './Parts'
+import { Icon } from '../../../components/Icon'
 
 /**
  * Settings › Live TV: the setup guide, the
@@ -131,7 +132,7 @@ export function LiveTVHub() {
               )
             })}
             <ItemRow title={<span className="font-normal text-neutral-400">Have another HDHomeRun? Its channels join the same guide.</span>}
-              control={<Button small guarded onClick={() => go(tvHref('tuners', 'add'))}>Add another tuner</Button>} />
+              control={<Button small guarded onClick={() => go(tvHref('tuners', 'add'))}><Icon name="plus" size={16} />Add another tuner</Button>} />
           </Card>
         </Section>
       )}

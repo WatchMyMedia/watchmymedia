@@ -129,13 +129,13 @@ describe('the season’s and the show’s lines', () => {
   })
   it('marks a season watched, or says it is', () => {
     expect(seasonMark(se(3, 7, 6))).toEqual({ label: 'Mark season 3 watched', watched: true })
-    expect(seasonMark(se(3, 7, 7))).toEqual({ label: '✓ Season 3 watched', watched: false })
+    expect(seasonMark(se(3, 7, 7))).toEqual({ label: 'Season 3 watched', watched: false })
     expect(seasonMark(se(0, 2, 0))).toEqual({ label: 'Mark Specials watched', watched: true })
     expect(seasonMark(se(4, 0, 0, 6))).toBeUndefined()
   })
   it('marks the show watched over every season on disk', () => {
     expect(showMark([se(1, 3, 3), se(2, 3, 1)])).toEqual({ label: 'Mark show watched', watched: true })
-    expect(showMark([se(1, 3, 3), se(2, 0, 0, 5)])).toEqual({ label: '✓ Show watched', watched: false })
+    expect(showMark([se(1, 3, 3), se(2, 0, 0, 5)])).toEqual({ label: 'Show watched', watched: false })
     expect(showMark([se(1, 0, 0, 5)])).toBeUndefined()
   })
   it('offers the seasons above 0 that aired, are missing something and were not asked for', () => {

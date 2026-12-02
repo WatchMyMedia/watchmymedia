@@ -111,13 +111,13 @@ describe('isPartlyWatched', () => {
 
 describe('episodeFacts', () => {
   it('lists the air date, length and rating', () => {
-    expect(episodeFacts(ep())).toEqual([`Aired ${formatDate('2026-10-28')}`, '52 min', '★ 8.4'])
-    expect(episodeFacts(ep({ watch: watch({ completed: true }) }))).toEqual([`Aired ${formatDate('2026-10-28')}`, '52 min', '★ 8.4'])
+    expect(episodeFacts(ep())).toEqual([`Aired ${formatDate('2026-10-28')}`, '52 min', { score: 8.4 }])
+    expect(episodeFacts(ep({ watch: watch({ completed: true }) }))).toEqual([`Aired ${formatDate('2026-10-28')}`, '52 min', { score: 8.4 }])
   })
   it('says how much is left of a partly watched episode, at least a minute', () => {
     expect(episodeFacts(ep({ watch: watch({ positionMs: 23 * 60_000 }) }))).toContain('29 min left')
     expect(episodeFacts(ep({ watch: watch({ positionMs: 52 * 60_000 - 5_000 }) }))).toContain('1 min left')
-    expect(episodeFacts(ep({ files: [file(501, 0)], watch: watch({ positionMs: 5_000, durationMs: 0 }) })).some((f) => f.endsWith('left'))).toBe(false)
+    expect(episodeFacts(ep({ files: [file(501, 0)], watch: watch({ positionMs: 5_000, durationMs: 0 }) })).some((f) => typeof f === 'string' && f.endsWith('left'))).toBe(false)
   })
   it('says when an upcoming episode airs, and takes the length from the file without a runtime', () => {
     expect(episodeFacts(ep({ aired: false, airDate: '2026-11-04', rating: undefined }))).toEqual([`Airs ${formatDate('2026-11-04')}`, '52 min'])

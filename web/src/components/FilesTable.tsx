@@ -5,6 +5,7 @@ import { SegmentEditorDialog } from './SegmentEditorDialog'
 import { useAuth } from '../authContext'
 import type { components } from '../api/schema'
 import { fileTitle } from '../lib/libraryFiles'
+import { Icon } from './Icon'
 
 type MediaFile = components['schemas']['MediaFile']
 
@@ -98,9 +99,9 @@ function FileRow({ file, type, onFix, onSegments }: { file: MediaFile; type: 'mo
         </span>
       </td>
       <td className="whitespace-nowrap px-3 py-2">
-        <span className={`rounded px-1.5 py-0.5 text-xs ${matchStyles[file.matchStatus]}`} title={file.matchError}>
+        <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs ${matchStyles[file.matchStatus]}`} title={file.matchError}>
           {file.matchStatus}
-          {file.matchLocked ? ' 🔒' : ''}
+          {file.matchLocked && <Icon name="lock" size={12} strokeWidth={2.4} label="Locked: rescans leave this match alone" />}
         </span>
         {onFix && file.status === 'present' && (
           <button type="button" onClick={onFix} className="ml-2 text-xs text-neutral-400 underline-offset-2 hover:text-neutral-100 hover:underline">

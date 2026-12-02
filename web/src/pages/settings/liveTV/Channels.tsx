@@ -9,6 +9,7 @@ import { liveGuideMatch, liveTVChannelSetting } from '../../../lib/liveTVSetting
 import { channelCounts, channelRowNote, channelSaveError, listingsPill, type Wording } from '../../../lib/liveTVSettings'
 import { tvHref, useGuideSettings, useLiveLevels, useLiveSettings } from './data'
 import { LoadFailed, Loading } from './Parts'
+import { DoneTick } from '../../../components/Icon'
 
 /**
  * Channels: a switch per channel that saves as it is
@@ -98,7 +99,8 @@ function ChannelRow({ channel, tuner, listing, onFailure }: { channel: LiveChann
       <div role="cell" className="min-w-0">
         <b className={`font-semibold tabular-nums ${choice.locked ? 'text-neutral-400' : ''}`}>{label}</b>
         <div className="text-[13px] break-words text-neutral-400">
-          {[tuner, note, saved && (show.state.status === 'saved' ? `✓ ${saved}` : saved)].filter(Boolean).join(' · ')}
+          {[tuner, note].filter(Boolean).join(' · ')}
+          {saved && <>{tuner || note ? ' · ' : ''}{show.state.status === 'saved' && <DoneTick size={13} />}{saved}</>}
           {listing?.feedName && listing.feedName !== channel.name && <> · listed as {listing.feedName}</>}
         </div>
       </div>

@@ -45,7 +45,8 @@ import { playerPickBody } from '../lib/showTracks'
 import { PHONE_PICTURE, playerButton } from '../components/playerStyles'
 import { ReportProblemDialog } from '../components/ReportProblemDialog'
 import { useNow } from '../components/useNow'
-import { ArrowLeftIcon, Back10Icon, Forward10Icon, FullscreenIcon, NextIcon, PauseIcon, PipIcon, PlayIcon, PreviousIcon, SubtitlesIcon, VolumeIcon } from '../components/icons'
+import { Icon, IconButton, Tip } from '../components/Icon'
+import { RecordingMark } from '../components/Marks'
 
 const VOLUME_KEY = 'wmm.player.volume'
 
@@ -1112,8 +1113,9 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       )}
 
       <header className={`absolute left-0 top-0 z-[12] flex items-center gap-2 bg-gradient-to-b from-black/72 to-transparent px-2 pb-11 pt-2 transition-opacity md:gap-3.5 md:px-7 md:pt-5 ${inset} ${fade}`}>
-        <Link to="/" href={back} aria-label={heading.kicker ? `Back to ${heading.kicker}` : 'Back'} className={playerButton}>
-          <ArrowLeftIcon size={22} />
+        <Link to="/" href={back} aria-label={heading.kicker ? `Back to ${heading.kicker}` : 'Back'} className={`tip-host ${playerButton}`}>
+          <Icon name="arrow-left" size={22} />
+          <Tip place="below-start">{heading.kicker ? `Back to ${heading.kicker}` : 'Back'}</Tip>
         </Link>
         <div className="flex min-w-0 flex-col leading-[1.3]">
           {heading.kicker && <span className="truncate text-[13px] text-neutral-300 md:text-[13.5px]">{heading.kicker}</span>}
@@ -1122,14 +1124,12 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
         <div className="ml-auto flex shrink-0 items-center gap-0.5 md:gap-1" onClick={(e) => e.stopPropagation()}>
           {!recordingId && <CastButton variant="player" />}
           {airplay.available && !recordingId && (
-            <button type="button" onClick={() => airplay.pick()} className={`${playerButton} ${airplay.active ? 'text-accent' : ''}`} aria-label="AirPlay" title="AirPlay">
+            <IconButton onClick={() => airplay.pick()} className={`${playerButton} ${airplay.active ? 'text-accent' : ''}`} label="AirPlay" tip="below-end">
               <AirPlayIcon />
-            </button>
+            </IconButton>
           )}
           {pipSupported && !airplay.active && (
-            <button type="button" onClick={togglePip} aria-pressed={pip} aria-label="Picture in picture" title="Picture in picture" className={`${playerButton} ${pip ? 'text-accent' : ''}`}>
-              <PipIcon size={22} />
-            </button>
+            <IconButton onClick={togglePip} aria-pressed={pip} label="Picture in picture" icon="pip" size={22} tip="below-end" className={`${playerButton} ${pip ? 'text-accent' : ''}`} />
           )}
           <PlayerMoreMenu
             onOpenChange={setMenuOpen}
@@ -1145,44 +1145,32 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
         className={`absolute top-[46%] z-[11] flex -translate-x-1/2 -translate-y-1/2 items-center gap-7 transition-opacity md:gap-10 ${sheet ? 'left-1/2 md:left-[calc((100%-400px)/2)]' : 'left-1/2'} ${fade} ${sheet ? 'max-md:hidden' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <button type="button" onClick={() => seekTo(time - 10)} aria-label="Back 10 seconds" className="grid size-14 place-items-center rounded-full bg-ground/50 ring-1 ring-inset ring-white/18 hover:bg-white/14 md:size-[68px]">
-          <Back10Icon size={30} />
-        </button>
-        <button type="button" onClick={togglePlay} aria-label={paused ? 'Play' : 'Pause'} className="grid size-20 place-items-center rounded-full bg-ground/55 ring-1 ring-inset ring-white/22 hover:bg-white/14 md:size-24">
-          {paused ? <PlayIcon size={40} className="ml-1" /> : <PauseIcon size={40} />}
-        </button>
-        <button type="button" onClick={() => seekTo(time + 10)} aria-label="Forward 10 seconds" className="grid size-14 place-items-center rounded-full bg-ground/50 ring-1 ring-inset ring-white/18 hover:bg-white/14 md:size-[68px]">
-          <Forward10Icon size={30} />
-        </button>
+        <IconButton onClick={() => seekTo(time - 10)} label="Back 10 seconds" icon="back10" size={30} className="grid size-14 place-items-center rounded-full bg-ground/50 ring-1 ring-inset ring-white/18 hover:bg-white/14 md:size-[68px]" />
+        <IconButton onClick={togglePlay} label={paused ? 'Play' : 'Pause'} className="grid size-20 place-items-center rounded-full bg-ground/55 ring-1 ring-inset ring-white/22 hover:bg-white/14 md:size-24">
+          {paused ? <Icon name="play" size={40} className="ml-1" /> : <Icon name="pause" size={40} />}
+        </IconButton>
+        <IconButton onClick={() => seekTo(time + 10)} label="Forward 10 seconds" icon="fwd10" size={30} className="grid size-14 place-items-center rounded-full bg-ground/50 ring-1 ring-inset ring-white/18 hover:bg-white/14 md:size-[68px]" />
       </div>
 
       {/* While the seek bar shows a thumbnail, it sits above Skip and the next episode card. */}
       <div className={`absolute bottom-0 left-0 bg-gradient-to-t from-black/88 to-transparent px-4 pb-3 pt-16 transition-opacity md:px-12 md:pb-5 md:pt-[70px] ${scrub ? 'z-[15]' : 'z-[12]'} ${inset} ${fade} ${sheet ? 'max-md:hidden' : ''}`}>
         {/* Only while recording: when it ends the label goes and the play carries on. */}
-        {recordingNow && <div className="mb-2 flex items-center justify-between gap-3"><span role="status" className="rounded border border-red-500/60 bg-red-500/10 px-2 py-1 text-xs font-bold text-red-300">● Recording</span>{goToNow && <button type="button" onClick={(e) => { e.stopPropagation(); seekTo(growingSeekMs(duration * 1000, duration * 1000) / 1000) }} className="btn btn-clear btn-sm ml-auto">Go to now</button>}</div>}
+        {recordingNow && <div className="mb-2 flex items-center justify-between gap-3"><span role="status"><RecordingMark /></span>{goToNow && <button type="button" onClick={(e) => { e.stopPropagation(); seekTo(growingSeekMs(duration * 1000, duration * 1000) / 1000) }} className="btn btn-clear btn-sm ml-auto"><Icon name="next" size={15} />Go live</button>}</div>}
         <Scrubber time={time} duration={plannedDuration} available={growing ? duration : undefined} bufferedEnd={bufferedEnd} trickplay={trickplay} controlsShown={controlsShown} marks={marks} onSeek={seekTo} onPreview={setScrub} />
         <div className="mt-1 flex justify-between gap-4 text-[13px] tabular-nums md:text-[13.5px]">
           <span>{clockText(shownTime * 1000)}</span>
           <span>{growing || trailer ? clockText(duration * 1000) : timeLeftLine(shownTime, duration, now)}</span>
         </div>
         <div className="mt-1 flex items-center gap-0.5 md:mt-1.5 md:gap-1" onClick={(e) => e.stopPropagation()}>
-          <button type="button" onClick={togglePlay} aria-label={paused ? 'Play' : 'Pause'} className={playerButton}>
-            {paused ? <PlayIcon size={22} /> : <PauseIcon size={22} />}
-          </button>
+          <IconButton onClick={togglePlay} label={paused ? 'Play' : 'Pause'} icon={paused ? 'play' : 'pause'} size={22} tip="above-start" className={playerButton} />
           {episode && (
             <>
-              <button type="button" onClick={playPrevious} disabled={!previous} aria-label={previous ? `Previous episode: ${episodeName(previous.seasonNumber, previous.episodeNumber, previous.title)}` : 'Previous episode'} className={playerButton}>
-                <PreviousIcon size={22} />
-              </button>
-              <button type="button" onClick={playNextNow} disabled={!next} aria-label={next ? `Next episode: ${episodeName(next.seasonNumber, next.episodeNumber, next.title)}` : 'Next episode'} className={playerButton}>
-                <NextIcon size={22} />
-              </button>
+              <IconButton onClick={playPrevious} disabled={!previous} label={previous ? `Previous episode: ${episodeName(previous.seasonNumber, previous.episodeNumber, previous.title)}` : 'Previous episode'} icon="prev" size={22} tip="above-start" className={playerButton} />
+              <IconButton onClick={playNextNow} disabled={!next} label={next ? `Next episode: ${episodeName(next.seasonNumber, next.episodeNumber, next.title)}` : 'Next episode'} icon="next" size={22} tip="above-start" className={playerButton} />
             </>
           )}
           {/* A phone's own buttons set its volume. */}
-          <button type="button" onClick={toggleMute} aria-label={volumeLabel(volume)} title={volumeLabel(volume)} className={`${playerButton} max-sm:hidden md:ml-2`}>
-            <VolumeIcon size={22} muted={volume.muted || volume.level === 0} />
-          </button>
+          <IconButton onClick={toggleMute} label={volumeLabel(volume)} icon={volume.muted || volume.level === 0 ? 'mute' : 'volume'} size={22} tip="above" className={`${playerButton} max-sm:hidden md:ml-2`} />
           <input
             type="range"
             min={0}
@@ -1204,10 +1192,11 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
                 aria-expanded={sheet === 'tracks'}
                 aria-label="Audio & subtitles"
                 onClick={() => setSheet(sheet === 'tracks' ? null : 'tracks')}
-                className="btn btn-ghost px-2.5 text-neutral-100 hover:bg-white/14 md:px-4"
+                className="tip-host btn btn-ghost px-2.5 text-neutral-100 hover:bg-white/14 md:px-4"
               >
-                <SubtitlesIcon size={20} />
+                <Icon name="cc" size={20} />
                 <span className="max-sm:sr-only">Audio &amp; subtitles</span>
+                <Tip place="above" className="sm:hidden">Audio &amp; subtitles</Tip>
               </button>
             )}
             <QualityMenu
@@ -1223,9 +1212,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
                 void load(time, { quality: q, resume: false })
               }}
             />
-            <button type="button" onClick={toggleFullscreen} aria-label={fullscreen ? 'Leave full screen' : 'Full screen'} aria-pressed={fullscreen} className={playerButton}>
-              <FullscreenIcon size={22} exit={fullscreen} />
-            </button>
+            <IconButton onClick={toggleFullscreen} label={fullscreen ? 'Leave full screen' : 'Full screen'} aria-pressed={fullscreen} icon={fullscreen ? 'unfull' : 'full'} size={22} tip="above-end" className={playerButton} />
           </div>
         </div>
       </div>

@@ -4,7 +4,7 @@ import { liveTVGuideQuery } from '../../api/queries'
 import type { components } from '../../api/schema'
 import { FETCH_HOURS, duration, episodeLine, fetchBlock, isOn, progress, timeOfDay } from '../../lib/liveGuide'
 import { dayShort } from '../../lib/liveReminders'
-import { PlayIcon } from '../icons'
+import { Icon, PageChevron } from '../Icon'
 import { useNow } from '../useNow'
 import { RecordControls } from './LiveRecordings'
 import { RemindControls } from './LiveReminders'
@@ -33,7 +33,8 @@ export function OnLiveTV({ hits }: { hits: readonly Hit[] }) {
           {ends ? ` · until the listings end ${dayShort(ends, now)} ${timeOfDay(ends)}` : ''}
         </span>
         <Link to="/live-tv" className="more">
-          Guide ›
+          Guide
+          <PageChevron />
         </Link>
       </div>
       <ul className="panel mt-3.5">
@@ -81,7 +82,7 @@ function HitRow({ hit: { channel, programme: p }, now, lead, reminder }: { hit: 
       <div className="flex flex-wrap items-center gap-2">
         {on && channel.available && (
           <Link to="/live-tv/watch/$channelId" params={{ channelId: channel.id }} className="btn btn-primary">
-            <PlayIcon size={15} />
+            <Icon name="play" size={15} />
             Watch {channel.number}
           </Link>
         )}

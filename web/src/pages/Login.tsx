@@ -4,7 +4,7 @@ import { useRouterState } from '@tanstack/react-router'
 import { serverQuery } from '../api/queries'
 import { useAuth, type User } from '../authContext'
 import { BrandLockup } from '../components/BrandMark'
-import { KeyIcon } from '../components/icons'
+import { Icon } from '../components/Icon'
 import { usePasskeySupport } from '../components/passkeys'
 import { SignInCheck } from '../components/SignInCheck'
 import { usePasskeySignIn } from '../components/usePasskeySignIn'
@@ -162,7 +162,7 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
             </p>
           ) : (
             <button type="button" onClick={() => void passkey.signIn()} disabled={busy} className="btn btn-lg w-full">
-              <KeyIcon className="shrink-0 text-accent" />
+              <Icon name="key" className="shrink-0 text-accent" />
               Sign in with a passkey
             </button>
           )}

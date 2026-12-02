@@ -1,7 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { settingsHref } from '../lib/settingsRoutes'
 import { clearAddPasskey } from '../pages/settings/you/passkeyStore'
-import { KeyIcon } from './icons'
+import { Icon } from './Icon'
 import { sayNotNow } from './passkeys'
 
 /**
@@ -16,7 +16,7 @@ export default function PasskeySuggestionCard({ userId, onAnswer }: { userId: nu
       <section aria-label="Add a passkey" className="pointer-events-auto flex flex-col gap-3 rounded-xl border border-line-2 bg-surface-2 px-[18px] pt-[18px] pb-4 shadow-[0_24px_60px_rgba(0,0,0,.7)]">
         <div className="flex items-start gap-3">
           <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-accent/15">
-            <KeyIcon size={20} className="text-accent" />
+            <Icon name="key" size={20} className="text-accent" />
           </span>
           <div className="flex min-w-0 flex-col gap-1">
             <h2 className="text-base leading-tight font-bold tracking-[-.01em]">Sign in faster next time</h2>
@@ -34,6 +34,7 @@ export default function PasskeySuggestionCard({ userId, onAnswer }: { userId: nu
               void navigate({ href: settingsHref('account', 'passkeys', 'add') })
             }}
           >
+            <Icon name="plus" size={16} />
             Add a passkey
           </button>
         </div>

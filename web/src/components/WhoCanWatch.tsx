@@ -8,6 +8,7 @@ import { possessive } from '../lib/usersSettings'
 import { Dialog } from './Dialog'
 import { Button, HrefLink, LoadingRows, LockIcon, Message, Pill, fieldInput } from './settings/Frame'
 import { errorText, useAway } from './settings/hooks'
+import { DoneTick } from './Icon'
 
 type Title = { kind: 'movie' | 'show'; id: number; tmdbId: number; title: string; year?: number; rating?: string }
 
@@ -88,7 +89,7 @@ function ViewerRow({ v, title, limits }: { v: TitleViewer; title: Title; limits?
       <div className="min-w-0 flex-[1_1_16rem]">
         <h4 className="flex flex-wrap items-center gap-2 font-medium">{v.name} {v.canWatch ? <Pill tone="ok">Can watch</Pill> : <Pill tone="warn">Can’t watch</Pill>}</h4>
         <p className="mt-0.5 text-sm text-neutral-400">{reason}</p>
-        {saved && <p role="status" className="mt-0.5 text-sm font-semibold text-emerald-300">✓ Saved. {saved}</p>}
+        {saved && <p role="status" className="mt-0.5 text-sm font-semibold text-emerald-300"><DoneTick />Saved. {saved}</p>}
         {failed && (
           <Message tone="err" className="mt-2" title={failed.title} actions={<Button small onClick={() => choose(failed.rule)}>Try again</Button>}>{failed.text}</Message>
         )}

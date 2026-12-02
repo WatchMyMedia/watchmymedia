@@ -12,6 +12,7 @@ import { tile } from '../../components/activity/styles'
 import { Poster } from '../../components/Poster'
 import { conversionReasons, peakConvertedWords, perDayWords, playShares, watchedWords } from '../../lib/activityWords'
 import { useActivityAdmin, type StatsSearch } from './shared'
+import { PageChevron } from '../../components/Icon'
 
 const PERIODS: [number, string][] = [
   [7, '7 days'],
@@ -249,7 +250,8 @@ export function Stats({ search }: { search: StatsSearch }) {
                   <div className="rowh">
                     <h2 id="h-who">Who watched most</h2>
                     <Link to="/activity/users" className="more">
-                      People ›
+                      People
+                      <PageChevron />
                     </Link>
                   </div>
                   <Bars items={people} byTime={byTime} person />

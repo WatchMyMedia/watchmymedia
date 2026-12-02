@@ -5,9 +5,10 @@ import { Poster } from './Poster'
 import type { components } from '../api/schema'
 import { posterLinks } from '../lib/cardLinks'
 import { PeekHost } from './PeekCard'
-import { CheckIcon } from './icons'
+import { Icon } from './Icon'
 import { newFlag } from '../lib/browsePrefs'
 import { useSeeAsWhy } from './seeAs'
+import { WatchedMark } from './Marks'
 
 export type BrowseItem = components['schemas']['BrowseItem']
 
@@ -53,11 +54,11 @@ export function CardFlag({ children, className = '' }: { children: React.ReactNo
   return <span className={`absolute left-2 top-2 rounded-[5px] bg-accent px-[7px] py-0.5 text-[11px] font-bold tracking-[.02em] text-ground ${className}`}>{children}</span>
 }
 
-/** Watched: a gold tick in a picture's top-right corner. */
+/** Watched: the gold tick in a circle, in a picture's top-right corner. */
 export function WatchedTick() {
   return (
-    <span role="img" aria-label="Watched" title="Watched" className="absolute right-2 top-2 grid size-[22px] place-items-center rounded-full bg-ground/80 text-accent ring-1 ring-inset ring-accent/70">
-      <CheckIcon size={13} />
+    <span title="Watched" className="absolute right-2 top-2 grid size-[22px] place-items-center rounded-full bg-ground/80">
+      <WatchedMark size={22} />
     </span>
   )
 }
@@ -88,15 +89,9 @@ function UnmatchedCard({ item, inRow }: { item: BrowseItem; inRow: boolean }) {
         </div>
         <div className="flex flex-col items-center gap-2 text-neutral-500">
           {many || item.libraryType === 'tv' ? (
-            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="3" y="6" width="18" height="12" rx="2" />
-              <path d="m8 3 4 3 4-3" />
-            </svg>
+            <Icon name="tv" size={34} strokeWidth={1.6} />
           ) : (
-            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4" />
-            </svg>
+            <Icon name="film" size={34} strokeWidth={1.6} />
           )}
         </div>
         <p className="line-clamp-4 break-all font-mono text-[11px] leading-snug text-neutral-300">{item.fileName}</p>

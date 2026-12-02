@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { currentToast, dismissToast, flushToast, subscribeToast, undoToast } from '../lib/toast'
 import { BookmarkIcon } from './watchlists/WatchlistPicker'
+import { IconButton } from './Icon'
 
 /**
  * The one short message at the foot of the window, with Undo when it has
@@ -27,9 +28,7 @@ export function ToastHost() {
               Undo
             </button>
           ) : (
-            <button type="button" onClick={() => dismissToast(t.id)} aria-label="Close" className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-neutral-400 hover:bg-line-2 hover:text-neutral-100">
-              ✕
-            </button>
+            <IconButton label="Close" icon="close" size={16} tip="above-end" onClick={() => dismissToast(t.id)} className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-neutral-400 hover:bg-line-2 hover:text-neutral-100" />
           )}
         </div>
       )}

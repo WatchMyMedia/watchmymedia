@@ -13,6 +13,7 @@ import { GetAppMenu } from './GetApp'
 import { SearchBox } from './SearchBox'
 import { StatusPanel } from './StatusPanel'
 import { markArrivalsSeen, useArrivals } from './useArrivals'
+import { Icon, Tip, type IconName } from './Icon'
 
 export type Sections = {
   home: boolean
@@ -145,9 +146,10 @@ function AccountMenu({ onStatus }: { onStatus: () => void }) {
             requestAnimationFrame(() => focusItem(0))
           }
         }}
-        className="relative grid size-9 place-items-center rounded-full bg-brand text-sm font-semibold text-white ring-1 ring-inset ring-white/20"
+        className="tip-host relative grid size-9 place-items-center rounded-full bg-brand text-sm font-semibold text-white ring-1 ring-inset ring-white/20"
       >
         {initial}
+        <Tip place="below-end">{`Account: ${name}`}</Tip>
         {!events.connected && (
           <span role="img" aria-label="Reconnecting to the server" title="Reconnecting to the server" className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-warn ring-2 ring-ground" />
         )}
@@ -192,15 +194,16 @@ function AccountMenu({ onStatus }: { onStatus: () => void }) {
             </span>
           </div>
           <hr className="menu-sep" />
-          <MenuLink to="/activity/history" search={admin && user ? { user: user.id } : {}} onPick={() => close()}>
+          <MenuLink to="/activity/history" search={admin && user ? { user: user.id } : {}} icon="clock" onPick={() => close()}>
             My history
           </MenuLink>
-          <MenuLink to="/watchlists" onPick={() => close()}>
+          <MenuLink to="/watchlists" icon="bookmark" onPick={() => close()}>
             My lists
           </MenuLink>
           {offered && (
             <MenuLink
               to="/settings/requests"
+              icon="list"
               onPick={() => {
                 markArrivalsSeen(arrived.map((r) => r.id))
                 close()
@@ -211,12 +214,12 @@ function AccountMenu({ onStatus }: { onStatus: () => void }) {
             </MenuLink>
           )}
           {admin && (manage || inbox > 0) && (
-            <MenuLink to="/settings/inbox" onPick={() => close()} badge={inbox > 0 && <span className="pill pill-gold ml-auto">{inbox} waiting</span>}>
+            <MenuLink to="/settings/inbox" icon="inbox" onPick={() => close()} badge={inbox > 0 && <span className="pill pill-gold ml-auto">{inbox} waiting</span>}>
               Inbox
             </MenuLink>
           )}
           <hr className="menu-sep" />
-          <MenuLink to="/settings" onPick={() => close()}>
+          <MenuLink to="/settings" icon="gear" onPick={() => close()}>
             Settings
           </MenuLink>
           {admin && libs.length > 0 && (
@@ -228,8 +231,9 @@ function AccountMenu({ onStatus }: { onStatus: () => void }) {
                 close()
                 onStatus()
               }}
-              className="menu-item min-h-[52px] py-1.5"
+              className="menu-item min-h-[52px] items-start py-1.5"
             >
+              <Icon name="server" size={16} className={`${menuIcon} mt-0.5`} />
               <span className="flex flex-1 flex-col gap-[5px] leading-tight">
                 Library status
                 <span className="whitespace-normal text-[12.5px] text-neutral-400">{statusLine.text}</span>
@@ -243,6 +247,7 @@ function AccountMenu({ onStatus }: { onStatus: () => void }) {
           )}
           <hr className="menu-sep" />
           <button type="button" role="menuitem" tabIndex={-1} onClick={() => void auth.logout()} className="menu-item">
+            <Icon name="signout" size={16} className={menuIcon} />
             Sign out
           </button>
         </div>
@@ -251,37 +256,20 @@ function AccountMenu({ onStatus }: { onStatus: () => void }) {
   )
 }
 
-function MenuLink({ to, search, onPick, badge, children }: { to: LinkProps['to']; search?: LinkProps['search']; onPick: () => void; badge?: ReactNode; children: ReactNode }) {
+const menuIcon = 'shrink-0 text-neutral-400'
+
+function MenuLink({ to, search, icon, onPick, badge, children }: { to: LinkProps['to']; search?: LinkProps['search']; icon: IconName; onPick: () => void; badge?: ReactNode; children: ReactNode }) {
   return (
     <Link to={to} search={search} role="menuitem" tabIndex={-1} onClick={onPick} className="menu-item">
+      <Icon name={icon} size={16} className={menuIcon} />
       {children}
       {badge}
     </Link>
   )
 }
 
-const FOOT_ICONS: Record<Section, ReactNode> = {
-  home: <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
-  movies: (
-    <>
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <path d="M7.5 4v16M16.5 4v16M3 9.3h4.5M3 14.7h4.5M16.5 9.3H21M16.5 14.7H21" />
-    </>
-  ),
-  tv: (
-    <>
-      <rect x="2.5" y="5" width="19" height="13" rx="2" />
-      <path d="M8 21h8" />
-    </>
-  ),
-  live: (
-    <>
-      <circle cx="12" cy="11" r="1.6" />
-      <path d="M12 13v8M8.6 7.6a4.8 4.8 0 0 0 0 6.8M15.4 7.6a4.8 4.8 0 0 1 0 6.8M5.8 4.8a8.8 8.8 0 0 0 0 12.4M18.2 4.8a8.8 8.8 0 0 1 0 12.4" />
-    </>
-  ),
-  activity: <path d="M3 12h4l3-8 4 16 3-8h4" />,
-}
+/** The sections' pictures in the foot bar; Activity is the clock, as history is everywhere. */
+const FOOT_ICONS: Record<Section, IconName> = { home: 'home', movies: 'film', tv: 'tv', live: 'live', activity: 'clock' }
 
 /** Phone width: the sections as a bar at the foot of the window. */
 export function FootBar({ sections }: { sections: Sections }) {
@@ -298,9 +286,7 @@ export function FootBar({ sections }: { sections: Sections }) {
           aria-current={active === l.id ? 'page' : undefined}
           className={`flex min-h-[58px] flex-col items-center justify-center gap-[3px] text-[11px] ${active === l.id ? 'font-semibold text-accent' : 'font-medium text-neutral-400'}`}
         >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            {FOOT_ICONS[l.id]}
-          </svg>
+          <Icon name={FOOT_ICONS[l.id]} size={22} strokeWidth={1.8} />
           <span className="relative">
             {l.label}
             {l.id === 'activity' && sections.playing > 0 && <span role="img" aria-label={`, ${sections.playing} playing now`} className="absolute -right-2.5 top-0 size-1.5 rounded-full bg-accent" />}
