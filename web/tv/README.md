@@ -310,7 +310,9 @@ stylesheet, `appinfo.json`, `icon.png` at 80 px and `largeIcon.png` at
 check the app, writes `build/lg/media.watchmy.client_<version>_all.ipk` and
 reads it back. The `.ipk` is unsigned: Developer Mode installs it as it is,
 and LG signs what its store accepts. CI's `lg` job does the same and keeps
-the `.ipk` as an artifact.
+the `.ipk` as an artifact, and each release attaches it as
+`WatchMyMedia-<version>-lg-tv.ipk`, with the unsigned Samsung app beside it
+([docs/releasing.md](../../docs/releasing.md#releasing-the-tv-apps)).
 
 On a TV, each step with the maintainers' go-ahead: install LG's Developer
 Mode app from the TV's store and sign in with the LG developer account; in

@@ -355,5 +355,6 @@ Never, even when asked in passing:
 
 - The `ios` release job needs an App Store Connect API key with an Admin role
   in the repository secrets; until the user sets one it builds for the
-  simulator only. Android release builds from CI are unsigned; signed bundles
-  are built locally ([android/AGENTS.md](android/AGENTS.md)).
+  simulator only. Android release builds from CI are unsigned until the
+  `release` environment has the `ANDROID_KEYSTORE_*` secrets, and the release
+  then gets no APK; signed bundles are built locally ([android/AGENTS.md](android/AGENTS.md)).

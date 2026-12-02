@@ -308,13 +308,6 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
-  # The Android app: the bundle for Google Play and the APK for sideloading
-  # (TVs without Play, Fire TV), versioned from the tag (see versionCodeOf in
-  # android/build-logic, VersionCode.kt). With the upload key secrets set (see
-  # README, "Android app") both are signed; without them both are unsigned
-  # and the job summary says so. The bundle goes to Play's internal track
-  # when PLAY_SERVICE_ACCOUNT_JSON is set too, and is kept as a workflow
-  # artifact either way (Play's first upload is made by hand).
   # The iPhone app to TestFlight, with the version from the
   # tag (apple/scripts/version.sh). Signing is automatic through an App Store
   # Connect API key (README, "Releasing the iPhone app"); without the
@@ -362,6 +355,15 @@ jobs:
         if: always() && env.HAS_ASC == 'true'
         run: rm -f "$RUNNER_TEMP/asc.p8"
 
+  # The Android app: the bundle for Google Play and the APK for sideloading
+  # (TVs without Play, Fire TV), versioned from the tag (see versionCodeOf in
+  # android/build-logic, VersionCode.kt). With the upload key secrets set
+  # (docs/releasing.md, "Releasing the Android app") both are signed; without
+  # them both are unsigned and the job summary says so. Only a signed APK
+  # goes on the release, since Android refuses to install an unsigned one;
+  # both files are kept as a workflow artifact either way. The bundle goes to
+  # Play's internal track when PLAY_SERVICE_ACCOUNT_JSON is set too (Play's
+  # first upload is made by hand).
   android:
     needs: check
     runs-on: ubuntu-latest
@@ -423,16 +425,18 @@ jobs:
             "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/signer.txt"
             { echo "Signed with the upload key:"; echo; echo '```'; grep -E 'DN|SHA-256' "$RUNNER_TEMP/signer.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::warning::The Android bundle and APK are unsigned: the ANDROID_KEYSTORE_* secrets are not set (README, \"Android app\")."
-            echo "**Unsigned.** The \`ANDROID_KEYSTORE_*\` secrets are not set, so the APK cannot be installed as it is and Play would refuse the bundle. See the README, \"Android app\"." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::The Android bundle and APK are unsigned, and the APK is not attached to the release: the ANDROID_KEYSTORE_* secrets are not set (docs/releasing.md, \"Releasing the Android app\")."
+            echo "**Unsigned.** The \`ANDROID_KEYSTORE_*\` secrets are not set, so the APK cannot be installed as it is and Play would refuse the bundle. The APK is kept in the \`android-bundle\` artifact, not attached to the release. See docs/releasing.md, \"Releasing the Android app\"." >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        if: env.HAS_KEYSTORE == 'true'
         with:
           files: android/build/dist/*.apk
+          fail_on_unmatched_files: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-bundle
-          path: android/build/dist/*.aab
+          path: android/build/dist/
       # --artifact-dir uploads the bundle built above instead of building again.
       - name: Upload the bundle to Play's internal track
         if: env.HAS_PLAY == 'true' && env.HAS_KEYSTORE == 'true'
@@ -451,6 +455,66 @@ jobs:
       - name: Remove the upload keystore
         if: always() && env.HAS_KEYSTORE == 'true'
         run: rm -f "$RUNNER_TEMP/upload.jks"
+
+  # The Samsung and LG TV apps (web/tv), for people who install them
+  # themselves. LG's .ipk is unsigned, as in CI's lg job: a TV in Developer
+  # Mode installs it as it is, and LG signs what its store accepts. Samsung's
+  # is the unsigned app in a zip: a Samsung TV installs only a package signed
+  # with a certificate that names that TV, so whoever installs it signs it
+  # with their own (docs/apps.md). The maintainers' signed package for
+  # Samsung's store is made outside this workflow. Each make's manifest must
+  # carry the tag's version (the changelog's pull request numbers them), or
+  # the job stops before building.
+  tv:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the TV apps carry the tag's version
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          samsung=$(python3 -I -c 'import sys, xml.etree.ElementTree as ET; print(ET.parse(sys.argv[1]).getroot().get("version"))' tv/platform/samsung/public/config.xml)
+          lg=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' tv/platform/lg/public/appinfo.json)
+          if [ "$samsung" != "${version%%-*}" ] || [ "$lg" != "${version%%-*}" ]; then
+            echo "::error::The TV apps are numbered $samsung (Samsung, config.xml) and $lg (LG, appinfo.json), not ${version%%-*}: number them in the changelog's pull request."
+            exit 1
+          fi
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 9
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      # Each build checks the types first.
+      - run: pnpm build:tizen
+      - run: pnpm check:tizen
+      - run: pnpm build:webos
+      - run: pnpm check:webos
+      # LG's CLI at the version CI's lg job uses, in this job's own folder and
+      # without its install scripts.
+      - run: npm install --prefix "$RUNNER_TEMP/webos-cli" --no-save --ignore-scripts @webos-tools/cli@3.2.6
+      - run: python3 -I ../deploy/lg/package.py --app dist-webos --ares "$RUNNER_TEMP/webos-cli/node_modules/.bin/ares-package"
+      # Named like the release's other files. The zip holds one folder, which
+      # Tizen's `tizen package` signs as it is.
+      - name: Name the packages for the release
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          out=$GITHUB_WORKSPACE/build/tv-release
+          mkdir -p "$out" "$RUNNER_TEMP/samsung"
+          cp ../build/lg/media.watchmy.client_"${version%%-*}"_all.ipk "$out/WatchMyMedia-$version-lg-tv.ipk"
+          cp -R dist-tizen "$RUNNER_TEMP/samsung/WatchMyMedia-$version-samsung-tv"
+          (cd "$RUNNER_TEMP/samsung" && zip -qrX "$out/WatchMyMedia-$version-samsung-tv-unsigned.zip" "WatchMyMedia-$version-samsung-tv")
+          { echo "### TV apps $version"; echo; echo '```'; ls -l "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          files: build/tv-release/*
+          fail_on_unmatched_files: true
 
   # The Windows app and installer, signed with Artifact Signing as Eldwick
   # Software LLC inside out and checked by verify-installer.ps1, which gives
