@@ -5,6 +5,49 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 2.6.1
+
+The web app plays again when it is opened at a plain http:// address on your network, such as
+http://192.168.1.20:27587. This release changes the web app the server serves, and nothing in
+the server's own workings or in the phone, tablet and TV apps.
+
+- This release doesn't change the server's database, so going back to 2.6.0 needs no backup.
+
+**Fixes**
+
+- Opening the web app at a LAN address over http:// and pressing play showed "crypto.randomUUID
+  is not a function", and nothing played; tuning a Live TV channel failed the same way. Browsers
+  offer that function only to HTTPS pages and to localhost, and the web app used it to make the
+  ID each browser plays under. It now makes the ID in a way that works at any address. The web
+  app at an HTTPS address or at localhost wasn't affected.
+- Set up recordings in Settings › Live TV offers every folder of a TV Shows or Movies library,
+  not only its first, so a recordings folder added to a library with Add a folder can be chosen.
+  On Unraid, the TV library's first folder is the template's read-only /tv, so /recordings
+  couldn't be chosen; the template now says to add /recordings as a TV folder first. With
+  several TV folders, none is chosen to start with.
+- Settings › Security lists everything that asks for the password again away from home. It had
+  left out a library's folders, someone's limits and the titles allowed or hidden for them, and
+  removing someone's passkeys.
+- First-run setup's last step points at Library status in the account menu, not a ⟳ button the
+  app bar no longer has.
+- A recording that clashes with another, when neither can give way, says it is shown at the top
+  of Recordings and under Scheduled, rather than under a Won't record section the page doesn't
+  have.
+- Settings › Users says people can download to watch offline in the iPhone and iPad app as well
+  as the Android app.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app, the Windows
+  app and the Android app are 2.6.1. The Mac and Windows apps of 2.6.0 offer the update under
+  Check for updates.
+- The phone, tablet and TV apps change only their version number, and 2.6.0's work with a 2.6.1
+  server as they did with 2.6.0.
+- From this release, each release on GitHub also carries the Samsung and LG TV apps and the
+  Android APK to install yourself; [docs/apps.md](https://github.com/WatchMyMedia/watchmymedia/blob/main/docs/apps.md) says how.
+- The fix was tested by playing a movie in a browser without crypto.randomUUID, as at an http://
+  LAN address. It hasn't been tried on an Android phone, or with Live TV on a real tuner.
+
 ## 2.6.0
 
 Choose what each person can watch: an admin can limit a member by folder, quality, rating and
