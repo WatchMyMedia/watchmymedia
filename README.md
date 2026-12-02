@@ -114,11 +114,15 @@ accounts and what you watch stay on your own computer.
 | Any web browser | | The server itself |
 | iPhone and iPad | iOS and iPadOS 18 or later | [App Store](https://apps.apple.com/app/watchmymedia/id6828975407) |
 | Apple TV | tvOS 18 or later | [App Store](https://apps.apple.com/app/watchmymedia/id6828975407) |
-| Android phones and tablets, Android TV and Google TV | Android 8.0 or later | [Google Play](https://play.google.com/store/apps/details?id=media.watchmy.client) |
-| Fire TV | | The APK on each [release](https://github.com/WatchMyMedia/watchmymedia/releases) ([how](docs/apps.md#installing-the-apk-on-a-tv)) |
+| Android phones and tablets, Android TV and Google TV | Android 8.0 or later | [Google Play](https://play.google.com/store/apps/details?id=media.watchmy.client), or the APK on each [release](https://github.com/WatchMyMedia/watchmymedia/releases) ([how](docs/apps.md#installing-the-apk-yourself)) |
+| Fire TV | | The APK on each [release](https://github.com/WatchMyMedia/watchmymedia/releases) ([how](docs/apps.md#installing-the-apk-yourself)) |
+| Samsung TVs | 2024 or later | The unsigned app on each [release](https://github.com/WatchMyMedia/watchmymedia/releases), signed with your own certificate ([how](docs/apps.md#installing-on-a-samsung-tv)) |
+| LG TVs | 2024 or later (webOS 24) | The `.ipk` on each [release](https://github.com/WatchMyMedia/watchmymedia/releases), in Developer Mode ([how](docs/apps.md#installing-on-an-lg-tv)) |
 | Chromecast and AirPlay devices | | Cast from a browser or the apps |
 
-Samsung and LG TV apps are on their way, one app with a half for each; its code is in [web/tv](web/tv/README.md).
+The Samsung and LG TV apps are on their way to Samsung's and LG's stores; until then, install
+them yourself as above. They are one app with a half for each make; its code is in
+[web/tv](web/tv/README.md).
 
 ## Install
 

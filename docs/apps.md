@@ -11,20 +11,28 @@ and downloads for watching offline. The guide has the steps:
   [App Store](https://apps.apple.com/app/watchmymedia/id6828975407). On the Apple TV, search
   the App Store for WatchMyMedia.
 - **Android phones and tablets, Android TV and Google TV** (Android 8.0 or later):
-  [Google Play](https://play.google.com/store/apps/details?id=media.watchmy.client).
+  [Google Play](https://play.google.com/store/apps/details?id=media.watchmy.client), or the
+  APK, below.
 - **Fire TV** and anything else without Play: the APK, below.
+- **Samsung TVs** (2024 and later) and **LG TVs** (2024 and later, webOS 24): on their way to
+  Samsung's and LG's stores. Until then, each
+  [release](https://github.com/WatchMyMedia/watchmymedia/releases) has a build to install
+  yourself, below.
 - **Any web browser**: the web app is part of the server. Open the server's address.
 
 On an iPhone or iPad, the server must be reachable at an IP address or `.local` name over
 http, or at an https address: iOS refuses plain http to other host names.
 
-### Installing the APK on a TV
+### Installing the APK yourself
 
-To sideload a build on a Google TV Streamer, a Fire TV or another Android TV instead of
-installing from Play: each `v*` [release](https://github.com/WatchMyMedia/watchmymedia/releases)
-has `WatchMyMedia-<version>.apk`, and CI runs that build the app keep a debug APK
-(`android-debug-apk`). With `adb` (Android
-SDK platform-tools, or `brew install android-platform-tools`):
+Each `v*` [release](https://github.com/WatchMyMedia/watchmymedia/releases) has
+`WatchMyMedia-<version>.apk`, and CI runs that build the app keep a debug APK
+(`android-debug-apk`). On a phone or tablet, download the APK there and open it; Android asks
+once to let your browser or Files app install apps.
+
+To sideload it on a Google TV Streamer, a Fire TV or another Android TV instead of
+installing from Play, use `adb` (Android SDK platform-tools, or
+`brew install android-platform-tools`):
 
 1. On the TV, Settings → System → About, select "Android TV OS build" seven times, then
    turn on USB debugging under Settings → System → Developer options.
@@ -41,6 +49,55 @@ restrictions → Unknown sources. Fire TV works the same way (Developer options 
 debugging, then `adb connect <tv-ip>:5555`). The GitHub APK is signed with the upload key
 and Play's copy with Google's app signing key, so Android will not update one with the
 other: uninstall first when switching.
+
+### Installing on an LG TV
+
+For 2024 and later LG TVs (webOS 24 and later), until the app is in LG's store. Each release
+has `WatchMyMedia-<version>-lg-tv.ipk`, which a TV in Developer Mode installs as it is. It
+takes a free LG developer account (webostv.developer.lge.com) and LG's webOS CLI
+(`npm install -g @webos-tools/cli`):
+
+1. On the TV, install LG's **Developer Mode** app from the TV's app store and sign in with
+   the developer account. Switch Developer Mode on (the TV restarts), open the app again,
+   switch Key Server on, and note the TV's address and passphrase.
+2. `ares-setup-device` and add the TV: a name, its address, port 9922 and user `prisoner`.
+   Then `ares-novacom --device <name> --getkey`, with the passphrase.
+3. `ares-install --device <name> WatchMyMedia-<version>-lg-tv.ipk`. WatchMyMedia is then on
+   the TV's home screen; installing a later release's `.ipk` the same way updates it.
+
+A Developer Mode session lasts up to 1000 hours, and when it runs out the TV removes the
+apps installed in it: open the Developer Mode app and extend the session before then.
+
+### Installing on a Samsung TV
+
+For 2024 and later Samsung TVs, until the app is in Samsung's store. A Samsung TV installs
+only an app signed with a certificate that names that TV, so each release has the app
+unsigned, `WatchMyMedia-<version>-samsung-tv-unsigned.zip`, for you to sign with your own.
+It takes Samsung's Tizen Studio and a free Samsung account:
+
+1. **Developer Mode on the TV.** Open Apps, then its settings (the gear), and enter 1 2 3 4 5
+   with the remote's number pad, or SmartThings' remote with its number pad on. Switch
+   Developer mode on, enter your computer's address as the Host PC IP, and restart the TV
+   fully: hold the power button until the logo shows.
+2. **A Samsung certificate.** Install Tizen Studio (the IDE: the command-line-only SDK has
+   no Certificate Manager), add **Samsung Certificate Extension** from its Package Manager,
+   then in Certificate Manager: **+**, Samsung, TV, a profile name, a new author
+   certificate (signing in with your Samsung account), and a new distributor certificate
+   with the Public privilege and your TV's DUID (`sdb shell 0 getduid` once connected, or
+   the TV's Support menu).
+3. **Sign and install** with Tizen Studio's `tizen` and `sdb` (in `tools/ide/bin/` and
+   `tools/` under its folder):
+
+   ```bash
+   unzip WatchMyMedia-<version>-samsung-tv-unsigned.zip
+   tizen package -t wgt -s <profile> -o . -- WatchMyMedia-<version>-samsung-tv
+   sdb connect <tv-address>
+   tizen install -n <the .wgt it wrote> -s <tv-address>:26101
+   ```
+
+   If `sdb connect` keeps failing, `sdb kill-server` and connect again. A later release
+   signed with the same profile installs over it. The certificate lasts a year; the copy from
+   Samsung's store is signed by another author, so uninstall yours before installing it.
 
 ## Finding and signing in to a server
 

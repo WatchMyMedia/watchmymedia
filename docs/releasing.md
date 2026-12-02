@@ -14,8 +14,8 @@ checked that the version is valid and newer than every tag so far and that the c
 has its notes, and it asks before pushing. Only repository admins can push a `v*` tag.
 The tag starts `.github/workflows/release.yml`, which creates the
 GitHub release with those notes (as a pre-release for a suffixed tag); each job then adds
-its files: the server archives, the Linux packages, the DMG, the APK and the Windows
-installer. It also pushes
+its files: the server archives, the Linux packages, the DMG, the APK (when signed), the
+Samsung and LG TV apps and the Windows installer. It also pushes
 the Docker image and uploads the iPhone app to TestFlight. The Mac app's build number,
 which Sparkle compares, is the number the iPhone and
 Android builds use (`apple/scripts/version.sh`: 1.2.3 is 10200399).
@@ -88,10 +88,12 @@ drives it from stand-in archives with a throwaway key, and CI runs it.
 ## Releasing the Android app
 
 The `android` job in `.github/workflows/release.yml` builds the bundle and the APK on every
-`v*` tag, attaches the APK to the GitHub release and keeps the bundle as the run's
-`android-bundle` artifact. Without the signing secrets both are unsigned (the job summary
-says so); with them they are signed, and with `PLAY_SERVICE_ACCOUNT_JSON` as well the bundle
-goes to Play's internal testing track. Secrets of the `release` environment:
+`v*` tag and keeps both as the run's `android-bundle` artifact. Without the signing secrets
+both are unsigned (the job summary says so) and the release gets no APK, since Android
+refuses to install an unsigned one. With them they are signed and the APK goes on the
+GitHub release for people who install it themselves ([apps.md](apps.md#installing-the-apk-yourself)),
+and with `PLAY_SERVICE_ACCOUNT_JSON` as well the bundle goes to Play's internal testing
+track. Secrets of the `release` environment:
 
 - `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
   `ANDROID_KEY_PASSWORD`: the upload key. Play App Signing keeps the key that signs what
@@ -119,6 +121,16 @@ goes to Play's internal testing track. Secrets of the `release` environment:
   ANDROID_KEYSTORE_FILE="$PWD/secrets/watchmymedia-upload.jks" ./gradlew bundleRelease assembleRelease -PappVersion=v0.1.0
   ```
 
+  The same key as the `release` environment's secrets, without printing the password:
+
+  ```bash
+  cd android
+  base64 -i secrets/watchmymedia-upload.jks | gh secret set --env release ANDROID_KEYSTORE_BASE64
+  (set -a; . secrets/upload.env; set +a
+   printf %s "$ANDROID_KEYSTORE_PASSWORD" | gh secret set --env release ANDROID_KEYSTORE_PASSWORD
+   printf %s "$ANDROID_KEY_ALIAS" | gh secret set --env release ANDROID_KEY_ALIAS)
+  ```
+
   Release builds are minified by R8 (shrunk, optimized and obfuscated), with the app's keep
   rules in `android/app/proguard-rules.pro`. The bundle carries the R8 mapping file, and Play
   uses it to deobfuscate crash reports, so nothing else needs uploading.
@@ -133,6 +145,24 @@ Play's API cannot create an app or make its first upload: create the app in Play
 `android-bundle` artifact. Until Play has published the app, it only accepts draft
 releases from the API; set the repository variable `PLAY_RELEASE_STATUS` to `draft` until
 then and roll each release out in Play Console.
+
+## Releasing the TV apps
+
+The `tv` job in `.github/workflows/release.yml` builds the Samsung and LG TV apps
+([web/tv](../web/tv/README.md)) on every `v*` tag, as CI's `samsung` and `lg` jobs do, and
+attaches them for people who install them themselves
+([apps.md](apps.md#installing-on-an-lg-tv)). It holds no secret:
+
+- `WatchMyMedia-<version>-lg-tv.ipk`: the `.ipk` from LG's `ares-package`, unsigned. A TV in
+  Developer Mode installs it as it is, and LG signs what its store accepts.
+- `WatchMyMedia-<version>-samsung-tv-unsigned.zip`: the built app in one folder. A Samsung TV
+  installs only a package signed with a certificate that names that TV, so whoever installs
+  it signs it with their own. The package for Samsung's store is signed by the maintainers,
+  outside the workflow, with the author certificate every store update must keep.
+
+The job first checks that `web/tv/platform/samsung/public/config.xml` and
+`web/tv/platform/lg/public/appinfo.json` carry the tag's version (without a pre-release
+suffix), and stops before building if not: number them in the changelog's pull request.
 
 ## Releasing the iPhone app
 

@@ -345,6 +345,38 @@ class WorkflowIsolationTest(unittest.TestCase):
         for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
             self.assertNotIn('LINUX_REPO_SIGNING_KEY', path.read_text(), path.name)
 
+    def test_release_attaches_only_packages_people_can_install(self):
+        # People install the Android APK and the TV apps from the release
+        # themselves: Android refuses an unsigned APK, so it goes on only when
+        # signed, and the TV apps go on unsigned (LG's Developer Mode takes
+        # its .ipk as it is; a Samsung TV takes only what its owner signed),
+        # from a job that holds no secret.
+        workflow = (ROOT / '.github/workflows/release.yml').read_text()
+        jobs = {name: re.sub(r'(?m)^ *#.*\n', '', body) for name, body in re.findall(
+            r'(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)', workflow.split('jobs:\n', 1)[1])}
+        self.assertIn('      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4\n'
+                      "        if: env.HAS_KEYSTORE == 'true'\n        with:\n          files: android/build/dist/*.apk\n",
+                      jobs['android'])
+        tv = jobs['tv']
+        self.assertIn('    needs: check\n    runs-on: ubuntu-latest\n    permissions:\n      contents: write\n', tv)
+        self.assertNotIn('secrets.', tv)
+        self.assertNotIn('environment:', tv)
+        # The manifests' version is checked before anything is built.
+        self.assertLess(tv.index('tv/platform/samsung/public/config.xml'), tv.index('pnpm install'))
+        self.assertIn('tv/platform/lg/public/appinfo.json', tv)
+        for step in ('pnpm build:tizen', 'pnpm check:tizen', 'pnpm build:webos', 'pnpm check:webos',
+                     'python3 -I ../deploy/lg/package.py --app dist-webos'):
+            self.assertIn(f'      - run: {step}', tv)
+        self.assertIn('"$out/WatchMyMedia-$version-lg-tv.ipk"', tv)
+        self.assertIn('"$out/WatchMyMedia-$version-samsung-tv-unsigned.zip"', tv)
+        outputs = re.findall(r'(?ms)- uses: (?:softprops/action-gh-release|actions/upload-artifact)@[^\n]+\n'
+                             r'        with:\n(?:          (?!files|path)[^\n]*\n)*          (?:files|path): ([^\n]+)', tv)
+        self.assertEqual(['build/tv-release/*'], outputs)
+        self.assertIn('          fail_on_unmatched_files: true\n', tv)
+        # Nothing Samsung's signing would read reaches the job.
+        for marker in ('deploy/samsung/package.py', 'tizen package', 'SamsungCertificate'):
+            self.assertNotIn(marker, tv)
+
     def test_release_runs_on_hosted_runners_without_caches_and_with_least_permissions(self):
         # A release is built from the tagged commit alone, on a machine nobody
         # else has used, and a job can write only what it publishes.
@@ -357,7 +389,7 @@ class WorkflowIsolationTest(unittest.TestCase):
         self.assertEqual(set(), set(re.findall(r'(?m)^          cache: (.+)$', workflow)) - {'false'})
         jobs = dict(re.findall(r'(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)',
                                workflow.split('jobs:\n', 1)[1]))
-        self.assertEqual({'check', 'binaries', 'packages', 'macos', 'image', 'ios', 'android', 'windows'}, set(jobs))
+        self.assertEqual({'check', 'binaries', 'packages', 'macos', 'image', 'ios', 'android', 'tv', 'windows'}, set(jobs))
         # check only reads the tag and the changelog: it must not wait on the
         # scarce macOS runners, since every other job waits on it.
         self.assertRegex(jobs['check'], r'(?m)^    runs-on: ubuntu-latest$')
