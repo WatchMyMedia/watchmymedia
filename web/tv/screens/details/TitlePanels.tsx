@@ -34,7 +34,7 @@ function Row({ row, autoFocus }: { row: MoreRow; autoFocus: boolean }) {
     className="tv-option" onClick={row.busy ? undefined : row.onPress}>
     <span className="tv-option__text"><span className="tv-option__label">{row.label}</span>{row.detail && <span className="tv-option__detail">{row.detail}</span>}</span>
     {row.busy && <span className="tv-spinner" aria-hidden="true"/>}
-    {row.next && <span className="tv-option__end"><Icon name="right"/></span>}
+    {row.next && <span className="tv-option__end"><Icon name="chev"/></span>}
   </button>
 }
 

@@ -1,3 +1,4 @@
+import { Hint } from '../../ui/Keys'
 import { useEffect, useState } from 'react'
 import { useApp, useAppState, useFocus, useSession } from '../../app/hooks'
 import { displayAddress } from '../../session/address'
@@ -62,7 +63,7 @@ export function ManageServers({ onClose }: { onClose(): void }) {
                   <span className="servers-row__detail">{r.state === 'tooOld' ? r.detail : s ? manageDetail(s) : r.detail}</span>
                 </span>
                 {r.state === 'current' && <span className="servers-current">Current</span>}
-                <span className="servers-row__chevron" aria-hidden="true"><Icon name="down"/></span>
+                <span className="servers-row__chevron" aria-hidden="true"><Icon name="chev-down"/></span>
               </button>
             </li>
           })}
@@ -72,7 +73,7 @@ export function ManageServers({ onClose }: { onClose(): void }) {
           <span className="servers-row__icon servers-row__icon--plain" aria-hidden="true"><Icon name="plus"/></span>
           <span className="servers-row__text"><span className="servers-row__label">Add a server</span><span className={`servers-row__detail${full ? ' servers-row__detail--wrap' : ''}`}>{addLine(full)}</span></span>
         </button>
-        <p className="servers-foot">{BACK} closes this panel.</p>
+        <p className="servers-foot"><Hint keys="back">Close</Hint></p>
       </aside>
     </Modal>
   }
@@ -116,7 +117,7 @@ export function ManageServers({ onClose }: { onClose(): void }) {
             <Icon name="trash"/>
             <span className="servers-row__label">Remove this server…</span>
           </button>
-          <p className="servers-foot">{BACK} goes back to Servers.</p>
+          <p className="servers-foot"><Hint keys="back">Back to Servers</Hint></p>
         </div>
       </aside>
     </Modal>

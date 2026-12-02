@@ -6,13 +6,13 @@ import { Card } from '../../ui/Card'
 import { Banner, SidePanel } from '../../ui/Overlays'
 import { placeholderTone } from '../../ui/tones'
 import { Row } from '../../ui/Row'
-import { Glyph, type GlyphName } from './Glyph'
 import { castLabel } from './movieLabels'
 import type { WatchLine } from './titleWords'
 import { titleCard, type RelatedRow } from './relatedCards'
 import { initials, toneStyle, type Notice } from './detailWords'
 import { castPress, PERSON_UNKNOWN } from './personWords'
 import { showNote } from '../../ui/notes'
+import { Icon, type IconName } from '../../ui/Icon'
 
 // The parts the movie page and the show page share (the Android TV app's
 // DetailParts.kt and ShowPageMore.kt), drawn with the kit's tokens.
@@ -35,7 +35,7 @@ export const Backdrop = memo(function Backdrop({ path, seed, kind, size = 'w1280
   </div>
 })
 
-export type MenuItem = { id: string; label: string; icon: GlyphName; danger?: boolean; onPress(): void }
+export type MenuItem = { id: string; label: string; icon: IconName; danger?: boolean; onPress(): void }
 
 /**
  * A menu of actions from the right, for what other screens open (a card's
@@ -60,7 +60,7 @@ export function MorePanel({ kicker, title, items, note, start, label, onClose }:
       {items.map((item, i) => <div key={item.id}>
         {i === firstDanger && i > 0 && <span role="separator" className="dt-menu__line"/>}
         <button type="button" role="menuitem" data-focus={item.id} data-autofocus={(start ? item.id === start : i === 0) || undefined} className="dt-menu__item" onClick={item.onPress}>
-          <Glyph name={item.icon}/>{item.label}
+          <Icon name={item.icon}/>{item.label}
         </button>
       </div>)}
     </div>
@@ -69,7 +69,7 @@ export function MorePanel({ kicker, title, items, note, start, label, onClose }:
 
 /** The notice the page's useNotice holds, at the top right: it takes no focus, and Return goes on to the screen, so it still leaves in one step. */
 export function NoticeBanner({ notice }: { notice?: Notice }) {
-  return notice ? <Banner key={notice.n} icon={notice.problem ? 'alert' : 'check'} title={notice.title}>{notice.body}</Banner> : null
+  return notice ? <Banner key={notice.n} icon={notice.problem ? 'warning' : 'check'} title={notice.title}>{notice.body}</Banner> : null
 }
 
 /** How many people fit across beside the page's left edge, whole. */

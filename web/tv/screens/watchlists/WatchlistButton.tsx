@@ -1,8 +1,8 @@
+import { Icon } from '../../ui/Icon'
 import { useEffect, useState } from 'react'
 import { useWatchlistPress, type WatchlistTarget } from '../../../src/api/watchlists'
 import { onlyName } from '../../../src/lib/watchlists'
 import { Button } from '../../ui/Button'
-import { Glyph } from '../details/Glyph'
 import { SavePanel } from './WatchlistPanels'
 import { buttonHint, changeFailed } from './watchlistTv'
 
@@ -39,7 +39,7 @@ export function WatchlistButton({ id, target, holding, title, onProblem, onHint 
   }
   return <>
     <span className={wl.saved ? 'wl-on' : undefined} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
-      <Button id={id} pressed={wl.saved} onPress={() => void press()}><Glyph name={wl.saved ? 'bookmarkOn' : 'bookmark'}/>{wl.label}</Button>
+      <Button id={id} pressed={wl.saved} onPress={() => void press()}><Icon name={wl.saved ? 'bookmark-on' : 'bookmark'}/>{wl.label}</Button>
     </span>
     {picking && <SavePanel target={target} title={title} onClose={() => setPicking(false)}/>}
   </>

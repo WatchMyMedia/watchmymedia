@@ -1,3 +1,4 @@
+import { Score } from '../../ui/Marks'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -19,7 +20,7 @@ import { homeRows, type ScreenRow } from '../../../src/lib/screenRows'
 import { scopeName } from '../../app/focus'
 import { useBack, useEntry, useFocus, useKeys, useLevel34, useMediaFor, useMediaUrls, useNav, usePeers, useSession } from '../../app/hooks'
 import { Button } from '../../ui/Button'
-import { Icon } from '../../ui/Icon'
+import { Icon, Tip } from '../../ui/Icon'
 import { ProblemScreen, Skeleton, SkeletonRow, SkeletonText } from '../../ui/States'
 import { platform } from '../../platform/current'
 import { problemWords } from '../../ui/problemWords'
@@ -33,7 +34,7 @@ import {
 } from './homePages'
 import { episodeCode, seeAllRoute, stripCard, type RowCard, type RowContext } from './rowCards'
 import { toneStyle, useCardActions, useFocusOnArrival, useRowCards } from './browseHooks'
-import { CardRow, Glyph, RowView } from './RowView'
+import { CardRow, RowView } from './RowView'
 import { useWatchlistsOn } from '../watchlists/useWatchlistsOn'
 import { useApp } from '../../app/hooks'
 import { Clock } from '../../ui/Clock'
@@ -72,10 +73,10 @@ function Backdrop({ url, seed, short, first }: { url?: string; seed: string; sho
 }
 
 /** "2026 · 1 season · TV-14 · Drama", then the rating. */
-function Facts({ facts, rating }: { facts: string[]; rating?: string }) {
+function Facts({ facts, rating }: { facts: string[]; rating?: number }) {
   const parts: ReactNode[] = []
   if (facts.length) parts.push(<span key="f" className="home-facts__text">{facts.join(' · ')}</span>)
-  if (rating) parts.push(<span key="r">{rating}</span>)
+  if (rating) parts.push(<Score key="r" value={rating}/>)
   return <p className="home-facts">
     {parts.flatMap((p, i) => (i ? [<span key={`s${i}`} className="home-facts__sep">·</span>, p] : [p]))}
   </p>
@@ -119,7 +120,7 @@ function LeadTitle({ title }: { title: string }) {
 
 /**
  * What you were watching, when something is in progress: where you are,
- * how much is left and when it would end, with Resume focused, Start over,
+ * how much is left and when it would end, with Resume focused, From the start,
  * and the show's episodes or the movie's page.
  */
 function ResumeHero({ item }: { item: TaggedContinue }) {
@@ -155,7 +156,7 @@ function ResumeHero({ item }: { item: TaggedContinue }) {
       </div>}
       <div className="tv-actions home-hero__actions" data-group="home/hero">
         <Button id={HERO_PLAY} variant="primary" icon="play" autoFocus onPress={() => nav.play({ ...request, startMs: item.positionMs })} onHold={menu}>Resume</Button>
-        <Button id={HERO_RESTART} variant="glass" onPress={() => nav.play({ ...request, startMs: 0 })}>Start over</Button>
+        <Button id={HERO_RESTART} variant="glass" icon="restart" onPress={() => nav.play({ ...request, startMs: 0 })}>From the start</Button>
         {open && <Button id={HERO_OPEN} variant="glass" onPress={() => nav.push(open.route)}>{open.label}</Button>}
       </div>
     </section>
@@ -164,7 +165,7 @@ function ResumeHero({ item }: { item: TaggedContinue }) {
 
 function Peek({ text, up }: { text: string; up: boolean }) {
   return <div className={`home-peek${up ? ' home-peek--up' : ''}`} aria-label={up ? 'Row before' : 'Next row'}>
-    <Icon name="down"/><span>{text}</span>
+    <Icon name="chev-down"/><span>{text}</span>
   </div>
 }
 
@@ -219,7 +220,7 @@ function Strip({ picks, base, down, onDown }: { picks: readonly MoreToWatchCard[
   const now = useNow()
   const cards = useMemo(() => picks.flatMap((p) => stripCard(p, { ...base, now }) ?? []), [picks, base, now])
   const end = platform.pointer && down ? <button type="button" className="home-strip__down tv-pointer-only" aria-label={`Down to the first row: ${down}`} tabIndex={-1}
-    onMouseDown={(e) => e.preventDefault()} onClick={onDown}><Icon name="down"/></button> : undefined
+    onMouseDown={(e) => e.preventDefault()} onClick={onDown}><Icon name="chev-down"/><Tip place="before">Down to the first row</Tip></button> : undefined
   return <div className="home-strip" data-home-row data-home-strip>
     <CardRow id={STRIP} title="More to watch" variant="wide" cards={cards} end={end}/>
   </div>
@@ -237,7 +238,7 @@ function EndPage({ home, rows, onTop }: { home: HomeData; rows: readonly ScreenR
     <h1 className="home-end__title">That’s everything on Home</h1>
     {totals && <p className="home-end__body">{totals}</p>}
     <div className="tv-actions">
-      <Button id={END_TOP} variant="primary" autoFocus onPress={onTop}><Glyph name="up"/>Back to the top</Button>
+      <Button id={END_TOP} variant="primary" autoFocus onPress={onTop}><Icon name="chev-up"/>Back to the top</Button>
       <Button id={END_EDIT} onPress={() => nav.push({ name: 'settings', group: 'homeRows', rowsScreen: 'home' })}>Edit rows</Button>
     </div>
   </section>

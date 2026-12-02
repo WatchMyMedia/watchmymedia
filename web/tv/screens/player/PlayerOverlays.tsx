@@ -1,10 +1,10 @@
+import { Icon } from '../../ui/Icon'
 import { useEffect, useState } from 'react'
 import { useMediaUrls } from '../../app/hooks'
 import type { FilePlayback, FilePlaybackState, UpNext } from '../../player'
 import { Button } from '../../ui/Button'
 import { useNow } from '../live/clock'
 import { creditsLine, nextKicker, nextLine, nextTitle, startingWords } from './labels'
-import { PlayerIcon } from './PlayerIcons'
 import { useSelect } from './select'
 
 // What comes over the video: Up next, the starting view, Still watching,
@@ -123,6 +123,6 @@ export function Spinner({ automatic }: { automatic: boolean }) {
 /** A passing line over the video that takes no focus: Automatic's step, a slow connection, a subtitle that failed. */
 export function Note({ text, live }: { text: string; live?: boolean }) {
   return <div className="pl-note-host" role="status" aria-live="polite">
-    <span className="pl-note">{live ? <span className="pl-dot pl-dot--live"/> : <PlayerIcon name="signal"/>}{text}</span>
+    <span className="pl-note">{live ? <span className="pl-dot pl-dot--live"/> : <Icon name="signal"/>}{text}</span>
   </div>
 }

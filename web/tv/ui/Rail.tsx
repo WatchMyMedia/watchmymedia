@@ -4,10 +4,10 @@ import { Brand, Icon, type IconName } from './Icon'
 const ITEMS: { section: Section; label: string; icon: IconName }[] = [
   { section: 'search', label: 'Search', icon: 'search' },
   { section: 'home', label: 'Home', icon: 'home' },
-  { section: 'shows', label: 'TV Shows', icon: 'shows' },
-  { section: 'movies', label: 'Movies', icon: 'movies' },
+  { section: 'shows', label: 'TV Shows', icon: 'tv' },
+  { section: 'movies', label: 'Movies', icon: 'film' },
   { section: 'live', label: 'Live TV', icon: 'live' },
-  { section: 'settings', label: 'Settings', icon: 'settings' },
+  { section: 'settings', label: 'Settings', icon: 'gear' },
 ]
 
 export type RailProps = {
@@ -56,7 +56,7 @@ export function Rail({ current, liveTV, badge, account, onAccount, accountOpen, 
       <button type="button" data-focus="rail/account" className="tv-rail__item tv-rail__account" aria-haspopup="dialog" aria-expanded={!!accountOpen} aria-label={account.label} onClick={onAccount}>
         <span className="tv-rail__icon"><span className="tv-rail__avatar">{account.initial}</span></span>
         <span className="tv-rail__who"><b>{account.name}</b><span>{account.server}</span></span>
-        <span className="tv-rail__chevron"><Icon name="right"/></span>
+        <span className="tv-rail__chevron"><Icon name="chev"/></span>
       </button>
     </div>
   </nav>

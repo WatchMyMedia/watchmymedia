@@ -1,7 +1,7 @@
+import { Icon } from '../../ui/Icon'
 import type { CSSProperties, ReactNode } from 'react'
 import { Modal } from '../../ui/Overlays'
 import type { Menu } from './guideModel'
-import { LiveIcon } from './LiveIcon'
 
 /**
  * A Hold OK menu (the guide's, Recordings'): what it is for, its rows with
@@ -22,7 +22,7 @@ export function LiveMenu<A extends string>({ menu, onPick, onClose, at, head }: 
       </div>
       {menu.items.map((item) => <button key={item.id} type="button" className="live-mrow" data-focus={`menu/${item.id}`} data-autofocus={item.id === first || undefined}
         aria-disabled={item.disabled || undefined} onClick={item.disabled ? undefined : () => onPick(item.id)}>
-        <LiveIcon name={item.icon} className="live-mrow__icon"/>{item.label}
+        <Icon name={item.icon} className="live-mrow__icon"/>{item.label}
       </button>)}
       {menu.note && <p className="live-menu__note">{menu.note}</p>}
     </section>

@@ -4,15 +4,14 @@ import { Modal } from '../../ui/Overlays'
 import { problemWords } from '../../ui/problemWords'
 import { ProgrammeArt } from './ChannelArt'
 import type { PanelMark, PanelRowId, ProgrammePanelView } from './guideModel'
-import { LiveIcon } from './LiveIcon'
 
 /** A row's mark: the red dot to record, ringed for every episode, the bell, play, the star. */
 export function RowMark({ mark }: { mark: PanelMark }) {
   switch (mark) {
     case 'dot': return <span className="live-mark live-mark--dot" aria-hidden="true"/>
     case 'ring': return <span className="live-mark live-mark--ring" aria-hidden="true"/>
-    case 'record': return <LiveIcon name="record" className="live-row__icon live-row__icon--rec"/>
-    default: return <LiveIcon name={mark} className="live-row__icon"/>
+    case 'record': return <Icon name="record" className="live-row__icon live-row__icon--rec"/>
+    default: return <Icon name={mark} className="live-row__icon"/>
   }
 }
 
@@ -37,7 +36,7 @@ export function ProgrammePanel({ channel, programme, view, busy, error, onPick, 
           onClick={r.disabled || busy ? undefined : () => onPick(r.id)}>
           <span className="live-row__mark"><RowMark mark={r.mark}/></span>
           <span className="tv-option__text"><span className="tv-option__label">{r.label}</span>{r.detail && <span className="tv-option__detail">{r.detail}</span>}</span>
-          {r.next && <span className="tv-option__end"><Icon name="right"/></span>}
+          {r.next && <span className="tv-option__end"><Icon name="chev"/></span>}
         </button>)}
       </div>
       {error ? <p className="tv-error live-ppanel__foot" role="alert">{problemWords(error).body}</p> : view.foot && <p className="live-ppanel__foot">{view.foot}</p>}

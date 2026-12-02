@@ -1,3 +1,4 @@
+import { Key } from '../../ui/Keys'
 import { useEffect, useRef } from 'react'
 import { useApp, useAppState, useFocus, useSession } from '../../app/hooks'
 import type { SwitchView } from '../../session/session'
@@ -5,13 +6,11 @@ import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { Modal } from '../../ui/Overlays'
 import { showNote } from '../../ui/notes'
-import { Glyph } from '../details/Glyph'
 import {
   ADD_FOCUS, addLine, cantChooseWords, MANAGE_FOCUS, MANAGE_LINE, panelFocus, panelReturn, RETRY_FOCUS, serverFocus, serverRows, signedInLine, switchFailedWords, WATCHLISTS_FOCUS,
   type ServerRow,
 } from './serverRows'
 import './servers.css'
-import { BACK } from '../../app/keys'
 
 /** A switch that didn't happen: which server, why, that the app is where it was, and Try again. */
 export function SwitchFailed({ failed, autoFocus }: { failed: Extract<SwitchView, { state: 'failed' }>; autoFocus?: boolean }) {
@@ -108,15 +107,15 @@ export function ServersPanel({ from, onClose, onManage, onWatchlists }: {
           <span className="tv-option__text"><span className="tv-option__label">Add a server</span><span className="tv-option__detail">{full ? 'This TV has as many as it keeps' : addLine(false)}</span></span>
         </button>
         <button type="button" data-focus={MANAGE_FOCUS} data-autofocus={start === MANAGE_FOCUS || undefined} className="tv-option srv-row srv-row--action" onClick={onManage}>
-          <span className="srv-glyph" aria-hidden="true"><Icon name="settings"/></span>
+          <span className="srv-glyph" aria-hidden="true"><Icon name="gear"/></span>
           <span className="tv-option__text"><span className="tv-option__label">Manage servers</span><span className="tv-option__detail">{MANAGE_LINE}</span></span>
         </button>
         {onWatchlists && <button type="button" data-focus={WATCHLISTS_FOCUS} className="tv-option srv-row srv-row--action" onClick={onWatchlists}>
-          <span className="srv-glyph" aria-hidden="true"><Glyph name="bookmark"/></span>
+          <span className="srv-glyph" aria-hidden="true"><Icon name="bookmark"/></span>
           <span className="tv-option__text"><span className="tv-option__label">Watchlists</span><span className="tv-option__detail">Yours on {session.server.name}</span></span>
         </button>}
       </div>
-      <p className="tv-panel__foot srv-hint" aria-hidden="true"><span className="tv-kbd">{BACK}</span>Close</p>
+      <p className="tv-panel__foot srv-hint" aria-hidden="true"><Key k="back"/>Close</p>
     </aside>
   </Modal>
 }

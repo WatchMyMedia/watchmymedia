@@ -214,6 +214,22 @@ export const ICONS = {
   upload: [{ d: 'M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14' }],
   /** A computer. */
   computer: [{ d: 'M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM2 19.5h20' }],
+  /** Not encrypted: an open lock. */
+  unlocked: [{ d: 'M6.5 11h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM8.5 11V8a3.5 3.5 0 0 1 6.8-1.2' }],
+  /** Something on the server still to set up. */
+  setup: [{ d: 'M4 5h16v11H4zM8 20h8M12 16v4M9 10l2 2 4-4' }],
+  /** An antenna tuner. */
+  tuner: [{ d: 'M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM7 12h.01M11 12h.01M15 12h2' }],
+  /** No signal from the antenna. */
+  'no-signal': [{ d: 'M12 12v9M8.5 8.5a5 5 0 0 1 7 0M5 5a10 10 0 0 1 14 0M3 3l18 18' }],
+  /** The server can't keep up. */
+  gauge: [{ d: 'M12 14l4-4M4 18a9 9 0 1 1 16 0' }],
+  /** Turned off. */
+  power: [{ d: 'M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0' }],
+  /** How well the stream is coming in. */
+  signal: [{ d: 'M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01' }],
+  /** A title that couldn't be found. */
+  'not-found': [{ d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6M12 17h.01' }],
 } as const satisfies Record<string, readonly IconPart[]>
 
 export type IconName = keyof typeof ICONS

@@ -18,7 +18,6 @@ import { useCardActions, useFocusHint, useFocusOnArrival, toneStyle } from '../b
 import { useEntryState } from '../browse/entryState'
 import { HintPill } from '../browse/Hints'
 import { EntryMenu, EntryView } from '../browse/ListCards'
-import { Glyph } from '../details/Glyph'
 import { RequestDialog, type RequestTarget } from '../requests/RequestDialog'
 import { NamePanel } from './WatchlistPanels'
 import './watchlists.css'
@@ -99,8 +98,8 @@ function WatchlistView({ list, titles, type, setType, sort, setSort }: {
       <HintPill words={hint} className="list-hint"/>
     </header>
     <div className="wl-actions" role="group" aria-label="This watchlist">
-      <span className="dt-small"><Button id="watchlist/rename" autoFocus={empty} onPress={() => setPanel('rename')}><Glyph name="pencil"/>Rename</Button></span>
-      <span className="dt-small"><Button id="watchlist/delete" onPress={() => setPanel('delete')}><Glyph name="trash"/>Delete</Button></span>
+      <span className="dt-small"><Button id="watchlist/rename" autoFocus={empty} onPress={() => setPanel('rename')}><Icon name="pencil"/>Rename</Button></span>
+      <span className="dt-small"><Button id="watchlist/delete" onPress={() => setPanel('delete')}><Icon name="trash"/>Delete</Button></span>
       <button type="button" role="switch" aria-checked={removeWatched} aria-describedby="wl-switch-note" data-focus="watchlist/switch" className="dt-switch" onClick={flip}>
         <span className="dt-switch__knob" aria-hidden="true"/>{switchWords.label}
       </button>
@@ -113,7 +112,7 @@ function WatchlistView({ list, titles, type, setType, sort, setSort }: {
           <Chips id="watchlist/type" label="Show" options={TYPES} value={type ?? 'all'} onChange={(v) => setType(v === 'all' ? undefined : v)}/>
           <div className="wl-filters__sort">
             <span>Sort</span>
-            <button type="button" data-focus="watchlist/sort" className="tv-chip" aria-haspopup="listbox" aria-label={`Sort: ${sortLabel}`} onClick={() => setPanel('sort')}>{sortLabel}<Icon name="down"/></button>
+            <button type="button" data-focus="watchlist/sort" className="tv-chip" aria-haspopup="listbox" aria-label={`Sort: ${sortLabel}`} onClick={() => setPanel('sort')}>{sortLabel}<Icon name="chev-down"/></button>
           </div>
         </div>
         <div className="list-grid wl-grid">

@@ -150,8 +150,7 @@
 .dt-trailer__name { position: relative; margin-top: 3rem; font-size: var(--t-title); line-height: 1.15; font-weight: 700; letter-spacing: -.01em; }
 .dt-trailer__movie { position: relative; margin-top: .875rem; font-size: var(--t-body); color: var(--text-3); }
 .dt-trailer__from { position: relative; margin-top: 2.25rem; font-size: var(--t-small); font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
-.dt-trailer__keys { position: relative; margin-top: 3.5rem; font-size: var(--t-small); color: var(--muted); }
-.dt-trailer__keys b { font-weight: 600; color: var(--text-3); }
+.dt-trailer__keys { position: relative; display: flex; justify-content: center; gap: 1.75rem; margin-top: 3.5rem; font-size: var(--t-small); color: var(--muted); }
 .dt-trailer__head { position: absolute; left: var(--safe-x); top: var(--safe-y); display: flex; align-items: baseline; gap: 1rem; font-size: var(--t-small); color: var(--muted); }
 .dt-trailer__head b { font-size: var(--t-head); font-weight: 700; color: var(--text); }
 

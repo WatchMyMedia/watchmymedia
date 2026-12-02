@@ -1,3 +1,4 @@
+import { Hint } from '../../ui/Keys'
 import { useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { sessionsQuery } from '../../../src/api/account'
@@ -20,7 +21,6 @@ import { GROUP_TITLES, groupFocusId, openingGroup, paneGroupId, SERVER_GROUPS, s
 import { aboutLine, accountLine, followsLine, inboxLine, languagesLine, playbackLine, requestsLine, rowsLine } from './settingsWords'
 import { PaneScroll } from './SettingRow'
 import './settings.css'
-import { BACK } from '../../app/keys'
 
 export type PaneProps = {
   /** Put the screen's focus on the pane's first row (Settings opened at this group). */
@@ -149,8 +149,8 @@ export function SettingsScreen({ route }: ScreenProps<'settings'>) {
       </PaneScroll>
     </section>
     <p className="settings-hints" aria-hidden="true">
-      {inPane ? <><span><b>▲ ▼</b> Move</span><span><b>OK</b> Choose</span><span><b>◀</b> or <b>{BACK}</b> Back to the groups</span></>
-        : <><span><b>▲ ▼</b> Choose a group</span><span><b>▶</b> or <b>OK</b> Open it</span><span><b>{BACK}</b> Back to Home</span></>}
+      {inPane ? <><Hint keys="up-down">Move</Hint><Hint keys="ok">Choose</Hint><Hint keys={['left', 'back']}>Back to the groups</Hint></>
+        : <><Hint keys="up-down">Choose a group</Hint><Hint keys={['right', 'ok']}>Open it</Hint><Hint keys="back">Back to Home</Hint></>}
     </p>
   </div>
 }

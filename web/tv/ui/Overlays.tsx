@@ -38,9 +38,10 @@ export type DialogAction = Omit<ButtonProps, 'autoFocus'> & { label: string; saf
  * A centred confirmation: a title, a few lines, and its buttons. Focus
  * starts on the safe one (Stay, Keep, Cancel), which Return also chooses.
  */
-export function Dialog({ title, children, actions, onCancel, narrow }: { title: string; children?: ReactNode; actions: DialogAction[]; onCancel(): void; narrow?: boolean }) {
+export function Dialog({ icon, title, children, actions, onCancel, narrow }: { icon?: IconName; title: string; children?: ReactNode; actions: DialogAction[]; onCancel(): void; narrow?: boolean }) {
   return <Modal onClose={onCancel} className="tv-dialog-host">
     <section role="alertdialog" aria-modal="true" aria-label={title} className={`tv-dialog${narrow ? ' tv-dialog--narrow' : ''}`}>
+      {icon && <Icon name={icon} className="tv-problem__icon"/>}
       <h2 className="tv-dialog__title">{title}</h2>
       {children}
       <div className="tv-dialog__actions">
@@ -105,7 +106,7 @@ export function Option({ id, label, detail, checked, onPress, autoFocus, next, e
     aria-disabled={disabled || undefined} className="tv-option" onClick={disabled ? undefined : onPress}>
     {choice && mark === 'radio' && <span className={`tv-radio${checked ? ' tv-radio--on' : ''}`} aria-hidden="true"/>}
     <span className="tv-option__text"><span className="tv-option__label">{label}</span>{detail && <span className="tv-option__detail">{detail}</span>}</span>
-    {(end || next) && <span className="tv-option__end">{end}{next && <Icon name="right"/>}</span>}
+    {(end || next) && <span className="tv-option__end">{end}{next && <Icon name="chev"/>}</span>}
     {choice && mark === 'tick' && checked && <span className="tv-option__check"><Icon name="check"/></span>}
   </button>
 }

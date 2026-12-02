@@ -34,6 +34,12 @@ export function withoutComments(source: string): string {
     const next = source[i + 1]
     if (quote) {
       out += c
+      // A quote other than a template's ends with its line, so one inside a regex (/["']/) can't hide the comments below it.
+      if (c === '\n' && quote !== '`') {
+        quote = ''
+        i++
+        continue
+      }
       if (c === '\\') {
         out += next ?? ''
         i += 2

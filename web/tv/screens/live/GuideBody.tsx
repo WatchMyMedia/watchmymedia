@@ -238,13 +238,13 @@ export function Guide({ tabs, canRecord, channelId, at }: { tabs: TabsProps; can
   }
   useStartFocus(!guide.isPending, tabs.chosen)
   const failed = favourite.error ?? remind.error
-  useEffect(() => { if (failed) showNote(problemWords(failed).body, 'alert') }, [failed])
+  useEffect(() => { if (failed) showNote(problemWords(failed).body, 'warning') }, [failed])
 
   const noTuner = channels.length > 0 && !channels.some((c) => c.available)
   const header = <LiveTabs {...tabs}>
     {!noTuner && <>
-    <Button id="guide/filter" onPress={() => setPanel({ kind: 'filter' })} label={`Channels shown: ${filterLabel}`}>{filterLabel}<Icon name="down"/></Button>
-    <Button id="guide/day" onPress={() => setPanel({ kind: 'day' })} label={`Day: ${days[day]?.label ?? 'Today'}`}>{days[day]?.label ?? 'Today'}<Icon name="down"/></Button>
+    <Button id="guide/filter" onPress={() => setPanel({ kind: 'filter' })} label={`Channels shown: ${filterLabel}`}>{filterLabel}<Icon name="chev-down"/></Button>
+    <Button id="guide/day" onPress={() => setPanel({ kind: 'day' })} label={`Day: ${days[day]?.label ?? 'Today'}`}>{days[day]?.label ?? 'Today'}<Icon name="chev-down"/></Button>
     </>}
     <Button id="guide/goto" onPress={() => setGoto('')}>Go to channel</Button>
   </LiveTabs>

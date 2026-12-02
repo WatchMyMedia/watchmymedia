@@ -15,8 +15,8 @@ const watch = (positionMs: number, durationMs: number, completed = false, update
 describe('a movie’s first lines', () => {
   const m = { year: 2026, runtimeMin: 134, contentRating: 'PG-13', genres: ['Thriller', 'Mystery'], rating: 7.62 }
 
-  it('says the facts in one line, with the rating in words', () => {
-    expect(movieFactLine(m)).toBe('2026 · 2 h 14 min · PG-13 · Thriller · rated 7.6 of 10')
+  it('says the facts in one line, leaving the score to its star', () => {
+    expect(movieFactLine(m)).toBe('2026 · 2 h 14 min · PG-13 · Thriller')
     expect(movieShortLine(m)).toBe('2026 · 2 h 14 min · PG-13')
   })
 

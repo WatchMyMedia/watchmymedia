@@ -123,7 +123,7 @@ export function notInLibrary(items: readonly Requestable[] | undefined, results:
 export function requestBadge(state: Requestable['state']): { label: string; icon?: IconName; gold: boolean } {
   switch (state) {
     case 'requested': return { label: 'Requested', icon: 'clock', gold: false }
-    case 'downloading': return { label: 'Downloading', icon: 'down', gold: true }
+    case 'downloading': return { label: 'Downloading', icon: 'download', gold: true }
     case 'available': return { label: 'In your library', icon: 'check', gold: true }
     default: return { label: 'Ask for it', gold: false }
   }

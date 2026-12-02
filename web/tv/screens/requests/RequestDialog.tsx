@@ -10,7 +10,6 @@ import { problemWords } from '../../ui/problemWords'
 import { placeholderTone } from '../../ui/tones'
 import { approvalNote, chosen, initialPicks, metaLine, requestLabel, seasonChoices, sentWords, standing, toggle } from './requestForm'
 import './requests.css'
-import { BACK } from '../../app/keys'
 
 type CreatedRequest = components['schemas']['CreatedRequest']
 
@@ -86,8 +85,8 @@ export function RequestDialog({ target, onClose }: { target: RequestTarget; onCl
           {stand === 'ask' && <Button id="request/cancel" onPress={() => onClose(false)}>Cancel</Button>}
         </div>
         {stand === 'ask' && note && <p className="request-line request-line--muted"><Icon name="clock"/>{note}</p>}
-        {failed && <p role="alert" className="tv-error"><Icon name="alert"/>Couldn’t ask for it. {failed.body}</p>}
-        {lookup.isError && <p role="alert" className="tv-error"><Icon name="alert"/>{problemWords(lookup.error).title}. {problemWords(lookup.error).body}</p>}
+        {failed && <p role="alert" className="tv-error"><Icon name="warning"/>Couldn’t ask for it. {failed.body}</p>}
+        {lookup.isError && <p role="alert" className="tv-error"><Icon name="warning"/>{problemWords(lookup.error).title}. {problemWords(lookup.error).body}</p>}
       </>}
     </section>
     {isShow && <section className="request-seasons" aria-label="Seasons">
@@ -112,8 +111,8 @@ export function RequestDialog({ target, onClose }: { target: RequestTarget; onCl
       </div>
     </section>}
     <KeyHints hints={[
-      ...(isShow && !sent ? [{ key: '▶', label: 'Seasons' }, { key: 'OK', label: 'Tick or untick a season' }] : []),
-      { key: BACK, label: sent ? 'Close' : 'Cancel' },
+      ...(isShow && !sent ? [{ keys: 'right' as const, label: 'Seasons' }, { keys: 'ok' as const, label: 'Tick or untick a season' }] : []),
+      { keys: 'back', label: sent ? 'Close' : 'Cancel' },
     ]}/>
   </Sheet>
 }

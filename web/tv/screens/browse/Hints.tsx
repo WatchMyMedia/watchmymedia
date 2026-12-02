@@ -1,3 +1,4 @@
+import { Key } from '../../ui/Keys'
 import { Fragment, useLayoutEffect, useRef, type FocusEvent, type HTMLAttributes, type ReactNode } from 'react'
 import type { FocusHintWords } from './browseHooks'
 
@@ -21,8 +22,8 @@ export function KeyRow({ hints, className = 'browse-hints' }: { hints: readonly 
 /** "OK Open the movie · Hold OK Mark watched", hidden when the focused element says nothing. */
 export function HintPill({ words, className = 'browse-pill' }: { words: FocusHintWords; className?: string }) {
   return <p className={className} aria-hidden="true" hidden={!words.ok && !words.hold}>
-    {words.ok && <><span className="tv-kbd">OK</span><span>{words.ok}</span></>}
-    {words.hold && <><span className="browse-pill__gap"/><span className="tv-kbd">Hold OK</span><span>{words.hold}</span></>}
+    {words.ok && <><Key k="ok"/><span>{words.ok}</span></>}
+    {words.hold && <><span className="browse-pill__gap"/><Key k="hold-ok"/><span>{words.hold}</span></>}
   </p>
 }
 

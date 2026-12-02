@@ -90,3 +90,7 @@
 .search-tail--again { width: 100%; max-width: 49rem; text-align: left; }
 .search-tail__again { display: inline-flex; align-items: center; height: 4.25rem; margin-left: .5rem; padding: 0 1.75rem; border-radius: 2.125rem; background: var(--quiet); border: 2px solid var(--line-3); font-size: var(--t-button); font-weight: 600; color: var(--text); white-space: nowrap; flex: none; transition: transform var(--focus-time) ease-out; }
 .search-tail--again:focus .search-tail__again { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); transform: scale(var(--grow-button)); box-shadow: var(--focus-shadow); }
+/* Delete, capitals and space are pictures; each shows its name under focus. */
+.search-kb__key, .search-key { position: relative; }
+.search-kb__key svg, .search-key:not(.search-key--wide) svg { width: 2rem; height: 2rem; flex: none; }
+.search-kb__key--3 { display: flex; align-items: center; justify-content: center; gap: .75rem; }

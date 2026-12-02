@@ -1,3 +1,4 @@
+import { Hint } from '../../ui/Keys'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import type { LiveChannel, LiveProgramme } from '../../../src/api/liveTV'
@@ -17,7 +18,6 @@ import { Row } from '../../ui/Row'
 import { VScroll } from '../../ui/VScroll'
 import { useNow } from './clock'
 import { useRecordingAction } from './liveData'
-import { LiveIcon } from './LiveIcon'
 import { LiveTabs, type TabsProps } from './LiveTabs'
 import { useStartFocus, useTabKeys } from './tabFocus'
 import { OptionsPage, RecordPanel } from './RecordPanel'
@@ -26,7 +26,6 @@ import {
   actions, cardLine, clashAlert, clashCount, episodeWords, isNewRecording, playRequest, recordedShows, recordingNowWords, roomWords, scheduledDays,
   type Entry, type RecordingAction, type RecordingsTab, type ShowGroup,
 } from './recordingsModel'
-import { BACK } from '../../app/keys'
 
 /** The sub-tab each Recordings in the stack was on. */
 const kept = new WeakMap<object, RecordingsTab>()
@@ -58,7 +57,7 @@ function RuleEditor({ rule, onClose }: { rule: RecordingRule; onClose(): void })
       <OptionsPage series={rule.kind === 'series'} number={rule.number ?? ''} options={options} onChange={setOptions} onBack={onClose} busy={save.isPending}
         saveLabel="Save options" onSave={() => save.mutate(undefined, { onSuccess: () => { showNote('Options saved. They apply to what records next.', 'check'); onClose() } })}/>
       {save.error && <p className="tv-error" role="alert">{problemWords(save.error).body}</p>}
-      <p className="live-panel__foot">◀ ▶ change the focused setting. {BACK} closes this panel.</p>
+      <p className="live-panel__foot live-panel__keys"><Hint keys="left-right">Change the focused setting</Hint><Hint keys="back">Close</Hint></p>
     </aside>
   </Modal>
 }
@@ -70,7 +69,7 @@ function ShowPanel({ show, rule, onPlay, onDelete, onRule, onClose }: {
   const now = useNow()
   const n = show.items.length
   return <SidePanel title={show.title} wide onClose={onClose} sub={`${n} ${n === 1 ? 'recording' : 'recordings'} · ${show.latest.number} ${show.latest.channelName}`}
-    foot={<p className="live-ppanel__foot">Delete asks first. ▶ reaches it from an episode.</p>}>
+    foot={<p className="live-ppanel__foot">Delete asks first. Press Right on an episode to reach it.</p>}>
     <VScroll pad={16}>
       <div className="live-show__list">
         {show.items.map((r, i) => {
@@ -79,7 +78,7 @@ function ShowPanel({ show, rule, onPlay, onDelete, onRule, onClose }: {
           return <div key={r.id} className="live-show__row" data-row>
             <button type="button" className="tv-option live-row live-show__ep" data-focus={`ep/${r.id}`} data-autofocus={i === 0 || undefined} aria-disabled={!plays || undefined}
               aria-label={`${plays ? 'Play ' : ''}${w.title}, ${w.line}${isNewRecording(r) ? ', new' : ''}`} onClick={plays ? () => onPlay(r) : undefined}>
-              <span className="live-row__mark">{plays ? <LiveIcon name="play" className="live-row__icon"/> : <LiveIcon name="warn" className="live-row__icon"/>}</span>
+              <span className="live-row__mark">{plays ? <Icon name="play" className="live-row__icon"/> : <Icon name="warning" className="live-row__icon"/>}</span>
               <span className="tv-option__text"><span className="tv-option__label">{w.title}</span><span className="tv-option__detail">{w.line}</span></span>
               {isNewRecording(r) && <span className="tv-option__end"><span className="tv-badge tv-badge--gold">New</span></span>}
             </button>
@@ -92,7 +91,7 @@ function ShowPanel({ show, rule, onPlay, onDelete, onRule, onClose }: {
             <span className="live-row__mark"><span className={`live-mark live-mark--${rule.kind === 'manual' ? 'dot' : 'ring'}`} aria-hidden="true"/></span>
             <span className="tv-option__text"><span className="tv-option__label">{rule.kind === 'manual' ? 'Records again on its own' : rule.newOnly ? 'Recording every new episode' : 'Recording every episode'}</span>
               <span className="tv-option__detail">{rule.keep ? `Keeps the latest ${rule.keep}` : 'Keeps them all'}</span></span>
-            {rule.canCancel && <span className="tv-option__end">Change<Icon name="right"/></span>}
+            {rule.canCancel && <span className="tv-option__end">Change<Icon name="chev"/></span>}
           </button>
         </>}
       </div>
@@ -168,7 +167,7 @@ export function RecordingsBody({ tabs }: { tabs: TabsProps }) {
   const removeRule = useRecordingAction(deleteRecordingRule)
   const removeFile = useRecordingAction(deleteRecordingFile)
   const failed = cancel.error ?? removeRule.error ?? removeFile.error
-  useEffect(() => { if (failed) showNote(problemWords(failed).body, 'alert') }, [failed])
+  useEffect(() => { if (failed) showNote(problemWords(failed).body, 'warning') }, [failed])
   const openShow = show ? shows.find((s) => s.key === show) : undefined
 
   const play = (r: Recording) => { const req = playRequest(r); if (req) nav.play(req) }
@@ -252,7 +251,7 @@ export function RecordingsBody({ tabs }: { tabs: TabsProps }) {
         <button type="button" className="tv-option live-srow" data-focus={`series/${rule.id}`} onClick={() => setPicked({ kind: 'rule', section: 'series', item: rule })}>
           <span className="live-row__mark"><span className={`live-mark live-mark--${rule.kind === 'manual' ? 'dot' : 'ring'}`} aria-hidden="true"/></span>
           <span className="tv-option__text"><span className="tv-option__label">{rule.title}</span><span className="tv-option__detail">{cardLine({ kind: 'rule', section: 'series', item: rule }, now)}{rule.userName ? ` · set by ${rule.userName}` : ''}</span></span>
-          {rule.canCancel && <span className="tv-option__end"><Icon name="right"/></span>}
+          {rule.canCancel && <span className="tv-option__end"><Icon name="chev"/></span>}
         </button>
       </div></Start>)}
     </VScroll></div>

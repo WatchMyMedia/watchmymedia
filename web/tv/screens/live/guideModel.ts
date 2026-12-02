@@ -1,3 +1,4 @@
+import type { IconName } from '../../ui/Icon'
 import type { LiveChannel, LiveGuideChannel, LiveProgramme } from '../../../src/api/liveTV'
 import {
   FAVOURITES, HALF_HOUR, HOUR, halfHourStart, isOn, latestStart, moveSelection, startShowing, timeOfDay, timeRange,
@@ -240,7 +241,8 @@ export function remindable(state: RemindState) { return state === 'remind' || st
 // ---------------------------------------------------------------- menus
 
 /** The live player's and Recordings' menus share these. */
-export type MenuIcon = 'record' | 'bell' | 'bellOff' | 'play' | 'star' | 'starFilled' | 'start' | 'stop' | 'edit' | 'close' | 'swap' | 'trash' | 'guide'
+/** A menu row's picture, from the shared set. */
+export type MenuIcon = IconName
 export type MenuAction = 'record' | 'recordOptions' | 'remind' | 'forget' | 'watch' | 'favourite' | 'unfavourite'
 export type MenuItem<A extends string = MenuAction> = { id: A; label: string; icon: MenuIcon; disabled?: boolean }
 export type Menu<A extends string = MenuAction> = { title: string; subtitle: string; items: MenuItem<A>[]; note?: string }
@@ -248,7 +250,7 @@ export type Menu<A extends string = MenuAction> = { title: string; subtitle: str
 // ---------------------------------------------------------------- a programme's panel
 
 export type PanelRowId = 'recordOnce' | 'recordSeries' | 'recordMore' | 'recordOptions' | 'remind' | 'forget' | 'watch' | 'favourite' | 'unfavourite'
-export type PanelMark = 'dot' | 'ring' | 'bell' | 'bellOff' | 'play' | 'star' | 'starFilled' | 'record'
+export type PanelMark = 'dot' | 'ring' | 'bell' | 'bell-on' | 'play' | 'star' | 'star-on' | 'record'
 export type PanelRow = { id: PanelRowId; label: string; detail?: string; mark: PanelMark; next?: boolean; disabled?: boolean }
 export type ProgrammePanelView = { title: string; when: string; where: string; about: string; rows: PanelRow[]; foot?: string }
 
@@ -275,9 +277,9 @@ export function programmePanel(channel: LiveChannel, p: LiveProgramme, ctx: Hero
     }
   }
   if (state === 'remind') rows.push({ id: 'remind', label: `Remind me ${leadText(ctx.lead)}`, mark: 'bell' })
-  else if (state === 'set' || state === 'moved') rows.push({ id: 'forget', label: 'Remove reminder', detail: state === 'moved' ? `${movedTo(start, now, locale)} · Reminder ${leadText(ctx.lead)}` : `Reminder set · ${leadText(ctx.lead)}`, mark: 'bellOff' })
+  else if (state === 'set' || state === 'moved') rows.push({ id: 'forget', label: 'Remove reminder', detail: state === 'moved' ? `${movedTo(start, now, locale)} · Reminder ${leadText(ctx.lead)}` : `Reminder set · ${leadText(ctx.lead)}`, mark: 'bell-on' })
   rows.push({ id: 'watch', label: airing ? `Watch ${channel.number}` : `Watch ${channel.number} now`, detail: !channel.available ? 'Not available right now' : !airing && ctx.onNow ? `${ctx.onNow} is on` : undefined, mark: 'play', disabled: !channel.available })
-  rows.push(ctx.favourite ? { id: 'unfavourite', label: 'Remove from favourites', detail: channelLabel(channel), mark: 'starFilled' } : { id: 'favourite', label: 'Add to favourites', detail: channelLabel(channel), mark: 'star' })
+  rows.push(ctx.favourite ? { id: 'unfavourite', label: 'Remove from favourites', detail: channelLabel(channel), mark: 'star-on' } : { id: 'favourite', label: 'Add to favourites', detail: channelLabel(channel), mark: 'star' })
   const s = stripFor(channel, p, ctx)
   return {
     title: p.title, when: airing ? s.when : laterWords(start, end, now, locale), where: s.where,

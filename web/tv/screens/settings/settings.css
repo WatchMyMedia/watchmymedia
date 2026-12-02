@@ -57,7 +57,6 @@
 .settings-attention:focus { outline: var(--focus-width) solid var(--accent); outline-offset: calc(-1 * var(--focus-width)); }
 
 .settings-hints { position: absolute; left: 47.75rem; bottom: 3rem; display: flex; gap: 1.75rem; font-size: var(--t-small); color: var(--muted); }
-.settings-hints b { color: var(--text); }
 
 /* What a side panel says besides its choices. */
 .settings-panel__context { margin: -.75rem 1.125rem .5rem; font-size: var(--t-small); color: var(--muted); }

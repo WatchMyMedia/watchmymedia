@@ -63,7 +63,7 @@ const rec = (extra: Partial<Recording>): Recording => ({
 
 describe('the recordings', () => {
   it('words each card by its state', () => {
-    expect(card({ kind: 'recording', section: 'now', item: rec({ state: 'recording', startedAt: iso(at(19, 59)) }) }, NOW)).toMatchObject({ line: '8:00–9:00 PM · 13 min so far', badge: { label: 'REC', tone: 'rec' } })
+    expect(card({ kind: 'recording', section: 'now', item: rec({ state: 'recording', startedAt: iso(at(19, 59)) }) }, NOW)).toMatchObject({ line: '8:00–9:00 PM · 13 min so far', badge: { label: 'Recording', tone: 'rec' } })
     expect(card({ kind: 'recording', section: 'recorded', item: rec({ state: 'partial', gaps: [{ start: iso(at(20, 12)), end: iso(at(20, 14)), reason: 'signal_lost' }] }) }, NOW).line).toBe('Mon · missing 8:12–8:14 PM')
     expect(card({ kind: 'recording', section: 'recorded', item: rec({ state: 'failed', reason: 'missed' }) }, NOW)).toMatchObject({ dim: true, line: 'Mon · Missed: the server wasn’t running' })
     expect(rowCount('upcoming', 4)).toBe('4 · soonest first')

@@ -24,8 +24,8 @@ export function panelFoot(focused: string | undefined): PanelFoot {
 
 /** The foot in words for a remote that points (LG's Magic Remote). */
 export function pointerFoot(foot: PanelFoot, back: string): string | undefined {
-  if (foot === 'timing') return `Click Earlier or Later, or press ◀ ▶. Hold to repeat. ${back} closes this.`
-  if (foot === 'chips') return `Click a choice, or press ◀ ▶ and OK. ${back} closes this.`
+  if (foot === 'timing') return `Click Earlier or Later, or press Left or Right. Hold to repeat. ${back} closes this.`
+  if (foot === 'chips') return `Click a choice, or press Left or Right and OK. ${back} closes this.`
   return undefined
 }
 

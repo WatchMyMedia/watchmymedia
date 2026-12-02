@@ -44,9 +44,9 @@ function OfflineDialog({ onServers }: { onServers(): void }) {
   }, [online, tried])
   if (!shown || online) return null
   const retry = () => { setShown(false); setTried((n) => n + 1); session.connection.retry() }
-  return <Dialog title={`Can’t reach ${session.server.name}`} onCancel={retry} actions={[
-    { id: 'offline/retry', label: 'Try again now', variant: 'primary', safe: true, onPress: retry },
-    { id: 'offline/servers', label: 'Choose another server', onPress: () => { setShown(false); setTried((n) => n + 1); onServers() } },
+  return <Dialog icon="offline" title={`Can’t reach ${session.server.name}`} onCancel={retry} actions={[
+    { id: 'offline/retry', label: 'Try again now', icon: 'refresh', variant: 'primary', safe: true, onPress: retry },
+    { id: 'offline/servers', label: 'Choose another server', icon: 'server', onPress: () => { setShown(false); setTried((n) => n + 1); onServers() } },
   ]}>
     <p className="tv-lede">This TV is on the network, but the server isn’t answering. It may be off, restarting or updating.</p>
     <p className="tv-note">This TV keeps trying by itself. What is on screen may be out of date until it is back.</p>

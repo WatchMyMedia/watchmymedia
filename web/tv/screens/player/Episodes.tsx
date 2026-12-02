@@ -1,3 +1,4 @@
+import { Icon } from '../../ui/Icon'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { seasonQuery, showQuery } from '../../../src/api/queries'
@@ -10,7 +11,6 @@ import { problemWords } from '../../ui/problemWords'
 import { episodeProgress, episodeRowLine, playableEpisodes, playingEpisode, seasonTabList, type EpisodeContext } from './episodeList'
 import { episodesOkHint } from './labels'
 import { PlayerPanel } from './Pickers'
-import { PlayerIcon } from './PlayerIcons'
 import { useSelect } from './select'
 
 type Episode = components['schemas']['Episode']
@@ -66,7 +66,7 @@ function EpisodeRow({ episode, playing, autoFocus, playback, onFocus, onPress }:
     aria-label={`Episode ${episode.number}, ${episode.title}`} onFocus={onFocus} onClick={onPress}>
     <span className="pl-ep__still">
       {still && <img src={still} alt="" decoding="async" loading="lazy"/>}
-      {watched && <span className="pl-ep__check"><PlayerIcon name="check"/></span>}
+      {watched && <span className="pl-ep__check"><Icon name="check"/></span>}
       {playing ? <PlayingProgress playback={playback}/> : <Progress share={episodeProgress(episode, undefined)}/>}
     </span>
     <span className="pl-ep__text">

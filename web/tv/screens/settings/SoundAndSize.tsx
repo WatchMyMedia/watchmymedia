@@ -1,3 +1,4 @@
+import { Hint } from '../../ui/Keys'
 import { useState } from 'react'
 import type { components } from '../../../src/api/schema'
 import { SOUND_LEVELS, SOUND_NOTE, SOUND_ROWS, soundLabel, soundOf, type SoundSetting } from '../../../src/lib/sound'
@@ -5,7 +6,6 @@ import { SIZE_KEEPS, SUBTITLE_SIZES, subtitleSizeLabel, subtitleSizeOf, type Sub
 import { SUBTITLE_PX } from '../../player'
 import { Icon } from '../../ui/Icon'
 import { Option, SidePanel } from '../../ui/Overlays'
-import { BACK } from '../../app/keys'
 import { ChoicePanel } from './Panels'
 import type { usePreferenceSaves } from './saves'
 import { paneRowId } from './settingsGroups'
@@ -86,6 +86,6 @@ function SizePanel({ size, saves, onClose }: { size: SubtitleSize; saves: Saves;
     <p className="settings-heading settings-heading--pane">Preview</p>
     <div className="settings-preview" aria-hidden="true"><p><span style={{ fontSize: `${SUBTITLE_PX[shown] / 16}rem` }}>{TV_PREVIEW_LINE}</span></p></div>
     <p className="settings-panel__note">The same on all your devices. {SIZE_KEEPS}</p>
-    <p className="settings-panel__foot">{BACK} closes this panel.</p>
+    <p className="settings-panel__foot"><Hint keys="back">Close</Hint></p>
   </SidePanel>
 }

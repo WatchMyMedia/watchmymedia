@@ -1,3 +1,5 @@
+import { Score } from '../../ui/Marks'
+import { Icon } from '../../ui/Icon'
 import { useMemo, useRef, useState, type FocusEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -11,7 +13,6 @@ import { chosenCopies, titleKey, type ChosenCopy } from '../../session/chosenCop
 import { endsAtWords } from '../../ui/timeWords'
 import { copiesView, orderCopies, type CopyRef } from './copies'
 import { CopiesPanel } from './CopiesPanel'
-import { Glyph } from './Glyph'
 import { copyServer, movieCopy, useMarkEverywhere, useMovieCopies } from './useCopies'
 import type { PlayRequest, ScreenProps } from '../../app/routes'
 import { Button } from '../../ui/Button'
@@ -38,7 +39,7 @@ type MovieDetail = components['schemas']['MovieDetail']
 /**
  * A movie, without the menu: the title, one line of facts, how far it got
  * and when it would end, two lines of story, five buttons (Resume or Play,
- * Start over, Trailer, Watchlist, More) and three words about the picture
+ * From the start, Trailer, Watchlist, More) and three words about the picture
  * and sound. The cast peeks at the foot; one press down it is a row of
  * people cards, then the collection and More like this. Versions, tracks
  * and the file's numbers are behind More. Return from below comes back to
@@ -242,18 +243,18 @@ function MoviePage({ m, source }: { m: MovieDetail; source: Source }) {
       <div className="dt-movie">
         <section className={`dt-head dt-head--movie${below ? ' dt-head--away' : ''}`} aria-label={m.title} data-zone="top">
           <h1 className="tv-display dt-name">{m.title}</h1>
-          <p className="dt-factline">{movieFactLine(m)}</p>
+          <p className="dt-factline">{movieFactLine(m)}{!!m.rating && <>{movieFactLine(m) && ' · '}<Score value={m.rating}/></>}</p>
           {view.also && <p className="dt-alsoline">{view.also}</p>}
           {versions.length > 0 ? <WatchBar line={barLine}/> : <p className="dt-watch"><span className="dt-watch__where">No file for this movie is in the library</span></p>}
           {m.overview && <p className="dt-story">{m.overview}</p>}
           <div className="dt-actions" data-group="actions">
             {play && <Button id="play" variant="primary" icon="play" autoFocus onPress={() => nav.play(play)}>{playLabel}</Button>}
-            {several && view.button && <Button id="copies" label={`${view.button}. Choose another copy`} onPress={() => open('copies')}>{view.button}<Glyph name="down"/></Button>}
-            {(p || view.where) && startOver && <Button id="start" onPress={() => nav.play(startOver)}>Start over</Button>}
-            {trailer && <Button id="trailer" autoFocus={!play} onPress={() => nav.play(playOn(trailer, source))}>Trailer</Button>}
+            {several && view.button && <Button id="copies" label={`${view.button}. Choose another copy`} onPress={() => open('copies')}>{view.button}<Icon name="chev-down"/></Button>}
+            {(p || view.where) && startOver && <Button id="start" icon="restart" onPress={() => nav.play(startOver)}>From the start</Button>}
+            {trailer && <Button id="trailer" icon="trailer" autoFocus={!play} onPress={() => nav.play(playOn(trailer, source))}>Trailer</Button>}
             {own && watchlist && <WatchlistButton id="watchlist" target={watchlist} holding={m.watchlists ?? []} title={m.title}
               onProblem={(title) => say({ title, problem: true })}/>}
-            <Button id="more" autoFocus={!play && !trailer} onPress={() => open('more')}>More</Button>
+            <Button id="more" icon="more" autoFocus={!play && !trailer} onPress={() => open('more')}>More</Button>
           </div>
           {(quality || tracks) && <p className="dt-quality">
             {quality && <span>{quality}</span>}
@@ -269,7 +270,7 @@ function MoviePage({ m, source }: { m: MovieDetail; source: Source }) {
     </div>
     <NoticeBanner notice={notice}/>
     {panel === 'more' && <MorePanelRows title={m.title} start={moreAt} onClose={() => setPanel(undefined)} rows={[
-      { id: 'more/watched', label: watched ? 'Mark as unwatched' : 'Mark as watched', busy: mark.busy, onPress: toggleWatched },
+      { id: 'more/watched', label: watched ? 'Mark unwatched' : 'Mark watched', busy: mark.busy, onPress: toggleWatched },
       ...(several ? [{ id: 'more/versions', label: 'Choose a version', detail: view.button, next: true, onPress: () => open('copies', 'more/versions') }]
         : versions.length > 1 ? [{ id: 'more/versions', label: 'Choose a version', detail: versionsLine(versions), next: true, onPress: () => open('versions', 'more/versions') }] : []),
       ...(chosen?.probe && (chosen.probe.audio.length > 0 || chosen.probe.subtitles.length > 0) ? [{ id: 'more/tracks', label: 'Audio and subtitles', detail: tracks, next: true, onPress: () => open('tracks', 'more/tracks') }] : []),

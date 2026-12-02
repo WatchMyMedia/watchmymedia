@@ -108,7 +108,7 @@ export function ServerScreen({ state }: { state: Servers }) {
               <ServerAvatar person={s.account?.name}/>
               <span className="tv-option__text"><span className="tv-option__label start-server__name">{s.name}</span>
                 <span className="tv-option__detail">{busy ? 'Connecting…' : serverDetail(s, now)}</span></span>
-              {busy ? <span className="tv-spinner" aria-hidden="true"/> : <span className="start-server__go" aria-hidden="true"><Icon name="right"/></span>}
+              {busy ? <span className="tv-spinner" aria-hidden="true"/> : <span className="start-server__go" aria-hidden="true"><Icon name="chev"/></span>}
             </button>
           </li>
         })}

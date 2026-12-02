@@ -51,7 +51,7 @@ function badgeOf(e: Entry): Badge | undefined {
   if (e.kind === 'rule') return e.item.kind === 'manual' ? { label: 'Manual', tone: 'plain' } : { label: 'Series', tone: 'plain', mark: 'ring' }
   const r = e.item
   switch (r.state) {
-    case 'recording': return { label: 'REC', tone: 'rec', mark: 'dot' }
+    case 'recording': return { label: 'Recording', tone: 'rec', mark: 'dot' }
     case 'conflict': return { label: 'Won’t record', tone: 'wont' }
     case 'partial': return { label: 'Partial', tone: 'part' }
     case 'failed': return { label: 'Didn’t record', tone: 'plain' }
@@ -125,18 +125,18 @@ export function actions(e: Entry): MenuItem<RecordingAction>[] {
   if (e.kind === 'rule') {
     const rule = e.item
     return rule.canCancel ? [
-      { id: 'editSeries', label: rule.kind === 'manual' ? 'Edit recording' : 'Edit series', icon: 'edit' },
+      { id: 'editSeries', label: rule.kind === 'manual' ? 'Edit recording' : 'Edit series', icon: 'pencil' },
       { id: 'deleteSeries', label: rule.kind === 'manual' ? 'Stop repeating · keep recordings' : 'Delete series · keep recordings', icon: 'trash' },
     ] : []
   }
   const r = e.item
   const items: MenuItem<RecordingAction>[] = []
-  if (r.state === 'recording') items.push({ id: 'watchStart', label: 'Watch from the start', icon: 'start' })
+  if (r.state === 'recording') items.push({ id: 'watchStart', label: 'Watch from the start', icon: 'restart' })
   if (r.state === 'done' || r.state === 'partial') items.push({ id: 'watch', label: 'Watch', icon: 'play' })
   if (r.canCancel && canChooseClash(r)) items.push({ id: 'instead', label: 'Record this instead…', icon: 'swap' })
   if (r.canCancel && r.state === 'recording') items.push({ id: 'stop', label: 'Stop recording · keep what’s recorded', icon: 'stop' })
   if (r.canCancel && (r.state === 'scheduled' || r.state === 'conflict' || r.state === 'gone')) items.push({ id: 'cancel', label: 'Don’t record', icon: 'close' })
-  if (r.canCancel && r.ruleId && r.state !== 'done' && r.state !== 'partial' && r.state !== 'failed') items.push({ id: 'editSeries', label: r.series ? 'Edit series' : 'Edit recording', icon: 'edit' })
+  if (r.canCancel && r.ruleId && r.state !== 'done' && r.state !== 'partial' && r.state !== 'failed') items.push({ id: 'editSeries', label: r.series ? 'Edit series' : 'Edit recording', icon: 'pencil' })
   if (r.canDelete && (r.state === 'done' || r.state === 'partial')) items.push({ id: 'delete', label: 'Delete recording…', icon: 'trash' })
   if (r.state === 'scheduled' || r.state === 'conflict') items.push({ id: 'guide', label: 'Open in the guide', icon: 'guide' })
   return items

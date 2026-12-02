@@ -171,7 +171,7 @@ describe('recordings', () => {
 
 describe('the Episodes panel', () => {
   it('says what OK does there', () => {
-    expect(episodesOkHint(true, false)).toBe('◀ ▶ changes season at once; ▼ goes to its episodes')
+    expect(episodesOkHint(true, false)).toBe('Left and Right change season at once; Down goes to its episodes')
     expect(episodesOkHint(false, true)).toBe('Goes back to the video where it is')
     expect(episodesOkHint(false, false)).toBe('Plays it; your audio and subtitle choices carry over')
   })

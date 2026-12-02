@@ -31,7 +31,7 @@ function ListHeader({ list, inLibrary, total, hint }: { list: MediaList; inLibra
       <p className="list-line">{listLine(list)}</p>
       <p className="list-count">{listCount(inLibrary, total, list.notFound)}</p>
     </div>
-    {failed ? <p className="list-failed" role="status"><Icon name="alert"/><span>{failed}</span></p> : <HintPill words={hint} className="list-hint"/>}
+    {failed ? <p className="list-failed" role="status"><Icon name="warning"/><span>{failed}</span></p> : <HintPill words={hint} className="list-hint"/>}
   </header>
 }
 
@@ -96,7 +96,7 @@ export function ListScreen({ route }: ScreenProps<'list'>) {
   if (listQuery.isError || !list) {
     const gone = listQuery.error instanceof ApiError && listQuery.error.status === 404
     const words = problemWords(listQuery.error)
-    return <ProblemScreen icon={gone ? 'alert' : 'offline'} title={gone ? 'This list isn’t here any more' : `Couldn’t load this list. ${words.title}`}
+    return <ProblemScreen icon={gone ? 'warning' : 'offline'} title={gone ? 'This list isn’t here any more' : `Couldn’t load this list. ${words.title}`}
       actions={gone ? [{ id: 'list/back', label: 'Back', onPress: () => nav.back() }] : [{ id: 'list/retry', label: 'Try again', onPress: () => void listQuery.refetch() }, { id: 'list/back', label: 'Back', onPress: () => nav.back() }]}>
       {gone ? 'It was deleted, or it’s someone else’s.' : words.body}
     </ProblemScreen>

@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties } from 'react'
 import { useHold } from '../app/hooks'
-import { Icon } from './Icon'
+import { Icon, Tip } from './Icon'
 import { placeholderTone } from './tones'
 import { platform } from '../platform/current'
 
@@ -71,6 +71,6 @@ export function Card({ id, variant, title, subtitle, server, image, progress, ba
     {subtitle && <span className="tv-card__sub">{subtitle}</span>}
     {/* Hold OK's actions for the pointer, on the card under it: a held wheel may not repeat. */}
     {onHold && platform.pointer && <span className="tv-card__more tv-pointer-only" role="button" aria-label={`More for ${title}`}
-      onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); onHold() }}><Icon name="more"/></span>}
+      onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); onHold() }}><Icon name="more"/><Tip place="below">More</Tip></span>}
   </button>
 }

@@ -84,7 +84,7 @@ export function SeasonBar(p: SeasonBarProps) {
       </div>}
     <span className="dt-season-bar__gap"/>
     {p.line && <span className="dt-season-line">{p.line}</span>}
-    {p.mark && <span className="dt-small"><Button id="season/mark" busy={p.marking} autoFocus={p.start && one} onPress={() => p.onMark(p.mark!.watched)}>{p.mark.label}</Button></span>}
+    {p.mark && <span className="dt-small"><Button id="season/mark" icon="watched" busy={p.marking} autoFocus={p.start && one} onPress={() => p.onMark(p.mark!.watched)}>{p.mark.label}</Button></span>}
     {p.actions?.request && <span className="dt-small"><Button id="season/request" icon="plus" onPress={p.onRequest}>Request {seasonName(p.chosen).toLowerCase()}</Button></span>}
     {p.actions?.requested && <span className="dt-season-line">Requested</span>}
     {p.actions?.search && <span className="dt-small"><Button id="season/search" busy={p.searching} onPress={p.onSearch}>{p.searching ? 'Sonarr is searching' : 'Search now'}</Button></span>}

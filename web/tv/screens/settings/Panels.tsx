@@ -1,3 +1,4 @@
+import { Hint } from '../../ui/Keys'
 import type { ReactNode } from 'react'
 import { useSession } from '../../app/hooks'
 import { Icon } from '../../ui/Icon'
@@ -7,7 +8,6 @@ import { QrCode } from '../../ui/QrCode'
 import { problemWords } from '../../ui/problemWords'
 import { displayAddress } from '../../session/address'
 import { Chevron } from './SettingRow'
-import { BACK } from '../../app/keys'
 
 export type Choice<V> = { value: V; label: string; detail?: string | null }
 
@@ -18,7 +18,7 @@ export type Choice<V> = { value: V; label: string; detail?: string | null }
  * size, whose preview changes as you choose). With no `value` it is a list
  * of actions: nothing ticked, focus on the first.
  */
-export function ChoicePanel<V>({ title, context, choices, value, onChoose, onClose, note, keepOpen, children, foot = `${BACK} closes this panel.`, idPrefix }: {
+export function ChoicePanel<V>({ title, context, choices, value, onChoose, onClose, note, keepOpen, children, foot = <Hint keys="back">Close</Hint>, idPrefix }: {
   title: string
   context?: string
   choices: readonly Choice<V>[]
@@ -67,7 +67,7 @@ export function AccountNotLoaded({ id, error, retrying, onRetry }: { id: string;
   const session = useSession()
   const why = error instanceof TypeError ? `${session.server.name} didn’t answer.` : `${problemWords(error).title}.`
   return <button type="button" role="alert" data-focus={id} className="settings-attention" onClick={retrying ? undefined : onRetry}>
-    <Icon name="alert"/>
+    <Icon name="warning"/>
     <span className="settings-row__stack">
       <span className="settings-row__label">Your account’s settings didn’t load</span>
       <span className="settings-row__detail settings-row__detail--wrap">{retrying ? 'Loading them again…' : `${why} The settings on this TV still work.`}</span>
@@ -84,7 +84,7 @@ export function InfoPanel({ title, children, onClose }: { title: string; childre
   return <SidePanel title={title} onClose={onClose}>
     {children}
     <div className="settings-panel__close"><Button id="panel/close" autoFocus onPress={onClose}>Close</Button></div>
-    <p className="settings-panel__foot settings-panel__foot--tight">{BACK} closes this panel.</p>
+    <p className="settings-panel__foot settings-panel__foot--tight"><Hint keys="back">Close</Hint></p>
   </SidePanel>
 }
 

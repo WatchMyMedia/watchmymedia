@@ -30,7 +30,7 @@ export function ProgrammeArt({ channel, programme, picture, size, overlay = true
   picture?: string
   size: ArtSize
   overlay?: boolean
-  /** The red LIVE badge at the top right. */
+  /** The red Live mark at the top right. */
   live?: boolean
   /** 0–1: the gold bar along the bottom. */
   progress?: number
@@ -47,7 +47,7 @@ export function ProgrammeArt({ channel, programme, picture, size, overlay = true
     {overlay && <span className="live-art__over">
       <ChannelLogo channel={channel} className="live-art__mini"/>
       <b>{channel.number}</b>
-      {live && <span className="live-badge"><span className="live-dot"/>LIVE</span>}
+      {live && <span className="live-badge"><span className="live-dot"/>Live</span>}
       {children}
     </span>}
     {progress !== undefined && progress > 0 && <span className="live-art__progress"><span style={{ width: `${Math.min(100, Math.round(progress * 100))}%` }}/></span>}

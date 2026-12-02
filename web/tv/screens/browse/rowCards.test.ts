@@ -135,7 +135,7 @@ describe('the panel over a row screen', () => {
     const r = row({ id: 'recentlyAddedShows', title: 'Recently added · TV Shows', items: [item({ kind: 'show', title: 'Harbor Lights', subtitle: 'S03E07', episodeId: 70, seasonNumber: 3, year: 2022, episodeCount: 27, genres: ['Drama', 'Mystery', 'Crime'], quality: '4K', hdr: true, rating: 7.84, backdropPath: '/b.jpg' })] })
     const cards = rowCards(r, ctx())
     expect(cardPanel(r, cards, 0, ctx())).toEqual({
-      kicker: 'Recently added · S03 E07 · added yesterday', title: 'Harbor Lights', facts: ['2022', '27 episodes', 'Drama, Mystery'], rating: '★ 7.8',
+      kicker: 'Recently added · S03 E07 · added yesterday', title: 'Harbor Lights', facts: ['2022', '27 episodes', 'Drama, Mystery'], rating: 7.84,
       overview: '', target: 'episode', picture: '/b.jpg', seed: 'Harbor Lights',
     })
     expect(cardPanel(r, cards, 5, ctx())).toBeUndefined()
@@ -172,8 +172,8 @@ describe('the panel over a row screen', () => {
 
   it('says what OK and Hold OK do, and that ◀ leaves the first card for the menu', () => {
     const card = rowCards(row(), ctx())[0]
-    expect(panelHint('movie', card, true)).toBe('opens the movie · hold OK marks it watched · ▶ more in this row · ◀ menu · ▼ next row')
-    expect(panelHint('show', undefined, false)).toBe('opens the show · ◀ ▶ more in this row · ▼ next row')
+    expect(panelHint('movie', card, true)).toBe('opens the movie · hold OK marks it watched · Right: more in this row · Left: the menu · Down: the next row')
+    expect(panelHint('show', undefined, false)).toBe('opens the show · Left or Right: more in this row · Down: the next row')
   })
 })
 

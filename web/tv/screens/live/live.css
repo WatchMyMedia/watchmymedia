@@ -4,8 +4,7 @@
 
 /* ------------------------------------------------------------ shared */
 .live-dot { width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; flex: none; }
-.live-rec-fill { fill: var(--danger-line); }
-.live-badge { margin-left: auto; display: inline-flex; align-items: center; gap: .4375rem; padding: .1875rem .5625rem; border-radius: .3125rem; background: var(--danger); color: #fff; font-size: var(--t-small); font-weight: 700; letter-spacing: .06em; white-space: nowrap; flex: none; }
+.live-badge { margin-left: auto; display: inline-flex; align-items: center; gap: .4375rem; padding: .1875rem .5625rem; border-radius: .3125rem; background: var(--danger); color: #fff; font-size: var(--t-small); font-weight: 700; white-space: nowrap; flex: none; }
 .live-tag { display: inline-flex; align-items: center; padding: .1875rem .625rem; border-radius: 999px; border: 1px solid rgba(255, 182, 18, .6); font-size: var(--t-small); font-weight: 600; color: var(--accent); white-space: nowrap; flex: none; }
 .live-tag--hd { border-color: rgba(255, 255, 255, .3); color: var(--text-3); }
 .live-tag--live { border-color: var(--danger-line); color: var(--error-text); }
@@ -152,7 +151,6 @@
 .live-cell__sub { display: flex; align-items: center; gap: .625rem; min-width: 0; margin-top: .25rem; font-size: var(--t-small); color: var(--muted); white-space: nowrap; }
 .live-cell__sub > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .live-cell__bell { width: 1.375rem; height: 1.375rem; color: var(--accent); flex: none; }
-.live-cell__rec { flex: none; padding: 0 .375rem; border-radius: .3125rem; background: var(--danger); color: #fff; font-weight: 700; letter-spacing: .04em; }
 .live-nowline { position: absolute; top: -2.5rem; bottom: 0; z-index: 0; width: .25rem; margin-left: -.125rem; border-radius: .125rem; background: var(--accent); pointer-events: none; }
 .live-guide__empty { position: absolute; left: var(--live-chc-w); top: 1rem; display: flex; flex-direction: column; align-items: flex-start; gap: 1.5rem; max-width: 60rem; }
 
@@ -169,7 +167,7 @@
 .live-ppanel__foot { margin-top: auto; padding-top: 1rem; font-size: var(--t-small); line-height: 1.4; color: var(--muted); }
 .live-row__mark { display: flex; align-items: center; justify-content: center; width: 2rem; flex: none; }
 .live-row__icon { width: 1.75rem; height: 1.75rem; }
-.live-row__icon--rec { color: var(--text-2); }
+.live-row__icon--rec { color: var(--danger-line); }
 
 /* Go to channel, over the guide */
 .tv-dialog.live-goto2 { width: 56.25rem; flex-direction: row; align-items: flex-start; gap: 3.5rem; }
@@ -213,6 +211,7 @@
 .live-panel__lines > span { display: flex; align-items: center; gap: .75rem; font-size: var(--t-small); color: var(--text-2); }
 .live-panel__choices { display: flex; flex-direction: column; gap: .25rem; }
 .live-panel__foot { margin-top: auto; font-size: var(--t-small); line-height: 1.4; color: var(--muted); }
+.live-panel__keys { display: flex; flex-wrap: wrap; gap: .75rem 1.75rem; }
 .live-options { display: flex; flex-direction: column; gap: .25rem; }
 .live-orow { display: flex; align-items: center; gap: 1rem; min-height: 5.25rem; padding: 0 1rem; }
 .live-orow__label { font-size: var(--t-label); font-weight: 600; }
@@ -267,3 +266,6 @@
 .live-req__when { padding-left: 2.125rem; font-size: var(--t-small); color: var(--muted); font-variant-numeric: tabular-nums; }
 .live-reminders__list > .tv-vscroll, .live-sched__list > .tv-vscroll { padding-top: .875rem; padding-bottom: .875rem; }
 .live-show__list { padding: .875rem 0; }
+/* The pads' Delete is a picture, and shows its name under focus. */
+.live-key, .live-goto2__key { position: relative; }
+.live-key svg, .live-goto2__key svg { width: 2.25rem; height: 2.25rem; }

@@ -1,17 +1,17 @@
+import { Icon } from '../../ui/Icon'
 import { useMemo, useState, type FocusEvent } from 'react'
 import type { LiveChannel } from '../../../src/api/liveTV'
 import { useNav } from '../../app/hooks'
 import { Row } from '../../ui/Row'
 import { ProgrammeArt } from './ChannelArt'
 import { useNow } from './clock'
-import { LiveIcon } from './LiveIcon'
 import { channelLabel, clockWords, onNowCards, onNowFocusLine, recordingNowLine, type OnNowCard } from './liveWords'
 
 type Item = { kind: 'channel'; card: OnNowCard } | { kind: 'guide' } | { kind: 'recordings'; line?: string } | { kind: 'reminders'; line?: string }
 
 const itemKey = (item: Item) => item.kind === 'channel' ? item.card.channel.id : item.kind
 
-/** A card of the On now row: the programme's picture with the channel's logo and number, LIVE, progress; the title and minutes left under it. */
+/** A card of the On now row: the programme's picture with the channel's logo and number, Live, progress; the title and minutes left under it. */
 export function OnNowCardButton({ card, focusId, onPress }: { card: OnNowCard; focusId: string; onPress(): void }) {
   return <button type="button" data-focus={focusId} className="live-oncard" aria-label={card.label} onClick={onPress}>
     <ProgrammeArt channel={card.channel} programme={card.programme} size="card" live progress={card.progress}/>
@@ -20,17 +20,17 @@ export function OnNowCardButton({ card, focusId, onPress }: { card: OnNowCard; f
   </button>
 }
 
-/** A channel without listings: its number and name, LIVE, and "No listings". */
+/** A channel without listings: its number and name, Live, and "No listings". */
 export function ChannelTile({ channel, focusId, onPress, autoFocus }: { channel: LiveChannel; focusId: string; onPress(): void; autoFocus?: boolean }) {
   return <button type="button" data-focus={focusId} data-autofocus={autoFocus || undefined} className={`live-tile${channel.available ? '' : ' live-tile--off'}`} aria-label={`Watch ${channelLabel(channel)}`} onClick={onPress}>
-    <span className="live-tile__top"><b>{channel.number}</b><span>{channel.name}</span>{channel.available && <span className="live-badge"><span className="live-dot"/>LIVE</span>}</span>
+    <span className="live-tile__top"><b>{channel.number}</b><span>{channel.name}</span>{channel.available && <span className="live-badge"><span className="live-dot"/>Live</span>}</span>
     <span className="live-tile__sub">{channel.available ? 'No listings' : 'Unavailable'}</span>
   </button>
 }
 
 function Tile({ focusId, icon, title, line, label, onPress }: { focusId: string; icon: 'guide' | 'record' | 'bell'; title: string; line?: string; label?: string; onPress(): void }) {
   return <button type="button" data-focus={focusId} className="live-tile live-tile--action" aria-label={label} onClick={onPress}>
-    <LiveIcon name={icon} className="live-tile__icon"/>
+    <Icon name={icon} className="live-tile__icon"/>
     <span className="live-tile__title">{title}</span>
     {line && <span className="live-tile__sub">{line}</span>}
   </button>
