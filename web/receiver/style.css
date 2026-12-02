@@ -54,14 +54,18 @@ aside.next img { width: 14vw; aspect-ratio: 16 / 9; object-fit: cover; border-ra
 .tvnext .when { font-size: 1.05vw; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .tvnext .title { font-size: 1.6vw; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tvnext .ep { font-size: 1.2vw; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.live { display: inline-flex; flex: none; align-items: center; gap: 0.5vw; padding: 0.2vw 0.73vw; border-radius: 0.3vw; background: var(--live); color: #fff; font-size: 1.05vw; font-weight: 700; letter-spacing: 0.06em; }
+.live { display: inline-flex; flex: none; align-items: center; gap: 0.5vw; padding: 0.2vw 0.73vw; border-radius: 0.3vw; background: var(--live); color: #fff; font-size: 1.05vw; font-weight: 700; }
 .live::before { content: ''; width: 0.5vw; height: 0.5vw; border-radius: 50%; background: currentColor; }
 .tag { display: inline-flex; flex: none; align-items: center; padding: 0.1vw 0.63vw; border-radius: 999px; border: 0.1vw solid rgba(255, 255, 255, 0.25); font-size: 1vw; font-weight: 600; color: var(--soft); white-space: nowrap; }
-.tag.new { border-color: rgba(255, 182, 18, 0.6); color: var(--gold); }
+/* New: the gold word, filled, as the apps draw it. */
+.tag.new { border-color: var(--gold); background: var(--gold); color: var(--ground); font-weight: 700; }
 .thin { position: relative; height: 0.3vw; max-width: 33vw; margin-top: 0.3vw; border-radius: 0.15vw; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
 .thin span { position: absolute; left: 0; top: 0; bottom: 0; background: var(--gold); }
 section.paused { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; background: rgba(15, 15, 16, 0.62); }
 .pz { display: grid; place-items: center; width: 6.25vw; height: 6.25vw; margin-bottom: 1.35vw; border-radius: 50%; background: rgba(15, 15, 16, 0.9); border: 0.16vw solid var(--gold); color: var(--text); }
 .pz svg { width: 2.5vw; height: 2.5vw; }
+/* A failure's warning picture, above its heading. */
+.warn { display: block; margin-bottom: 1.6vh; color: var(--muted); }
+.warn svg { display: block; width: 3.4vw; height: 3.4vw; }
 section.message.failure { background: var(--ground); }
 section.message .small, section.paused .small { margin-top: 2vh; }
