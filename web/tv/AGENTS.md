@@ -62,7 +62,8 @@ checks and tests see Samsung's.
   media URLs or certificates. Only a media token ever goes in an address, and
   only for the server's media routes on the signed-in server (`session/media.ts`).
 - **Chromium 108 is the floor**: no `crypto.randomUUID` (use `getRandomValues`,
-  as `session/device.ts` does, or `player/clock.ts`'s `randomId`), `toSorted`,
+  as `session/device.ts` does, or `randomId` from `../src/lib/randomId.ts`;
+  `pnpm lint` refuses `crypto.randomUUID`), `toSorted`,
   `Promise.withResolvers`, `AbortSignal.any` or other later APIs; no CSS
   `color-mix`, `oklch`, nesting or `:has`. Tailwind v4's CSS is beyond it, so
   this app is plain CSS. `pnpm check:tizen` catches some of this, not all.

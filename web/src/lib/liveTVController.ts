@@ -1,4 +1,5 @@
 import type { LiveQuality, LiveSession } from '../api/liveTV'
+import { randomId } from './randomId'
 
 export type LiveMeasurement = {
   adaptiveFailed?: boolean
@@ -52,7 +53,7 @@ export class LiveTVController {
   private polling?: Poll
   private measurement: LiveMeasurement = {}
   private switchOutcome?: { generation: number; failed: boolean }
-  constructor(private transport: LiveTransport, private requestId: () => string = () => crypto.randomUUID()) {}
+  constructor(private transport: LiveTransport, private requestId: () => string = () => randomId()) {}
   getSnapshot = (): LiveState => this.state
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
   private publish(state: Partial<LiveState>) { this.state = { ...this.state, ...state }; this.listeners.forEach((listener) => listener()) }

@@ -20,4 +20,16 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // The web app is opened on plain http:// LAN addresses, which are not
+    // secure contexts, and the TVs run Chromium 108.
+    files: ['src/**/*.{ts,tsx}', 'tv/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-properties': ['error', {
+        object: 'crypto',
+        property: 'randomUUID',
+        message: 'Needs a secure context (HTTPS or localhost): use randomId from src/lib/randomId.ts.',
+      }],
+    },
+  },
 ])
