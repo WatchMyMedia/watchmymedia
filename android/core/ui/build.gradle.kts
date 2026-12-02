@@ -37,3 +37,14 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.robolectric)
 }
+
+// TypedCharactersTest reads the phone's, tablet's and TV's sources, and the
+// words they share: they are its inputs, so a change there runs it again
+// rather than finding it up to date.
+tasks.withType<Test>().configureEach {
+    inputs.files(
+        fileTree(rootDir) {
+            include("mobile/src/main/kotlin/**/*.kt", "tv/src/main/kotlin/**/*.kt", "core/ui/src/main/kotlin/**/*.kt", "core/model/src/main/kotlin/**/*.kt", "core/presentation/src/main/kotlin/**/*.kt")
+        },
+    ).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("uiSources")
+}

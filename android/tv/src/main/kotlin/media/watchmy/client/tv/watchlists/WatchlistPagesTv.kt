@@ -108,8 +108,8 @@ internal fun WatchlistHeader(
                 if (list.entries > 0) Text(list.summaryLine(), style = inter(22.sp), color = WmmColors.TextMuted)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.Top) {
-                TvButton(WatchlistWords.RENAME, onRename, Modifier.focusMemory(memory, "wl:rename"), size = TvButtonSize.Medium, icon = WmmIcons.Pencil)
-                TvButton(WatchlistWords.DELETE, onDelete, Modifier.focusMemory(memory, "wl:delete"), size = TvButtonSize.Medium, icon = WmmIcons.Trash)
+                TvButton(WatchlistWords.RENAME, onRename, Modifier.focusMemory(memory, "wl:rename"), size = TvButtonSize.Medium, icon = WmmIcons.Edit)
+                TvButton(WatchlistWords.DELETE, onDelete, Modifier.focusMemory(memory, "wl:delete"), size = TvButtonSize.Medium, icon = WmmIcons.Delete)
                 Column(Modifier.width(420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SwitchButton(WatchlistWords.SWITCH, list.removeWatched, { onRemoveWatched(!list.removeWatched) }, Modifier.focusMemory(memory, "wl:switch"))
                     Text(WatchlistWords.SWITCH_NOTE, style = inter(22.sp, lineHeight = 31.sp), color = WmmColors.TextMuted)
@@ -127,7 +127,7 @@ internal fun WatchlistHeader(
                     Text(WatchlistWords.removeFrom(list.name), style = inter(22.sp), color = WmmColors.TextFaint, maxLines = 1)
                 }
                 Text("Sort", style = inter(22.sp), color = WmmColors.TextMuted, modifier = Modifier.padding(start = 12.dp))
-                TvChip(sort.label, selected = false, onClick = onSort, modifier = Modifier.focusMemory(memory, "wl:sort"), trailingIcon = WmmIcons.ChevronDown)
+                TvChip(sort.label, selected = false, onClick = onSort, modifier = Modifier.focusMemory(memory, "wl:sort"), trailingIcon = WmmIcons.Expand)
             }
         }
     }
@@ -252,7 +252,7 @@ private fun NewTile(onClick: () -> Unit, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(WmmIcons.BookmarkPlus, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(44.dp))
+            Icon(WmmIcons.NewWatchlist, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(44.dp))
             Text(WatchlistWords.NEW_BUTTON, style = inter(22.sp, FontWeight.SemiBold), color = WmmColors.Text)
         }
     }

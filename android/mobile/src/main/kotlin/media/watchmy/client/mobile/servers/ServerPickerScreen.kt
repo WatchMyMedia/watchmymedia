@@ -83,6 +83,7 @@ import media.watchmy.client.ui.LocalNetworkAccess
 import media.watchmy.client.presentation.servers.isLocalAddress
 import media.watchmy.client.presentation.servers.localNetworkOffMessage
 import androidx.compose.foundation.border
+import media.watchmy.client.mobile.components.WithName
 
 /**
  * Choosing a server: on this network, remembered, or
@@ -212,14 +213,14 @@ private fun ServerRow(row: ServerPickerViewModel.Row, connecting: Boolean, remem
             modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = if (remembered) ({ menu = true }) else null, onLongClickLabel = if (remembered) "Forget" else null)
                 .padding(vertical = 2.dp),
             leading = {
-                if (remembered) IconTile(WmmIcons.Globe, background = WmmColors.Line2) else IconTile(WmmIcons.Server)
+                if (remembered) IconTile(WmmIcons.Web, background = WmmColors.Line2) else IconTile(WmmIcons.Server)
             },
             below = if (row.notEncrypted) ({ NotEncryptedMark() }) else null,
             trailing = {
                 when {
                     connecting -> CircularProgressIndicator(Modifier.size(22.dp), color = WmmColors.Accent, strokeWidth = 2.dp)
-                    row.current -> Icon(WmmIcons.Check, contentDescription = "In use", tint = WmmColors.Accent, modifier = Modifier.size(22.dp))
-                    else -> Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp))
+                    row.current -> Icon(WmmIcons.Chosen, contentDescription = "In use", tint = WmmColors.Accent, modifier = Modifier.size(22.dp))
+                    else -> Icon(WmmIcons.Opens, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp))
                 }
             },
         )
@@ -249,7 +250,7 @@ private fun ErrorNote(message: String, onDismiss: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(message, style = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 20.sp, color = WmmColors.Error), modifier = Modifier.weight(1f).padding(vertical = 8.dp))
-        IconButton(onClick = onDismiss) { Icon(WmmIcons.Close, contentDescription = "Dismiss", tint = WmmColors.Error, modifier = Modifier.size(20.dp)) }
+        WithName("Dismiss") { IconButton(onClick = onDismiss) { Icon(WmmIcons.Close, contentDescription = "Dismiss", tint = WmmColors.Error, modifier = Modifier.size(20.dp)) } }
     }
 }
 

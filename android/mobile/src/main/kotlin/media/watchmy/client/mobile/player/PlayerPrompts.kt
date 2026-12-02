@@ -73,7 +73,7 @@ internal fun SkipButton(prompt: SkipPrompt, onSkip: () -> Unit, modifier: Modifi
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(prompt.label, style = PlayerType.Skip)
-        Icon(PlayerIcons.SkipSegment, contentDescription = null, tint = WmmColors.Text, modifier = Modifier.size(18.dp))
+        Icon(WmmIcons.Skip, contentDescription = null, tint = WmmColors.Text, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -95,7 +95,7 @@ internal fun AutoNote(text: String, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(PlayerIcons.Signal, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(18.dp))
+        Icon(WmmIcons.Signal, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(18.dp))
         Text(text, style = PlayerType.Note, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -193,7 +193,7 @@ internal fun SeekRipple(burst: SeekBurst, modifier: Modifier = Modifier) {
             drawOval(Color.White.copy(alpha = 0.12f), Offset(left, -size.height * 0.1f), Size(w, size.height * 1.2f))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(if (back) PlayerIcons.Replay else PlayerIcons.Forward, contentDescription = null, tint = WmmColors.Text, modifier = Modifier.size(32.dp))
+            Icon(if (back) WmmIcons.Back10 else WmmIcons.Forward10, contentDescription = null, tint = WmmColors.Text, modifier = Modifier.size(32.dp))
             val seconds = burst.totalMs / 1000
             Text(if (back) "−${-seconds} s" else "+$seconds s", style = PlayerType.Ripple)
         }

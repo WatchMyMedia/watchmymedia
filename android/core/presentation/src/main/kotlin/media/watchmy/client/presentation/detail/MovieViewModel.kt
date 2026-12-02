@@ -107,7 +107,7 @@ class MovieViewModel(
         /** Another server's copy has a later place than this page's: Resume says where it starts. */
         val furtherElsewhere: ServerCopy? get() = copies.latest?.takeIf { copies.several && it.serverId != copies.all.firstOrNull()?.serverId }
 
-        /** Partway through: Resume, with Play from start beside it. */
+        /** Partway through: Resume, with From the start beside it. */
         val resumable: Boolean get() = movie.value?.watch?.let { !it.completed && it.positionMs > 0 && it.durationMs > 0 } ?: false
 
         /** Report a problem: anyone the server lets report, on a movie with a file. */

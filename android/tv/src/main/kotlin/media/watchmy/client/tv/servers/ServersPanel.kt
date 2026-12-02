@@ -79,10 +79,10 @@ import media.watchmy.client.tv.components.TvSidePanel
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.inter
 import media.watchmy.client.tv.components.tryFocus
-import media.watchmy.client.tv.home.KeyHint
 import media.watchmy.client.ui.TestTags
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
+import media.watchmy.client.tv.components.BackClosesHint
 
 /**
  * What Servers needs from the app above the signed-in screens, which are
@@ -165,7 +165,7 @@ internal fun ServersPanel(state: ServersViewModel.State, actions: ServersActions
                 if (onWatchlists != null) PanelRow(WatchlistWords.WATCHLISTS, onClick = onWatchlists, description = "Titles you saved for later", chevron = true)
                 PanelRow(MANAGE_SERVERS, onClick = onManage, description = "Rename, remove, sign out", chevron = true)
             }
-            KeyHint("Back", "Close", Modifier.padding(start = 10.dp))
+            BackClosesHint(Modifier.padding(start = 10.dp))
         }
         // Where focus opens, and where it goes when a server doesn't answer.
         LaunchedEffect(state.failure?.serverId) {
@@ -254,7 +254,7 @@ internal fun ServerOption(row: ServersViewModel.Row, line: String, onClick: () -
                     Text(SWITCHING, style = inter(22.sp), color = WmmColors.TextSoft)
                 }
             }
-            if (chevron) Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(24.dp))
+            if (chevron) Icon(WmmIcons.Opens, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(24.dp))
         }
     }
 }

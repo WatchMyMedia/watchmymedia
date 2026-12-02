@@ -212,7 +212,7 @@ internal fun MoreToWatchStrip(
  * the episode, "29 min left · ends 8:41 PM", how far in, two lines about
  * it, then Resume, Go to episode (or Go to movie) and, where the server
  * can, Remove from Continue watching. The server's pick: its kicker, title,
- * facts and two lines, then Play and Go to episode, Go to show or More info.
+ * facts and two lines, then Play and Go to episode, Go to show or Go to movie.
  */
 @Composable
 internal fun LeadPanel(
@@ -293,7 +293,7 @@ private fun PickLead(hero: Hero, home: HomeData, memory: FocusMemory, actions: T
             TvButton(
                 when {
                     episode != null -> "Go to episode"
-                    hero.kind == Hero.Kind.Movie -> "More info"
+                    hero.kind == Hero.Kind.Movie -> "Go to movie"
                     else -> "Go to show"
                 },
                 open,

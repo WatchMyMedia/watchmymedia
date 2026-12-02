@@ -56,6 +56,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import media.watchmy.client.mobile.components.GoldTextButton
 import media.watchmy.client.mobile.components.SectionLabel
+import media.watchmy.client.mobile.components.WithName
 import media.watchmy.client.mobile.downloads.DangerText
 import media.watchmy.client.model.SaveFailure
 import media.watchmy.client.model.rowLine
@@ -159,9 +160,9 @@ internal fun StatusCard(
 ) {
     val (ground, rim, icon, tint) = when (tone) {
         NoteTone.Info -> Quad(WmmColors.Surface, WmmColors.Line2, WmmIcons.Info, WmmColors.TextSoft)
-        NoteTone.Warn -> Quad(Color(0xFF1D160C), Color(0xFF7A4A12), WmmIcons.Alert, WmmColors.Warn)
-        NoteTone.Error -> Quad(Color(0xFF1F1010), Color(0xFF7F1D1D), WmmIcons.Alert, WmmColors.Error)
-        NoteTone.Ok -> Quad(Color(0xFF0F1A13), Color(0xFF1F5132), WmmIcons.CheckCircle, Color(0xFF4ADE80))
+        NoteTone.Warn -> Quad(Color(0xFF1D160C), Color(0xFF7A4A12), WmmIcons.Warning, WmmColors.Warn)
+        NoteTone.Error -> Quad(Color(0xFF1F1010), Color(0xFF7F1D1D), WmmIcons.Warning, WmmColors.Error)
+        NoteTone.Ok -> Quad(Color(0xFF0F1A13), Color(0xFF1F5132), WmmIcons.Done, Color(0xFF4ADE80))
     }
     val shape = RoundedCornerShape(12.dp)
     Row(
@@ -177,8 +178,10 @@ internal fun StatusCard(
             if (action != null) GoldTextButton(action, onAction, Modifier.padding(top = 4.dp).padding(start = 0.dp))
         }
         if (onDismiss != null) {
-            IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
-                Icon(WmmIcons.Close, contentDescription = "Put away", tint = WmmColors.TextMuted, modifier = Modifier.size(18.dp))
+            WithName("Put away") {
+                IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
+                    Icon(WmmIcons.Close, contentDescription = "Put away", tint = WmmColors.TextMuted, modifier = Modifier.size(18.dp))
+                }
             }
         }
     }
@@ -210,7 +213,7 @@ internal fun FailureLine(text: String, onRetry: () -> Unit, modifier: Modifier =
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(WmmIcons.Alert, contentDescription = null, tint = WmmColors.Error, modifier = Modifier.size(18.dp))
+        Icon(WmmIcons.Warning, contentDescription = null, tint = WmmColors.Error, modifier = Modifier.size(18.dp))
         Text(
             text,
             style = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 19.sp, color = FailText),

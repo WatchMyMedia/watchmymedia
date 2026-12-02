@@ -87,7 +87,7 @@ internal fun StarCell(channel: LiveChannel, favourite: Boolean, onToggle: (LiveC
             .semantics { contentDescription = liveFavouriteLabel(channel, favourite); selected = favourite },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(if (favourite) WmmIcons.StarFilled else WmmIcons.Star, contentDescription = null, tint = if (favourite) WmmColors.Accent else WmmColors.TextMuted, modifier = Modifier.size(20.dp))
+        Icon(if (favourite) WmmIcons.FavouriteOn else WmmIcons.Favourite, contentDescription = null, tint = if (favourite) WmmColors.Accent else WmmColors.TextMuted, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -105,7 +105,7 @@ internal fun StarButton(channel: LiveChannel, favourite: Boolean, onToggle: (Liv
             .semantics { contentDescription = liveFavouriteLabel(channel, favourite); selected = favourite },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(if (favourite) WmmIcons.StarFilled else WmmIcons.Star, contentDescription = null, tint = if (favourite) WmmColors.Accent else WmmColors.TextMuted, modifier = Modifier.size(20.dp))
+        Icon(if (favourite) WmmIcons.FavouriteOn else WmmIcons.Favourite, contentDescription = null, tint = if (favourite) WmmColors.Accent else WmmColors.TextMuted, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -116,7 +116,7 @@ internal fun ReminderStatusRow(status: LiveReminderStatus, onRemove: () -> Unit,
         modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(WmmColors.Surface).border(1.dp, WmmColors.Line, RoundedCornerShape(12.dp)).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(if (status.gone) WmmIcons.BellOff else WmmIcons.BellFilled, contentDescription = null, tint = if (status.gone) WmmColors.TextMuted else WmmColors.Accent, modifier = Modifier.size(22.dp))
+        Icon(if (status.gone) WmmIcons.ReminderGone else WmmIcons.ReminderSet, contentDescription = null, tint = if (status.gone) WmmColors.TextMuted else WmmColors.Accent, modifier = Modifier.size(22.dp))
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(status.title, color = if (status.gone) WmmColors.Text else WmmColors.Accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Text(status.detail, color = WmmColors.TextMuted, fontSize = 12.sp, lineHeight = 17.sp)
@@ -128,7 +128,7 @@ internal fun ReminderStatusRow(status: LiveReminderStatus, onRemove: () -> Unit,
 /** A small bell after a title: the programme has a reminder. */
 @Composable
 internal fun ReminderBell(modifier: Modifier = Modifier, size: Dp = 13.dp) {
-    Icon(WmmIcons.BellFilled, contentDescription = null, tint = WmmColors.Accent, modifier = modifier.size(size).clearAndSetSemantics {})
+    Icon(WmmIcons.ReminderSet, contentDescription = null, tint = WmmColors.Accent, modifier = modifier.size(size).clearAndSetSemantics {})
 }
 
 /** The tonal Reminder set button: gold, and pressing it removes the reminder. */
@@ -140,7 +140,7 @@ internal fun ReminderSetButton(label: String, onClick: () -> Unit, modifier: Mod
             .padding(horizontal = if (small) 12.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(WmmIcons.BellFilled, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(16.dp))
+        Icon(WmmIcons.ReminderSet, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(16.dp))
         Text("Reminder set", color = WmmColors.Accent, fontWeight = FontWeight.SemiBold, fontSize = if (small) 13.sp else 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -178,7 +178,7 @@ internal fun ReminderAskDialog(ask: ReminderAsk, leadMinutes: Int, device: LiveD
     val (channel, programme) = ask.pending ?: return
     AlertDialog(
         onDismissRequest = { ask.pending = null },
-        icon = { Icon(WmmIcons.Bell, contentDescription = null, tint = WmmColors.Accent) },
+        icon = { Icon(WmmIcons.RemindMe, contentDescription = null, tint = WmmColors.Accent) },
         title = { Text(liveNotifyAskTitle(device)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -87,13 +87,13 @@ import media.watchmy.client.presentation.live.LiveGuideViewModel
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.WmmColors
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.ui.components.ProgrammePicture
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
 import media.watchmy.client.ui.components.rememberLiveNow
 import media.watchmy.client.ui.rememberTabletLayout
 import media.watchmy.client.ui.ShowsLiveChannels
+import media.watchmy.client.mobile.components.WithName
 
 /** The tablet's panel beside the guide from 1000 dp: the programme, Search listings or Reminders (TabLiveExtras). */
 internal enum class ExtrasPanel { Programme, Search, Reminders, Recordings }
@@ -146,13 +146,13 @@ fun LiveChannelsScreen(
             if (state.extras && layout.twoPane) {
                 if (state.capabilities.canRecord) PanelToggle(WmmIcons.Record, "Recordings", panel == ExtrasPanel.Recordings) { panel = if (panel == ExtrasPanel.Recordings) ExtrasPanel.Programme else ExtrasPanel.Recordings }
                 PanelToggle(WmmIcons.Search, "Search listings", panel == ExtrasPanel.Search) { panel = if (panel == ExtrasPanel.Search) ExtrasPanel.Programme else ExtrasPanel.Search }
-                PanelToggle(WmmIcons.Bell, "Reminders, $upcoming", panel == ExtrasPanel.Reminders) { panel = if (panel == ExtrasPanel.Reminders) ExtrasPanel.Programme else ExtrasPanel.Reminders }
+                PanelToggle(WmmIcons.RemindMe, "Reminders, $upcoming", panel == ExtrasPanel.Reminders) { panel = if (panel == ExtrasPanel.Reminders) ExtrasPanel.Programme else ExtrasPanel.Reminders }
             } else if (state.extras) {
                 Box {
-                    IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) { Icon(PhoneIcons.MoreVert, contentDescription = "More", tint = WmmColors.Text) }
+                    WithName("More") { IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) { Icon(WmmIcons.More, contentDescription = "More", tint = WmmColors.Text) } }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = WmmColors.Surface2) {
                         if (state.capabilities.canRecord) DropdownMenuItem(text = { MenuRow(WmmIcons.Record, "Recordings", "") }, onClick = { menu = false; onRecordings() })
-                        DropdownMenuItem(text = { MenuRow(WmmIcons.Bell, "Reminders", "$upcoming") }, onClick = { menu = false; onReminders() })
+                        DropdownMenuItem(text = { MenuRow(WmmIcons.RemindMe, "Reminders", "$upcoming") }, onClick = { menu = false; onReminders() })
                         DropdownMenuItem(text = { MenuRow(WmmIcons.Clock, "Reminder time", liveLeadBefore(reminders?.leadMinutes ?: 5)) }, onClick = { menu = false; onReminderTime() })
                     }
                 }
@@ -165,8 +165,8 @@ fun LiveChannelsScreen(
                 when {
                     state.loading && !state.available -> LoadingState()
                     state.error != null && state.channels.isEmpty() -> ErrorState(state.error!!, onRefresh)
-                    !state.available -> EmptyState("Live TV isn't available", "An admin can set up a tuner and allow access in the web app.", action = "Check again", onAction = onRefresh)
-                    state.channels.isEmpty() -> EmptyState("No channels yet", "An admin can refresh the tuner’s lineup and enable channels in the web app.", action = "Check again", onAction = onRefresh)
+                    !state.available -> EmptyState("Live TV isn't available", "An admin can set up a tuner and allow access in the web app.", action = "Try again", onAction = onRefresh)
+                    state.channels.isEmpty() -> EmptyState("No channels yet", "An admin can refresh the tuner’s lineup and enable channels in the web app.", action = "Try again", onAction = onRefresh)
                     state.listings -> LiveGuideContent(state, onSearch, onSelect, onWatch = { channel ->
                         if (channel.available) onWatch(channel) else unavailable = channel
                     }, onRefresh, panel = panel.takeIf { state.extras } ?: ExtrasPanel.Programme, onPanel = { panel = it },
@@ -220,7 +220,7 @@ fun LiveChannelsScreen(
             onDismissRequest = { unavailable = null },
             title = { Text("${channel.number} · ${channel.name}") },
             text = { Text(channel.reason?.let(::liveTVError) ?: "This channel is unavailable. An admin can check the tuner in the web app.") },
-            confirmButton = { TextButton(onClick = { unavailable = null; onRefresh() }) { Text("Check again", color = WmmColors.Accent) } },
+            confirmButton = { TextButton(onClick = { unavailable = null; onRefresh() }) { Text("Try again", color = WmmColors.Accent) } },
             dismissButton = { TextButton(onClick = { unavailable = null }) { Text("Close", color = WmmColors.Accent) } },
         )
     }
@@ -299,7 +299,7 @@ private fun LiveOnNowRow(
             Text(listOfNotNull("Live TV · ${format.time(now)}", counter?.let { "· $it" }).joinToString(" "), color = WmmColors.TextMuted, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
             TextButton(onClick = onGuide) {
                 Text("Guide", color = WmmColors.Accent, fontWeight = FontWeight.SemiBold)
-                Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(18.dp))
+                Icon(WmmIcons.Opens, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(18.dp))
             }
         }
         if (channels.none { it.available }) Text("Channels are unavailable. Open Live TV for details.", color = WmmColors.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
@@ -314,11 +314,13 @@ private fun LiveOnNowRow(
 /** A header button that switches the tablet's panel, gold while its panel shows. */
 @Composable
 private fun PanelToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.size(48.dp).semantics { contentDescription = label; selected = on },
-        colors = IconButtonDefaults.iconButtonColors(containerColor = if (on) WmmColors.Accent.copy(alpha = .18f) else Color.Transparent, contentColor = if (on) WmmColors.Accent else WmmColors.Text),
-    ) { Icon(icon, contentDescription = null) }
+    WithName(label) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.size(48.dp).semantics { contentDescription = label; selected = on },
+            colors = IconButtonDefaults.iconButtonColors(containerColor = if (on) WmmColors.Accent.copy(alpha = .18f) else Color.Transparent, contentColor = if (on) WmmColors.Accent else WmmColors.Text),
+        ) { Icon(icon, contentDescription = null) }
+    }
 }
 
 /** Which listing the tablet shows from 1000 dp: the grid, or channels with what is on. */

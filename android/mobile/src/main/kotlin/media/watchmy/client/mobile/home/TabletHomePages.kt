@@ -99,6 +99,8 @@ import media.watchmy.client.ui.components.BadgeStyle
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
 import media.watchmy.client.ui.components.rememberLiveNow
+import media.watchmy.client.ui.components.ratingText
+import media.watchmy.client.ui.components.ratingStar
 
 /**
  * The tablet's arranged Home as screens:
@@ -293,7 +295,7 @@ private data class PanelAction(val label: String, val onClick: () -> Unit)
  * card carries no file id, so its button opens the page the card would.
  */
 private fun CardPanel.primaryAction(row: ScreenRow, index: Int, channels: List<LiveChannel>, actions: RowActions, onWatchLive: (LiveChannel) -> Unit, onNavigate: (Any) -> Unit): PanelAction? = when (target) {
-    CardTarget.Film -> row.items.getOrNull(index)?.let { m -> PanelAction("Go to film") { actions.onOpenMovie(m.id) } }
+    CardTarget.Film -> row.items.getOrNull(index)?.let { m -> PanelAction("Go to movie") { actions.onOpenMovie(m.id) } }
     CardTarget.Show -> row.items.getOrNull(index)?.let { s -> PanelAction("Go to show") { actions.onOpenShow(s.id) } }
     CardTarget.Episode -> when (row.style) {
         RowStyle.Episode -> row.episodes.getOrNull(index)?.let { e ->
@@ -323,7 +325,7 @@ private fun CardPanel.secondaryAction(row: ScreenRow, index: Int, channels: List
         else -> row.items.getOrNull(index)?.let { s -> PanelAction("Go to show") { actions.onOpenShow(s.id) } }
     }
     CardTarget.Resume -> row.continueItems.getOrNull(index)?.let { c ->
-        c.showId?.let { id -> PanelAction("Go to show") { actions.onOpenShow(id) } } ?: c.movieId?.let { id -> PanelAction("Go to film") { actions.onOpenMovie(id) } }
+        c.showId?.let { id -> PanelAction("Go to show") { actions.onOpenShow(id) } } ?: c.movieId?.let { id -> PanelAction("Go to movie") { actions.onOpenMovie(id) } }
     }
     CardTarget.Channel -> if (channels.getOrNull(index) != null) PanelAction("Full guide") { onNavigate(MobileRoutes.LiveTV) } else null
     else -> null
@@ -372,7 +374,7 @@ private fun LeadPanel(panel: CardPanel, imageUrl: String?, onPrimary: PanelActio
                 panel.tags.forEach { Badge(it, style = BadgeStyle.Outline, horizontalPadding = 5.dp, verticalPadding = 2.dp) }
                 panel.rating?.let {
                     if (panel.facts.isNotEmpty() || panel.tags.isNotEmpty()) Text("·", style = facts.copy(color = WmmColors.TextFaint))
-                    Text(it, style = facts)
+                    Text(ratingText(it), style = facts, inlineContent = ratingStar)
                 }
             }
             if (panel.overview.isNotBlank()) {
@@ -396,7 +398,7 @@ private fun EndPage(home: HomeData, onEdit: () -> Unit, onTop: () -> Unit, modif
             Text("That's everything on Home", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 30.sp, letterSpacing = (-0.6).sp, color = WmmColors.Text))
             Text("Move, hide and add rows. Your order follows you to every device.", style = TextStyle(fontFamily = Inter, fontSize = 15.sp, lineHeight = 22.5.sp, color = WmmColors.TextSoft))
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TonalButton("Edit Home", onEdit, large = true, icon = WmmIcons.Sliders)
+                TonalButton("Edit Home", onEdit, large = true, icon = WmmIcons.Edit)
                 TonalButton("Back to the top", onTop, large = true)
             }
             Text(home.totalsLine(), style = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 19.5.sp, color = WmmColors.TextFaint), modifier = Modifier.padding(top = 12.dp))
@@ -417,7 +419,7 @@ private fun PeekLine(text: String, up: Boolean, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(WmmIcons.ChevronDown, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(18.dp).rotate(if (up) 180f else 0f))
+        Icon(WmmIcons.Expand, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(18.dp).rotate(if (up) 180f else 0f))
         Text(text, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = WmmColors.TextMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -353,20 +353,20 @@ data class GrowingRecording(val startedAtMs: Long, val endsAtMs: Long, val recor
 
     fun seekLimitAt(elapsedMs: Long): Long = (durationAt(elapsedMs) - GROWING_EDGE_MARGIN_MS).coerceAtLeast(0)
 
-    /** Its end has come: it grows no more, so the Recording label and Go to now go. */
+    /** Its end has come: it grows no more, so the Recording label and Go live go. */
     fun endedAt(elapsedMs: Long): Boolean = durationAt(elapsedMs) >= plannedMs
 }
 
-/** How far before the recorded edge seeks and Go to now land, so the player has something to play. */
+/** How far before the recorded edge seeks and Go live land, so the player has something to play. */
 const val GROWING_EDGE_MARGIN_MS = 3_000L
 
-/** Go to now shows once the play is this far behind what has been recorded. */
+/** Go live shows once the play is this far behind what has been recorded. */
 const val GO_TO_NOW_BEHIND_MS = 10_000L
 
 /** Behind a growing recording's edge by more than [GO_TO_NOW_BEHIND_MS]. */
 fun PlaybackProgress.behindRecording(): Boolean = durationMs - positionMs > GO_TO_NOW_BEHIND_MS
 
-/** Where Go to now goes: just before the recorded edge. */
+/** Where Go live goes: just before the recorded edge. */
 fun PlaybackProgress.recordingEdgeMs(): Long = (durationMs - GROWING_EDGE_MARGIN_MS).coerceAtLeast(0)
 
 /** The live player's warning before a recording takes its tuner: "At 9:00 PM a recording needs this tuner. Watching stops then." */

@@ -123,7 +123,7 @@ internal fun HeroSection(
                     TvButton(
                         when {
                             onOpenEpisode != null -> "Go to episode"
-                            hero.kind == Hero.Kind.Movie -> "More info"
+                            hero.kind == Hero.Kind.Movie -> "Go to movie"
                             else -> "Go to show"
                         },
                         open,

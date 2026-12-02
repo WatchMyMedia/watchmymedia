@@ -24,6 +24,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import media.watchmy.client.model.ScrubberBand
 import media.watchmy.client.ui.WmmColors
+import media.watchmy.client.ui.components.WmmIcons
 
 /**
  * The scrubber: a 10 dp track across the safe area, what has loaded a
@@ -86,7 +87,7 @@ internal fun SeekStepChip(stepMs: () -> Long, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            PlayerIcons.SeekStep,
+            WmmIcons.Skip,
             contentDescription = null,
             tint = WmmColors.Accent,
             modifier = Modifier.size(22.dp).graphicsLayer { scaleX = if (step < 0) -1f else 1f },

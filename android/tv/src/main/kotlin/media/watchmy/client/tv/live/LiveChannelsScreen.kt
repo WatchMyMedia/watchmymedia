@@ -41,10 +41,13 @@ import media.watchmy.client.presentation.live.LiveGuideViewModel
 import media.watchmy.client.presentation.live.editLiveNumber
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.FocusMemory
+import media.watchmy.client.tv.components.HintBar
 import media.watchmy.client.tv.components.InitialFocus
+import media.watchmy.client.tv.components.KeyHint
 import media.watchmy.client.tv.components.Notice
 import media.watchmy.client.tv.components.OptionsDialog
 import media.watchmy.client.tv.components.RailSection
+import media.watchmy.client.tv.components.RemoteKey
 import media.watchmy.client.tv.components.SafeY
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonSize
@@ -131,14 +134,14 @@ fun LiveChannelsScreen(
                     !state.available -> {
                         val retry = remember { FocusRequester() }
                         LiveStateMessage("Live TV isn’t available", "This server or account can’t watch Live TV. An admin looks after tuners and who may watch in the web app.", Modifier.padding(top = 150.dp)) {
-                            TvButton("Check again", onRefresh, Modifier.focusRequester(retry), style = TvButtonStyle.Primary, growFrom = TransformOrigin(0f, 0.5f))
+                            TvButton("Try again", onRefresh, Modifier.focusRequester(retry), style = TvButtonStyle.Primary, growFrom = TransformOrigin(0f, 0.5f))
                         }
                         InitialFocus(retry)
                     }
                     channels.isEmpty() -> {
                         val retry = remember { FocusRequester() }
                         LiveStateMessage("No channels yet", "An admin can scan the tuner for channels and turn them on in the web app.", Modifier.padding(top = 150.dp)) {
-                            TvButton("Check again", onRefresh, Modifier.focusRequester(retry), style = TvButtonStyle.Primary, growFrom = TransformOrigin(0f, 0.5f))
+                            TvButton("Try again", onRefresh, Modifier.focusRequester(retry), style = TvButtonStyle.Primary, growFrom = TransformOrigin(0f, 0.5f))
                         }
                         InitialFocus(retry)
                     }
@@ -179,7 +182,7 @@ private fun ChannelTiles(state: LiveChannelsViewModel.State, memory: FocusMemory
                 LiveChannelCard(channel, { onWatch(channel) }, Modifier.focusMemory(memory, channel.id))
             }
         }
-        KeyHints(listOf(KeyHint("OK", "Watch")), Modifier.padding(top = 16.dp, bottom = SafeY))
+        HintBar(listOf(KeyHint(RemoteKey.Ok, "Watch")), Modifier.padding(top = 16.dp, bottom = SafeY))
     }
     LaunchedEffect(channels.map { it.id }, state.selectedId, navigating) {
         if (navigating) return@LaunchedEffect

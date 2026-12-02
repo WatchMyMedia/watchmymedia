@@ -64,7 +64,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import media.watchmy.client.mobile.components.FilledButton
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.mobile.downloads.ItemDownload
 import media.watchmy.client.mobile.requests.DownloadBar
@@ -103,6 +102,10 @@ import media.watchmy.client.ui.components.BadgeStyle
 import media.watchmy.client.ui.components.ProgressStrip
 import media.watchmy.client.ui.components.WatchedCheck
 import media.watchmy.client.ui.components.WmmIcons
+import androidx.compose.ui.text.buildAnnotatedString
+import media.watchmy.client.ui.components.appendRating
+import media.watchmy.client.ui.components.ratingStar
+import media.watchmy.client.mobile.components.WithName
 
 /** "HARBOR LIGHTS · S03 E07" with why it is there ("Up next"), then the title. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -147,8 +150,19 @@ internal fun EpisodeFacts(ep: EpisodeDetail, state: ShowPageViewModel.State) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        val meta = if (missing != null) missingMeta(ep) else listOfNotNull(episodeMeta(ep).ifEmpty { null }, formatRating(ep.rating)).joinToString(" · ")
-        Text(meta, style = TextStyle(fontFamily = Inter, fontSize = 13.sp, color = WmmColors.TextMuted))
+        val meta = buildAnnotatedString {
+            if (missing != null) {
+                append(missingMeta(ep))
+            } else {
+                val words = episodeMeta(ep)
+                append(words)
+                formatRating(ep.rating)?.let {
+                    if (words.isNotEmpty()) append(" · ")
+                    appendRating(it)
+                }
+            }
+        }
+        Text(meta, style = TextStyle(fontFamily = Inter, fontSize = 13.sp, color = WmmColors.TextMuted), inlineContent = ratingStar)
         if (ep.watched) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 WatchedCheck(size = 16.dp)
@@ -189,7 +203,7 @@ internal fun EpisodeFile(version: MediaVersion?) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Icon(if (open) WmmIcons.ChevronDown else WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(16.dp))
+            Icon(if (open) WmmIcons.Expand else WmmIcons.Opens, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(16.dp))
             Text("File", style = TextStyle(fontFamily = Inter, fontSize = 12.sp, color = WmmColors.TextMuted))
         }
         if (open) Text(version.label, style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp, color = WmmColors.TextMuted))
@@ -241,15 +255,15 @@ internal fun Actions(show: ShowDetail, ep: EpisodeDetail, state: ShowPageViewMod
         }
         if (fromStart || ep.aired || state.hasMore) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (fromStart) TonalButton("From the start", { vm.playRequest(startMs = 0)?.let(page.onPlay) }, Modifier.weight(1f), compact = true)
+                // Beside each other and ⋮, a button's picture gives way where its words need the room.
+                if (fromStart) TonalButton("From the start", { vm.playRequest(startMs = 0)?.let(page.onPlay) }, Modifier.weight(1f), compact = true, icon = WmmIcons.FromTheStart)
                 if (ep.aired) {
                     TonalButton(
                         watchToggleLabel(ep.watched),
                         vm::toggleWatched,
                         Modifier.weight(1f),
                         busy = state.marking,
-                        // Beside From the start and ⋮ the label needs the room its icon would take.
-                        icon = if (fromStart) null else if (ep.watched) WmmIcons.Undo else WmmIcons.Check,
+                        icon = if (ep.watched) WmmIcons.MarkUnwatched else WmmIcons.Watched,
                         compact = fromStart,
                     )
                 }
@@ -303,12 +317,14 @@ private fun AirsLine(ep: EpisodeDetail) {
 internal fun EpisodeMenu(onReport: (() -> Unit)?, onReplace: (() -> Unit)?, onDelete: (() -> Unit)?) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(
-            onClick = { open = true },
-            modifier = Modifier.size(48.dp),
-            colors = IconButtonDefaults.iconButtonColors(containerColor = WmmColors.Line2, contentColor = WmmColors.Text),
-        ) {
-            Icon(PhoneIcons.MoreVert, contentDescription = "More for this episode")
+        WithName("More for this episode") {
+            IconButton(
+                onClick = { open = true },
+                modifier = Modifier.size(48.dp),
+                colors = IconButtonDefaults.iconButtonColors(containerColor = WmmColors.Line2, contentColor = WmmColors.Text),
+            ) {
+                Icon(WmmIcons.More, contentDescription = "More for this episode")
+            }
         }
         DropdownMenu(
             expanded = open,
@@ -322,11 +338,11 @@ internal fun EpisodeMenu(onReport: (() -> Unit)?, onReplace: (() -> Unit)?, onDe
                 open = false
                 action()
             }
-            onReport?.let { MenuItem("Report a problem", WmmIcons.Flag) { pick(it) } }
+            onReport?.let { MenuItem("Report a problem", WmmIcons.Report) { pick(it) } }
             onReplace?.let { MenuItem("Replace file", WmmIcons.Replace) { pick(it) } }
             onDelete?.let {
                 if (onReport != null || onReplace != null) HorizontalDivider(Modifier.padding(vertical = 8.dp), color = WmmColors.Line2)
-                MenuItem("Delete episode…", WmmIcons.Trash, color = DangerText) { pick(it) }
+                MenuItem("Delete episode…", WmmIcons.Delete, color = DangerText) { pick(it) }
             }
         }
     }

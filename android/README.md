@@ -236,7 +236,7 @@ stops with "Playback stopped and didn’t start again.", which Play retries
 Movie trailers need a server at
 API level 20, which lists them on the movie (`trailers`, best first); older
 servers list none, so there is no Trailer button. The button (after Play or
-Resume and Play from start) plays the first trailer the server lists that
+Resume and From the start) plays the first trailer the server lists that
 this device can play, and the logic is `MovieViewModel`'s (`trailerPlay`):
 
 - A **trailer file** plays like any file (`PlayRequest` from 0, titled
@@ -282,7 +282,8 @@ this device can play, and the logic is `MovieViewModel`'s (`trailerPlay`):
   - While the trailer is paused, YouTube's player leaves the screen, as
     while it loads, and our pause screen takes its place:
     a pause sign, the trailer, the movie, "Paused · 0:13 /
-    7:45" and the keys ("Select to play · ◀ ▶ 10 s · Back to the movie"),
+    7:45" and the keys in the hint bar (OK to play, Left and Right for 10
+    seconds, Back to the movie),
     with the time and length from the page (`trailerTime()`). YouTube's player shows nothing
     when it is paused through its API, so a paused trailer looked frozen.
     Select, Play/Pause and Play show the player again, then ask it to play;
@@ -912,7 +913,7 @@ can stop it; cancelling a series keeps its finished recordings. Recordings take
 priority over live viewers, whose players show the server’s warning.
 
 Recordings still in progress use the ordinary file player with a growing clock,
- **Recording** and **Go to now**. They play here while a Cast device is connected;
+ **Recording** and **Go live**. They play here while a Cast device is connected;
  casting a growing recording is not offered. Finished recordings use the library,
  download and Cast paths as any other file. Lists refresh on server events and
  use indexed pages rather than polling.
@@ -1293,6 +1294,26 @@ minutes of playing a file, before and after a change.
   capabilities and the library list are asked once a sign-in, for five
   minutes, and again on their events. What a newer server brings is gated
   with `ServerFeatures(apiLevel)`.
+- **Pictures**: every icon is a `WmmIcons` vector in `core:ui`, named for the
+  idea it stands for (`Watched`, `Stop`, `FromTheStart`), never for its
+  drawing, and shared by the phone, tablet and TV; one idea has one picture
+  and one picture one idea, as on the web and the Apple apps. Only the ideas
+  its notes say stand alone (play, pause, search, close, back, more and the
+  like) may be a button with no words; every other picture sits beside its
+  word, and on the phone a picture gives way before a word does
+  (`PillButton`). A picture-only button still has its name: TalkBack reads it,
+  the phone shows it on a long press or under a mouse (`WithName`, a Material
+  tooltip) and the TV beside the control while it has focus
+  (`NameWhileFocused`), all but the on-screen keyboard's keys, whose names
+  would cover the keys around them. Menus have a picture on every row or on
+  none (the TV's More panels are words). The TV's remote keys are drawn in one
+  hint bar (`HintBar`, `KeyHint`, `RemoteKey`), the keys as the remote prints
+  them. A rating's star is drawn (`appendRating`), not typed. Live is one mark
+  everywhere (`LiveMark`): a white dot and "Live" in sentence case on red, as
+  the Recording mark is drawn. Typed characters doing a picture's job (▶ ⌫ ★ ✓
+  "Ch +" and the like) fail `TypedCharactersTest` in `core:ui`, which reads
+  both UIs' and the shared modules' sources; › in a path, · between facts and
+  … stay words.
 - **Images**: `services.library.imageUrl(path, ImageSize.W342)` into
   `Artwork(url, seed = title, …)`, which draws the mockups' gradient when the
   URL is null or loading. The app's image loader adds the sign-in.

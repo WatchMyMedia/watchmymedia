@@ -219,7 +219,6 @@ object WatchlistWords {
     const val NONE_BODY = "Save a movie or show to watch later. Press Watchlist on its page."
     const val EMPTY_TITLE = "Nothing on this watchlist yet"
     const val EMPTY_BODY = "Press Watchlist on a movie’s or show’s page to save it here."
-    const val BACK_CLOSES = "Back closes this panel."
 
     /** The button: "Watchlist", "On Watchlist", "On Halloween", "On 2 watchlists", from the names of the watchlists holding the title. */
     fun button(names: List<String>): String = when (names.size) {

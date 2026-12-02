@@ -86,7 +86,7 @@ class SearchFocusTest {
     @Test
     fun `right from the end of every keyboard row reaches the results, and left comes back`() {
         typeHar()
-        val rows = listOf("1" to "0", "q" to "p", "a" to "'", "z" to "-", "⇧ abc" to "Clear", "Use the TV’s keyboard" to "Use the TV’s keyboard")
+        val rows = listOf("1" to "0", "q" to "p", "a" to "'", "z" to "-", "abc" to "Clear", "Use the TV’s keyboard" to "Use the TV’s keyboard")
         val lastKeys = rows.map { it.second }
         for ((first, last) in rows) {
             compose.onAllNodesWithText(first).onFirst().performSemanticsAction(SemanticsActions.RequestFocus)

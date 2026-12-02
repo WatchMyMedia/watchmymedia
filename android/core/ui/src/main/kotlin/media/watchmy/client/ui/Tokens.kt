@@ -34,7 +34,7 @@ object WmmColors {
      */
     val Record = Color(0xFFF04438)
 
-    /** A Recording or Live mark's fill under white words (REC, LIVE), 6.6:1. */
+    /** A Recording or Live mark's fill under white words (REC, Live), 6.6:1. */
     val RecordFill = Color(0xFFB42318)
     val Text = Color(0xFFF5F5F5)
     val TextSoft = Color(0xFFD4D4D4)

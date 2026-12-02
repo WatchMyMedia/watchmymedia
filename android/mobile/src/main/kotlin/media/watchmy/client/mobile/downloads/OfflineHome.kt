@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import media.watchmy.client.mobile.components.CardCaption
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.components.PlayGlyph
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.model.ImageSize
@@ -141,12 +140,12 @@ private fun StatusCard(lead: String, trying: Boolean, onTryAgain: () -> Unit, ta
                 Text("Trying again…", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = WmmColors.TextMuted))
             }
         } else {
-            TonalButton("Try again", onTryAgain, icon = WmmIcons.Replace)
+            TonalButton("Try again", onTryAgain, icon = WmmIcons.TryAgain)
         }
     }
     val icon: @Composable (Dp) -> Unit = { size ->
         Box(Modifier.size(size).clip(CircleShape).background(WmmColors.Line2), contentAlignment = Alignment.Center) {
-            Icon(PhoneIcons.CloudOff, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(size / 2))
+            Icon(WmmIcons.Offline, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(size / 2))
         }
     }
     val words: @Composable (Modifier) -> Unit = { m ->
@@ -240,7 +239,7 @@ private fun PosterTile(t: Tile, width: Dp, onClick: () -> Unit) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.72f)).semantics { contentDescription = "Downloaded" },
                     contentAlignment = Alignment.Center,
-                ) { Icon(WmmIcons.Download, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(14.dp)) }
+                ) { Icon(WmmIcons.Downloaded, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(14.dp)) }
             }
         }
         CardCaption(t.title, t.subtitle)

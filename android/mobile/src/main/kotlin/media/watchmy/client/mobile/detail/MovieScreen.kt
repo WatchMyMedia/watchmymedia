@@ -91,6 +91,7 @@ import media.watchmy.client.ui.TestTags
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.ReportShown
+import media.watchmy.client.mobile.components.watchToggle
 
 /**
  * A movie: backdrop, poster and facts, Resume or Play, Mark
@@ -161,8 +162,8 @@ fun MovieScreen(
                 emptyList()
             } else {
                 listOfNotNull(
-                    CardAction(if (state.watched) "Mark as unwatched" else "Mark as watched") { vm.setWatched(!state.watched) },
-                    CardAction("Report a problem") { reporting = true }.takeIf { state.canReport },
+                    watchToggle(state.watched, vm::setWatched),
+                    CardAction("Report a problem", WmmIcons.Report) { reporting = true }.takeIf { state.canReport },
                 )
             },
         )
@@ -200,7 +201,7 @@ private fun MovieContent(
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = bottom + 24.dp)) {
         DetailHeader(movie.title, library.imageUrl(movie.backdropPath, ImageSize.W1280), library.imageUrl(movie.posterPath, ImageSize.W342)) {
             DetailTitle(movie.title)
-            DetailFacts(listOf(movieFacts(movie)))
+            DetailFacts(listOf(movieFacts(movie)), formatRating(movie.rating))
             val tags = movie.tags()
             if (tags.isNotEmpty()) Tags(tags)
         }
@@ -210,7 +211,7 @@ private fun MovieContent(
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val failed = d.state == DownloadState.Failed
-                    Icon(if (failed) WmmIcons.Alert else WmmIcons.Download, contentDescription = null, tint = if (failed) WmmColors.Warn else WmmColors.Accent, modifier = Modifier.size(16.dp))
+                    Icon(if (failed) WmmIcons.Warning else WmmIcons.Download, contentDescription = null, tint = if (failed) WmmColors.Warn else WmmColors.Accent, modifier = Modifier.size(16.dp))
                     Text(d.label(), style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = if (failed) WmmColors.Warn else WmmColors.Accent))
                 }
                 if (d.state == DownloadState.Downloading) DownloadBar(d.progress, Modifier.fillMaxWidth())
@@ -225,10 +226,10 @@ private fun MovieContent(
 }
 
 /**
- * Resume or Play, Play from start, Trailer, Watchlist and Mark watched, as
+ * Resume or Play, From the start, Trailer, Watchlist and Mark watched, as
  * the page lays them out. With watchlists, Trailer pairs with Watchlist
- * under Play from start and Mark watched; without, Trailer sits beside Play
- * from start when partway, else beside Mark watched.
+ * under From the start and Mark watched; without, Trailer sits beside From
+ * the start when partway, else beside Mark watched.
  */
 @Composable
 private fun MovieActions(movie: MovieDetail, state: MovieViewModel.State, vm: MovieViewModel, onPlay: (PlayRequest) -> Unit, onOpenSettings: () -> Unit, onTrailer: () -> Unit) {
@@ -239,16 +240,17 @@ private fun MovieActions(movie: MovieDetail, state: MovieViewModel.State, vm: Mo
         // With several servers, Resume is from the latest place on any of them.
         val watch = state.furtherElsewhere?.place ?: movie.watch
         val markLabel = if (state.watched) "Mark unwatched" else "Mark watched"
+        val markIcon = if (state.watched) WmmIcons.MarkUnwatched else WmmIcons.Watched
         val hasTrailer = state.trailer != null
         val saves = LocalWatchlistControls.current != null && movie.watchlistTitle() != null && movie.watchlists != null && !state.offline
-        val mark: @Composable (Modifier) -> Unit = { m -> TonalButton(markLabel, { vm.setWatched(!state.watched) }, m, busy = state.busy) }
+        val mark: @Composable (Modifier) -> Unit = { m -> TonalButton(markLabel, { vm.setWatched(!state.watched) }, m, busy = state.busy, icon = markIcon) }
         val save: @Composable (Modifier) -> Unit = { m -> WatchlistButton(movie.watchlistTitle(), movie.watchlists, m) }
         val resumable = state.resumable || state.furtherElsewhere != null
         if (saves) {
             if (resumable && watch != null) {
                 ResumeButton(watch.durationMs - watch.positionMs, watch.positionMs.toFloat() / watch.durationMs) { vm.playRequest()?.let(onPlay) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TonalButton("Play from start", { vm.playRequest(fromStart = true)?.let(onPlay) }, Modifier.weight(1f))
+                    TonalButton("From the start", { vm.playRequest(fromStart = true)?.let(onPlay) }, Modifier.weight(1f), icon = WmmIcons.FromTheStart)
                     mark(Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -266,19 +268,19 @@ private fun MovieActions(movie: MovieDetail, state: MovieViewModel.State, vm: Mo
         } else if (resumable && watch != null) {
             ResumeButton(watch.durationMs - watch.positionMs, watch.positionMs.toFloat() / watch.durationMs) { vm.playRequest()?.let(onPlay) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TonalButton("Play from start", { vm.playRequest(fromStart = true)?.let(onPlay) }, Modifier.weight(1f))
-                if (hasTrailer) TrailerButton(onTrailer, Modifier.weight(1f)) else TonalButton(markLabel, { vm.setWatched(!state.watched) }, Modifier.weight(1f), busy = state.busy)
+                TonalButton("From the start", { vm.playRequest(fromStart = true)?.let(onPlay) }, Modifier.weight(1f), icon = WmmIcons.FromTheStart)
+                if (hasTrailer) TrailerButton(onTrailer, Modifier.weight(1f)) else TonalButton(markLabel, { vm.setWatched(!state.watched) }, Modifier.weight(1f), busy = state.busy, icon = markIcon)
             }
-            if (hasTrailer) TonalButton(markLabel, { vm.setWatched(!state.watched) }, Modifier.fillMaxWidth(), busy = state.busy)
+            if (hasTrailer) TonalButton(markLabel, { vm.setWatched(!state.watched) }, Modifier.fillMaxWidth(), busy = state.busy, icon = markIcon)
         } else {
             if (default != null) FilledButton("Play", { vm.playRequest()?.let(onPlay) }, large = true, icon = WmmIcons.Play, modifier = Modifier.fillMaxWidth().testTag(TestTags.PLAY))
             if (hasTrailer) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TrailerButton(onTrailer, Modifier.weight(1f))
-                    TonalButton(markLabel, { vm.setWatched(!state.watched) }, Modifier.weight(1f), busy = state.busy)
+                    TonalButton(markLabel, { vm.setWatched(!state.watched) }, Modifier.weight(1f), busy = state.busy, icon = markIcon)
                 }
             } else {
-                TonalButton(markLabel, { vm.setWatched(!state.watched) }, Modifier.fillMaxWidth(), busy = state.busy)
+                TonalButton(markLabel, { vm.setWatched(!state.watched) }, Modifier.fillMaxWidth(), busy = state.busy, icon = markIcon)
             }
         }
         // Only the server in use's copy downloads: another server's is downloaded by switching to it.
@@ -371,7 +373,7 @@ private fun TabletMovieContent(
     val details: @Composable () -> Unit = {
         DetailHeader(movie.title, library.imageUrl(movie.backdropPath, ImageSize.W1280), library.imageUrl(movie.posterPath, ImageSize.W342)) {
             DetailTitle(movie.title)
-            DetailFacts(listOf(movieFacts(movie)))
+            DetailFacts(listOf(movieFacts(movie)), formatRating(movie.rating))
             if (movie.tags().isNotEmpty()) Tags(movie.tags())
         }
         MovieActions(movie, state, vm, onPlay, onOpenSettings, onTrailer)
@@ -400,7 +402,7 @@ private fun TabletMovieContent(
 /** Trailer, with the film strip, whichever kind the trailer is. */
 @Composable
 private fun TrailerButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TonalButton(TrailerText.BUTTON, onClick, modifier, icon = WmmIcons.Movie)
+    TonalButton(TrailerText.BUTTON, onClick, modifier, icon = WmmIcons.Trailer)
 }
 
 /** Resume with the gold progress line along the bottom of the pill. */
@@ -454,13 +456,12 @@ private fun VersionCard(version: MediaVersion, plan: PlaybackPlan?, isDefault: B
 /** "Direct play", or "Remux to fMP4 · audio to AAC 5.1 on this phone": how the version would play here. */
 internal fun planLine(plan: PlaybackPlan): String = if (plan.mode == PlaybackMode.Direct) plan.label else "${plan.label} on this phone"
 
-/** "2026 · 2 h 14 min · Thriller · R · ★ 7.6". */
+/** "2026 · 2 h 14 min · Thriller · R"; the rating's star and number follow it, drawn ([DetailFacts]). */
 internal fun movieFacts(movie: MovieDetail): String = listOfNotNull(
     movie.year?.toString(),
     movie.runtimeMin?.let { formatDuration(it * 60_000L) },
     movie.genres.take(2).joinToString(", ").ifEmpty { null },
     movie.contentRating,
-    formatRating(movie.rating),
 ).joinToString(" · ")
 
 

@@ -39,8 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import media.watchmy.client.mobile.components.FilledButton
 import media.watchmy.client.mobile.components.GoldTextButton
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.components.TonalButton
+import media.watchmy.client.mobile.components.WithName
 import media.watchmy.client.model.LIVE_QUALITIES
 import media.watchmy.client.model.LiveCastPhase
 import media.watchmy.client.model.LiveCastState
@@ -52,8 +52,9 @@ import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.ChannelLogo
 import media.watchmy.client.ui.components.WmmIcons
+import media.watchmy.client.ui.components.LiveMark
 
-/** The status line, Ch− / play-pause / Ch+, and LIVE or Go live with the pause note. */
+/** The status line, Channel down / play-pause / Channel up, and the Live mark or Go live with the pause note. */
 @Composable
 internal fun RemoteButtons(state: LiveCastState, channel: LiveChannel, channels: List<LiveChannel>, device: String, actions: RemoteActions, modifier: Modifier = Modifier, numbers: (LiveChannel?, Boolean) -> String = { c, _ -> c?.number.orEmpty() }) {
     val playing = state.phase == LiveCastPhase.Playing || state.phase == LiveCastPhase.Paused
@@ -61,21 +62,23 @@ internal fun RemoteButtons(state: LiveCastState, channel: LiveChannel, channels:
     Column(modifier.padding(top = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state.phase == LiveCastPhase.Tuning) CircularProgressIndicator(Modifier.size(18.dp), color = WmmColors.Accent, strokeWidth = 2.dp)
-            else Icon(PhoneIcons.Cast, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(18.dp))
+            else Icon(WmmIcons.Cast, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(18.dp))
             Text(castStatusLine(state, device), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
         if (playing) {
             val previous = liveChannelAfter(channels, channel.id, -1)
             val next = liveChannelAfter(channels, channel.id, 1)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                StepButton(PhoneIcons.ChannelDown, numbers(previous, false), "Channel down on the TV, ${previous?.number.orEmpty()} ${previous?.name.orEmpty()}", previous != null) { actions.onStep(-1) }
-                IconButton(
-                    onClick = actions.onToggle, modifier = Modifier.size(64.dp),
-                    colors = IconButtonDefaults.iconButtonColors(containerColor = Color.White, contentColor = WmmColors.Ground),
-                ) {
-                    Icon(if (paused) WmmIcons.Play else WmmIcons.Pause, contentDescription = if (paused) "Play on the TV" else "Pause the TV", modifier = Modifier.size(32.dp))
+                StepButton(WmmIcons.ChannelDown, numbers(previous, false), "Channel down on the TV, ${previous?.number.orEmpty()} ${previous?.name.orEmpty()}", previous != null) { actions.onStep(-1) }
+                WithName(if (paused) "Play on the TV" else "Pause the TV") {
+                    IconButton(
+                        onClick = actions.onToggle, modifier = Modifier.size(64.dp),
+                        colors = IconButtonDefaults.iconButtonColors(containerColor = Color.White, contentColor = WmmColors.Ground),
+                    ) {
+                        Icon(if (paused) WmmIcons.Play else WmmIcons.Pause, contentDescription = if (paused) "Play on the TV" else "Pause the TV", modifier = Modifier.size(32.dp))
+                    }
                 }
-                StepButton(PhoneIcons.ChannelUp, numbers(next, true), "Channel up on the TV, ${next?.number.orEmpty()} ${next?.name.orEmpty()}", next != null) { actions.onStep(1) }
+                StepButton(WmmIcons.ChannelUp, numbers(next, true), "Channel up on the TV, ${next?.number.orEmpty()} ${next?.name.orEmpty()}", next != null) { actions.onStep(1) }
             }
             if (paused) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -88,7 +91,7 @@ internal fun RemoteButtons(state: LiveCastState, channel: LiveChannel, channels:
                     Text("Paused on the TV · the tuner goes back in ${castPauseMinutes(state)} min", color = WmmColors.TextSoft, fontSize = 12.sp)
                 }
             } else if (state.atLiveEdge) {
-                LivePill()
+                LiveMark()
             } else {
                 TextButton(onClick = actions.onLive) { Text("Go live", color = WmmColors.Accent) }
             }
@@ -107,22 +110,18 @@ private fun StepButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 }
 
 @Composable
-private fun LivePill(modifier: Modifier = Modifier) {
-    Row(modifier.background(Color(0xFFB42318), RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.size(6.dp).background(Color.White, CircleShape))
-        Text("LIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
 internal fun CastBadge(state: LiveCastState, modifier: Modifier = Modifier) {
-    val red = state.phase == LiveCastPhase.Playing
+    // Playing live is the Live mark; the other states are grey words in the same shape.
+    if (state.phase == LiveCastPhase.Playing) {
+        LiveMark(modifier)
+        return
+    }
     Row(
-        modifier.background(if (red) Color(0xFFB42318) else WmmColors.Line2, RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+        modifier.background(WmmColors.Line2, RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Box(Modifier.size(6.dp).background(if (red) Color.White else WmmColors.TextSoft, CircleShape))
-        Text(castBadge(state), color = if (red) Color.White else WmmColors.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.size(6.dp).background(WmmColors.TextSoft, CircleShape))
+        Text(castBadge(state), color = WmmColors.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -154,7 +153,7 @@ internal fun RemoteProblem(state: LiveCastState, channel: LiveChannel, problem: 
         Text(problem.body, color = WmmColors.TextMuted, fontSize = 14.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (problem.retry) FilledButton("Try again", actions.onRetry)
-            if (problem.here) FilledButton("Watch on ${thisDevice(tablet)}", actions.onWatchHere, icon = PhoneIcons.LiveTV)
+            if (problem.here) FilledButton("Watch on ${thisDevice(tablet)}", actions.onWatchHere, icon = WmmIcons.LiveTv)
             if (problem.guide) TonalButton("Guide", actions.onGuide)
             GoldTextButton("Stop casting", actions.onStop)
         }

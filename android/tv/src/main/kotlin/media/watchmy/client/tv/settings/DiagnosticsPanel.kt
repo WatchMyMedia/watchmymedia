@@ -41,6 +41,7 @@ import media.watchmy.client.model.detail
 import media.watchmy.client.model.diagnosticsText
 import media.watchmy.client.model.headline
 import media.watchmy.client.model.whenLabel
+import media.watchmy.client.tv.components.BackClosesHint
 import media.watchmy.client.tv.components.InitialFocus
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonStyle
@@ -110,7 +111,7 @@ internal fun DiagnosticsPanel(diagnostics: Diagnostics, app: String, onDismiss: 
                         Text("On the clipboard as plain text", style = inter(18.sp), color = WmmColors.TextSoft, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                 }
-                Text("Back closes this panel.", style = inter(17.sp), color = WmmColors.TextFaint)
+                BackClosesHint()
             }
         }
         InitialFocus(copy)

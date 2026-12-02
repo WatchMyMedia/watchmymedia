@@ -68,6 +68,7 @@ import media.watchmy.client.ui.components.ProgrammePicture
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
 import media.watchmy.client.ui.components.rememberLiveNow
+import media.watchmy.client.mobile.components.WithName
 
 /**
  * LiveSearch on the phone: Search listings from the Live TV top bar, What is
@@ -87,7 +88,7 @@ fun LiveSearchScreen(onBack: () -> Unit, onWatch: (LiveChannel) -> Unit, onOpen:
     LaunchedEffect(Unit) { if (state.query.isEmpty()) runCatching { focus.requestFocus() } }
     Column(modifier.fillMaxSize().background(WmmColors.Ground)) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(WmmIcons.Back, contentDescription = "Back to the guide", tint = WmmColors.Text) }
+            WithName("Back to the guide") { IconButton(onClick = onBack) { Icon(WmmIcons.Back, contentDescription = "Back to the guide", tint = WmmColors.Text) } }
             SearchField(state.query, model::search, model::clear, Modifier.weight(1f).focusRequester(focus))
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -113,7 +114,7 @@ internal fun LiveSearchPanel(onClose: () -> Unit, onWatch: (LiveChannel) -> Unit
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Search listings", color = WmmColors.Text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.weight(1f).semantics { heading() })
-            IconButton(onClick = onClose) { Icon(WmmIcons.Close, contentDescription = "Close search", tint = WmmColors.Text) }
+            WithName("Close search") { IconButton(onClick = onClose) { Icon(WmmIcons.Close, contentDescription = "Close search", tint = WmmColors.Text) } }
         }
         SearchField(state.query, model::search, model::clear, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp))
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -134,7 +135,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, onClear: () ->
         placeholder = { Text("Search listings") },
         leadingIcon = { Icon(WmmIcons.Search, contentDescription = null) },
         trailingIcon = if (query.isNotEmpty()) {
-            { IconButton(onClick = onClear) { Icon(WmmIcons.Close, contentDescription = "Clear") } }
+            { WithName("Clear") { IconButton(onClick = onClear) { Icon(WmmIcons.Close, contentDescription = "Clear") } } }
         } else null,
         singleLine = true,
         modifier = modifier.semantics { contentDescription = "Search listings" },
@@ -235,7 +236,7 @@ private fun ResultRow(
             when {
                 airing -> FilledButton(watchLabel(hit.channel, castDevice), { onWatch(hit.channel) }, Modifier.watchDescription(hit.channel, castDevice), icon = WmmIcons.Play, enabled = hit.channel.available)
                 state.reminderFor(hit) != null -> ReminderSetButton(hit.reminderSetLabel(), { onToggle(hit) }, small = wide)
-                state.canRemind(hit) -> TonalButton("Remind me", { onToggle(hit) }, icon = WmmIcons.Bell, compact = true, modifier = Modifier.semantics { contentDescription = hit.remindLabel(now, format) })
+                state.canRemind(hit) -> TonalButton("Remind me", { onToggle(hit) }, icon = WmmIcons.RemindMe, compact = true, modifier = Modifier.semantics { contentDescription = hit.remindLabel(now, format) })
             }
         }
     }

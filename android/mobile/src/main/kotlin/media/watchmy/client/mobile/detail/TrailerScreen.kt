@@ -255,7 +255,7 @@ private fun TrailerMessage(title: String, body: String, action: String?, externa
         Icon(WmmIcons.Question, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(32.dp))
         Text(title, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = WmmColors.Text, textAlign = TextAlign.Center), modifier = Modifier.padding(top = 4.dp))
         Text(body, style = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 21.sp, color = WmmColors.TextSoft, textAlign = TextAlign.Center))
-        if (action != null) TonalButton(action, onAction, Modifier.padding(top = 8.dp), icon = if (external) WmmIcons.External else null)
+        if (action != null) TonalButton(action, onAction, Modifier.padding(top = 8.dp), icon = if (external) WmmIcons.OpensElsewhere else null)
     }
 }
 

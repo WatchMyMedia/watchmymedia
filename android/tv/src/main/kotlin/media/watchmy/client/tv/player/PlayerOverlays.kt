@@ -70,7 +70,7 @@ import media.watchmy.client.ui.components.rememberLiveClockFormat
 @Composable
 internal fun SkipButton(prompt: SkipPrompt, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val fill by animateFloatAsState(prompt.autoProgress ?: 0f, tween(250, easing = LinearEasing), label = "skip fill")
-    ControlButton(onClick, modifier, icon = PlayerIcons.SkipAhead, text = sentenceCase(prompt.label), iconAfter = true, fill = { fill })
+    ControlButton(onClick, modifier, icon = WmmIcons.Skip, text = sentenceCase(prompt.label), iconAfter = true, fill = { fill })
 }
 
 /**
@@ -229,7 +229,7 @@ internal fun AutoNote(text: String, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(PlayerIcons.Signal, null, Modifier.size(30.dp), tint = WmmColors.Accent)
+        Icon(WmmIcons.Signal, null, Modifier.size(30.dp), tint = WmmColors.Accent)
         Text(text, style = TvType.Second.copy(fontWeight = FontWeight.Medium), color = WmmColors.Text)
     }
 }

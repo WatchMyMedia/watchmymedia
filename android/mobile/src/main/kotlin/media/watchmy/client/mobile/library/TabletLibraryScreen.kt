@@ -82,6 +82,10 @@ import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.TabletLayout
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.open
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.Icon
+import media.watchmy.client.ui.components.WmmIcons
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -123,7 +127,10 @@ internal fun TabletLibraryScreen(
             }
             var sortOpen by remember { mutableStateOf(false) }
             Box {
-                TextButton(onClick = { sortOpen = true }) { Text("${state.choices.sort.label} ▾", color = WmmColors.Accent) }
+                TextButton(onClick = { sortOpen = true }) {
+                    Text(state.choices.sort.label, color = WmmColors.Accent)
+                    Icon(WmmIcons.Expand, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+                }
                 DropdownMenu(sortOpen, { sortOpen = false }, containerColor = WmmColors.Surface3) {
                     sortOptions(type).forEach { sort -> MenuChoice(sort.label, state.choices.sort == sort) { sortOpen = false; vm.setSort(sort) } }
                 }
@@ -211,9 +218,14 @@ private fun FilterPanel(state: LibraryViewModel.State, vm: LibraryViewModel, typ
             }
         }
         items(state.genres, key = { it }) { genre ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = state.choices.genre == genre, onCheckedChange = { vm.setGenre(genre) })
-                TextButton(onClick = { vm.setGenre(genre) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) { Text(genre, color = WmmColors.Text, modifier = Modifier.fillMaxWidth()) }
+            // The box and its word are one control: a press on either ticks it, and TalkBack reads them together.
+            val chosen = state.choices.genre == genre
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = chosen, role = Role.Checkbox, onValueChange = { vm.setGenre(genre) }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = chosen, onCheckedChange = null, modifier = Modifier.padding(horizontal = 12.dp))
+                Text(genre, color = WmmColors.Text, modifier = Modifier.weight(1f))
                 state.genreCounts[genre]?.let { Text(it.toString(), color = WmmColors.TextMuted, fontSize = 12.sp) }
             }
         }

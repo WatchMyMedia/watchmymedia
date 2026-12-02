@@ -291,7 +291,7 @@ class LiveTVScreenTest {
         var exits = 0
         showPlayer(controller, exit = { exits++ })
         compose.runOnIdle { controller.state.value = controller.state.value.copy(status = PlayerStatus.Error, error = "All tuners are in use. Try again when a tuner is free.") }
-        compose.onNodeWithText("Tune again").assertIsFocused().performClick()
+        compose.onNodeWithText("Try again").assertIsFocused().performClick()
         assertTrue(controller.retries > 0)
         compose.onNode(hasText("Pause") and hasClickAction()).assertIsFocused()
         native(AndroidKey.KEYCODE_MEDIA_STOP)

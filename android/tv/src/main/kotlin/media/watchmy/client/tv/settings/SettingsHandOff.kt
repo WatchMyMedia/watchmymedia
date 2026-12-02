@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import media.watchmy.client.model.displayAddress
-import media.watchmy.client.tv.components.BackClosesNote
+import media.watchmy.client.tv.components.BackClosesHint
 import media.watchmy.client.tv.components.QrCode
 import media.watchmy.client.tv.components.TextBright
 import media.watchmy.client.tv.components.TvDialog
@@ -71,7 +71,7 @@ internal fun ChangePasswordPanel(url: String, onDismiss: () -> Unit) {
                     color = WmmColors.TextMuted,
                 )
                 Box(Modifier.weight(1f))
-                BackClosesNote()
+                BackClosesHint(Modifier.padding(horizontal = 24.dp))
             }
         }
     }

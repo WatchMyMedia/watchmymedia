@@ -302,7 +302,7 @@ private fun MovieDetail.viewerFacts(): List<Fact> = buildList {
     contentRating?.takeIf { it.isNotBlank() }?.let { add(Fact.Tag(it)) }
     runtimeMs?.let { add(Fact.Words(formatDuration(it), bold = true)) }
     genres.firstOrNull()?.let { add(Fact.Words(it)) }
-    formatRating(rating)?.let { add(Fact.Words(it)) }
+    formatRating(rating)?.let { add(Fact.Score(it)) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -408,12 +408,12 @@ private fun Header(
                 val playLabel = copies.resumeLabel(copies.all.firstOrNull()?.registeredId) ?: movie.mainLabel()
                 TvButton(playLabel, { play(null) }, Modifier.button("play"), style = TvButtonStyle.Primary, icon = WmmIcons.Play, growFrom = first)
                 // On two servers or more: the copy Play uses, which opens the versions grouped by server.
-                copies.buttonLabel()?.takeIf { copies.several }?.let { label -> TvButton(label, onChooser, Modifier.button("copy"), icon = WmmIcons.ChevronDown) }
-                if (partway != null) TvButton("From the start", { play(0) }, Modifier.button("start"))
+                copies.buttonLabel()?.takeIf { copies.several }?.let { label -> TvButton(label, onChooser, Modifier.button("copy"), icon = WmmIcons.Expand) }
+                if (partway != null) TvButton("From the start", { play(0) }, Modifier.button("start"), icon = WmmIcons.FromTheStart)
             }
             if (trailer != null) TrailerButton(handOff = trailer is Trailer.YouTube && !trailerInApp, onTrailer, Modifier.button("trailer"))
             WatchlistButtonTv(movie.watchlistTitle(), movie.watchlists, Modifier.button("watchlist"))
-            TvButton("More", onMore, Modifier.button("more"))
+            TvButton("More", onMore, Modifier.button("more"), icon = WmmIcons.MoreInRow)
         }
         // "In 4K with Dolby Vision and 7.1 sound": one quiet line under the buttons, below Trailer's
         // "Opens the YouTube app" when that shows; the formats are in More › File details.
@@ -433,7 +433,7 @@ private fun Header(
 @Composable
 private fun TrailerButton(handOff: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box {
-        TvButton(TrailerText.BUTTON, onClick, modifier, icon = WmmIcons.Clapper)
+        TvButton(TrailerText.BUTTON, onClick, modifier, icon = WmmIcons.Trailer)
         if (handOff) {
             Text(
                 TrailerText.OPENS_YOUTUBE,

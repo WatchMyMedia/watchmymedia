@@ -124,7 +124,7 @@ import media.watchmy.client.presentation.settings.NotificationsViewModel
 import media.watchmy.client.tv.navigation.TvRoutes
 import media.watchmy.client.presentation.settings.SettingKey
 import media.watchmy.client.presentation.settings.SettingsViewModel
-import media.watchmy.client.tv.components.BackClosesNote
+import media.watchmy.client.tv.components.BackClosesHint
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.FocusMemory
 import media.watchmy.client.tv.components.FocusableBox
@@ -496,7 +496,7 @@ fun SettingsScreen(
             onDismiss = { overlay = null },
             footer = {
                 Box(Modifier.weight(1f))
-                BackClosesNote()
+                BackClosesHint(Modifier.padding(horizontal = 24.dp))
             },
         )
         Overlay.SubtitleChoice -> OptionsDialog(
@@ -510,7 +510,7 @@ fun SettingsScreen(
             footer = {
                 Text("A track you choose in the player always wins.", style = inter(17.sp, lineHeight = 25.sp), color = WmmColors.TextMuted, modifier = Modifier.padding(horizontal = 18.dp))
                 Box(Modifier.weight(1f))
-                BackClosesNote()
+                BackClosesHint(Modifier.padding(horizontal = 24.dp))
             },
         )
         Overlay.AddLanguage -> {
@@ -554,7 +554,7 @@ fun SettingsScreen(
             footer = {
                 SubtitlePreview(state.device.subtitleSize, Modifier.padding(top = 8.dp))
                 Box(Modifier.weight(1f))
-                BackClosesNote()
+                BackClosesHint(Modifier.padding(horizontal = 24.dp))
             },
         )
         Overlay.DialogueBoost, Overlay.ReduceLoudSounds -> {
@@ -574,7 +574,7 @@ fun SettingsScreen(
                 footer = {
                     Note(SOUND_NOTE)
                     Box(Modifier.weight(1f))
-                    BackClosesNote()
+                    BackClosesHint(Modifier.padding(horizontal = 24.dp))
                 },
             )
         }
@@ -597,7 +597,7 @@ fun SettingsScreen(
                 footer = {
                     SubtitlePreview(peek, Modifier.padding(top = 8.dp))
                     Note(SUBTITLE_SIZE_PICTURE_NOTE, Modifier.padding(top = 10.dp))
-                    BackClosesNote(Modifier.padding(top = 12.dp))
+                    BackClosesHint(Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp))
                 },
             )
         }
@@ -617,7 +617,7 @@ fun SettingsScreen(
             footer = {
                 Note(SKIP_SEEK_NOTE)
                 Box(Modifier.weight(1f))
-                BackClosesNote()
+                BackClosesHint(Modifier.padding(horizontal = 24.dp))
             },
         )
         Overlay.DeviceName -> KeyboardDialog(
@@ -646,7 +646,7 @@ fun SettingsScreen(
             footer = {
                 Text("How long before a programme starts. $LIVE_REMINDERS_NOTE_TV", style = inter(17.sp, lineHeight = 25.sp), color = WmmColors.TextMuted, modifier = Modifier.padding(horizontal = 18.dp))
                 Box(Modifier.weight(1f))
-                BackClosesNote()
+                BackClosesHint(Modifier.padding(horizontal = 24.dp))
             },
         )
         Overlay.ChangePassword -> server?.let { ChangePasswordPanel(accountSettingsUrl(it.baseUrl), onDismiss = { overlay = null }) }
@@ -760,7 +760,7 @@ fun SettingsScreen(
                     onDismiss = { overlay = null },
                     footer = {
                         Box(Modifier.weight(1f))
-                        BackClosesNote()
+                        BackClosesHint(Modifier.padding(horizontal = 24.dp))
                     },
                 )
             }

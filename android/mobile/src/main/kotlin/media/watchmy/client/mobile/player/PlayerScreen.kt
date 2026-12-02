@@ -67,7 +67,6 @@ import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPresentationState
 import kotlinx.coroutines.delay
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.model.CastState
 import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.PlayRequest
@@ -86,6 +85,7 @@ import media.watchmy.client.ui.components.at
 import media.watchmy.client.ui.components.playerSubtitleSize
 import media.watchmy.client.ui.components.rememberSystemCaptionLook
 import media.watchmy.client.ui.rememberTabletLayout
+import media.watchmy.client.ui.components.WmmIcons
 
 /**
  * The phone player: landscape, full screen, touch controls over the video,
@@ -611,7 +611,7 @@ private fun VideoLayer(
 @Composable
 private fun PlayingOn(device: String, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(PhoneIcons.Cast, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(20.dp))
+        Icon(WmmIcons.Cast, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(20.dp))
         Text("Playing on $device", style = PlayerType.Subtitle.copy(color = WmmColors.Text), maxLines = 1)
     }
 }

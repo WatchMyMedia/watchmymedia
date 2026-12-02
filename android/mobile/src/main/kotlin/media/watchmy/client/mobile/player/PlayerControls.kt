@@ -52,6 +52,11 @@ import media.watchmy.client.model.episodeCode
 import media.watchmy.client.model.tracks
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
+import media.watchmy.client.mobile.components.WithName
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 
 /** What the touch controls can ask of the player screen. */
 internal class ControlsActions(
@@ -117,13 +122,21 @@ internal fun PlayerControls(
     }
 }
 
-/** A recording still recording: the Recording label, and Go to now while the play is more than 10 s behind what has recorded. */
+/** A recording still recording: the Recording mark, and Go live while the play is more than 10 s behind what has recorded. */
 @Composable
 private fun GrowingRecording(progress: () -> PlaybackProgress, onSeekTo: (Long) -> Unit, modifier: Modifier = Modifier) {
     val behind by remember(progress) { derivedStateOf { progress().behindRecording() } }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text("● Recording", color = WmmColors.Error, fontWeight = FontWeight.Bold)
-        if (behind) androidx.compose.material3.TextButton(onClick = { onSeekTo(progress().recordingEdgeMs()) }) { Text("Go to now", color = WmmColors.Accent) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(WmmIcons.Record, contentDescription = null, tint = WmmColors.Error, modifier = Modifier.size(14.dp))
+            Text("Recording", color = WmmColors.Error, fontWeight = FontWeight.Bold)
+        }
+        if (behind) {
+            androidx.compose.material3.TextButton(onClick = { onSeekTo(progress().recordingEdgeMs()) }) {
+                Icon(WmmIcons.GoLive, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.padding(end = 6.dp).size(18.dp))
+                Text("Go live", color = WmmColors.Accent)
+            }
+        }
     }
 }
 
@@ -141,12 +154,12 @@ private fun BoxScope.TopBar(title: String, subtitle: String?, chip: String?, rot
         }
         chip?.let { StreamChip(it, Modifier.padding(end = 6.dp)) }
         actions.onToggleFill?.let { FillButton(filled, it) }
-        actions.onPictureInPicture?.let { RoundButton(PlayerIcons.PictureInPicture, "Picture in picture", it, iconSize = 22.dp) }
+        actions.onPictureInPicture?.let { RoundButton(WmmIcons.PictureInPicture, "Picture in picture", it, iconSize = 22.dp) }
         if (canCast) CastButton(overArt = true)
         // A remote follows the phone's own rotation; a large screen on Android 16 turns as the system says.
         if (!remote && rotationLockWorks) {
             RoundButton(
-                PlayerIcons.Lock,
+                WmmIcons.Locked,
                 if (rotationLocked) "Unlock rotation" else "Lock rotation",
                 actions.onToggleRotationLock,
                 iconSize = 22.dp,
@@ -191,11 +204,11 @@ private fun FillButton(filled: Boolean, onToggle: () -> Unit) {
 @Composable
 private fun Transport(status: PlayerStatus, actions: ControlsActions, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(56.dp)) {
-        RoundButton(PlayerIcons.Replay, "Back 10 seconds", { actions.onSeekBy(-DoubleTapSeek.STEP_MS) }, size = 56.dp, iconSize = 30.dp, background = Color.Black.copy(alpha = 0.35f))
+        RoundButton(WmmIcons.Back10, "Back 10 seconds", { actions.onSeekBy(-DoubleTapSeek.STEP_MS) }, size = 56.dp, iconSize = 30.dp, background = Color.Black.copy(alpha = 0.35f))
         Box(contentAlignment = Alignment.Center) {
             val playing = status == PlayerStatus.Playing || status == PlayerStatus.Buffering || status == PlayerStatus.Loading
             RoundButton(
-                if (playing) PlayerIcons.Pause else WmmIcons.Play,
+                if (playing) WmmIcons.Pause else WmmIcons.Play,
                 if (playing) "Pause" else "Play",
                 actions.onTogglePlay,
                 size = 72.dp,
@@ -207,14 +220,15 @@ private fun Transport(status: PlayerStatus, actions: ControlsActions, modifier: 
                 CircularProgressIndicator(Modifier.size(84.dp), color = WmmColors.Accent, strokeWidth = 3.dp, trackColor = Color.Transparent)
             }
         }
-        RoundButton(PlayerIcons.Forward, "Forward 10 seconds", { actions.onSeekBy(DoubleTapSeek.STEP_MS) }, size = 56.dp, iconSize = 30.dp, background = Color.Black.copy(alpha = 0.35f))
+        RoundButton(WmmIcons.Forward10, "Forward 10 seconds", { actions.onSeekBy(DoubleTapSeek.STEP_MS) }, size = 56.dp, iconSize = 30.dp, background = Color.Black.copy(alpha = 0.35f))
     }
 }
 
 @Composable
 private fun BoxScope.BottomBar(state: PlayerUiState, actions: ControlsActions) {
-    // A phone held upright (the remote while casting) has no room for the
-    // pickers' labels: icons there, labels from 600 dp.
+    // A phone held upright (the remote while casting) has room for the
+    // pickers' words but not their values, which show from 600 dp. Next
+    // episode is its picture alone there, with its name on a long press.
     val width = LocalConfiguration.current.screenWidthDp
     val narrow = width < 600
     val showDetail = actions.onEpisodes == null || width >= 1000
@@ -224,38 +238,64 @@ private fun BoxScope.BottomBar(state: PlayerUiState, actions: ControlsActions) {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (narrow) {
-            RoundButton(PlayerIcons.Audio, "Audio: ${currentAudio(state.tracks) ?: "default"}", { actions.onPicker(PickerTab.Audio) }, size = 44.dp, iconSize = 22.dp)
-            RoundButton(PlayerIcons.Captions, "Subtitles: ${currentSubtitle(state.tracks)}", { actions.onPicker(PickerTab.Subtitles) }, size = 44.dp, iconSize = 22.dp)
-            if (!state.isOffline) RoundButton(PlayerIcons.Quality, "Quality: ${qualitySummary(state.tracks)}", { actions.onPicker(PickerTab.Quality) }, size = 44.dp, iconSize = 22.dp)
+            val pickers = listOfNotNull("Audio", "Subtitles", "Quality".takeIf { !state.isOffline })
+            // The pictures give way on the narrowest phones, so the words always fit whole.
+            val pictures = picturesFit(pickers, room = width.dp - 24.dp - (if (state.nextEpisode != null) 52.dp else 0.dp))
+            BarButton(WmmIcons.Audio, "Audio", null, picture = pictures, spoken = currentAudio(state.tracks) ?: "default") { actions.onPicker(PickerTab.Audio) }
+            BarButton(WmmIcons.Subtitles, "Subtitles", null, picture = pictures, spoken = currentSubtitle(state.tracks)) { actions.onPicker(PickerTab.Subtitles) }
+            if (!state.isOffline) BarButton(WmmIcons.Quality, "Quality", null, picture = pictures, spoken = qualitySummary(state.tracks)) { actions.onPicker(PickerTab.Quality) }
         } else {
-            BarButton(PlayerIcons.Audio, "Audio", if (showDetail) currentAudio(state.tracks) else null) { actions.onPicker(PickerTab.Audio) }
-            BarButton(PlayerIcons.Captions, "Subtitles", if (showDetail) currentSubtitle(state.tracks) else null) { actions.onPicker(PickerTab.Subtitles) }
-            if (!state.isOffline) BarButton(PlayerIcons.Quality, "Quality", if (showDetail) qualitySummary(state.tracks) else null) { actions.onPicker(PickerTab.Quality) }
+            BarButton(WmmIcons.Audio, "Audio", if (showDetail) currentAudio(state.tracks) else null, spoken = currentAudio(state.tracks)) { actions.onPicker(PickerTab.Audio) }
+            BarButton(WmmIcons.Subtitles, "Subtitles", if (showDetail) currentSubtitle(state.tracks) else null, spoken = currentSubtitle(state.tracks)) { actions.onPicker(PickerTab.Subtitles) }
+            if (!state.isOffline) BarButton(WmmIcons.Quality, "Quality", if (showDetail) qualitySummary(state.tracks) else null, spoken = qualitySummary(state.tracks)) { actions.onPicker(PickerTab.Quality) }
         }
         Spacer(Modifier.weight(1f))
-        actions.onEpisodes?.let { BarButton(WmmIcons.Tv, "Episodes", null, it) }
+        actions.onEpisodes?.let { BarButton(WmmIcons.Episodes, "Episodes", null, onClick = it) }
         state.nextEpisode?.let { next ->
             val code = episodeCode(next.season, next.episode)
             val countdown = state.upNext?.countdownMs
-            BarButton(PlayerIcons.SkipNext, "Next episode", if (actions.onEpisodes != null && width in 600..999) null else countdown?.let { "$code · in ${countdownSeconds(it)}" } ?: code, actions.onPlayNext)
+            if (narrow) {
+                RoundButton(WmmIcons.Next, "Next episode, $code", actions.onPlayNext, size = 48.dp, iconSize = 22.dp)
+            } else {
+                BarButton(WmmIcons.Next, "Next episode", if (actions.onEpisodes != null && width in 600..999) null else countdown?.let { "$code · in ${countdownSeconds(it)}" } ?: code, onClick = actions.onPlayNext)
+            }
         }
     }
 }
 
+/** Whether [labels], each a [BarButton] with its picture, fit side by side in [room]. */
 @Composable
-private fun BarButton(icon: ImageVector, label: String, detail: String?, onClick: () -> Unit) {
+private fun picturesFit(labels: List<String>, room: Dp): Boolean {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(labels, room, density) {
+        val words = labels.sumOf { measurer.measure(it, PlayerType.Button, maxLines = 1).size.width }
+        with(density) { words.toDp() } + (24.dp + 26.dp) * labels.size + 4.dp * (labels.size - 1).coerceAtLeast(0) <= room
+    }
+}
+
+/**
+ * A word button along the foot of the player: its picture (unless [picture]
+ * is off, where the words need the room), its [label] and, from 600 dp, its
+ * [detail] ("English"). Where the detail isn't shown, TalkBack still says it
+ * ([spoken]).
+ */
+@Composable
+private fun BarButton(icon: ImageVector, label: String, detail: String?, picture: Boolean = true, spoken: String? = null, onClick: () -> Unit) {
     Row(
-        Modifier.heightIn(min = if (LocalConfiguration.current.smallestScreenWidthDp >= 600) 48.dp else 40.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        Modifier.heightIn(min = if (LocalConfiguration.current.smallestScreenWidthDp >= 600) 48.dp else 40.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = onClick)
+            .then(if (spoken != null && detail == null) Modifier.semantics(mergeDescendants = true) { stateDescription = spoken } else Modifier)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = WmmColors.Text, modifier = Modifier.size(20.dp))
+        if (picture) Icon(icon, contentDescription = null, tint = WmmColors.Text, modifier = Modifier.size(20.dp))
         Text(label, style = PlayerType.Button, maxLines = 1)
         detail?.let { Text(it, style = PlayerType.ButtonDetail, maxLines = 1) }
     }
 }
 
-/** A round icon button: 48 dp and clear by default, as along the top of the controls. */
+/** A round icon button: 48 dp and clear by default, as along the top of the controls. A long press shows its name. */
 @Composable
 internal fun RoundButton(
     icon: ImageVector,
@@ -266,10 +306,12 @@ internal fun RoundButton(
     background: Color = Color.Transparent,
     tint: Color = WmmColors.Text,
 ) {
-    Box(
-        Modifier.size(size).clip(CircleShape).background(background).clickable(role = Role.Button, onClickLabel = contentDescription, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
+    WithName(contentDescription) {
+        Box(
+            Modifier.size(size).clip(CircleShape).background(background).clickable(role = Role.Button, onClickLabel = contentDescription, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
+        }
     }
 }

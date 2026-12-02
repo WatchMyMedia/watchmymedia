@@ -65,7 +65,6 @@ import media.watchmy.client.mobile.components.GoldTextButton
 import media.watchmy.client.mobile.components.IconTile
 import media.watchmy.client.mobile.components.MainTopBar
 import media.watchmy.client.mobile.components.MobileTab
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.components.openServerPage
 import media.watchmy.client.mobile.live.rememberReminderSettings
 import media.watchmy.client.mobile.navigation.MobileRoutes
@@ -407,15 +406,15 @@ private fun myRequests(): Load<List<MediaRequest>> {
 
 private val SettingsGroup.icon: ImageVector
     get() = when (this) {
-        SettingsGroup.Playback -> WmmIcons.Play
-        SettingsGroup.Languages -> WmmIcons.Subtitles
-        SettingsGroup.Downloads -> PhoneIcons.Downloads
-        SettingsGroup.HomeRows -> PhoneIcons.Lines
-        SettingsGroup.Notifications -> WmmIcons.Bell
-        SettingsGroup.Account -> WmmIcons.Person
-        SettingsGroup.Requests -> WmmIcons.ListBullets
+        SettingsGroup.Playback -> WmmIcons.Playback
+        SettingsGroup.Languages -> WmmIcons.Languages
+        SettingsGroup.Downloads -> WmmIcons.Download
+        SettingsGroup.HomeRows -> WmmIcons.HomeRows
+        SettingsGroup.Notifications -> WmmIcons.Notifications
+        SettingsGroup.Account -> WmmIcons.Account
+        SettingsGroup.Requests -> WmmIcons.Requests
         SettingsGroup.About -> WmmIcons.Info
-        SettingsGroup.Inbox -> WmmIcons.Tray
+        SettingsGroup.Inbox -> WmmIcons.Requests
         SettingsGroup.ServerSettings -> WmmIcons.Server
     }
 
@@ -554,10 +553,10 @@ private fun PhoneGroupRow(row: GroupRow, name: AnnotatedString?, line: Annotated
 @Composable
 private fun GroupTrailing(row: GroupRow) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (row.warn) Icon(WmmIcons.Alert, contentDescription = "Needs attention", tint = WmmColors.Warn, modifier = Modifier.size(18.dp))
+        if (row.warn) Icon(WmmIcons.Warning, contentDescription = "Needs attention", tint = WmmColors.Warn, modifier = Modifier.size(18.dp))
         if (row.count != null) Count(row.count)
         Icon(
-            if (row.group == SettingsGroup.ServerSettings) PhoneIcons.External else WmmIcons.ChevronRight,
+            if (row.group == SettingsGroup.ServerSettings) WmmIcons.OpensElsewhere else WmmIcons.Opens,
             contentDescription = null,
             tint = WmmColors.TextMuted,
             modifier = Modifier.size(if (row.group == SettingsGroup.ServerSettings) 18.dp else 22.dp),
@@ -652,7 +651,7 @@ private fun TabletSettings(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(WmmIcons.ChevronLeft, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(20.dp))
+                        Icon(WmmIcons.Back, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(20.dp))
                         Text(up, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = WmmColors.TextSoft))
                     }
                 }
@@ -701,8 +700,8 @@ private fun TabletMatches(
 }
 
 /**
- * A group in the tablet's list (`.gi`): its name, and its value at the
- * right. While filtering, [name] has the typed letters marked and [line],
+ * A group in the tablet's list (`.gi`): its picture in a tile, as on the
+ * phone, its name, and its value at the right. While filtering, [name] has the typed letters marked and [line],
  * the word it was found by, takes the value's place.
  */
 @Composable
@@ -715,6 +714,7 @@ private fun TabletGroupItem(row: GroupRow, selected: Boolean, onClick: () -> Uni
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        IconTile(row.group.icon, background = WmmColors.Surface2, tint = if (selected) WmmColors.Accent else WmmColors.TextSoft)
         Text(name ?: AnnotatedString(row.title), style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = if (selected) WmmColors.Accent else WmmColors.Text), maxLines = 1)
         Text(
             line ?: AnnotatedString(row.short.orEmpty()),
@@ -723,9 +723,9 @@ private fun TabletGroupItem(row: GroupRow, selected: Boolean, onClick: () -> Uni
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (row.warn) Icon(WmmIcons.Alert, contentDescription = "Needs attention", tint = WmmColors.Warn, modifier = Modifier.size(16.dp))
+        if (row.warn) Icon(WmmIcons.Warning, contentDescription = "Needs attention", tint = WmmColors.Warn, modifier = Modifier.size(16.dp))
         if (row.count != null) Count(row.count)
-        if (row.group == SettingsGroup.ServerSettings) Icon(PhoneIcons.External, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(16.dp))
+        if (row.group == SettingsGroup.ServerSettings) Icon(WmmIcons.OpensElsewhere, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(16.dp))
         else Spacer(Modifier.width(0.dp))
     }
 }

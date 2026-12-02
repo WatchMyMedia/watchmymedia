@@ -114,7 +114,7 @@ internal fun DownloadsPage(tablet: Boolean, onSpace: () -> Unit, modifier: Modif
         if (held > 0) {
             Rule(Modifier.padding(top = 4.dp))
             SettingAnchor(SettingsAnchor.REMOVE_DOWNLOADS) {
-                DangerRow("Remove all downloads…", WmmIcons.Trash, onClick = { dialog = DIALOG_REMOVE_ALL })
+                DangerRow("Remove all downloads…", WmmIcons.Delete, onClick = { dialog = DIALOG_REMOVE_ALL })
             }
         }
         FootNote("Downloads belong to your account on this $device. Signing out deletes them.", Modifier.padding(top = 6.dp), tablet = tablet)

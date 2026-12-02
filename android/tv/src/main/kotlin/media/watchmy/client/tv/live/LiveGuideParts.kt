@@ -61,6 +61,9 @@ import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.LiveProgress
 import media.watchmy.client.ui.components.ProgrammePicture
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.RemoteKey
 
 /** What a programme's choices panel can do. */
 internal enum class ChoiceKind { Remind, RecordEpisode, RecordSeries, Watch, Favourite }
@@ -181,7 +184,7 @@ internal fun TvGuideHero(
             if (programme == null) {
                 HeroTitle(channel.name)
                 Text(if (channel.available) "No listings · Plays live" else "Unavailable", style = TvType.Body, color = WmmColors.TextSoft)
-                if (channel.available) KeyHints(listOf(KeyHint("OK", "Watch ${channel.number}")), Modifier.padding(top = 6.dp))
+                if (channel.available) HintBar(listOf(KeyHint(RemoteKey.Ok, "Watch ${channel.number}")), Modifier.padding(top = 6.dp))
                 return@Column
             }
             HeroTitle(programme.title)
@@ -215,10 +218,10 @@ internal fun TvGuideHero(
                 programmeChoices(channel, programme, now, format, canRecord, state.personal, reminder, state.leadMinutes, state.isFavourite(channel), row?.programmes?.firstOrNull { it.airingAt(now) })
             } else listOf(ProgrammeChoice(ChoiceKind.Watch, "Watch", null))
             val hints = buildList {
-                add(KeyHint("OK", guideOkHint(choices, airing, channel.number)))
-                if (choices.size > 1 || !airing) add(KeyHint("Hold OK", "The same choices from any programme"))
+                add(KeyHint(RemoteKey.Ok, guideOkHint(choices, airing, channel.number)))
+                if (choices.size > 1 || !airing) add(KeyHint(RemoteKey.HoldOk, "The same choices from any programme"))
             }
-            KeyHints(hints, Modifier.padding(top = 6.dp))
+            HintBar(hints, Modifier.padding(top = 6.dp))
         }
     }
 }
@@ -314,7 +317,7 @@ internal fun TvProgrammeChoices(
             }
             recording.error?.let { Text(it, style = TvType.Second, color = WmmColors.Warn) }
             Spacer(Modifier.weight(1f))
-            KeyHints(listOf(KeyHint("Back", "The guide")))
+            HintBar(listOf(KeyHint(RemoteKey.Back, "The guide")))
         }
         InitialFocus(first)
     }

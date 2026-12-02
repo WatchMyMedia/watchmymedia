@@ -604,7 +604,7 @@ private val SkipTop = 720.dp
 private val UpNextShade = Color(0xE6070708)
 
 /**
- * The problem screen for [problem], with its buttons: Try now and Stop for
+ * The problem screen for [problem], with its buttons: Try again and Stop for
  * a lost server, which also tries again by itself after a wait that grows
  * with each try ([retries]); Try again and Back for a file that can't
  * play; Back for an admin's stop; Keep watching and Stop for Still watching.
@@ -634,7 +634,7 @@ private fun ProblemFor(
         }
     }
     val (note, buttons) = when (problem.kind) {
-        ProblemKind.Lost -> "Trying again in $countdown ${if (countdown == 1) "second" else "seconds"}." to listOf(ProblemButton("Try now", onRetry), ProblemButton("Stop", onLeave))
+        ProblemKind.Lost -> "Trying again in $countdown ${if (countdown == 1) "second" else "seconds"}." to listOf(ProblemButton("Try again", onRetry), ProblemButton("Stop", onLeave))
         ProblemKind.CantPlay -> problem.note to listOf(ProblemButton("Try again", onRetry), ProblemButton(back, onLeave))
         ProblemKind.Stopped -> problem.note to listOf(ProblemButton(back, onLeave))
         ProblemKind.StillWatching -> problem.note to listOf(ProblemButton("Keep watching", onKeepWatching), ProblemButton("Stop", onStopWatching))

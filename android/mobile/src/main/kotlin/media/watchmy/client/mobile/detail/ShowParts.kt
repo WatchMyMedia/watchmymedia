@@ -33,14 +33,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.model.seasonName
 import media.watchmy.client.model.EpisodeDetail
 import media.watchmy.client.model.SeasonDetail
 import media.watchmy.client.model.SeasonSummary
 import media.watchmy.client.model.ShowDetail
 import media.watchmy.client.model.formatDay
-import media.watchmy.client.model.formatRating
 import media.watchmy.client.model.monthDay
 import media.watchmy.client.model.plural
 import media.watchmy.client.model.downloadSeasonLine
@@ -50,6 +48,7 @@ import media.watchmy.client.presentation.downloads.DownloadsViewModel
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
+import media.watchmy.client.mobile.components.WithName
 
 // The show page's parts that are the phone's own wording and controls.
 
@@ -107,8 +106,10 @@ internal fun SeasonDownloadMenu(summary: SeasonSummary, season: SeasonDetail, do
     var menu by remember { mutableStateOf(false) }
     val name = seasonName(summary.number)
     Box {
-        IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
-            Icon(PhoneIcons.MoreVert, contentDescription = "$name options", tint = WmmColors.Text)
+        WithName("$name options") {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
+                Icon(WmmIcons.More, contentDescription = "$name options", tint = WmmColors.Text)
+            }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Color(0xFF1C1C1F), shape = RoundedCornerShape(12.dp)) {
             DropdownMenuItem(
@@ -148,7 +149,7 @@ internal fun ViewSnackbar(message: String?, onView: () -> Unit, onShown: () -> U
     }
 }
 
-/** "2022– · 3 seasons · 28 episodes", then "Drama, Crime · ★ 8.1". */
+/** "2022– · 3 seasons · 28 episodes", then "Drama, Crime"; the rating's star and number follow ([DetailFacts]). */
 internal fun showFacts(show: ShowDetail): List<String> {
     val seasons = show.seasons.count { it.number > 0 }
     val ended = show.status.isEnded()
@@ -157,7 +158,7 @@ internal fun showFacts(show: ShowDetail): List<String> {
         plural(seasons, "season").takeIf { seasons > 0 },
         plural(show.episodesOnDisk, "episode").takeIf { show.episodesOnDisk > 0 },
     ).joinToString(" · ")
-    val second = listOfNotNull(show.genres.take(2).joinToString(", ").ifEmpty { null }, show.contentRating, formatRating(show.rating)).joinToString(" · ")
+    val second = listOfNotNull(show.genres.take(2).joinToString(", ").ifEmpty { null }, show.contentRating).joinToString(" · ")
     return listOf(first, second).filter { it.isNotEmpty() }
 }
 

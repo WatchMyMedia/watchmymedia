@@ -93,8 +93,10 @@ import media.watchmy.client.tv.components.TvClock
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.WideCardHeight
 import media.watchmy.client.tv.components.WideCardWidth
-import media.watchmy.client.tv.player.KeyHint
 import android.view.KeyEvent as AndroidKeyEvent
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.RemoteKey
 
 /**
  * A movie's YouTube trailers on Android TV:
@@ -501,11 +503,10 @@ private fun TrailerPaused(
                 }
             }
         }
-        Row(Modifier.align(Alignment.BottomStart).padding(start = SafeX, bottom = SafeY), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-            KeyHint("OK", "Play")
-            KeyHint("◀ ▶", "10 seconds")
-            KeyHint("Back", "The movie")
-        }
+        HintBar(
+            listOf(KeyHint(RemoteKey.Ok, "Play"), KeyHint(RemoteKey.LeftRight, "10 seconds"), KeyHint(RemoteKey.Back, "The movie")),
+            Modifier.align(Alignment.BottomStart).padding(start = SafeX, bottom = SafeY),
+        )
     }
 }
 
@@ -533,7 +534,7 @@ private fun TrailerProblem(
     TrailerOwnScreen(movie, title, modifier, body = body) {
         Row(Modifier.padding(top = 14.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             if (action != null) {
-                TvButton(action, onAction, Modifier.focusRequester(focus), style = TvButtonStyle.Primary, icon = if (external) WmmIcons.External else null, growFrom = TransformOrigin(0f, 0.5f))
+                TvButton(action, onAction, Modifier.focusRequester(focus), style = TvButtonStyle.Primary, icon = if (external) WmmIcons.OpensElsewhere else null, growFrom = TransformOrigin(0f, 0.5f))
                 TvButton(TrailerText.BACK_TO_MOVIE, onBack)
             } else {
                 TvButton(TrailerText.BACK_TO_MOVIE, onBack, Modifier.focusRequester(focus), style = TvButtonStyle.Primary, growFrom = TransformOrigin(0f, 0.5f))

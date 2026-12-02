@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import media.watchmy.client.mobile.components.ListRow
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.components.RowValue
 import media.watchmy.client.model.SettingsAnchor
 import media.watchmy.client.model.ServerFeatures
@@ -22,6 +21,7 @@ import media.watchmy.client.model.olderServerNotice
 import media.watchmy.client.model.settingsTheServerLacks
 import media.watchmy.client.model.versionLabel
 import media.watchmy.client.ui.LocalAppServices
+import media.watchmy.client.ui.components.WmmIcons
 
 /** The privacy policy Google Play requires the app to link to. */
 const val PRIVACY_POLICY_URL = "https://watchmy.media/privacy"
@@ -59,7 +59,7 @@ internal fun AboutPage(tablet: Boolean, onOpenWeb: (String) -> Unit, modifier: M
                 ListRow(
                     "Privacy policy",
                     modifier = Modifier.clickable { onOpenWeb(PRIVACY_POLICY_URL) },
-                    trailing = { RowValue("watchmy.media", icon = PhoneIcons.External) },
+                    trailing = { RowValue("watchmy.media", icon = WmmIcons.OpensElsewhere) },
                 )
             }
             // The app's last exits and why, for a bug report.

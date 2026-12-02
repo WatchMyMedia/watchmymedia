@@ -40,7 +40,7 @@ class HomeStatusTest {
         val state = HomeState(home = empty, emptyState = HomeEmptyState(HomeEmptyState.Kind.EmptyLibraries))
         val shown = status(state) as LoadStatus.Empty
         assertEquals("No movies or shows found", shown.title)
-        assertEquals("Check again", shown.action)
+        assertEquals("Try again", shown.action)
         assertNull(status(state, channels = true))
         assertTrue(status(HomeState(home = empty)) is LoadStatus.Empty)
     }

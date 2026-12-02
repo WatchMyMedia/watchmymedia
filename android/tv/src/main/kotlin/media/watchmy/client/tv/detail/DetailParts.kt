@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -67,16 +66,23 @@ import media.watchmy.client.tv.components.focusMemory
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.Artwork
 import media.watchmy.client.ui.components.placeholderColor
+import media.watchmy.client.ui.components.ratingText
+import media.watchmy.client.ui.components.ratingStar
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.RemoteKey
 
-/** One fact in a title's facts line: words, words in bold (the runtime), or an outlined tag (a rating, "4K"). */
+/** One fact in a title's facts line: words, words in bold (the runtime), a score after its drawn star, or an outlined tag (a rating, "4K"). */
 internal sealed interface Fact {
     data class Words(val text: String, val bold: Boolean = false) : Fact
+    data class Score(val value: String) : Fact
     data class Tag(val text: String, val gold: Boolean = false) : Fact
 }
 
 /**
  * A title's facts in a line, a grey dot between them (`.facts`): "2025 ·
- * PG-13 · 1 h 58 min · Thriller · ★ 7.8 · 4K HDR 5.1". Tags that follow one
+ * PG-13 · 1 h 58 min · Thriller · 7.8 · 4K HDR 5.1", the score after a
+ * drawn star. Tags that follow one
  * another sit together, without dots.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -94,6 +100,7 @@ internal fun FactsLine(facts: List<Fact>, modifier: Modifier = Modifier) {
                     color = if (f.bold) WmmColors.Text else WmmColors.TextSoft,
                     maxLines = 1,
                 )
+                is Fact.Score -> Text(ratingText(f.value), style = TvType.Body, color = WmmColors.TextSoft, maxLines = 1, inlineContent = ratingStar)
                 is Fact.Tag -> TvTag(f.text, gold = f.gold, modifier = if (tagRun) Modifier.padding(start = 0.dp) else Modifier)
             }
         }
@@ -242,28 +249,6 @@ internal fun CastRow(
 /** Calls [action] when this element takes focus. */
 internal fun Modifier.onFocused(action: () -> Unit): Modifier = onFocusChanged { if (it.isFocused) action() }
 
-/** A key and what it does, at the foot of a panel or a screen (`.hints`): only where a key does what no button shows. */
-@Composable
-internal fun KeyHints(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.CenterVertically) {
-        for ((key, what) in hints) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    Modifier
-                        .heightIn(min = 40.dp)
-                        .widthIn(min = 44.dp)
-                        .border(2.dp, TvPalette.Line3, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(key, style = TvType.Caption.copy(fontWeight = FontWeight.Bold), color = WmmColors.TextSoft, maxLines = 1)
-                }
-                Text(what, style = TvType.Caption, color = TvPalette.Muted, maxLines = 1)
-            }
-        }
-    }
-}
-
 
 /**
  * Once a title page has scrolled past its top, a line stays at the top of
@@ -285,7 +270,7 @@ internal fun ScrolledHeading(scroll: ScrollState, back: String, content: @Compos
                 content()
                 Spacer(Modifier.weight(1f))
                 // Clear of the clock at the top right.
-                KeyHints(listOf("Back" to "Leaves $back"), Modifier.padding(end = 170.dp))
+                HintBar(listOf(KeyHint(RemoteKey.Back, "Leaves $back")), Modifier.padding(end = 170.dp))
             }
         }
     }

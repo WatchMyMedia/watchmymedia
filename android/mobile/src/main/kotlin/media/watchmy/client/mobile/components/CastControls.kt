@@ -79,7 +79,7 @@ fun CastButton(overArt: Boolean = false) {
             if (sdk) {
                 MediaRouteButton(Modifier, rememberMediaRouteButtonState())
             } else {
-                Icon(PhoneIcons.Cast, contentDescription = "Cast", tint = tint, modifier = Modifier.size(24.dp))
+                Icon(WmmIcons.Cast, contentDescription = "Cast", tint = tint, modifier = Modifier.size(24.dp))
             }
         }
     }
@@ -128,7 +128,7 @@ fun CastMiniController(onOpen: (PlayRequest) -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(PhoneIcons.Cast, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(14.dp))
+                    Icon(WmmIcons.Cast, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(14.dp))
                     Text(
                         "Playing on $device",
                         style = TextStyle(fontFamily = Inter, fontSize = 12.sp, color = WmmColors.TextMuted),
@@ -139,8 +139,10 @@ fun CastMiniController(onOpen: (PlayRequest) -> Unit) {
             }
             val busy = state.status == PlayerStatus.Loading || state.status == PlayerStatus.Buffering
             val paused = state.status != PlayerStatus.Playing && !busy
-            IconButton(onClick = { cast.remote.togglePlayPause() }, modifier = Modifier.size(48.dp)) {
-                Icon(if (paused) WmmIcons.Play else WmmIcons.Pause, contentDescription = if (paused) "Play" else "Pause", tint = WmmColors.Text)
+            WithName(if (paused) "Play" else "Pause") {
+                IconButton(onClick = { cast.remote.togglePlayPause() }, modifier = Modifier.size(48.dp)) {
+                    Icon(if (paused) WmmIcons.Play else WmmIcons.Pause, contentDescription = if (paused) "Play" else "Pause", tint = WmmColors.Text)
+                }
             }
         }
     }

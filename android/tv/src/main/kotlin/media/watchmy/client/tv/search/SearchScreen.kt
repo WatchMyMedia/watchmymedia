@@ -1,6 +1,5 @@
 package media.watchmy.client.tv.search
 
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
@@ -138,6 +137,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.layout.height
 import media.watchmy.client.tv.components.TvKeyboardOpener
 import media.watchmy.client.ui.onBack
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.RemoteKey
+import media.watchmy.client.tv.components.NameWhileFocused
 
 /** How wide the keyboard is: ten keys and the gaps between them. Its box, its note and the key hints keep to it. */
 private val KeyboardWidth = 712.dp
@@ -365,7 +368,7 @@ private fun RecentSearches(recent: List<String>, mic: Boolean, memory: FocusMemo
         }
         if (mic) {
             Row(Modifier.padding(top = 36.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(WmmIcons.Microphone, contentDescription = null, tint = TvPalette.Muted, modifier = Modifier.size(28.dp))
+                Icon(WmmIcons.Speak, contentDescription = null, tint = TvPalette.Muted, modifier = Modifier.size(28.dp))
                 Text("Press OK on the microphone and say a title or a channel. It stops when you stop talking.", style = TvType.Second, color = WmmColors.TextSoft)
             }
         }
@@ -546,7 +549,7 @@ private fun ServersTail(state: SearchViewModel.State, onRetry: () -> Unit, modif
         }
         state.unlisted.forEach { server ->
             Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(WmmIcons.Alert, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.size(24.dp))
+                Icon(WmmIcons.Warning, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.size(24.dp))
                 Text(server.line, style = inter(22.sp, lineHeight = 31.sp), color = WmmColors.TextSoft, modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite })
                 if (server.retry) TvButton("Try again", onRetry, Modifier.padding(start = 8.dp), size = TvButtonSize.Settings)
             }
@@ -558,10 +561,10 @@ private fun ServersTail(state: SearchViewModel.State, onRetry: () -> Unit, modif
 @Composable
 private fun NotInLibraryCard(item: Requestable, library: LibraryRepository, memory: FocusMemory, onClick: () -> Unit) {
     val (label, icon, gold) = when (item.state) {
-        RequestableState.Requestable -> Triple("Request", WmmIcons.Plus, false)
+        RequestableState.Requestable -> Triple("Request", WmmIcons.Add, false)
         RequestableState.Requested -> Triple("Requested", WmmIcons.Clock, false)
         RequestableState.Downloading -> Triple("Downloading", WmmIcons.Download, true)
-        RequestableState.Available -> Triple("In your library", WmmIcons.CheckCircle, true)
+        RequestableState.Available -> Triple("In your library", WmmIcons.Done, true)
     }
     MediaCard(
         title = item.title,
@@ -644,8 +647,9 @@ private fun ServersFlag(hit: SearchViewModel.Hit<*>, modifier: Modifier = Modifi
 }
 
 /**
- * The microphone beside Search's box: "Voice typing", or gold and ringed
- * with "Stop listening" while it listens (`.mic.live`).
+ * The microphone beside Search's box: Speak, or gold and ringed with Stop
+ * listening while it listens (`.mic.live`). Its name shows while it has
+ * focus.
  */
 @Composable
 private fun MicKey(listening: Boolean, onPress: () -> Unit, modifier: Modifier = Modifier) {
@@ -670,8 +674,10 @@ private fun MicKey(listening: Boolean, onPress: () -> Unit, modifier: Modifier =
                 .border(2.dp, if (listening) WmmColors.Accent else if (focused) TvPalette.Lift else WmmColors.Text.copy(alpha = 0.2f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(WmmIcons.Microphone, contentDescription = null, tint = if (listening) WmmColors.OnAccent else WmmColors.Text, modifier = Modifier.size(30.dp))
+            Icon(WmmIcons.Speak, contentDescription = null, tint = if (listening) WmmColors.OnAccent else WmmColors.Text, modifier = Modifier.size(30.dp))
         }
+        // A picture alone: its name shows beside it while it has focus, over the end of the box.
+        NameWhileFocused(if (listening) "Stop listening" else "Speak", focused, beside = true)
     }
 }
 
@@ -697,26 +703,9 @@ private fun VoiceLine(text: String, listening: Boolean, modifier: Modifier = Mod
  */
 @Composable
 private fun KeyHints(modifier: Modifier = Modifier) {
-    Column(modifier.width(KeyboardWidth), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        KeyHint("▶", "from the last key in a row: the results")
-        KeyHint("Hold ⌫", "clears what you typed")
-    }
-}
-
-@Composable
-private fun KeyHint(key: String, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        KeyCap(key)
-        Text(text, style = TvType.Caption, color = TvPalette.Muted)
-    }
-}
-
-@Composable
-private fun KeyCap(key: String) {
-    Box(
-        Modifier.height(40.dp).defaultMinSize(minWidth = 44.dp).border(2.dp, TvPalette.Line3, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(key, style = TvType.Caption.copy(fontWeight = FontWeight.Bold), color = WmmColors.TextSoft)
-    }
+    HintBar(
+        listOf(KeyHint(RemoteKey.Right, "from the last key in a row: the results"), KeyHint(RemoteKey.HoldDeleteLetter, "clears what you typed")),
+        modifier.width(KeyboardWidth),
+        vertical = true,
+    )
 }

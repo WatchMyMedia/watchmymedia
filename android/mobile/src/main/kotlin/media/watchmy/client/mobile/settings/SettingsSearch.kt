@@ -79,7 +79,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import media.watchmy.client.mobile.components.IconTile
 import media.watchmy.client.mobile.components.ListRow
-import media.watchmy.client.mobile.components.PhoneIcons
+import media.watchmy.client.mobile.components.WithName
 import media.watchmy.client.model.GroupHit
 import media.watchmy.client.model.ItemHit
 import media.watchmy.client.model.Marked
@@ -365,7 +365,7 @@ internal fun SettingsSearchField(
         textStyle = TextStyle(fontFamily = Inter, fontSize = 16.sp, color = WmmColors.Text),
         leadingIcon = if (icon) ({ Icon(WmmIcons.Search, contentDescription = null) }) else null,
         trailingIcon = if (state.text.isNotEmpty()) {
-            { IconButton(onClick = onClear) { Icon(WmmIcons.Close, contentDescription = "Clear search") } }
+            { WithName("Clear search") { IconButton(onClick = onClear) { Icon(WmmIcons.Close, contentDescription = "Clear search") } } }
         } else {
             null
         },
@@ -405,8 +405,10 @@ internal fun PhoneSearchBar(state: SettingsSearchState, focus: FocusRequester, o
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-            Icon(WmmIcons.Back, contentDescription = "Close search", tint = WmmColors.Text)
+        WithName("Close search") {
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                Icon(WmmIcons.Back, contentDescription = "Close search", tint = WmmColors.Text)
+            }
         }
         SettingsSearchField(state.input, onClear = state::clear, modifier = Modifier.weight(1f).height(52.dp), focus = focus, icon = false, onDone = onDone)
     }
@@ -445,7 +447,7 @@ internal fun NoSettingsMatch(typed: String, serverName: String?, onServerSetting
                 minHeight = 60.dp,
                 modifier = Modifier.clickable(onClickLabel = "Open in your browser", onClick = onServerSettings),
                 leading = { IconTile(WmmIcons.Server, background = WmmColors.Surface2, tint = WmmColors.TextSoft) },
-                trailing = { Icon(PhoneIcons.External, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(18.dp)) },
+                trailing = { Icon(WmmIcons.OpensElsewhere, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(18.dp)) },
             )
         }
     }

@@ -1728,7 +1728,7 @@ class RealPlaybackController(
 
     /**
      * A recording that stops growing becomes an ordinary event play: the
-     * Recording label and Go to now go and it plays on to the end. That is
+     * Recording label and Go live go and it plays on to the end. That is
      * when its playlist gets the end tag (it finished, or stopped early), the
      * player reaches the end, or its planned end passes. The playlist's own
      * length, once it has one, is the length from then on.

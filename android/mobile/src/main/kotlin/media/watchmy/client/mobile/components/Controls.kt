@@ -67,7 +67,7 @@ fun GoldChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Mo
         label = { Text(label, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 14.sp), maxLines = 1) },
         modifier = modifier,
         leadingIcon = if (selected) {
-            { Icon(WmmIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+            { Icon(WmmIcons.Chosen, contentDescription = null, modifier = Modifier.size(16.dp)) }
         } else {
             null
         },
@@ -158,14 +158,14 @@ fun ListRow(
 @Composable
 fun NotEncryptedMark(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Icon(WmmIcons.LockOpen, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.size(14.dp))
+        Icon(WmmIcons.NotEncrypted, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.size(14.dp))
         Text("Not encrypted", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = WmmColors.Warn))
     }
 }
 
 /** A value on the right of a Settings row, with a chevron when it opens something. */
 @Composable
-fun RowValue(text: String, chevron: Boolean = true, icon: ImageVector? = if (chevron) WmmIcons.ChevronRight else null, size: Int = 14) {
+fun RowValue(text: String, chevron: Boolean = true, icon: ImageVector? = if (chevron) WmmIcons.Opens else null, size: Int = 14) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(text, style = TextStyle(fontFamily = Inter, fontSize = size.sp, color = WmmColors.TextSoft), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (icon != null) Icon(icon, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(20.dp))

@@ -112,5 +112,5 @@ fun formatCount(n: Int): String = String.format(Locale.US, "%,d", n)
 /** "1 season", "3 seasons", "3,418 episodes". */
 fun plural(n: Int, one: String, many: String = one + "s"): String = "${formatCount(n)} ${if (n == 1) one else many}"
 
-/** "★ 8.1"; null for no rating. */
-fun formatRating(rating: Double?): String? = rating?.takeIf { it > 0 }?.let { String.format(Locale.ROOT, "★ %.1f", it) }
+/** "8.1", which the screens draw after a star; null for no rating. */
+fun formatRating(rating: Double?): String? = rating?.takeIf { it > 0 }?.let { String.format(Locale.ROOT, "%.1f", it) }

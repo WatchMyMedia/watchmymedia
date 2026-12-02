@@ -70,7 +70,6 @@ import media.watchmy.client.mobile.components.FieldText
 import media.watchmy.client.mobile.components.FilledButton
 import media.watchmy.client.mobile.components.GoldTextButton
 import media.watchmy.client.mobile.components.IconTile
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.mobile.components.comeForward
 import media.watchmy.client.mobile.components.fieldColors
@@ -96,6 +95,7 @@ import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material3.OutlinedSecureTextField
 import media.watchmy.client.ui.rememberModelTextField
 import kotlinx.coroutines.flow.first
+import media.watchmy.client.mobile.components.WithName
 
 /**
  * Password sign-in. Linking a TV needs a signed-in phone, so
@@ -240,12 +240,14 @@ fun SignInScreen(onSwitchServer: () -> Unit, linkTv: DeepLink.LinkTv? = null, on
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                             onKeyboardAction = { submit() },
                             trailingIcon = {
-                                IconButton(onClick = vm::toggleShowPassword) {
-                                    Icon(
-                                        if (state.showPassword) PhoneIcons.EyeOff else WmmIcons.Eye,
-                                        contentDescription = if (state.showPassword) "Hide password" else "Show password",
-                                        modifier = Modifier.size(22.dp),
-                                    )
+                                WithName(if (state.showPassword) "Hide password" else "Show password") {
+                                    IconButton(onClick = vm::toggleShowPassword) {
+                                        Icon(
+                                            if (state.showPassword) WmmIcons.Hide else WmmIcons.Show,
+                                            contentDescription = if (state.showPassword) "Hide password" else "Show password",
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password }.testTag(TestTags.SIGN_IN_PASSWORD),
@@ -309,7 +311,7 @@ private fun ServerCard(server: SavedServer?, onChange: (() -> Unit)?, warnNotEnc
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (notEncrypted) IconTile(WmmIcons.Globe, background = WmmColors.Line2) else IconTile(WmmIcons.Server)
+            if (notEncrypted) IconTile(WmmIcons.Web, background = WmmColors.Line2) else IconTile(WmmIcons.Server)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(server?.server?.name ?: "No server", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = WmmColors.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (server != null) {
@@ -326,7 +328,7 @@ private fun ServerCard(server: SavedServer?, onChange: (() -> Unit)?, warnNotEnc
         if (warnNotEncrypted && notEncrypted) {
             HorizontalDivider(color = WmmColors.Line)
             Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(WmmIcons.LockOpen, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.padding(top = 1.dp).size(16.dp))
+                Icon(WmmIcons.NotEncrypted, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.padding(top = 1.dp).size(16.dp))
                 Text(
                     buildAnnotatedString {
                         withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = WmmColors.Warn)) { append("Not encrypted.") }
@@ -343,7 +345,7 @@ private fun ServerCard(server: SavedServer?, onChange: (() -> Unit)?, warnNotEnc
 @Composable
 private fun PasskeyButton(onClick: () -> Unit, enabled: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TonalButton(PasskeyWords.SIGN_IN, onClick, Modifier.fillMaxWidth().testTag(TestTags.SIGN_IN_PASSKEY), large = true, enabled = enabled, icon = PhoneIcons.Passkey)
+        TonalButton(PasskeyWords.SIGN_IN, onClick, Modifier.fillMaxWidth().testTag(TestTags.SIGN_IN_PASSKEY), large = true, enabled = enabled, icon = WmmIcons.Passkey)
         Text(
             PasskeyWords.signInCaption(deviceWord()),
             style = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 18.sp, color = WmmColors.TextMuted),
@@ -441,7 +443,7 @@ private fun Modifier.offsetPanelEdges(): Modifier = layout { measurable, constra
 /**
  * A server with no accounts yet: its first account (the admin) and its
  * libraries are made on its web page, which an app can't do for it. Coming
- * back to the app, or Check again, asks the server whether that's done.
+ * back to the app, or Try again, asks the server whether that's done.
  */
 @Composable
 private fun SetupPanel(server: SavedServer?, checking: Boolean, error: String?, onCheck: () -> Unit) {
@@ -456,7 +458,7 @@ private fun SetupPanel(server: SavedServer?, checking: Boolean, error: String?, 
             FilledButton("Open the server's web page", onClick = { runCatching { uriHandler.openUri(server.server.baseUrl) } }, modifier = Modifier.fillMaxWidth())
         }
         error?.let { Text(it, style = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 20.sp, color = WmmColors.Error)) }
-        GoldTextButton(if (checking) "Checking…" else "Check again", onCheck, enabled = !checking)
+        GoldTextButton(if (checking) "Checking…" else "Try again", onCheck, enabled = !checking)
     }
 }
 
@@ -473,11 +475,11 @@ private fun LinkTvRow(pending: DeepLink.LinkTv?, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        IconTile(WmmIcons.Tv, background = WmmColors.Line2, tint = WmmColors.Accent)
+        IconTile(WmmIcons.TvSet, background = WmmColors.Line2, tint = WmmColors.Accent)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("Link a TV", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = WmmColors.Text))
             Text(subtitle, style = TextStyle(fontFamily = Inter, fontSize = 14.sp, color = if (pending != null) WmmColors.Accent else WmmColors.TextMuted))
         }
-        Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp))
+        Icon(WmmIcons.Opens, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp))
     }
 }

@@ -43,6 +43,9 @@ import media.watchmy.client.presentation.detail.ShowPageViewModel
 import media.watchmy.client.tv.components.ContentEnd
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.FocusMemory
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.RemoteKey
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
@@ -61,9 +64,9 @@ import media.watchmy.client.ui.components.WmmIcons
 @Composable
 internal fun AboutPeek(show: ShowDetail, rowFocused: Boolean, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().padding(start = ContentStart, end = ContentEnd), verticalAlignment = Alignment.CenterVertically) {
-        Icon(WmmIcons.ChevronDown, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(28.dp))
+        Icon(WmmIcons.Expand, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(28.dp))
         Text("About ${show.title}", style = TvType.Second, color = WmmColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp).weight(1f))
-        if (rowFocused) KeyHints(listOf("OK" to "Up to Play"))
+        if (rowFocused) HintBar(listOf(KeyHint(RemoteKey.Ok, "Up to Play")))
     }
 }
 
@@ -110,14 +113,14 @@ internal fun About(
                         vm::toggleFollow,
                         Modifier.button("about:follow").onFocusChanged { bellFocused = it.isFocused }
                             .semantics { contentDescription = followSpoken(following, show.title) },
-                        icon = if (following) WmmIcons.BellFilled else WmmIcons.Bell,
+                        icon = if (following) WmmIcons.NotificationsOn else WmmIcons.Notifications,
                         iconTint = if (following) WmmColors.Accent else Color.White,
                         growFrom = TransformOrigin(0f, 0.5f),
                     )
                 }
                 WatchlistButtonTv(show.watchlistTitle(), show.watchlists, Modifier.button("about:watchlist"))
                 if (flags.canMarkShow) TvButton(markShowLabel(flags.showWatched), { vm.setShowWatched(!flags.showWatched) }, Modifier.button("about:mark"), enabled = !flags.acting)
-                if (onMore != null) TvButton("More", onMore, Modifier.button("about:more"))
+                if (onMore != null) TvButton("More", onMore, Modifier.button("about:more"), icon = WmmIcons.MoreInRow)
             }
             if (bellFocused && flags.following != null) Text(FOLLOW_TV_LINE, style = TvType.Caption, color = TvPalette.Muted, modifier = Modifier.padding(top = 14.dp))
         }
@@ -151,7 +154,7 @@ private fun showFacts(show: ShowDetail): List<Fact> {
         show.contentRating?.takeIf { it.isNotBlank() }?.let { add(Fact.Tag(it)) }
         show.genres.firstOrNull()?.let { add(Fact.Words(it)) }
         if (seasons > 0) add(Fact.Words(plural(seasons, "season")))
-        formatRating(show.rating)?.let { add(Fact.Words(it)) }
+        formatRating(show.rating)?.let { add(Fact.Score(it)) }
     }
 }
 

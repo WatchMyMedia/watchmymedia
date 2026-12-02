@@ -81,13 +81,13 @@ internal fun MissingEpisode.Kind.tvTone(): Color = when (this) {
 internal fun MissingEpisode.Kind.tvIcon(): ImageVector = when (this) {
     MissingEpisode.Kind.Queued, MissingEpisode.Kind.Requested -> WmmIcons.Clock
     MissingEpisode.Kind.Downloading -> WmmIcons.Download
-    MissingEpisode.Kind.Importing -> WmmIcons.Tray
-    MissingEpisode.Kind.DownloadFailed -> WmmIcons.Alert
-    MissingEpisode.Kind.Approved -> WmmIcons.Check
-    MissingEpisode.Kind.Missing -> WmmIcons.SearchCircle
-    MissingEpisode.Kind.NotMonitored -> WmmIcons.EyeOff
+    MissingEpisode.Kind.Importing -> WmmIcons.Clock
+    MissingEpisode.Kind.DownloadFailed -> WmmIcons.Warning
+    MissingEpisode.Kind.Approved -> WmmIcons.Done
+    MissingEpisode.Kind.Missing -> WmmIcons.Search
+    MissingEpisode.Kind.NotMonitored -> WmmIcons.Hide
     MissingEpisode.Kind.Upcoming -> WmmIcons.Calendar
-    MissingEpisode.Kind.NotInLibrary -> WmmIcons.PlusCircle
+    MissingEpisode.Kind.NotInLibrary -> WmmIcons.NotInLibrary
 }
 
 /** A request's colour and icon in Your requests. */
@@ -102,11 +102,11 @@ internal fun RequestLine.Tone.tvTone(): Color = when (this) {
 
 internal fun RequestLine.Tone.tvIcon(): ImageVector = when (this) {
     RequestLine.Tone.Waiting -> WmmIcons.Clock
-    RequestLine.Tone.Approved -> WmmIcons.Check
-    RequestLine.Tone.Declined -> WmmIcons.XCircle
+    RequestLine.Tone.Approved -> WmmIcons.Done
+    RequestLine.Tone.Declined -> WmmIcons.Declined
     RequestLine.Tone.Downloading -> WmmIcons.Download
-    RequestLine.Tone.Available -> WmmIcons.CheckCircle
-    RequestLine.Tone.Failed -> WmmIcons.Alert
+    RequestLine.Tone.Available -> WmmIcons.Done
+    RequestLine.Tone.Failed -> WmmIcons.Warning
 }
 
 /** The gold download bar (`.bar`). */
@@ -172,7 +172,7 @@ internal fun RequestDialog(subject: Requestable, options: RequestOptions, onSent
                         // starts here while the seasons load and doesn't jump when the last one is unticked.
                         modifier = Modifier.focusRequester(primary),
                         style = TvButtonStyle.Primary,
-                        icon = WmmIcons.Plus,
+                        icon = WmmIcons.Add,
                     )
                     TvButton("Cancel", onDismiss)
                 }
@@ -194,7 +194,7 @@ internal fun RequestDialog(subject: Requestable, options: RequestOptions, onSent
                     for ((c, s) in choices.zip(item.seasons)) {
                         val ticked = c.number in chosen
                         if (c.locked) {
-                            SeasonRow(c.name, c.detail, c.state, icon = if (s.availability == SeasonAvailability.Available) WmmIcons.CheckCircle else WmmIcons.Clock, ticked = false, onClick = null)
+                            SeasonRow(c.name, c.detail, c.state, icon = if (s.availability == SeasonAvailability.Available) WmmIcons.Done else WmmIcons.Clock, ticked = false, onClick = null)
                         } else {
                             SeasonRow(c.name, c.detail, c.state, icon = null, ticked = ticked) { form.toggle(c.number) }
                         }
@@ -234,7 +234,7 @@ private fun SeasonRow(name: String, detail: String, note: String?, icon: ImageVe
             ) {
                 when {
                     icon != null -> Icon(icon, contentDescription = null, tint = WmmColors.TextFaint, modifier = Modifier.size(26.dp))
-                    ticked -> Icon(WmmIcons.Check, contentDescription = null, tint = WmmColors.OnAccent, modifier = Modifier.size(20.dp))
+                    ticked -> Icon(WmmIcons.Chosen, contentDescription = null, tint = WmmColors.OnAccent, modifier = Modifier.size(20.dp))
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -128,7 +128,7 @@ internal fun LiveRemindersBlock(enabled: Boolean, tablet: Boolean, modifier: Mod
                             disabledActiveContainerColor = WmmColors.Accent.copy(alpha = .18f), disabledActiveContentColor = WmmColors.Accent, disabledActiveBorderColor = WmmColors.TextFaint,
                             disabledInactiveContainerColor = Color.Transparent, disabledInactiveContentColor = WmmColors.TextSoft, disabledInactiveBorderColor = WmmColors.TextFaint,
                         ),
-                        icon = { if (minutes == state.leadMinutes) Icon(WmmIcons.Check, contentDescription = null) },
+                        icon = { if (minutes == state.leadMinutes) Icon(WmmIcons.Chosen, contentDescription = null) },
                     ) { Text(liveLeadShort(minutes), fontSize = 12.sp, maxLines = 1, softWrap = false) }
                 }
             }

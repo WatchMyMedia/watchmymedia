@@ -1,6 +1,7 @@
 package media.watchmy.client.mobile.detail
 
 import media.watchmy.client.fake.FakeData
+import media.watchmy.client.model.formatRating
 import media.watchmy.client.model.tags
 import media.watchmy.client.model.versionTags
 import media.watchmy.client.model.versionTitle
@@ -11,7 +12,9 @@ import org.junit.Test
 class MovieLabelsTest {
     @Test fun `facts and tags`() {
         val movie = FakeData.movie(500)
-        assertEquals("2026 · 1 h 52 min · Thriller · R · ★ 6.5", movieFacts(movie))
+        // The rating follows these, after its drawn star.
+        assertEquals("2026 · 1 h 52 min · Thriller · R", movieFacts(movie))
+        assertEquals("6.5", formatRating(movie.rating))
         assertEquals(listOf("4K", "Dolby Vision", "7.1"), movie.tags())
         assertEquals(listOf("MKV", "HEVC", "DV P8", "TrueHD 7.1", "56.8 GB"), versionTags(movie.versions[0]))
         assertEquals("1080p", versionTitle(movie.versions[1]))

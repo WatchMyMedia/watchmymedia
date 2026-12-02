@@ -22,7 +22,7 @@ class LiveCastWordingTest {
         assertEquals("Connected to Living Room TV", castStatusLine(state(LiveCastPhase.Failed, "tuners_busy"), tv))
         assertEquals("Connected to Living Room TV", castStatusLine(state(LiveCastPhase.Idle, receiverLive = false), tv))
         assertEquals("Living Room TV", castStatusLine(state(LiveCastPhase.Stopped), tv))
-        assertEquals(listOf("LIVE", "PAUSED", "TUNING", "STOPPED", "NOT PLAYING"), listOf(LiveCastPhase.Playing, LiveCastPhase.Paused, LiveCastPhase.Tuning, LiveCastPhase.Stopped, LiveCastPhase.Failed).map { castBadge(state(it)) })
+        assertEquals(listOf("Live", "Paused", "Tuning", "Stopped", "Not playing"), listOf(LiveCastPhase.Playing, LiveCastPhase.Paused, LiveCastPhase.Tuning, LiveCastPhase.Stopped, LiveCastPhase.Failed).map { castBadge(state(it)) })
     }
 
     @Test

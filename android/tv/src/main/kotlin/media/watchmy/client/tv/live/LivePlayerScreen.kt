@@ -49,6 +49,9 @@ import media.watchmy.client.model.takeoverKey
 import media.watchmy.client.model.takeoverMessage
 import media.watchmy.client.presentation.live.editLiveNumber
 import media.watchmy.client.presentation.live.nextLiveChannel
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.RemoteKey
 import media.watchmy.client.tv.components.TvClock
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
@@ -396,7 +399,7 @@ private fun LivePlayerContent(
                 title = onNow?.title ?: "Recording", subtitle = "Recording now on ${shown.number}", logo = null,
                 items = listOfNotNull(
                     TvMenuItem("Keep recording", media.watchmy.client.ui.components.WmmIcons.Record) { stopping = null },
-                    if (set.canCancel) TvMenuItem("Stop recording · keep what’s recorded", media.watchmy.client.ui.components.WmmIcons.Close) { recorder.cancel(set.id); stopping = null } else null,
+                    if (set.canCancel) TvMenuItem("Stop recording · keep what’s recorded", media.watchmy.client.ui.components.WmmIcons.Stop) { recorder.cancel(set.id); stopping = null } else null,
                 ),
                 onDismiss = { stopping = null; shell.wanted = focus.record },
                 note = if (set.canCancel) null else "Someone else set this recording, so only they or an admin can stop it.",
@@ -424,7 +427,7 @@ private fun TvRecordingTakeover(session: media.watchmy.client.model.LiveSession,
     ) {
         Text(message, style = TvType.Body, color = WmmColors.Text)
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-            KeyHints(listOfNotNull(KeyHint("Hold OK", LIVE_TAKEOVER_DONT_RECORD).takeIf { session.takeoverCanCancel }, KeyHint("Back", "OK")))
+            HintBar(listOfNotNull(KeyHint(RemoteKey.HoldOk, LIVE_TAKEOVER_DONT_RECORD).takeIf { session.takeoverCanCancel }, KeyHint(RemoteKey.Back, "OK")))
         }
         state.error?.let { Text(it, style = TvType.Second, color = TvPalette.Muted) }
     }

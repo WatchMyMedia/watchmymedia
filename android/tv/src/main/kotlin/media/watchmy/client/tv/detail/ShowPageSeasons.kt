@@ -167,7 +167,7 @@ internal fun SeasonTabs(
             TvButton(markSeasonButtonLabel(bar.watched), { vm.setSeasonWatched(!bar.watched) }, nav.focusMemory(memory, "mark-season"), size = TvButtonSize.Small, enabled = !bar.acting)
         }
         bar.actions?.takeIf { it.any }?.let { a ->
-            if (a.request) TvButton(requestSeasonLabel(number), { onAsk(number) }, nav.focusMemory(memory, "season-request"), size = TvButtonSize.Small, icon = WmmIcons.Plus)
+            if (a.request) TvButton(requestSeasonLabel(number), { onAsk(number) }, nav.focusMemory(memory, "season-request"), size = TvButtonSize.Small, icon = WmmIcons.Add)
             if (a.search) TvButton("Search now", vm::searchSeason, nav.focusMemory(memory, "season-search"), size = TvButtonSize.Small, enabled = !bar.acting)
             if (a.monitor) TvButton("Monitor", vm::monitorSeason, nav.focusMemory(memory, "season-monitor"), size = TvButtonSize.Small, enabled = !bar.acting)
         }
@@ -214,7 +214,7 @@ private fun SeasonTab(s: SeasonSummary, on: Boolean, missing: Boolean, modifier:
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (s.finished()) Icon(WmmIcons.Check, contentDescription = "Watched", tint = WmmColors.Accent, modifier = Modifier.size(26.dp))
+            if (s.finished()) Icon(WmmIcons.Watched, contentDescription = "Watched", tint = WmmColors.Accent, modifier = Modifier.size(26.dp))
             val fg = if (on || focused) WmmColors.Text else TvPalette.Muted
             val count = when {
                 missing && s.availableCount < s.episodeCount -> if (s.availableCount == 0) "not in library" else "${s.availableCount} of ${s.episodeCount}"

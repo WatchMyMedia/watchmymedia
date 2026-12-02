@@ -120,6 +120,7 @@ import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.rememberRequestBadge
 import media.watchmy.client.ui.rememberTabletLayout
 import media.watchmy.client.ui.LocalLiveChannelsShown
+import media.watchmy.client.mobile.components.WithName
 
 fun NavHostController.play(request: PlayRequest) =
     navigate(MobileRoutes.Player(request.fileId, request.startMs, request.title, request.subtitle, request.backdropPath, request.recordingId, request.serverId))
@@ -651,13 +652,14 @@ fun MobileNavHost(
             }
             if (showRail) {
                 // The rail has no room for the server's name: it is the button's label, and the first row of Servers.
-                IconButton(
-                    onClick = { serversOpen = true },
-                    modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 16.dp, bottom = 16.dp).testTag(TestTags.ACCOUNT)
-                        .semantics { contentDescription = serversButton.label },
-                ) {
-                    // Ringed in gold while its popover is open. The button's own words say who and where.
-                    Box((if (serversOpen) Modifier.border(2.dp, WmmColors.Accent, CircleShape).padding(4.dp) else Modifier).clearAndSetSemantics {}) { Avatar(user?.name) }
+                WithName(serversButton.label, Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 16.dp, bottom = 16.dp)) {
+                    IconButton(
+                        onClick = { serversOpen = true },
+                        modifier = Modifier.testTag(TestTags.ACCOUNT).semantics { contentDescription = serversButton.label },
+                    ) {
+                        // Ringed in gold while its popover is open. The button's own words say who and where.
+                        Box((if (serversOpen) Modifier.border(2.dp, WmmColors.Accent, CircleShape).padding(4.dp) else Modifier).clearAndSetSemantics {}) { Avatar(user?.name) }
+                    }
                 }
             }
             if (serversOpen) {

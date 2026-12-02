@@ -52,11 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -80,8 +76,8 @@ import media.watchmy.client.mobile.components.FieldText
 import media.watchmy.client.mobile.components.GoldTextButton
 import media.watchmy.client.mobile.components.IconTile
 import media.watchmy.client.mobile.components.ListRow
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.components.SectionLabel
+import media.watchmy.client.mobile.components.WithName
 import media.watchmy.client.mobile.components.fieldColors
 import media.watchmy.client.model.DeviceSession
 import media.watchmy.client.model.kindLabel
@@ -411,12 +407,11 @@ private fun PasswordField(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = imeAction),
         onKeyboardAction = if (onDone != null) KeyboardActionHandler { onDone() } else null,
         trailingIcon = {
-            IconButton(onClick = onToggle, enabled = enabled) {
-                Icon(
-                    if (shown) PhoneIcons.EyeOff else WmmIcons.Eye,
-                    contentDescription = (if (shown) "Hide " else "Show ") + label.lowercase(),
-                    modifier = Modifier.size(22.dp),
-                )
+            val name = (if (shown) "Hide " else "Show ") + label.lowercase()
+            WithName(name) {
+                IconButton(onClick = onToggle, enabled = enabled) {
+                    Icon(if (shown) WmmIcons.Hide else WmmIcons.Show, contentDescription = name, modifier = Modifier.size(22.dp))
+                }
             }
         },
         modifier = modifier.fillMaxWidth().semantics { this.contentType = contentType },
@@ -515,7 +510,7 @@ private fun RefusalNote(refusal: ChangePasswordRefusal, modifier: Modifier = Mod
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(WmmIcons.Alert, contentDescription = null, tint = WmmColors.Error, modifier = Modifier.padding(top = 1.dp).size(20.dp))
+        Icon(WmmIcons.Warning, contentDescription = null, tint = WmmColors.Error, modifier = Modifier.padding(top = 1.dp).size(20.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             refusal.title?.let { Text(it, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp, color = WmmColors.Text)) }
             Text(refusal.message, style = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 19.sp, color = WmmColors.TextSoft))
@@ -561,21 +556,8 @@ internal fun namesSentence(names: List<String>): String = when (names.size) {
 /** What a device looks like in the list: a TV, a phone or tablet, or a browser. */
 private val DeviceSession.icon: ImageVector
     get() = when {
-        kind == DeviceSession.Kind.Browser -> WmmIcons.Globe
-        platform == "androidtv" || platform == "tvos" -> WmmIcons.Tv
-        platform == "android" || platform == "ios" -> PasswordIcons.Handheld
+        kind == DeviceSession.Kind.Browser -> WmmIcons.Web
+        platform == "androidtv" || platform == "tvos" -> WmmIcons.TvSet
+        platform == "android" || platform == "ios" -> WmmIcons.Devices
         else -> WmmIcons.Screen
     }
-
-/** The board's tablet outline, for a phone or tablet in the list. */
-private object PasswordIcons {
-    val Handheld: ImageVector = ImageVector.Builder("handheld", 24.dp, 24.dp, 24f, 24f).apply {
-        addPath(
-            PathParser().parsePathString("M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM11 17h2").toNodes(),
-            stroke = SolidColor(Color.White),
-            strokeLineWidth = 2f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        )
-    }.build()
-}

@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import media.watchmy.client.mobile.components.BarIconButton
 import media.watchmy.client.mobile.components.GoldChip
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.watchlists.CheckBox
 import media.watchmy.client.model.ListShown
 import media.watchmy.client.model.ListSort
@@ -58,9 +57,9 @@ import media.watchmy.client.ui.components.WmmIcons
 internal fun WatchlistMenu(list: MediaList, onRename: () -> Unit, onRemoveWatched: (Boolean) -> Unit, onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        BarIconButton(PhoneIcons.MoreVert, "More", { open = true }, overArt = true)
+        BarIconButton(WmmIcons.More, "More", { open = true }, overArt = true)
         DropdownMenu(open, { open = false }, containerColor = WmmColors.Surface3, modifier = Modifier.widthIn(max = 320.dp)) {
-            DropdownMenuItem(text = { Text(WatchlistWords.RENAME) }, leadingIcon = { Icon(WmmIcons.Pencil, null) }, onClick = { open = false; onRename() })
+            DropdownMenuItem(text = { Text(WatchlistWords.RENAME) }, leadingIcon = { Icon(WmmIcons.Edit, null) }, onClick = { open = false; onRename() })
             DropdownMenuItem(
                 text = {
                     Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -79,7 +78,7 @@ internal fun WatchlistMenu(list: MediaList, onRename: () -> Unit, onRemoveWatche
             HorizontalDivider(color = WmmColors.Line)
             DropdownMenuItem(
                 text = { Text(WatchlistWords.DELETE, color = WmmColors.Warn) },
-                leadingIcon = { Icon(WmmIcons.Trash, null, tint = WmmColors.Warn) },
+                leadingIcon = { Icon(WmmIcons.Delete, null, tint = WmmColors.Warn) },
                 onClick = { open = false; onDelete() },
             )
         }
@@ -96,13 +95,13 @@ internal fun WatchlistControlsRow(line: String, sort: ListSort, onSort: (ListSor
             TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = "Sort: ${sort.label}" }) {
                 Icon(WmmIcons.Sort, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(16.dp))
                 Text(sort.label, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = WmmColors.Accent), modifier = Modifier.padding(horizontal = 6.dp))
-                Icon(WmmIcons.ChevronDown, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(16.dp))
+                Icon(WmmIcons.Expand, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(16.dp))
             }
             DropdownMenu(open, { open = false }, containerColor = WmmColors.Surface3) {
                 ListSort.entries.forEach { s ->
                     DropdownMenuItem(
                         text = { Text(s.label) },
-                        trailingIcon = { if (s == sort) Icon(WmmIcons.Check, null, tint = WmmColors.Accent) },
+                        trailingIcon = { if (s == sort) Icon(WmmIcons.Chosen, null, tint = WmmColors.Accent) },
                         onClick = { open = false; onSort(s) },
                     )
                 }

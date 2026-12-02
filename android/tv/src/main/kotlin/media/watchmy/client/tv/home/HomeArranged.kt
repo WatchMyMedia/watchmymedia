@@ -2,19 +2,16 @@ package media.watchmy.client.tv.home
 
 import media.watchmy.client.model.mergedAcrossServers
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -41,9 +38,7 @@ import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import media.watchmy.client.model.HomeData
 import media.watchmy.client.model.ImageSize
@@ -84,6 +79,9 @@ import media.watchmy.client.ui.components.rememberLiveNow
 import media.watchmy.client.ui.components.rememberLiveClockFormat
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.onBack
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.RemoteKey
 
 /**
  * Home in the person's order as screens. The first is the lead ([HomeLead]):
@@ -338,7 +336,7 @@ internal fun ArrangedHomeContent(
                         Text("That's everything on Home", style = TvType.Title, color = WmmColors.Text)
                         Text("Move, hide and add rows. Your order follows you to every device.", style = TvType.Body, color = WmmColors.TextSoft, modifier = Modifier.padding(top = 20.dp).widthIn(max = 820.dp))
                         Row(Modifier.padding(top = 32.dp).pageKeys(up = { pageTo(index - 1) }, down = null), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                            TvButton("Edit rows", onEditRows, Modifier.focusMemory(memory, "end:edit"), style = TvButtonStyle.Primary, icon = WmmIcons.Sliders, growFrom = TransformOrigin(0f, 0.5f))
+                            TvButton("Edit rows", onEditRows, Modifier.focusMemory(memory, "end:edit"), style = TvButtonStyle.Primary, icon = WmmIcons.Edit, growFrom = TransformOrigin(0f, 0.5f))
                             TvButton("Back to the top", { pageTo(0) }, Modifier.focusMemory(memory, "end:top"))
                         }
                         Text(home.totalsLine(), style = TvType.Second, color = TvPalette.Muted, modifier = Modifier.padding(top = 28.dp))
@@ -373,28 +371,7 @@ private class RowPlace(val panelTop: Dp, val rowTop: Dp) {
 /** On the Live row, what OK and Hold OK do, since Hold OK's choices are a shortcut a button doesn't show here. */
 @Composable
 private fun LiveKeyHints(modifier: Modifier = Modifier) {
-    Row(modifier.padding(end = ContentEnd, bottom = SafeY), horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.CenterVertically) {
-        KeyHint("OK", "Watch")
-        KeyHint("Hold OK", "Record, or see the guide")
-    }
-}
-
-/** A key cap and what it does (`.kc`), at 22 sp. */
-@Composable
-internal fun KeyHint(key: String, does: String, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .padding(end = 12.dp)
-                .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
-                .border(2.dp, TvPalette.Line3, RoundedCornerShape(10.dp))
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(key, style = TvType.Caption.copy(fontWeight = FontWeight.Bold), color = WmmColors.TextSoft)
-        }
-        Text(does, style = TvType.Caption, color = TvPalette.Muted, maxLines = 1)
-    }
+    HintBar(listOf(KeyHint(RemoteKey.Ok, "Watch"), KeyHint(RemoteKey.HoldOk, "Record, or see the guide")), modifier.padding(end = ContentEnd, bottom = SafeY))
 }
 
 /**

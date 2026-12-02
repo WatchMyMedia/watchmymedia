@@ -76,7 +76,7 @@ class AccessibilityTest {
                 androidx.compose.foundation.layout.Row {
                     TvChip("Unwatched", selected = true, onClick = {})
                     TvChip("Drama", selected = false, onClick = {})
-                    TvChip("Decade", selected = false, onClick = {}, trailingIcon = WmmIcons.ChevronDown)
+                    TvChip("Decade", selected = false, onClick = {}, trailingIcon = WmmIcons.Expand)
                 }
             }
         }

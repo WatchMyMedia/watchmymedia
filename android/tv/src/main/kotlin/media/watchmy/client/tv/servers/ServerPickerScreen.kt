@@ -51,7 +51,6 @@ import media.watchmy.client.tv.components.SafeY
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.radialGlow
-import media.watchmy.client.tv.home.KeyHint
 import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.BrandLockup
@@ -61,6 +60,9 @@ import media.watchmy.client.ui.rememberLocalNetworkAccess
 import media.watchmy.client.ui.LocalNetworkAccess
 import media.watchmy.client.presentation.servers.isLocalAddress
 import media.watchmy.client.presentation.servers.localNetworkOffMessage
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.RemoteKey
 
 private const val HTTP_NOTE =
     "An IP address or a .local name works over http on your own network. A hostname needs https; Tailscale Serve or a reverse proxy gives it one."
@@ -141,7 +143,7 @@ fun ServerPickerScreen(onServerChosen: () -> Unit, onBack: (() -> Unit)? = null,
                         onClick = { typing = true },
                         modifier = Modifier.focusRequester(addressField),
                         description = form.address.takeIf { it.isNotBlank() } ?: "For a server on another network, or one that isn’t found",
-                        icon = WmmIcons.Globe,
+                        icon = WmmIcons.Web,
                         chevron = true,
                     )
                 }
@@ -161,7 +163,7 @@ fun ServerPickerScreen(onServerChosen: () -> Unit, onBack: (() -> Unit)? = null,
             }
             (form.error ?: addressError)?.let { Text(it, modifier = Modifier.padding(top = 16.dp).widthIn(max = 900.dp), style = TvType.Second, color = WmmColors.Warn) }
         }
-        KeyHint("Back", if (onBack != null) "Servers" else "Leaves WatchMyMedia", Modifier.align(Alignment.BottomStart).padding(start = SafeX, bottom = SafeY))
+        HintBar(listOf(KeyHint(RemoteKey.Back, if (onBack != null) "Servers" else "Leaves WatchMyMedia")), Modifier.align(Alignment.BottomStart).padding(start = SafeX, bottom = SafeY))
     }
     if (typing) {
         KeyboardDialog(
@@ -229,7 +231,7 @@ private fun NotEncryptedTag(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(WmmIcons.LockOpen, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.size(24.dp))
+        Icon(WmmIcons.NotEncrypted, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.size(24.dp))
         Text("Not encrypted", style = TvType.Caption.copy(fontWeight = FontWeight.SemiBold), color = WmmColors.Warn)
     }
 }
@@ -243,7 +245,7 @@ private fun ServerRow(row: ServerPickerViewModel.Row, connecting: Boolean, onCli
         else -> "You signed in here before"
     }
     Box(modifier.fillMaxWidth()) {
-        PanelRow(row.name, onClick = onClick, description = line, icon = if (row.onNetwork) WmmIcons.Server else WmmIcons.Globe, enabled = !row.tooOld)
+        PanelRow(row.name, onClick = onClick, description = line, icon = if (row.onNetwork) WmmIcons.Server else WmmIcons.Web, enabled = !row.tooOld)
         // A server reached over plain http beyond this network: a warning, in words, at the row's end.
         if (row.notEncrypted) NotEncryptedTag(Modifier.align(Alignment.CenterEnd).padding(end = 24.dp))
     }

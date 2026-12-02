@@ -85,6 +85,8 @@ import media.watchmy.client.ui.components.LiveProgress
 import media.watchmy.client.ui.components.ProgrammePicture
 import media.watchmy.client.ui.components.ProgrammeTag
 import media.watchmy.client.ui.components.WmmIcons
+import media.watchmy.client.mobile.components.WithName
+import media.watchmy.client.ui.components.LiveMark
 
 private val LiveRed = Color(0xFFFCA5A5)
 
@@ -258,12 +260,12 @@ internal fun ProgrammeDetails(
                     if (extras != null && reminder == null && programme.canRemind(now, personal.leadMinutes) && castDevice != null) {
                         // "Watch 11.1 now on TV" doesn't fit half the row on a phone, so while casting the two stack.
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            FilledButton("Remind me", { extras.onRemind(channel, programme) }, Modifier.fillMaxWidth(), large = true, icon = WmmIcons.Bell)
+                            FilledButton("Remind me", { extras.onRemind(channel, programme) }, Modifier.fillMaxWidth(), large = true, icon = WmmIcons.RemindMe)
                             TonalButton(watchLabel(channel, castDevice, later = true), onWatch, Modifier.fillMaxWidth().watchDescription(channel, castDevice), large = true, icon = WmmIcons.Play, enabled = channel.available)
                         }
                     } else if (extras != null && reminder == null && programme.canRemind(now, personal.leadMinutes)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            FilledButton("Remind me", { extras.onRemind(channel, programme) }, Modifier.weight(1f), large = true, icon = WmmIcons.Bell)
+                            FilledButton("Remind me", { extras.onRemind(channel, programme) }, Modifier.weight(1f), large = true, icon = WmmIcons.RemindMe)
                             TonalButton(watchLabel(channel, castDevice, later = true), onWatch, Modifier.weight(1f).watchDescription(channel, castDevice), large = true, icon = WmmIcons.Play, enabled = channel.available)
                         }
                     } else {
@@ -315,8 +317,10 @@ internal fun ProgrammeSheet(
             Box {
                 val gone = extras != null && personal.reminder == null && personal.gone != null
                 ProgrammePicture(selection.programme.takeIf { !gone }, selection.channel, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), preferStill = true)
-                IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = .55f))) {
-                    Icon(WmmIcons.Close, contentDescription = "Close details", tint = WmmColors.Text)
+                WithName("Close details", Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+                    IconButton(onClick = onClose, modifier = Modifier.clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = .55f))) {
+                        Icon(WmmIcons.Close, contentDescription = "Close details", tint = WmmColors.Text)
+                    }
                 }
             }
             ProgrammeDetails(selection, now, format, onWatch, Modifier.padding(horizontal = 4.dp), picture = {}, extras = extras, personal = personal, castDevice = castDevice)
@@ -356,7 +360,7 @@ internal fun GuideFilters(filter: LiveGuideFilter, onFilter: (LiveGuideFilter) -
                 onClick = { onFilter(option) },
                 label = { Text(option.label, fontSize = 13.sp) },
                 leadingIcon = if (option == LiveGuideFilter.Favourites) {
-                    { Icon(if (option == filter) WmmIcons.StarFilled else WmmIcons.Star, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    { Icon(if (option == filter) WmmIcons.FavouriteOn else WmmIcons.Favourite, contentDescription = null, modifier = Modifier.size(16.dp)) }
                 } else null,
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = WmmColors.Accent.copy(alpha = .18f), selectedLabelColor = WmmColors.Accent,
@@ -374,8 +378,10 @@ internal fun GuideFilters(filter: LiveGuideFilter, onFilter: (LiveGuideFilter) -
 internal fun GuideTimeHeader(state: LiveGuideViewModel.State, format: LiveClockFormat, onEarlier: () -> Unit, onLater: () -> Unit, modifier: Modifier = Modifier, channelWidth: Dp = 84.dp) {
     Row(modifier.fillMaxWidth().height(44.dp).background(WmmColors.Surface), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(channelWidth).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            IconButton(onClick = onEarlier, enabled = state.canGoEarlier) {
-                Icon(WmmIcons.ChevronLeft, contentDescription = "Earlier, from ${format.time(state.windowStartMs - 30 * 60_000L)}", tint = if (state.canGoEarlier) WmmColors.Text else WmmColors.TextFaint)
+            WithName("Earlier, from ${format.time(state.windowStartMs - 30 * 60_000L)}") {
+                IconButton(onClick = onEarlier, enabled = state.canGoEarlier) {
+                    Icon(WmmIcons.Earlier, contentDescription = "Earlier, from ${format.time(state.windowStartMs - 30 * 60_000L)}", tint = if (state.canGoEarlier) WmmColors.Text else WmmColors.TextFaint)
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -386,8 +392,11 @@ internal fun GuideTimeHeader(state: LiveGuideViewModel.State, format: LiveClockF
                     }
                 }
             }
-            IconButton(onClick = onLater, enabled = state.canGoLater, modifier = Modifier.align(Alignment.CenterEnd).background(WmmColors.Surface)) {
-                Icon(WmmIcons.ChevronRight, contentDescription = "Later, from ${format.time(state.windowStartMs + 30 * 60_000L)}", tint = if (state.canGoLater) WmmColors.Text else WmmColors.TextFaint)
+            val later = "Later, from ${format.time(state.windowStartMs + 30 * 60_000L)}"
+            WithName(later, Modifier.align(Alignment.CenterEnd)) {
+                IconButton(onClick = onLater, enabled = state.canGoLater, modifier = Modifier.background(WmmColors.Surface)) {
+                    Icon(WmmIcons.Later, contentDescription = later, tint = if (state.canGoLater) WmmColors.Text else WmmColors.TextFaint)
+                }
             }
         }
     }
@@ -485,7 +494,9 @@ private fun GuideCell(programme: LiveProgramme, now: Long, format: LiveClockForm
         Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 programme.recording?.let { RecordingMarkBadge(it) }
-                Text((if (clippedStart) "‹ " else "") + programme.title, color = WmmColors.Text, fontWeight = FontWeight.SemiBold, fontSize = GuideTitleSize, lineHeight = GuideLine, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // Begun before the guide's first time: the chevron that means earlier, before its title.
+                if (clippedStart) Icon(WmmIcons.Earlier, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(12.dp))
+                Text(programme.title, color = WmmColors.Text, fontWeight = FontWeight.SemiBold, fontSize = GuideTitleSize, lineHeight = GuideLine, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 ProgrammeTags(programme, small = true)
                 if (reminded) ReminderBell(size = 12.dp)
             }
@@ -592,7 +603,7 @@ internal fun LiveProgrammeBanner(channel: LiveChannel, now: Long, format: LiveCl
 /** The phone's top line in landscape: "Valley Bake-Off · 48 min left". */
 internal fun onNowLine(channel: LiveChannel, now: Long): String? = channel.onAt(now)?.let { "${it.title} · ${liveMinutesLeft(now, it.endMs)}" }
 
-/** Home's On now card: the programme's picture with the logo and number, LIVE, progress, title and minutes left. */
+/** Home's On now card: the programme's picture with the logo and number, the Live mark, progress, title and minutes left. */
 @Composable
 internal fun OnNowCard(channel: LiveChannel, now: Long, onWatch: () -> Unit, modifier: Modifier = Modifier, outlined: Boolean = false) {
     val on = channel.onAt(now)
@@ -604,10 +615,7 @@ internal fun OnNowCard(channel: LiveChannel, now: Long, onWatch: () -> Unit, mod
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).then(ring)) {
             ProgrammePicture(on, channel, Modifier.fillMaxWidth())
             ChannelBadge(channel, Modifier.align(Alignment.TopStart).padding(8.dp), numberSize = 13)
-            Row(Modifier.align(Alignment.TopEnd).padding(8.dp).background(Color(0xFFB42318), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.size(5.dp).background(Color.White, RoundedCornerShape(3.dp)))
-                Text("LIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
+            LiveMark(Modifier.align(Alignment.TopEnd).padding(8.dp), dotSize = 5.dp, horizontalPadding = 6.dp)
             if (on != null) LiveProgress(on.progressAt(now), Modifier.align(Alignment.BottomStart).fillMaxWidth(), height = 4.dp, track = Color.Transparent)
         }
         Text(on?.title ?: channel.name, color = WmmColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)

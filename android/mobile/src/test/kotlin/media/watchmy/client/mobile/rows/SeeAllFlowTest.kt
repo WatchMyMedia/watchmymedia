@@ -147,7 +147,7 @@ class SeeAllFlowTest {
         nodes(label)[displayed(nodes(label))!!].performClick()
         compose.waitForIdle()
         compose.onNode(hasText("All shows")).assertIsDisplayed()
-        compose.onNode(hasText("Date added ▾") and hasClickAction()).assertIsDisplayed()
+        compose.onNode(hasText("Date added") and hasClickAction()).assertIsDisplayed()
     }
 
     @Test

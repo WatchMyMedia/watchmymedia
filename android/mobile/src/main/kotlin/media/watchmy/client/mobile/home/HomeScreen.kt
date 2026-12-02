@@ -126,6 +126,7 @@ import media.watchmy.client.ui.components.BadgeStyle
 import media.watchmy.client.ui.components.ProgressStrip
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.ReportShown
+import media.watchmy.client.ui.components.WatchedCheck
 
 /**
  * Home: the hero, then Continue
@@ -270,7 +271,7 @@ internal fun homeStatus(
     state.isEmpty && liveChannels.isEmpty() -> {
         val empty = state.emptyState ?: HomeEmptyState(HomeEmptyState.Kind.Unavailable)
         val setup = admin && empty.offersSetup && server != null
-        LoadStatus.Empty(empty.title, empty.message(admin), action = if (setup) "Open the web page" else "Check again") {
+        LoadStatus.Empty(empty.title, empty.message(admin), action = if (setup) "Open the web page" else "Try again") {
             if (setup) runCatching { uri.openUri(server!!.server.baseUrl) }.onFailure { say("Couldn't open a browser. Open ${server!!.server.baseUrl} on another device.") }
             else retry()
         }
@@ -314,9 +315,9 @@ private fun LazyListScope.homeRows(
                     width = 232.dp,
                     onClick = { onPlay(item.playRequest()) },
                     actions = listOfNotNull(
-                        item.watchTarget()?.let { t -> CardAction("Mark as watched") { vm.setWatched(t, true) } },
-                        item.movieId?.let { id -> CardAction("Go to movie") { onOpenMovie(id) } },
-                        item.showId?.let { id -> CardAction("Go to show") { onOpenShow(id) } },
+                        item.watchTarget()?.let { t -> CardAction("Mark watched", WmmIcons.Watched) { vm.setWatched(t, true) } },
+                        item.movieId?.let { id -> CardAction("Go to movie", WmmIcons.Info) { onOpenMovie(id) } },
+                        item.showId?.let { id -> CardAction("Go to show", WmmIcons.Info) { onOpenShow(id) } },
                     ),
                 ) {
                     PlayGlyph()
@@ -363,7 +364,7 @@ private fun LazyListScope.homeRows(
                     actions = itemActions(item).withWatchlist(item),
                 ) {
                     formatDate(item.releaseDate)?.let { Badge(it, Modifier.align(Alignment.BottomStart).padding(6.dp)) }
-                    if (item.watched) Badge("Watched", Modifier.align(Alignment.TopEnd).padding(6.dp), style = BadgeStyle.Gold)
+                    if (item.watched) WatchedCheck(Modifier.align(Alignment.TopEnd).padding(6.dp))
                 }
             }
         }
@@ -503,9 +504,9 @@ internal fun ContinuePanel(
 @Composable
 private fun ContinueRow(item: ContinueItem, library: LibraryRepository, onSetWatched: (WatchTarget, Boolean) -> Unit, onPlay: (PlayRequest) -> Unit, onOpenShow: (Long) -> Unit, onOpenMovie: (Long) -> Unit) {
     PressableCard({ onPlay(item.playRequest()) }, listOfNotNull(
-        item.watchTarget()?.let { t -> CardAction("Mark as watched") { onSetWatched(t, true) } },
-        item.movieId?.let { id -> CardAction("Go to movie") { onOpenMovie(id) } },
-        item.showId?.let { id -> CardAction("Go to show") { onOpenShow(id) } },
+        item.watchTarget()?.let { t -> CardAction("Mark watched", WmmIcons.Watched) { onSetWatched(t, true) } },
+        item.movieId?.let { id -> CardAction("Go to movie", WmmIcons.Info) { onOpenMovie(id) } },
+        item.showId?.let { id -> CardAction("Go to show", WmmIcons.Info) { onOpenShow(id) } },
     )) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Artwork(library.imageFor(item.where, item.stillPath ?: item.backdropPath, ImageSize.W300), seed = item.title, contentDescription = null, modifier = Modifier.size(112.dp, 63.dp), shape = RoundedCornerShape(8.dp)) {
@@ -632,7 +633,7 @@ private fun AiredCard(ep: EpisodeCard, library: LibraryRepository, vm: HomeViewM
         width = 232.dp,
         onClick = { onOpenEpisode(ep.showId, ep.season, ep.episodeId) },
         actions = listOfNotNull(
-            request?.let { r -> CardAction("Play") { onPlay(r) } },
+            request?.let { r -> CardAction("Play", WmmIcons.Play) { onPlay(r) } },
             watchToggle(ep.watched) { vm.setWatched(WatchTarget.Episode(ep.episodeId), it) },
         ),
     ) {
@@ -640,7 +641,7 @@ private fun AiredCard(ep: EpisodeCard, library: LibraryRepository, vm: HomeViewM
         if (!ep.hasFile) {
             Badge("Not in library", Modifier.align(Alignment.TopEnd).padding(8.dp), style = BadgeStyle.Warn)
         } else if (ep.watched) {
-            Badge("Watched", Modifier.align(Alignment.TopEnd).padding(8.dp), style = BadgeStyle.Gold)
+            WatchedCheck(Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
         Badge(ep.codeBadge, Modifier.align(Alignment.BottomStart).padding(8.dp))
     }

@@ -220,17 +220,17 @@ private fun Buttons(
             // While the show is on two servers, every episode has the button naming the copy Play uses, so the row doesn't move along the episodes.
             if (state.onSeveral) {
                 val label = copies?.buttonLabel()
-                if (label != null) add(Action("copy", label, onChooser, icon = WmmIcons.ChevronDown))
+                if (label != null) add(Action("copy", label, onChooser, icon = WmmIcons.Expand))
             }
-            if (ep.partway != null) add(Action("start", "From the start", { onPlay(0) }))
+            if (ep.partway != null) add(Action("start", "From the start", { onPlay(0) }, icon = WmmIcons.FromTheStart))
         } else if (missing != null) {
-            if (missing.request) add(Action("request", requestSeasonLabel(ep.season), { onAsk(ep.season) }, TvButtonStyle.Primary, WmmIcons.Plus))
+            if (missing.request) add(Action("request", requestSeasonLabel(ep.season), { onAsk(ep.season) }, TvButtonStyle.Primary, WmmIcons.Add))
             if (missing.search) add(Action("search", "Search now", vm::searchMissing, enabled = !state.acting))
             if (missing.monitor) add(Action("monitor", "Monitor", vm::monitor, enabled = !state.acting))
             missing.cancel?.let { r -> add(Action("cancel", "Cancel request", { vm.cancelRequest(r.id) }, enabled = !state.acting)) }
         }
         if (ep.aired) add(Action("watched", watchToggleLabel(ep.watched), vm::toggleWatched))
-        if (state.hasMore || ep.versions.isNotEmpty()) add(Action("more", "More", onMore))
+        if (state.hasMore || ep.versions.isNotEmpty()) add(Action("more", "More", onMore, icon = WmmIcons.MoreInRow))
     }
     val down = memory.requester(seasonKey(state))
     val nav = Modifier.focusProperties {

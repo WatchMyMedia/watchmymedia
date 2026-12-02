@@ -74,6 +74,7 @@ import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.TestTags
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
+import media.watchmy.client.mobile.components.WithName
 
 // Servers, the switcher the account button opens: a sheet from the bottom on
 // a phone, a popover beside the rail's account button on a tablet. The
@@ -113,8 +114,10 @@ internal fun ServersSheet(
                     style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, color = WmmColors.Text),
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp).background(WmmColors.Line2, CircleShape)) {
-                    Icon(WmmIcons.Close, contentDescription = "Close", tint = WmmColors.Text, modifier = Modifier.size(20.dp))
+                WithName("Close") {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp).background(WmmColors.Line2, CircleShape)) {
+                        Icon(WmmIcons.Close, contentDescription = "Close", tint = WmmColors.Text, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
             ServersList(state, actions, device, onAdd, onManage, onSettings, onWatchlists)
@@ -200,23 +203,23 @@ private fun ColumnScope.ServersList(
     SwitcherRow(
         title = ADD_A_SERVER,
         line = if (state.full) serversFull(device) else ADD_A_SERVER_LINE,
-        icon = WmmIcons.Plus,
+        icon = WmmIcons.Add,
         tileGround = WmmColors.Accent.copy(alpha = 0.16f),
         tileTint = WmmColors.Accent,
         onClick = onAdd.takeIf { !state.full },
         lineLimit = 3,
     )
-    SwitcherRow(title = MANAGE_SERVERS, line = null, icon = WmmIcons.Sliders, onClick = onManage, minHeight = 60.dp) {
-        Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.padding(end = 4.dp).size(22.dp))
+    SwitcherRow(title = MANAGE_SERVERS, line = null, icon = WmmIcons.Edit, onClick = onManage, minHeight = 60.dp) {
+        Icon(WmmIcons.Opens, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.padding(end = 4.dp).size(22.dp))
     }
     if (onWatchlists != null) {
-        SwitcherRow(title = WatchlistWords.WATCHLISTS, line = null, icon = WmmIcons.Bookmark, onClick = onWatchlists, minHeight = 60.dp) {
-            Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.padding(end = 4.dp).size(22.dp))
+        SwitcherRow(title = WatchlistWords.WATCHLISTS, line = null, icon = WmmIcons.Watchlist, onClick = onWatchlists, minHeight = 60.dp) {
+            Icon(WmmIcons.Opens, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.padding(end = 4.dp).size(22.dp))
         }
     }
     if (onSettings != null) {
         SwitcherRow(title = "Settings", line = null, icon = WmmIcons.Settings, onClick = onSettings, minHeight = 60.dp) {
-            Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.padding(end = 4.dp).size(22.dp))
+            Icon(WmmIcons.Opens, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.padding(end = 4.dp).size(22.dp))
         }
     }
 }
@@ -231,7 +234,7 @@ private fun FailureNote(failure: ServersViewModel.Failure, actions: ServersActio
             .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(WmmIcons.Alert, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.padding(top = 1.dp).size(20.dp))
+        Icon(WmmIcons.Warning, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.padding(top = 1.dp).size(20.dp))
         Column(Modifier.weight(1f)) {
             Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive }) {
                 Text(failure.title, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp, color = WmmColors.Text))

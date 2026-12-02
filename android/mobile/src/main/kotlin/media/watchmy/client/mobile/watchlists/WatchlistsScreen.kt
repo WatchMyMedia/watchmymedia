@@ -109,7 +109,7 @@ fun WatchlistsScreen(onBack: () -> Unit, onOpenList: (Long) -> Unit, modifier: M
 }
 
 @Composable
-private fun NewButton(onClick: () -> Unit, modifier: Modifier = Modifier) = TonalButton(WatchlistWords.NEW_BUTTON, onClick, modifier, icon = WmmIcons.Plus)
+private fun NewButton(onClick: () -> Unit, modifier: Modifier = Modifier) = TonalButton(WatchlistWords.NEW_BUTTON, onClick, modifier, icon = WmmIcons.Add)
 
 /** A watchlist (`.wl`): name and chevron, its counts, Keeps watched titles, and its first four posters. */
 @Composable
@@ -124,7 +124,7 @@ private fun WatchlistCard(watchlist: Watchlist, imageUrl: (String?, ImageSize) -
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(watchlist.name, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = WmmColors.Text), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(20.dp))
+            Icon(WmmIcons.Opens, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(20.dp))
         }
         WatchlistLines(watchlist)
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

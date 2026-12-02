@@ -3,8 +3,6 @@ package media.watchmy.client.tv.library
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,9 +48,7 @@ import media.watchmy.client.tv.components.FocusGrowth
 import media.watchmy.client.tv.components.FocusMemory
 import media.watchmy.client.model.LetterOffset
 import media.watchmy.client.model.plural
-import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.FocusableBox
-import media.watchmy.client.tv.components.SafeY
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.ui.WmmColors
@@ -334,21 +330,3 @@ internal fun Modifier.pageKeys(jumps: GridJumps): Modifier = onPreviewKeyEvent {
 
 /** A screenful of the grid: two rows. */
 private const val PAGE_ROWS = 2
-
-/** The key hints at the foot of a grid: only what no button shows (the strip's keys, and CH+ CH− for a screen at a time). */
-@Composable
-internal fun JumpHints(onStrip: Boolean, letter: String?, byTitle: Boolean, modifier: Modifier = Modifier) {
-    val text = when {
-        onStrip -> "▲ ▼ Letter    OK First title under ${letter.orEmpty()}    Back The title you were on"
-        byTitle -> "▶ from the last column: A–Z    CH+ CH− A screen up or down"
-        else -> "CH+ CH− A screen up or down"
-    }
-    Box(
-        modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(WmmColors.Ground.copy(alpha = 0f), WmmColors.Ground.copy(alpha = 0.94f), WmmColors.Ground)))
-            .padding(start = ContentStart, top = 40.dp, bottom = SafeY),
-    ) {
-        Text(text, style = TvType.Caption, color = TvPalette.Muted)
-    }
-}

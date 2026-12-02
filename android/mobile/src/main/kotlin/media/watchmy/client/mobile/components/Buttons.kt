@@ -19,6 +19,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,14 +94,48 @@ private fun PillButton(
         contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 24.dp),
     ) {
         val iconSize = if (large) 20.dp else 18.dp
+        val words: @Composable () -> Unit = {
+            Text(text, style = if (compact) buttonText(false).copy(fontSize = 13.sp) else buttonText(large), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         if (busy) {
             CircularProgressIndicator(Modifier.size(iconSize), color = Color.White, strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
+            words()
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize))
-            Spacer(Modifier.width(8.dp))
+            PictureBeforeWords({ Icon(icon, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(iconSize)) }, words)
+        } else {
+            words()
         }
-        Text(text, style = if (compact) buttonText(false).copy(fontSize = 13.sp) else buttonText(large), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * [picture] then [words], as long as the words fit whole beside it. Where
+ * they wouldn't (two or three buttons to a row on a narrow phone), the
+ * picture gives way and the words keep the room: a picture beside a word
+ * never costs the word.
+ */
+@Composable
+private fun PictureBeforeWords(picture: @Composable () -> Unit, words: @Composable () -> Unit) {
+    Layout(contents = listOf(picture, words)) { (pictures, texts), constraints ->
+        val text = texts.first()
+        val pictureMeasurable = pictures.first()
+        val pictureWidth = pictureMeasurable.maxIntrinsicWidth(constraints.maxHeight)
+        val fits = !constraints.hasBoundedWidth || pictureWidth + text.maxIntrinsicWidth(constraints.maxHeight) <= constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0)
+        val placedPicture = if (fits) pictureMeasurable.measure(loose) else null
+        val textWidth = if (constraints.hasBoundedWidth) (constraints.maxWidth - (placedPicture?.width ?: 0)).coerceAtLeast(0) else Constraints.Infinity
+        val placedText = text.measure(loose.copy(maxWidth = textWidth))
+        val width = (placedPicture?.width ?: 0) + placedText.width
+        val height = maxOf(placedPicture?.height ?: 0, placedText.height)
+        layout(width.coerceIn(constraints.minWidth, constraints.maxWidth), height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            var x = ((constraints.minWidth - width) / 2).coerceAtLeast(0)
+            placedPicture?.let {
+                it.placeRelative(x, (height - it.height) / 2)
+                x += it.width
+            }
+            placedText.placeRelative(x, (height - placedText.height) / 2)
+        }
     }
 }
 
