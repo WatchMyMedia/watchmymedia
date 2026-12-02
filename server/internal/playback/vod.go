@@ -101,6 +101,12 @@ type VODOptions struct {
 	Subtitles     []VODSubtitle
 	// Subtitle returns a subtitle track as WebVTT in file time.
 	Subtitle func(ctx context.Context, id string) ([]byte, error)
+	// SubtitleWindow, when set, serves a segment of a track without waiting
+	// for the whole of it: the cues that overlap [from, to) (µs of file
+	// time) as WebVTT in file time, or the whole track when it is ready
+	// (whole). ErrNoSubtitleWindow says the track is not one it cuts, and
+	// Subtitle serves it.
+	SubtitleWindow func(ctx context.Context, id string, from, to int64) (data []byte, whole bool, err error)
 	// IFrames offers the file's seek thumbnails as an I-frame stream
 	// (iframes.go); nil offers none.
 	IFrames *IFrameStream
@@ -176,6 +182,9 @@ type vodState struct {
 	audio    uint32 // 0 when the output has no audio
 	cues     map[string][]vttCue
 	warnInit bool
+	// windows holds, per track, the last stretch cut from the file while
+	// the whole track was still being read (SubtitleWindow).
+	windows map[string]subtitleWindow
 	// videoStart is where the video's first frame is, µs, once a run from
 	// the start of the file has said. It is after zero when the audio
 	// begins first, as it does in many recordings, and the video is
@@ -296,7 +305,7 @@ func newVOD(m *Manager, s *Session, ctx context.Context, spec Spec) (*vodState, 
 	if dur <= 0 {
 		return nil, errors.New("vod: unknown duration")
 	}
-	v := &vodState{m: m, s: s, ctx: ctx, spec: spec, opts: o, cues: map[string][]vttCue{}, changed: make(chan struct{}),
+	v := &vodState{m: m, s: s, ctx: ctx, spec: spec, opts: o, cues: map[string][]vttCue{}, windows: map[string]subtitleWindow{}, changed: make(chan struct{}),
 		ahead: cmp.Or(m.vodAhead, vodAhead), resume: cmp.Or(m.vodResume, vodResume), budget: vodBudget(m.resources.MaxSessionBytes)}
 	if spec.SharedOutput && spec.ReserveSlot {
 		v.segmentWork = make(chan struct{}, 1)
@@ -1600,14 +1609,59 @@ func (v *vodState) SubtitlePlaylist(id string) ([]byte, bool) {
 	return v.mediaPlaylist("", func(k int) string { return fmt.Sprintf("sub-%s-%05d.vtt", id, k) }), true
 }
 
+// subtitleWindow is a stretch of a track cut from the file: its cues are
+// all those that overlap [start, end), µs of file time.
+type subtitleWindow struct {
+	start, end int64
+	cues       []vttCue
+}
+
+// subtitleWindowSpan is how much of the file one cut covers, so a player
+// loading ahead finds its next segments in the same cut.
+const subtitleWindowSpan = 60 * time.Second
+
 // SubtitleSegment is a subtitle rendition's segment k.
+//
+// A player loads subtitle segments in step with the video's: Media3, for
+// one, loads no further video than one segment past the subtitles. So a
+// segment must not wait for the whole track, which takes a read of the
+// whole file. Until the whole track is ready, segments are cut from the
+// stretch of the file they cover (SubtitleWindow).
 func (v *vodState) SubtitleSegment(ctx context.Context, id string, k int) ([]byte, error) {
 	if !v.subtitle(id) || k < 0 || k >= v.Segments() || v.opts.Subtitle == nil {
 		return nil, os.ErrNotExist
 	}
+	from, to := v.bounds[k], v.bounds[k+1]
 	v.mu.Lock()
 	cues, ok := v.cues[id]
+	w, cut := v.windows[id]
 	v.mu.Unlock()
+	if !ok && cut && w.start <= from && to <= w.end {
+		return vttSegment(w.cues, from, to), nil
+	}
+	if !ok && v.opts.SubtitleWindow != nil {
+		end := max(to, min(from+subtitleWindowSpan.Microseconds(), v.bounds[len(v.bounds)-1]))
+		data, whole, err := v.opts.SubtitleWindow(ctx, id, from, end)
+		switch {
+		case err == nil && whole:
+			cues, ok = parseVTT(data), true
+			v.mu.Lock()
+			v.cues[id] = cues
+			delete(v.windows, id)
+			v.mu.Unlock()
+		case err == nil:
+			w := subtitleWindow{start: from, end: end, cues: parseVTT(data)}
+			v.mu.Lock()
+			v.windows[id] = w
+			v.mu.Unlock()
+			return vttSegment(w.cues, from, to), nil
+		case errors.Is(err, ErrNoSubtitleWindow):
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		default:
+			v.m.log.Warn("subtitle segment not cut from the file; waiting for the whole track", "session", v.s.ID, "track", id, "segment", k, "err", err)
+		}
+	}
 	if !ok {
 		data, err := v.opts.Subtitle(ctx, id)
 		if err != nil {
@@ -1616,7 +1670,8 @@ func (v *vodState) SubtitleSegment(ctx context.Context, id string, k int) ([]byt
 		cues = parseVTT(data)
 		v.mu.Lock()
 		v.cues[id] = cues
+		delete(v.windows, id)
 		v.mu.Unlock()
 	}
-	return vttSegment(cues, v.bounds[k], v.bounds[k+1]), nil
+	return vttSegment(cues, from, to), nil
 }

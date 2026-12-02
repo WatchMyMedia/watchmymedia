@@ -100,7 +100,7 @@ func TestSubtitlesCloseStopsExtractions(t *testing.T) {
 	subs := NewSubtitles(bin, filepath.Join(t.TempDir(), "subs"))
 	subs.PrepareDelay = time.Hour
 	subs.Prepare(1, video, []Track{{2, "webvtt"}})
-	running := subs.start(video, "", []output{{embeddedKey(2, 2, "webvtt"), "0:2", "webvtt"}}, 0, true)
+	running := subs.start(video, "", []output{{embeddedKey(2, 2, "webvtt"), "0:2", "webvtt"}}, 0, true, false)
 	for deadline := time.Now().Add(5 * time.Second); countRuns(t, runs) == 0; {
 		if time.Now().After(deadline) {
 			t.Fatal("the extraction did not start")

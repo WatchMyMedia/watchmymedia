@@ -85,6 +85,16 @@ func vodOptions(ctx context.Context, deps Deps, row db.MediaFile, info *probe.Me
 			}
 			return subs.Embedded(ctx, id, path, n, "webvtt")
 		}
+		o.SubtitleWindow = func(ctx context.Context, track string, from, to int64) ([]byte, bool, error) {
+			if !strings.HasPrefix(track, "s") {
+				return nil, false, playback.ErrNoSubtitleWindow
+			}
+			n, err := strconv.Atoi(track[1:])
+			if err != nil {
+				return nil, false, err
+			}
+			return subs.EmbeddedWindow(ctx, id, path, n, from, to)
+		}
 	}
 	return o, nil
 }
