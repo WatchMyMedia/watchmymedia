@@ -1,6 +1,6 @@
 {
   "id": "media.watchmy.client",
-  "version": "2.6.1",
+  "version": "2.6.2",
   "vendor": "Eldwick Software",
   "type": "web",
   "main": "index.html",
