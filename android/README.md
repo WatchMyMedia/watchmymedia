@@ -1308,10 +1308,12 @@ minutes of playing a file, before and after a change.
   would cover the keys around them. Menus have a picture on every row or on
   none (the TV's More panels are words). The TV's remote keys are drawn in one
   hint bar (`HintBar`, `KeyHint`, `RemoteKey`), the keys as the remote prints
-  them. A rating's star is drawn (`appendRating`), not typed. Typed characters
-  doing a picture's job (▶ ⌫ ★ ✓ "Ch +" and the like) fail
-  `TypedCharactersTest` in `core:ui`, which reads both UIs' and the shared
-  modules' sources; › in a path, · between facts and … stay words.
+  them. A rating's star is drawn (`appendRating`), not typed. Live is one mark
+  everywhere (`LiveMark`): a white dot and "Live" in sentence case on red, as
+  the Recording mark is drawn. Typed characters doing a picture's job (▶ ⌫ ★ ✓
+  "Ch +" and the like) fail `TypedCharactersTest` in `core:ui`, which reads
+  both UIs' and the shared modules' sources; › in a path, · between facts and
+  … stay words.
 - **Images**: `services.library.imageUrl(path, ImageSize.W342)` into
   `Artwork(url, seed = title, …)`, which draws the mockups' gradient when the
   URL is null or loading. The app's image loader adds the sign-in.

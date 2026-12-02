@@ -104,6 +104,7 @@ import media.watchmy.client.ui.components.rememberLiveNow
 import media.watchmy.client.tv.components.HintBar
 import media.watchmy.client.tv.components.KeyHint
 import media.watchmy.client.tv.components.RemoteKey
+import media.watchmy.client.ui.components.LiveMark
 
 /*
  * Favourites, search and reminders on Android TV: Hold OK menus,
@@ -394,7 +395,7 @@ private fun TvLiveSearchCard(hit: LiveSearchHit, now: Long, format: LiveClockFor
                     if (hit.channel.logo != null) ChannelLogo(hit.channel, Modifier.width(34.dp))
                     Text(hit.channel.number, style = inter(22.sp, FontWeight.Bold), color = WmmColors.Text)
                 }
-                if (airing) PictureFlag("LIVE", Modifier.align(Alignment.TopEnd).padding(10.dp), rec = true)
+                if (airing) LiveMark(Modifier.align(Alignment.TopEnd).padding(10.dp), fontSize = 22.sp, dotSize = 12.dp, horizontalPadding = 10.dp, corner = 8.dp, minHeight = 36.dp, rim = RecRim)
                 else if (reminded) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).background(Color.Black.copy(alpha = .72f), RoundedCornerShape(16.dp)).padding(6.dp)) {
                     Icon(WmmIcons.ReminderSet, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(18.dp))
                 }

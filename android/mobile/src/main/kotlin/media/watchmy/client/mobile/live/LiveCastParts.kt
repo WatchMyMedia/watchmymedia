@@ -52,8 +52,9 @@ import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.ChannelLogo
 import media.watchmy.client.ui.components.WmmIcons
+import media.watchmy.client.ui.components.LiveMark
 
-/** The status line, Channel down / play-pause / Channel up, and LIVE or Go live with the pause note. */
+/** The status line, Channel down / play-pause / Channel up, and the Live mark or Go live with the pause note. */
 @Composable
 internal fun RemoteButtons(state: LiveCastState, channel: LiveChannel, channels: List<LiveChannel>, device: String, actions: RemoteActions, modifier: Modifier = Modifier, numbers: (LiveChannel?, Boolean) -> String = { c, _ -> c?.number.orEmpty() }) {
     val playing = state.phase == LiveCastPhase.Playing || state.phase == LiveCastPhase.Paused
@@ -90,7 +91,7 @@ internal fun RemoteButtons(state: LiveCastState, channel: LiveChannel, channels:
                     Text("Paused on the TV · the tuner goes back in ${castPauseMinutes(state)} min", color = WmmColors.TextSoft, fontSize = 12.sp)
                 }
             } else if (state.atLiveEdge) {
-                LivePill()
+                LiveMark()
             } else {
                 TextButton(onClick = actions.onLive) { Text("Go live", color = WmmColors.Accent) }
             }
@@ -109,22 +110,18 @@ private fun StepButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 }
 
 @Composable
-private fun LivePill(modifier: Modifier = Modifier) {
-    Row(modifier.background(Color(0xFFB42318), RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.size(6.dp).background(Color.White, CircleShape))
-        Text("LIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
 internal fun CastBadge(state: LiveCastState, modifier: Modifier = Modifier) {
-    val red = state.phase == LiveCastPhase.Playing
+    // Playing live is the Live mark; the other states are grey words in the same shape.
+    if (state.phase == LiveCastPhase.Playing) {
+        LiveMark(modifier)
+        return
+    }
     Row(
-        modifier.background(if (red) Color(0xFFB42318) else WmmColors.Line2, RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+        modifier.background(WmmColors.Line2, RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Box(Modifier.size(6.dp).background(if (red) Color.White else WmmColors.TextSoft, CircleShape))
-        Text(castBadge(state), color = if (red) Color.White else WmmColors.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.size(6.dp).background(WmmColors.TextSoft, CircleShape))
+        Text(castBadge(state), color = WmmColors.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold)
     }
 }
 

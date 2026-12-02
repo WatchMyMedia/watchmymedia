@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -114,6 +113,7 @@ import media.watchmy.client.ui.components.rememberLiveClockFormat
 import media.watchmy.client.ui.components.rememberLiveNow
 import media.watchmy.client.ui.ShowsLiveChannels
 import media.watchmy.client.mobile.components.WithName
+import media.watchmy.client.ui.components.LiveMark
 
 private enum class LivePanel { Channels, Quality }
 
@@ -464,10 +464,7 @@ private fun LiveVideo(player: Player?, videoSize: androidx.compose.ui.geometry.S
 
 @Composable
 private fun LiveBadge(modifier: Modifier = Modifier) {
-    Row(modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(7.dp).background(Color(0xFFF04438), CircleShape))
-        Text("LIVE", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-    }
+    LiveMark(modifier.padding(vertical = 12.dp), fontSize = 13.sp, dotSize = 7.dp, horizontalPadding = 8.dp, verticalPadding = 3.dp, corner = 6.dp)
 }
 
 @Composable
@@ -490,7 +487,7 @@ private fun LiveChannelInfo(channel: LiveChannel, state: LivePlayerState, onQual
     }
 }
 
-/** LiveWatch's banner under the video: the channel, LIVE, what is on with its picture and Next, then Guide and Quality. */
+/** LiveWatch's banner under the video: the channel, the Live mark, what is on with its picture and Next, then Guide and Quality. */
 @Composable
 private fun LiveWatchBanner(channel: LiveChannel, state: LivePlayerState, now: Long, format: LiveClockFormat, onGuide: () -> Unit, onQuality: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -498,13 +495,7 @@ private fun LiveWatchBanner(channel: LiveChannel, state: LivePlayerState, now: L
             if (channel.logo != null) ChannelLogo(channel, Modifier.width(44.dp))
             Text(channel.number, color = WmmColors.Text, fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 20.sp)
             Text(channel.name, color = WmmColors.Text, fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (state.atLiveEdge && state.status == PlayerStatus.Playing) Row(
-                Modifier.background(Color(0xFFB42318), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Box(Modifier.size(6.dp).background(Color.White, CircleShape))
-                Text("LIVE", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
+            if (state.atLiveEdge && state.status == PlayerStatus.Playing) LiveMark(fontSize = 12.sp, horizontalPadding = 8.dp, verticalPadding = 3.dp, corner = 6.dp)
         }
         LiveProgrammeBanner(channel, now, format)
         LivePauseNote(state)

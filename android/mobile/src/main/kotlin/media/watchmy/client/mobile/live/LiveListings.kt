@@ -86,6 +86,7 @@ import media.watchmy.client.ui.components.ProgrammePicture
 import media.watchmy.client.ui.components.ProgrammeTag
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.mobile.components.WithName
+import media.watchmy.client.ui.components.LiveMark
 
 private val LiveRed = Color(0xFFFCA5A5)
 
@@ -602,7 +603,7 @@ internal fun LiveProgrammeBanner(channel: LiveChannel, now: Long, format: LiveCl
 /** The phone's top line in landscape: "Valley Bake-Off · 48 min left". */
 internal fun onNowLine(channel: LiveChannel, now: Long): String? = channel.onAt(now)?.let { "${it.title} · ${liveMinutesLeft(now, it.endMs)}" }
 
-/** Home's On now card: the programme's picture with the logo and number, LIVE, progress, title and minutes left. */
+/** Home's On now card: the programme's picture with the logo and number, the Live mark, progress, title and minutes left. */
 @Composable
 internal fun OnNowCard(channel: LiveChannel, now: Long, onWatch: () -> Unit, modifier: Modifier = Modifier, outlined: Boolean = false) {
     val on = channel.onAt(now)
@@ -614,10 +615,7 @@ internal fun OnNowCard(channel: LiveChannel, now: Long, onWatch: () -> Unit, mod
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).then(ring)) {
             ProgrammePicture(on, channel, Modifier.fillMaxWidth())
             ChannelBadge(channel, Modifier.align(Alignment.TopStart).padding(8.dp), numberSize = 13)
-            Row(Modifier.align(Alignment.TopEnd).padding(8.dp).background(Color(0xFFB42318), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.size(5.dp).background(Color.White, RoundedCornerShape(3.dp)))
-                Text("LIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
+            LiveMark(Modifier.align(Alignment.TopEnd).padding(8.dp), dotSize = 5.dp, horizontalPadding = 6.dp)
             if (on != null) LiveProgress(on.progressAt(now), Modifier.align(Alignment.BottomStart).fillMaxWidth(), height = 4.dp, track = Color.Transparent)
         }
         Text(on?.title ?: channel.name, color = WmmColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)

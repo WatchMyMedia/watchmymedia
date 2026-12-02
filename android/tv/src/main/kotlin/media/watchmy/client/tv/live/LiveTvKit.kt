@@ -142,7 +142,7 @@ internal fun WarnTag(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** A flag on a picture (`.flag`): REC or LIVE in red, or dark for a channel's number. */
+/** A flag on a picture (`.flag`): REC in red, or dark for a channel's number. Live is the shared Live mark. */
 @Composable
 internal fun PictureFlag(text: String, modifier: Modifier = Modifier, rec: Boolean = false, spoken: String? = null) {
     val shape = RoundedCornerShape(8.dp)

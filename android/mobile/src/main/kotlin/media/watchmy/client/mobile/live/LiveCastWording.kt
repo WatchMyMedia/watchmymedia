@@ -34,13 +34,13 @@ internal fun castStatusLine(state: LiveCastState, device: String): String = when
     else -> "Connected to $device"
 }
 
-/** The badge beside the channel: LIVE, TUNING, PAUSED, STOPPED or NOT PLAYING. */
+/** The badge beside the channel, in sentence case as the Live mark is: Live, Tuning, Paused, Stopped or Not playing. */
 internal fun castBadge(state: LiveCastState): String = when (state.phase) {
-    LiveCastPhase.Tuning -> "TUNING"
-    LiveCastPhase.Playing -> "LIVE"
-    LiveCastPhase.Paused -> "PAUSED"
-    LiveCastPhase.Stopped -> "STOPPED"
-    else -> "NOT PLAYING"
+    LiveCastPhase.Tuning -> "Tuning"
+    LiveCastPhase.Playing -> "Live"
+    LiveCastPhase.Paused -> "Paused"
+    LiveCastPhase.Stopped -> "Stopped"
+    else -> "Not playing"
 }
 
 /** Minutes until the paused TV gives its tuner back, rounded up: the board's [4] min. */
