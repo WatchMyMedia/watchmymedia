@@ -133,14 +133,14 @@ export function seasonWatchLine(s: Pick<Season, 'episodeCount' | 'availableCount
   return `${count} · ${s.watchedCount >= n ? 'all watched' : `${s.watchedCount} watched`}`
 }
 
-/** A season's mark: "Mark season 3 watched", or "Season 3 watched" once every episode of it on disk is; pressing that unmarks it. The page draws the tick. None without episodes on disk. */
+/** A season's mark: "Mark season 3 watched", or "Season 3 watched" once every episode of it on disk is; pressing that unmarks it. The page draws the watched tick in a circle. None without episodes on disk. */
 export function seasonMark(s: Pick<Season, 'number' | 'availableCount' | 'watchedCount'>): { label: string; watched: boolean } | undefined {
   if (s.availableCount === 0) return undefined
   const name = seasonName(s.number)
   return s.watchedCount >= s.availableCount ? { label: `${name} watched`, watched: false } : { label: `Mark ${name.replace('Season', 'season')} watched`, watched: true }
 }
 
-/** The show's mark in About the show: "Mark show watched", or "Show watched" once every season on disk is. The page draws the tick. None with nothing on disk. */
+/** The show's mark in About the show: "Mark show watched", or "Show watched" once every season on disk is. The page draws the watched tick in a circle. None with nothing on disk. */
 export function showMark(seasons: Pick<Season, 'availableCount' | 'watchedCount'>[]): { label: string; watched: boolean } | undefined {
   const onDisk = seasons.filter((s) => s.availableCount > 0)
   if (!onDisk.length) return undefined

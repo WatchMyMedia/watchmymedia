@@ -320,7 +320,7 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
               onClick={() => mark.mutate({ type: 'episode', id: e.id, watched: toggle.watched })}
               className={`btn btn-clear btn-lg ${toggle.watched ? '' : 'text-accent'}`}
             >
-              <Icon name="check" />
+              <Icon name="watched" />
               {toggle.watched ? 'Mark watched' : 'Watched'}
             </button>
           )}
@@ -512,7 +512,7 @@ function SeasonSection({
         <p className="text-[13.5px] text-neutral-300">{seasonLine(se.episodes)}</p>
         {mark && (
           <button type="button" disabled={markSeason.isPending} onClick={() => markSeason.mutate({ showId: s.id, number: se.number, watched: mark.watched })} className={`btn btn-sm ${mark.watched ? '' : 'text-accent'}`}>
-            <Icon name="check" size={16} />
+            <Icon name="watched" size={16} />
             {mark.label}
           </button>
         )}
@@ -774,7 +774,7 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
             <div className="mt-1 flex flex-wrap items-center gap-2">
               {mark && !seeAs && (
                 <button type="button" disabled={markShow.isPending} onClick={() => markShow.mutate({ showId: s.id, watched: mark.watched })} className={`btn btn-sm ${mark.watched ? '' : 'text-accent'}`}>
-                  <Icon name="check" size={16} />
+                  <Icon name="watched" size={16} />
                   {mark.label}
                 </button>
               )}

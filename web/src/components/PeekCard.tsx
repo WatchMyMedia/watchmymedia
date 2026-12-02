@@ -149,7 +149,7 @@ function PeekCard({ item, anchor, onEnter, onLeave, onClose }: { item: BrowseIte
               label={item.watched ? `Mark ${item.title} unwatched` : `Mark ${item.title} watched`}
               onClick={() => mark.mutate({ type: 'movie', id: item.id, watched: !item.watched })}
               className={`ib ib-sm size-9 ${item.watched ? 'text-accent' : ''}`}
-              icon="check"
+              icon="watched"
               size={16}
             />
           )}

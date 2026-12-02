@@ -156,7 +156,7 @@ function MovieView({ m }: { m: MovieDetail }) {
                 onClick={() => mark.mutate({ type: 'movie', id: m.id, watched: !watch?.completed })}
                 className={`btn btn-clear btn-lg ${watch?.completed ? 'text-accent' : ''}`}
               >
-                <Icon name="check" />
+                <Icon name="watched" />
                 {watch?.completed ? 'Watched' : 'Mark watched'}
               </button>}
               <MoreMenu items={items} label={`More for ${m.title}`} look="hero" />
