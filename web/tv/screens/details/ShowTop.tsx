@@ -60,7 +60,7 @@ export function ShowTop(p: TopProps) {
     buttons.push(<Button key="play" id="play" variant="primary" icon="play" autoFocus onPress={() => p.onPlay(line.play === 'Play again')}>{p.playLabel ?? line.play}</Button>)
     if (p.pick) buttons.push(<Button key="copies" id="copies" label={`${p.pick.label}. Choose another copy`} onPress={p.pick.onPress}>{p.pick.label}<Icon name="chev-down"/></Button>)
     if (partly || p.line?.progress !== undefined) buttons.push(<Button key="start" id="start" icon="restart" onPress={() => p.onPlay(true)}>From the start</Button>)
-    buttons.push(<Button key="watched" id="watched" icon={e.watch?.completed ? 'undo' : 'check'} busy={p.marking} onPress={p.onMark}>{e.watch?.completed ? 'Mark unwatched' : 'Mark watched'}</Button>)
+    buttons.push(<Button key="watched" id="watched" icon={e.watch?.completed ? 'undo' : 'watched'} busy={p.marking} onPress={p.onMark}>{e.watch?.completed ? 'Mark unwatched' : 'Mark watched'}</Button>)
   } else {
     if (p.actions.request) buttons.push(<Button key="request" id="request" variant="primary" icon="plus" autoFocus onPress={p.onRequest}>Request {seasonName(p.season).toLowerCase()}</Button>)
     if (p.actions.search) buttons.push(<Button key="search" id="search" busy={p.searching} autoFocus={!buttons.length} onPress={p.onSearch}>{p.searching ? 'Sonarr is searching' : 'Search now'}</Button>)

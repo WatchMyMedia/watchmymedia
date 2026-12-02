@@ -50,7 +50,7 @@ export function ShowAbout(p: AboutProps) {
           <Button id="about/follow" label={followSpoken(p.following, p.show.title)} pressed={p.following} onPress={p.onFollow}><Icon name={p.following ? 'bell-on' : 'bell'}/>{followLabel(p.following)}</Button>
         </span>}
         {p.watchlist && <WatchlistButton id="about/watchlist" target={p.watchlist.target} holding={p.watchlist.holding} title={p.show.title} onProblem={p.onWatchlistProblem}/>}
-        {p.mark && <Button id="about/mark" busy={p.marking} onPress={() => p.onMark(p.mark!.watched)}>{p.mark.label}</Button>}
+        {p.mark && <Button id="about/mark" icon="watched" busy={p.marking} onPress={() => p.onMark(p.mark!.watched)}>{p.mark.label}</Button>}
         {p.canShowMissing && <Button id="about/missing" onPress={() => p.onShowMissing(!p.showMissing)}>{p.showMissing ? 'Hide missing episodes' : 'Show missing episodes'}</Button>}
         {p.askable.length > 0 && <Button id="about/request" onPress={p.onRequest}>Request missing seasons</Button>}
       </div>

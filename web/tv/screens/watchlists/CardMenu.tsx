@@ -10,7 +10,7 @@ import { cardMenu, changeFailed, type CardMenuItem } from './watchlistTv'
 
 const WATCHLIST_ITEM = 'card/watchlist'
 
-const ICONS: Record<Exclude<CardMenuItem['kind'], 'watchlist'>, IconName> = { open: 'chev', watched: 'check', request: 'plus' }
+const ICONS: Record<Exclude<CardMenuItem['kind'], 'watchlist'>, IconName> = { open: 'chev', watched: 'watched', request: 'plus' }
 
 /**
  * A card's actions from Hold OK, where the server keeps watchlists: open
@@ -64,7 +64,7 @@ export function CardMenu({ title, kind, year, target, watchlisted, open, watched
   const items: MenuItem[] = menu.items.map((m) => {
     switch (m.kind) {
       case 'open': return { id: 'card/open', label: m.label, icon: ICONS.open, onPress: then(onOpen) }
-      case 'watched': return { id: 'card/watched', label: m.label, icon: ICONS.watched, onPress: then(onWatched) }
+      case 'watched': return { id: 'card/watched', label: m.label, icon: watched ? 'undo' : ICONS.watched, onPress: then(onWatched) }
       case 'request': return { id: 'card/request', label: m.label, icon: ICONS.request, onPress: then(onRequest) }
       case 'watchlist': return { id: WATCHLIST_ITEM, label: m.label, icon: page || wl.saved || wl.picker ? 'bookmark-on' : 'bookmark', onPress: () => void pressWatchlist() }
     }

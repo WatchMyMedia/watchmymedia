@@ -270,7 +270,7 @@ function MoviePage({ m, source }: { m: MovieDetail; source: Source }) {
     </div>
     <NoticeBanner notice={notice}/>
     {panel === 'more' && <MorePanelRows title={m.title} start={moreAt} onClose={() => setPanel(undefined)} rows={[
-      { id: 'more/watched', label: watched ? 'Mark as unwatched' : 'Mark as watched', busy: mark.busy, onPress: toggleWatched },
+      { id: 'more/watched', label: watched ? 'Mark unwatched' : 'Mark watched', busy: mark.busy, onPress: toggleWatched },
       ...(several ? [{ id: 'more/versions', label: 'Choose a version', detail: view.button, next: true, onPress: () => open('copies', 'more/versions') }]
         : versions.length > 1 ? [{ id: 'more/versions', label: 'Choose a version', detail: versionsLine(versions), next: true, onPress: () => open('versions', 'more/versions') }] : []),
       ...(chosen?.probe && (chosen.probe.audio.length > 0 || chosen.probe.subtitles.length > 0) ? [{ id: 'more/tracks', label: 'Audio and subtitles', detail: tracks, next: true, onPress: () => open('tracks', 'more/tracks') }] : []),
