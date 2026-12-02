@@ -5,6 +5,77 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 2.6.3
+
+Every app now draws each idea with one picture, the same idea the same way everywhere, and a
+button that is only a picture shows its name. This release changes the web app the server
+serves, the phone, tablet and TV apps and the Cast receiver, and nothing in the server's own
+workings.
+
+- This release doesn't change the server's database, so going back to 2.6.2 needs no backup.
+
+**Pictures**
+
+- One picture means one thing, on every app. Trailer has its own picture, so the film strip
+  means Movies only. Mark watched is the tick in a circle, the Watched mark's own picture, and
+  Mark unwatched is the turned-back arrow. Close, Back and More are each drawn one way. The
+  iPhone, iPad and Apple TV apps use Apple's own symbols; the web, Android and the Samsung and
+  LG TV apps share one set.
+- Characters typed where a picture belongs, such as ✕, ✓, ★, the arrows and "Ch −" and
+  "Ch +", are real pictures now. A rating is the gold star and the number, read aloud as
+  "Rated 7.8 of 10".
+- A button that is only a picture shows its name: on hover and keyboard focus on the web, on a
+  long press or under a mouse on Android, under the pointer on iPad, and under focus or LG's
+  pointer on the TVs. Screen readers read it everywhere.
+- Live, Recording, New and Watched are one mark each, the same on every app. Live and Recording
+  are the word on red, with Live in sentence case rather than LIVE. New is the gold badge, and
+  Watched the tick in a circle.
+- A menu has a picture on every row or on none. The web's account menu and title pages' More
+  menus, every card's long-press menu on Android phones and tablets, and Apple TV's menus in
+  the guide gain theirs. The TV apps' Settings and More panels stay words.
+- On Android TV and the Samsung and LG TV apps, remote keys are drawn the way the remote prints
+  them, in one style, in place of typed arrows and several kinds of key box. The on-screen
+  keyboards' Delete, Capitals and Space keys are pictures, read by name.
+- The Cast receiver marks Live and New as the apps do, and shows the warning picture when a cast
+  fails. It loads from cast.watchmy.media rather than from your server, so it changes for every
+  server once that is updated.
+
+**Words**
+
+- A recording still being made offers Go live, as Live TV does, in place of Go to now.
+- Start over and Play from start are From the start on every app, with its picture.
+- Changing channel in Live TV's players and on the cast remotes uses chevrons named Channel down
+  and Channel up.
+- On Android, Retry, Check again, Try now and Tune again are Try again, Mark as watched is Mark
+  watched, and Go to film and More info are Go to movie. On iPhone and iPad, Try TV again is Try
+  again.
+- On iPad and Apple TV, Full guide is Guide. Apple TV's Live TV asks to Stop rather than Stop
+  watching, as its film player does.
+
+**Fixes**
+
+- Five buttons on the web had no name a screen reader could read: closing Library status, the
+  folder picker and Fix match, the folder picker's Up, and the Live TV player's Guide at phone
+  width. AirPlay had none in the iPhone and iPad film player. Each now has one.
+- On LG TVs, a screen reader said "Back Back" for the Back key; it says Back once.
+- On a narrow Android phone, a row of two or three buttons keeps its words whole, and drops
+  their pictures first.
+- On Android tablets, a genre's check box and its word are one control, so choosing the word
+  ticks it.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app, the Windows
+  app and the Android app are 2.6.3. The Mac and Windows apps of 2.6.2 offer the update under
+  Check for updates. The iPhone, iPad and Apple TV apps are 2.6.3 once the App Store approves
+  them, and the Samsung and LG TV apps' 2.6.3 follows their earlier versions through Samsung's
+  and LG's reviews.
+- The 2.6.3 apps work with older servers, and older apps with a 2.6.3 server, as before.
+- The pictures were tested in browsers, Android emulators, iPhone and Apple TV simulators and
+  the LG app's preview, against test servers with made-up libraries. They haven't yet been tried
+  on real phones, tablets or TVs, with a screen reader, on a Chromecast, or under an iPad's
+  pointer.
+
 ## 2.6.2
 
 The web app plays again when it is opened at a plain http:// address on your network, such as
