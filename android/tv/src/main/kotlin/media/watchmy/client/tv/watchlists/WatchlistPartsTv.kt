@@ -59,6 +59,7 @@ import media.watchmy.client.model.WatchlistWords
 import media.watchmy.client.model.watchlistTitle
 import media.watchmy.client.presentation.watchlists.Naming
 import media.watchmy.client.presentation.watchlists.WatchlistPickerActions
+import media.watchmy.client.tv.components.BackClosesHint
 import media.watchmy.client.tv.components.FocusableBox
 import media.watchmy.client.tv.components.InitialFocus
 import media.watchmy.client.tv.components.KeyboardField
@@ -95,7 +96,7 @@ internal fun WatchlistButtonTv(title: WatchlistTitle?, read: List<Long>?, modifi
             toggleableState = ToggleableState(on)
         },
         size = size,
-        icon = if (on) WmmIcons.BookmarkFilled else WmmIcons.Bookmark,
+        icon = if (on) WmmIcons.WatchlistSaved else WmmIcons.Watchlist,
         iconTint = if (on) WmmColors.Accent else Color.White,
     )
 }
@@ -150,11 +151,11 @@ private fun ColumnScope.Listing(rows: List<Pair<Watchlist, Boolean>>, atLimit: B
         itemsIndexed(rows, key = { _, r -> r.first.id }) { i, (w, on) ->
             CheckOption(w.name, WatchlistWords.titles(w.titles), on, { actions.toggle(w) }, if (i == 0) Modifier.focusRequester(first) else Modifier)
         }
-        if (!atLimit) item("new") { PanelRow(WatchlistWords.NEW_ONE, null, WmmIcons.Plus, actions::startNaming, gold = true, modifier = if (rows.isEmpty()) Modifier.focusRequester(first) else Modifier) }
+        if (!atLimit) item("new") { PanelRow(WatchlistWords.NEW_ONE, null, WmmIcons.Add, actions::startNaming, gold = true, modifier = if (rows.isEmpty()) Modifier.focusRequester(first) else Modifier) }
     }
     if (atLimit) Text(WatchlistWords.limit(max), style = inter(22.sp, lineHeight = 31.sp), color = WmmColors.TextMuted)
     TvButton(WatchlistWords.DONE, actions::closePicker, size = TvButtonSize.Medium)
-    Text(WatchlistWords.BACK_CLOSES, style = inter(22.sp), color = WmmColors.TextFaint)
+    BackClosesHint()
     InitialFocus(first)
 }
 
@@ -190,7 +191,7 @@ private fun CheckBoxTv(checked: Boolean, size: Dp = 32.dp) {
         Modifier.size(size).then(if (checked) Modifier.background(WmmColors.Accent, shape) else Modifier.border(2.dp, WmmColors.FieldOutline, shape)),
         contentAlignment = Alignment.Center,
     ) {
-        if (checked) Icon(WmmIcons.Check, contentDescription = null, tint = WmmColors.OnAccent, modifier = Modifier.size(size * 0.7f))
+        if (checked) Icon(WmmIcons.Chosen, contentDescription = null, tint = WmmColors.OnAccent, modifier = Modifier.size(size * 0.7f))
     }
 }
 
@@ -233,7 +234,7 @@ internal fun ColumnScope.NamingTv(naming: Naming, onCancel: () -> Unit, onConfir
     KeyboardField(field.text.toString(), active = true)
     naming.error?.let {
         Row(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive }, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(WmmIcons.Alert, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.size(22.dp))
+            Icon(WmmIcons.Warning, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.size(22.dp))
             Text(it, style = inter(22.sp, lineHeight = 31.sp), color = WmmColors.Warn)
         }
     }
@@ -282,8 +283,8 @@ internal fun holdFor(item: BrowseItem, toggleWatched: ((BrowseItem) -> Unit)?): 
                 item.title,
                 listOfNotNull(if (item.kind == ItemKind.Show) "TV show" else "Movie", item.year?.toString()).joinToString(" · "),
                 listOfNotNull(
-                    CardMenuEntry(saving.label, if (saving.on) WmmIcons.BookmarkFilled else WmmIcons.Bookmark, saving.onClick),
-                    toggle?.let { CardMenuEntry(if (item.watched) "Mark unwatched" else "Mark watched", WmmIcons.Check, it) },
+                    CardMenuEntry(saving.label, if (saving.on) WmmIcons.WatchlistSaved else WmmIcons.Watchlist, saving.onClick),
+                    toggle?.let { CardMenuEntry(if (item.watched) "Mark unwatched" else "Mark watched", if (item.watched) WmmIcons.MarkUnwatched else WmmIcons.Watched, it) },
                 ),
             )
         }

@@ -4,7 +4,10 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -56,17 +59,18 @@ class CastLivePlayerTest {
         show()
         compose.onNodeWithText("Cast from Pixel 9").assertExists()
         compose.onNodeWithText("Quality and the channel list are on the phone.").assertExists()
-        compose.onNodeWithText("▲ ▼ Change channel · OK Controls").assertExists()
+        compose.onNode(hasText("Change channel") and hasContentDescription("Up and Down")).assertExists()
+        compose.onNode(hasText("Controls") and hasContentDescription("OK")).assertExists()
         // It opens on the banner, as every player does; OK brings the controls.
         compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitForIdle()
         compose.onNodeWithText("Stop casting").assertExists()
-        compose.onNodeWithText("Ch + 4.2").assertExists()
+        compose.onNodeWithContentDescription("Channel up, 4.2").assertExists()
         compose.onNodeWithText("Full guide").assertDoesNotExist()
         compose.onNodeWithText("Quality 1080p").assertDoesNotExist()
         compose.onNodeWithText("Channels").assertDoesNotExist()
         compose.onNodeWithText("Go to channel").assertDoesNotExist()
-        compose.onNodeWithText("Ch + 4.2").performClick()
+        compose.onNodeWithContentDescription("Channel up, 4.2").performClick()
         compose.runOnIdle { assertEquals("4.2", controller.state.value.target?.channel?.number) }
         compose.onNodeWithText("Stop casting").performClick()
         compose.runOnIdle {

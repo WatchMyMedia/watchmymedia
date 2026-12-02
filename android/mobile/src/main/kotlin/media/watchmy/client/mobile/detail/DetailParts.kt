@@ -46,7 +46,6 @@ import media.watchmy.client.mobile.components.BackTopBar
 import media.watchmy.client.mobile.components.BarIconButton
 import media.watchmy.client.mobile.components.CastButton
 import media.watchmy.client.mobile.components.CardAction
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.model.Person
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.rememberTabletLayout
@@ -54,6 +53,11 @@ import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.Artwork
 import media.watchmy.client.ui.components.Badge
 import media.watchmy.client.ui.components.BadgeStyle
+import media.watchmy.client.ui.components.WmmIcons
+import androidx.compose.ui.text.buildAnnotatedString
+import media.watchmy.client.ui.components.appendRating
+import media.watchmy.client.ui.components.ratingStar
+import media.watchmy.client.mobile.components.MenuPicture
 
 /** How far the page scrolls before the bar turns solid: about where the title meets it. */
 internal val HeaderScroll = 110.dp
@@ -99,10 +103,18 @@ fun DetailTitle(text: String) {
     )
 }
 
-/** The facts under a title ("2022– · 3 seasons · 28 episodes"). */
+/** The facts under a title ("2022– · 3 seasons · 28 episodes"), and its [rating] after them with the star drawn. */
 @Composable
-fun DetailFacts(lines: List<String>) {
-    Text(lines.joinToString("\n"), style = TextStyle(fontFamily = Inter, fontSize = 12.sp, lineHeight = 18.sp, color = WmmColors.TextSoft))
+fun DetailFacts(lines: List<String>, rating: String? = null) {
+    val text = buildAnnotatedString {
+        val shown = lines.filter { it.isNotEmpty() }
+        append(shown.joinToString("\n"))
+        if (rating != null) {
+            if (shown.isNotEmpty()) append(" · ")
+            appendRating(rating)
+        }
+    }
+    Text(text, style = TextStyle(fontFamily = Inter, fontSize = 12.sp, lineHeight = 18.sp, color = WmmColors.TextSoft), inlineContent = ratingStar)
 }
 
 /** Outlined tags ("4K", "HEVC"). */
@@ -144,10 +156,10 @@ fun DetailBar(onBack: () -> Unit, actions: List<CardAction>, modifier: Modifier 
         CastButton(overArt = !solid)
         if (actions.isNotEmpty()) {
             Box {
-                BarIconButton(PhoneIcons.MoreVert, "More", { menu = true }, overArt = !solid)
+                BarIconButton(WmmIcons.More, "More", { menu = true }, overArt = !solid)
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = WmmColors.Surface3) {
                     actions.forEach { a ->
-                        DropdownMenuItem(text = { Text(a.label, style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.Text)) }, onClick = {
+                        DropdownMenuItem(text = { Text(a.label, style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.Text)) }, leadingIcon = { MenuPicture(a.icon) }, onClick = {
                             menu = false
                             a.onClick()
                         })

@@ -128,7 +128,7 @@ class HomeViewModel(
     }
 
     /**
-     * A card's Mark as watched; a file not matched has nothing to mark. A
+     * A card's Mark watched; a file not matched has nothing to mark. A
      * card from another server, or merged from several, is marked on every
      * server that has it: watched on any is watched.
      */

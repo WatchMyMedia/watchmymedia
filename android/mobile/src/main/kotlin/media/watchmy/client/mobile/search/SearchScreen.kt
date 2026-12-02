@@ -110,6 +110,8 @@ import media.watchmy.client.ui.rememberNotMatchedNotice
 import media.watchmy.client.presentation.search.SearchViewModel
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import media.watchmy.client.ui.rememberModelTextField
+import media.watchmy.client.ui.components.WatchedCheck
+import media.watchmy.client.mobile.components.WithName
 
 /**
  * Search (no mockup; the Library grid's style): a search field in the top
@@ -171,7 +173,7 @@ fun SearchScreen(
                 textStyle = TextStyle(fontFamily = Inter, fontSize = 16.sp, color = WmmColors.Text),
                 leadingIcon = { Icon(WmmIcons.Search, contentDescription = null) },
                 trailingIcon = if (query.text.isNotEmpty()) {
-                    { IconButton(onClick = vm::clear) { Icon(WmmIcons.Close, contentDescription = "Clear") } }
+                    { WithName("Clear") { IconButton(onClick = vm::clear) { Icon(WmmIcons.Close, contentDescription = "Clear") } } }
                 } else {
                     null
                 },
@@ -230,9 +232,9 @@ fun SearchScreen(
                     imageUrl = picture(hit, ep.stillPath ?: ep.showBackdropPath, ImageSize.W300),
                     onClick = { if (server == null) onOpenEpisode(ep.showId, ep.season, ep.episodeId) else onOpenElsewhere(server, state.query.trim(), ep.pageElsewhere()) },
                     actions = if (server != null) emptyList() else listOfNotNull(
-                        ep.playRequest()?.takeIf { withPlay }?.let { r -> CardAction("Play") { onPlay(r) } },
+                        ep.playRequest()?.takeIf { withPlay }?.let { r -> CardAction("Play", WmmIcons.Play) { onPlay(r) } },
                         watchToggle(ep.watched) { vm.setEpisodeWatched(ep.episodeId, it) },
-                        CardAction("Go to show") { onOpenSeason(ep.showId, ep.season) },
+                        CardAction("Go to show", WmmIcons.Info) { onOpenSeason(ep.showId, ep.season) },
                     ),
                     from = hit.serversLine(state.inUseName),
                 )
@@ -334,7 +336,7 @@ private fun NotInLibraryRow(item: Requestable, onAsk: () -> Unit, onOpenShow: (L
             RequestableState.Requestable -> TonalButton("Request", onAsk, compact = true)
             RequestableState.Requested -> StateChip("Requested", WmmIcons.Clock, gold = false)
             RequestableState.Downloading -> StateChip("Downloading", WmmIcons.Download, gold = true)
-            RequestableState.Available -> StateChip("In your library", WmmIcons.Check, gold = true)
+            RequestableState.Available -> StateChip("In your library", WmmIcons.Done, gold = true)
         }
     }
 }
@@ -359,7 +361,7 @@ private fun ServersTail(state: SearchViewModel.State, onRetry: () -> Unit, modif
         }
         state.unlisted.forEach { server ->
             Row(Modifier.heightIn(min = 52.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(WmmIcons.Alert, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.size(20.dp))
+                Icon(WmmIcons.Warning, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.size(20.dp))
                 Text(
                     server.line,
                     style = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 19.sp, color = WmmColors.TextSoft),
@@ -420,7 +422,7 @@ private fun EpisodeRow(ep: EpisodeCard, imageUrl: String?, onClick: () -> Unit, 
             Artwork(imageUrl, seed = ep.showTitle, contentDescription = null, modifier = Modifier.size(128.dp, 72.dp), shape = RoundedCornerShape(6.dp)) {
                 Box(Modifier.fillMaxSize()) {
                     if (ep.isNew) Badge("New", Modifier.align(Alignment.TopStart).padding(5.dp), style = BadgeStyle.Gold, fontSize = 9.sp, horizontalPadding = 5.dp, verticalPadding = 2.dp)
-                    if (ep.watched) Badge("Watched", Modifier.align(Alignment.TopEnd).padding(5.dp), style = BadgeStyle.Gold, fontSize = 9.sp, horizontalPadding = 5.dp, verticalPadding = 2.dp)
+                    if (ep.watched) WatchedCheck(Modifier.align(Alignment.TopEnd).padding(5.dp), size = 16.dp)
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

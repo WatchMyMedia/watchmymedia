@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,9 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
@@ -108,49 +105,6 @@ internal fun LiveClockText(modifier: Modifier = Modifier) {
     Text(format.time(now), style = TvType.Second.copy(fontWeight = FontWeight.Medium), color = WmmColors.TextSoft, maxLines = 1, modifier = modifier.clearAndSetSemantics {})
 }
 
-/** One key and what it does (`.kc`): only for what a key does that no button shows. */
-internal data class KeyHint(val key: String, val does: String)
-
-/** A line of key hints, 22 sp, each key in its own cap. */
-@Composable
-internal fun KeyHints(hints: List<KeyHint>, modifier: Modifier = Modifier, vertical: Boolean = false) {
-    val items: @Composable () -> Unit = {
-        hints.forEach { hint ->
-            Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-                KeyCap(hint.key)
-                Text(hint.does, style = TvType.Caption, color = TvPalette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-    if (vertical) Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) { items() }
-    else Row(modifier, horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.CenterVertically) { items() }
-}
-
-/** One key and what it does, inline: the reminder banner's and a search card's. */
-@Composable
-internal fun TvOkHint(text: String, key: String = "OK") {
-    Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-        KeyCap(key)
-        Text(text, style = TvType.Caption.copy(fontWeight = FontWeight.SemiBold), color = WmmColors.Text, maxLines = 1)
-    }
-}
-
-/** A key's cap: "OK", "Hold OK", "▲ ▼". */
-@Composable
-internal fun KeyCap(key: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .padding(end = 12.dp)
-            .defaultMinSize(minWidth = 44.dp)
-            .heightIn(min = 40.dp)
-            .border(2.dp, TvPalette.Line3, RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(key, style = TvType.Caption.copy(fontWeight = FontWeight.Bold), color = WmmColors.TextSoft, maxLines = 1)
-    }
-}
-
 /** The red of Recording and Live marks, and only those: the dot for a recording, and the edge of Live, REC and Recording marks. */
 internal val RecRim = WmmColors.Record
 
@@ -224,7 +178,7 @@ internal fun RecordingGlyphMark(mark: RecordingMark?, modifier: Modifier = Modif
 /** The bell beside a programme with a reminder set. */
 @Composable
 internal fun ReminderBell(modifier: Modifier = Modifier, size: Dp = 22.dp) {
-    Icon(WmmIcons.BellFilled, contentDescription = null, tint = WmmColors.Accent, modifier = modifier.size(size))
+    Icon(WmmIcons.ReminderSet, contentDescription = null, tint = WmmColors.Accent, modifier = modifier.size(size))
 }
 
 /**

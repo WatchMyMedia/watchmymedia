@@ -35,7 +35,7 @@ import media.watchmy.client.model.editorLine
 import media.watchmy.client.model.notShown
 import media.watchmy.client.presentation.Load
 import media.watchmy.client.presentation.rows.RowLayoutViewModel
-import media.watchmy.client.tv.components.BackClosesNote
+import media.watchmy.client.tv.components.BackClosesHint
 import media.watchmy.client.tv.components.OptionsDialog
 import media.watchmy.client.tv.components.inter
 import media.watchmy.client.ui.LocalAppServices
@@ -171,7 +171,7 @@ internal fun ColumnScope.HomeRowsSettings(initialScreen: String?, focus: FocusRe
             onDismiss = { picking = false },
             footer = {
                 Box(Modifier.weight(1f))
-                BackClosesNote()
+                BackClosesHint(Modifier.padding(horizontal = 24.dp))
             },
         )
     }
@@ -210,7 +210,7 @@ internal fun ColumnScope.HomeRowsSettings(initialScreen: String?, focus: FocusRe
                 },
                 footer = {
                     Box(Modifier.weight(1f))
-                    BackClosesNote()
+                    BackClosesHint(Modifier.padding(horizontal = 24.dp))
                 },
             )
         }

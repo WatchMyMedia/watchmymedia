@@ -11,7 +11,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -64,17 +67,17 @@ class KeyboardTest {
     @Test
     fun `shift types one capital, symbols swap the letters, and space, delete and done work`() {
         keyboard()
-        compose.onNodeWithText("⇧ abc").performClickByKey()
+        compose.onNodeWithContentDescription("Capitals").performClickByKey()
         compose.onNodeWithText("H").performClickByKey()
         compose.onNodeWithText("i").performClickByKey()
         assertEquals("Shift lasts one letter", "Hi", text)
         compose.onNodeWithText("#+=").performClickByKey()
         compose.onNodeWithText("!").performClickByKey()
-        compose.onNodeWithText("abc").performClickByKey()
-        compose.onNodeWithText("Space").performClickByKey()
+        compose.onNode(hasText("abc") and !hasContentDescription("Capitals")).performClickByKey()
+        compose.onNodeWithContentDescription("Space").performClickByKey()
         compose.onNodeWithText("2").performClickByKey()
         assertEquals("Hi! 2", text)
-        compose.onNodeWithText("⌫").performClickByKey()
+        compose.onNodeWithContentDescription("Delete a letter").performClickByKey()
         assertEquals("Hi! ", text)
         compose.onNodeWithText("Search").performClickByKey()
         assertEquals(1, done)

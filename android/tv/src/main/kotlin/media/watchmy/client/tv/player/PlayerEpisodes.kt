@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import media.watchmy.client.model.EpisodeDetail
 import media.watchmy.client.model.ImageSize
@@ -50,6 +51,7 @@ import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.Artwork
 import media.watchmy.client.ui.components.WatchedCheck
+import media.watchmy.client.ui.components.WmmIcons
 
 /** Where focus goes in the episode list: the playing episode's row, else the first. */
 internal class EpisodesFocus {
@@ -112,12 +114,14 @@ internal fun EpisodesPanel(
                         if (hidden > 0) {
                             val above = episodes.take(hidden)
                             val watched = above.all { it.watched }
-                            Text(
-                                "▲ Episodes ${above.first().number} to ${above.last().number}" + if (watched) ", watched" else "",
-                                style = TvType.Caption,
-                                color = TvPalette.Muted,
-                                modifier = Modifier.padding(start = 24.dp, bottom = 6.dp),
-                            )
+                            Row(Modifier.padding(start = 24.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(WmmIcons.Collapse, contentDescription = null, tint = TvPalette.Muted, modifier = Modifier.size(22.dp))
+                                Text(
+                                    "Episodes ${above.first().number} to ${above.last().number}" + if (watched) ", watched" else "",
+                                    style = TvType.Caption,
+                                    color = TvPalette.Muted,
+                                )
+                            }
                         }
                         LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(10.dp)) {
                             items(episodes, key = { it.id }) { episode ->

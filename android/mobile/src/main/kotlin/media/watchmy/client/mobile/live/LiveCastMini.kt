@@ -31,7 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import media.watchmy.client.mobile.components.PhoneIcons
+import media.watchmy.client.mobile.components.WithName
 import media.watchmy.client.model.LiveCastPhase
 import media.watchmy.client.model.LiveChannel
 import media.watchmy.client.model.onAt
@@ -77,15 +77,17 @@ fun LiveCastMini(channels: List<LiveChannel>, onOpen: (LiveChannel) -> Unit, mod
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("${channel.number} · $title", color = WmmColors.Text, fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(PhoneIcons.Cast, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(14.dp))
+                        Icon(WmmIcons.Cast, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(14.dp))
                         Text(line, color = WmmColors.TextMuted, fontFamily = Inter, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
             if (state.phase == LiveCastPhase.Playing || state.phase == LiveCastPhase.Paused) {
                 val paused = state.phase == LiveCastPhase.Paused
-                IconButton(onClick = remote::togglePlayPause, modifier = Modifier.size(48.dp)) {
-                    Icon(if (paused) WmmIcons.Play else WmmIcons.Pause, contentDescription = if (paused) "Play on the TV" else "Pause the TV", tint = WmmColors.Text)
+                WithName(if (paused) "Play on the TV" else "Pause the TV") {
+                    IconButton(onClick = remote::togglePlayPause, modifier = Modifier.size(48.dp)) {
+                        Icon(if (paused) WmmIcons.Play else WmmIcons.Pause, contentDescription = if (paused) "Play on the TV" else "Pause the TV", tint = WmmColors.Text)
+                    }
                 }
             }
         }

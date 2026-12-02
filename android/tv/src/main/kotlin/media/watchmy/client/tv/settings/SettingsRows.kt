@@ -22,11 +22,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -244,7 +239,7 @@ internal fun ForeignAudioNotice() {
 internal fun Value(text: String, chevron: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (text.isNotEmpty()) Text(text, style = inter(19.sp), color = WmmColors.TextSoft, maxLines = 1)
-        if (chevron) Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp))
+        if (chevron) Icon(WmmIcons.Opens, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -338,18 +333,11 @@ internal fun SignOutRow(label: String, onClick: () -> Unit, modifier: Modifier =
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Icon(SignOutIcon, contentDescription = null, tint = FailRed, modifier = Modifier.size(26.dp))
+            Icon(WmmIcons.SignOut, contentDescription = null, tint = FailRed, modifier = Modifier.size(26.dp))
             Text(label, style = inter(21.sp, FontWeight.SemiBold), color = FailRed, maxLines = 1)
         }
     }
 }
-
-/** A door and an arrow leaving it, the boards' sign-out icon. */
-private val SignOutIcon: ImageVector = ImageVector.Builder("sign-out", 24.dp, 24.dp, 24f, 24f).apply {
-    for (p in listOf("M15 4h4v16h-4", "M10 8l-4 4 4 4", "M6 12h10")) {
-        addPath(PathParser().parsePathString(p).toNodes(), stroke = SolidColor(Color.White), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
-    }
-}.build()
 
 /** A thin rule across a pane, above what sits apart at its foot. */
 @Composable

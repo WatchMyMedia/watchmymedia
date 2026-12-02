@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import media.watchmy.client.mobile.components.BackTopBar
 import media.watchmy.client.mobile.components.GoldTextButton
+import media.watchmy.client.mobile.components.WithName
 import media.watchmy.client.model.LIVE_REMINDERS_EMPTY
 import media.watchmy.client.model.LIVE_REMINDERS_EMPTY_TITLE
 import media.watchmy.client.model.LiveChannel
@@ -89,7 +90,7 @@ internal fun LiveRemindersPanel(channels: List<LiveChannel>, onClose: () -> Unit
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Reminders", color = WmmColors.Text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.weight(1f).semantics { heading() })
-            IconButton(onClick = onClose) { Icon(WmmIcons.Close, contentDescription = "Close reminders", tint = WmmColors.Text) }
+            WithName("Close reminders") { IconButton(onClick = onClose) { Icon(WmmIcons.Close, contentDescription = "Close reminders", tint = WmmColors.Text) } }
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
             reminderRows(state, channels, now, format, onOpen, model::remove, onSettings, LiveDevice.Tablet, wide = true)
@@ -112,7 +113,7 @@ private fun LazyListScope.reminderRows(
     state.error?.let { error -> item("error") { Text(error, color = WmmColors.TextMuted, fontSize = 14.sp, modifier = Modifier.padding(16.dp)) } }
     if (items.isEmpty() && !state.loading) item("empty") {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(WmmIcons.Bell, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(36.dp))
+            Icon(WmmIcons.RemindMe, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(36.dp))
             Text(LIVE_REMINDERS_EMPTY_TITLE, color = WmmColors.Text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
             Text(LIVE_REMINDERS_EMPTY, color = WmmColors.TextMuted, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
@@ -153,7 +154,7 @@ private fun ReminderRow(reminder: LiveReminder, channel: LiveChannel, now: Long,
                 Text(reminder.whenLine(now, format), color = WmmColors.TextMuted, fontSize = 12.sp)
                 reminder.note(format)?.let { note ->
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (gone) WmmIcons.BellOff else WmmIcons.Moved, contentDescription = null, tint = if (gone) WmmColors.TextMuted else WmmColors.Accent, modifier = Modifier.size(14.dp))
+                        Icon(if (gone) WmmIcons.ReminderGone else WmmIcons.ReminderMoved, contentDescription = null, tint = if (gone) WmmColors.TextMuted else WmmColors.Accent, modifier = Modifier.size(14.dp))
                         Text(note, color = if (gone) WmmColors.TextMuted else WmmColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }

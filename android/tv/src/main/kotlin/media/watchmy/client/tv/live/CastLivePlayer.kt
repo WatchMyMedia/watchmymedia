@@ -222,8 +222,8 @@ internal fun CastPrompt(
             TvButton("Stop casting", onStop)
         }
         else -> LivePlayerProblem(
-            // The phone chooses what plays next, so the TV only tunes again or stops.
-            liveProblem(state, channel).let { it.copy(actionLabel = if (it.action == ProblemAction.Retry) it.actionLabel else "Tune again", leaveLabel = "Stop casting") },
+            // The phone chooses what plays next, so the TV only tries again or stops.
+            liveProblem(state, channel).let { it.copy(actionLabel = if (it.action == ProblemAction.Retry) it.actionLabel else "Try again", leaveLabel = "Stop casting") },
             channel,
             onAction = onRetry,
             onLeave = onStop,

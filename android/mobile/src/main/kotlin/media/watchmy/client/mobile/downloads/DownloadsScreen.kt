@@ -62,7 +62,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import media.watchmy.client.mobile.components.MainTopBar
 import media.watchmy.client.mobile.components.MessageHost
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.mobile.navigation.MobileRoutes
 import media.watchmy.client.model.DownloadMark
@@ -85,6 +84,7 @@ import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.Artwork
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.rememberTabletLayout
+import media.watchmy.client.mobile.components.WithName
 
 /**
  * Downloads: the space
@@ -142,7 +142,7 @@ fun DownloadsScreen(
                         modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Switch to ${server.name}") { onNavigate(OpenServers(choose = server.serverId)) }
                             .padding(horizontal = if (layout.isTablet) 8.dp else 0.dp),
                         leading = { Icon(WmmIcons.Server, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(20.dp)) },
-                        trailing = { Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp)) },
+                        trailing = { Icon(WmmIcons.Opens, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp)) },
                     )
                 }
             }
@@ -243,7 +243,7 @@ private fun EmptyDownloads(tablet: Boolean, onHome: () -> Unit, modifier: Modifi
     Column(modifier.padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val size = if (tablet) 72.dp else 64.dp
         Box(Modifier.size(size).clip(CircleShape).background(Color(0xFF1A1A1D)), contentAlignment = Alignment.Center) {
-            Icon(PhoneIcons.Downloads, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(size / 2))
+            Icon(WmmIcons.Download, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(size / 2))
         }
         Text("Nothing downloaded yet", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = if (tablet) 22.sp else 20.sp, color = WmmColors.Text), textAlign = TextAlign.Center)
         Text(
@@ -338,7 +338,7 @@ private fun Swipeable(d: OfflineDownload, onRemove: (OfflineDownload) -> Unit, c
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(WmmIcons.Trash, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(WmmIcons.Delete, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                 Text("Remove", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Color.White))
             }
         },
@@ -347,10 +347,10 @@ private fun Swipeable(d: OfflineDownload, onRemove: (OfflineDownload) -> Unit, c
 
 /** The state line's colour and icon (`.st`), as the Downloads board draws each. */
 private fun stateLook(d: OfflineDownload): Pair<Color, androidx.compose.ui.graphics.vector.ImageVector?> = when {
-    d.mark == DownloadMark.RemovedFromServer -> Orange to PhoneIcons.RemovedRing
-    d.mark == DownloadMark.NewVersion -> WmmColors.Accent to WmmIcons.Replace
+    d.mark == DownloadMark.RemovedFromServer -> Orange to WmmIcons.Removed
+    d.mark == DownloadMark.NewVersion -> WmmColors.Accent to WmmIcons.Refresh
     d.status is DownloadStatus.Downloading -> WmmColors.Accent to WmmIcons.Download
-    d.status == DownloadStatus.Failed -> Orange to WmmIcons.Alert
+    d.status == DownloadStatus.Failed -> Orange to WmmIcons.Warning
     else -> WmmColors.TextMuted to statusIcon(d.status)
 }
 
@@ -407,8 +407,10 @@ private fun DownloadRow(
 @Composable
 private fun MoreButton(d: OfflineDownload, onMore: () -> Unit) {
     val label = "Options for ${downloadTitle(d.item)}"
-    IconButton(onClick = onMore, modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
-        Icon(WmmIcons.MoreHoriz, contentDescription = null, tint = WmmColors.TextSoft)
+    WithName(label) {
+        IconButton(onClick = onMore, modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
+            Icon(WmmIcons.More, contentDescription = null, tint = WmmColors.TextSoft)
+        }
     }
 }
 

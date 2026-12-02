@@ -41,6 +41,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import media.watchmy.client.tv.components.FocusGrowth
 import media.watchmy.client.tv.components.FocusableBox
+import media.watchmy.client.tv.components.NameWhileFocused
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.ui.Inter
@@ -145,6 +146,8 @@ internal fun ControlButton(
             }
             if (iconAfter) glyph()
         }
+        // A picture alone (Play/Pause) says its name above it while focused.
+        if (text == null && contentDescription != null) NameWhileFocused(contentDescription, focused, fromStart = true)
     }
 }
 

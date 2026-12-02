@@ -55,6 +55,9 @@ import androidx.compose.runtime.LaunchedEffect
 import media.watchmy.client.ui.onBack
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import media.watchmy.client.ui.components.WmmIcons
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 private val Digits = "1234567890".map { it.toString() }
 private val Letters = listOf("qwertyuiop", "asdfghjkl'", "zxcvbnm,.-").map { row -> row.map { it.toString() } }
@@ -126,11 +129,13 @@ fun OnScreenKeyboard(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
             Key(
-                if (layer == Layer.Upper) "⇧ ABC" else "⇧ abc",
+                if (layer == Layer.Upper) "ABC" else "abc",
                 { layer = if (layer == Layer.Upper) Layer.Lower else Layer.Upper },
                 Modifier.width(unit * 1.5f - gap / 2).height(keySize),
                 fontSize = 22.sp,
                 on = layer == Layer.Upper,
+                icon = WmmIcons.Shift,
+                name = "Capitals",
             )
             Key(
                 if (layer == Layer.Symbols) "abc" else "#+=",
@@ -138,8 +143,8 @@ fun OnScreenKeyboard(
                 Modifier.width(unit * 1.5f - gap / 2).height(keySize),
                 fontSize = 22.sp,
             )
-            Key("Space", { onText(" ") }, Modifier.width(unit * 3 - gap * 2).height(keySize), fontSize = 22.sp)
-            Key("⌫", onBackspace, Modifier.width(unit * 1.5f - gap / 2).height(keySize), fontSize = 22.sp, onLongClick = { repeat(64) { onBackspace() } })
+            Key(null, { onText(" ") }, Modifier.width(unit * 3 - gap * 2).height(keySize), icon = WmmIcons.Space, name = "Space")
+            Key(null, onBackspace, Modifier.width(unit * 1.5f - gap / 2).height(keySize), onLongClick = { repeat(64) { onBackspace() } }, icon = WmmIcons.DeleteLetter, name = "Delete a letter")
             if (onDone != null) {
                 Key(doneLabel, onDone, Modifier.width(unit * 2.5f - gap * 1.5f).height(keySize), fontSize = 22.sp)
             }
@@ -202,6 +207,7 @@ fun OnScreenKeyboard(
             openTvKeyboard,
             Modifier.width((keySize + gap) * 10 - gap).height(keySize).focusRequester(tvKey),
             fontSize = 22.sp,
+            icon = WmmIcons.Keyboard,
         )
         if (note != null) Text(note, style = TvType.Caption, color = TvPalette.Muted, modifier = Modifier.width((keySize + gap) * 10 - gap))
         // The system's keyboard types into the same field through an editor of its own, out of sight.
@@ -239,28 +245,48 @@ class TvKeyboardOpener {
     fun open() = action()
 }
 
+/**
+ * A key: its [label], its [icon] (Capitals, Space, Delete a letter), or
+ * both. [name] is what TalkBack calls a key with a picture. Unlike other
+ * picture-only controls, a key doesn't show its name while focused: the
+ * keys sit 8 dp apart, so the name would cover the keys around it.
+ */
 @Composable
 private fun Key(
-    label: String,
+    label: String?,
     onClick: () -> Unit,
     modifier: Modifier,
     fontSize: androidx.compose.ui.unit.TextUnit = 26.sp,
     /** A key that stays on (Shift): gold words and a gold underline, never a fill that reads as focus. */
     on: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    name: String? = null,
 ) {
     val shape = RoundedCornerShape(12.dp)
-    FocusableBox(onClick = onClick, onLongClick = onLongClick, modifier = modifier, cornerRadius = 12.dp, focusedScale = FocusGrowth.CARD, contentAlignment = Alignment.Center) { focused ->
-        Box(
+    FocusableBox(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = modifier.then(if (name != null) Modifier.semantics { contentDescription = name } else Modifier),
+        cornerRadius = 12.dp,
+        focusedScale = FocusGrowth.CARD,
+        contentAlignment = Alignment.Center,
+    ) { focused ->
+        val tint = if (on) WmmColors.Accent else WmmColors.Text
+        Row(
             Modifier.fillMaxSize().background(if (focused) TvPalette.Lift else WmmColors.Surface2, shape).border(2.dp, TvPalette.Lift, shape),
-            contentAlignment = Alignment.Center,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                label,
-                style = inter(fontSize, FontWeight.SemiBold).copy(textDecoration = if (on) TextDecoration.Underline else null),
-                color = if (on) WmmColors.Accent else WmmColors.Text,
-                maxLines = 1,
-            )
+            if (icon != null) androidx.tv.material3.Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(30.dp))
+            if (label != null) {
+                Text(
+                    label,
+                    style = inter(fontSize, FontWeight.SemiBold).copy(textDecoration = if (on) TextDecoration.Underline else null),
+                    color = tint,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

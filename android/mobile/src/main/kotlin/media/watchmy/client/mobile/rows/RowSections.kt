@@ -64,6 +64,7 @@ import media.watchmy.client.ui.components.BadgeStyle
 import media.watchmy.client.ui.components.ProgressStrip
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.open
+import media.watchmy.client.ui.components.WatchedCheck
 
 /**
  * What a row's cards do, for Home and the Movies and TV screens alike: open
@@ -104,7 +105,7 @@ internal fun ArrangedRowHeading(row: ScreenRow, tablet: Boolean, seeAll: RowSeeA
         if (seeAll != null) {
             TextButton(onClick = seeAll.onClick, modifier = Modifier.semantics { contentDescription = seeAll.words.spoken }) {
                 Text("See all", color = WmmColors.Accent, fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                if (!tablet) Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(18.dp))
+                if (!tablet) Icon(WmmIcons.Opens, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -160,9 +161,9 @@ internal fun ArrangedRow(
                         onClick = { actions.onPlay(item.playRequest()) },
                         // Another server's card opens its page there, in place; it is marked on its own page.
                         actions = listOfNotNull(
-                            item.watchTarget()?.takeIf { here }?.let { t -> CardAction("Mark as watched") { actions.onSetWatched(t, true) } },
-                            item.movieId?.let { id -> CardAction("Go to movie") { if (!InPlace.open(item.where.serverId, DeepLink.Movie(id))) actions.onOpenMovie(id) } },
-                            item.showId?.let { id -> CardAction("Go to show") { if (!InPlace.open(item.where.serverId, DeepLink.Show(id))) actions.onOpenShow(id) } },
+                            item.watchTarget()?.takeIf { here }?.let { t -> CardAction("Mark watched", WmmIcons.Watched) { actions.onSetWatched(t, true) } },
+                            item.movieId?.let { id -> CardAction("Go to movie", WmmIcons.Info) { if (!InPlace.open(item.where.serverId, DeepLink.Movie(id))) actions.onOpenMovie(id) } },
+                            item.showId?.let { id -> CardAction("Go to show", WmmIcons.Info) { if (!InPlace.open(item.where.serverId, DeepLink.Show(id))) actions.onOpenShow(id) } },
                         ),
                     ) {
                         PlayGlyph()
@@ -208,7 +209,7 @@ private fun WideRowCard(item: BrowseItem, library: LibraryRepository, tablet: Bo
         actions = listOfNotNull(item.watchTarget()?.takeIf { item.where.serverId == null }?.let { t -> watchToggle(item.watched) { actions.onSetWatched(t, it) } }).withWatchlist(item),
     ) {
         formatDate(item.releaseDate)?.let { Badge(it, Modifier.align(Alignment.BottomStart).padding(6.dp)) }
-        if (item.watched) Badge("Watched", Modifier.align(Alignment.TopEnd).padding(6.dp), style = BadgeStyle.Gold)
+        if (item.watched) WatchedCheck(Modifier.align(Alignment.TopEnd).padding(6.dp))
     }
 }
 
@@ -225,7 +226,7 @@ private fun EpisodeRowCard(ep: EpisodeCard, library: LibraryRepository, actions:
         outlined = outlined,
         onClick = { if (!InPlace.open(ep.where.serverId, DeepLink.Show(ep.showId, ep.season, ep.episodeId))) actions.onOpenEpisode(ep.showId, ep.season, ep.episodeId) },
         actions = listOfNotNull(
-            request?.let { r -> CardAction("Play") { actions.onPlay(r) } },
+            request?.let { r -> CardAction("Play", WmmIcons.Play) { actions.onPlay(r) } },
             watchToggle(ep.watched) { actions.onSetWatched(WatchTarget.Episode(ep.episodeId), it) }.takeIf { ep.where.serverId == null },
         ),
     ) {
@@ -233,7 +234,7 @@ private fun EpisodeRowCard(ep: EpisodeCard, library: LibraryRepository, actions:
         if (!ep.hasFile) {
             Badge("Not in library", Modifier.align(Alignment.TopEnd).padding(8.dp), style = BadgeStyle.Warn)
         } else if (ep.watched) {
-            Badge("Watched", Modifier.align(Alignment.TopEnd).padding(8.dp), style = BadgeStyle.Gold)
+            WatchedCheck(Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
         Badge(ep.codeBadge, Modifier.align(Alignment.BottomStart).padding(8.dp))
     }
@@ -243,7 +244,7 @@ private fun EpisodeRowCard(ep: EpisodeCard, library: LibraryRepository, actions:
 @Composable
 internal fun EditRowsButton(label: String, onClick: () -> Unit, tablet: Boolean, modifier: Modifier = Modifier, edge: Dp = if (tablet) 24.dp else 16.dp) {
     Row(modifier.fillMaxWidth().padding(horizontal = edge)) {
-        TonalButton(label, onClick, icon = WmmIcons.Sliders)
+        TonalButton(label, onClick, icon = WmmIcons.Edit)
         Spacer(Modifier.weight(1f))
     }
 }

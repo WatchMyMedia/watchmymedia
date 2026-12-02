@@ -140,7 +140,7 @@ class FakePlaybackController(
 
     private fun advance(ms: Long) {
         val duration = currentDuration()
-        // Its end passed: the Recording label and Go to now go, and it plays on.
+        // Its end passed: the Recording label and Go live go, and it plays on.
         if (growing?.endedAt(System.currentTimeMillis()) == true) growing = null
         val pos = (_progress.value.positionMs + ms).coerceAtMost(duration)
         _progress.value = PlaybackProgress(pos, duration, bufferedMs = 30_000)

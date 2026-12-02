@@ -61,7 +61,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import media.watchmy.client.mobile.components.GoldTextButton
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.requests.Kicker
 import media.watchmy.client.mobile.requests.RequestBottomSheet
 import media.watchmy.client.mobile.requests.SheetClose
@@ -219,7 +218,7 @@ private var asked = false
 internal fun DownloadButton(download: OfflineDownload?, size: String?, onDownload: () -> Unit, onMenu: () -> Unit, onRetry: () -> Unit) {
     val status = download?.status
     if (status == DownloadStatus.Failed) {
-        DlButton("Couldn’t download · Try again", WmmIcons.Replace, WmmColors.Text, onRetry)
+        DlButton("Couldn’t download · Try again", WmmIcons.TryAgain, WmmColors.Text, onRetry)
         return
     }
     if (status == null) {
@@ -256,11 +255,11 @@ private fun DlButton(text: String, icon: ImageVector?, iconColor: Color, onClick
 
 /** The state's icon; null is Preparing's spinner. */
 internal fun statusIcon(status: DownloadStatus): ImageVector? = when (status) {
-    is DownloadStatus.Waiting -> if (status.reason == DownloadStatus.Reason.Wifi) PhoneIcons.Wifi else WmmIcons.Clock
+    is DownloadStatus.Waiting -> if (status.reason == DownloadStatus.Reason.Wifi) WmmIcons.Wifi else WmmIcons.Clock
     DownloadStatus.Preparing -> null
     is DownloadStatus.Downloading, is DownloadStatus.Paused -> WmmIcons.Download
-    DownloadStatus.Downloaded -> WmmIcons.CheckCircle
-    DownloadStatus.Failed -> WmmIcons.Alert
+    DownloadStatus.Downloaded -> WmmIcons.Downloaded
+    DownloadStatus.Failed -> WmmIcons.Warning
 }
 
 /** The server's mark under the button (`.mark`): Removed from the server, or A new version is available with Download again. */
@@ -384,12 +383,12 @@ internal fun DownloadSheet(
                     if (burnPick) burnChips(Modifier)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (burn != null) SheetLine(PhoneIcons.Tracks, "The server prepares a copy with these subtitles always on. Its size may differ from this estimate.")
+                    if (burn != null) SheetLine(WmmIcons.Subtitles, "The server prepares a copy with these subtitles always on. Its size may differ from this estimate.")
                     val tracks = if (!hls) "Every audio track and the supported text subtitles come with it. Image and styled subtitles need a prepared copy." else subtitlesLine(plan)
-                    tracks?.let { SheetLine(PhoneIcons.Tracks, it) }
+                    tracks?.let { SheetLine(WmmIcons.Subtitles, it) }
                     if (state.settings.wifiOnly) {
                         Row(Modifier.clickable(onClick = onOpenSettings), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(PhoneIcons.Wifi, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.padding(top = 1.dp).size(18.dp))
+                            Icon(WmmIcons.Wifi, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.padding(top = 1.dp).size(18.dp))
                             Text(
                                 buildAnnotatedString {
                                     append("Downloads on Wi-Fi only. ")
@@ -400,9 +399,9 @@ internal fun DownloadSheet(
                         }
                     }
                     if (fits) {
-                        SheetLine(PhoneIcons.Storage, "${freeSize(state.storage.freeBytes)} free on this $device")
+                        SheetLine(WmmIcons.Storage, "${freeSize(state.storage.freeBytes)} free on this $device")
                     } else {
-                        SheetLine(WmmIcons.Alert, "Needs ${neededSize(current.sizeBytes)} free. This $device has ${freeSize(state.storage.freeBytes)}. Pick a lower quality or free up space.", Orange)
+                        SheetLine(WmmIcons.Warning, "Needs ${neededSize(current.sizeBytes)} free. This $device has ${freeSize(state.storage.freeBytes)}. Pick a lower quality or free up space.", Orange)
                     }
                 }
                 val label = "Download · ${downloadSize(current.sizeBytes, current.estimated)}"
@@ -554,11 +553,11 @@ internal fun DownloadMenu(
         }
         Column {
             if (done) MenuRow(WmmIcons.Play, if (download.mark == DownloadMark.NewVersion) "Play this copy" else "Play", onClick = onPlay)
-            if (done && download.mark == DownloadMark.NewVersion) MenuRow(WmmIcons.Replace, "Download again", onClick = onDownloadAgain)
-            if (status is DownloadStatus.Downloading || status == DownloadStatus.Preparing) MenuRow(PhoneIcons.Pause, "Pause download", onClick = onPause)
+            if (done && download.mark == DownloadMark.NewVersion) MenuRow(WmmIcons.TryAgain, "Download again", onClick = onDownloadAgain)
+            if (status is DownloadStatus.Downloading || status == DownloadStatus.Preparing) MenuRow(WmmIcons.Pause, "Pause download", onClick = onPause)
             if (status is DownloadStatus.Paused) MenuRow(WmmIcons.Download, "Resume download", onClick = onResume)
-            if (status is DownloadStatus.Waiting && status.reason == DownloadStatus.Reason.Wifi) MenuRow(PhoneIcons.Wifi, "Download settings", onClick = onOpenSettings)
-            if (done) MenuRow(WmmIcons.Trash, "Remove download", DangerText, onRemove) else MenuRow(WmmIcons.Close, "Cancel download", DangerText, onRemove)
+            if (status is DownloadStatus.Waiting && status.reason == DownloadStatus.Reason.Wifi) MenuRow(WmmIcons.Wifi, "Download settings", onClick = onOpenSettings)
+            if (done) MenuRow(WmmIcons.Delete, "Remove download", DangerText, onRemove) else MenuRow(WmmIcons.Stop, "Cancel download", DangerText, onRemove)
         }
     }
 }

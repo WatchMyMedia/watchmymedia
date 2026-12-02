@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -72,8 +73,11 @@ import media.watchmy.client.presentation.live.nextLiveChannel
 import media.watchmy.client.tv.components.FocusGrowth
 import media.watchmy.client.tv.components.FocusMemory
 import media.watchmy.client.tv.components.FocusableBox
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
 import media.watchmy.client.tv.components.OptionRow
 import media.watchmy.client.tv.components.PanelSide
+import media.watchmy.client.tv.components.RemoteKey
 import media.watchmy.client.tv.components.SafeX
 import media.watchmy.client.tv.components.SafeY
 import media.watchmy.client.tv.components.TvButton
@@ -181,12 +185,12 @@ internal fun LiveChannelBanner(
                     style = TvType.Second, color = TvPalette.Muted,
                 )
             }
-            // Cast Connect: the TV keeps ▲ ▼ and OK; the rest is on the phone.
-            if (cast != null) Text("▲ ▼ Change channel · OK Controls", style = TvType.Caption, color = TvPalette.Muted)
+            // Cast Connect: the TV keeps Up, Down and OK; the rest is on the phone.
+            if (cast != null) HintBar(listOf(KeyHint(RemoteKey.UpDown, "Change channel"), KeyHint(RemoteKey.Ok, "Controls")))
         }
         cast?.let { CastFromBox(it.name) }
         if (!controls && cast == null) {
-            KeyHints(listOf(KeyHint("▲ ▼", "Change channel"), KeyHint("◀", if (listings) "On now" else "Channels"), KeyHint("OK", "Controls")), vertical = true)
+            HintBar(listOf(KeyHint(RemoteKey.UpDown, "Change channel"), KeyHint(RemoteKey.Left, if (listings) "On now" else "Channels"), KeyHint(RemoteKey.Ok, "Controls")), vertical = true)
         }
     }
 }
@@ -249,14 +253,15 @@ internal fun LiveControls(
     Row(modifier.fillMaxWidth().padding(start = SafeX, end = SafeX, bottom = SafeY).focusGroup(), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
         val paused = state.status == PlayerStatus.Paused
         TvButton(if (paused) "Play" else "Pause", onToggle, Modifier.focusRequester(playFocus), icon = if (paused) WmmIcons.Play else WmmIcons.Pause, growFrom = TransformOrigin(0f, 0.5f))
-        TvButton("Go live", onLive, enabled = !state.atLiveEdge)
+        TvButton("Go live", onLive, enabled = !state.atLiveEdge, icon = WmmIcons.GoLive)
         if (cast) {
             val previous = nextLiveChannel(channels, current.id, -1)
             val next = nextLiveChannel(channels, current.id, 1)
-            TvButton("Ch − ${previous?.number.orEmpty()}", onPrevious, enabled = previous != null)
-            TvButton("Ch + ${next?.number.orEmpty()}", onNext, enabled = next != null)
+            // The channel keys as chevrons, named Channel down and Channel up.
+            TvButton("Ch ${previous?.number.orEmpty()}", onPrevious, Modifier.semantics { contentDescription = "Channel down, ${previous?.number.orEmpty()}" }, enabled = previous != null, icon = WmmIcons.ChannelDown)
+            TvButton("Ch ${next?.number.orEmpty()}", onNext, Modifier.semantics { contentDescription = "Channel up, ${next?.number.orEmpty()}" }, enabled = next != null, icon = WmmIcons.ChannelUp)
             Spacer(Modifier.weight(1f))
-            TvButton("Stop casting", onGuide)
+            TvButton("Stop casting", onGuide, icon = WmmIcons.Stop)
             return@Row
         }
         if (record != null) TvButton(
@@ -265,7 +270,7 @@ internal fun LiveControls(
             if (recordFocus != null) Modifier.focusRequester(recordFocus) else Modifier,
             icon = WmmIcons.Record, iconTint = RecRim,
         )
-        TvButton(if (listings) "On now" else "Channels", onChannels, Modifier.focusRequester(channelFocus))
+        TvButton(if (listings) "On now" else "Channels", onChannels, Modifier.focusRequester(channelFocus), icon = WmmIcons.ListView)
         TvButton("Quality · ${state.liveQualityLabel()}", onQuality, Modifier.focusRequester(qualityFocus))
         Spacer(Modifier.weight(1f))
         TvButton("Guide", onGuide)
@@ -322,7 +327,7 @@ internal fun LiveChannelsPanel(
                     )
                 }
             }
-            KeyHints(listOf(KeyHint("OK", "Watch"), KeyHint("▶", "Close")))
+            HintBar(listOf(KeyHint(RemoteKey.Ok, "Watch"), KeyHint(RemoteKey.Right, "Close")))
         }
     }
 }
@@ -423,8 +428,8 @@ internal fun liveProblem(state: LivePlayerState, channel: LiveChannel, takeover:
         val error = state.error ?: state.reason?.let(::liveTVError)
         LiveProblem(
             error?.substringBefore('.')?.takeIf { it.isNotBlank() } ?: "Live TV stopped",
-            error ?: "The tuner was given back. Tune again to watch live.",
-            null, ProblemAction.Retry, "Tune again", "Back to the guide",
+            error ?: "The tuner was given back. Try again to watch live.",
+            null, ProblemAction.Retry, "Try again", "Back to the guide",
         )
     }
 }

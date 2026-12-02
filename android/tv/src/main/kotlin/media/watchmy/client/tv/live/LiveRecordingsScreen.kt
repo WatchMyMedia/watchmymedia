@@ -100,6 +100,9 @@ import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
 import media.watchmy.client.ui.components.rememberLiveNow
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.RemoteKey
 
 @Composable
 internal fun rememberTvRecordingActions(): LiveRecordingsViewModel {
@@ -350,8 +353,8 @@ fun LiveRecordingsScreenTv(onNavigate: (Any) -> Unit, onPlay: (PlayRequest) -> U
         val actions = listOfNotNull(
             recording.playRequest()?.let { request -> TvMenuItem(if (recording.active) "Watch from the start" else "Watch", WmmIcons.Play) { menu = null; onPlay(request) } },
             if (recording.canCancel && recording.state == "conflict") TvMenuItem("Choose which to keep…", WmmIcons.Record, enabled = !state.busy) { model.chooseClash(recording); menu = null } else null,
-            if (recording.canCancel && recording.state in listOf("scheduled", "recording", "conflict", "gone")) TvMenuItem(if (recording.active) "Stop recording · keep what’s recorded" else "Don’t record", WmmIcons.Close, enabled = !state.busy) { model.cancel(recording); menu = null } else null,
-            if (recording.canDelete && recording.state in listOf("done", "partial")) TvMenuItem("Delete recording…", WmmIcons.Trash) { recordAgain = false; deleting = recording; menu = null } else null,
+            if (recording.canCancel && recording.state in listOf("scheduled", "recording", "conflict", "gone")) TvMenuItem(if (recording.active) "Stop recording · keep what’s recorded" else "Don’t record", WmmIcons.Stop, enabled = !state.busy) { model.cancel(recording); menu = null } else null,
+            if (recording.canDelete && recording.state in listOf("done", "partial")) TvMenuItem("Delete recording…", WmmIcons.Delete) { recordAgain = false; deleting = recording; menu = null } else null,
         )
         TvLiveMenu(
             recording.title, listOfNotNull(recording.episodeLine(), "${format.dayTime(recording.startMs)} · ${recording.number} ${recording.channelName}".trim(), recording.label).joinToString(" · "), null,
@@ -382,7 +385,7 @@ fun LiveRecordingsScreenTv(onNavigate: (Any) -> Unit, onPlay: (PlayRequest) -> U
             rule.title, rule.label, null,
             if (rule.canCancel) listOf(
                 TvMenuItem("Options", WmmIcons.Settings) { editing = rule; ruleMenu = null },
-                TvMenuItem("Stop this series · keep its recordings", WmmIcons.Close) { model.delete(rule); ruleMenu = null },
+                TvMenuItem("Stop this series · keep its recordings", WmmIcons.Stop) { model.delete(rule); ruleMenu = null },
             ) else listOf(TvMenuItem("Close", WmmIcons.Close) { ruleMenu = null }),
             onDismiss = { ruleMenu = null },
             note = if (rule.canCancel) null else "Someone else set this series, so only they or an admin can change it.",
@@ -397,7 +400,7 @@ fun LiveRecordingsScreenTv(onNavigate: (Any) -> Unit, onPlay: (PlayRequest) -> U
             listOf(
                 TvMenuItem("Keep it", WmmIcons.Close) { deleting = null },
                 TvMenuItem(if (recordAgain) "Don’t record it again: on" else "Don’t record it again: off", WmmIcons.Record) { recordAgain = !recordAgain },
-                TvMenuItem("Delete recording", WmmIcons.Trash, warn = true) { model.deleteFile(recording, recordAgain); deleting = null },
+                TvMenuItem("Delete recording", WmmIcons.Delete, warn = true) { model.deleteFile(recording, recordAgain); deleting = null },
             ),
             onDismiss = { deleting = null },
         )
@@ -460,7 +463,7 @@ private fun ClashNotice(
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(WmmIcons.Alert, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.size(32.dp))
+        Icon(WmmIcons.Warning, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.size(32.dp))
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = Color.White)) { append("${clash.title} won’t record ${programmeDay(clash.startMs, now, format).lowercase()}.") }
@@ -594,6 +597,6 @@ private fun RecordingList(rows: List<RecordingListRow>, first: FocusRequester, h
                 }
             }
         }
-        KeyHints(listOf(KeyHint("OK", hint)), Modifier.padding(top = 8.dp, bottom = SafeY))
+        HintBar(listOf(KeyHint(RemoteKey.Ok, hint)), Modifier.padding(top = 8.dp, bottom = SafeY))
     }
 }

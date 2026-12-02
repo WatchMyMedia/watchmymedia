@@ -157,7 +157,7 @@ fun HomeScreen(
                     val address = server?.server?.baseUrl?.takeIf { user?.isAdmin == true && empty.offersSetup }
                     val focus = remember { FocusRequester() }
                     EmptyState(empty.title, empty.message(user?.isAdmin == true) + (address?.let { "\n\n$it" } ?: "")) {
-                        TvButton("Check again", vm::retry, Modifier.focusRequester(focus))
+                        TvButton("Try again", vm::retry, Modifier.focusRequester(focus))
                     }
                     InitialFocus(focus)
                 } else {

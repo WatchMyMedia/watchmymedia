@@ -50,7 +50,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import media.watchmy.client.mobile.components.CastButton
 import media.watchmy.client.mobile.components.GoldTextButton
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.model.CastState
 import media.watchmy.client.model.LIVE_QUALITIES
@@ -70,6 +69,7 @@ import media.watchmy.client.ui.components.ProgrammePicture
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
 import media.watchmy.client.ui.components.rememberLiveNow
+import media.watchmy.client.mobile.components.WithName
 
 /*
  * The phone as the TV's remote for a channel:
@@ -213,7 +213,7 @@ private fun RemotePortrait(
             if (state.onTv) ProgrammePicture(channel.onAt(now), channel, Modifier.fillMaxSize(), titleLettering = false)
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)))
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = actions.onBack) { Icon(WmmIcons.Back, contentDescription = "Back to the guide", tint = Color.White) }
+                WithName("Back to the guide") { IconButton(onClick = actions.onBack) { Icon(WmmIcons.Back, contentDescription = "Back to the guide", tint = Color.White) } }
                 Box(Modifier.weight(1f))
                 CastButton()
             }
@@ -231,11 +231,11 @@ private fun RemotePortrait(
                 item("actions") {
                     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TonalButton("Guide", actions.onGuide, icon = WmmIcons.Calendar, compact = true)
+                            TonalButton("Guide", actions.onGuide, icon = WmmIcons.Guide, compact = true)
                             TonalButton("Quality · ${state.liveQualityLabel()}", actions.onQuality, compact = true)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TonalButton("Continue on ${thisDevice(tablet)}", actions.onHere, icon = PhoneIcons.LiveTV, compact = true)
+                            TonalButton("Continue on ${thisDevice(tablet)}", actions.onHere, icon = WmmIcons.LiveTv, compact = true)
                             GoldTextButton("Stop casting", actions.onStop)
                         }
                     }
@@ -288,21 +288,21 @@ private fun RemoteWide(
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)))
             Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    IconButton(onClick = actions.onBack) { Icon(WmmIcons.Back, contentDescription = "Back to the guide", tint = Color.White) }
+                    WithName("Back to the guide") { IconButton(onClick = actions.onBack) { Icon(WmmIcons.Back, contentDescription = "Back to the guide", tint = Color.White) } }
                     if (channel.logo != null) ChannelLogo(channel, Modifier.width(40.dp))
                     Text(channel.number, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text(channel.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     CastBadge(state)
                     Box(Modifier.weight(1f))
                     CastButton()
-                    if (!panel) TonalButton("Channels · ${state.liveQualityLabel()}", { panel = true }, icon = WmmIcons.Sort, compact = true)
+                    if (!panel) TonalButton("Channels · ${state.liveQualityLabel()}", { panel = true }, icon = WmmIcons.ListView, compact = true)
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (problem == null) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            RemoteButtons(state, channel, channels, device, actions, numbers = { c, up -> (if (up) "Ch+ " else "Ch− ") + c?.number.orEmpty() })
+                            RemoteButtons(state, channel, channels, device, actions, numbers = { c, _ -> "Ch " + c?.number.orEmpty() })
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                TonalButton("Continue on ${thisDevice(tablet)}", actions.onHere, icon = PhoneIcons.LiveTV, compact = true)
+                                TonalButton("Continue on ${thisDevice(tablet)}", actions.onHere, icon = WmmIcons.LiveTv, compact = true)
                                 GoldTextButton("Stop casting", actions.onStop)
                             }
                         }
@@ -326,11 +326,11 @@ private fun RemoteWide(
                         Column(Modifier.weight(1f)) {
                             Text(channel.name, color = WmmColors.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(PhoneIcons.Cast, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(14.dp))
+                                Icon(WmmIcons.Cast, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(14.dp))
                                 Text(device, color = WmmColors.TextMuted, fontSize = 12.sp, maxLines = 1)
                             }
                         }
-                        IconButton(onClick = { panel = false }) { Icon(WmmIcons.Close, contentDescription = "Close panel", tint = WmmColors.Text) }
+                        WithName("Close panel") { IconButton(onClick = { panel = false }) { Icon(WmmIcons.Close, contentDescription = "Close panel", tint = WmmColors.Text) } }
                     }
                     if (state.onTv) {
                             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {

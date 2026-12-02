@@ -242,8 +242,8 @@ fun PanelRow(
                 if (description != null) Text(description, style = TvType.Caption, color = TvPalette.Muted, maxLines = 3)
             }
             if (trailing != null) Text(trailing, style = TvType.Second, color = TvPalette.Muted, maxLines = 1)
-            if (chosen) Icon(WmmIcons.Check, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(30.dp))
-            if (chevron) Icon(WmmIcons.ChevronRight, contentDescription = null, tint = TvPalette.Muted, modifier = Modifier.size(28.dp))
+            if (chosen) Icon(WmmIcons.Chosen, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(30.dp))
+            if (chevron) Icon(WmmIcons.Opens, contentDescription = null, tint = TvPalette.Muted, modifier = Modifier.size(28.dp))
         }
     }
 }
@@ -252,10 +252,4 @@ fun PanelRow(
 @Composable
 fun PanelGroup(text: String, modifier: Modifier = Modifier) {
     Text(text.uppercase(), style = TvType.Group, color = TvPalette.Muted, modifier = modifier.padding(start = 24.dp, top = 12.dp))
-}
-
-/** "Back closes this panel.", at the foot of a side panel. */
-@Composable
-fun BackClosesNote(modifier: Modifier = Modifier) {
-    Text("Back closes this panel.", style = TvType.Caption, color = TvPalette.Muted, modifier = modifier.padding(horizontal = 24.dp))
 }

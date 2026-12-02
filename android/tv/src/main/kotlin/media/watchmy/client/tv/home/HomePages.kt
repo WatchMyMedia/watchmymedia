@@ -124,7 +124,7 @@ internal fun PeekLine(text: String, up: Boolean, modifier: Modifier = Modifier) 
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(WmmIcons.ChevronDown, contentDescription = if (up) "Row before:" else "Next row:", tint = WmmColors.TextSoft, modifier = Modifier.size(28.dp).rotate(if (up) 180f else 0f))
+        Icon(WmmIcons.Expand, contentDescription = if (up) "Row before:" else "Next row:", tint = WmmColors.TextSoft, modifier = Modifier.size(28.dp).rotate(if (up) 180f else 0f))
         Text(text, style = TvType.Second, color = WmmColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

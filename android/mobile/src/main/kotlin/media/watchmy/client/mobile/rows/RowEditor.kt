@@ -77,7 +77,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import media.watchmy.client.mobile.components.ErrorState
 import media.watchmy.client.mobile.components.LoadingState
 import media.watchmy.client.mobile.components.MessageHost
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.model.LISTS_ON_THE_WEB
 import media.watchmy.client.model.RowLayoutEntry
@@ -91,16 +90,31 @@ import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
+import media.watchmy.client.mobile.components.WithName
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.unit.em
 
 private val Intro = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 19.sp, color = WmmColors.TextMuted)
 private val Foot = TextStyle(fontFamily = Inter, fontSize = 12.sp, lineHeight = 17.sp, color = WmmColors.TextFaint)
 private val RowTitle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 16.sp)
 private val RowLine = TextStyle(fontFamily = Inter, fontSize = 12.sp)
 
+/** The More button's picture, drawn where the editor's words name it. */
+private const val MORE_PICTURE = "more"
+private val morePicture = mapOf(
+    MORE_PICTURE to InlineTextContent(Placeholder(1.em, 1.em, PlaceholderVerticalAlign.TextCenter)) {
+        Icon(WmmIcons.More, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.fillMaxSize())
+    },
+)
+
 /**
  * Edit Home, or a library's Edit rows
  * (a dialog on the tablet): the screen's rows with
- * a drag handle, ⋮ for Move up, Move down, Hide or Show and a list's Open
+ * a drag handle, More for Move up, Move down, Hide or Show and a list's Open
  * list, Show on a hidden row, Add a row and Reset. Done saves the changes;
  * Close leaves without saving. [name] names the screen: "Home", "Movies".
  */
@@ -125,8 +139,10 @@ fun RowEditorScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            IconButton(onClick = onClose, modifier = Modifier.semantics { contentDescription = "Close without saving" }) {
-                Icon(WmmIcons.Close, contentDescription = null, tint = WmmColors.Text)
+            WithName("Close without saving") {
+                IconButton(onClick = onClose, modifier = Modifier.semantics { contentDescription = "Close without saving" }) {
+                    Icon(WmmIcons.Close, contentDescription = null, tint = WmmColors.Text)
+                }
             }
             Text(
                 "Edit $name",
@@ -139,7 +155,12 @@ fun RowEditorScreen(
             }
         }
         Text(
-            "Drag a row by its handle, or use ⋮ to move it. Your rows are the same on every device you sign in on.",
+            buildAnnotatedString {
+                append("Drag a row by its handle, or use ")
+                appendInlineContent(MORE_PICTURE, "More")
+                append(" to move it. Your rows are the same on every device you sign in on.")
+            },
+            inlineContent = morePicture,
             style = Intro,
             modifier = Modifier.padding(start = if (tablet) 24.dp else 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
         )
@@ -154,14 +175,14 @@ fun RowEditorScreen(
         HorizontalDivider(color = WmmColors.Line)
         if (tablet) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TonalButton("Add a row", { adding = true }, icon = WmmIcons.Plus, enabled = state.layout is Load.Ready)
+                TonalButton("Add a row", { adding = true }, icon = WmmIcons.Add, enabled = state.layout is Load.Ready)
                 Text(RESET_NOTE, style = Foot, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
                 TextButton(onClick = vm::reset, enabled = state.layout is Load.Ready && !state.saving) { Text("Reset", color = WmmColors.Accent, fontWeight = FontWeight.SemiBold) }
             }
         } else {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TonalButton("Add a row", { adding = true }, icon = WmmIcons.Plus, enabled = state.layout is Load.Ready)
+                    TonalButton("Add a row", { adding = true }, icon = WmmIcons.Add, enabled = state.layout is Load.Ready)
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = vm::reset, enabled = state.layout is Load.Ready && !state.saving) { Text("Reset", color = WmmColors.Accent, fontWeight = FontWeight.SemiBold) }
                 }
@@ -326,16 +347,18 @@ private fun EditorRow(
                 }
             }
             Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = "${entry.title}, options" }) {
-                    Icon(PhoneIcons.MoreVert, contentDescription = null, tint = WmmColors.Text)
+                WithName("${entry.title}, options") {
+                    IconButton(onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = "${entry.title}, options" }) {
+                        Icon(WmmIcons.More, contentDescription = null, tint = WmmColors.Text)
+                    }
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = WmmColors.Surface3, modifier = Modifier.width(208.dp)) {
-                    if (index > 0) MenuItem("Move up", WmmIcons.ArrowUp) { menu = false; onMoveUp() }
-                    if (index < count - 1) MenuItem("Move down", WmmIcons.ArrowDown) { menu = false; onMoveDown() }
-                    if (off) MenuItem("Show", WmmIcons.Eye) { menu = false; onShow() } else MenuItem("Hide", WmmIcons.EyeOff) { menu = false; onHide() }
+                    if (index > 0) MenuItem("Move up", WmmIcons.MoveUp) { menu = false; onMoveUp() }
+                    if (index < count - 1) MenuItem("Move down", WmmIcons.MoveDown) { menu = false; onMoveDown() }
+                    if (off) MenuItem("Show", WmmIcons.Show) { menu = false; onShow() } else MenuItem("Hide", WmmIcons.Hide) { menu = false; onHide() }
                     if (onOpenList != null) {
                         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = WmmColors.Line3)
-                        MenuItem("Open list", WmmIcons.ListBullets) { menu = false; onOpenList() }
+                        MenuItem("Open list", WmmIcons.ListView) { menu = false; onOpenList() }
                     }
                 }
             }
@@ -386,9 +409,9 @@ private fun AddRow(state: RowLayoutViewModel.State, name: String, tablet: Boolea
             group.rows.forEach { entry ->
                 val list = state.listFor(entry)
                 val icon = when {
-                    entry.kind != RowLayoutEntry.Kind.List -> WmmIcons.Rows
+                    entry.kind != RowLayoutEntry.Kind.List -> WmmIcons.HomeRows
                     list?.sourceKind == "library" -> WmmIcons.Filter
-                    else -> WmmIcons.ListBullets
+                    else -> WmmIcons.ListView
                 }
                 Row(
                     Modifier
@@ -408,7 +431,7 @@ private fun AddRow(state: RowLayoutViewModel.State, name: String, tablet: Boolea
                         Text(entry.addLine(list), style = RowLine, color = WmmColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box(Modifier.size(40.dp).background(WmmColors.Accent.copy(alpha = 0.16f), RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
-                        Icon(WmmIcons.Plus, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(20.dp))
+                        Icon(WmmIcons.Add, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -423,14 +446,14 @@ private fun AddRow(state: RowLayoutViewModel.State, name: String, tablet: Boolea
         }
         HorizontalDivider(Modifier.padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 12.dp), color = WmmColors.Line3)
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(WmmIcons.Globe, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp))
+            Icon(WmmIcons.Web, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp))
             Text(LISTS_ON_THE_WEB, style = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 20.sp, color = WmmColors.TextSoft), modifier = Modifier.weight(1f))
         }
         server?.server?.baseUrl?.let { base ->
             TextButton(onClick = { runCatching { uri.openUri(base) } }, modifier = Modifier.padding(start = 26.dp)) {
                 Text("Open the web app", color = WmmColors.Accent, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(6.dp))
-                Icon(PhoneIcons.External, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(16.dp))
+                Icon(WmmIcons.OpensElsewhere, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(16.dp))
             }
         }
     }

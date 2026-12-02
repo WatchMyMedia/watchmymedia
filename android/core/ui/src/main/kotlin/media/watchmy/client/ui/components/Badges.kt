@@ -88,6 +88,6 @@ fun ProgressStrip(progress: Float, modifier: Modifier = Modifier, height: Dp = 4
 @Composable
 fun WatchedCheck(modifier: Modifier = Modifier, size: Dp = 20.dp) {
     Box(modifier.size(size).background(WmmColors.Accent, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(WmmIcons.Check, contentDescription = "Watched", tint = WmmColors.OnAccent, modifier = Modifier.size(size * 0.65f))
+        Icon(WmmIcons.Chosen, contentDescription = "Watched", tint = WmmColors.OnAccent, modifier = Modifier.size(size * 0.65f))
     }
 }

@@ -47,7 +47,7 @@ internal fun FollowButton(following: Boolean, show: String, onClick: () -> Unit,
         followLabel(following),
         onClick,
         modifier.semantics { contentDescription = followSpoken(following, show) },
-        icon = if (following) WmmIcons.BellFilled else WmmIcons.Bell,
+        icon = if (following) WmmIcons.NotificationsOn else WmmIcons.Notifications,
         contentColor = if (following) WmmColors.Accent else WmmColors.Text,
     )
 }
@@ -92,7 +92,7 @@ internal fun FollowAskDialog(ask: FollowAsk, device: LiveDevice) {
     val show = ask.pending ?: return
     AlertDialog(
         onDismissRequest = { ask.pending = null },
-        icon = { Icon(WmmIcons.Bell, contentDescription = null, tint = WmmColors.Accent) },
+        icon = { Icon(WmmIcons.Notifications, contentDescription = null, tint = WmmColors.Accent) },
         title = { Text(FOLLOW_ASK_TITLE) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

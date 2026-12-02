@@ -54,7 +54,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.layout.widthIn
-import media.watchmy.client.mobile.components.CardAction
+import media.watchmy.client.mobile.components.toCardAction
 import media.watchmy.client.mobile.components.EmptyState
 import media.watchmy.client.mobile.components.PressableCard
 import media.watchmy.client.mobile.watchlists.NameField
@@ -74,7 +74,6 @@ import media.watchmy.client.mobile.components.ErrorState
 import media.watchmy.client.mobile.components.GoldTextButton
 import media.watchmy.client.mobile.components.LoadingState
 import media.watchmy.client.mobile.components.MessageHost
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.components.PosterCard
 import media.watchmy.client.mobile.requests.RequestSheet
 import media.watchmy.client.model.ImageSize
@@ -152,10 +151,10 @@ fun ListScreen(
                 } else if (list?.canEdit == true) {
                     var menu by remember { mutableStateOf(false) }
                     Box {
-                        BarIconButton(PhoneIcons.MoreVert, "List options", { menu = true }, overArt = true)
+                        BarIconButton(WmmIcons.More, "List options", { menu = true }, overArt = true)
                         DropdownMenu(menu, { menu = false }, containerColor = WmmColors.Surface3) {
-                            if (list.refreshable) DropdownMenuItem(text = { Text("Refresh now") }, leadingIcon = { Icon(PhoneIcons.Refresh, null) }, onClick = { menu = false; vm.refreshList() })
-                            DropdownMenuItem(text = { Text("Delete list…") }, leadingIcon = { Icon(WmmIcons.Trash, null) }, onClick = { menu = false; confirmDelete = true })
+                            if (list.refreshable) DropdownMenuItem(text = { Text("Refresh now") }, leadingIcon = { Icon(WmmIcons.Refresh, null) }, onClick = { menu = false; vm.refreshList() })
+                            DropdownMenuItem(text = { Text("Delete list…") }, leadingIcon = { Icon(WmmIcons.Delete, null) }, onClick = { menu = false; confirmDelete = true })
                         }
                     }
                 }
@@ -186,7 +185,7 @@ fun ListScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Text(line, style = TextStyle(fontFamily = Inter, fontSize = 13.sp, color = WmmColors.TextSoft))
-                                        if (url != null) Icon(PhoneIcons.External, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(14.dp))
+                                        if (url != null) Icon(WmmIcons.OpensElsewhere, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(14.dp))
                                     }
                                 }
                                 if (watchlist) {
@@ -296,7 +295,7 @@ private fun MissingCard(entry: MediaListEntry, imageUrl: String?, onRequest: () 
     val muted = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = WmmColors.TextMuted)
     // Its menu has the title's watchlist entry: Remove on a watchlist's page, Add to Watchlist on another list's.
     val saving = LocalWatchlistControls.current?.item(entry.watchlistTitle(), entry.watchlisted)
-    val actions = remember(saving) { listOfNotNull(saving?.let { CardAction(it.label, it.onClick) }) }
+    val actions = remember(saving) { listOfNotNull(saving?.toCardAction()) }
     PressableCard(onClick = { if (entry.requestable) onRequest() }, actions = actions, modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             if (!entry.found) {
@@ -339,7 +338,7 @@ private fun BoxScope.MissingState(entry: MediaListEntry, onRequest: () -> Unit) 
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(WmmIcons.Plus, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Icon(WmmIcons.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
             Text("Request", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Color.White))
         }
         return

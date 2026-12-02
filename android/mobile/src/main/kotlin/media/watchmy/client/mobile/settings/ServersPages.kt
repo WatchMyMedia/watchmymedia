@@ -111,7 +111,7 @@ internal fun ServersListPage(tablet: Boolean, onOpenServer: (String) -> Unit, on
                 subtitle = if (state.full) serversFull(device) else ADD_A_SERVER_LINE,
                 minHeight = 68.dp,
                 modifier = if (state.full) Modifier else Modifier.clickable(role = Role.Button, onClick = onAdd),
-                leading = { IconTile(WmmIcons.Plus, background = WmmColors.Line2, tint = WmmColors.Accent) },
+                leading = { IconTile(WmmIcons.Add, background = WmmColors.Line2, tint = WmmColors.Accent) },
                 trailing = { if (!state.full) Chevron() },
             )
         }
@@ -157,7 +157,7 @@ internal fun ServerPage(serverId: String, tablet: Boolean, onGone: () -> Unit, m
         }
         if (row.state == RowState.TooOld) FootNote("$TOO_OLD_FOR_APP. Update it to switch to it.", tablet = tablet)
         Rule(Modifier.padding(top = if (tablet) 6.dp else 18.dp))
-        DangerRow(REMOVE_THIS_SERVER, WmmIcons.Trash, onClick = { asking = true }, modifier = Modifier.widthIn(max = 720.dp), enabled = state.removing == null)
+        DangerRow(REMOVE_THIS_SERVER, WmmIcons.Delete, onClick = { asking = true }, modifier = Modifier.widthIn(max = 720.dp), enabled = state.removing == null)
     }
 
     if (asking) {
@@ -183,4 +183,4 @@ private fun Fact(label: String, value: String) {
 }
 
 @Composable
-private fun Chevron() = Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp))
+private fun Chevron() = Icon(WmmIcons.Opens, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp))

@@ -230,7 +230,7 @@ internal fun SortMenu(state: LibraryViewModel.State, vm: LibraryViewModel, type:
             Spacer(Modifier.width(6.dp))
             Text(state.choices.sort.label, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp))
             Spacer(Modifier.width(6.dp))
-            Icon(WmmIcons.ChevronDown, contentDescription = "Sort by", modifier = Modifier.size(18.dp))
+            Icon(WmmIcons.Expand, contentDescription = "Sort by", modifier = Modifier.size(18.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = WmmColors.Surface3) {
             sortOptions(type).forEach { sort ->
@@ -249,7 +249,7 @@ internal fun ChipRow(state: LibraryViewModel.State, vm: LibraryViewModel, type: 
     var decadeMenu by remember { mutableStateOf(false) }
     LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         // A resized tablet can carry a title query or a later A–Z window into the phone layout.
-        if (state.choices.text.isNotBlank()) item(key = "text") { GoldChip("${state.choices.text} ×", selected = true, onClick = { vm.setText("") }) }
+        if (state.choices.text.isNotBlank()) item(key = "text") { GoldChip(state.choices.text, selected = true, onClick = { vm.setText("") }, trailingIcon = WmmIcons.Close) }
         if (state.offset > 0) item(key = "start") { GoldChip("Back to start", selected = false, onClick = vm::returnToStart) }
         items(filterOptions(type), key = { "f$it" }) { filter ->
             GoldChip(filter.label, selected = state.choices.filter == filter, onClick = { vm.setFilter(filter) })
@@ -267,7 +267,7 @@ internal fun ChipRow(state: LibraryViewModel.State, vm: LibraryViewModel, type: 
                         state.choices.decade?.let { "${it}s" } ?: "Decade",
                         selected = state.choices.decade != null,
                         onClick = { decadeMenu = true },
-                        trailingIcon = WmmIcons.ChevronDown,
+                        trailingIcon = WmmIcons.Expand,
                     )
                     DropdownMenu(expanded = decadeMenu, onDismissRequest = { decadeMenu = false }, containerColor = WmmColors.Surface3) {
                         MenuChoice("Any decade", selected = state.choices.decade == null) {
@@ -294,7 +294,7 @@ internal fun MenuChoice(label: String, selected: Boolean, onClick: () -> Unit) {
     DropdownMenuItem(
         text = { Text(label, style = TextStyle(fontFamily = Inter, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = if (selected) WmmColors.Accent else WmmColors.Text)) },
         trailingIcon = if (selected) {
-            { Icon(WmmIcons.Check, contentDescription = "Selected", tint = WmmColors.Accent, modifier = Modifier.size(18.dp)) }
+            { Icon(WmmIcons.Chosen, contentDescription = "Selected", tint = WmmColors.Accent, modifier = Modifier.size(18.dp)) }
         } else {
             null
         },

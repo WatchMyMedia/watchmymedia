@@ -84,7 +84,6 @@ import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPresentationState
 import media.watchmy.client.mobile.components.CastButton
 import media.watchmy.client.mobile.components.FilledButton
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.mobile.player.HideSystemBars
 import media.watchmy.client.mobile.player.KeepScreenOn
@@ -114,6 +113,7 @@ import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
 import media.watchmy.client.ui.components.rememberLiveNow
 import media.watchmy.client.ui.ShowsLiveChannels
+import media.watchmy.client.mobile.components.WithName
 
 private enum class LivePanel { Channels, Quality }
 
@@ -339,11 +339,11 @@ private fun LocalLivePlayer(
                                     if (landscape) Text(onNowLine(shown, now).takeIf { listings } ?: "No listings for this channel", color = WmmColors.TextSoft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 if (castable) CastButton()
-                                if (!landscape && !tablet) LiveIcon(PhoneIcons.Fullscreen, "Full screen", {
+                                if (!landscape && !tablet) LiveIcon(WmmIcons.FullScreen, "Full screen", {
                                     requestedFullscreen = true
                                     activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                                 })
-                                else if (requestedFullscreen) LiveIcon(PhoneIcons.Fullscreen, "Exit full screen", {
+                                else if (requestedFullscreen) LiveIcon(WmmIcons.LeaveFullScreen, "Exit full screen", {
                                     requestedFullscreen = false
                                     activity?.requestedOrientation = originalOrientation
                                 })
@@ -356,11 +356,14 @@ private fun LocalLivePlayer(
                                         Text(if (state.status == PlayerStatus.Loading) "Tuning ${current.number}…" else "Buffering…", color = Color.White)
                                     }
                                     PlayerStatus.Playing, PlayerStatus.Paused -> Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        LiveIcon(PhoneIcons.ChannelDown, "Previous channel", { step(-1) }, enabled = channels.count { it.available } > 1)
-                                        IconButton(onClick = { act { togglePlayPause() } }, modifier = Modifier.size(64.dp), colors = IconButtonDefaults.iconButtonColors(containerColor = Color.White, contentColor = WmmColors.Ground)) {
-                                            Icon(if (state.status == PlayerStatus.Paused) WmmIcons.Play else PhoneIcons.Pause, contentDescription = if (state.status == PlayerStatus.Paused) "Resume live TV" else "Pause live TV", modifier = Modifier.size(32.dp))
+                                        LiveIcon(WmmIcons.ChannelDown, "Previous channel", { step(-1) }, enabled = channels.count { it.available } > 1)
+                                        val playName = if (state.status == PlayerStatus.Paused) "Resume live TV" else "Pause live TV"
+                                        WithName(playName) {
+                                            IconButton(onClick = { act { togglePlayPause() } }, modifier = Modifier.size(64.dp), colors = IconButtonDefaults.iconButtonColors(containerColor = Color.White, contentColor = WmmColors.Ground)) {
+                                                Icon(if (state.status == PlayerStatus.Paused) WmmIcons.Play else WmmIcons.Pause, contentDescription = playName, modifier = Modifier.size(32.dp))
+                                            }
                                         }
-                                        LiveIcon(PhoneIcons.ChannelUp, "Next channel", { step(1) }, enabled = channels.count { it.available } > 1)
+                                        LiveIcon(WmmIcons.ChannelUp, "Next channel", { step(1) }, enabled = channels.count { it.available } > 1)
                                     }
                                     else -> if (!landscape) Text("Live TV stopped", color = Color.White)
                                 }
@@ -454,7 +457,7 @@ private fun LiveVideo(player: Player?, videoSize: androidx.compose.ui.geometry.S
             PlayerSurface(player, Modifier.resizeWithContentScale(ContentScale.Fit, videoSize))
         } else {
             // Fake sessions have no video. Channel identity stays truthful and contains no invented programme.
-            Icon(PhoneIcons.LiveTV, contentDescription = null, tint = WmmColors.TextFaint.copy(alpha = .25f), modifier = Modifier.size(80.dp))
+            Icon(WmmIcons.LiveTv, contentDescription = null, tint = WmmColors.TextFaint.copy(alpha = .25f), modifier = Modifier.size(80.dp))
         }
     }
 }
@@ -469,8 +472,10 @@ private fun LiveBadge(modifier: Modifier = Modifier) {
 
 @Composable
 private fun LiveIcon(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(48.dp)) {
-        Icon(icon, contentDescription = description, tint = if (enabled) Color.White else WmmColors.TextFaint)
+    WithName(description, modifier) {
+        IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
+            Icon(icon, contentDescription = description, tint = if (enabled) Color.White else WmmColors.TextFaint)
+        }
     }
 }
 

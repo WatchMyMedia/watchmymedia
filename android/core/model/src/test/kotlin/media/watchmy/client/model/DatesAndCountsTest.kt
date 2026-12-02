@@ -59,7 +59,7 @@ class DatesAndCountsTest {
         assertEquals("1 season", plural(1, "season"))
         assertEquals("3 seasons", plural(3, "season"))
         assertEquals("2 people", plural(2, "person", "people"))
-        assertEquals("★ 8.1", formatRating(8.06))
+        assertEquals("8.1", formatRating(8.06))
         assertNull(formatRating(0.0))
         assertNull(formatRating(null))
     }

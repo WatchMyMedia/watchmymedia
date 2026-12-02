@@ -155,10 +155,10 @@ internal fun ColumnScope.TimingSection(
     if (timing.canReset || saveAll || savedAll) {
         Row(Modifier.padding(top = if (tablet) 4.dp else 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (timing.canReset) GoldTextButton(TIMING_RESET, { onTiming(TimingAction.Reset) })
-            if (saveAll) GoldTextButton(SAVE_FOR_EVERYONE, { onTiming(TimingAction.SaveForEveryone) }, icon = WmmIcons.Person)
+            if (saveAll) GoldTextButton(SAVE_FOR_EVERYONE, { onTiming(TimingAction.SaveForEveryone) }, icon = WmmIcons.Users)
             if (savedAll) {
                 Row(Modifier.heightIn(min = 36.dp).padding(horizontal = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(WmmIcons.Check, contentDescription = null, tint = SavedGreen, modifier = Modifier.size(16.dp))
+                    Icon(WmmIcons.Done, contentDescription = null, tint = SavedGreen, modifier = Modifier.size(16.dp))
                     Text(SAVED_FOR_EVERYONE, style = PlayerType.Button.copy(color = SavedGreen))
                 }
             }
@@ -177,7 +177,7 @@ private val SavedGreen = Color(0xFF86EFAC)
 @Composable
 private fun FailureRow(text: String, onRetry: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(WmmIcons.Alert, contentDescription = null, tint = WmmColors.Error, modifier = Modifier.size(16.dp))
+        Icon(WmmIcons.Warning, contentDescription = null, tint = WmmColors.Error, modifier = Modifier.size(16.dp))
         Text(text, style = PlayerType.OptionDetail.copy(color = FailRed), modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Assertive })
         GoldTextButton("Try again", onRetry)
     }
@@ -226,9 +226,9 @@ private fun TimingButton(text: String, before: Boolean, onStep: () -> Unit, modi
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
-        if (before) Icon(WmmIcons.ChevronLeft, contentDescription = null, tint = WmmColors.Text, modifier = Modifier.size(18.dp))
+        if (before) Icon(WmmIcons.Earlier, contentDescription = null, tint = WmmColors.Text, modifier = Modifier.size(18.dp))
         Text(text, style = PlayerType.Button)
-        if (!before) Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.Text, modifier = Modifier.size(18.dp))
+        if (!before) Icon(WmmIcons.Later, contentDescription = null, tint = WmmColors.Text, modifier = Modifier.size(18.dp))
     }
 }
 

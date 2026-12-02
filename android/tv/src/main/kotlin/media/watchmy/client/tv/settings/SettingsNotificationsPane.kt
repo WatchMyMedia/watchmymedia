@@ -144,7 +144,7 @@ private fun FollowedShowRow(show: FollowedShow, library: LibraryRepository, fail
         ) {
             if (show.gone) {
                 Box(Modifier.size(56.dp, 84.dp).background(WmmColors.Surface2, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                    Icon(WmmIcons.Tv, contentDescription = null, tint = WmmColors.TextFaint, modifier = Modifier.size(26.dp))
+                    Icon(WmmIcons.TvShows, contentDescription = null, tint = WmmColors.TextFaint, modifier = Modifier.size(26.dp))
                 }
             } else {
                 Artwork(library.imageUrl(show.posterPath, ImageSize.W185), seed = show.title, contentDescription = null, modifier = Modifier.size(56.dp, 84.dp), shape = RoundedCornerShape(8.dp))

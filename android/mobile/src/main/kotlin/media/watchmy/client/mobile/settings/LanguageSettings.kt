@@ -252,7 +252,7 @@ private fun ColumnScope.LanguageRows(languages: List<String>, displayLocale: Loc
 
 @Composable
 private fun AddLanguageRow(tablet: Boolean, enabled: Boolean, onAdd: () -> Unit) {
-    ListRow("Add language", minHeight = if (tablet) 48.dp else 56.dp, modifier = Modifier.clickable(enabled = enabled, onClick = onAdd), trailing = { RowValue("", icon = WmmIcons.Plus) })
+    ListRow("Add language", minHeight = if (tablet) 48.dp else 56.dp, modifier = Modifier.clickable(enabled = enabled, onClick = onAdd), trailing = { RowValue("", icon = WmmIcons.Add) })
 }
 
 @Composable

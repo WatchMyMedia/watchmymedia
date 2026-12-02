@@ -45,7 +45,7 @@ class CardMenuTest {
     @Test fun `a right-click opens the card's menu, not the card`() {
         card()
         compose.onNodeWithText(show.title).performMouseInput { rightClick(center) }
-        compose.onNodeWithText("Mark as watched").assertExists().performClickSafely()
+        compose.onNodeWithText("Mark watched").assertExists().performClickSafely()
         assertEquals(emptyList<Long>(), opened)
         assertEquals(listOf(true), marked)
     }
@@ -54,14 +54,14 @@ class CardMenuTest {
         card()
         compose.onNodeWithText(show.title).requestFocus()
         compose.onNodeWithText(show.title).performKeyInput { pressKey(Key.Menu) }
-        compose.onNodeWithText("Mark as watched").assertExists()
+        compose.onNodeWithText("Mark watched").assertExists()
         assertEquals(emptyList<Long>(), opened)
     }
 
     @Test fun `a card with no menu ignores the right-click`() {
         card(withMenu = false)
         compose.onNodeWithText(show.title).performMouseInput { rightClick(center) }
-        compose.onNodeWithText("Mark as watched").assertDoesNotExist()
+        compose.onNodeWithText("Mark watched").assertDoesNotExist()
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.performClickSafely() = also {

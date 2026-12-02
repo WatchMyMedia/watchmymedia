@@ -170,14 +170,14 @@ fun ListPageTv(
                 // What Hold OK opens on a card: Remove from this watchlist first; elsewhere, the title's watchlist entry.
                 val hold: (MediaListEntry) -> (() -> Unit)? = { entry ->
                     val saving = if (watchlist) {
-                        entry.watchlistTitle()?.let { CardMenuEntry(WatchlistWords.removeFrom(list.name), WmmIcons.BookmarkFilled) { vm.remove(entry) } }
+                        entry.watchlistTitle()?.let { CardMenuEntry(WatchlistWords.removeFrom(list.name), WmmIcons.WatchlistSaved) { vm.remove(entry) } }
                     } else {
-                        controls?.item(entry.watchlistTitle(), entry.watchlisted)?.let { CardMenuEntry(it.label, if (it.on) WmmIcons.BookmarkFilled else WmmIcons.Bookmark, it.onClick) }
+                        controls?.item(entry.watchlistTitle(), entry.watchlisted)?.let { CardMenuEntry(it.label, if (it.on) WmmIcons.WatchlistSaved else WmmIcons.Watchlist, it.onClick) }
                     }
                     val item = entry.item
                     val more = when {
-                        item != null && item.kind == ItemKind.Movie -> CardMenuEntry(if (item.watched) "Mark unwatched" else "Mark watched", WmmIcons.Check) { vm.setWatched(item, !item.watched) }
-                        item == null && entry.requestable && state.options.canRequest -> CardMenuEntry("Request", WmmIcons.Plus) { entry.requestSubject()?.let { asking = it } }
+                        item != null && item.kind == ItemKind.Movie -> CardMenuEntry(if (item.watched) "Mark unwatched" else "Mark watched", if (item.watched) WmmIcons.MarkUnwatched else WmmIcons.Watched) { vm.setWatched(item, !item.watched) }
+                        item == null && entry.requestable && state.options.canRequest -> CardMenuEntry("Request", WmmIcons.Add) { entry.requestSubject()?.let { asking = it } }
                         else -> null
                     }
                     when {
@@ -358,7 +358,7 @@ private fun MissingCardTv(entry: MediaListEntry, imageUrl: String?, onClick: () 
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(WmmIcons.Plus, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(WmmIcons.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                             Text("Request", style = inter(22.sp, FontWeight.SemiBold), color = Color.White)
                         }
                         status != null -> Box(

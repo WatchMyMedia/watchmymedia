@@ -342,7 +342,7 @@ private fun InboxRequest(
                     }
                 }
                 else -> Row(Modifier.padding(start = 52.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledButton(if (r.status == RequestStatus.Failed) "Retry" else "Approve", onApprove, Modifier.weight(1f), busy = busy)
+                    FilledButton(if (r.status == RequestStatus.Failed) "Try again" else "Approve", onApprove, Modifier.weight(1f), busy = busy)
                     TonalButton("Decline", onAskWhy, Modifier.weight(1f), enabled = !busy)
                 }
             }

@@ -38,6 +38,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import java.io.IOException
+import androidx.compose.ui.test.hasContentDescription
 
 /**
  * Settings as groups on the D-pad,
@@ -300,7 +301,7 @@ class SettingsFocusTest {
         assertEquals("Copperline", focused())
         press(Key.DirectionCenter)
         assertEquals("the panel starts on Go to show", "Go to show", focused())
-        compose.onNodeWithText("Back closes this panel.").assertExists()
+        compose.onNode(hasText("Close") and hasContentDescription("Back")).assertExists()
         press(Key.DirectionDown)
         assertEquals("Stop notifying", focused())
         press(Key.DirectionCenter)

@@ -47,6 +47,7 @@ import media.watchmy.client.model.serversFull
 import media.watchmy.client.model.serversLede
 import media.watchmy.client.presentation.servers.ServersViewModel
 import media.watchmy.client.presentation.servers.ServersViewModel.RowState
+import media.watchmy.client.tv.components.BackClosesHint
 import media.watchmy.client.tv.components.FocusableBox
 import media.watchmy.client.tv.components.TextBright
 import media.watchmy.client.tv.components.TvDialog
@@ -108,9 +109,9 @@ internal fun ServersListPanel(state: ServersViewModel.State, focusOn: String?, o
             }
         }
         PanelRule()
-        PanelOption(ADD_A_SERVER, if (state.full) serversFull("TV") else ADD_A_SERVER_LINE, WmmIcons.Plus, onClick = onAdd, enabled = !state.full)
+        PanelOption(ADD_A_SERVER, if (state.full) serversFull("TV") else ADD_A_SERVER_LINE, WmmIcons.Add, onClick = onAdd, enabled = !state.full)
         Box(Modifier.weight(1f))
-        Text("Back closes this panel.", style = inter(17.sp), color = WmmColors.TextFaint)
+        BackClosesHint()
         // In the panel's own composition, so its rows are there to take the focus.
         LaunchedEffect(entry) {
             withFrameNanos { }
@@ -161,7 +162,7 @@ internal fun ServerPagePanel(
         Box(Modifier.weight(1f))
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             PanelRule()
-            ActionRow(REMOVE_THIS_SERVER, WmmIcons.Trash, onRemove, modifier = if (canSwitch) Modifier else Modifier.focusRequester(first), color = FailRed)
+            ActionRow(REMOVE_THIS_SERVER, WmmIcons.Delete, onRemove, modifier = if (canSwitch) Modifier else Modifier.focusRequester(first), color = FailRed)
             Text("Back returns to Servers.", style = inter(17.sp), color = WmmColors.TextFaint, modifier = Modifier.padding(top = 6.dp))
         }
         // In the panel's own composition, so its rows are there to take the focus.

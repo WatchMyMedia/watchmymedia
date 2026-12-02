@@ -338,7 +338,7 @@ private fun ArrangedLibrary(
                 }
             }
             item("edit", span = full) {
-                Row { TvButton("Edit rows", onEditRows, Modifier.focusMemory(memory, "edit"), icon = WmmIcons.Sliders, growFrom = TransformOrigin(0f, 0.5f)) }
+                Row { TvButton("Edit rows", onEditRows, Modifier.focusMemory(memory, "edit"), icon = WmmIcons.Edit, growFrom = TransformOrigin(0f, 0.5f)) }
             }
             item("all", span = full) {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp, end = 0.dp), verticalAlignment = Alignment.CenterVertically) {

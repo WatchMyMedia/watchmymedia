@@ -127,8 +127,8 @@ private fun UiDevice.reveal(selector: BySelector, direction: Direction = Directi
     return waitFor(selector)
 }
 
-/** A card's long-press menu ("Mark as watched", "Go to movie"). */
-private val CARD_MENU = By.text(Pattern.compile("Mark as (un)?watched"))
+/** A card's long-press menu ("Mark watched", "Go to movie"). */
+private val CARD_MENU = By.text(Pattern.compile("Mark (un)?watched"))
 
 /**
  * Closes a card's menu that a fling opened: on a busy emulator a fling's

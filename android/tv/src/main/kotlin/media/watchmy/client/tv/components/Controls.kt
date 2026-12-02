@@ -154,7 +154,7 @@ fun TvChip(
         ) {
             val fg = if (selected || focused) WmmColors.Text else TvPalette.Muted
             when {
-                selected -> Icon(WmmIcons.Check, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(26.dp))
+                selected -> Icon(WmmIcons.Chosen, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(26.dp))
                 leadingIcon != null -> Icon(leadingIcon, contentDescription = null, tint = fg, modifier = Modifier.size(26.dp))
             }
             Text(text, style = TvType.BodyStrong, color = fg, maxLines = 1)

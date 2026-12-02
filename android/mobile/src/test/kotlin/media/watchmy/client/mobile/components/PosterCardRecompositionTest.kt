@@ -65,7 +65,7 @@ class PosterCardRecompositionTest {
         // The menu the card built still marks the right item.
         val first = grid.value.items.first()
         compose.onNodeWithText(first.title).performTouchInput { longClick() }
-        compose.onNodeWithText(if (first.watched) "Mark as unwatched" else "Mark as watched").performClick()
+        compose.onNodeWithText(if (first.watched) "Mark unwatched" else "Mark watched").performClick()
         assertEquals(listOf(first.id to !first.watched), marked)
     }
 }

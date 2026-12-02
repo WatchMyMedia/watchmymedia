@@ -265,7 +265,7 @@ private fun ChannelCell(channel: LiveChannel, favourite: Boolean, modifier: Modi
             modifier = Modifier.widthIn(min = 74.dp),
         )
         Text(channel.name, style = TvType.Caption.copy(fontWeight = FontWeight.SemiBold), color = TvPalette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (favourite) Icon(WmmIcons.StarFilled, contentDescription = "Favourite", tint = WmmColors.Accent, modifier = Modifier.size(24.dp))
+        if (favourite) Icon(WmmIcons.FavouriteOn, contentDescription = "Favourite", tint = WmmColors.Accent, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -325,7 +325,11 @@ private fun TvGuideCell(
                 .padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            Text((if (clippedStart) "‹ " else "") + programme.title, style = TvType.BodyStrong, color = WmmColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Begun before the guide's first time: the chevron that means earlier, before its title.
+                if (clippedStart) Icon(WmmIcons.Earlier, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(24.dp))
+                Text(programme.title, style = TvType.BodyStrong, color = WmmColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 val mark = programme.recording
                 RecordingGlyphMark(mark)

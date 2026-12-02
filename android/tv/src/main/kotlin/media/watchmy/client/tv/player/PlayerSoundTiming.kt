@@ -2,13 +2,13 @@ package media.watchmy.client.tv.player
 
 import android.view.KeyEvent as NativeKeyEvent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,9 +59,11 @@ import media.watchmy.client.model.TIMING_STEP_MS
 import media.watchmy.client.model.soundFailedLine
 import media.watchmy.client.tv.components.FocusGrowth
 import media.watchmy.client.tv.components.FocusableBox
+import media.watchmy.client.tv.components.KeyCap
 import media.watchmy.client.tv.components.OptionRow
 import media.watchmy.client.tv.components.PanelGroup
 import media.watchmy.client.tv.components.PanelRow
+import media.watchmy.client.tv.components.RemoteKey
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.ui.WmmColors
@@ -245,9 +247,9 @@ private fun TimingEnd(text: String, before: Boolean, focused: Boolean, held: Boo
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (before) Icon(WmmIcons.ChevronLeft, contentDescription = null, tint = ink, modifier = Modifier.size(26.dp))
+        if (before) Icon(WmmIcons.Earlier, contentDescription = null, tint = ink, modifier = Modifier.size(26.dp))
         Text(text, style = TvType.Second.copy(fontWeight = FontWeight.SemiBold), color = ink, maxLines = 1)
-        if (!before) Icon(WmmIcons.ChevronRight, contentDescription = null, tint = ink, modifier = Modifier.size(26.dp))
+        if (!before) Icon(WmmIcons.Later, contentDescription = null, tint = ink, modifier = Modifier.size(26.dp))
     }
 }
 
@@ -269,28 +271,15 @@ internal fun PanelNote(text: String, modifier: Modifier = Modifier) {
 /** The keys' line at the panel's foot: on the timing row, how it moves; elsewhere what OK does and that Back closes. */
 @Composable
 internal fun PickerKeys(onTiming: Boolean, ok: String, back: String) {
-    Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (onTiming) {
-            Key("◀")
-            Key("▶")
+            KeyCap(RemoteKey.LeftRight)
             Text("0.1 s a press, hold to repeat", style = TvType.Caption, color = WmmColors.TextSoft, maxLines = 1)
         } else {
-            Key("OK")
+            KeyCap(RemoteKey.Ok)
             Text(ok, style = TvType.Caption, color = WmmColors.TextSoft, maxLines = 1, modifier = Modifier.weight(1f))
-            Key("Back")
+            KeyCap(RemoteKey.Back)
             Text(back, style = TvType.Caption, color = WmmColors.TextSoft, maxLines = 1)
         }
     }
-}
-
-@Composable
-private fun Key(text: String) {
-    Text(
-        text,
-        Modifier
-            .border(2.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 2.dp),
-        style = TvType.Caption.copy(fontWeight = FontWeight.Bold),
-        color = WmmColors.Text,
-    )
 }

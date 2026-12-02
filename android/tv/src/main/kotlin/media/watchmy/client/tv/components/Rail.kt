@@ -85,8 +85,8 @@ val LocalLiveTVAvailable = staticCompositionLocalOf { false }
 enum class RailSection(val label: String, val icon: ImageVector, val route: Any) {
     Search("Search", WmmIcons.Search, TvRoutes.Search),
     Home("Home", WmmIcons.Home, TvRoutes.Home),
-    Shows("TV Shows", WmmIcons.Tv, TvRoutes.Library("tv")),
-    Movies("Movies", WmmIcons.Movie, TvRoutes.Library("movie")),
+    Shows("TV Shows", WmmIcons.TvShows, TvRoutes.Library("tv")),
+    Movies("Movies", WmmIcons.Movies, TvRoutes.Library("movie")),
     LiveTV("Live TV", WmmIcons.LiveTv, TvRoutes.LiveTV),
     Settings("Settings", WmmIcons.Settings, TvRoutes.Settings),
     ;

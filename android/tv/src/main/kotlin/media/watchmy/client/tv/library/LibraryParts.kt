@@ -78,7 +78,7 @@ internal fun LibraryControls(
             onFilter,
             Modifier.focusMemory(memory, "ctl:filter"),
             size = TvButtonSize.Small,
-            icon = WmmIcons.Sliders,
+            icon = WmmIcons.Filter,
         )
         TvButton("Sort: ${choices.sort.label}", onSort, Modifier.focusMemory(memory, "ctl:sort"), size = TvButtonSize.Small)
     }

@@ -316,7 +316,7 @@ private fun InboxRequestRow(r: MediaRequest, busy: Boolean, onApprove: () -> Uni
             }
             if (decidable) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    TvButton(if (r.status == RequestStatus.Failed) "Retry" else "Approve", onApprove, style = TvButtonStyle.Primary, size = TvButtonSize.Settings, enabled = !busy)
+                    TvButton(if (r.status == RequestStatus.Failed) "Try again" else "Approve", onApprove, style = TvButtonStyle.Primary, size = TvButtonSize.Settings, enabled = !busy)
                     TvButton("Decline", onDecline, size = TvButtonSize.Settings, enabled = !busy)
                 }
             }

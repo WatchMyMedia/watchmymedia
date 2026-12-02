@@ -51,6 +51,11 @@ import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.TvPalette
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 
 /**
  * Delete episode: what Sonarr will do, as
@@ -68,7 +73,7 @@ internal fun DeleteDialog(show: ShowDetail, ep: EpisodeDetail, step: ShowPageVie
         kicker = episodeKicker(show.title, ep.season, ep.number),
         file = v?.let { it.label to formatBytes(size ?: it.sizeBytes) },
         confirm = if (cant) null else "Delete episode",
-        confirmIcon = WmmIcons.Trash,
+        confirmIcon = WmmIcons.Delete,
         confirmEnabled = confirm != null && !confirm.busy && (confirm.preview.recording || confirm.preview.reachable.isNotEmpty()),
         dismiss = if (cant) "OK" else "Cancel",
         busy = confirm?.busy == true,
@@ -82,7 +87,20 @@ internal fun DeleteDialog(show: ShowDetail, ep: EpisodeDetail, step: ShowPageVie
                 val apps = step.preview.reachable
                 if (step.preview.recording) {
                     Body("WatchMyMedia will delete the files it recorded. This can’t be undone.")
-                    TvButton(if (step.recordAgain) "☐ Don’t record it again" else "☑ Don’t record it again", { onRecordAgain(!step.recordAgain) }, enabled = !step.busy, size = TvButtonSize.Medium)
+                    // A check box: the tick shows while it is on; TalkBack hears it as checked or not.
+                    val dontRecord = !step.recordAgain
+                    TvButton(
+                        "Don’t record it again",
+                        { onRecordAgain(!step.recordAgain) },
+                        Modifier.semantics {
+                            role = Role.Checkbox
+                            toggleableState = ToggleableState(dontRecord)
+                        },
+                        enabled = !step.busy,
+                        size = TvButtonSize.Medium,
+                        icon = if (dontRecord) WmmIcons.Chosen else null,
+                        iconTint = WmmColors.Accent,
+                    )
                 } else Body(listOf(deleteEpisodeWhat(apps), deleteWhere(apps)).filter { it.isNotEmpty() }.joinToString(" "))
                 otherEpisodesLine(apps)?.let { Body(it) }
                 unreachableLines(step.preview.apps).forEach { Body(it, WmmColors.Warn) }

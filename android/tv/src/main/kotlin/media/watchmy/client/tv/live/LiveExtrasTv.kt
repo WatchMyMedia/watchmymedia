@@ -101,6 +101,9 @@ import media.watchmy.client.ui.components.ProgrammePicture
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
 import media.watchmy.client.ui.components.rememberLiveNow
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.RemoteKey
 
 /*
  * Favourites, search and reminders on Android TV: Hold OK menus,
@@ -197,7 +200,7 @@ private fun TvReminderRow(reminder: LiveReminder, channel: LiveChannel, now: Lon
         }
         Column(Modifier.width(380.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (gone) WmmIcons.BellOff else if (moved) WmmIcons.Moved else WmmIcons.Bell, contentDescription = null, tint = if (gone) TvPalette.Muted else if (moved) WmmColors.Accent else WmmColors.TextSoft, modifier = Modifier.size(26.dp))
+                Icon(if (gone) WmmIcons.ReminderGone else if (moved) WmmIcons.ReminderMoved else WmmIcons.RemindMe, contentDescription = null, tint = if (gone) TvPalette.Muted else if (moved) WmmColors.Accent else WmmColors.TextSoft, modifier = Modifier.size(26.dp))
                 Text(reminder.tvStatus(now, format), style = TvType.Second.copy(fontWeight = FontWeight.SemiBold), color = if (gone) TvPalette.Muted else if (moved) WmmColors.Accent else WmmColors.Text)
             }
             Text(reminder.tvWhen(format), style = TvType.Caption, color = TvPalette.Muted)
@@ -234,17 +237,17 @@ internal fun TvReminderBanner(reminder: LiveReminder, leadMinutes: Int, channel:
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(WmmIcons.BellFilled, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(20.dp))
+                    Icon(WmmIcons.ReminderSet, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(20.dp))
                     Text(liveReminderHeadline(leadMinutes), style = inter(22.sp, FontWeight.SemiBold), color = WmmColors.Accent)
                 }
                 Text(reminder.title, style = inter(28.sp, FontWeight.Bold), color = WmmColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(reminder.bannerLine(format), style = inter(22.sp), color = WmmColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-            if (reminder.channelId != null) TvOkHint("Watch ${reminder.number}", key = "Hold OK")
-            TvOkHint("Dismiss", key = "Back")
-        }
+        HintBar(
+            listOfNotNull(KeyHint(RemoteKey.HoldOk, "Watch ${reminder.number}").takeIf { reminder.channelId != null }, KeyHint(RemoteKey.Back, "Dismiss")),
+            strong = true,
+        )
     }
 }
 
@@ -338,9 +341,14 @@ fun TvLiveSearchRow(
                 Text(hit.programme.title, style = inter(22.sp, FontWeight.SemiBold), color = WmmColors.TextSoft, maxLines = 1)
                 Text("·", style = inter(22.sp), color = WmmColors.TextMuted)
                 val airing = hit.programme.airingAt(now)
-                TvOkHint(if (airing) "Watch ${hit.channel.number}" else "Open it in the guide")
                 val reminded = state.reminderFor(hit) != null
-                if (!airing && (reminded || state.canRemind(hit))) TvOkHint(if (reminded) "Remove reminder" else "Remind me", key = "Hold OK")
+                HintBar(
+                    listOfNotNull(
+                        KeyHint(RemoteKey.Ok, if (airing) "Watch ${hit.channel.number}" else "Open it in the guide"),
+                        KeyHint(RemoteKey.HoldOk, if (reminded) "Remove reminder" else "Remind me").takeIf { !airing && (reminded || state.canRemind(hit)) },
+                    ),
+                    strong = true,
+                )
             }
         }
     }
@@ -351,7 +359,7 @@ fun TvLiveSearchRow(
         TvLiveMenu(
             title = hit.programme.title, subtitle = "${format.weekday(hit.programme.startMs)} ${format.time(hit.programme.startMs)} on ${hit.channel.number}", logo = null,
             items = listOfNotNull(
-                if (canRemind) TvMenuItem(if (reminded) "Remove reminder" else "Remind me", if (reminded) WmmIcons.BellOff else WmmIcons.Bell) { menu = null; onToggleReminder(hit) } else null,
+                if (canRemind) TvMenuItem(if (reminded) "Remove reminder" else "Remind me", if (reminded) WmmIcons.ReminderGone else WmmIcons.RemindMe) { menu = null; onToggleReminder(hit) } else null,
                 TvMenuItem(if (airing) "Watch ${hit.channel.number}" else "Watch ${hit.channel.number} now", WmmIcons.Play, enabled = hit.channel.available) { menu = null; onWatch(hit.channel) },
             ),
             note = media.watchmy.client.model.LIVE_REMINDERS_MENU_NOTE_TV.takeIf { canRemind },
@@ -388,7 +396,7 @@ private fun TvLiveSearchCard(hit: LiveSearchHit, now: Long, format: LiveClockFor
                 }
                 if (airing) PictureFlag("LIVE", Modifier.align(Alignment.TopEnd).padding(10.dp), rec = true)
                 else if (reminded) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).background(Color.Black.copy(alpha = .72f), RoundedCornerShape(16.dp)).padding(6.dp)) {
-                    Icon(WmmIcons.BellFilled, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(18.dp))
+                    Icon(WmmIcons.ReminderSet, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(18.dp))
                 }
                 if (airing) LiveProgress(p.progressAt(now), Modifier.align(Alignment.BottomStart).fillMaxWidth(), height = 5.dp, track = Color.Transparent)
             }

@@ -203,7 +203,7 @@ private fun FollowRow(show: FollowedShow, onOpen: (Long) -> Unit, onStop: () -> 
         leading = {
             if (show.gone) {
                 Box(Modifier.size(40.dp, 60.dp).clip(RoundedCornerShape(6.dp)).background(WmmColors.Surface2), contentAlignment = Alignment.Center) {
-                    Icon(WmmIcons.Tv, contentDescription = null, tint = WmmColors.TextFaint, modifier = Modifier.size(18.dp))
+                    Icon(WmmIcons.TvShows, contentDescription = null, tint = WmmColors.TextFaint, modifier = Modifier.size(18.dp))
                 }
             } else {
                 Artwork(library.imageUrl(show.posterPath, ImageSize.W185), seed = show.title, contentDescription = null, modifier = Modifier.size(40.dp, 60.dp), shape = RoundedCornerShape(6.dp))

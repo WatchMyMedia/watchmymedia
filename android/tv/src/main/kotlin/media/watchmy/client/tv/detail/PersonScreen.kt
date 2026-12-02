@@ -48,10 +48,13 @@ import media.watchmy.client.tv.components.ContentEnd
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.ErrorState
 import media.watchmy.client.tv.components.FocusMemory
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
 import media.watchmy.client.tv.components.LoadingState
 import media.watchmy.client.tv.components.MediaCard
 import media.watchmy.client.tv.components.PosterHeight
 import media.watchmy.client.tv.components.PosterWidth
+import media.watchmy.client.tv.components.RemoteKey
 import media.watchmy.client.tv.components.SafeY
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonStyle
@@ -132,7 +135,7 @@ private fun PersonHeader(name: String, line: String, picture: String?, from: Str
             Text(name, style = TvType.Title, color = WmmColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(line, style = TvType.Body, color = WmmColors.TextSoft, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
         }
-        if (from != null) KeyHints(listOf("Back" to from), Modifier.align(Alignment.Top).padding(end = 170.dp))
+        if (from != null) HintBar(listOf(KeyHint(RemoteKey.Back, from)), Modifier.align(Alignment.Top).padding(end = 170.dp))
     }
 }
 

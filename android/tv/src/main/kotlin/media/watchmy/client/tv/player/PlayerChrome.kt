@@ -57,7 +57,6 @@ import media.watchmy.client.tv.components.SafeX
 import media.watchmy.client.tv.components.SafeY
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvClock
-import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.model.endsAt
 import media.watchmy.client.tv.components.rememberNow
@@ -69,6 +68,12 @@ import media.watchmy.client.ui.components.SeekThumbnail
 import media.watchmy.client.ui.components.SeekThumbnailStyle
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.RemoteKey
+import androidx.tv.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.sp
 
 /** The chrome's focus targets, owned by the screen so it can move focus between them. */
 internal class ChromeFocus(
@@ -126,13 +131,14 @@ internal fun BoxScope.PlayerChrome(
     ChromeShades()
     TitleBlock(state, Modifier.align(Alignment.TopStart).padding(start = SafeX, top = SafeY))
     TvClock()
-    // Go to now only while the play is more than 10 s behind what has recorded; focus goes back to the scrubber as it leaves.
+    // Go live only while the play is more than 10 s behind what has recorded; focus goes back to the scrubber as it leaves.
     val behind by remember(progress) { derivedStateOf { state.growing != null && progress().behindRecording() } }
     if (behind) {
         TvButton(
-            "Go to now",
+            "Go live",
             { actions.onSeekTo(progress().recordingEdgeMs()); runCatching { focus.scrubber.requestFocus() } },
             Modifier.align(Alignment.TopEnd).padding(top = SafeY + 56.dp, end = SafeX).onFocusChanged { if (it.isFocused) actions.onFocusArea(FocusArea.Buttons) },
+            icon = WmmIcons.GoLive,
         )
     }
     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = SafeX, end = SafeX, bottom = ChromeBottom)) {
@@ -160,21 +166,24 @@ internal fun TitleBlock(state: PlayerUiState, modifier: Modifier = Modifier) {
     }
 }
 
-/** "Recording", in red: a recording still being made. */
+/** The Recording mark, a dot and the word on red: a recording still being made. */
 @Composable
 private fun RecordingMark() {
     val shape = RoundedCornerShape(8.dp)
-    Text(
-        "RECORDING",
+    Row(
         Modifier
             .padding(bottom = 6.dp)
             .background(WmmColors.RecordFill, shape)
             .border(2.dp, WmmColors.Record, shape)
             .heightIn(min = 38.dp)
-            .padding(horizontal = 10.dp, vertical = 3.dp),
-        style = TvType.Kicker,
-        color = Color.White,
-    )
+            .padding(horizontal = 10.dp, vertical = 3.dp)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(WmmIcons.Record, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Text("Recording", style = TvType.Kicker.copy(letterSpacing = 0.sp), color = Color.White)
+    }
 }
 
 /**
@@ -268,31 +277,10 @@ private fun TimeLeft(state: PlayerUiState, positionMs: Long) {
     Text(line, style = Tabular, maxLines = 1)
 }
 
-/** "◀ ▶ 10 seconds, hold to go faster" and "OK Pause", with the keys in boxes. */
+/** Left and Right for 10 seconds, and OK for Pause, with the keys in their caps. */
 @Composable
 private fun ScrubberKeys(paused: Boolean) {
-    Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.CenterVertically) {
-        KeyHint("◀ ▶", "10 seconds, hold to go faster")
-        KeyHint("OK", if (paused) "Play" else "Pause")
-    }
-}
-
-/** A remote key in a box and what it does, at the size of a key hint. */
-@Composable
-internal fun KeyHint(key: String, does: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            key,
-            Modifier
-                .border(2.dp, TvPalette.Line3, RoundedCornerShape(10.dp))
-                .heightIn(min = 40.dp)
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            style = TvType.Caption.copy(fontWeight = FontWeight.Bold),
-            color = WmmColors.TextSoft,
-            maxLines = 1,
-        )
-        Text(does, style = TvType.Caption, color = TvPalette.Muted, maxLines = 1)
-    }
+    HintBar(listOf(KeyHint(RemoteKey.LeftRight, "10 seconds, hold to go faster"), KeyHint(RemoteKey.Ok, if (paused) "Play" else "Pause")), Modifier.clearAndSetSemantics {})
 }
 
 private val Tabular = TvType.Second.copy(fontFeatureSettings = "tnum")
@@ -328,33 +316,35 @@ private fun TransportRow(state: PlayerUiState, focus: ChromeFocus, actions: Chro
         // Episodes before the rest, for an episode with a list to open.
         val episodesFocus = focus.episodes
         if (episodes != null && episodesFocus != null) {
-            ControlButton(actions.onOpenEpisodes, Modifier.focusRequester(episodesFocus), text = "Episodes")
+            ControlButton(actions.onOpenEpisodes, Modifier.focusRequester(episodesFocus), icon = WmmIcons.Episodes, text = "Episodes")
         }
         if (offersTracks(tracks)) {
             ControlButton(
                 { actions.onOpenPicker(PickerSection.Audio) },
                 Modifier.focusRequester(focus.openers.getValue(PickerSection.Audio)),
+                icon = WmmIcons.Subtitles,
                 text = "Audio & subtitles",
             )
         }
         ControlButton(
             { actions.onOpenPicker(PickerSection.Quality) },
             Modifier.focusRequester(focus.openers.getValue(PickerSection.Quality)),
+            icon = WmmIcons.Quality,
             text = "Quality",
             detail = qualitySummary(tracks),
         )
         ControlButton(
             { actions.onOpenPicker(PickerSection.Info) },
             Modifier.focusRequester(focus.openers.getValue(PickerSection.Info)),
+            icon = WmmIcons.Info,
             text = "Playback info",
         )
         state.nextEpisode?.let { next ->
             Spacer(Modifier.weight(1f))
             ControlButton(
                 actions.onPlayNext,
-                icon = PlayerIcons.SkipNext,
+                icon = WmmIcons.Next,
                 text = "Next episode",
-                iconAfter = true,
                 contentDescription = "Next episode, ${episodeCode(next.season, next.episode)}",
             )
         }

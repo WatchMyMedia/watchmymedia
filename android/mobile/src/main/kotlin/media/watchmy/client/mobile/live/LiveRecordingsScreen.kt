@@ -40,6 +40,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import media.watchmy.client.mobile.components.WithName
 
 /** One scoped model for the screen’s recording actions; it does not fetch list sections. */
 @Composable
@@ -171,7 +172,7 @@ fun LiveRecordingsScreen(channels: List<LiveChannel>, onBack: () -> Unit, onPlay
     Column(modifier.fillMaxSize().background(WmmColors.Ground)) {
         BackTopBar("Recordings", onBack)
         if (state.canRecord) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
-            FilledButton("New recording", { model.clearSaved(); manual = true }, icon = WmmIcons.Plus, enabled = !state.busy)
+            FilledButton("New recording", { model.clearSaved(); manual = true }, icon = WmmIcons.Add, enabled = !state.busy)
         }
         RecordingsList(state, model, onPlay, Modifier.weight(1f))
     }
@@ -187,8 +188,8 @@ internal fun LiveRecordingsPanel(channels: List<LiveChannel>, onClose: () -> Uni
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Recordings", fontWeight = FontWeight.SemiBold, color = WmmColors.Text, modifier = Modifier.weight(1f).semantics { heading() })
-            IconButton(onClick = { model.clearSaved(); manual = true }) { Icon(WmmIcons.Plus, "New recording", tint = WmmColors.Accent) }
-            IconButton(onClick = onClose) { Icon(WmmIcons.Close, "Close recordings", tint = WmmColors.Text) }
+            WithName("New recording") { IconButton(onClick = { model.clearSaved(); manual = true }) { Icon(WmmIcons.Add, "New recording", tint = WmmColors.Accent) } }
+            WithName("Close recordings") { IconButton(onClick = onClose) { Icon(WmmIcons.Close, "Close recordings", tint = WmmColors.Text) } }
         }
         RecordingsList(state, model, onPlay, Modifier.weight(1f))
     }

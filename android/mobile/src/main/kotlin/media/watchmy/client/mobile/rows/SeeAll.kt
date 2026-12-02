@@ -149,7 +149,7 @@ internal fun SeeAllCard(seeAll: RowSeeAll, width: Dp, aspect: Float, tablet: Boo
         }
         Box(Modifier.size(circle).background(WmmColors.Accent.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
             Icon(
-                if (seeAll.list) WmmIcons.ListBullets else WmmIcons.Grid,
+                if (seeAll.list) WmmIcons.ListView else WmmIcons.Grid,
                 contentDescription = null,
                 tint = WmmColors.Accent,
                 modifier = Modifier.size(

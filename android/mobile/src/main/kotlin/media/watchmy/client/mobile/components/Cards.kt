@@ -79,20 +79,26 @@ import media.watchmy.client.ui.components.BadgeStyle
 import media.watchmy.client.ui.components.ProgressStrip
 import media.watchmy.client.ui.components.WatchedCheck
 import media.watchmy.client.ui.components.WmmIcons
+import androidx.compose.ui.graphics.vector.ImageVector
+import media.watchmy.client.model.watchToggleLabel
+import media.watchmy.client.ui.WatchlistMenuItem
 
-/** An entry in a card's long-press menu. */
-data class CardAction(val label: String, val onClick: () -> Unit)
+/** An entry in a card's long-press menu, or a page's More menu: its words and its picture, as every row of a menu has one. */
+data class CardAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
 
-/** "Mark as watched" or "Mark as unwatched", whichever undoes [watched]. */
+/** "Mark watched" or "Mark unwatched", whichever undoes [watched]. */
 fun watchToggle(watched: Boolean, onSet: (Boolean) -> Unit) =
-    CardAction(if (watched) "Mark as unwatched" else "Mark as watched") { onSet(!watched) }
+    CardAction(watchToggleLabel(watched), if (watched) WmmIcons.MarkUnwatched else WmmIcons.Watched) { onSet(!watched) }
 
 /** These, then [item]'s watchlist entry (Add to Watchlist, Save to watchlist…) where it can be saved. */
 @Composable
 fun List<CardAction>.withWatchlist(item: BrowseItem): List<CardAction> {
     val saving = watchlistItem(item) ?: return this
-    return remember(this, saving) { this + CardAction(saving.label, saving.onClick) }
+    return remember(this, saving) { this + saving.toCardAction() }
 }
+
+/** A watchlist's menu item as a card's: the bookmark, filled once the title is on one. */
+fun WatchlistMenuItem.toCardAction() = CardAction(label, if (on) WmmIcons.WatchlistSaved else WmmIcons.Watchlist, onClick)
 
 /**
  * How a card is pointed at, for its artwork and title to show it
@@ -178,6 +184,7 @@ fun PressableCard(
             actions.forEach { action ->
                 DropdownMenuItem(
                     text = { Text(action.label, style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.Text)) },
+                    leadingIcon = { MenuPicture(action.icon) },
                     onClick = {
                         menu = false
                         action.onClick()
@@ -186,6 +193,12 @@ fun PressableCard(
             }
         }
     }
+}
+
+/** A menu row's picture, before its words. */
+@Composable
+fun MenuPicture(icon: ImageVector, modifier: Modifier = Modifier) {
+    Icon(icon, contentDescription = null, tint = WmmColors.TextSoft, modifier = modifier.size(20.dp))
 }
 
 private val CardTitle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, color = WmmColors.Text)
@@ -207,7 +220,7 @@ fun CardCaption(title: String, subtitle: String?, titleSize: TextUnit = 14.sp, s
  * and the progress strip; no quality badge (quality is a
  * fact on the hero and the detail pages, not a chip on every poster). The
  * title under it names the card, so the artwork has no description of its
- * own. With [onSetWatched], a long-press offers Mark as watched or
+ * own. With [onSetWatched], a long-press offers Mark watched or
  * unwatched, and where the server has watchlists the title's entry for
  * them. The card builds that menu itself, so a grid recomposing passes
  * it the same values and the card skips. [outlined] rings the artwork in

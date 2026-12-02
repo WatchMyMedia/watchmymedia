@@ -37,7 +37,6 @@ import media.watchmy.client.mobile.components.Avatar
 import media.watchmy.client.mobile.components.GoldTextButton
 import media.watchmy.client.mobile.components.IconTile
 import media.watchmy.client.mobile.components.ListRow
-import media.watchmy.client.mobile.components.PhoneIcons
 import media.watchmy.client.mobile.downloads.DangerText
 import media.watchmy.client.model.SettingsAnchor
 import media.watchmy.client.model.DeviceSession
@@ -132,7 +131,7 @@ internal fun AccountPage(
                     subtitle = "Signs your other devices out",
                     minHeight = 60.dp,
                     modifier = Modifier.clickable(onClick = onChangePassword),
-                    leading = { IconTile(PhoneIcons.Lock, background = WmmColors.Surface2, tint = WmmColors.TextSoft) },
+                    leading = { IconTile(WmmIcons.Locked, background = WmmColors.Surface2, tint = WmmColors.TextSoft) },
                     trailing = { Chevron() },
                 )
             }
@@ -192,7 +191,7 @@ internal fun AccountPage(
                         subtitle = "Enter the code shown on your TV",
                         minHeight = 64.dp,
                         modifier = Modifier.clickable(onClick = onLinkTv),
-                        leading = { IconTile(WmmIcons.Tv, background = WmmColors.Line2, tint = WmmColors.Accent) },
+                        leading = { IconTile(WmmIcons.TvSet, background = WmmColors.Line2, tint = WmmColors.Accent) },
                         trailing = { Chevron() },
                     )
                 }
@@ -212,7 +211,7 @@ internal fun AccountPage(
                 Spacer(Modifier.weight(1f))
                 SettingAnchor(SettingsAnchor.SIGN_OUT, fill = false) {
                     TextButton(onClick = { dialog = DIALOG_SIGN_OUT }) {
-                        Icon(PhoneIcons.SignOut, contentDescription = null, tint = DangerText, modifier = Modifier.size(18.dp))
+                        Icon(WmmIcons.SignOut, contentDescription = null, tint = DangerText, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Sign out of this $device…", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = DangerText))
                     }
@@ -233,7 +232,7 @@ internal fun AccountPage(
             }
             Rule(Modifier.padding(top = 4.dp))
             SettingAnchor(SettingsAnchor.SIGN_OUT) {
-                DangerRow("Sign out of this $device…", PhoneIcons.SignOut, onClick = { dialog = DIALOG_SIGN_OUT }, subtitle = heldLine)
+                DangerRow("Sign out of this $device…", WmmIcons.SignOut, onClick = { dialog = DIALOG_SIGN_OUT }, subtitle = heldLine)
             }
         }
     }
@@ -307,8 +306,8 @@ private fun PasskeysListRow(row: PasskeysRow, onOpen: () -> Unit) {
             subtitle = PasskeyWords.ROW_LINE,
             minHeight = 60.dp,
             modifier = Modifier.clickable(onClickLabel = PasskeyWords.ROW_ACTION, onClick = onOpen),
-            leading = { IconTile(PhoneIcons.Passkey, background = WmmColors.Surface2, tint = WmmColors.TextSoft) },
-            trailing = { Icon(PhoneIcons.External, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(20.dp)) },
+            leading = { IconTile(WmmIcons.Passkey, background = WmmColors.Surface2, tint = WmmColors.TextSoft) },
+            trailing = { Icon(WmmIcons.OpensElsewhere, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(20.dp)) },
         )
         PasskeysRow.Unusable -> ListRow(
             PasskeyWords.ROW,
@@ -316,7 +315,7 @@ private fun PasskeysListRow(row: PasskeysRow, onOpen: () -> Unit) {
             titleColor = WmmColors.TextMuted,
             minHeight = 60.dp,
             modifier = Modifier.semantics(mergeDescendants = true) { disabled() },
-            leading = { IconTile(PhoneIcons.Passkey, background = WmmColors.Surface2, tint = WmmColors.TextFaint) },
+            leading = { IconTile(WmmIcons.Passkey, background = WmmColors.Surface2, tint = WmmColors.TextFaint) },
         )
     }
 }
@@ -354,7 +353,7 @@ private fun DevicePlaceholders() {
 }
 
 @Composable
-private fun Chevron() = Icon(WmmIcons.ChevronRight, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp))
+private fun Chevron() = Icon(WmmIcons.Opens, contentDescription = null, tint = WmmColors.TextMuted, modifier = Modifier.size(22.dp))
 
 private const val DIALOG_NAME = "name"
 private const val DIALOG_SIGN_OUT = "sign-out"

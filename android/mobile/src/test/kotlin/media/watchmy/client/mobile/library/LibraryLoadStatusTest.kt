@@ -34,6 +34,6 @@ class LibraryLoadStatusTest {
         assertEquals("Clear filters", filtered.action)
         val none = empty.loadStatus(LibraryType.Tv, vm) as LoadStatus.Empty
         assertEquals("No shows yet", none.title)
-        assertEquals("Check again", none.action)
+        assertEquals("Try again", none.action)
     }
 }

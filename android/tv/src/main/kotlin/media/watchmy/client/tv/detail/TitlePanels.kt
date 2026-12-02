@@ -58,6 +58,10 @@ import media.watchmy.client.tv.components.WidePanelWidth
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.RemoteKey
+import media.watchmy.client.tv.components.BackClosesHint
 
 /**
  * A row of a title's More: [label], a grey [detail] under it, and a chevron
@@ -92,7 +96,7 @@ internal fun TitleMorePanel(context: String, rows: List<MoreRow>, onDismiss: () 
                 }
             }
             Spacer(Modifier.weight(1f))
-            KeyHints(listOf("Back" to "Close"))
+            BackClosesHint()
         }
         InitialFocus(first)
     }
@@ -156,8 +160,8 @@ internal fun LinkRow(
                 Text(text, style = TvType.Body.copy(fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium), color = WmmColors.Text, maxLines = 2)
                 if (detail != null) Text(detail, style = TvType.Caption, color = TvPalette.Muted, maxLines = 3)
             }
-            if (chosen) Icon(WmmIcons.Check, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(30.dp))
-            if (opens) Icon(WmmIcons.ChevronRight, contentDescription = null, tint = TvPalette.Muted, modifier = Modifier.size(30.dp))
+            if (chosen) Icon(WmmIcons.Chosen, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(30.dp))
+            if (opens) Icon(WmmIcons.Opens, contentDescription = null, tint = TvPalette.Muted, modifier = Modifier.size(30.dp))
         }
     }
 }
@@ -213,7 +217,7 @@ internal fun FileDetailsPanel(
                     }
                 }
             }
-            KeyHints(listOf("OK" to "Play this version", "Back" to "More"))
+            HintBar(listOf(KeyHint(RemoteKey.Ok, "Play this version"), KeyHint(RemoteKey.Back, "More")))
         }
         InitialFocus(first)
     }
@@ -359,7 +363,7 @@ internal fun TracksPanel(context: String, version: MediaVersion, audio: Int?, su
                     }
                 }
             }
-            KeyHints(listOf("Back" to "More"))
+            HintBar(listOf(KeyHint(RemoteKey.Back, "More")))
         }
         InitialFocus(first)
     }

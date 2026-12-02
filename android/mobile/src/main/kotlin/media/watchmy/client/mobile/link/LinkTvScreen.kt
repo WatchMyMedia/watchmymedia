@@ -264,7 +264,7 @@ private fun ColumnScope.CheckDevice(device: PendingDevice, who: String) {
         subtitle = listOfNotNull(device.model ?: device.product, device.version?.let { "app $it" }).joinToString(" · ").ifEmpty { null },
         minHeight = 72.dp,
         modifier = Modifier.padding(top = 6.dp),
-        leading = { IconTile(WmmIcons.Tv, background = WmmColors.Line2, tint = WmmColors.Accent) },
+        leading = { IconTile(WmmIcons.TvSet, background = WmmColors.Line2, tint = WmmColors.Accent) },
     )
     ListRow("Address", minHeight = 44.dp, titleSize = 15, trailing = { RowValue(device.ip ?: "Unknown", chevron = false, size = 13) })
     ListRow("Code", minHeight = 44.dp, titleSize = 15, trailing = {
@@ -288,7 +288,7 @@ private fun ColumnScope.CheckDevice(device: PendingDevice, who: String) {
 private fun ColumnScope.Linked(device: PendingDevice, who: String) {
     Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.size(64.dp).clip(CircleShape).background(Done.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            Icon(WmmIcons.Check, contentDescription = null, tint = Done, modifier = Modifier.size(32.dp))
+            Icon(WmmIcons.Done, contentDescription = null, tint = Done, modifier = Modifier.size(32.dp))
         }
         Text("${device.name} is linked", style = StepTitle, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite })
         Text("It shows Home in a moment, signed in as $who.", style = Body, textAlign = TextAlign.Center)

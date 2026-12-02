@@ -81,6 +81,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import media.watchmy.client.presentation.requests.RequestFormViewModel
+import media.watchmy.client.mobile.components.WithName
 
 /** A missing episode's colour, as the design gives each state. */
 internal fun MissingEpisode.Kind.tone(): Color = when (this) {
@@ -93,13 +94,13 @@ internal fun MissingEpisode.Kind.tone(): Color = when (this) {
 internal fun MissingEpisode.Kind.icon(): ImageVector = when (this) {
     MissingEpisode.Kind.Queued, MissingEpisode.Kind.Importing -> WmmIcons.Clock
     MissingEpisode.Kind.Downloading -> WmmIcons.Download
-    MissingEpisode.Kind.DownloadFailed -> WmmIcons.Alert
-    MissingEpisode.Kind.Requested -> WmmIcons.Person
-    MissingEpisode.Kind.Approved -> WmmIcons.CheckCircle
-    MissingEpisode.Kind.Missing -> WmmIcons.SearchCircle
-    MissingEpisode.Kind.NotMonitored -> WmmIcons.EyeOff
+    MissingEpisode.Kind.DownloadFailed -> WmmIcons.Warning
+    MissingEpisode.Kind.Requested -> WmmIcons.Requests
+    MissingEpisode.Kind.Approved -> WmmIcons.Done
+    MissingEpisode.Kind.Missing -> WmmIcons.Search
+    MissingEpisode.Kind.NotMonitored -> WmmIcons.Hide
     MissingEpisode.Kind.Upcoming -> WmmIcons.Calendar
-    MissingEpisode.Kind.NotInLibrary -> WmmIcons.PlusCircle
+    MissingEpisode.Kind.NotInLibrary -> WmmIcons.NotInLibrary
 }
 
 /** A request's colour and icon in Your requests. */
@@ -111,11 +112,11 @@ internal fun RequestLine.Tone.tone(): Color = when (this) {
 
 internal fun RequestLine.Tone.icon(): ImageVector = when (this) {
     RequestLine.Tone.Waiting -> WmmIcons.Clock
-    RequestLine.Tone.Approved -> WmmIcons.CheckCircle
-    RequestLine.Tone.Declined -> WmmIcons.XCircle
+    RequestLine.Tone.Approved -> WmmIcons.Done
+    RequestLine.Tone.Declined -> WmmIcons.Declined
     RequestLine.Tone.Downloading -> WmmIcons.Download
-    RequestLine.Tone.Available -> WmmIcons.Check
-    RequestLine.Tone.Failed -> WmmIcons.Alert
+    RequestLine.Tone.Available -> WmmIcons.Done
+    RequestLine.Tone.Failed -> WmmIcons.Warning
 }
 
 /** The thin gold download bar (`.dl`). */
@@ -193,8 +194,10 @@ private val SheetColor = Color(0xFF1C1C1F)
 
 @Composable
 internal fun SheetClose(onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(40.dp), colors = IconButtonDefaults.iconButtonColors(containerColor = WmmColors.Line2, contentColor = WmmColors.Text)) {
-        Icon(WmmIcons.Close, contentDescription = "Close", modifier = Modifier.size(20.dp))
+    WithName("Close") {
+        IconButton(onClick = onClick, modifier = Modifier.size(40.dp), colors = IconButtonDefaults.iconButtonColors(containerColor = WmmColors.Line2, contentColor = WmmColors.Text)) {
+            Icon(WmmIcons.Close, contentDescription = "Close", modifier = Modifier.size(20.dp))
+        }
     }
 }
 
@@ -319,7 +322,7 @@ private fun SeasonOption(name: String, detail: String, state: String?, checked: 
             ),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) Icon(WmmIcons.Check, contentDescription = null, tint = if (locked) WmmColors.TextMuted else WmmColors.OnAccent, modifier = Modifier.size(14.dp))
+            if (checked) Icon(WmmIcons.Chosen, contentDescription = null, tint = if (locked) WmmColors.TextMuted else WmmColors.OnAccent, modifier = Modifier.size(14.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = if (locked) WmmColors.TextMuted else WmmColors.Text))
@@ -389,7 +392,7 @@ internal fun ReportProblemSheet(kicker: String, episode: Boolean, itemId: Long, 
             ),
             modifier = Modifier.fillMaxWidth(),
         )
-        NoteLine(REPORT_NOTE, WmmIcons.Paperclip)
+        NoteLine(REPORT_NOTE, WmmIcons.Attached)
         error?.let { Text(it, style = TextStyle(fontFamily = Inter, fontSize = 13.sp, color = WmmColors.Error), modifier = Modifier.padding(horizontal = 4.dp)) }
         FilledButton(
             "Send report",
@@ -414,8 +417,8 @@ internal fun ReportProblemSheet(kicker: String, episode: Boolean, itemId: Long, 
 
 internal fun ProblemKind.icon(): ImageVector = when (this) {
     ProblemKind.Video -> WmmIcons.Screen
-    ProblemKind.Audio -> WmmIcons.Speaker
-    ProblemKind.Subtitles -> WmmIcons.Captions
+    ProblemKind.Audio -> WmmIcons.Audio
+    ProblemKind.Subtitles -> WmmIcons.Subtitles
     ProblemKind.Other -> WmmIcons.Question
 }
 

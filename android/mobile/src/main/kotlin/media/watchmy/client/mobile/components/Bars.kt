@@ -103,23 +103,28 @@ fun MainTopBar(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(serverName, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = WmmColors.TextSoft), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Icon(WmmIcons.ChevronDown, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(16.dp))
+                    Icon(WmmIcons.Expand, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(16.dp))
                 }
             }
         }
         if (showCast) CastButton()
         if (onSearch != null) {
-            IconButton(onClick = onSearch, modifier = Modifier.size(48.dp)) {
-                Icon(WmmIcons.Search, contentDescription = searchLabel, tint = WmmColors.Text)
+            WithName(searchLabel) {
+                IconButton(onClick = onSearch, modifier = Modifier.size(48.dp)) {
+                    Icon(WmmIcons.Search, contentDescription = searchLabel, tint = WmmColors.Text)
+                }
             }
         }
         actions()
         if (onAvatar != null) {
             // The button's own words say who and where; the initial under it isn't read again.
-            IconButton(
-                onClick = servers?.open ?: onAvatar,
-                modifier = Modifier.size(48.dp).testTag(TestTags.ACCOUNT).semantics { contentDescription = servers?.label ?: "Settings" },
-            ) { Box(Modifier.clearAndSetSemantics {}) { Avatar(userName) } }
+            val name = servers?.label ?: "Settings"
+            WithName(name) {
+                IconButton(
+                    onClick = servers?.open ?: onAvatar,
+                    modifier = Modifier.size(48.dp).testTag(TestTags.ACCOUNT).semantics { contentDescription = name },
+                ) { Box(Modifier.clearAndSetSemantics {}) { Avatar(userName) } }
+            }
         } else if (userName != null) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Avatar(userName) }
         }
@@ -167,28 +172,31 @@ fun BackTopBar(
     }
 }
 
+/** A picture alone in a top bar ([description] names it, and a long press shows the name). */
 @Composable
 fun BarIconButton(icon: ImageVector, description: String, onClick: () -> Unit, overArt: Boolean = false) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.size(48.dp),
-        colors = IconButtonDefaults.iconButtonColors(
-            containerColor = if (overArt) Color.Black.copy(alpha = 0.35f) else Color.Transparent,
-            contentColor = WmmColors.Text,
-        ),
-    ) {
-        Icon(icon, contentDescription = description)
+    WithName(description) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.size(48.dp),
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = if (overArt) Color.Black.copy(alpha = 0.35f) else Color.Transparent,
+                contentColor = WmmColors.Text,
+            ),
+        ) {
+            Icon(icon, contentDescription = description)
+        }
     }
 }
 
 /** The bottom bar's destinations. */
 enum class MobileTab(val label: String, val icon: ImageVector) {
     Home("Home", WmmIcons.Home),
-    TvShows("TV Shows", WmmIcons.Tv),
-    Movies("Movies", WmmIcons.Movie),
+    TvShows("TV Shows", WmmIcons.TvShows),
+    Movies("Movies", WmmIcons.Movies),
     Search("Search", WmmIcons.Search),
-    Downloads("Downloads", PhoneIcons.Downloads),
-    LiveTV("Live TV", PhoneIcons.LiveTV),
+    Downloads("Downloads", WmmIcons.Download),
+    LiveTV("Live TV", WmmIcons.LiveTv),
     Settings("Settings", WmmIcons.Settings),
     ;
 

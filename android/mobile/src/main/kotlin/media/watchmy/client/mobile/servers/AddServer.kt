@@ -119,7 +119,7 @@ internal fun ServerAddedScreen(added: ServerSwitchViewModel.Added, onDone: () ->
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Box(Modifier.size(64.dp).background(Color(0xFF4ADE80).copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(WmmIcons.Check, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(32.dp))
+                        Icon(WmmIcons.Done, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(32.dp))
                     }
                     Text(
                         serverAdded(added.serverName),

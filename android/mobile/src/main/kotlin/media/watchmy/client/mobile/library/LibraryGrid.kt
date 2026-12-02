@@ -80,6 +80,6 @@ internal fun LibraryViewModel.State.loadStatus(type: LibraryType, vm: LibraryVie
             "This server has no ${if (type == LibraryType.Tv) "TV Shows" else "Movies"} library yet. Add one in the web app.",
         )
         filtered -> LoadStatus.Empty("Nothing matches", "No ${noun}s match these filters.", action = "Clear filters", onAction = vm::clearFilters)
-        else -> LoadStatus.Empty("No ${noun}s yet", "When the server has scanned the library, its ${noun}s appear here.", action = "Check again", onAction = vm::retry)
+        else -> LoadStatus.Empty("No ${noun}s yet", "When the server has scanned the library, its ${noun}s appear here.", action = "Try again", onAction = vm::retry)
     }
 }

@@ -92,7 +92,7 @@ internal fun WatchlistButton(title: WatchlistTitle?, read: List<Long>?, modifier
             contentDescription = WatchlistWords.buttonSpoken(names, title.title)
             toggleableState = ToggleableState(on)
         },
-        icon = if (on) WmmIcons.BookmarkFilled else WmmIcons.Bookmark,
+        icon = if (on) WmmIcons.WatchlistSaved else WmmIcons.Watchlist,
         contentColor = if (on) WmmColors.Accent else WmmColors.Text,
     )
 }
@@ -175,7 +175,7 @@ internal fun CheckBox(checked: Boolean, modifier: Modifier = Modifier) {
         modifier.size(22.dp).then(if (checked) Modifier.background(WmmColors.Accent, shape) else Modifier.border(2.dp, WmmColors.TextMuted, shape)),
         contentAlignment = Alignment.Center,
     ) {
-        if (checked) Icon(WmmIcons.Check, contentDescription = null, tint = WmmColors.OnAccent, modifier = Modifier.size(16.dp))
+        if (checked) Icon(WmmIcons.Chosen, contentDescription = null, tint = WmmColors.OnAccent, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -187,7 +187,7 @@ private fun NewRow(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { Icon(WmmIcons.Plus, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(20.dp)) }
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { Icon(WmmIcons.Add, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(20.dp)) }
         Text(WatchlistWords.NEW_ONE, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = WmmColors.Accent))
     }
 }
