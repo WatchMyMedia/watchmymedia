@@ -4,7 +4,7 @@ import { settingsQuery, useUpdateSettings } from '../../../api/settings'
 import { visibleConfirmationError } from '../../../api/withConfirm'
 import { Button, Card, HubPage, ItemRow, LoadingRows, Message, Pill, SaveNote, Section, Switch } from '../../../components/settings/Frame'
 import { errorText, useAway, useGo, useInstantSave } from '../../../components/settings/hooks'
-import { checksUsed, protectionHref, remoteAdminRefusal, whereYouAre } from '../../../lib/securitySettings'
+import { ASKS_PASSWORD_AWAY, checksUsed, protectionHref, remoteAdminRefusal, whereYouAre } from '../../../lib/securitySettings'
 import { settingsCrumbs } from '../../../lib/settingsRoutes'
 import { CHECKS, checkProvider, otherCheck, type CheckProvider } from '../../../lib/checkProviders'
 import { noteTurnedOff, setLeavingFlow, useTurnedOffNotice } from './store'
@@ -125,19 +125,6 @@ function SignInProtection() {
   )
 }
 
-/** Everything that asks for the password again away from home. */
-const GUARDED = [
-  'Adding a library or changing its folder, and removing a library',
-  'Testing, adding, moving or removing a tuner',
-  'Adding an admin, resetting a password, deleting a person',
-  'Any change to a Radarr, Sonarr or Seerr connection',
-  'Signing in to Plex, connecting or disconnecting a Plex server',
-  'Turning sign-in protection on or off, changing its keys, or switching which check it uses',
-  'Turning admin settings away from home off',
-  'The remote upload limit',
-  'Backing up now, or downloading a backup',
-]
-
 function RemoteAdmin() {
   const settings = useQuery(settingsQuery)
   const update = useUpdateSettings()
@@ -192,7 +179,7 @@ function RemoteAdmin() {
         <div className="px-5 py-4 text-sm">
           <h4 className="font-medium">Away from home, these ask for your password again</h4>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-neutral-300 marker:text-neutral-500">
-            {GUARDED.map((g) => <li key={g}>{g}</li>)}
+            {ASKS_PASSWORD_AWAY.map((g) => <li key={g.words}>{g.words}</li>)}
           </ul>
           <p className="mt-3 text-neutral-400">One entry lasts 10 minutes on this browser. Each of these actions taken away from home is written to the server’s log.</p>
         </div>

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  canChooseClash, canRecord, clashHeading, conflictWords, firstGivesWay, gapWords, growingDurationMs, growingSeekMs, joinNames, manualRepeatWords, markHoldsRecord, markLook,
+  canChooseClash, canRecord, clashHeading, clashWaitWords, conflictWords, firstGivesWay, gapWords, growingDurationMs, growingSeekMs, joinNames, manualRepeatWords, markHoldsRecord, markLook,
   reasonWords, recordingMarkLabel, recordingMarkWords, recordingProgress, recordingWords, serverRecords, showGoToNow, startRetryMs, stillRecording,
   takeoverWords, validateManual, START_RETRIES,
 } from './liveRecordings'
@@ -94,6 +94,12 @@ describe('state and reason words', () => {
     expect(conflictWords('tuners_busy', [{ title: 'Inspector Vane' }, { title: 'Conference Football' }])).toBe('Won’t record: Inspector Vane and Conference Football have the tuners')
     expect(conflictWords(undefined, [{ title: 'Inspector Vane' }])).toBe('Won’t record: Inspector Vane has the tuner')
     expect(joinNames(['A', 'B', 'C'])).toBe('A, B and C')
+  })
+  it('says where a clash waits, by what Recordings shows', () => {
+    // Recordings has no Won't record section: a clash is at its top and under Scheduled.
+    expect(clashWaitWords('tuners_busy')).toBe('It’s shown at the top of Recordings and under Scheduled, and records if a tuner comes free.')
+    expect(clashWaitWords(undefined)).not.toMatch(/Won’t record/)
+    expect(clashWaitWords('no_tuners')).toBe('Every tuner is kept for watching live. An admin can change Tuners kept for watching in Live TV settings.')
   })
   it('words a recording under way and one finishing', () => {
     expect(recordingWords('recording')).toBe('Recording now')

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
-import { PROTECTION_STEPS, checksUsed, keysRefusal, protectionAddress, protectionHref, remoteAdminRefusal, resolveProtection, turnOffRefusal, whereYouAre, type ProtectionState } from './securitySettings'
+import { ASKS_PASSWORD_AWAY, PROTECTION_STEPS, checksUsed, keysRefusal, protectionAddress, protectionHref, remoteAdminRefusal, resolveProtection, turnOffRefusal, whereYouAre, type ProtectionState } from './securitySettings'
 
 const refused = (status: number, detail: string) => new ApiError(new Response('', { status }), { detail })
 const off: ProtectionState = { saved: null, enabled: false, gotKeys: null, tried: false }
@@ -141,5 +141,35 @@ describe('Where you are now', () => {
     expect(whereYouAre({ away: true, minutes: 10 }).text).toMatch(/confirmed it just now, so you won’t be asked again for 10 minutes/)
     expect(whereYouAre({ away: true, minutes: 1 }).text).toMatch(/9 minutes ago, so you won’t be asked again for 1 minute\./)
     expect(whereYouAre({ away: true, minutes: 0 }).text).toMatch(/asked the next time/)
+  })
+})
+
+// The server's API handlers, read as text: each `requireConfirmed(ctx, deps,
+// "operation", …)` call is an action that asks for the password away from home.
+const handlers = import.meta.glob<string>(['../../../server/internal/api/*.go', '!../../../server/internal/api/*_test.go'], { query: '?raw', import: 'default', eager: true })
+const guardedOnServer = new Set(Object.values(handlers).flatMap((src) => [...src.matchAll(/requireConfirmed\([^,()]*(?:\([^)]*\))?,\s*deps,\s*"(\w+)"/g)].map((m) => m[1])))
+
+describe('what asks for the password away from home', () => {
+  it('reads the server’s handlers', () => {
+    expect(Object.keys(handlers).length).toBeGreaterThan(10)
+    expect(guardedOnServer).toContain('deleteLibrary')
+  })
+
+  it('lists every action the server guards, and only those', () => {
+    const listed = new Set(ASKS_PASSWORD_AWAY.flatMap((g) => g.operations))
+    expect([...guardedOnServer].filter((op) => !listed.has(op)).sort(), 'guarded by the server, missing from Settings › Security').toEqual([])
+    expect([...listed].filter((op) => !guardedOnServer.has(op)).sort(), 'listed on Settings › Security, not guarded by the server').toEqual([])
+  })
+
+  it('names library folders, limits and someone’s passkeys', () => {
+    const words = ASKS_PASSWORD_AWAY.map((g) => g.words).join('\n')
+    expect(words).toMatch(/folder to a library, moving one to another, or removing one/)
+    expect(words).toMatch(/someone’s limits, or allowing or hiding a title/)
+    expect(words).toMatch(/removing someone’s passkeys/)
+  })
+
+  it('says each line once', () => {
+    const words = ASKS_PASSWORD_AWAY.map((g) => g.words)
+    expect(new Set(words).size).toBe(words.length)
   })
 })

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { liveTVSetupPlan } from './liveTVSettingsRules'
-import { addFailedHint, draftBody, draftsToAdd, emptyDrafts, folderCheckCount, folderFailedHint, folderLayoutWarning, moreFolders, readDrafts, samePath, savedScanError, setupStep, setupWork, sourcesNext, validateSetupSearch, writeDrafts, type FolderDrafts } from './setupRules'
+import { addFailedHint, draftBody, draftsToAdd, emptyDrafts, folderCheckCount, folderFailedHint, folderLayoutWarning, moreFolders, readDrafts, samePath, savedScanError, setupDoneLine, setupStep, setupWork, sourcesNext, validateSetupSearch, writeDrafts, type FolderDrafts } from './setupRules'
 
 function drafts(movie = '', tv = ''): FolderDrafts {
   const d = emptyDrafts()
@@ -130,6 +130,24 @@ describe('step one Next', () => {
     const next = sourcesNext([], drafts(), true)
     expect(next).toMatchObject({ toAdd: [], enabled: true, label: 'Next: transcoding' })
     expect(next.plan.destination).toBe('/live-tv')
+  })
+})
+
+describe('the Done step', () => {
+  it('points at Library status in the account menu for the scan, not a button that is gone', () => {
+    const line = setupDoneLine(true, true)
+    expect(line).toContain('Library status in your account menu')
+    expect(line).not.toContain('⟳')
+    expect(line).not.toMatch(/button/i)
+  })
+
+  it('says the folders are saved, with posters later when there is no TMDB key', () => {
+    expect(setupDoneLine(true, false)).toBe('Your folders are saved. You can watch files now and add posters and title details later.')
+    expect(setupDoneLine(true, undefined)).toBe(setupDoneLine(true, false))
+  })
+
+  it('opens on Live TV on a server with no library', () => {
+    expect(setupDoneLine(false, true)).toMatch(/^Your server opens on Live TV\./)
   })
 })
 

@@ -43,7 +43,9 @@ The form shows the main settings. Click **Show more settings** for the rest.
   time the server starts.
 - **TV Shows** (`/mnt/user/TV`): your TV share, read the same way. No TV
   shows? Point it at an empty folder.
-- **Recordings** (`/mnt/user/Recordings`): where live TV recordings go.
+- **Recordings** (`/mnt/user/Recordings`): where live TV recordings go. In
+  the web app, add `/recordings` as a TV folder under **Settings ›
+  Libraries**, then choose it under **Settings › Live TV › Recordings**.
   Remove it if you have no tuner.
 - **Intel or AMD GPU** (`/dev/dri`): see Use your GPU, below.
 - **Appdata** (`/mnt/user/appdata/watchmymedia`): the database, settings,

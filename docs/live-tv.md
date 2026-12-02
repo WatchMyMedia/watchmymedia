@@ -98,9 +98,12 @@ server hardware or Safari compatibility.
 
 ## Recordings (DVR)
 
-An admin enables recording under **Settings → Live TV → Recordings**, picks an
-existing TV Shows library and optionally a Movies library, and chooses who may
-record. Select a Movies library before recording films. Recording is off until configured; access defaults to Admins only.
+An admin enables recording under **Settings → Live TV → Recordings**, picks a
+folder of the TV Shows library and optionally one of the Movies library, and
+chooses who may record. Any of a library's folders can be chosen, so recordings
+can go to a writable folder added for them (on Unraid, `/recordings`) while the
+library's first folder stays read-only. Select a Movies folder before recording
+films. Recording is off until configured; access defaults to Admins only.
 Record a programme or series from the guide, or choose **Live TV → Recordings →
 New recording** for a channel and time, once, daily, weekdays or weekly. TV apps
 can record from the guide; manual schedules are made on the web or a phone.

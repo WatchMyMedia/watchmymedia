@@ -57,6 +57,18 @@ export function conflictWords(reason?: string, holders?: { title: string }[]): s
   return REASONS.tuners_busy
 }
 
+/**
+ * The clash dialog's line when there is nothing to choose between. A clash
+ * is shown at the top of Recordings and under Scheduled, where it can be
+ * recorded instead of another once one is known; Recordings has no Won't
+ * record section.
+ */
+export function clashWaitWords(reason?: string): string {
+  return reason === 'no_tuners'
+    ? 'Every tuner is kept for watching live. An admin can change Tuners kept for watching in Live TV settings.'
+    : 'It’s shown at the top of Recordings and under Scheduled, and records if a tuner comes free.'
+}
+
 /** A recording's state in words, for its row and the programme's details. */
 export function recordingWords(state: string, reason?: string, holders?: { title: string }[]): string {
   switch (state) {

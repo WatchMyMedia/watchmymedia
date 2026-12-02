@@ -168,7 +168,11 @@ the user asks in this conversation; see Authority in the root file.
   A switch or a choice saves at once and says so in its row; typed fields are
   drafts with the save bar. A button whose request asks for the password away
   from home is `guarded`, so it carries a lock there, and its call goes
-  through `withConfirm`. Removes use `ConfirmDialog`, never `window.confirm`.
+  through `withConfirm`. Settings › Security lists those actions from
+  `ASKS_PASSWORD_AWAY` in `src/lib/securitySettings.ts`, each line naming the
+  server operations it covers; its test reads the server's
+  `requireConfirmed` calls, so a guard added or dropped there needs its words
+  here. Removes use `ConfirmDialog`, never `window.confirm`.
   The sidebar's tabs, in order and with the conditions they show under, are
   `SETTINGS_TABS` and `shownTabs` in `src/lib/settingsRoutes.ts`.
 - **Search settings**, at the top of the Settings sidebar, filters the tabs to

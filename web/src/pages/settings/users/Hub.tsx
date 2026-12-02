@@ -9,7 +9,7 @@ import { Button, Card, HrefLink, HubPage, ItemRow, LoadingRows, Message, Pill, S
 import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { canLimit, hubLine } from '../../../lib/limits'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
-import { cantRequest, deleteSavedNote, downloadSavedNote, personLine, seerrState, type DeleteAccess, type DownloadAccess } from '../../../lib/usersSettings'
+import { DOWNLOAD_APPS, cantRequest, deleteSavedNote, downloadSavedNote, personLine, seerrState, type DeleteAccess, type DownloadAccess } from '../../../lib/usersSettings'
 import { usePeople } from './data'
 import { clearAddDraft, noteDeleted, useAddDraft, useDeletedNotice } from './store'
 
@@ -139,7 +139,7 @@ function WhoCanDownload({ people, limits }: { people: { name: string; isAdmin: b
       setting="who-can-download"
       title={<label htmlFor="who-can-download">Who can download to watch offline</label>}
       detail={save.state.status === 'idle' ? (
-        <>In the Android app on phones and tablets. Everyone’s downloads are under <HrefLink href="/activity/downloads" className="text-neutral-200 underline">Activity › Downloads</HrefLink>.{limits && ' Someone with limits can download only what they can watch.'}</>
+        <>{DOWNLOAD_APPS} Everyone’s downloads are under <HrefLink href="/activity/downloads" className="text-neutral-200 underline">Activity › Downloads</HrefLink>.{limits && ' Someone with limits can download only what they can watch.'}</>
       ) : <SaveNote state={save.state} />}
       control={
         <select

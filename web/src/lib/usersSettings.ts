@@ -211,6 +211,9 @@ export function downloadSavedNote(from: DownloadAccess | undefined, to: Download
   return to === 'everyone' ? 'Everyone with an account can now download to watch offline.' : 'Admins can download to watch offline.'
 }
 
+/** Where people download, under Who can download to watch offline. */
+export const DOWNLOAD_APPS = 'In the Android app on phones and tablets, and the iPhone and iPad app.'
+
 /** The person an address names, or 0 for none. */
 export function personId(raw: string | undefined) {
   const n = Number(raw)

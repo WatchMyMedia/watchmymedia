@@ -10,7 +10,7 @@ import { textInput } from '../SettingsPanel'
 import { primaryAction, secondaryAction } from './LiveReminders'
 import { cancelRecording, createRecording, preferRecording, updateRecording, updateRecordingRule, type CreateRecording, type Recording, type RecordingRule } from '../../api/recordings'
 import type { LiveProgramme } from '../../api/liveTV'
-import { PADDING_MINUTES, clashHeading, conflictWords, firstGivesWay, joinNames, markHoldsRecord, markLook, recordingMarkWords } from '../../lib/liveRecordings'
+import { PADDING_MINUTES, clashHeading, clashWaitWords, conflictWords, firstGivesWay, joinNames, markHoldsRecord, markLook, recordingMarkWords } from '../../lib/liveRecordings'
 import { timeOfDay, timeRange } from '../../lib/liveGuide'
 
 /** The guide's mark: red for will record (ringed for a series), hollow orange for won't record; nothing for any other state. */
@@ -56,7 +56,8 @@ export function RecordControls({ programme: p, now }: { programme: LiveProgramme
 /**
  * A recording that won't record because the tuners are booked (DvrTakeover's
  * clash): the recordings holding them, and which one gives way. One already
- * recording can't. Keeping them leaves this one under Won't record.
+ * recording can't. Keeping them leaves this one at the top of Recordings,
+ * whose Record it instead of… opens this again.
  */
 export function ClashDialog({ recording, onClose }: { recording: Recording; onClose: () => void }) {
   const [r, setRecording] = useState(recording)
@@ -66,7 +67,7 @@ export function ClashDialog({ recording, onClose }: { recording: Recording; onCl
   const prefer = useRecordingMutation(preferRecording)
   if (r.reason === 'no_tuners' || !holders.length) return <Dialog title={`${r.title} won’t record`} subtitle={conflictWords(r.reason)} onClose={onClose}>
     <div className="space-y-4 px-6 pb-6 pt-4">
-      <p className="text-sm leading-relaxed text-neutral-300">{r.reason === 'no_tuners' ? 'Every tuner is kept for watching live. An admin can change Tuners kept for watching in Live TV settings.' : 'It stays under Won’t record in Recordings, and records if a tuner comes free.'}</p>
+      <p className="text-sm leading-relaxed text-neutral-300">{clashWaitWords(r.reason)}</p>
       <button type="button" autoFocus className={primaryAction} onClick={onClose}>OK</button>
     </div>
   </Dialog>
