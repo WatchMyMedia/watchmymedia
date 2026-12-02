@@ -66,6 +66,12 @@ the user asks in this conversation; see Authority in the root file.
   content policy allows its own fonts only. Below `md` the sections are a bar
   at the foot of the window: check every page at phone width.
 - **Screens follow the maintainers' designs.** Don't restyle one in passing.
+- **Plain `http://` LAN addresses** are how many people open the server,
+  and they are not secure contexts: `crypto.randomUUID`, `crypto.subtle`,
+  the clipboard, notifications and service workers are missing there. Make
+  random IDs with `randomId` from `src/lib/randomId.ts` (`pnpm lint`
+  refuses `crypto.randomUUID`), and check `window.isSecureContext` before
+  the rest.
 - **`public/reminders-sw.js`** is the service worker that shows Live TV
   reminders and new episodes of followed shows (scope `/`). It handles no
   fetches, so nothing of the app is cached or served from it; keep it that
