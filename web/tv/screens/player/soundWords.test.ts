@@ -7,8 +7,8 @@ describe('the player panel’s sound and timing words', () => {
     expect(panelFoot('sound/dialogueBoost/medium')).toBe('chips')
     expect(panelFoot('audio/1')).toBe('sentence')
     expect(panelFoot(undefined)).toBe('sentence')
-    expect(pointerFoot('timing', 'Back')).toBe('Click Earlier or Later, or press ◀ ▶. Hold to repeat. Back closes this.')
-    expect(pointerFoot('chips', 'Back')).toBe('Click a choice, or press ◀ ▶ and OK. Back closes this.')
+    expect(pointerFoot('timing', 'Back')).toBe('Click Earlier or Later, or press Left or Right. Hold to repeat. Back closes this.')
+    expect(pointerFoot('chips', 'Back')).toBe('Click a choice, or press Left or Right and OK. Back closes this.')
     expect(pointerFoot('sentence', 'Back')).toBeUndefined()
   })
 

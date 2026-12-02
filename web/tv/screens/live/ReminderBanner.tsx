@@ -1,14 +1,14 @@
+import { Key } from '../../ui/Keys'
+import { Icon } from '../../ui/Icon'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { liveTVCapabilitiesQuery, liveTVChannelsQuery, liveTVRemindersQuery } from '../../../src/api/queries'
 import { leadMinutes, reminderNotice } from '../../../src/lib/liveReminders'
 import { useKeys, useNav } from '../../app/hooks'
 import { ProgrammeArt } from './ChannelArt'
-import { LiveIcon } from './LiveIcon'
 import { tuneOpenPlayer } from './livePlayback'
 import { BANNER_MS, bannerReminder, loadSeen, markSeen, nextCheck } from './remindersModel'
 import './live.css'
-import { BACK } from '../../app/keys'
 
 function appStorage(): Storage | undefined {
   try { return window.localStorage } catch { return undefined }
@@ -70,14 +70,14 @@ export function ReminderBanner({ player }: { player?: boolean }) {
     <div className="live-remind__top">
       <ProgrammeArt channel={channel ?? { number: shown.number, name: shown.channelName ?? shown.number }} programme={programme} size="panel"/>
       <span className="live-remind__text">
-        <span className="live-remind__heading"><LiveIcon name="bell"/>{words.heading}</span>
+        <span className="live-remind__heading"><Icon name="bell"/>{words.heading}</span>
         <span className="live-remind__title">{words.title}</span>
         <span className="live-remind__line">{words.line}</span>
       </span>
     </div>
     <div className="live-remind__hints">
-      {shown.channelId && <span className="live-hint"><span className="tv-kbd">Hold OK</span>Watch {shown.number}</span>}
-      <span className="live-hint"><span className="tv-kbd">{BACK}</span>Dismiss</span>
+      {shown.channelId && <span className="live-hint"><Key k="hold-ok"/>Watch {shown.number}</span>}
+      <span className="live-hint"><Key k="back"/>Dismiss</span>
     </div>
   </aside>
 }

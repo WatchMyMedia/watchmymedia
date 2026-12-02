@@ -5,10 +5,10 @@ import type { MissingStatus } from '../../../src/lib/requests'
 import { onTopChip, type MissingActions, type OnTopReason } from '../../../src/lib/showPage'
 import { Button } from '../../ui/Button'
 import { WatchBar } from './DetailParts'
-import { Glyph } from './Glyph'
 import type { WatchLine } from './titleWords'
 import { EPISODE_GONE_NOTE, WATCHED_IT_ALL_NOTE, seasonName } from './showLabels'
 import { episodeFactLine, episodeKickerWords, episodeWatch } from './titleWords'
+import { Icon } from '../../ui/Icon'
 
 type ShowDetail = components['schemas']['ShowDetail']
 type Episode = components['schemas']['Episode']
@@ -45,7 +45,7 @@ export type TopProps = {
 /**
  * The episode on top: the show, season and episode with why it is there,
  * its title, one line of facts, how far it got and when it would end, two
- * lines of story and its buttons (Resume or Play, Start over, Mark
+ * lines of story and its buttons (Resume or Play, From the start, Mark
  * watched, More). Its picture fills the screen behind it. Play is where
  * the screen's focus starts; for a missing episode, what can be done
  * about it.
@@ -58,16 +58,16 @@ export function ShowTop(p: TopProps) {
   const buttons: ReactNode[] = []
   if (line) {
     buttons.push(<Button key="play" id="play" variant="primary" icon="play" autoFocus onPress={() => p.onPlay(line.play === 'Play again')}>{p.playLabel ?? line.play}</Button>)
-    if (p.pick) buttons.push(<Button key="copies" id="copies" label={`${p.pick.label}. Choose another copy`} onPress={p.pick.onPress}>{p.pick.label}<Glyph name="down"/></Button>)
-    if (partly || p.line?.progress !== undefined) buttons.push(<Button key="start" id="start" onPress={() => p.onPlay(true)}>Start over</Button>)
-    buttons.push(<Button key="watched" id="watched" busy={p.marking} onPress={p.onMark}>{e.watch?.completed ? 'Mark unwatched' : 'Mark watched'}</Button>)
+    if (p.pick) buttons.push(<Button key="copies" id="copies" label={`${p.pick.label}. Choose another copy`} onPress={p.pick.onPress}>{p.pick.label}<Icon name="chev-down"/></Button>)
+    if (partly || p.line?.progress !== undefined) buttons.push(<Button key="start" id="start" icon="restart" onPress={() => p.onPlay(true)}>From the start</Button>)
+    buttons.push(<Button key="watched" id="watched" icon={e.watch?.completed ? 'undo' : 'check'} busy={p.marking} onPress={p.onMark}>{e.watch?.completed ? 'Mark unwatched' : 'Mark watched'}</Button>)
   } else {
     if (p.actions.request) buttons.push(<Button key="request" id="request" variant="primary" icon="plus" autoFocus onPress={p.onRequest}>Request {seasonName(p.season).toLowerCase()}</Button>)
     if (p.actions.search) buttons.push(<Button key="search" id="search" busy={p.searching} autoFocus={!buttons.length} onPress={p.onSearch}>{p.searching ? 'Sonarr is searching' : 'Search now'}</Button>)
     if (p.actions.monitor) buttons.push(<Button key="monitor" id="monitor" autoFocus={!buttons.length} onPress={p.onMonitor}>Monitor {seasonName(p.season).toLowerCase()}</Button>)
     if (p.actions.inbox) buttons.push(<Button key="inbox" id="inbox" autoFocus={!buttons.length} onPress={p.onInbox}>Open in Inbox</Button>)
   }
-  if (p.hasMore) buttons.push(<Button key="more" id="more" autoFocus={!buttons.length} onPress={p.onMore}>More</Button>)
+  if (p.hasMore) buttons.push(<Button key="more" id="more" icon="more" autoFocus={!buttons.length} onPress={p.onMore}>More</Button>)
   return <section className="dt-head dt-head--show" aria-label={`${seasonName(p.season)}, episode ${e.number}: ${title}${p.missing ? `, ${p.missing.label}` : ''}`} data-zone="top">
     <p className="dt-kickerline">
       <span className="tv-kicker dt-kickerline__text">{episodeKickerWords(p.show.title, p.season, e.number)}</span>

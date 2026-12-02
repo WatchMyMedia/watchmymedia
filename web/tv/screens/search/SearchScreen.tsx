@@ -409,7 +409,7 @@ export function SearchScreen() {
         {lines.map((f) => <div key={f.id} role="status" data-vitem>
           {f.kind === 'failed'
             ? <button type="button" data-focus={`search/again/${f.id}`} data-edge className="search-tail search-tail--again" onClick={() => askAgain(f.id)}>
-              <Icon name="alert"/>
+              <Icon name="warning"/>
               <span>{didNotAnswer(f.name)}</span>
               <span className="search-tail__again">Try again</span>
             </button>
@@ -418,7 +418,7 @@ export function SearchScreen() {
                 <span className="tv-spinner" aria-hidden="true"/>
                 <span>{askingAgain(f.name)}</span>
               </button>
-              : <p className="search-tail"><Icon name="alert"/><span>{leftOutLine(f.name, f.kind)}</span></p>}
+              : <p className="search-tail"><Icon name="warning"/><span>{leftOutLine(f.name, f.kind)}</span></p>}
         </div>)}
         {switching && <p role="status" className="search-tail" data-vitem><span className="tv-spinner" aria-hidden="true"/>Switching to {switching.name}…</p>}
 

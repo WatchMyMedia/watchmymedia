@@ -61,6 +61,7 @@
   background: var(--quiet); border: 2px solid var(--line-3); color: var(--text); font-size: var(--t-button); font-weight: 600; white-space: nowrap; transition: transform var(--focus-time) ease-out; }
 .pl-btn svg { width: 1.75rem; height: 1.75rem; flex: none; }
 .pl-btn small { font-size: var(--t-button); font-weight: 500; color: var(--muted); }
+.pl-btn--round, .pl-btn--big { position: relative; }
 .pl-btn--round { width: var(--button-h); padding: 0; }
 .pl-btn--round svg { width: 2rem; height: 2rem; }
 .pl-btn--big { width: 6.5rem; height: 6.5rem; padding: 0; border-radius: 50%; background: var(--brand); border-color: var(--brand-line); }

@@ -1,3 +1,5 @@
+import { Hint } from '../../ui/Keys'
+import { Icon } from '../../ui/Icon'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { movieQuery } from '../../../src/api/queries'
@@ -7,12 +9,10 @@ import { platform } from '../../platform/current'
 import type { PlayRequest } from '../../app/routes'
 import { ProblemScreen } from '../../ui/States'
 import { Backdrop } from './DetailParts'
-import { Glyph } from './Glyph'
 import {
   embedUrl, initialTrailer, pausedLine, playerShown, readTrailerMessage, seekTarget, trailerEmbed, trailerKey, trailerStep, READY_TIMEOUT_MS, SEEK_MS, type TrailerEvent,
 } from './trailerPlayer'
 import './details.css'
-import { BACK } from '../../app/keys'
 
 type YouTubeTrailer = Extract<PlayableTrailer, { kind: 'youtube' }>
 
@@ -149,16 +149,16 @@ function TrailerPlayer({ trailers, start, movie, backdropPath }: { trailers: You
       referrerPolicy="strict-origin-when-cross-origin"/>}
     {s.phase === 'loading' && <Waiting name={name} movie={movie} backdropPath={backdropPath}/>}
     {s.phase === 'paused' && <section className="dt-trailer__screen" role="status" aria-label="Trailer paused">
-      <span className="dt-trailer__ring" aria-hidden="true"><Glyph name="pause"/></span>
+      <span className="dt-trailer__ring" aria-hidden="true"><Icon name="pause"/></span>
       <h1 className="dt-trailer__name">{name}</h1>
       <p className="dt-trailer__movie">{movie}</p>
       <p className="dt-trailer__from">{pausedLine(s.timeMs, s.durationMs)}</p>
-      <p className="dt-trailer__keys"><b>OK</b> or <b>Play/Pause</b> to play · <b>◀ ▶</b> or <b>⏪ ⏩</b> 10 s · <b>{BACK}</b> to the movie</p>
+      <p className="dt-trailer__keys"><Hint keys={['ok', 'play-pause']}>Play</Hint><Hint keys="left-right">Back or forward 10 seconds</Hint><Hint keys="back">To the movie</Hint></p>
     </section>}
     {(s.phase === 'refused' || s.phase === 'unreachable') && <>
       <p className="dt-trailer__head"><b>{name}</b>{movie}</p>
       {s.phase === 'refused'
-        ? <ProblemScreen icon="alert" title="This trailer can’t play here" actions={[{ id: 'trailer/back', label: 'Back to the movie', onPress: () => nav.back() }]}>
+        ? <ProblemScreen icon="warning" title="This trailer can’t play here" actions={[{ id: 'trailer/back', label: 'Back to the movie', onPress: () => nav.back() }]}>
           Its owner only lets it play on YouTube.
         </ProblemScreen>
         : <ProblemScreen icon="offline" title="Couldn’t reach YouTube" actions={[

@@ -5,7 +5,7 @@ import { saveFailedLine } from './settingsWords'
 
 /** The ▸ on a row that opens something (the kit's ▾, turned). */
 export function Chevron() {
-  return <span className="settings-chevron"><Icon name="down"/></span>
+  return <span className="settings-chevron"><Icon name="chev-down"/></span>
 }
 
 /** An on/off switch drawn in a row (`.toggle`). */

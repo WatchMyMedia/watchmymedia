@@ -1,3 +1,5 @@
+import { Key } from '../../ui/Keys'
+import { Icon, Tip } from '../../ui/Icon'
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import type { LiveChannel, LiveQuality } from '../../../src/api/liveTV'
 import { nowAndNext, panelPicture, progress, timeRange } from '../../../src/lib/liveGuide'
@@ -10,14 +12,12 @@ import { placeholderTone } from '../../ui/tones'
 import { VScroll } from '../../ui/VScroll'
 import { ProgrammeArt } from './ChannelArt'
 import { useNow } from './clock'
-import { LiveIcon } from './LiveIcon'
 import type { LiveProblem, ProblemAction } from './liveProblems'
 import { stillWatchingWords } from './liveProblems'
 import { PROMPT_GRACE_S } from './liveRemote'
 import { AT_LIVE_NOTE, CONTROLS_NOTE, favouritesFirst, liveBadge, nextWords, onNowLine, takeoverLine } from './livePlayerModel'
 import { channelLabel, clockWords, leftWords, onNowCards, qualityOptions } from './liveWords'
 import { OnNowCardButton } from './OnNowRow'
-import { BACK } from '../../app/keys'
 
 // The Live TV player's parts, drawn to the couch: the banner that leads
 // with the programme, how long is left and what is next; the controls a
@@ -59,7 +59,7 @@ export function ChannelBanner({ channel, state, now, listings, tuning }: { chann
       <div className="lp-banner__chan"><ChannelChip number={channel.number}/><span className="lp-banner__name">{channel.name}</span><Badge state={state} tuning={tuning}/></div>
       <div className="lp-banner__titleline">
         <h1 className="lp-banner__title">{listings && on ? on.title : channel.name}</h1>
-        {listings && on?.new && <span className="tv-tag">New</span>}
+        {listings && on?.new && <span className="tv-badge tv-badge--gold">New</span>}
       </div>
       {listings && on ? <>
         <div className="lp-banner__time">
@@ -71,7 +71,7 @@ export function ChannelBanner({ channel, state, now, listings, tuning }: { chann
       </> : <p className="lp-banner__next">No listings for this channel</p>}
     </div>
     <p className="lp-hints lp-banner__hints" aria-hidden="true">
-      <span><span className="tv-kbd">▲▼</span>Channel</span><span><span className="tv-kbd">◀</span>On now</span><span><span className="tv-kbd">OK</span>More</span>
+      <span><Key k="up-down"/>Channel</span><span><Key k="left"/>On now</span><span><Key k="ok"/>More</span>
     </p>
   </section>
 }
@@ -124,31 +124,31 @@ export function Controls(p: ControlsProps) {
       </div>
       <div className="lp-row" data-group="live-controls">
         <button type="button" className="lp-btn lp-btn--big" data-focus="live/play" data-autofocus aria-label={state.paused ? 'Play' : 'Pause'} onClick={p.onToggle}>
-          <LiveIcon name={state.paused ? 'play' : 'pauseBars'}/>
+          <Icon name={state.paused ? 'play' : 'pause'}/>
         </button>
-        <button type="button" className="lp-btn" data-focus="live/golive" aria-disabled={atLive || undefined} onClick={atLive ? () => showNote(AT_LIVE_NOTE, 'info') : p.onLive}>Go live</button>
+        <button type="button" className="lp-btn" data-focus="live/golive" aria-disabled={atLive || undefined} onClick={atLive ? () => showNote(AT_LIVE_NOTE, 'info') : p.onLive}><Icon name="next"/>Go live</button>
         {p.canRecord && <button type="button" className="lp-btn" data-focus="live/record" onClick={p.onRecord}><span className="lp-dot"/>Record</button>}
         {p.takeoverCancel && <button type="button" className="lp-btn" data-focus="live/cancel" onClick={p.onCancelTakeover}>Don’t record it</button>}
         <span className="lp-row__fill"/>
-        {p.onGoTo && <button type="button" className="lp-btn" data-focus="live/goto" onClick={p.onGoTo}>Go to channel</button>}
-        <button type="button" className="lp-btn" data-focus="live/onnow" onClick={p.onOnNow}>On now</button>
-        <button type="button" className="lp-btn" data-focus="live/guide" onClick={p.onGuide}>Guide</button>
-        <button type="button" className="lp-btn" data-focus="live/quality" onClick={p.onQuality}>Quality<small>{p.quality}</small></button>
+        {p.onGoTo && <button type="button" className="lp-btn" data-focus="live/goto" onClick={p.onGoTo}><Icon name="keypad"/>Go to channel</button>}
+        <button type="button" className="lp-btn" data-focus="live/onnow" onClick={p.onOnNow}><Icon name="list"/>On now</button>
+        <button type="button" className="lp-btn" data-focus="live/guide" onClick={p.onGuide}><Icon name="guide"/>Guide</button>
+        <button type="button" className="lp-btn" data-focus="live/quality" onClick={p.onQuality}><Icon name="sliders"/>Quality<small>{p.quality}</small></button>
       </div>
       <p className="lp-note">{CONTROLS_NOTE}</p>
     </section>
   </>
 }
 
-/** CH ▲▼ for the pointer, at the right edge while the controls show: a remote that points sends no channel keys. */
+/** Channel up and down for the pointer, at the right edge while the controls show: a remote that points sends no channel keys. */
 export function ChannelArrows({ onUp, onDown }: { onUp(): void; onDown(): void }) {
   return <div className="lp-chan-arrows tv-pointer-only">
-    <button type="button" className="lp-btn lp-btn--round" aria-label="Channel up" tabIndex={-1} onClick={onUp}><LiveIcon name="up"/></button>
-    <button type="button" className="lp-btn lp-btn--round" aria-label="Channel down" tabIndex={-1} onClick={onDown}><LiveIcon name="down"/></button>
+    <button type="button" className="lp-btn lp-btn--round" aria-label="Channel up" tabIndex={-1} onClick={onUp}><Icon name="chev-up"/><Tip place="before">Channel up</Tip></button>
+    <button type="button" className="lp-btn lp-btn--round" aria-label="Channel down" tabIndex={-1} onClick={onDown}><Icon name="chev-down"/><Tip place="before">Channel down</Tip></button>
   </div>
 }
 
-/** On now, from the left: every channel with what is on, favourites first; OK watches, ▶ or Return closes. */
+/** On now, from the left: every channel with what is on, favourites first; OK watches, Right or Back closes. */
 export function OnNowPanel({ channels, current, listings, now, onWatch }: { channels: readonly LiveChannel[]; current?: string; listings: boolean; now: number; onWatch(c: LiveChannel): void }) {
   const { cards, favourites } = favouritesFirst(onNowCards(channels, now))
   return <aside className="tv-panel tv-panel--left lp-onnow" aria-label="On now">
@@ -172,7 +172,7 @@ export function OnNowPanel({ channels, current, listings, now, onWatch }: { chan
         })}
       </VScroll>
     </div>
-    <p className="lp-hints tv-panel__foot" aria-hidden="true"><span><span className="tv-kbd">OK</span>Watch</span><span><span className="tv-kbd">{BACK}</span>Close</span></p>
+    <p className="lp-hints tv-panel__foot" aria-hidden="true"><span><Key k="ok"/>Watch</span><span><Key k="back"/>Close</span></p>
   </aside>
 }
 
@@ -267,7 +267,7 @@ export function TakeoverBanner({ at, now, onDismiss }: { at?: string; now: numbe
   return <div className="lp-takeover" role="status">
     <span className="lp-dot" aria-hidden="true"/>
     <span><b>{line.strong}</b> {line.soft}</span>
-    <span className="lp-hints"><span><span className="tv-kbd">OK</span>Choices</span></span>
+    <span className="lp-hints"><span><Key k="ok"/>Choices</span></span>
   </div>
 }
 

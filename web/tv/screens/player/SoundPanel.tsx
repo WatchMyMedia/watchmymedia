@@ -1,3 +1,4 @@
+import { Key } from '../../ui/Keys'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useFocus } from '../../app/hooks'
 import { pointerShown } from '../../app/pointer'
@@ -95,12 +96,12 @@ export function TimingRows({ timing, playback }: { timing: TimingView; playback:
     <Heading>Subtitle timing</Heading>
     <div className="pl-timing" role="group" aria-label={`Subtitle timing, ${timing.words}`} tabIndex={-1} data-focus={TIMING_ROW}
       onClick={() => { if (failed) playback.retryTiming() }}>
-      <button type="button" tabIndex={-1} className="pl-timing__step" aria-label="Earlier, 0.1 seconds" {...earlier}><Icon name="left"/>Earlier</button>
+      <button type="button" tabIndex={-1} className="pl-timing__step" aria-label="Earlier, 0.1 seconds" {...earlier}><Icon name="chev-left"/>Earlier</button>
       <span className="pl-timing__value" role="status">
         <span className="pl-timing__words">{timing.words}</span>
         {timing.setForEveryone && <span className="pl-timing__shared">{TIMING_SHARED}</span>}
       </span>
-      <button type="button" tabIndex={-1} className="pl-timing__step" aria-label="Later, 0.1 seconds" {...later}>Later<Icon name="right"/></button>
+      <button type="button" tabIndex={-1} className="pl-timing__step" aria-label="Later, 0.1 seconds" {...later}>Later<Icon name="chev"/></button>
     </div>
     {timing.burned && <p className="pl-timing__burned">{TIMING_BURNED}</p>}
     {failed ? <p className="pl-timing__help pl-timing__help--error" role="alert">{TIMING_FAILED} Press OK to try again.</p>
@@ -117,14 +118,13 @@ export function PanelFoot({ focused, timingFailed }: { focused: string | undefin
   const said = platform.pointer ? pointerFoot(foot, BACK) : undefined
   // Two lines' room whichever it says, so the list above never shrinks as focus moves.
   if (foot === 'sentence' || said) return <p className="pl-panel__foot pl-panel__foot--steady">{said ?? `A choice applies straight away. ${BACK} closes this.`}</p>
-  const kbd = (k: string) => <span className="tv-kbd">{k}</span>
   return <p className="pl-panel__foot pl-panel__foot--steady pl-panel__keys">
     {foot === 'timing' ? <>
-      <span>{kbd('◀')}Earlier</span><span>{kbd('▶')}Later</span><span>Hold to repeat</span>
-      {timingFailed && <span>{kbd('OK')}Try again</span>}
+      <span><Key k="left"/>Earlier</span><span><Key k="right"/>Later</span><span>Hold to repeat</span>
+      {timingFailed && <span><Key k="ok"/>Try again</span>}
     </> : <>
-      <span>{kbd('◀')}{kbd('▶')}Move</span><span>{kbd('OK')}Choose</span>
+      <span><Key k="left-right"/>Move</span><span><Key k="ok"/>Choose</span>
     </>}
-    <span>{kbd(BACK)}Closes this</span>
+    <span><Key k="back"/>Closes this</span>
   </p>
 }

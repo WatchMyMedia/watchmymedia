@@ -71,13 +71,13 @@ export function dayWords(iso: string | undefined, today: Date): string {
   return diff === 0 ? 'today' : diff === -1 ? 'yesterday' : diff === 1 ? 'tomorrow' : formatDate(iso.slice(0, 10))
 }
 
-/** The facts under the episode's title: "Aired yesterday", "52 min", "★ 8.4"; one not here, its air date and length. */
+/** The facts under the episode's title: "Aired yesterday", "52 min", "rated 8.4 of 10"; one not here, its air date and length. */
 export function episodeFacts(e: Pick<Episode, 'aired' | 'airDate' | 'runtimeMin' | 'files' | 'rating' | 'hasFile'>, today: Date): string[] {
   const min = episodeMinutes(e)
   return [
     e.airDate ? `${e.aired ? 'Aired' : 'Airs'} ${dayWords(e.airDate, today)}` : e.aired ? '' : 'Not aired yet',
     min ? `${min} min` : '',
-    e.hasFile && e.rating ? `★ ${e.rating.toFixed(1)}` : '',
+    e.hasFile && e.rating ? `rated ${e.rating.toFixed(1)} of 10` : '',
   ].filter(Boolean)
 }
 
@@ -225,7 +225,7 @@ export function episodeMore(e: Episode, show: Pick<ShowDetail, 'managedBy'>, can
   return { report: file && can.problems, replace: file && can.admin && !!show.managedBy, delete: file && can.delete }
 }
 
-/** "2022– · 3 seasons · 28 episodes · Drama · ★ 8.1": About the show's facts. */
+/** "2022– · 3 seasons · 28 episodes · Drama · rated 8.1 of 10": About the show's facts. */
 export function showFacts(show: Pick<ShowDetail, 'year' | 'lastAirDate' | 'status' | 'seasons' | 'episodeCount' | 'genres' | 'rating'>): string {
   const seasons = show.seasons.filter((s) => s.number > 0).length
   return [
@@ -233,7 +233,7 @@ export function showFacts(show: Pick<ShowDetail, 'year' | 'lastAirDate' | 'statu
     seasons ? plural(seasons, 'season') : '',
     show.episodeCount ? plural(show.episodeCount, 'episode') : '',
     show.genres[0] ?? '',
-    show.rating ? `★ ${show.rating.toFixed(1)}` : '',
+    show.rating ? `rated ${show.rating.toFixed(1)} of 10` : '',
   ].filter(Boolean).join(SEP)
 }
 

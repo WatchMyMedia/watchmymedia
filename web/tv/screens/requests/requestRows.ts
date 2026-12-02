@@ -17,11 +17,11 @@ export type StatusLook = { tone: 'plain' | 'bright' | 'muted' | 'accent' | 'warn
 export function statusLook(r: Pick<MediaRequest, 'status' | 'download'>): StatusLook {
   switch (r.status) {
     case 'pending': return { tone: 'plain', icon: 'clock' }
-    case 'declined': return { tone: 'muted', icon: 'alert' }
-    case 'failed': return { tone: 'warn', icon: 'alert' }
+    case 'declined': return { tone: 'muted', icon: 'warning' }
+    case 'failed': return { tone: 'warn', icon: 'warning' }
     case 'available': return { tone: 'bright', icon: 'check' }
   }
-  if (r.download?.state === 'downloading') return { tone: 'accent', icon: 'down', progress: r.download.progress }
+  if (r.download?.state === 'downloading') return { tone: 'accent', icon: 'download', progress: r.download.progress }
   return { tone: 'plain', icon: 'check' }
 }
 

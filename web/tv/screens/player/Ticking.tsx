@@ -1,3 +1,5 @@
+import { Key } from '../../ui/Keys'
+import { Icon } from '../../ui/Icon'
 import { useEffect, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { cueBlocks } from '../../../src/lib/play/cues'
@@ -7,10 +9,8 @@ import { SUBTITLE_PX, type Cue, type FilePlayback, type FilePlaybackState } from
 import { useNow } from '../live/clock'
 import { SCRUBBER_ID } from './keys'
 import { elapsedWords, timeWords } from './labels'
-import { PlayerIcon } from './PlayerIcons'
 import { bands, scrubberView } from './scrubber'
 import { useSelect } from './select'
-import { BACK } from '../../app/keys'
 
 // The parts of the player that move while it plays: the bar and the time
 // over it, the clock, the Skip button's fill and the subtitles. Each reads only what it draws, so the engine's ticks
@@ -85,8 +85,8 @@ const seekOf = (s: FilePlaybackState) => ({ positionMs: s.positionMs, targetMs: 
 export function SeekHints({ playback }: Props) {
   const p = useSelect(playback, seekOf)
   return <p className="pl-hints" aria-hidden="true">
-    {p.targetMs !== undefined && <span><span className="tv-kbd">OK</span>Play from {clock(p.targetMs)}</span>}
-    <span><span className="tv-kbd">{BACK}</span>Stay at {clock(p.positionMs)}</span>
+    {p.targetMs !== undefined && <span><Key k="ok"/>Play from {clock(p.targetMs)}</span>}
+    <span><Key k="back"/>Stay at {clock(p.positionMs)}</span>
     <span>Hold an arrow to go faster</span>
   </p>
 }
@@ -100,7 +100,7 @@ export function SkipButton({ playback }: Props) {
   return <div className="pl-skip-host">
     <button type="button" className="pl-skip" data-focus="skip" onClick={() => playback.skip()}>
       {skip.progress !== undefined && <span className="pl-skip__fill" style={{ width: `${(skip.progress * 100).toFixed(1)}%` }}/>}
-      <span className="pl-skip__label">{skip.label}<PlayerIcon name="skip"/></span>
+      <span className="pl-skip__label">{skip.label}<Icon name="skip"/></span>
     </button>
   </div>
 }

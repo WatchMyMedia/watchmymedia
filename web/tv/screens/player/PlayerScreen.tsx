@@ -27,12 +27,12 @@ function FilePlayerScreen({ route }: ScreenProps<'player'>) {
   const request = useMemo(() => fileRequest(route.play), [route.play])
   const source = useSource(route.play.kind === 'file' ? route.play.server : undefined)
   if (source === 'gone') {
-    return <ProblemScreen icon="alert" title="This copy’s server isn’t here any more" actions={[{ id: 'back', label: 'Back', onPress: () => nav.back() }]}>
+    return <ProblemScreen icon="warning" title="This copy’s server isn’t here any more" actions={[{ id: 'back', label: 'Back', onPress: () => nav.back() }]}>
       This TV is no longer signed in to the server it’s on.
     </ProblemScreen>
   }
   if (!player || !request) {
-    return <ProblemScreen icon="alert" title={player ? 'This can’t play here' : 'Playing needs the TV'}
+    return <ProblemScreen icon="warning" title={player ? 'This can’t play here' : 'Playing needs the TV'}
       actions={[{ id: 'back', label: 'Back', onPress: () => nav.back() }]}>
       {player ? 'There is no file to play for this.' : `This browser has no ${platform.words.player}. Open WatchMyMedia on the TV to watch.`}
     </ProblemScreen>

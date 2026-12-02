@@ -58,7 +58,7 @@ describe('the movie header', () => {
   })
 
   it('lists the facts and the default version’s tags', () => {
-    expect(movieFacts(movie())).toEqual(['2026', '2 h 14 min', 'Thriller, Mystery', 'R', '★ 7.6'])
+    expect(movieFacts(movie())).toEqual(['2026', '2 h 14 min', 'Thriller, Mystery', 'R', 'rated 7.6 of 10'])
     expect(movieTags(movie())).toEqual(['4K', 'Dolby Vision', '7.1'])
     expect(movieTags(movie({ files: [], hdr: false, quality: '1080p' }))).toEqual(['1080p'])
   })

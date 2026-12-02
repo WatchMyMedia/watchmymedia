@@ -28,6 +28,7 @@
     "label: 'Delete movie…'",
     "// A comment may say ✕ and ✓, and name ▶.",
     "/* or ★ and › in a block */ const a = 1",
-    "const url = 'https://example.com/a' // ✓ after an address"
+    "const url = 'https://example.com/a' // ✓ after an address",
+    "const quoted = /[\"\\\\]/g\n// A ◀ in the comment after a regex with a quote in it"
   ]
 }

@@ -1,3 +1,4 @@
+import { Icon, Tip } from '../../ui/Icon'
 import { useState } from 'react'
 import { keyRows, MAX_QUERY, typeKey, type KeyboardMode, type KeyPress } from './keyboard'
 import './search.css'
@@ -28,10 +29,10 @@ export function Keyboard({ group, text, setText, max = MAX_QUERY, layout = 'full
     return <div className="search-kb" role="group" aria-label="Keyboard" data-group={group}>
       {rows.map((row, r) => row.map((c, k) => <button key={`${r}-${k}`} type="button" data-focus={`key/${r}-${k}`} data-autofocus={(autoFocus && r === 1 && k === 0) || undefined}
         className="search-kb__key" onClick={() => press({ kind: 'char', char: c })}>{c}</button>))}
-      <button type="button" data-focus="key/space" className="search-kb__key search-kb__key--3" onClick={() => press({ kind: 'space' })}>Space</button>
-      <button type="button" data-focus="key/delete" className="search-kb__key search-kb__key--2" onClick={() => press({ kind: 'delete' })}>Delete</button>
+      <button type="button" data-focus="key/space" className="search-kb__key search-kb__key--3" aria-label="Space" onClick={() => press({ kind: 'space' })}><Icon name="space"/><Tip>Space</Tip></button>
+      <button type="button" data-focus="key/delete" className="search-kb__key search-kb__key--2" aria-label="Delete" onClick={() => press({ kind: 'delete' })}><Icon name="backspace"/><Tip>Delete</Tip></button>
       <button type="button" data-focus="key/clear" className="search-kb__key search-kb__key--2" onClick={() => press({ kind: 'clear' })}>Clear</button>
-      <button type="button" data-focus="key/tv" className="search-kb__key search-kb__key--3" onClick={onTvKeyboard}>TV keyboard</button>
+      <button type="button" data-focus="key/tv" className="search-kb__key search-kb__key--3" onClick={onTvKeyboard}><Icon name="keyboard"/>TV keyboard</button>
       {note && <p className="search-kb__note">{note}</p>}
     </div>
   }
@@ -41,16 +42,16 @@ export function Keyboard({ group, text, setText, max = MAX_QUERY, layout = 'full
         onClick={() => { press({ kind: 'char', char: c }); if (shift) setShift(false) }}>{c}</button>)}
     </div>)}
     <div className="search-keys__row">
-      <button type="button" data-focus="key/shift" className="search-key search-key--fn" style={{ width: '6.5rem' }} aria-pressed={shift} disabled={mode === 'symbols'}
-        onClick={() => setShift((s) => !s)}>{shift ? '⇧ ABC' : '⇧ abc'}</button>
+      <button type="button" data-focus="key/shift" className="search-key search-key--fn" style={{ width: '6.5rem' }} aria-label="Capitals" aria-pressed={shift} disabled={mode === 'symbols'}
+        onClick={() => setShift((s) => !s)}><Icon name="shift"/><Tip>Capitals</Tip></button>
       <button type="button" data-focus="key/mode" className="search-key search-key--fn" style={{ width: '6.5rem' }} onClick={() => { setMode((m) => m === 'letters' ? 'symbols' : 'letters'); setShift(false) }}>
         {mode === 'letters' ? '#+=' : 'abc'}</button>
-      <button type="button" data-focus="key/space" className="search-key search-key--fn" style={{ width: '12.5rem' }} onClick={() => press({ kind: 'space' })}>Space</button>
-      <button type="button" data-focus="key/delete" className="search-key" style={{ width: '6.5rem' }} aria-label="Delete" onClick={() => press({ kind: 'delete' })}>⌫</button>
+      <button type="button" data-focus="key/space" className="search-key search-key--fn" style={{ width: '12.5rem' }} aria-label="Space" onClick={() => press({ kind: 'space' })}><Icon name="space"/><Tip>Space</Tip></button>
+      <button type="button" data-focus="key/delete" className="search-key" style={{ width: '6.5rem' }} aria-label="Delete" onClick={() => press({ kind: 'delete' })}><Icon name="backspace"/><Tip>Delete</Tip></button>
       <button type="button" data-focus="key/clear" className="search-key search-key--fn" style={{ width: '10.5rem' }} onClick={() => press({ kind: 'clear' })}>Clear</button>
     </div>
     <button type="button" data-focus="key/tv" className="search-key search-key--wide" onClick={onTvKeyboard}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 6h20v12H2zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+      <Icon name="keyboard"/>
       Use the TV’s keyboard
     </button>
     {note && <p className="search-keys__note">{note}</p>}

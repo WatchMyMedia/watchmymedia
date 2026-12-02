@@ -26,6 +26,7 @@ export const platform: TvPlatform = {
     player: 'LG player',
     preview: 'pnpm dev:webos',
   },
+  backKey: 'key-back',
   storage: {
     servers: 'watchmymedia.webos.servers.v1',
     device: 'watchmymedia.webos.device',

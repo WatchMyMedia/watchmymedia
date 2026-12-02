@@ -29,7 +29,7 @@ import {
 } from './libraryView'
 import { keepChoices, keptChoices } from './keptChoices'
 import { itemActions, seeAllRoute, type CardAction, type RowContext } from './rowCards'
-import { Glyph, RowView } from './RowView'
+import { RowView } from './RowView'
 import { useWatchlistsOn } from '../watchlists/useWatchlistsOn'
 import './browse.css'
 
@@ -437,7 +437,7 @@ function LibraryView({ library, type, initial, toGrid }: { library: Library; typ
         </div>}
         {!alone && <div className="library-edit" data-vitem>
           <span className="browse-card" data-hint="Edit rows">
-            <Button id="library/edit" onPress={() => nav.push({ name: 'settings', group: 'homeRows', rowsScreen: type })}><Glyph name="sliders"/>Edit rows</Button>
+            <Button id="library/edit" onPress={() => nav.push({ name: 'settings', group: 'homeRows', rowsScreen: type })}><Icon name="sliders"/>Edit rows</Button>
           </span>
         </div>}
         <GridSection library={library} type={type} choices={choices} onChange={setChoices} alone={alone} lists={lists} autoFocus={alone || toGrid} focusFirst={gridFocus} onFocused={onFocused} kept={kept}/>

@@ -1,3 +1,4 @@
+import { Icon } from '../../ui/Icon'
 import { useLayoutEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { liveTVChannelsQuery, liveTVRemindersQuery, useLiveReminder } from '../../../src/api/queries'
@@ -9,7 +10,6 @@ import { ProblemScreen, Skeleton } from '../../ui/States'
 import { VScroll } from '../../ui/VScroll'
 import { ProgrammeArt } from './ChannelArt'
 import { useNow } from './clock'
-import { LiveIcon } from './LiveIcon'
 import { LiveTabs, type TabsProps } from './LiveTabs'
 import { useStartFocus, useTabKeys } from './tabFocus'
 import { reminderRow, remindersHeading } from './remindersModel'
@@ -61,7 +61,7 @@ export function RemindersBody({ tabs }: { tabs: TabsProps }) {
                   <ProgrammeArt channel={channel ?? { number: r.number, name: r.channelName ?? r.number }} size="thumb" overlay={false}/>
                   <span className="tv-option__text"><span className="tv-option__label">{row.title}</span><span className="tv-option__detail">{row.sub}</span></span>
                   <span className="live-req__state">
-                    <span className="live-req__status"><LiveIcon name={row.tone === 'gone' ? 'bellOff' : row.tone === 'moved' ? 'moved' : 'bell'}/>{row.state}</span>
+                    <span className="live-req__status"><Icon name={row.tone === 'gone' ? 'warning' : row.tone === 'moved' ? 'clock' : 'bell'}/>{row.state}</span>
                     <span className="live-req__when">{row.when}</span>
                   </span>
                 </button>

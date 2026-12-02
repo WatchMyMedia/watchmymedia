@@ -1,4 +1,5 @@
 import type { Action } from '../app/keys'
+import type { IconName } from '../../src/lib/icons'
 import type { DeviceProfiles, Player } from '../player'
 
 /**
@@ -12,6 +13,11 @@ export type TvPlatform = {
   /** What sign-in and plays report as this TV's platform. */
   id: 'tizen' | 'webos'
   words: TvWords
+  /**
+   * The picture printed on the remote's key that goes back, as hints draw
+   * it: Samsung's Return and LG's Back both print the turned-back arrow.
+   */
+  backKey: IconName
   /**
    * The names this app keeps in the TV's storage. Samsung's never change:
    * they hold every Samsung TV's servers and sign-ins.
@@ -65,7 +71,7 @@ export type TvWords = {
   aTv: string
   /** The product, in the signed-in devices list and About: "WatchMyMedia for Samsung TV". */
   product: string
-  /** The remote's key that goes back, as hints name it: "Return". */
+  /** The remote's key that goes back, as a screen reader names its picture: "Return". */
   back: string
   /** The TV's own player, where a desktop browser lacks it: "Samsung player". */
   player: string

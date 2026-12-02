@@ -31,7 +31,7 @@ export type CardAction =
   | { kind: 'grid'; sort?: ItemSort; filter?: ItemFilter; genre?: string; decade?: number }
   /** The card's actions (open it, Mark watched, its watchlist item), where the server keeps watchlists. */
   | { kind: 'menu'; item: BrowseItem }
-  /** A Continue watching card's actions: its page, Start over, and Remove from Continue watching (API level 34). */
+  /** A Continue watching card's actions: its page, From the start, and Remove from Continue watching (API level 34). */
   | { kind: 'continueMenu'; item: TaggedContinue }
   /** Try again, at the end of a row a server didn't answer for. */
   | { kind: 'retryServer'; id: string }

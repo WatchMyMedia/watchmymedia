@@ -387,7 +387,7 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
         {rows.map((row) => <RelatedSection key={row.id} row={row}/>)}
       </div>
     </div>
-    {topZone && <p className="dt-about-cue" aria-hidden="true"><Icon name="down"/>About {show.title}</p>}
+    {topZone && <p className="dt-about-cue" aria-hidden="true"><Icon name="chev-down"/>About {show.title}</p>}
     <NoticeBanner notice={notice}/>
 
     {dialog === 'more' && <MorePanelRows title={e.title || `Episode ${e.number}`} rows={moreItems} start={moreAt} onClose={closeDialog}/>}

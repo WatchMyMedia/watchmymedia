@@ -1,3 +1,4 @@
+import { Icon } from '../../ui/Icon'
 import { useState, type ReactNode } from 'react'
 import { useFocus, useKeys } from '../../app/hooks'
 import type { KeyInput } from '../../app/keys'
@@ -6,7 +7,6 @@ import { Button } from '../../ui/Button'
 import { Option, PanelLine, SidePanel } from '../../ui/Overlays'
 import { VScroll } from '../../ui/VScroll'
 import { audioLine, qualityRows, qualitySentence, streamDetails, subtitleLine, subtitlePanel, type OnlineRow, type SubtitleChoices } from './labels'
-import { PlayerIcon } from './PlayerIcons'
 import { PanelFoot, SoundRows, TimingRows } from './SoundPanel'
 import { timingKey } from './soundWords'
 import type { TimingView } from '../../../src/lib/play/subtitleTiming'
@@ -107,7 +107,7 @@ function OnlineResult({ row, onPress, autoFocus }: { row: OnlineRow; onPress(): 
     aria-label={`${row.label}${row.detail ? `, ${row.detail}` : ''}${row.state === 'get' ? ', download and turn on' : row.state === 'busy' ? ', downloading' : ''}`}
     className="tv-option" onClick={row.state === 'get' ? onPress : undefined}>
     <span className="tv-option__text"><span className="tv-option__label">{row.label}</span>{row.detail && <span className="tv-option__detail">{row.detail}</span>}</span>
-    {row.state === 'get' && <span className="tv-option__end"><PlayerIcon name="download"/></span>}
+    {row.state === 'get' && <span className="tv-option__end"><Icon name="download"/></span>}
     {row.state === 'busy' && <span className="tv-option__end">Downloading…</span>}
   </button>
 }

@@ -8,7 +8,6 @@ import { Modal } from '../../ui/Overlays'
 import { TextField } from '../../ui/TextField'
 import { VScroll } from '../../ui/VScroll'
 import { problemWords } from '../../ui/problemWords'
-import { Glyph } from '../details/Glyph'
 import { Keyboard } from '../search/OnScreenKeyboard'
 import { changeFailed, nameFailed } from './watchlistTv'
 import './watchlists.css'
@@ -59,7 +58,7 @@ function NameStep({ kicker, name, setName, lists, self, problem, confirm, busy, 
       {kicker && <p className="wl-name__kicker">{kicker}</p>}
       <span className="wl-name__label">Name</span>
       <TextField id={NAME_FOCUS} label="Name" value={name} onChange={setName} onSubmit={() => { if (can) onConfirm() }}/>
-      {shown && <p role="alert" className="wl-name__problem"><Icon name="alert"/>{shown}</p>}
+      {shown && <p role="alert" className="wl-name__problem"><Icon name="warning"/>{shown}</p>}
     </div>
     <Keyboard group="watchlist/keys" text={name} setText={setName} max={MAX_NAME} onTvKeyboard={() => focus.find(NAME_FOCUS)?.click()}/>
     <div className="wl-name__actions">
@@ -123,20 +122,20 @@ export function SavePanel({ target, title, onClose }: { target: WatchlistTarget;
             <div role="group" aria-label="Your watchlists" className="wl-options__list">
               {items.map((w, i) => <button key={w.id} type="button" role="checkbox" aria-checked={!!w.contains} data-focus={optionFocus(w.id)}
                 data-autofocus={i === 0 || undefined} className="wl-option" onClick={() => toggle(w)}>
-                <span className={`wl-box${w.contains ? ' wl-box--on' : ''}`} aria-hidden="true">{w.contains && <Glyph name="check"/>}</span>
+                <span className={`wl-box${w.contains ? ' wl-box--on' : ''}`} aria-hidden="true">{w.contains && <Icon name="check"/>}</span>
                 <span className="wl-option__name">{w.name}</span>
                 <span className="wl-option__count">{titlesWords(w.titles)}</span>
               </button>)}
               {atLimit
                 ? <p className="wl-panel__limit">{limitWords(picker.max)}</p>
                 : <button type="button" data-focus={NEW_FOCUS} className="wl-option" onClick={startNaming}>
-                  <span className="wl-option__glyph" aria-hidden="true"><Glyph name="bookmarkPlus"/></span>
+                  <span className="wl-option__glyph" aria-hidden="true"><Icon name="plus"/></span>
                   <span className="wl-option__name">New watchlist…</span>
                 </button>}
             </div>
           </VScroll>
         </div>}
-        {problem && <p role="alert" className="wl-name__problem"><Icon name="alert"/>{problem}</p>}
+        {problem && <p role="alert" className="wl-name__problem"><Icon name="warning"/>{problem}</p>}
         {/* Not while they load, so the first watchlist takes focus as it comes. */}
         {(items || picker.query.isError) && <div className="wl-panel__done"><Button id="watchlist/done" onPress={onClose}>Done</Button></div>}
         <span className="dt-grow"/>

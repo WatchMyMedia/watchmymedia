@@ -6,16 +6,16 @@ import { deleteBody, deleteTitle, initialChoices, otherEpisodes, reachable, what
 import { formatBytes } from '../../../src/lib/format'
 import { Dialog, type DialogAction } from '../../ui/Overlays'
 import { problemWords } from '../../ui/problemWords'
-import { Glyph } from './Glyph'
 import { fileName } from './movieLabels'
 import { deleteWhere, replaceBody, unansweredLines } from './showLabels'
+import { Icon } from '../../ui/Icon'
 
 type Episode = components['schemas']['Episode']
 type MediaFile = components['schemas']['MediaFile']
 
 /** The file the dialog is about: its name in a monospace line, and its size. */
 function FileLine({ file, size }: { file: MediaFile; size?: number }) {
-  return <p className="dt-file"><Glyph name="file"/><span className="dt-file__name">{fileName(file.relativePath)}</span><span className="dt-file__size">{formatBytes(size || file.size)}</span></p>
+  return <p className="dt-file"><Icon name="info"/><span className="dt-file__name">{fileName(file.relativePath)}</span><span className="dt-file__size">{formatBytes(size || file.size)}</span></p>
 }
 
 /** WatchMyMedia can't delete a file no Radarr or Sonarr manages. */

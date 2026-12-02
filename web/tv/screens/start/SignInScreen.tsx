@@ -126,7 +126,7 @@ function PasswordView({ state }: { state: SignIn }) {
         <span className="tv-label">Password</span>
         <TextField id="password" label="Password" type="password" value={password} onChange={setPassword} placeholder="Not typed yet" autoComplete="current-password" onSubmit={submit}/>
       </div>
-      {error ? <p role="alert" className="tv-notice tv-notice--bad signin-note"><Icon name="alert"/>{signInWords(error)}</p>
+      {error ? <p role="alert" className="tv-notice tv-notice--bad signin-note"><Icon name="warning"/>{signInWords(error)}</p>
         : <p className="start-hint">OK on a box opens the TV’s keyboard.</p>}
       <div className="tv-actions start-actions" data-row>
         <Button id="sign-in" variant="primary" busy={busy} disabled={!ready && !busy} why={SIGN_IN_WHY} onPress={submit}>{busy ? 'Signing in…' : 'Sign in'}</Button>

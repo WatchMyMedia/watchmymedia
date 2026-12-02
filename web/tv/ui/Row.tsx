@@ -6,7 +6,7 @@ import { CARDS_IN_VIEW } from './tones'
 import type { CardVariant } from './Card'
 import { pointerShown } from '../app/pointer'
 import { platform } from '../platform/current'
-import { Icon } from './Icon'
+import { Icon, Tip } from './Icon'
 
 export type RowProps<T> = {
   /** The row's group id; its cards' ids are `<id>/<itemKey>`. */
@@ -89,15 +89,15 @@ export function Row<T>({ id, title, subtitle, counter, items, itemKey, variant, 
         })}
       </div>
       {platform.pointer && <>
-        <RowArrow label="Earlier in this row" icon="left" off={focus <= 0} onPress={() => stepBy(-1)}/>
-        <RowArrow label="Later in this row" icon="right" off={focus >= items.length - 1} onPress={() => stepBy(1)}/>
+        <RowArrow label="Earlier in this row" side="left" off={focus <= 0} onPress={() => stepBy(-1)}/>
+        <RowArrow label="Later in this row" side="right" off={focus >= items.length - 1} onPress={() => stepBy(1)}/>
       </>}
     </div>
   </section>
 }
 
 /** A row's end, for the pointer only: the arrows never take focus, so the remote's place stays on the card. */
-function RowArrow({ label, icon, off, onPress }: { label: string; icon: 'left' | 'right'; off: boolean; onPress(): void }) {
-  return <button type="button" className={`tv-row__arrow tv-row__arrow--${icon} tv-pointer-only`} aria-label={label} aria-disabled={off || undefined} tabIndex={-1}
-    onMouseDown={(e) => e.preventDefault()} onClick={off ? undefined : onPress}><Icon name={icon}/></button>
+function RowArrow({ label, side, off, onPress }: { label: string; side: 'left' | 'right'; off: boolean; onPress(): void }) {
+  return <button type="button" className={`tv-row__arrow tv-row__arrow--${side} tv-pointer-only`} aria-label={label} aria-disabled={off || undefined} tabIndex={-1}
+    onMouseDown={(e) => e.preventDefault()} onClick={off ? undefined : onPress}><Icon name={side === 'left' ? 'chev-left' : 'chev'}/><Tip place={side === 'left' ? 'above-start' : 'above'}>{label}</Tip></button>
 }

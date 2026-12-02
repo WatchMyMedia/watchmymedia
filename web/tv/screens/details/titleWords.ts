@@ -17,11 +17,10 @@ type Season = components['schemas']['Season']
 const SEP = ' · '
 const MIN = 60_000
 
-/** "2026 · 2 h 14 min · PG-13 · Thriller · rated 7.6 of 10". */
+/** "2026 · 2 h 14 min · PG-13 · Thriller"; the page draws the score after it, as the star and the number. */
 export function movieFactLine(m: Pick<MovieDetail, 'year' | 'runtimeMin' | 'contentRating' | 'genres' | 'rating'>): string {
   return [
     m.year ? String(m.year) : '', formatRuntime(m.runtimeMin ?? 0), m.contentRating ?? '', m.genres[0] ?? '',
-    m.rating ? `rated ${m.rating.toFixed(1)} of 10` : '',
   ].filter(Boolean).join(SEP)
 }
 

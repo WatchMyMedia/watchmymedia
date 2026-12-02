@@ -3,11 +3,10 @@ import type { FilePlayback } from '../../player'
 import { showNote } from '../../ui/notes'
 import { PLAY_PAUSE_ID } from './keys'
 import { recordingLabel, type PlayerKind } from './labels'
-import { PlayerIcon, type PlayerIconName } from './PlayerIcons'
 import { ScrubberRow, SeekHints, WallClock } from './Ticking'
 import type { Heading } from './playerSession'
 import { platform } from '../../platform/current'
-import { Icon } from '../../ui/Icon'
+import { Icon, Tip, type IconName } from '../../ui/Icon'
 
 // The controls over the video, for files, recordings and trailer files:
 // the title and its line at the top left, the clock at the top right; at
@@ -62,9 +61,13 @@ export function TitleBlock({ heading, paused, dim, recordingMs }: { heading: Hea
   </header>
 }
 
-/** A transport button: round with an icon, the big Pause, or a pill with its name and the choice it holds ("Quality Automatic"). */
+/**
+ * A transport button: round with a picture, the big Pause, or a pill with its
+ * picture, its name and the choice it holds ("Quality Automatic"). A picture
+ * alone shows its name above it while it has focus.
+ */
 function Control({ id, icon, iconAfter, text, detail, label, onPress, kind = 'pill', disabled, why, autoFocus, children }: {
-  id: string; icon?: PlayerIconName; iconAfter?: PlayerIconName; text?: string; detail?: string; label?: string; onPress(): void
+  id: string; icon?: IconName; iconAfter?: IconName; text?: string; detail?: string; label?: string; onPress(): void
   /** Dimmed and still focusable; OK says `why`. */
   disabled?: boolean; why?: string
   kind?: 'pill' | 'round' | 'big'; autoFocus?: boolean; children?: ReactNode
@@ -72,10 +75,11 @@ function Control({ id, icon, iconAfter, text, detail, label, onPress, kind = 'pi
   const press = disabled ? () => { if (why) showNote(why, 'info') } : onPress
   return <button type="button" data-focus={id} data-autofocus={autoFocus || undefined} aria-disabled={disabled || undefined} aria-label={label}
     className={`pl-btn pl-btn--${kind}`} onClick={press}>
-    {icon && <PlayerIcon name={icon}/>}
+    {icon && <Icon name={icon}/>}
     {children}{text}
     {detail && <small>{detail}</small>}
-    {iconAfter && <PlayerIcon name={iconAfter}/>}
+    {iconAfter && <Icon name={iconAfter}/>}
+    {kind !== 'pill' && label && <Tip place={id === 'back10' ? 'above-start' : 'above'}>{label}</Tip>}
   </button>
 }
 
@@ -86,7 +90,7 @@ export function PlayerChrome({ playback, model, actions }: { playback: FilePlayb
   return <>
     <div className="pl-shade pl-shade--top"/>
     <div className="pl-shade pl-shade--bottom"/>
-    {platform.pointer && <button type="button" className="pl-back tv-pointer-only" aria-label="Back" tabIndex={-1} onClick={actions.back}><Icon name="left"/></button>}
+    {platform.pointer && <button type="button" className="pl-back tv-pointer-only" aria-label="Back" tabIndex={-1} onClick={actions.back}><Icon name="arrow-left"/><Tip place="below">Back</Tip></button>}
     <TitleBlock heading={model.heading} recordingMs={model.recordingMs}/>
     <WallClock className="pl-clock"/>
     <section className="pl-foot" aria-label="Playback">
@@ -95,13 +99,13 @@ export function PlayerChrome({ playback, model, actions }: { playback: FilePlayb
         <div className="pl-row" data-group="transport">
           <Control id="back10" kind="round" icon="back10" label="Back 10 seconds" onPress={() => actions.step(-1)}/>
           <Control id={PLAY_PAUSE_ID} kind="big" icon={model.playing ? 'pause' : 'play'} label={model.playing ? 'Pause' : 'Play'} autoFocus onPress={actions.togglePause}/>
-          <Control id="forward10" kind="round" icon="forward10" label="Forward 10 seconds" disabled={model.atEdge} why={EDGE_WHY} onPress={() => actions.step(1)}/>
-          {model.goToNow && <Control id="goToNow" text="Go to now" onPress={actions.goToNow}><span className="pl-dot pl-dot--live"/></Control>}
+          <Control id="forward10" kind="round" icon="fwd10" label="Forward 10 seconds" disabled={model.atEdge} why={EDGE_WHY} onPress={() => actions.step(1)}/>
+          {model.goToNow && <Control id="goToNow" icon="next" text="Go live" onPress={actions.goToNow}/>}
           <span className="pl-row__fill"/>
-          {model.tracks && <Control id="tracks" text="Audio and subtitles" detail={model.tracks} onPress={() => actions.open('tracks')}/>}
-          {model.episodes && <Control id="episodes" text="Episodes" onPress={() => actions.open('episodes')}/>}
-          <Control id="quality" text="Quality" detail={model.quality} onPress={() => actions.open('quality')}/>
-          {model.next && <Control id="next" text="Next episode" iconAfter="nextEpisode" onPress={actions.playNext}/>}
+          {model.tracks && <Control id="tracks" icon="cc" text="Audio and subtitles" detail={model.tracks} onPress={() => actions.open('tracks')}/>}
+          {model.episodes && <Control id="episodes" icon="episodes" text="Episodes" onPress={() => actions.open('episodes')}/>}
+          <Control id="quality" icon="sliders" text="Quality" detail={model.quality} onPress={() => actions.open('quality')}/>
+          {model.next && <Control id="next" icon="next" text="Next episode" onPress={actions.playNext}/>}
         </div>
         {model.foot && <p className="pl-footline">{model.foot}</p>}
       </>}

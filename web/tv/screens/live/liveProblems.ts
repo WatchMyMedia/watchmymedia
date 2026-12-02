@@ -5,7 +5,8 @@ import type { LivePlaybackState } from '../../player'
 // are ours or the shared ones (src/lib/liveTV.ts liveFailure, which the
 // engine already put in `failure`), never the server's own sentences.
 
-export type ProblemIcon = 'tuner' | 'server' | 'antennaOff' | 'lock' | 'offline' | 'gauge' | 'noNet' | 'stop' | 'power' | 'record' | 'clock' | 'pause'
+/** A problem's picture, from the shared set. */
+export type ProblemIcon = 'tuner' | 'server' | 'no-signal' | 'lock' | 'offline' | 'gauge' | 'stop' | 'power' | 'record' | 'clock' | 'pause'
 
 export type ProblemAction = 'retry' | 'tuneAgain' | 'guide' | 'another' | 'lower' | 'home' | 'watchRecording' | 'keepWatching' | 'stop'
 
@@ -55,8 +56,8 @@ export function liveProblem(failure: Failure, o: { number?: string; admin: boole
       ...base, icon: 'server', title: 'The server is busy', body: 'All of its playback sessions are in use by movies, shows and Live TV. Try again when one ends.',
       adminNote: o.admin ? 'The limit is in the web app, under Settings › Transcoding.' : undefined, actions: act('retry', 'guide'),
     }
-    case 'no_signal': return { ...base, icon: 'antennaOff', title: `No signal on ${num}`, body: 'The tuner couldn’t pick up this channel. Reception changes with the weather and the antenna’s position.', actions: act('retry', 'another'), others: true }
-    case 'signal_lost': return { ...base, icon: 'antennaOff', title: `${num} stopped coming in`, body: 'The broadcast cut out, often from weak reception. Its tuner has been freed.', actions: act('tuneAgain', 'another'), others: true }
+    case 'no_signal': return { ...base, icon: 'no-signal', title: `No signal on ${num}`, body: 'The tuner couldn’t pick up this channel. Reception changes with the weather and the antenna’s position.', actions: act('retry', 'another'), others: true }
+    case 'signal_lost': return { ...base, icon: 'no-signal', title: `${num} stopped coming in`, body: 'The broadcast cut out, often from weak reception. Its tuner has been freed.', actions: act('tuneAgain', 'another'), others: true }
     case 'stream_stalled': case 'encoder_failed': return {
       ...base, icon: 'gauge', title: o.number ? `The server can’t keep up with ${o.number}` : 'The server can’t keep up with this channel',
       body: lower ? 'Converting this channel ran slower than live. A lower quality may play.' : 'Converting this channel ran slower than live. Try again in a moment.',
@@ -71,7 +72,7 @@ export function liveProblem(failure: Failure, o: { number?: string; admin: boole
       body: o.admin ? 'This server couldn’t reach the antenna tuner. Check that it’s switched on and still at its address.' : 'This server couldn’t reach the antenna tuner. Live TV comes back when it does.',
       actions: act('retry', 'guide'),
     }
-    case 'lease_expired': return { ...base, icon: 'noNet', title: 'This TV lost its connection', body: 'Live TV stopped, and the server gives the tuner back within a minute. Tune again when the TV is back online.', actions: act('tuneAgain', 'guide') }
+    case 'lease_expired': return { ...base, icon: 'offline', title: 'This TV lost its connection', body: 'Live TV stopped, and the server gives the tuner back within a minute. Tune again when the TV is back online.', actions: act('tuneAgain', 'guide') }
     case 'stopped_by_admin': return { ...base, icon: 'stop', title: 'An admin stopped this', body: 'An admin stopped your Live TV and gave its tuner back.', actions: act('guide') }
     case 'access_changed': case 'access_revoked': case 'source_changed': case 'source_removed': case 'channel_disabled': return {
       ...base, icon: 'power', title: failure.title, body: 'An admin changed Live TV on this server, so the channel stopped. Go back to Home to see what is available.', actions: act('home'),

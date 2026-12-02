@@ -334,8 +334,19 @@ together but this list, which stays on the TV.
   area, the current section marked by a gold bar; with focus a drawer with
   labels and the account row, which opens Servers), `Button` (76px pills:
   `primary` burgundy, `ghost` grey, `glass` grey over a picture, `danger`;
-  `icon`, `busy`, `onHold`, `disabled` with `why`), `KeyHints`, `Brand` (the
-  reel), `Icon`, `PlayGlyph`, `Clock` (top right).
+  `icon`, `busy`, `onHold`, `disabled` with `why`; an icon-only one shows
+  its `label` under focus), `KeyHints`, `Brand` (the reel), `Icon`, `Tip`,
+  `Clock` (top right).
+- Pictures: `Icon` draws the set the web app and the Cast receiver share
+  (`../src/lib/icons.ts`), asked for by idea (`restart`, `trailer`,
+  `watched`); a screen never draws its own. A picture alone carries its
+  name for screen readers and shows it in a `Tip` under focus, or under
+  LG's pointer for a pointer-only button. Remote keys are `Key` and `Hint`
+  (`ui/Keys.tsx`): a cap with the key's picture or the word OK, then what
+  it does; the Back key's picture is the platform object's `backKey`. A
+  score is `Score` (`ui/Marks.tsx`), the gold star and the number. A typed
+  character doing a picture's job (▲ ▼ in a hint, ⌫ on a key, ★ before a
+  score) fails `typedIcons.test.ts`, held to the web's cases.
 - `Card` in `poster`, `wide`, `episode`, `continue` and `live`, with
   `progress`, `badges` (New, in words), `done` (the white watched tick),
   `selected` (a gold bar above it), `image`, `onPress`, `onHold`, and

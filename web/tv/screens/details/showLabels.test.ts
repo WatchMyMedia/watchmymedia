@@ -83,7 +83,7 @@ describe('the episode on top', () => {
   })
 
   it('lists the facts of one here and of one to come', () => {
-    expect(episodeFacts(ep(8, { airDate: '2026-11-18', rating: 8.44 }), today)).toEqual(['Aired yesterday', '52 min', '★ 8.4'])
+    expect(episodeFacts(ep(8, { airDate: '2026-11-18', rating: 8.44 }), today)).toEqual(['Aired yesterday', '52 min', 'rated 8.4 of 10'])
     expect(episodeFacts(ep(9, { hasFile: false, files: [], aired: false, airDate: '2026-11-20', rating: 9 }), today)).toEqual(['Airs tomorrow', '52 min'])
   })
 
@@ -195,7 +195,7 @@ describe('what the person may do', () => {
 
 describe('about the show', () => {
   it('lists its facts and status', () => {
-    expect(showFacts(show({ lastAirDate: '2026-11-11' }))).toBe('2022– · 3 seasons · 28 episodes · Drama · ★ 8.1')
+    expect(showFacts(show({ lastAirDate: '2026-11-11' }))).toBe('2022– · 3 seasons · 28 episodes · Drama · rated 8.1 of 10')
     expect(showStatus(show({ nextAirDate: '2026-11-20' }), today)).toEqual({ text: 'Continuing · next episode tomorrow', active: true })
     expect(showStatus(show({ status: 'Ended' }), today)).toEqual({ text: 'Ended', active: false })
     expect(showStatus(show({ status: 'Canceled' }), today)?.text).toBe('Cancelled')

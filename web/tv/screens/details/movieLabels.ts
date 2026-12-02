@@ -47,14 +47,14 @@ export function mainLabel(m: Pick<MovieDetail, 'watch'>): string {
   return p ? `Resume${SEP}${remaining(p.durationMs - p.positionMs)}` : 'Play'
 }
 
-/** "2026", "2 h 14 min", "Thriller, Mystery", "R", "★ 7.6": the facts under the title. */
+/** "2026", "2 h 14 min", "Thriller, Mystery", "R", "rated 7.6 of 10": the facts under the title. */
 export function movieFacts(m: Pick<MovieDetail, 'year' | 'runtimeMin' | 'genres' | 'contentRating' | 'rating'>): string[] {
   return [
     m.year ? String(m.year) : '',
     formatRuntime(m.runtimeMin ?? 0),
     m.genres.slice(0, 2).join(', '),
     m.contentRating ?? '',
-    m.rating ? `★ ${m.rating.toFixed(1)}` : '',
+    m.rating ? `rated ${m.rating.toFixed(1)} of 10` : '',
   ].filter(Boolean)
 }
 

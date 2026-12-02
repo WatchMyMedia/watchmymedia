@@ -1,3 +1,4 @@
+import { Icon } from '../../ui/Icon'
 import { useRef } from 'react'
 import type { WatchlistTarget } from '../../../src/api/watchlists'
 import type { MediaListEntry } from '../../../src/lib/mediaLists'
@@ -10,7 +11,6 @@ import { toneStyle, useCardActions } from './browseHooks'
 import { gridLine } from './libraryView'
 import { entryCard, entryLabel, missingLine, type EntryCard } from './listPage'
 import { itemActions, okWords } from './rowCards'
-import { Glyph } from './RowView'
 
 // A list page's titles, a watchlist's among them: the library's cards, the
 // missing and not found ones, and a title's actions from Hold OK.
@@ -29,13 +29,13 @@ function MissingCard({ id, entry, card, image, ranked, watchlist, onRequest, onH
     <span className="tv-card__art" style={toneStyle(entry.title)}>
       {ranked && <span className="list-rank">{entry.rank}</span>}
       {card.kind === 'notFound' ? <>
-        <span className="list-notfound__glyph"><Glyph name="notFound"/></span>
+        <span className="list-notfound__glyph"><Icon name="not-found"/></span>
         <span className="list-notfound__title">Not found</span>
         <span className="list-notfound__raw">{entry.title}</span>
       </> : <>
         <span className="tv-card__placeholder" aria-hidden="true"/>
         {image && <img className="tv-card__img" src={image} alt="" decoding="async" loading="lazy" draggable={false}/>}
-        <span className={`list-pill${tone ? ` list-pill--${tone}` : ''}`}>{request && <Glyph name="plus"/>}{card.status}</span>
+        <span className={`list-pill${tone ? ` list-pill--${tone}` : ''}`}>{request && <Icon name="plus"/>}{card.status}</span>
       </>}
     </span>
     <span className="tv-card__title">{entry.title}</span>

@@ -19,6 +19,7 @@ export const platform: TvPlatform = {
     player: 'Samsung player',
     preview: 'pnpm dev:tizen',
   },
+  backKey: 'key-back',
   storage: {
     servers: 'watchmymedia.tizen.servers.v1',
     device: 'watchmymedia.tizen.device',

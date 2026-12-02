@@ -1,3 +1,5 @@
+import { Hint } from '../../ui/Keys'
+import { Icon } from '../../ui/Icon'
 import { useEffect, useState } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import type { LiveChannel, LiveProgramme } from '../../../src/api/liveTV'
@@ -11,12 +13,10 @@ import { problemWords } from '../../ui/problemWords'
 import { ProgrammeArt } from './ChannelArt'
 import { useNow } from './clock'
 import { useRecordingAction } from './liveData'
-import { LiveIcon } from './LiveIcon'
 import {
   DEFAULT_OPTIONS, createBody, keepWords, optionsSummary, paddingWords, recordChoice, recordSet, recordedNote, ruleBody, ruleOptions, stepKeep, stepPadding,
   type Choice, type ChoiceId, type RecordOptions,
 } from './recordModel'
-import { BACK } from '../../app/keys'
 
 type Page = { kind: 'choice' } | { kind: 'options'; rule?: RecordingRule } | { kind: 'clash'; recording: Recording }
 
@@ -32,7 +32,7 @@ function Stepper({ id, label, value }: { id: string; label: string; value: strin
   return <div className="live-orow">
     <span className="live-orow__label">{label}</span>
     <button type="button" className="live-step" data-focus={id} aria-label={`${label}: ${value}. Left and right change it.`}>
-      <LiveIcon name="chevronLeft"/>{value}<LiveIcon name="chevron"/>
+      <Icon name="chev-left"/>{value}<Icon name="chev"/>
     </button>
   </div>
 }
@@ -162,12 +162,12 @@ export function RecordPanel({ channel, programme, clash: made, onClose, onNote, 
           {mark && !clash && recording.isPending ? <p className="tv-note">Loading the recording…</p> : <div className="live-panel__choices" role="group" aria-label={view.title}>
             {view.choices.map((c, i) => <button key={c.id} type="button" className="tv-option" data-focus={`record/${c.id}`} data-autofocus={i === 0 || undefined} aria-busy={busy || undefined} onClick={() => pick(c)}>
               <span className="tv-option__text"><span className="tv-option__label">{c.label}</span>{c.detail && <span className="tv-option__detail">{c.detail}</span>}</span>
-              {c.more && <span className="tv-option__end"><LiveIcon name="chevron"/></span>}
+              {c.more && <span className="tv-option__end"><Icon name="chev"/></span>}
             </button>)}
           </div>}
         </>}
       {error && <p className="tv-error" role="alert">{problemWords(error).body}</p>}
-      <p className="live-panel__foot">{optionsPage ? `◀ ▶ change the focused setting. ${BACK} goes back to the choice.` : view.foot}</p>
+      <p className="live-panel__foot">{optionsPage ? <span className="live-panel__keys"><Hint keys="left-right">Change the focused setting</Hint><Hint keys="back">Back to the choice</Hint></span> : view.foot}</p>
     </aside>
   </Modal>
 }

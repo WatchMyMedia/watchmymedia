@@ -25,8 +25,8 @@ export type CardPanel = {
   title: string
   /** "2022 · 27 episodes · Drama", joined with " · ". */
   facts: string[]
-  /** "★ 7.8". */
-  rating?: string
+  /** TMDB's score, drawn as the star and the number. */
+  rating?: number
   overview: string
   target: PanelTarget
   /** The card's 16:9 picture (a TMDB path), when it has one. */
@@ -54,7 +54,7 @@ function itemPanel(row: ScreenRow, item: BrowseItem, index: number, card: RowCar
     kicker,
     title: item.title,
     facts: [...facts, on ?? ''].filter(Boolean),
-    rating: item.rating ? `★ ${item.rating.toFixed(1)}` : undefined,
+    rating: item.rating || undefined,
     overview: item.overview,
     target: item.kind === 'movie' ? 'movie' : item.kind === 'show' ? (item.episodeId !== undefined ? 'episode' : 'show') : 'file',
     picture: item.backdropPath,
@@ -152,9 +152,9 @@ const OK_WORDS: Record<PanelTarget, string> = {
 
 /**
  * The line under the panel: what OK and Hold OK do, and how to move. On the
- * row's first card ◀ leaves the row for the menu (the board's row start).
+ * row's first card Left leaves the row for the menu (the board's row start).
  */
 export function panelHint(target: PanelTarget, card: RowCard | undefined, first: boolean): string {
   const hold = holdWords(card?.hold)
-  return [OK_WORDS[target], hold && `hold OK ${hold}`, first ? '▶ more in this row · ◀ menu' : '◀ ▶ more in this row', '▼ next row'].filter(Boolean).join(' · ')
+  return [OK_WORDS[target], hold && `hold OK ${hold}`, first ? 'Right: more in this row · Left: the menu' : 'Left or Right: more in this row', 'Down: the next row'].filter(Boolean).join(' · ')
 }

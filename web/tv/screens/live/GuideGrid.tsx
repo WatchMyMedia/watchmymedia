@@ -1,16 +1,15 @@
+import { Icon } from '../../ui/Icon'
 import { memo, type CSSProperties } from 'react'
 import type { LiveGuideChannel, LiveProgramme } from '../../../src/api/liveTV'
 import { HOUR, isOn, layoutCells, programmeLabel, shortDayTime } from '../../../src/lib/liveGuide'
 import { markLook, recordingMarkLabel } from '../../../src/lib/liveRecordings'
 import { GUIDE_HOURS, cellLine, targetId } from './guideModel'
-import { LiveIcon } from './LiveIcon'
 
-/** The red dot of what will record, ringed for a series; REC while it records; an orange ring when it won't. */
+/** The red dot of what will record or is recording, ringed for a series (in a cell the dot stands alone); an orange ring when it won't. */
 function Mark({ p, canRecord }: { p: LiveProgramme; canRecord: boolean }) {
   const look = canRecord ? markLook(p.recording) : undefined
-  if (!look) return p.reminder ? <LiveIcon name="bell" className="live-cell__bell"/> : null
-  if (look === 'rec') return <span className="live-cell__rec">REC</span>
-  return <span className={`live-mark live-mark--${look}`} aria-hidden="true"/>
+  if (!look) return p.reminder ? <Icon name="bell" className="live-cell__bell"/> : null
+  return <span className={`live-mark live-mark--${look === 'rec' ? 'dot' : look}`} aria-hidden="true"/>
 }
 
 export type GuideRowProps = {

@@ -68,7 +68,7 @@ export function CardActions({ children, onGrid, onRetry }: { children: ReactNode
     }
     void Promise.all(copies.map((c) => hide(c.server, c.target))).then(
       () => showNote(continueMenuWords({ kind: target.type }).removed, 'check'),
-      (error: unknown) => showNote(`Couldn’t remove it. ${problemWords(error).title}.`, 'alert'),
+      (error: unknown) => showNote(`Couldn’t remove it. ${problemWords(error).title}.`, 'warning'),
     ).finally(() => {
       void qc.invalidateQueries({ queryKey: ['home'] })
       void qc.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === 'peer' && queryKey[2] === 'home' })

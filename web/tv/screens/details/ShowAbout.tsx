@@ -1,9 +1,9 @@
+import { Icon } from '../../ui/Icon'
 import type { components } from '../../../src/api/schema'
 import type { WatchlistTarget } from '../../../src/api/watchlists'
 import { WatchlistButton } from '../watchlists/WatchlistButton'
 import { Button } from '../../ui/Button'
 import { PeopleRow } from './DetailParts'
-import { Glyph } from './Glyph'
 import { FOLLOW_TV_LINE, followLabel, followSpoken } from './showLabels'
 import { showFactLine } from './titleWords'
 
@@ -47,7 +47,7 @@ export function ShowAbout(p: AboutProps) {
       {p.show.overview && <p className="dt-story dt-story--three">{p.show.overview}</p>}
       <div className="dt-actions" data-group="about">
         {p.following !== undefined && <span className={p.following ? 'dt-on' : undefined}>
-          <Button id="about/follow" label={followSpoken(p.following, p.show.title)} pressed={p.following} onPress={p.onFollow}><Glyph name={p.following ? 'bellOn' : 'bell'}/>{followLabel(p.following)}</Button>
+          <Button id="about/follow" label={followSpoken(p.following, p.show.title)} pressed={p.following} onPress={p.onFollow}><Icon name={p.following ? 'bell-on' : 'bell'}/>{followLabel(p.following)}</Button>
         </span>}
         {p.watchlist && <WatchlistButton id="about/watchlist" target={p.watchlist.target} holding={p.watchlist.holding} title={p.show.title} onProblem={p.onWatchlistProblem}/>}
         {p.mark && <Button id="about/mark" busy={p.marking} onPress={() => p.onMark(p.mark!.watched)}>{p.mark.label}</Button>}

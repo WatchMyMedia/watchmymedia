@@ -1,3 +1,5 @@
+import { Key } from '../../ui/Keys'
+import { Icon } from '../../ui/Icon'
 import { useRef, useState, type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useCreateWatchlist, watchlistsQuery } from '../../../src/api/watchlists'
@@ -7,7 +9,6 @@ import { ProblemScreen, Skeleton, SkeletonText } from '../../ui/States'
 import { VScroll } from '../../ui/VScroll'
 import { problemWords } from '../../ui/problemWords'
 import { placeholderTone } from '../../ui/tones'
-import { Glyph } from '../details/Glyph'
 import { NamePanel } from './WatchlistPanels'
 import { tileWords, watchlistsLine } from './watchlistTv'
 import './watchlists.css'
@@ -66,15 +67,15 @@ export function WatchlistsScreen() {
         <h1 className="wls-title">Watchlists</h1>
         {watchlistsLine(items.length) && <p className="wls-sub">{watchlistsLine(items.length)}</p>}
       </div>
-      <p className="wls-hint" aria-hidden="true"><span className="tv-kbd">OK</span><span>{items.length ? 'Open the watchlist' : 'Name a new watchlist'}</span>
-        <span className="browse-pill__gap"/><span className="tv-kbd">{BACK}</span><span>Back</span></p>
+      <p className="wls-hint" aria-hidden="true"><Key k="ok"/><span>{items.length ? 'Open the watchlist' : 'Name a new watchlist'}</span>
+        <span className="browse-pill__gap"/><Key k="back"/><span>Back</span></p>
     </header>
     <div className="wls-body">
       <VScroll pad={48}>
         <div className="wls-grid">
           <button type="button" data-focus={NEW_TILE} data-autofocus={items.length === 0 || undefined} className="wls-tile wls-tile--new" aria-disabled={full || undefined}
             onClick={full ? undefined : () => { made.current = undefined; setNaming(true) }}>
-            <Glyph name="bookmarkPlus"/>
+            <Icon name="plus"/>
             <span>New watchlist</span>
             {full && <span className="wls-tile__limit">{limitWords(lists.data.max)}</span>}
           </button>

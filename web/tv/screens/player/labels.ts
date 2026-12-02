@@ -277,6 +277,6 @@ export function otherVersion(files: readonly VersionFile[] | undefined, failedId
 
 /** The Episodes panel's OK hint. */
 export function episodesOkHint(onTab: boolean, onPlaying: boolean): string {
-  if (onTab) return '◀ ▶ changes season at once; ▼ goes to its episodes'
+  if (onTab) return 'Left and Right change season at once; Down goes to its episodes'
   return onPlaying ? 'Goes back to the video where it is' : 'Plays it; your audio and subtitle choices carry over'
 }

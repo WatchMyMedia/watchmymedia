@@ -36,7 +36,7 @@ import { usePointerMove } from '../../app/pointer'
 export function LivePlayerScreen({ play }: { play: Extract<PlayRequest, { kind: 'live' }> }) {
   const nav = useNav()
   const engine = useLivePlayback()
-  if (!engine) return <div className="tv-page"><ProblemScreen icon="alert" title="This can’t play Live TV" actions={[{ id: 'live/back', label: 'Back', onPress: () => nav.back() }]}>
+  if (!engine) return <div className="tv-page"><ProblemScreen icon="warning" title="This can’t play Live TV" actions={[{ id: 'live/back', label: 'Back', onPress: () => nav.back() }]}>
     Live TV plays in the WatchMyMedia app on {platform.words.aTv}.
   </ProblemScreen></div>
   return <LivePlayer channelId={play.channelId} live={engine.live} preview={engine.preview}/>

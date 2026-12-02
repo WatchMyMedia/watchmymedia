@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react'
 import { useHold } from '../app/hooks'
-import { Icon, PlayGlyph, type IconName } from './Icon'
+import { Icon, Tip, type IconName } from './Icon'
+import { Hint, type RemoteKey } from './Keys'
 import { showNote } from './notes'
 
 export type ButtonProps = {
@@ -9,7 +10,7 @@ export type ButtonProps = {
   children?: ReactNode
   /** Primary is burgundy (one a screen); ghost is the quiet grey; glass the grey over a picture. */
   variant?: 'primary' | 'ghost' | 'glass' | 'danger'
-  icon?: IconName | 'play'
+  icon?: IconName
   /** OK (or a click in the preview). */
   onPress?: () => void
   /** Hold OK: a shortcut only, never the one way to do something. */
@@ -37,15 +38,16 @@ export function Button({ id, children, variant = 'ghost', icon, onPress, onHold,
   const press = off ? (disabled && why ? () => showNote(why, 'info') : undefined) : onPress
   return <button ref={ref} type="button" data-focus={id} data-autofocus={autoFocus || undefined} aria-label={label} aria-disabled={disabled || undefined} aria-busy={busy || undefined} aria-pressed={pressed}
     className={`tv-btn tv-btn--${variant}${iconOnly ? ' tv-btn--icon' : ''}${busy ? ' tv-btn--busy' : ''}`} onClick={press}>
-    {busy ? <span className="tv-spinner" aria-hidden="true"/> : icon === 'play' ? <PlayGlyph/> : icon ? <Icon name={icon}/> : null}
+    {busy ? <span className="tv-spinner" aria-hidden="true"/> : icon ? <Icon name={icon}/> : null}
     {children}
+    {iconOnly && label && <Tip>{label}</Tip>}
   </button>
 }
 
-/** The remote's keys a screen can use, at its foot inside the safe area ("Return Back"). One line at most. */
-export function KeyHints({ hints, right }: { hints: { key: string; label: string }[]; right?: ReactNode }) {
+/** The remote's keys a screen can use, at its foot inside the safe area: each key's cap, then what it does. One line at most. */
+export function KeyHints({ hints, right }: { hints: { keys: RemoteKey | RemoteKey[]; label: string }[]; right?: ReactNode }) {
   return <div className="tv-hints" aria-hidden="true">
-    <span className="tv-hints__keys">{hints.map((h) => <span key={h.key + h.label} className="tv-hints__hint"><span className="tv-kbd">{h.key}</span><span>{h.label}</span></span>)}</span>
+    <span className="tv-hints__keys">{hints.map((h) => <span key={String(h.keys) + h.label} className="tv-hints__hint"><Hint keys={h.keys}>{h.label}</Hint></span>)}</span>
     {right && <span>{right}</span>}
   </div>
 }

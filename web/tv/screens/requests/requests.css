@@ -75,6 +75,7 @@ button.req:focus { outline: var(--focus-width) solid var(--accent); outline-offs
 .req__bar span { display: block; height: 100%; background: var(--accent); }
 .req__note { font-size: var(--t-small); }
 .req__note--ok { color: var(--accent); }
+.req__note-tick { display: inline-block; width: 1.375rem; height: 1.375rem; margin-right: .5rem; vertical-align: -.2em; stroke-width: 2.6; }
 .req__note--err { color: var(--error-text); }
 .req__actions { display: flex; justify-content: flex-end; gap: .875rem; flex: none; }
 .req__actions--cancel { width: 14.75rem; }

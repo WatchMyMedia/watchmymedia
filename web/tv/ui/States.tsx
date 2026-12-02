@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { useFocus } from '../app/hooks'
 import { Button, type ButtonProps } from './Button'
-import type { IconName } from './Icon'
+import { Icon, type IconName } from './Icon'
 import { CARDS_IN_VIEW } from './tones'
 import type { CardVariant } from './Card'
 
@@ -32,12 +32,19 @@ export function SkeletonRow({ variant, title = true, count = CARDS_IN_VIEW[varia
 
 export type ProblemAction = Omit<ButtonProps, 'autoFocus' | 'children'> & { label: string }
 
+/** Try again carries the refresh arrows and Choose another server the server, wherever a problem offers them. */
+function actionIcon(label: string): IconName | undefined {
+  if (label.startsWith('Try again')) return 'refresh'
+  if (label === 'Choose another server') return 'server'
+  return undefined
+}
+
 /**
- * A screen that can't go on: a title, why, what to do, and the first
- * action focused. Technical detail (an address, what the TV heard back)
+ * A screen that can't go on: its picture, a title, why, what to do, and the
+ * first action focused. Technical detail (an address, what the TV heard back)
  * goes behind a Details action, with `foot` saying what it holds.
  */
-export function ProblemScreen({ title, children, actions, extra, foot }: { icon?: IconName; title: string; children?: ReactNode; actions: ProblemAction[]; extra?: ReactNode; foot?: ReactNode }) {
+export function ProblemScreen({ icon, title, children, actions, extra, foot }: { icon?: IconName; title: string; children?: ReactNode; actions: ProblemAction[]; extra?: ReactNode; foot?: ReactNode }) {
   const ref = useRef<HTMLElement>(null)
   const focus = useFocus()
   // Drawn in place of a page that had focus (a title that went while it was open): its first action takes it. A
@@ -47,11 +54,12 @@ export function ProblemScreen({ title, children, actions, extra, foot }: { icon?
     if (!active || active === document.body) focus.focusFirst(ref.current)
   }, [focus])
   return <section ref={ref} className="tv-problem" role="alert" aria-label={title}>
+    {icon && <Icon name={icon} className="tv-problem__icon"/>}
     <h1 className="tv-problem__title">{title}</h1>
     {children && <div className="tv-problem__body">{children}</div>}
     {extra}
     <div className="tv-actions">
-      {actions.map(({ label, ...a }, i) => <Button key={a.id} {...a} variant={a.variant ?? (i === 0 ? 'primary' : 'ghost')} autoFocus={i === 0}>{label}</Button>)}
+      {actions.map(({ label, ...a }, i) => <Button key={a.id} {...a} icon={a.icon ?? actionIcon(label)} variant={a.variant ?? (i === 0 ? 'primary' : 'ghost')} autoFocus={i === 0}>{label}</Button>)}
     </div>
     {foot && <p className="tv-problem__foot">{foot}</p>}
   </section>

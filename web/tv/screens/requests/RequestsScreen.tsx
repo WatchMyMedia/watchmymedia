@@ -39,7 +39,7 @@ function Status({ r }: { r: MediaRequest }) {
 }
 
 function Note({ note }: { note?: RowNote }) {
-  return note ? <span role="status" className={`req__note req__note--${note.tone}`}>{note.text}</span> : null
+  return note ? <span role="status" className={`req__note req__note--${note.tone}`}>{note.tone === 'ok' && <Icon name="check" className="req__note-tick"/>}{note.text}</span> : null
 }
 
 /**
@@ -75,7 +75,7 @@ export function RequestsScreen({ route }: ScreenProps<'requests'>) {
       {inbox ? <InboxList/> : <MineList first={!admin}/>}
     </div>
     <div className="requests-hints-host">
-      <KeyHints hints={[...(hint ? [{ key: 'OK', label: hint }] : []), { key: '▲ ▼', label: inbox ? 'Other requests and problems' : 'Other requests' }, { key: BACK, label: 'Back' }]}/>
+      <KeyHints hints={[...(hint ? [{ keys: 'ok' as const, label: hint }] : []), { keys: 'up-down', label: inbox ? 'Other requests and problems' : 'Other requests' }, { keys: 'back', label: 'Back' }]}/>
     </div>
   </div>
 }
@@ -192,7 +192,7 @@ function InboxList() {
   const markResolved = (p: Problem) => {
     aim(`p${p.id}`)
     resolve.mutate(p.id, {
-      onSuccess: () => note(`p${p.id}`, { tone: 'ok', text: `✓ Marked resolved. ${p.reportedBy} sees it as fixed.` }),
+      onSuccess: () => note(`p${p.id}`, { tone: 'ok', text: `Marked resolved. ${p.reportedBy} sees it as fixed.` }),
       onError: (e) => { const f = actionFailed('resolve', e, words); note(`p${p.id}`, { tone: 'err', text: `${f.title}. ${f.body}` }) },
     })
   }

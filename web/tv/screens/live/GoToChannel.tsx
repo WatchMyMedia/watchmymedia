@@ -1,3 +1,4 @@
+import { Icon, Tip } from '../../ui/Icon'
 import { useState, type ReactNode } from 'react'
 import type { LiveChannel } from '../../../src/api/liveTV'
 import { useKeys } from '../../app/hooks'
@@ -18,7 +19,7 @@ function Keypad({ digits, text, matched, onKey, onWatch, onCancel, watchLabel, n
     <p className={`live-goto__match${matched ? ' live-goto__match--hit' : ''}`}>{text}</p>
     <div className="live-goto__keys">
       {KEYS.map((k) => <button key={k} type="button" className="live-key" data-focus={`goto/${k === '\b' ? 'delete' : k === '.' ? 'dot' : k}`}
-        aria-label={k === '\b' ? 'Delete' : k === '.' ? 'Dot' : k} onClick={() => onKey(k)}>{k === '\b' ? '⌫' : k}</button>)}
+        aria-label={k === '\b' ? 'Delete' : k === '.' ? 'Dot' : k} onClick={() => onKey(k)}>{k === '\b' ? <><Icon name="backspace"/><Tip>Delete</Tip></> : k}</button>)}
     </div>
     <div className="live-goto__actions">
       <Button id="goto/cancel" onPress={onCancel}>Cancel</Button>
@@ -65,7 +66,7 @@ export function GoToChannelDialog({ channels, initial, now, onWatch, onClose }: 
       <div className="live-goto2__pad" role="group" aria-label="Number pad">
         {/* Without number keys the pad is how a number is typed: focus starts on 1. */}
         {KEYS.map((k) => <button key={k} type="button" className="live-goto2__key" data-focus={`goto/${k === '\b' ? 'delete' : k === '.' ? 'dot' : k}`} data-autofocus={!platform.numberKeys && k === '1' ? true : undefined}
-          aria-label={k === '\b' ? 'Delete' : k === '.' ? 'Dot' : k} onClick={() => type(k)}>{k === '\b' ? 'Del' : k}</button>)}
+          aria-label={k === '\b' ? 'Delete' : k === '.' ? 'Dot' : k} onClick={() => type(k)}>{k === '\b' ? <><Icon name="backspace"/><Tip>Delete</Tip></> : k}</button>)}
       </div>
     </section>
   </Modal>
