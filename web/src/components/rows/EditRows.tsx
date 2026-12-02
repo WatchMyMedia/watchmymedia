@@ -7,6 +7,7 @@ import { secondaryButton } from '../SettingsPanel'
 import { AddRowDrawer } from './AddRowDrawer'
 import { RowLayoutEditor } from './RowLayoutEditor'
 import { readRowDraft, writeRowDraft, type RowDraft } from './rowDrafts'
+import { Icon } from '../Icon'
 
 const bigPrimary = 'inline-flex min-h-[44px] items-center justify-center rounded-md btn-primary px-5 text-sm font-semibold disabled:opacity-50'
 const bigSecondary = 'inline-flex min-h-[44px] items-center justify-center rounded-md border border-line-2 bg-surface px-4 text-sm font-medium hover:bg-surface-2 disabled:opacity-50'
@@ -131,7 +132,7 @@ export function EditRows({ screen, screenName, adding, onAdding, onMakeList, onC
       )}
       {view.over > 0 && (
         <div role="status" className="flex items-start gap-3 rounded-[10px] border border-orange-900 bg-orange-950/25 px-4 py-3.5 text-sm text-neutral-200">
-          <WarnIcon />
+          <Icon name="warning" className="mt-0.5 shrink-0 text-warn" />
           <span>
             {screenName} draws {MAX_ROWS} rows at most. {overWords(view.over)} Hide a row above them, or move them up.
           </span>
@@ -151,7 +152,7 @@ export function EditRows({ screen, screenName, adding, onAdding, onMakeList, onC
       onClick={() => onAdding(true)}
       className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-[10px] border border-dashed border-neutral-700 text-[15px] font-medium hover:border-accent hover:text-accent disabled:opacity-50"
     >
-      <PlusIcon />
+      <Icon name="plus" />
       Add a row
     </button>
   )
@@ -214,39 +215,12 @@ function FixedBar({ wide, phone }: { wide: string; phone: string }) {
   const [name, ...rest] = wide.split(' · ')
   return (
     <div className="flex min-h-[52px] items-center gap-3 rounded-[10px] border border-line px-4 py-2 text-sm text-neutral-400">
-      <LockIcon />
+      <Icon name="lock" size={16} className="shrink-0" />
       <span className="flex-1">
         <span className="font-medium text-neutral-300">{name}</span>
         <span className="hidden sm:inline"> · {rest.join(' · ')}</span>
         <span className="sm:hidden"> · {phone}</span>
       </span>
     </div>
-  )
-}
-
-function LockIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-    </svg>
-  )
-}
-
-function PlusIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-      <path d="M12 5v14M5 12h14" />
-    </svg>
-  )
-}
-
-function WarnIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0 text-warn">
-      <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
-      <path d="M12 9v4" />
-      <path d="M12 17h.01" />
-    </svg>
   )
 }

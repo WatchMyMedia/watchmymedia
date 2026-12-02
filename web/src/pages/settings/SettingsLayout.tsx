@@ -18,6 +18,7 @@ import { Breadcrumb, HrefLink } from '../../components/settings/Frame'
 import { MarkedText, SearchField } from './SettingsSearch'
 import { HIT, moveThroughHits } from './settingsSearchKeys'
 import { useSettingsAccess } from './shared'
+import { Icon } from '../../components/Icon'
 
 type SettingsPath = `/settings/${SettingsTab}`
 const tabPath = (tab: SettingsTab): SettingsPath => `/settings/${tab}`
@@ -144,7 +145,7 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
             <div>
               <GroupLabel>Server</GroupLabel>
               <p className="flex gap-2.5 rounded-lg border border-line-2 p-3 text-sm text-neutral-400">
-                <LockIcon />
+                <Icon name="lock" size={16} className="mt-0.5 shrink-0" />
                 <span>
                   {closed > 0 && <b className="block font-semibold text-neutral-200">{closed.toLocaleString()} more in Server settings</b>}
                   {adminAwayWording(adminLimit).short}
@@ -155,14 +156,14 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
         </nav>
         {searching && result.count > 0 && (
           <p className="mt-4 hidden text-xs leading-7 text-neutral-400 md:block md:px-3">
-            <Key>↓</Key> <Key>↑</Key> move · <Key>Enter</Key> opens · <Key>Esc</Key> clears
+            <Key label="Down"><Icon name="arrow-down" size={12} strokeWidth={2.6} /></Key> <Key label="Up"><Icon name="arrow-up" size={12} strokeWidth={2.6} /></Key> move · <Key>Enter</Key> opens · <Key>Esc</Key> clears
           </p>
         )}
         {!searching && <ServerCard name={settings.data ? settings.data.serverName || settings.data.serverNameDefault : undefined} />}
       </aside>
       <div className={`${index ? 'hidden md:block' : ''} min-w-0 flex-1`}>
         <HrefLink href={up.href} className="-ml-1.5 mb-2 inline-flex min-h-[44px] items-center gap-1 pr-2 text-sm text-neutral-300 hover:text-neutral-100 md:hidden">
-          <Chevron direction="left" />
+          <Icon name="arrow-left" size={16} />
           {up.label}
         </HrefLink>
         <Outlet />
@@ -243,7 +244,7 @@ function TabGroup({ label, rows, isCurrent, isOpen, extra, searching }: {
                   {r.line && <small className={`text-xs ${current ? 'text-neutral-400 md:text-neutral-600' : 'text-neutral-400'}`}><MarkedText value={r.line} current={current} /></small>}
                 </span>
                 {extra[r.tab]?.(current)}
-                <Chevron direction="right" className="text-neutral-500 md:hidden" />
+                <Icon name="chev" size={16} className="text-neutral-500 md:hidden" />
               </Link>
               {r.hits && r.hits.length > 0 && (
                 <ul className="pb-1.5 md:ml-5 md:mt-0.5 md:border-l md:border-line md:pb-0 md:pl-2">
@@ -278,8 +279,9 @@ function TabGroup({ label, rows, isCurrent, isOpen, extra, searching }: {
   )
 }
 
-function Key({ children }: { children: ReactNode }) {
-  return <kbd className="inline-grid min-w-5 place-items-center rounded border border-line-2 bg-surface-2 px-1 font-mono text-[11px] text-neutral-300">{children}</kbd>
+/** A key to press; `label` names one drawn as a picture. */
+function Key({ children, label }: { children: ReactNode; label?: string }) {
+  return <kbd aria-label={label} className="inline-grid min-w-5 place-items-center rounded border border-line-2 bg-surface-2 px-1 font-mono text-[11px] text-neutral-300 align-[-0.25em] min-h-5">{children}</kbd>
 }
 
 function GroupLabel({ children }: { children: ReactNode }) {
@@ -301,22 +303,5 @@ function ServerCard({ name }: { name?: string }) {
         Version {health.data.version} · <span className={connected ? '' : 'text-warn'}>events {connected ? 'connected' : 'reconnecting'}</span>
       </div>
     </div>
-  )
-}
-
-function Chevron({ direction, className = '' }: { direction: 'left' | 'right'; className?: string }) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
-      <path d={direction === 'left' ? 'm15 18-6-6 6-6' : 'm9 18 6-6-6-6'} />
-    </svg>
-  )
-}
-
-function LockIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0">
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-    </svg>
   )
 }

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { Link, type LinkProps } from '@tanstack/react-router'
+import { PageChevron } from './Icon'
 
-/** Horizontal scroller with heading, muted sub-label and "See all ›", read aloud as seeAllLabel. */
+/** Horizontal scroller with heading, muted sub-label and See all with its chevron, read aloud as seeAllLabel. */
 export function Row({
   title,
   subtitle,
@@ -22,7 +23,8 @@ export function Row({
         {subtitle && <span className="note">{subtitle}</span>}
         {seeAll && (
           <Link {...seeAll} aria-label={seeAllLabel} className="more">
-            See all ›
+            See all
+            <PageChevron />
           </Link>
         )}
       </div>

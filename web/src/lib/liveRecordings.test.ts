@@ -46,7 +46,7 @@ describe('the growing player', () => {
     expect(growingDurationMs({ startedAt: 'x' }, 60_000, 1000)).toBe(61_000)
     expect(stillRecording({}, 60_000, 1000)).toBe(true)
   })
-  it('offers Go to now only when well behind', () => {
+  it('offers Go live only when well behind', () => {
     expect(showGoToNow(true, 50_000, 60_000)).toBe(false)
     expect(showGoToNow(true, 49_000, 60_000)).toBe(true)
     expect(showGoToNow(false, 0, 60_000)).toBe(false)

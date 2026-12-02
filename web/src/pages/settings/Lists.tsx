@@ -14,6 +14,7 @@ import { mergeDraft, placements, samePlacement, type RowLayoutEntry } from '../.
 import { libraryScreen } from '../../lib/screenRows'
 import { settingsCrumbs, settingsHref } from '../../lib/settingsRoutes'
 import { ServerOnly } from './SettingsLayout'
+import { DoneTick, Icon } from '../../components/Icon'
 
 /**
  * Settings › Server › Lists:
@@ -64,13 +65,13 @@ function Sources() {
           control={on ? <>
             <Button small onClick={() => { update.reset(); setAdding(true) }}>Replace key</Button>
             <Button small variant="danger" onClick={() => { update.reset(); setRemoving(true) }}>Remove key…</Button>
-          </> : <Button small onClick={() => { update.reset(); setAdding(true) }}>Add a key</Button>}
+          </> : <Button small onClick={() => { update.reset(); setAdding(true) }}><Icon name="plus" size={16} />Add a key</Button>}
         >
           {refused && <p className="mt-1 text-sm text-warn">{sentence(mdblist?.reason) || 'MDBList refused the key.'} Lists from MDBList keep the titles they had until it accepts a key again.</p>}
-          {done && <p role="status" className="settings-fade mt-1 text-sm text-emerald-300">{done}</p>}
+          {done && <p role="status" className="settings-fade mt-1 text-sm text-emerald-300"><DoneTick />{done}</p>}
         </ItemRow>
       </Card>
-      {adding && <MdblistKeyDialog replacing={on} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); setDone('✓ Saved. Make a list offers MDBList now.') }} />}
+      {adding && <MdblistKeyDialog replacing={on} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); setDone('Saved. Make a list offers MDBList now.') }} />}
       {removing && (
         <ConfirmDialog
           title="Remove the MDBList key?"
@@ -80,7 +81,7 @@ function Sources() {
           busy={update.isPending}
           error={update.isError ? errorText(update.error) : undefined}
           onClose={() => setRemoving(false)}
-          onConfirm={() => update.mutate({ listsMdblistKey: '' }, { onSuccess: () => { setRemoving(false); setDone('✓ Removed. Make a list no longer offers MDBList.') } })}
+          onConfirm={() => update.mutate({ listsMdblistKey: '' }, { onSuccess: () => { setRemoving(false); setDone('Removed. Make a list no longer offers MDBList.') } })}
         />
       )}
     </Section>
@@ -190,7 +191,7 @@ function DefaultRowsEditor({ screen, name, onDirty }: { screen: string; name: st
   const doSave = () => {
     setRefused(null)
     save.mutate(placements(rows), {
-      onSuccess: () => { setDraft(null); setNote('✓ Saved. Everyone who follows the defaults sees this order now.') },
+      onSuccess: () => { setDraft(null); setNote('Saved. Everyone who follows the defaults sees this order now.') },
       onError: (error) => {
         const e = rowsSaveError(error, rows, errorText)
         setRefused(e)
@@ -213,7 +214,7 @@ function DefaultRowsEditor({ screen, name, onDirty }: { screen: string; name: st
         <RowLayoutEditor compact rows={rows} lineOf={lineOf} screenName={name} label={`Default rows on ${name}, in order`} disabled={busy}
           onChange={(next) => { setDraft(next); setNote(''); setRefused(null) }} />
         {refused && <Message tone="err" focus className="mt-3" title={refused.title}>{refused.body}</Message>}
-        {note && !dirty && <p role="status" className="settings-fade mt-3 text-sm text-emerald-300">{note}</p>}
+        {note && !dirty && <p role="status" className="settings-fade mt-3 text-sm text-emerald-300"><DoneTick />{note}</p>}
       </div>
       <ItemRow
         title={<span className="font-normal text-neutral-300">{layout.data.customized ? 'Go back to the order the app ships with.' : `${name} uses the order the app ships with.`}</span>}
@@ -228,7 +229,7 @@ function DefaultRowsEditor({ screen, name, onDirty }: { screen: string; name: st
           busy={reset.isPending}
           error={reset.isError ? errorText(reset.error) : undefined}
           onClose={() => setResetting(false)}
-          onConfirm={() => reset.mutate(undefined, { onSuccess: () => { setResetting(false); setDraft(null); setNote('✓ Back to the built-in order, with the household’s lists after it.') } })}
+          onConfirm={() => reset.mutate(undefined, { onSuccess: () => { setResetting(false); setDraft(null); setNote('Back to the built-in order, with the household’s lists after it.') } })}
         />
       )}
     </>

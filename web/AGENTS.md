@@ -60,11 +60,26 @@ the user asks in this conversation; see Authority in the root file.
   colours. Pages share the component classes
   in `src/index.css` (`btn`, `ib`, `chip`, `tab`, `seg`, `menu`, `meta`,
   `eyebrow`, `pill`, `tag`, `meter`, `panel`, the closed `tech` disclosure,
-  `dl`, `rowh`, `tbl`, `wrap`) and the line icons in
-  `src/components/icons.tsx`; a time that moves on ("ends 8:41 PM") reads
+  `dl`, `rowh`, `tbl`, `wrap`); a time that moves on ("ends 8:41 PM") reads
   `useNow`. Inter is bundled (`@fontsource-variable/inter`): the server's
   content policy allows its own fonts only. Below `md` the sections are a bar
   at the foot of the window: check every page at phone width.
+- **Pictures**: one for each idea, the same in the web app, the Samsung and
+  LG TV app and the receiver, in `src/lib/icons.ts` (no React, so all three
+  builds read it), drawn by `Icon` in `src/components/Icon.tsx`. Ask for the
+  idea (`watched`, `restart`, `trailer`), never draw a new one beside a page,
+  and give one picture one idea: the film is Movies, Trailer has its own.
+  Only the pictures people know alone (play, pause, close, back, search,
+  More, the settings gear and the like) stand without their word; every
+  other one sits beside it. A button that is a picture alone is an
+  `IconButton`, which won't compile without its name and shows it on hover
+  and keyboard focus (`Tip`, for a link or a control whose words hide at
+  phone width). Recording, Live, New, Watched and a score are drawn once,
+  in `src/components/Marks.tsx`. A typed character doing a picture's job
+  (✕ ✓ ▶ ★ ↗, ‹ or › at a link's end, an arrow after a button's words, an
+  emoji) fails `src/lib/typedIcons.test.ts`; › between two places and →
+  between two values stay words. Cast and AirPlay are Google's and Apple's
+  pictures, drawn where they are used.
 - **Screens follow the maintainers' designs.** Don't restyle one in passing.
 - **Plain `http://` LAN addresses** are how many people open the server,
   and they are not secure contexts: `crypto.randomUUID`, `crypto.subtle`,

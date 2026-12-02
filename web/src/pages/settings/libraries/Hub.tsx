@@ -27,6 +27,7 @@ import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { GripIcon, LinkButton, MatchingOff } from './parts'
 import { useFlash } from './flash'
 import type { components } from '../../../api/schema'
+import { Icon, PageChevron } from '../../../components/Icon'
 
 type Library = components['schemas']['Library']
 type Folder = components['schemas']['LibraryFolder']
@@ -73,7 +74,7 @@ export function LibrariesHub() {
       crumbs={settingsCrumbs('libraries')}
       title="Libraries"
       lede="Movies and TV Shows, and the folders on the server that fill them."
-      actions={<LinkButton href={settingsHref('libraries', 'add')} small setting="add-folder">Add a folder</LinkButton>}
+      actions={<LinkButton href={settingsHref('libraries', 'add')} small setting="add-folder"><Icon name="plus" size={16} />Add a folder</LinkButton>}
       banner={flash || libraries.isError || (tmdbOff && list.length > 0) ? banner : undefined}
     >
       {step?.kind === 'combine' && <CombineStep step={step} href={combineHref(step.type, list)} />}
@@ -184,7 +185,8 @@ function LibraryGroup({ lib, libraries, held, onHold, over, onOver, draggable }:
           </p>
         </div>
         <HrefLink href={settingsHref('libraries', lib.id)} aria-label={`Manage ${lib.name}, ${lib.path}`} className="inline-flex min-h-[44px] shrink-0 items-center rounded-md px-2 text-sm text-neutral-300 hover:bg-surface-2 hover:text-neutral-100">
-          Manage ›
+          Manage
+          <PageChevron />
         </HrefLink>
       </div>
       <ul className="divide-y divide-line border-t border-line">

@@ -5,12 +5,13 @@ import { Link } from '@tanstack/react-router'
 import { movieQuery, showQuery } from '../api/queries'
 import { useMarkWatched } from '../api/watch'
 import type { components } from '../api/schema'
-import { peekFacts } from '../lib/cardFacts'
+import { factKey, peekFacts } from '../lib/cardFacts'
 import { endsWords } from '../lib/endTime'
 import { img } from '../lib/images'
-import { CheckIcon, PlayIcon } from './icons'
+import { Icon, IconButton } from './Icon'
 import { WatchlistAction } from './watchlists/WatchlistButton'
 import { useNow } from './useNow'
+import { FactText } from './Marks'
 
 type BrowseItem = components['schemas']['BrowseItem']
 
@@ -94,7 +95,7 @@ function PeekCard({ item, anchor, onEnter, onLeave, onClose }: { item: BrowseIte
     if (file)
       play = (
         <Link to="/play/$fileId" params={{ fileId: String(file.id) }} search={{ title: item.title, back: `/movies/${item.id}` }} onClick={onClose} className="btn btn-primary btn-sm min-h-9">
-          <PlayIcon size={15} />
+          <Icon name="play" size={15} />
           {movie.data?.watch && movie.data.watch.positionMs > 0 && !movie.data.watch.completed ? 'Resume' : 'Play'}
         </Link>
       )
@@ -109,7 +110,7 @@ function PeekCard({ item, anchor, onEnter, onLeave, onClose }: { item: BrowseIte
           onClick={onClose}
           className="btn btn-primary btn-sm min-h-9"
         >
-          <PlayIcon size={15} />
+          <Icon name="play" size={15} />
           {`S${next.seasonNumber} E${next.episodeNumber}`}
         </Link>
       )
@@ -134,7 +135,7 @@ function PeekCard({ item, anchor, onEnter, onLeave, onClose }: { item: BrowseIte
         {facts.length > 0 && (
           <p className="meta -mt-1.5 text-[13px]">
             {facts.map((f) => (
-              <span key={f}>{f}</span>
+              <span key={factKey(f)}><FactText fact={f} /></span>
             ))}
           </p>
         )}
@@ -143,16 +144,14 @@ function PeekCard({ item, anchor, onEnter, onLeave, onClose }: { item: BrowseIte
           {play}
           {!!item.tmdbId && <WatchlistAction target={target} title={item.title} watchlisted={item.watchlisted} className="[&>button]:size-9 [&>button]:min-h-0 [&>button]:rounded-[7px] [&>button]:px-0 [&>button>span]:hidden" />}
           {item.kind === 'movie' && (
-            <button
-              type="button"
+            <IconButton
               aria-pressed={!!item.watched}
-              aria-label={item.watched ? `Mark ${item.title} unwatched` : `Mark ${item.title} watched`}
-              title={item.watched ? 'Watched' : 'Mark watched'}
+              label={item.watched ? `Mark ${item.title} unwatched` : `Mark ${item.title} watched`}
               onClick={() => mark.mutate({ type: 'movie', id: item.id, watched: !item.watched })}
               className={`ib ib-sm size-9 ${item.watched ? 'text-accent' : ''}`}
-            >
-              <CheckIcon size={16} />
-            </button>
+              icon="watched"
+              size={16}
+            />
           )}
           {ends && <span className="ml-auto text-xs text-dim">{ends}</span>}
         </div>

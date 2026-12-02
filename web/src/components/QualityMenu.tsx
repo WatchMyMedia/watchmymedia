@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { AUTO, autoNow, stepName, type Quality } from '../lib/quality'
+import { Icon } from './Icon'
 
 /**
  * The player's quality menu: a button that opens the list above it, with
@@ -109,6 +110,7 @@ export function QualityMenu({
             : `inline-flex ${tall ? 'min-h-11 px-3' : 'min-h-[36px] px-2.5'} items-center gap-1.5 whitespace-nowrap rounded-md border bg-black/60 text-sm ${open ? 'border-accent' : 'border-white/20'}`
         }
       >
+        <Icon name="sliders" size={15} />
         {!chip && <span className="sr-only">Quality: </span>}
         {chip && value.id === AUTO && autoStep ? (
           <>
@@ -117,9 +119,6 @@ export function QualityMenu({
         ) : (
           value.label
         )}
-        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="m6 9 6 6 6-6" />
-        </svg>
       </button>
       {open && (
         <div
@@ -151,9 +150,7 @@ export function QualityMenu({
               >
                 <span className="grid h-5 w-4 shrink-0 place-items-center text-accent">
                   {on && (
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="m5 12 5 5 9-10" />
-                    </svg>
+                    <Icon name="check" size={14} strokeWidth={3} />
                   )}
                 </span>
                 <span className="flex min-w-0 flex-col gap-0.5">

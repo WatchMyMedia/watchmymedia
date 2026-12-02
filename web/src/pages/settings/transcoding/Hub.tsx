@@ -13,6 +13,7 @@ import { softwareEncoderNote } from '../../../lib/transcoder'
 import { deleteThumbnailsWords, encoderLabel, encoderLine, encoderTest, fallbackBanner, gpuName, testedAt, uploadTitle } from '../../../lib/transcodingSettings'
 import { currentTitle, filesLine, percentDone, pollInterval, thumbnailCopy, thumbnailState } from '../../../lib/trickplay'
 import { hardwarePoll } from './shared'
+import { DoneTick } from '../../../components/Icon'
 
 type Settings = components['schemas']['Settings']
 
@@ -202,7 +203,7 @@ function ThumbnailsSection() {
           detail={`${formatBytes(s.bytes)}${s.failed > 0 ? ` · ${plural(s.failed, 'file')} couldn’t be made` : ''}. ${s.enabled ? 'They’re made again if the switch is on.' : 'Nothing is made again while the switch is off.'} They aren’t in backups.`}
           control={<Button small variant="danger" disabled={s.bytes === 0} onClick={() => { remove.reset(); setAsking(true) }}>Delete…</Button>}
         >
-          {deleted && <p role="status" className="settings-fade mt-1 text-sm text-emerald-300">✓ Deleted. Freed {deleted}.</p>}
+          {deleted && <p role="status" className="settings-fade mt-1 text-sm text-emerald-300"><DoneTick />Deleted. Freed {deleted}.</p>}
         </ItemRow>
       </Card>
       {asking && (

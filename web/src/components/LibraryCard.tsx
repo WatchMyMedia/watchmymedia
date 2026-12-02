@@ -3,10 +3,11 @@ import { CardLine, CardPicture, CardTitle } from './CardParts'
 import { Poster } from './Poster'
 import { CardFlag, CardProgress, PosterCard, WatchedTick, type BrowseItem } from './PosterCard'
 import { posterLinks } from '../lib/cardLinks'
-import { movieLine, scoreWords, showStatusWords } from '../lib/cardFacts'
+import { movieLine, showStatusWords } from '../lib/cardFacts'
 import { addedWords, leftToWatch, newFlag, showCardLine, youWords } from '../lib/browsePrefs'
 import { formatDate, formatRuntime, formatBytes } from '../lib/format'
 import { useNow } from './useNow'
+import { Score } from './Marks'
 
 /**
  * A title in a library's grid: the poster with New ("2 new" for a show's new
@@ -104,7 +105,7 @@ function ListRow({ item, columns, type }: { item: BrowseItem; columns: { quality
           <span className={`${cell} w-[84px] max-sm:w-[68px]`}>{item.runtimeMin ? formatRuntime(item.runtimeMin) : '—'}</span>
           <span className={`${cell} w-16 max-md:hidden`}>{item.contentRating || '—'}</span>
           <span className={`${cell} w-[190px] max-lg:hidden`}>{item.genres.slice(0, 2).join(', ') || '—'}</span>
-          <span className={`${cell} w-14 max-md:hidden`}>{scoreWords(item.rating) || '—'}</span>
+          <span className={`${cell} w-14 max-md:hidden`}>{item.rating ? <Score value={item.rating} size={12} /> : '—'}</span>
           <span className={`${cell} w-[110px] max-md:hidden`}>{addedWords(item.addedAt, now) || '—'}</span>
         </>
       )}
@@ -114,7 +115,7 @@ function ListRow({ item, columns, type }: { item: BrowseItem; columns: { quality
           <span className={`${cellBase} w-[130px] max-sm:w-[96px] ${left?.left ? 'text-neutral-100' : 'text-neutral-400'}`}>{left?.text ?? '—'}</span>
           <span className={`${cell} w-[170px] max-sm:hidden`}>{showStatusWords(item) || '—'}</span>
           <span className={`${cell} w-[120px] max-md:hidden`}>{item.lastAirDate ? formatDate(item.lastAirDate) : '—'}</span>
-          <span className={`${cell} w-14 max-md:hidden`}>{scoreWords(item.rating) || '—'}</span>
+          <span className={`${cell} w-14 max-md:hidden`}>{item.rating ? <Score value={item.rating} size={12} /> : '—'}</span>
         </>
       )}
       {item.kind === 'unmatched' && <span className={`${cell} w-[170px] text-warn`}>{item.subtitle}</span>}

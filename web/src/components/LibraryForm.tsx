@@ -8,6 +8,7 @@ import { FolderPicker } from './FolderPicker'
 import { packageFolderAccess } from '../lib/packageInstall'
 import { folderCheckCount, folderLayoutWarning, libraryLabel } from '../lib/setupRules'
 import type { components } from '../api/schema'
+import { Icon } from './Icon'
 
 type PathCheck = components['schemas']['PathCheck']
 
@@ -129,10 +130,7 @@ export function LibraryForm({
       {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
       {note && (
         <p className="flex items-start gap-2 text-sm text-neutral-300">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 8v5M12 16.5v.01" />
-          </svg>
+          <Icon name="info" size={16} className="mt-0.5 shrink-0" />
           <span>{note}</span>
         </p>
       )}

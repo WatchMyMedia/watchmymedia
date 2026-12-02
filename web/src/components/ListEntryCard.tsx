@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { movieLine } from '../lib/cardFacts'
 import { entryView, type MediaListEntry } from '../lib/mediaLists'
-import { PlusIcon } from './icons'
+import { Icon } from './Icon'
 import { Poster } from './Poster'
 import { PosterCard, RankBadge } from './PosterCard'
 
@@ -47,7 +47,7 @@ export function ListEntryCard({ entry, rank, onRequest, actions }: { entry: Medi
         <span className="mt-2 flex flex-wrap items-center gap-1.5">
           {view.request ? (
             <button type="button" onClick={onRequest} aria-label={`Request ${entry.title}`} className="btn btn-sm flex-1 max-md:min-h-11">
-              <PlusIcon size={14} />
+              <Icon name="plus" size={14} />
               Request
             </button>
           ) : (
@@ -57,13 +57,5 @@ export function ListEntryCard({ entry, rank, onRequest, actions }: { entry: Medi
         </span>
       )}
     </>
-  )
-}
-
-export function Icon({ d, size = 16 }: { d: string; size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={d} />
-    </svg>
   )
 }

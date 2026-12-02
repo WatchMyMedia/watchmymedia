@@ -3,6 +3,8 @@ import { Link } from '@tanstack/react-router'
 import { historyQuery } from '../../api/activity'
 import { useAuth } from '../../authContext'
 import { relativeTime } from '../../lib/format'
+import { PageChevron } from '../Icon'
+import { WatchedMark } from '../Marks'
 
 /**
  * The detail page's History card: who watched this and when (admins see
@@ -19,7 +21,8 @@ export function HistoryCard({ movie, show }: { movie?: number; show?: number }) 
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">{admin ? 'History' : 'Your history'}</h3>
         <Link to="/activity/history" search={movie ? { movie } : { show }} className="text-xs text-neutral-400 hover:text-neutral-100">
-          {page.total > page.items.length ? `All ${page.total.toLocaleString()}${page.totalCapped ? '+' : ''} ›` : 'Details ›'}
+          {page.total > page.items.length ? `All ${page.total.toLocaleString()}${page.totalCapped ? '+' : ''}` : 'Details'}
+          <PageChevron size={13} />
         </Link>
       </div>
       <ul className="mt-2 space-y-1.5 text-sm">
@@ -35,7 +38,7 @@ export function HistoryCard({ movie, show }: { movie?: number; show?: number }) 
               </span>
               <span className="shrink-0 text-neutral-500">
                 {admin || ep ? `${relativeTime(r.startedAt)} · ` : ''}
-                {r.completed ? '✓' : `${r.percent}%`}
+                {r.completed ? <WatchedMark size={14} className="inline-block align-[-0.15em]" /> : `${r.percent}%`}
               </span>
             </li>
           )

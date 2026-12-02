@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { IconButton } from './Icon'
 
 /**
  * A modal over the page: closes on Escape, on a click outside, and with ✕.
@@ -54,9 +55,7 @@ export function Dialog({ title, subtitle, onClose, children, width = 'max-w-xl',
             </h2>
             {subtitle && <p className="mt-1 text-sm text-neutral-400">{subtitle}</p>}
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="min-h-[44px] min-w-[44px] rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100">
-            ✕
-          </button>
+          <IconButton label="Close" icon="close" onClick={onClose} tip="below-end" className="grid min-h-[44px] min-w-[44px] place-items-center rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100" />
         </div>
         {drawer ? <div className="min-h-0 flex-1 overflow-y-auto">{children}</div> : children}
         {footer}

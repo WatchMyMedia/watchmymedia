@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { movieQuery } from '../api/queries'
 import { Poster } from '../components/Poster'
-import { ArrowLeftIcon, PlayIcon } from '../components/icons'
+import { Icon, OpensElsewhere, Tip } from '../components/Icon'
 import { formatRuntime } from '../lib/format'
 import { clock } from '../lib/clock'
 import { otherTrailers, trailerLine } from '../lib/trailerList'
@@ -131,8 +131,9 @@ export function TrailerPage({ movieId }: { movieId: number }) {
   return (
     <div className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-black text-white md:overflow-hidden">
       <header className="flex h-16 flex-none items-center gap-3.5 px-3 md:h-[76px] md:px-7">
-        <Link {...backLink} aria-label={m ? `Back to ${m.title}` : 'Back'} className="grid size-12 shrink-0 place-items-center rounded-full text-neutral-100 hover:bg-white/15">
-          <ArrowLeftIcon size={22} />
+        <Link {...backLink} aria-label={m ? `Back to ${m.title}` : 'Back'} className="tip-host grid size-12 shrink-0 place-items-center rounded-full text-neutral-100 hover:bg-white/15">
+          <Icon name="arrow-left" size={22} />
+          <Tip place="below-start">{m ? `Back to ${m.title}` : 'Back'}</Tip>
         </Link>
         <div className="flex min-w-0 flex-col leading-tight">
           {label && <span className="truncate text-[13.5px] text-neutral-300">{label}</span>}
@@ -175,7 +176,8 @@ export function TrailerPage({ movieId }: { movieId: number }) {
             <Notice title="This trailer can’t play here">
               <p className="text-sm text-neutral-400 md:text-[15px]">Its owner only lets it play on YouTube.</p>
               <a href={watchUrl(shown.key)} target="_blank" rel="noreferrer" className={secondary}>
-                Watch on YouTube ↗<span className="sr-only"> (opens in a new tab)</span>
+                Watch on YouTube
+                <OpensElsewhere />
               </a>
             </Notice>
           )}
@@ -225,7 +227,8 @@ export function TrailerPage({ movieId }: { movieId: number }) {
           )}
           {shown && (
             <a href={watchUrl(shown.key)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 self-start text-[13.5px] text-neutral-300 hover:text-accent">
-              Watch on YouTube ↗<span className="sr-only"> (opens in a new tab)</span>
+              Watch on YouTube
+              <OpensElsewhere />
             </a>
           )}
           {m && (
@@ -242,7 +245,7 @@ export function TrailerPage({ movieId }: { movieId: number }) {
               </div>
               {file && (
                 <Link to="/play/$fileId" params={{ fileId: String(file.id) }} search={{ title: m.title, back: `/movies/${movieId}` }} className="btn btn-primary btn-lg">
-                  <PlayIcon />
+                  <Icon name="play" />
                   Play the movie
                 </Link>
               )}
@@ -259,7 +262,7 @@ export function TrailerPage({ movieId }: { movieId: number }) {
 function TrailerTile({ length }: { length?: string }) {
   return (
     <span className="relative grid aspect-video w-28 shrink-0 place-items-center rounded-md bg-surface-2 text-neutral-400 ring-1 ring-inset ring-white/[.07]">
-      <PlayIcon size={18} />
+      <Icon name="play" size={18} />
       {length && <span className="absolute bottom-1.5 right-1.5 rounded-[5px] bg-ground/80 px-[5px] py-px text-[11px] font-bold text-neutral-100">{length}</span>}
     </span>
   )

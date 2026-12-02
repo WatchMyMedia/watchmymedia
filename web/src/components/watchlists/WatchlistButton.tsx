@@ -1,6 +1,7 @@
 import type { WatchlistTarget } from '../../api/watchlists'
 import { BookmarkIcon, WithPicker } from './WatchlistPicker'
 import { useWatchlistToggle } from './useWatchlistToggle'
+import { Tip } from '../Icon'
 
 /**
  * Watchlist on a movie's or a show's page: a toggle with a bookmark that
@@ -44,11 +45,12 @@ export function WatchlistAction({ target, title, watchlisted, compact = true, cl
         aria-expanded={w.picker ? w.open : undefined}
         aria-label={`${w.label}: ${title}`}
         onClick={() => void w.press()}
-        className={`inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md border bg-surface px-3 text-[13px] font-semibold hover:border-accent hover:text-accent max-sm:min-h-11 ${compact ? 'max-sm:w-11 max-sm:px-0' : ''} ${w.open ? 'border-accent' : 'border-line-2'}`}
+        className={`${compact ? 'tip-host ' : ''}inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md border bg-surface px-3 text-[13px] font-semibold hover:border-accent hover:text-accent max-sm:min-h-11 ${compact ? 'max-sm:w-11 max-sm:px-0' : ''} ${w.open ? 'border-accent' : 'border-line-2'}`}
       >
         <BookmarkIcon filled={w.saved} size={14} />
-        {/* A narrow card at phone width has room for the bookmark alone; the button's name says the rest. */}
+        {/* A narrow card at phone width has room for the bookmark alone; the button's name says the rest, and shows on focus. */}
         <span className={compact ? 'max-sm:hidden' : ''}>{w.label}</span>
+        {compact && <Tip place="below-start" className="sm:hidden">{w.label}</Tip>}
       </button>
     </WithPicker>
   )

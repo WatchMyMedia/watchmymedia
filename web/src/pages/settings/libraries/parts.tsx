@@ -3,6 +3,7 @@ import { HrefLink, Message } from '../../../components/settings/Frame'
 import { settingsHref } from '../../../lib/settingsRoutes'
 import type { Refusal } from '../../../lib/librariesSettings'
 import { markPaths } from '../../../lib/libraryFolders'
+import { Icon } from '../../../components/Icon'
 
 const look = {
   primary: 'btn-primary font-semibold',
@@ -42,13 +43,7 @@ export function RefusalMessage({ refusal, actions, focus }: { refusal: Refusal; 
 
 /** Six dots: the mark of something a pointer can drag. */
 export function GripIcon({ className = '' }: { className?: string }) {
-  return (
-    <svg width="10" height="15" viewBox="0 0 14 20" fill="currentColor" aria-hidden="true" className={`shrink-0 ${className}`}>
-      <circle cx="4" cy="4" r="1.6" /><circle cx="10" cy="4" r="1.6" />
-      <circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" />
-      <circle cx="4" cy="16" r="1.6" /><circle cx="10" cy="16" r="1.6" />
-    </svg>
-  )
+  return <Icon name="grip" size={16} className={`shrink-0 ${className}`} />
 }
 
 /** A sentence with the folders it names drawn in the fixed-width face. Everything is text: a path is never markup. */

@@ -7,9 +7,8 @@ import {
   castChannel, castSnapshot, driveCastChannel, goLiveCast, noteCastInput, playOrPause, send, stepCastChannel, stopCastMedia, stopCasting,
   switchCastChannel, useCast, whenCast,
 } from '../cast/sender'
-import { CastButton, CastIcon, PlayPauseIcon } from '../components/Cast'
+import { CastButton, CastIcon } from '../components/Cast'
 import { QualityMenu } from '../components/QualityMenu'
-import { LiveBadge } from '../components/liveTV/LiveBadge'
 import { ChannelBanner, MiniGuideRow } from '../components/liveTV/LiveGuide'
 import type { LiveTVController } from '../lib/liveTVController'
 import { nowAndNext, showListings, timeOfDay } from '../lib/liveGuide'
@@ -18,6 +17,8 @@ import { liveQuality, nextLiveChannel, saveLiveQuality, savedLiveQuality } from 
 import {
   AT_LIVE_SECONDS, LIVE_CAST_QUALITIES, behindLive, behindText, liveRemoteAction, livePosition, liveRemoteView, remoteCard, remoteChannel, type RemoteCard,
 } from '../lib/liveCast'
+import { Icon, IconButton, Tip } from '../components/Icon'
+import { LiveMark } from '../components/Marks'
 
 const control = 'inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-white/20 bg-black/60 px-3 text-sm text-white hover:bg-white/10 disabled:opacity-40'
 const square = 'grid min-h-11 min-w-11 place-items-center rounded-md bg-white/10 px-3 text-white hover:bg-white/20 disabled:opacity-40'
@@ -139,12 +140,12 @@ export function LiveRemote({ channelId, controller, onLocal }: Props) {
 
   return <div className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-ground text-white" onPointerDown={noteCastInput}>
     <header className="relative z-30 flex shrink-0 items-center gap-2.5 bg-gradient-to-b from-black/80 to-transparent p-3 sm:gap-4 sm:p-4">
-      <Link to="/live-tv" aria-label="Back to the guide" className={`${control} min-w-11`}><span aria-hidden="true">‹</span><span className="hidden sm:inline">Guide</span></Link>
+      <Link to="/live-tv" aria-label="Back to the guide" className={`tip-host ${control} min-w-11`}><Icon name="arrow-left" size={18} /><span className="hidden sm:inline">Guide</span><Tip place="below-start" className="sm:hidden">Back to the guide</Tip></Link>
       <div className="flex min-w-0 flex-1 items-center gap-2 text-[15px] sm:gap-2.5 sm:text-sm">
         <span className="shrink-0 font-bold tabular-nums">{channel.number}</span>
         <span className="truncate">{channel.name}</span>
         {onNow && <span className="hidden min-w-0 truncate text-white/70 sm:inline">· {onNow.title}</span>}
-        {view.kind === 'playing' && <span className="shrink-0"><LiveBadge behind={!atLive} /></span>}
+        {view.kind === 'playing' && <span className="shrink-0"><LiveMark behind={!atLive} /></span>}
       </div>
       <CastButton variant="player" />
     </header>
@@ -171,20 +172,20 @@ export function LiveRemote({ channelId, controller, onLocal }: Props) {
         <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${view.kind === 'playing' ? livePosition(atLive ? 0 : Math.max(behind, 1), caps.data?.bufferSeconds ?? 60) : 100}%` }} />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2 sm:gap-3">
-        <button type="button" className={square} disabled={view.kind !== 'playing'} onClick={playOrPause} aria-label={paused ? `Play on ${device}` : `Pause on ${device}`}><PlayPauseIcon paused={paused} size={18} /></button>
+        <IconButton className={square} disabled={view.kind !== 'playing'} onClick={playOrPause} label={paused ? `Play on ${device}` : `Pause on ${device}`} icon={paused ? 'play' : 'pause'} size={18} tip="above-start" />
         {view.kind === 'playing' && (atLive
-          ? <span className="inline-flex items-center gap-2 text-sm font-semibold tracking-wide"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-red-500" />LIVE</span>
+          ? <LiveMark />
           : <span className="flex items-center gap-2 sm:flex-row-reverse sm:gap-3">
-            <button type="button" className={control} onClick={goLiveCast}><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-red-500" />Go live</button>
+            <button type="button" className={control} onClick={goLiveCast}><Icon name="next" size={16} />Go live</button>
             <span className="text-sm tabular-nums text-white/75">{paused && behind === 0 ? 'Paused' : behindText(behind)}</span>
           </span>)}
         <div className="ml-auto flex items-center gap-1.5 sm:ml-3">
-          <button type="button" className={square} onClick={() => step(-1)} aria-label={prev ? `Previous channel, ${prev.number} ${prev.name}` : 'Previous channel'}><Chevron down /></button>
+          <IconButton className={square} onClick={() => step(-1)} label={prev ? `Channel down: ${prev.number} ${prev.name}` : 'Channel down'} icon="chev-down" size={18} tip="above" />
           <span className="hidden text-sm text-white/70 sm:inline">Ch</span>
-          <button type="button" className={square} onClick={() => step(1)} aria-label={next ? `Next channel, ${next.number} ${next.name}` : 'Next channel'}><Chevron /></button>
+          <IconButton className={square} onClick={() => step(1)} label={next ? `Channel up: ${next.number} ${next.name}` : 'Channel up'} icon="chev-up" size={18} tip="above-end" />
         </div>
         <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
-          <button ref={listButton} type="button" aria-expanded={list} aria-controls="live-cast-channels" onClick={() => setList((open) => !open)} className={list ? control.replace('border-white/20', 'border-accent') : control}><GridIcon />Channels</button>
+          <button ref={listButton} type="button" aria-expanded={list} aria-controls="live-cast-channels" onClick={() => setList((open) => !open)} className={list ? control.replace('border-white/20', 'border-accent') : control}><Icon name="guide" size={16} />Guide</button>
           <QualityMenu tall value={quality} options={qualityOptions} heading="Quality on the TV" sub={(q) => (q.id === 'auto' ? `Now ${r?.autoStep === 'original' ? 'Original' : r?.autoStep ? `${r.autoStep}p` : 'adapting'}` : q.id === '1080' ? 'Live TV default' : undefined)}
             note="Automatic can change quality without retuning. Choosing another ceiling starts the channel at live."
             onPick={(q) => { saveLiveQuality(liveQuality(q.id)); void send({ type: 'quality', id: q.id }) }} />
@@ -204,7 +205,7 @@ function Card({ card: c, number, busy, onRetry, onLocal }: { card: RemoteCard; n
   return <section role="alert" aria-labelledby="live-cast-card" className="flex w-full max-w-lg flex-col gap-3.5 rounded-xl border border-line-2 bg-surface/95 p-5 sm:p-6">
     <div className="flex items-start gap-3.5">
       <span aria-hidden="true" className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${c.gold ? 'bg-accent/10 text-accent' : 'bg-warn/10 text-warn'}`}>
-        {c.castIcon ? <CastIcon size={20} /> : <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 2 20h20L12 3z" /><path d="M12 10v4M12 17h.01" /></svg>}
+        {c.castIcon ? <CastIcon size={20} /> : <Icon name="warning" size={20} />}
       </span>
       <div className="min-w-0 flex-1 space-y-1.5">
         <h2 id="live-cast-card" className="text-xl font-semibold leading-snug">{c.title}</h2>
@@ -229,7 +230,7 @@ function ChannelList({ panel, channels, current, listings, now, device, onPick, 
     <header className="flex shrink-0 items-center gap-2 bg-surface py-2 pl-4 pr-2">
       <div className="min-w-0"><h2 className="font-semibold">{listings ? `On now · ${timeOfDay(now)}` : 'Channels'}</h2><p className="text-xs text-neutral-400">Changes the channel on {device}</p></div>
       <Link to="/live-tv" className="ml-auto inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-2 text-sm text-neutral-300 underline">Full guide</Link>
-      <button type="button" onClick={onClose} aria-label="Close channels" className={square}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+      <IconButton onClick={onClose} label="Close channels" icon="close" size={16} tip="below-end" className={square} />
     </header>
     <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto pb-4 sm:pb-0">{channels.map((item) => <li key={item.id}>
       <button type="button" disabled={!item.available} aria-current={item.id === current ? 'true' : undefined} onClick={() => onPick(item)} className={`flex min-h-16 w-full items-center gap-4 px-4 text-left hover:bg-surface-2 disabled:opacity-40 ${item.id === current ? 'bg-surface-2 ring-2 ring-inset ring-accent' : ''}`}>
@@ -237,12 +238,4 @@ function ChannelList({ panel, channels, current, listings, now, device, onPick, 
       </button>
     </li>)}</ul>
   </section>
-}
-
-function Chevron({ down }: { down?: boolean }) {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={down ? 'm6 9 6 6 6-6' : 'm18 15-6-6-6 6'} /></svg>
-}
-
-function GridIcon() {
-  return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M3 5h18v14H3z" /><path d="M3 10h18M9 10v9" /></svg>
 }

@@ -93,6 +93,49 @@ body {
   .ib-lg {
     @apply size-12 rounded-[10px];
   }
+  /* A picture-only control's name (Tip and IconButton in components/Icon.tsx),
+     shown beside it on hover and on keyboard focus; screen readers read the
+     control's own name. */
+  .tip-host {
+    position: relative;
+  }
+  .tip {
+    @apply pointer-events-none absolute z-50 whitespace-nowrap rounded-md bg-neutral-100 px-[9px] py-1 text-[12.5px] font-semibold leading-snug text-ground opacity-0 shadow-[0_6px_18px_rgba(0,0,0,.45)] transition-opacity duration-100;
+  }
+  .tip-below,
+  .tip-below-start,
+  .tip-below-end {
+    top: calc(100% + 8px);
+  }
+  .tip-above,
+  .tip-above-start,
+  .tip-above-end {
+    bottom: calc(100% + 8px);
+  }
+  .tip-below,
+  .tip-above {
+    left: 50%;
+    translate: -50% 0;
+  }
+  .tip-below-start,
+  .tip-above-start {
+    left: 0;
+  }
+  .tip-below-end,
+  .tip-above-end {
+    right: 0;
+  }
+  @media (hover: hover) {
+    .tip-host:hover > .tip {
+      @apply opacity-100 delay-300;
+    }
+  }
+  .tip-host:focus-visible > .tip {
+    @apply opacity-100;
+  }
+  .tip-host[aria-expanded='true'] > .tip {
+    @apply opacity-0;
+  }
   /* Primary action: burgundy with white text (13.6:1). */
   .btn-primary {
     @apply border border-brand-line bg-brand text-white transition-colors;
@@ -272,7 +315,7 @@ body {
     @apply text-[13px] text-neutral-400;
   }
   .rowh .more {
-    @apply ml-auto whitespace-nowrap text-[13px] text-neutral-400 hover:text-accent;
+    @apply ml-auto inline-flex items-center whitespace-nowrap text-[13px] text-neutral-400 hover:text-accent;
   }
 
   /* A table of facts: a heading row, then rows split by a line. */

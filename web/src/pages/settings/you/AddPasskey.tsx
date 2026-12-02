@@ -14,6 +14,7 @@ import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { ADD_PASSKEY_STEPS, addConfirmed, cantUseHere, createAgain, resolveAddPasskeyStep } from '../../../lib/youSettings'
 import { CantUseHere } from './CantUseHere'
 import { clearAddPasskey, noteMade, noteNamed, useAddPasskey } from './passkeyStore'
+import { Icon } from '../../../components/Icon'
 
 const crumbs = settingsCrumbs('account', { label: 'Add a passkey' })
 const stepHref = (key?: string) => settingsHref('account', 'passkeys', 'add', key)
@@ -256,7 +257,7 @@ function AddedStep() {
       finished="ok"
       title="Passkey added"
       lede={`${made.name} · ${made.synced ? 'synced' : 'on one device'} · works at ${made.site}.`}
-      extra={<Button onClick={() => { clearAddPasskey(); go(stepHref()) }} className="flex-1 sm:flex-none">Add another</Button>}
+      extra={<Button onClick={() => { clearAddPasskey(); go(stepHref()) }} className="flex-1 sm:flex-none"><Icon name="plus" size={16} />Add another</Button>}
       next={{ label: 'Back to Account & devices', href: settingsHref('account') }}
     >
       <Outcome

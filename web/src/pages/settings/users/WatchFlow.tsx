@@ -19,6 +19,7 @@ import { possessive } from '../../../lib/usersSettings'
 import { usePeople } from './data'
 import { changeSetup, closeSetup, notePerson, openSetup, passStep, setupSaved, useSetup } from './watchStore'
 import { ChoiceCounts, Kept, Path, Rating, Ratings, RatingsAnd, Tally, TitleLine } from './WatchParts'
+import { Icon } from '../../../components/Icon'
 
 type Person = { id: number; name: string; isAdmin: boolean }
 
@@ -249,7 +250,7 @@ function ReviewStep({ person, state, setup, common, back, leave, check }: {
         </Card>
         {problems.map((p) => (
           <Message key={p.title} tone={p.step === 'folders' ? 'err' : 'warn'} title={p.title} className="mt-4"
-            actions={p.step && <HrefLink href={common.stepHref(p.step)} className="inline-flex min-h-[36px] items-center rounded-md border border-line-2 px-3 text-sm">← {p.step === 'folders' ? 'Folders' : 'Titles'}</HrefLink>}>
+            actions={p.step && <HrefLink href={common.stepHref(p.step)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-line-2 px-3 text-sm"><Icon name="arrow-left" size={16} />{p.step === 'folders' ? 'Folders' : 'Titles'}</HrefLink>}>
             {p.text}
           </Message>
         ))}
@@ -791,7 +792,7 @@ function TitlesBody({ name, draft, check, onRule, busy, toQuality }: {
       </div>
       {stuck.map((t) => (
         <Message key={`${t.type}-${t.tmdbId}`} tone="warn" className="mt-4 max-w-3xl" title={`${t.title ?? 'A title'} has no file within ${possessive(name)} folders and quality`}
-          actions={<HrefLink href={toQuality} className="inline-flex min-h-[36px] items-center rounded-md border border-line-2 px-3 text-sm">← Quality</HrefLink>}>
+          actions={<HrefLink href={toQuality} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-line-2 px-3 text-sm"><Icon name="arrow-left" size={16} />Quality</HrefLink>}>
           Allowing it by name won’t show it: a name wins over the rating, not over folders or quality. Let titles only above {possessive(name)} quality play converted, tick its folder, or leave it hidden.
         </Message>
       ))}

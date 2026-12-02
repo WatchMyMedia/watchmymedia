@@ -2,6 +2,9 @@ import type { components } from '../api/schema'
 import { formatDate, formatRuntime } from './format'
 import { leftWords } from './endTime'
 import { episodePath } from './showPage'
+import { scoreFact, type Fact } from './score'
+
+export { factKey, scoreFact, scoreText, type Fact } from './score'
 
 type BrowseItem = components['schemas']['BrowseItem']
 type ContinueItem = components['schemas']['ContinueItem']
@@ -14,11 +17,6 @@ type ContinueItem = components['schemas']['ContinueItem']
 /** "2025 · 1 h 58 min"; the year alone without a runtime. */
 export function movieLine(item: Pick<BrowseItem, 'year' | 'runtimeMin'>): string {
   return [item.year ? String(item.year) : '', item.runtimeMin ? formatRuntime(item.runtimeMin) : ''].filter(Boolean).join(' · ')
-}
-
-/** "★ 7.2", or empty for no score. */
-export function scoreWords(rating?: number): string {
-  return rating && rating > 0 ? `★ ${rating.toFixed(1)}` : ''
 }
 
 /** A show's state for a card or a header: "Next episode Dec 1", "Ended", "Returning". */
@@ -49,9 +47,9 @@ export function shortDate(iso: string, now = Date.now()): string {
 }
 
 /** The hover card's facts: year, length, content rating and score. Episodes and seasons are the show's page's. */
-export function peekFacts(item: Pick<BrowseItem, 'kind' | 'year' | 'runtimeMin' | 'contentRating' | 'rating' | 'episodeCount'>): string[] {
+export function peekFacts(item: Pick<BrowseItem, 'kind' | 'year' | 'runtimeMin' | 'contentRating' | 'rating' | 'episodeCount'>): Fact[] {
   const length = item.kind === 'movie' ? (item.runtimeMin ? formatRuntime(item.runtimeMin) : '') : item.episodeCount ? `${item.episodeCount} ${item.episodeCount === 1 ? 'episode' : 'episodes'}` : ''
-  return [item.year ? String(item.year) : '', length, item.contentRating ?? '', scoreWords(item.rating)].filter(Boolean)
+  return [item.year ? String(item.year) : '', length, item.contentRating ?? '', scoreFact(item.rating)].filter(Boolean)
 }
 
 /** The words on a Continue watching card, from the server's title and "S03E07 The Long Dark" subtitle. */

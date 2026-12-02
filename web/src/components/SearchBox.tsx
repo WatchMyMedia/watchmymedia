@@ -5,6 +5,7 @@ import { searchQuery } from '../api/queries'
 import { seCode } from '../lib/format'
 import { matchRank, moveActive, suggestions, SUGGEST_DELAY_MS, SUGGEST_MIN_CHARS, type Suggestion } from '../lib/searchSuggestions'
 import { Poster } from './Poster'
+import { Icon } from './Icon'
 
 function useDebounced<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value)
@@ -93,10 +94,7 @@ export function SearchBox({ initial = '', liveTV = false }: { initial?: string; 
         void navigate({ to: '/search', search: { q: typed } })
       }}
     >
-      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="shrink-0">
-        <circle cx="8.5" cy="8.5" r="5.5" />
-        <path d="m13 13 4.5 4.5" />
-      </svg>
+      <Icon name="search" size={17} className="shrink-0" />
       <input
         ref={input}
         type="search"
@@ -161,10 +159,7 @@ export function SearchBox({ initial = '', liveTV = false }: { initial?: string; 
               className={`${rowClass(active === rows.length)} ${rows.length > 0 ? 'mt-1 border-t border-line' : ''}`}
             >
               <span className="grid w-8 shrink-0 place-items-center text-neutral-400">
-                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                  <circle cx="8.5" cy="8.5" r="5.5" />
-                  <path d="m13 13 4.5 4.5" />
-                </svg>
+                <Icon name="search" size={16} />
               </span>
               <span className="min-w-0 truncate">
                 Search for “{typed}”

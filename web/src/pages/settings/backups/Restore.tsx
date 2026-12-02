@@ -6,6 +6,7 @@ import { Button, Card, HubPage, LoadingRows, Message } from '../../../components
 import { errorText } from '../../../components/settings/hooks'
 import { restoreSteps } from '../../../lib/backupSettings'
 import { settingsCrumbs } from '../../../lib/settingsRoutes'
+import { DoneTick } from '../../../components/Icon'
 
 const crumbs = settingsCrumbs('backups', { label: 'Restore from a backup' })
 
@@ -34,7 +35,7 @@ export function RestorePage() {
         <>
           <Message tone="warn" title="Before you start" actions={<Button small guarded busy={download.isPending} busyLabel="Preparing…" onClick={() => download.mutate()}>Download a backup first</Button>}>
             Download a backup of how things are now, in case you want to come back to it.
-            {download.isSuccess && <span className="mt-1 block text-emerald-300">✓ Your browser is downloading it.</span>}
+            {download.isSuccess && <span className="mt-1 block text-emerald-300"><DoneTick />Your browser is downloading it.</span>}
             {download.isError && visibleConfirmationError(download.error) && <span role="alert" className="mt-1 block text-red-300">Couldn’t start the download. {errorText(download.error)}</span>}
           </Message>
           <Card>

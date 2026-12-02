@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router'
 import { liveTVChannelsQuery } from '../../api/queries'
 import { onNowCards, type OnNowCard } from '../../lib/onNow'
 import { useNow } from '../useNow'
+import { PageChevron } from '../Icon'
 
 /** How many channels Home's On now row shows; the guide has the rest. */
 const SHOWN = 12
@@ -25,7 +26,8 @@ export function OnNowRow({ title = 'On now' }: { title?: string }) {
         <h2 id="h-on-now">{title}</h2>
         <span className="note">{today}</span>
         <Link to="/live-tv" className="more">
-          Guide ›
+          Guide
+          <PageChevron />
         </Link>
       </div>
       <div className="scrollbar-hide -mx-1 mt-3.5 flex gap-3 overflow-x-auto px-1 pb-1.5 pt-1 md:gap-4">

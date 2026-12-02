@@ -13,7 +13,7 @@ import { Poster } from '../components/Poster'
 import { BackLink, DetailsPanel, FactsLine, PeopleRow, TitleBand, WatchedHere } from '../components/TitleParts'
 import { usePlans } from '../components/usePlans'
 import { TrackChoices, VersionChoice, VersionsFileDetails, type TrackChoice } from '../components/TitleFiles'
-import { CheckIcon, PlayIcon } from '../components/icons'
+import { Icon, OpensElsewhere } from '../components/Icon'
 import { useNow } from '../components/useNow'
 import { formatDate, formatRuntime, relativeTime } from '../lib/format'
 import { endsAt, leftAndEnds, percentWatched } from '../lib/endTime'
@@ -24,7 +24,7 @@ import { downloadLabel, toneText } from '../lib/requests'
 import { firstTrailer } from '../lib/trailers'
 import { watchlistTitle } from '../lib/watchlists'
 import { planWords, playChoices, qualityLine, titleVersions, yourPlace } from '../lib/titlePage'
-import { scoreWords } from '../lib/cardFacts'
+import { scoreFact } from '../lib/cardFacts'
 import { crewLine } from '../lib/personPage'
 import { collectionPartWords } from '../lib/collections'
 import { WatchlistButton } from '../components/watchlists/WatchlistButton'
@@ -94,15 +94,15 @@ function MovieView({ m }: { m: MovieDetail }) {
 
   const items: MoreItem[] = []
   if (selected) items.push({ label: 'Report a problem…', icon: 'flag', onSelect: () => setActing('report') })
-  if (versions.length) items.push({ label: 'File details', icon: 'file', onSelect: showFiles })
+  if (versions.length) items.push({ label: 'File details', icon: 'info', onSelect: showFiles })
   if (admin) {
-    if (limits) items.push({ label: 'Who can watch this…', group: 'Admin', onSelect: () => setActing('who') })
-    items.push({ label: 'Fix match…', icon: 'match', group: 'Admin', onSelect: () => setActing('fix') })
+    if (limits) items.push({ label: 'Who can watch this…', icon: 'users', group: 'Admin', onSelect: () => setActing('who') })
+    items.push({ label: 'Fix match…', icon: 'search', group: 'Admin', onSelect: () => setActing('fix') })
     items.push({ label: 'Change poster…', icon: 'poster', group: 'Admin', onSelect: () => setActing('poster') })
   }
-  if (manage && m.managedBy && selected) items.push({ label: 'Replace file…', icon: 'replace', group: admin ? 'Admin' : undefined, divider: !admin, onSelect: () => setManaging({ kind: 'replace', file: selected, app: m.managedBy ?? '' }) })
+  if (manage && m.managedBy && selected) items.push({ label: 'Replace file…', icon: 'swap', group: admin ? 'Admin' : undefined, divider: !admin, onSelect: () => setManaging({ kind: 'replace', file: selected, app: m.managedBy ?? '' }) })
   // Members delete a movie with a file when admins allow it; admins can also remove one without. Last, and it asks first.
-  if (canDelete && (manage || selected)) items.push({ label: 'Delete movie…', icon: 'delete', group: admin ? 'Admin' : undefined, divider: !admin, onSelect: () => setManaging({ kind: 'delete' }) })
+  if (canDelete && (manage || selected)) items.push({ label: 'Delete movie…', icon: 'trash', group: admin ? 'Admin' : undefined, divider: !admin, onSelect: () => setManaging({ kind: 'delete' }) })
 
   return (
     <div>
@@ -114,36 +114,37 @@ function MovieView({ m }: { m: MovieDetail }) {
           </div>
           <div className="flex min-w-0 max-w-[820px] flex-[1_1_380px] flex-col gap-3">
             <h1 className="text-[clamp(30px,3.6vw,48px)] font-bold leading-[1.05] tracking-[-.025em]">{m.title}</h1>
-            <FactsLine className="text-[15px] text-neutral-100" facts={[m.year ? String(m.year) : '', runtime, m.genres.slice(0, 2).join(', '), scoreWords(m.rating)]} rating={m.contentRating} />
+            <FactsLine className="text-[15px] text-neutral-100" facts={[m.year ? String(m.year) : '', runtime, m.genres.slice(0, 2).join(', '), scoreFact(m.rating)]} rating={m.contentRating} />
             {m.tagline && <p className="text-[15px] italic text-neutral-300">{m.tagline}</p>}
             {m.overview && <p className="max-w-[68ch] text-[15px] leading-[1.55] text-neutral-200">{m.overview}</p>}
 
             <div className="mt-2 flex flex-wrap items-center gap-2.5">
               {selected ? (
                 <Link to="/play/$fileId" params={{ fileId: String(selected.id) }} search={{ title: label, back, ...choices }} className="btn btn-primary btn-lg max-md:flex-1">
-                  <PlayIcon />
+                  <Icon name="play" />
                   {partway ? 'Resume' : watch?.completed ? 'Play again' : 'Play'}
                 </Link>
               ) : (
                 <button type="button" disabled title="No file on disk" className="btn btn-primary btn-lg">
-                  <PlayIcon />
+                  <Icon name="play" />
                   Play
                 </button>
               )}
               {partway && selected && (
                 <Link to="/play/$fileId" params={{ fileId: String(selected.id) }} search={{ start: 0, title: label, back, ...choices }} className="btn btn-clear btn-lg max-md:flex-1">
+                  <Icon name="restart" />
                   From the start
                 </Link>
               )}
               {trailer?.kind === 'file' && (
                 <Link to="/play/$fileId" params={{ fileId: String(trailer.fileId) }} search={{ start: 0, title: `${label} · Trailer`, back, trailer: true }} className="btn btn-clear btn-lg">
-                  <TrailerIcon />
+                  <Icon name="trailer" />
                   Trailer
                 </Link>
               )}
               {trailer?.kind === 'youtube' && (
                 <Link to="/movies/$movieId/trailer" params={{ movieId: String(m.id) }} className="btn btn-clear btn-lg">
-                  <TrailerIcon />
+                  <Icon name="trailer" />
                   Trailer
                 </Link>
               )}
@@ -155,7 +156,7 @@ function MovieView({ m }: { m: MovieDetail }) {
                 onClick={() => mark.mutate({ type: 'movie', id: m.id, watched: !watch?.completed })}
                 className={`btn btn-clear btn-lg ${watch?.completed ? 'text-accent' : ''}`}
               >
-                <CheckIcon />
+                <Icon name="watched" />
                 {watch?.completed ? 'Watched' : 'Mark watched'}
               </button>}
               <MoreMenu items={items} label={`More for ${m.title}`} look="hero" />
@@ -211,12 +212,14 @@ function MovieView({ m }: { m: MovieDetail }) {
                 <span key="more">
                   <a href={`https://www.themoviedb.org/movie/${m.tmdbId}`} target="_blank" rel="noreferrer" className="underline hover:text-accent">
                     TMDB
+                    <OpensElsewhere />
                   </a>
                   {m.imdbId && (
                     <>
                       {' · '}
                       <a href={`https://www.imdb.com/title/${m.imdbId}/`} target="_blank" rel="noreferrer" className="underline hover:text-accent">
                         IMDb
+                        <OpensElsewhere />
                       </a>
                     </>
                   )}
@@ -255,15 +258,5 @@ function MovieView({ m }: { m: MovieDetail }) {
         />
       )}
     </div>
-  )
-}
-
-/** The Trailer button's film strip; the button looks the same for a file and for YouTube. */
-function TrailerIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4" />
-    </svg>
   )
 }

@@ -18,7 +18,8 @@ import { markLook, recordingMarkLabel, recordingMarkWords } from '../../lib/live
 import { useServerRecords } from './useRecordings'
 import { useGuideExtras, useReminders } from './useGuideExtras'
 import { LiveTabs } from './LiveTabs'
-import { PlayIcon, SearchIcon } from '../icons'
+import { Icon, IconButton, PageChevron, Tip } from '../Icon'
+import { LiveMark, NewMark } from '../Marks'
 
 const KEYS: Record<string, GuideKey> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Home: 'home', End: 'end' }
 const ms = (iso: string) => Date.parse(iso)
@@ -175,13 +176,13 @@ export function ListingsGuide({ admin, playback, open }: { admin: boolean; playb
   }
 
   const box = <label className="flex min-h-10 min-w-0 flex-[1_1_240px] items-center gap-2 rounded-[10px] border border-line-2 bg-surface pl-3 pr-2 text-neutral-400 focus-within:border-line-3 md:max-w-[340px]">
-    <SearchIcon size={16} className="shrink-0" />
+    <Icon name="search" size={16} className="shrink-0" />
     <span className="sr-only">{extras ? 'Search listings or type a channel' : 'Go to channel by number or name'}</span>
     <input type="search" value={boxText} onChange={(event) => { setBoxText(event.target.value); setForceListings(false) }} onKeyDown={(event) => { if (event.key === 'Escape') { setBoxText(''); setForceListings(false) } }} placeholder={extras ? 'Search listings or type a channel' : 'Go to channel: 7.1 or name'} className="min-w-0 flex-1 border-0 bg-transparent text-base text-neutral-100 outline-none placeholder:text-neutral-400 sm:text-sm" />
   </label>
   const remindersToggle = extras && <button ref={remindersButton} type="button" aria-haspopup="dialog" aria-expanded={remindersOpen} aria-label={wide ? undefined : `Reminders${reminders.length ? `, ${reminders.length}` : ''}`} onClick={() => setRemindersOpen((o) => !o)}
-    className={`btn shrink-0 ${wide ? '' : 'w-10 px-0'} ${remindersOpen ? 'border-accent' : ''}`}>
-    <BellIcon />{wide && 'Reminders'}{reminders.length > 0 && <span aria-hidden={!wide} className="rounded-full bg-accent px-1.5 text-[11px] font-bold leading-[18px] text-ground">{reminders.length}</span>}
+    className={`btn shrink-0 ${wide ? '' : 'tip-host w-10 px-0'} ${remindersOpen ? 'border-accent' : ''}`}>
+    <BellIcon />{wide ? 'Reminders' : <Tip place="below-end">Reminders</Tip>}{reminders.length > 0 && <span aria-hidden={!wide} className="rounded-full bg-accent px-1.5 text-[11px] font-bold leading-[18px] text-ground">{reminders.length}</span>}
   </button>
   const remindersPanel = remindersOpen && <section role="dialog" aria-labelledby="reminders-head" className="absolute right-0 top-[calc(100%+8px)] z-30 w-[28rem] max-w-[calc(100vw-2rem)] rounded-xl border border-line-2 bg-surface shadow-2xl">
     <RemindersList items={reminders} lead={lead} now={now} channels={all} onOpen={openReminder} onClose={() => { setRemindersOpen(false); remindersButton.current?.focus() }} />
@@ -207,16 +208,16 @@ export function ListingsGuide({ admin, playback, open }: { admin: boolean; playb
           {days.map((day, i) => <button key={day.start} type="button" aria-pressed={i === today} onClick={() => moveTo(dayStart(day, now))} className="chip shrink-0">{day.label}</button>)}
         </div>}
         <div className="flex items-center gap-1.5 md:ml-auto">
-          <button type="button" aria-label="Earlier" disabled={start <= earliest} onClick={() => moveTo(start - HALF_HOUR)} className="ib ib-sm"><Chevron left /></button>
+          <IconButton label="Earlier" icon="chev-left" size={16} disabled={start <= earliest} onClick={() => moveTo(start - HALF_HOUR)} className="ib ib-sm" />
           <button type="button" onClick={() => { setChosenStart(null); setChosen(null) }} className="btn btn-sm">Now</button>
-          <button type="button" aria-label="Later" disabled={start >= latest} onClick={() => moveTo(start + HALF_HOUR)} className="ib ib-sm"><Chevron /></button>
+          <IconButton label="Later" icon="chev" size={16} disabled={start >= latest} onClick={() => moveTo(start + HALF_HOUR)} className="ib ib-sm" />
           <button type="button" disabled={evening < earliest || evening > latest} onClick={() => moveTo(evening)} className="btn btn-sm">Prime time</button>
         </div>
       </div>}
       {/* Which channels, the one box, and how to see them. */}
       <div className={`${view === 'grid' && !searching ? 'mt-2.5' : 'mt-4'} flex flex-wrap items-center gap-x-3 gap-y-2.5`}>
         {!searching && (filters.length > 0 || favouritesChip) && <div role="group" aria-label="Channels" className="scrollbar-hide -mx-4 flex max-w-[calc(100%+2rem)] gap-2 overflow-x-auto px-4 md:mx-0 md:max-w-full md:flex-wrap md:px-0">
-          {chips.map((f) => <button key={f.id || 'all'} type="button" aria-pressed={filter === f.id} onClick={() => chooseFilter(f.id)} className="chip shrink-0">{f.id === FAVOURITES && <StarIcon size={13} filled />}{f.label}{f.n !== undefined && <span className="n">{f.n}</span>}</button>)}
+          {chips.map((f) => <button key={f.id || 'all'} type="button" aria-pressed={filter === f.id} onClick={() => chooseFilter(f.id)} className="chip shrink-0">{f.id === FAVOURITES && <Icon name="star-on" size={13} />}{f.label}{f.n !== undefined && <span className="n">{f.n}</span>}</button>)}
         </div>}
         <div className="relative flex min-w-0 flex-[1_1_320px] items-center gap-2">
           {box}
@@ -267,7 +268,7 @@ export function ListingsGuide({ admin, playback, open }: { admin: boolean; playb
             {records && <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2 rounded-full bg-red-400" />Will record</span>}
             {extras && <span className="inline-flex items-center gap-1.5"><span className="text-accent"><BellIcon size={13} filled /></span>Reminder</span>}
             {listedThrough && <span>Listings run to {new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(listedThrough)}</span>}
-            {filter && <button type="button" onClick={() => chooseFilter('')} className="text-neutral-300 hover:text-accent md:ml-auto">Show all {all.length} channels ›</button>}
+            {filter && <button type="button" onClick={() => chooseFilter('')} className="text-neutral-300 hover:text-accent md:ml-auto">Show all {all.length} channels<PageChevron /></button>}
           </p>
         </> : <OnNowList rows={rows} now={now} playback={playback} selected={selection?.channelId} onPick={(channelId, programmeId) => pick({ channelId, programmeId })} />
           : !guide.isPending && <div className="rounded-xl border border-dashed border-line-2 p-10 text-center"><h2 className="text-lg font-semibold">{filter === FAVOURITES && !query ? 'No favourites yet' : query || filter ? 'No matching channels' : 'No channels yet'}</h2><p className="mt-2 text-sm text-neutral-400">{filter === FAVOURITES && !query ? 'Press the star beside a channel to add it.' : query ? 'Try a channel number or another name.' : filter ? 'Nothing in this category in these hours.' : 'Run a channel scan in the HDHomeRun app, then refresh the lineup in Live TV settings.'}</p>{filter && <button type="button" onClick={() => chooseFilter('')} className={`${secondaryAction} mt-4`}>Show all channels</button>}{admin && !query && !filter && <Link to="/settings/live-tv" className="mt-4 inline-flex min-h-11 items-center underline">Open Live TV settings</Link>}</div>}
@@ -295,7 +296,7 @@ function OnNowList({ rows, now, playback, selected, onPick }: { rows: LiveGuideC
         <span className="whitespace-nowrap text-[13px] text-neutral-300">{duration(ms(on.end) - now)} left</span>
       </span>}
       {next && <span className="hidden min-w-0 flex-[1_1_180px] truncate text-[13px] text-neutral-400 md:block">Next {timeOfDay(ms(next.start))} · {next.title}</span>}
-      {canWatch && <Link to="/live-tv/watch/$channelId" params={{ channelId: row.id }} aria-label={`Watch ${on ? `${on.title} on ` : ''}${row.number} ${row.name}`} className="btn btn-sm ml-auto"><PlayIcon size={13} />Watch</Link>}
+      {canWatch && <Link to="/live-tv/watch/$channelId" params={{ channelId: row.id }} aria-label={`Watch ${on ? `${on.title} on ` : ''}${row.number} ${row.name}`} className="btn btn-sm ml-auto"><Icon name="play" size={13} />Watch</Link>}
     </li>
   })}</ul>
 }
@@ -318,11 +319,11 @@ function ProgrammeCell({ cell, channel, now, cellRefs, selected, tabKey, onSelec
   const clash = look === 'hollow'
   return <GuideButton cellRefs={cellRefs} selection={{ channelId: channel.id, programmeId: p.id }} selected={selected} tabKey={tabKey} onSelect={onSelect} onPick={onPick} label={`${programmeLabel(p)} on ${channel.number}${p.rating ? `, rated ${p.rating}` : ''}${bell ? ', reminder set' : ''}${recordingMarkLabel(p.recording)}`}
     style={{ left: `calc(${cell.left}% + 3px)`, width: `calc(${cell.width}% - 6px)` }} className={`inset-y-1.5 ${clash ? 'border-warn' : 'border-line'} ${on ? 'bg-raise' : 'bg-surface-2'}`}>
-    <span className="truncate text-[13.5px] font-semibold">{cell.before && <span aria-hidden="true">‹ </span>}{p.title}{cell.after && <span aria-hidden="true"> ›</span>}</span>
+    <span className="truncate text-[13.5px] font-semibold">{cell.before && <Icon name="chev-left" size={12} strokeWidth={2.6} className="mr-0.5 inline-block align-[-0.1em]" />}{p.title}{cell.after && <Icon name="chev" size={12} strokeWidth={2.6} className="ml-0.5 inline-block align-[-0.1em]" />}</span>
     <span className="flex min-w-0 items-center gap-1.5">
       {p.live && <Mark tone="live">Live</Mark>}
       {p.new && <Mark tone="new">New</Mark>}
-      {look === 'rec' ? <Mark tone="live">REC</Mark> : look && !clash ? <span aria-hidden="true" title={recordingMarkWords(p.recording)} className={`size-2 shrink-0 rounded-full bg-red-400 ${look === 'ring' ? 'ring-1 ring-red-300 ring-offset-2 ring-offset-surface-2' : ''}`} /> : null}
+      {look && !clash ? <span aria-hidden="true" title={recordingMarkWords(p.recording)} className={`size-2 shrink-0 rounded-full bg-red-500 ${look === 'ring' ? 'ring-1 ring-red-300 ring-offset-2 ring-offset-surface-2' : ''}`} /> : null}
       {bell && <span aria-hidden="true" className="shrink-0 text-accent"><BellIcon size={12} filled /></span>}
       {clash && <Mark tone="warn">Won’t record · clash</Mark>}
       <span className="min-w-0 truncate text-xs text-neutral-400">{p.rating && <span className="mr-1.5 rounded-[3px] border border-line-3 px-1 text-[10px] font-semibold text-neutral-300">{p.rating}</span>}{sub}</span>
@@ -331,17 +332,20 @@ function ProgrammeCell({ cell, channel, now, cellRefs, selected, tabKey, onSelec
   </GuideButton>
 }
 
-/** A small mark on a guide cell: Live, New, REC, or a clash. */
+/**
+ * A small mark on a guide cell: Live, New or a clash, each drawn as the
+ * marks are everywhere, at a cell's size. Recording is the red dot alone here.
+ */
 function Mark({ tone, children }: { tone: 'live' | 'new' | 'warn'; children: ReactNode }) {
-  const tones = { live: 'bg-red-700 text-white', new: 'bg-accent/15 text-accent', warn: 'bg-warn/15 text-warn' }
-  return <span aria-hidden="true" className={`shrink-0 whitespace-nowrap rounded px-[5px] text-[10.5px] font-bold leading-4 ${tones[tone]}`}>{children}</span>
+  const tones = { live: 'bg-red-700 text-white', new: 'bg-accent text-ground', warn: 'bg-warn/15 text-warn' }
+  return <span aria-hidden="true" className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-[5px] text-[10.5px] font-bold leading-4 ${tones[tone]}`}>{tone === 'live' && <span className="size-[5px] rounded-full bg-white" />}{children}</span>
 }
 
 export function Tags({ programme: p, small }: { programme: LiveProgramme; small?: boolean }) {
   const tag = small ? 'mr-1 inline-block rounded-[3px] border px-1 text-[10px] font-bold leading-[13px] align-[1px]' : 'inline-flex items-center rounded-full border px-2 py-px text-[11px] font-semibold'
   return <>
-    {p.new && <span className={`${tag} border-accent/60 text-accent`}>New</span>}
-    {p.live && <span className={`${tag} border-red-500/75 text-red-300`}>Live</span>}
+    {p.new && <span className={`${tag} border-accent bg-accent text-ground`}>New</span>}
+    {p.live && <span className={`${tag} border-red-700 bg-red-700 text-white`}>Live</span>}
     {p.hd && <span className={`${tag} border-neutral-600 text-neutral-300`}>HD</span>}
   </>
 }
@@ -352,7 +356,7 @@ export function ChannelName({ channel, star }: { channel: Pick<LiveGuideChannel,
   const logo = channel.logoUrl && !broken
   return <>
     {logo && <img src={channel.logoUrl} alt="" loading="lazy" onError={() => setBroken(true)} className="h-6 w-8 shrink-0 rounded-[5px] object-contain sm:h-[26px] sm:w-[42px]" />}
-    <span className="flex min-w-0 flex-col leading-tight"><strong className={`${logo ? 'text-sm' : 'text-[15px]'} inline-flex items-center gap-1 font-bold tabular-nums`}>{channel.number}{star && <span className="text-accent"><StarIcon size={11} filled /></span>}</strong><span className={`truncate text-[11px] text-neutral-400 sm:text-xs ${logo ? 'hidden sm:block' : ''}`}>{channel.name}</span></span>
+    <span className="flex min-w-0 flex-col leading-tight"><strong className={`${logo ? 'text-sm' : 'text-[15px]'} inline-flex items-center gap-1 font-bold tabular-nums`}>{channel.number}{star && <Icon name="star-on" size={11} className="text-accent" />}</strong><span className={`truncate text-[11px] text-neutral-400 sm:text-xs ${logo ? 'hidden sm:block' : ''}`}>{channel.name}</span></span>
   </>
 }
 
@@ -395,8 +399,8 @@ function ProgrammePanel({ channel, programme: p, now, playback, loading, extras,
           {on && <span className="meter" role="img" aria-label={`${Math.round((now - ms(p.start)) / 60_000)} minutes in`}><i style={{ width: `${progress(p, now)}%` }} /></span>}
         </div>
         {(p.new || p.live || p.rating || p.categories?.length) && <p className="flex flex-wrap gap-1.5">
-          {p.new && <span className="pill pill-gold">New</span>}
-          {p.live && <span className="pill bg-red-700 text-white">Live</span>}
+          {p.new && <NewMark />}
+          {p.live && <LiveMark />}
           {p.rating && <span className="pill pill-line">{p.rating}</span>}
           {p.categories?.length ? <span className="pill">{p.categories.join(' · ')}</span> : null}
         </p>}
@@ -411,8 +415,8 @@ function ProgrammePanel({ channel, programme: p, now, playback, loading, extras,
           <span className="basis-full text-sm font-semibold">{extras ? onAt(channel.number, ms(p.start), now) : `On ${channel.number} at ${timeOfDay(ms(p.start))}`}</span>
           {/* A later programme's first action is Remind me; Watch now stays beside it. */}
           {extras && <RemindControls programme={p} reminder={reminder} lead={lead} now={now} />}
-          <Link to="/live-tv/watch/$channelId" params={{ channelId: channel.id }} className={secondaryAction}><PlayIcon size={14} />Watch {channel.number} now</Link>
-        </> : <Link to="/live-tv/watch/$channelId" params={{ channelId: channel.id }} className={`${primaryAction} flex-[1_1_130px]`}><PlayIcon size={15} />Watch {channel.number}</Link>)}
+          <Link to="/live-tv/watch/$channelId" params={{ channelId: channel.id }} className={secondaryAction}><Icon name="play" size={14} />Watch {channel.number} now</Link>
+        </> : <Link to="/live-tv/watch/$channelId" params={{ channelId: channel.id }} className={`${primaryAction} flex-[1_1_130px]`}><Icon name="play" size={15} />Watch {channel.number}</Link>)}
         {p && channel.available && <RecordControls programme={p} now={now} />}
         {channel.available && !playback && <span className="text-sm text-warn">Playback unavailable</span>}
       </div>
@@ -431,27 +435,21 @@ function ProgrammePanel({ channel, programme: p, now, playback, loading, extras,
   </section>
 }
 
-export function StarIcon({ size = 16, filled }: { size?: number; filled?: boolean }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" /></svg>
-}
-
 /** The star beside a channel in the grid (wide screens): adds or removes it from this person's favourites. */
 function FavouriteStar({ channel }: { channel: Pick<LiveGuideChannel, 'id' | 'number' | 'name' | 'favourite'> }) {
   const favourite = useLiveFavourite()
   const on = !!channel.favourite
-  return <button type="button" aria-pressed={on} aria-label={on ? `Remove ${channel.number} ${channel.name} from favourites` : `Add ${channel.number} ${channel.name} to favourites`}
-    onClick={() => favourite.mutate({ channelId: channel.id, favourite: !on })}
-    className={`ib ib-ghost ib-sm my-auto mr-1 ${on ? 'text-accent' : 'text-neutral-400'}`}><StarIcon filled={on} /></button>
+  return <IconButton aria-pressed={on} label={on ? `Remove ${channel.number} ${channel.name} from favourites` : `Add ${channel.number} ${channel.name} to favourites`}
+    onClick={() => favourite.mutate({ channelId: channel.id, favourite: !on })} tip="below-start"
+    className={`ib ib-ghost ib-sm my-auto mr-1 ${on ? 'text-accent' : 'text-neutral-400'}`} icon={on ? 'star-on' : 'star'} size={16} />
 }
 
 /** The selected programme's Favourite toggle: the star, named for the channel. */
 function FavouriteButton({ channel }: { channel: Pick<LiveGuideChannel, 'id' | 'number' | 'name' | 'favourite'> }) {
   const favourite = useLiveFavourite()
   const on = !!channel.favourite
-  return <button type="button" aria-pressed={on} aria-label={on ? `Remove ${channel.number} ${channel.name} from favourites` : `Add ${channel.number} ${channel.name} to favourites`} onClick={() => favourite.mutate({ channelId: channel.id, favourite: !on })}
-    className={`ib ib-ghost ib-sm ${on ? 'text-accent' : ''}`}>
-    <StarIcon size={16} filled={on} />
-  </button>
+  return <IconButton aria-pressed={on} label={on ? `Remove ${channel.number} ${channel.name} from favourites` : `Add ${channel.number} ${channel.name} to favourites`} onClick={() => favourite.mutate({ channelId: channel.id, favourite: !on })}
+    className={`ib ib-ghost ib-sm ${on ? 'text-accent' : ''}`} icon={on ? 'star-on' : 'star'} size={16} tip="below-end" />
 }
 
 /** A reminder whose programme left the listings, opened from the Reminders list. */
@@ -469,7 +467,7 @@ function GoneReminder({ reminder: r, channel, onRemoved }: { reminder: LiveRemin
       {ep && <p className="text-base text-neutral-300">{ep}</p>}
       <p className="text-sm tabular-nums text-neutral-400">{wasWhen(r)}</p>
       <div className="flex flex-wrap items-center gap-3 pt-1">
-        <span role="status" className="inline-flex min-h-11 items-center gap-2 rounded-md border border-warn/50 bg-warn/10 px-3.5 text-sm font-semibold text-warn"><BellIcon crossed />No longer in the listings</span>
+        <span role="status" className="inline-flex min-h-11 items-center gap-2 rounded-md border border-warn/50 bg-warn/10 px-3.5 text-sm font-semibold text-warn"><Icon name="warning" size={16} />No longer in the listings</span>
         <button type="button" disabled={change.isPending} onClick={() => change.mutate({ reminderId: r.id }, { onSuccess: onRemoved })} className="inline-flex min-h-11 items-center px-2 text-sm text-neutral-300 underline hover:text-accent">Remove</button>
       </div>
       <p className="max-w-2xl text-[13px] text-neutral-400">The listings for {r.number} changed and don’t have it any more, so no reminder will come.{r.channelId ? ` ${r.number} still plays.` : ''}</p>
@@ -510,7 +508,7 @@ function ListingsSearch({ term, wide, now, playback, lead, reminderOf, onOpen, o
           </span>
         </button>
         <div className="flex flex-wrap items-center gap-2">
-          {canWatch && <Link to="/live-tv/watch/$channelId" params={{ channelId: channel.id }} className={primaryAction}><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg>Watch {channel.number}</Link>}
+          {canWatch && <Link to="/live-tv/watch/$channelId" params={{ channelId: channel.id }} className={primaryAction}><Icon name="play" size={14} />Watch {channel.number}</Link>}
           {!on && <RemindControls programme={p} reminder={reminderOf(p)} lead={lead} now={now} primary={false} compact={!wide} />}
           <RecordControls programme={p} now={now} />
         </div>
@@ -533,10 +531,6 @@ export function HitPicture({ p, channel, className = 'w-28 sm:w-40' }: { p: Live
       : channel.logoUrl ? <img src={channel.logoUrl} alt="" className="absolute inset-0 m-auto h-1/2 w-1/2 object-contain" />
         : <span className="absolute inset-0 flex flex-col items-center justify-center text-neutral-300"><strong className="text-lg tabular-nums text-neutral-100">{channel.number}</strong><span className="text-[10px]">{channel.name}</span></span>}
   </span>
-}
-
-function Chevron({ left }: { left?: boolean }) {
-  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d={left ? 'm15 6-6 6 6 6' : 'm9 6 6 6-6 6'} /></svg>
 }
 
 /** The player's channel banner with listings: logo and number, the programme's series card, episode line, times, progress and Next. */

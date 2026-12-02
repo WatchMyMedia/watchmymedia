@@ -1,5 +1,6 @@
 import type { components } from '../api/schema'
 import { formatDate, formatDuration, knownLanguage, languageName, seCode } from './format'
+import { scoreFact, type Fact } from './score'
 
 type Episode = components['schemas']['Episode']
 type MediaInfo = components['schemas']['MediaInfo']
@@ -25,14 +26,14 @@ export function minutesLeft(e: Pick<Episode, 'watch' | 'files'>): number {
   return durationMs > e.watch.positionMs ? Math.max(1, Math.round((durationMs - e.watch.positionMs) / 60_000)) : 0
 }
 
-/** The episode page's meta line, before its Watched mark: "Aired Oct 28, 2026", "52 min", "★ 8.4", "29 min left". */
-export function episodeFacts(e: Pick<Episode, 'aired' | 'airDate' | 'runtimeMin' | 'files' | 'rating' | 'watch'>): string[] {
+/** The episode page's meta line, before its Watched mark: "Aired Oct 28, 2026", "52 min", its score, "29 min left". */
+export function episodeFacts(e: Pick<Episode, 'aired' | 'airDate' | 'runtimeMin' | 'files' | 'rating' | 'watch'>): Fact[] {
   const min = episodeMinutes(e)
   const left = minutesLeft(e)
   return [
     e.airDate ? `${e.aired ? 'Aired' : 'Airs'} ${formatDate(e.airDate)}` : '',
     min ? `${min} min` : '',
-    e.rating ? `★ ${e.rating.toFixed(1)}` : '',
+    scoreFact(e.rating),
     left ? `${left} min left` : '',
   ].filter(Boolean)
 }

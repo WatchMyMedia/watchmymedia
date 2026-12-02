@@ -9,7 +9,7 @@ import { Choice, PlayerSheet, SoundSection, TimingSection } from '../components/
 import { capClass, moveInGroup } from '../components/playerStyles'
 import { useSubtitleTiming } from '../components/usePlayerCues'
 import { useSoundChange } from '../components/useSoundChange'
-import { SubtitlesIcon } from '../components/icons'
+import { Icon, IconButton } from '../components/Icon'
 import { formatDuration } from '../lib/format'
 import { SKIP_LABELS } from '../lib/play/rules'
 import { audioWords, subtitleWords } from '../lib/play/words'
@@ -100,8 +100,9 @@ export function RemotePlayer({ fileId, start, title, back, onLocal }: Props) {
   return (
     <div className={`fixed inset-0 z-50 flex flex-col bg-ground text-white ${panel && state ? 'md:pr-[400px]' : ''}`}>
       <div className="flex items-center gap-4 p-4">
-        <Link to="/" href={back} className="rounded-md border border-white/20 px-3 py-1.5 text-sm hover:bg-white/10">
-          ‹ Back
+        <Link to="/" href={back} className="inline-flex items-center gap-1.5 rounded-md border border-white/20 px-3 py-1.5 text-sm hover:bg-white/10">
+          <Icon name="arrow-left" size={16} />
+          Back
         </Link>
         <div className="min-w-0 flex-1 truncate text-sm text-white/70">{heading}</div>
         {connected && (
@@ -204,15 +205,9 @@ export function RemotePlayer({ fileId, start, title, back, onLocal }: Props) {
             <div className="absolute inset-y-0 left-0 rounded bg-accent" style={{ width: `${pct}%` }} />
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-            <button type="button" onClick={() => seekBy(-10)} className="min-h-[40px] min-w-[44px] rounded-md bg-white/10 px-3 hover:bg-white/20" aria-label="Back 10 seconds">
-              ‹ 10
-            </button>
-            <button type="button" onClick={playOrPause} className="min-h-[40px] min-w-[44px] rounded-md bg-white/10 px-3 hover:bg-white/20" aria-label={cast.paused ? 'Play' : 'Pause'}>
-              {cast.paused ? '▶' : '❚❚'}
-            </button>
-            <button type="button" onClick={() => seekBy(10)} className="min-h-[40px] min-w-[44px] rounded-md bg-white/10 px-3 hover:bg-white/20" aria-label="Forward 10 seconds">
-              10 ›
-            </button>
+            <IconButton onClick={() => seekBy(-10)} className="grid min-h-[40px] min-w-[44px] place-items-center rounded-md bg-white/10 px-3 hover:bg-white/20" label="Back 10 seconds" icon="back10" size={20} tip="above-start" />
+            <IconButton onClick={playOrPause} className="grid min-h-[40px] min-w-[44px] place-items-center rounded-md bg-white/10 px-3 hover:bg-white/20" label={cast.paused ? 'Play' : 'Pause'} icon={cast.paused ? 'play' : 'pause'} size={18} tip="above" />
+            <IconButton onClick={() => seekBy(10)} className="grid min-h-[40px] min-w-[44px] place-items-center rounded-md bg-white/10 px-3 hover:bg-white/20" label="Forward 10 seconds" icon="fwd10" size={20} tip="above" />
             <span className="tabular-nums text-white/80">
               {formatDuration(time * 1000)} / {formatDuration(duration * 1000)}
             </span>
@@ -224,7 +219,7 @@ export function RemotePlayer({ fileId, start, title, back, onLocal }: Props) {
                   onClick={() => setPanel(!panel)}
                   className={`inline-flex min-h-[36px] items-center gap-2 rounded-md border border-white/20 px-3 text-sm hover:bg-white/10 ${panel ? 'bg-white/12' : ''}`}
                 >
-                  <SubtitlesIcon size={18} />
+                  <Icon name="cc" size={18} />
                   Audio &amp; subtitles
                 </button>
               )}

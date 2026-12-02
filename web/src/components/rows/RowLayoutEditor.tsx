@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { MAX_ROWS, moveRow, moveRowTo, movedWords, setHidden, type LayoutView, type RowLayoutEntry } from '../../lib/rowLayout'
 import { useRowDrag } from './useRowDrag'
+import { Icon, IconButton, Tip } from '../Icon'
 
 const square =
   'grid h-11 w-11 shrink-0 place-items-center rounded-md border border-line-2 text-neutral-200 hover:bg-surface-2 hover:text-accent disabled:border-line disabled:bg-transparent disabled:text-neutral-600'
@@ -73,12 +74,8 @@ export function RowLayoutEditor({ rows, view, lineOf, screenName, label, onChang
                   {row.hidden && <span className="ml-1.5 rounded border border-neutral-700 px-1 text-[10px] font-semibold text-neutral-400">Hidden</span>}
                   <span className="mt-px block text-xs font-normal text-neutral-400">{lineOf(row)}</span>
                 </span>
-                <button type="button" data-button="up" disabled={disabled || index === 0} aria-label={`Move ${row.title} up`} onClick={() => move(index, -1, 'up')} className={square}>
-                  <ArrowIcon up />
-                </button>
-                <button type="button" data-button="down" disabled={disabled || index === rows.length - 1} aria-label={`Move ${row.title} down`} onClick={() => move(index, 1, 'down')} className={square}>
-                  <ArrowIcon />
-                </button>
+                <IconButton data-button="up" disabled={disabled || index === 0} label={`Move ${row.title} up`} onClick={() => move(index, -1, 'up')} className={square} icon="arrow-up" />
+                <IconButton data-button="down" disabled={disabled || index === rows.length - 1} label={`Move ${row.title} down`} onClick={() => move(index, 1, 'down')} className={square} icon="arrow-down" />
                 <button
                   type="button"
                   data-button="toggle"
@@ -108,20 +105,19 @@ export function RowLayoutEditor({ rows, view, lineOf, screenName, label, onChang
                       : 'border-line-2 bg-surface'
                 }`}
               >
-                <button
-                  type="button"
+                <IconButton
                   data-button="grip"
                   disabled={disabled}
                   {...(disabled ? {} : drag.handle(index))}
                   onKeyDown={gripKeys(index)}
-                  aria-label={`Drag ${row.title} to move it`}
+                  label={`Drag ${row.title} to move it`}
                   aria-describedby={help}
+                  tip="below-start"
+                  icon="grip"
                   className={`grid h-[52px] w-8 shrink-0 touch-none place-items-center rounded-md sm:w-9 ${
                     lifted ? 'cursor-grabbing text-accent' : 'cursor-grab text-neutral-500 hover:bg-surface-2 hover:text-neutral-100'
                   }`}
-                >
-                  <GripIcon />
-                </button>
+                />
                 <Thumbs style={row.style} hidden={row.hidden} />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:gap-[3px]">
                   <span className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold sm:text-[15px] ${row.hidden ? 'text-neutral-400' : ''}`}>
@@ -131,30 +127,27 @@ export function RowLayoutEditor({ rows, view, lineOf, screenName, label, onChang
                   <span className="truncate text-xs text-neutral-400 sm:text-[13px]">{lineOf(row)}</span>
                   {v?.note && (
                     <span className="flex items-center gap-1.5 text-xs text-orange-300 sm:text-[13px]">
-                      <InfoIcon />
+                      <Icon name="info" size={14} className="shrink-0" />
                       {v.note}
                     </span>
                   )}
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5">
-                  <button type="button" data-button="up" disabled={disabled || index === 0} aria-label={`Move ${row.title} up`} onClick={() => move(index, -1, 'up')} className={square}>
-                    <ArrowIcon up />
-                  </button>
-                  <button type="button" data-button="down" disabled={disabled || index === rows.length - 1} aria-label={`Move ${row.title} down`} onClick={() => move(index, 1, 'down')} className={square}>
-                    <ArrowIcon />
-                  </button>
+                  <IconButton data-button="up" disabled={disabled || index === 0} label={`Move ${row.title} up`} onClick={() => move(index, -1, 'up')} className={square} icon="arrow-up" />
+                  <IconButton data-button="down" disabled={disabled || index === rows.length - 1} label={`Move ${row.title} down`} onClick={() => move(index, 1, 'down')} className={square} icon="arrow-down" tip="below-end" />
                   <button
                     type="button"
                     data-button="toggle"
                     disabled={disabled}
                     aria-label={`${row.hidden ? 'Show' : 'Hide'} ${row.title}`}
                     onClick={() => toggle(row)}
-                    className={`inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-md border text-sm font-medium hover:bg-surface-2 sm:min-w-[92px] sm:px-3 ${
+                    className={`tip-host inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-md border text-sm font-medium hover:bg-surface-2 sm:min-w-[92px] sm:px-3 ${
                       row.hidden ? 'border-neutral-600 text-neutral-100' : 'border-line-2 text-neutral-200'
                     }`}
                   >
-                    <EyeIcon off={!row.hidden} />
+                    <Icon name={row.hidden ? 'eye' : 'eye-off'} size={16} />
                     <span className="hidden sm:inline">{row.hidden ? 'Show' : 'Hide'}</span>
+                    <Tip place="below-end" className="sm:hidden">{`${row.hidden ? 'Show' : 'Hide'} ${row.title}`}</Tip>
                   </button>
                 </span>
                 {lifted && drag.target !== undefined && (
@@ -186,54 +179,5 @@ function Thumbs({ style, hidden }: { style: string; hidden: boolean }) {
         <span key={i} className={`block rounded-sm bg-neutral-700 ring-1 ring-white/5 ${posters ? 'h-6 w-4' : 'h-[17px] w-[30px]'}`} />
       ))}
     </span>
-  )
-}
-
-function GripIcon() {
-  return (
-    <svg width="16" height="20" viewBox="0 0 16 20" fill="currentColor" aria-hidden="true">
-      {[4, 10, 16].map((y) => (
-        <g key={y}>
-          <circle cx="5" cy={y} r="1.6" />
-          <circle cx="11" cy={y} r="1.6" />
-        </g>
-      ))}
-    </svg>
-  )
-}
-
-function ArrowIcon({ up = false }: { up?: boolean }) {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={up ? 'M12 19V5M6 11l6-6 6 6' : 'M12 5v14M6 13l6 6 6-6'} />
-    </svg>
-  )
-}
-
-function EyeIcon({ off }: { off: boolean }) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {off ? (
-        <>
-          <path d="M3 3l18 18" />
-          <path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3 3.6M6.5 7.6C4 9.3 2.5 12 2.5 12s3.5 6 9.5 6a9.5 9.5 0 0 0 4.2-1" />
-          <path d="M9.9 10a3 3 0 0 0 4.1 4.1" />
-        </>
-      ) : (
-        <>
-          <path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z" />
-          <circle cx="12" cy="12" r="3" />
-        </>
-      )}
-    </svg>
-  )
-}
-
-function InfoIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 8h.01M11 12h1v5h1" />
-    </svg>
   )
 }

@@ -4,6 +4,7 @@ import { ApiError } from '../api/client'
 import { posterOptionsQuery, useChangePoster, type PosterChange, type PosterChoice, type PosterKind } from '../api/posters'
 import { img } from '../lib/images'
 import { cropNote, firstPicture, isPictureLink, pictureProblem, saveProblem } from '../lib/posters'
+import { Icon, IconButton } from './Icon'
 
 /** What a poster can be changed for: a movie, a show, or one of the show's seasons. */
 export type PosterTarget = { kind: PosterKind; id: number; label: string }
@@ -147,9 +148,7 @@ export function ChangePosterDialog({ title, targets, onClose }: { title: string;
                   )}
                   {on && (
                     <span className="absolute top-1.5 right-1.5 grid h-6 w-6 place-items-center rounded-full bg-accent text-ground" aria-hidden="true">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="m5 12 5 5 9-10" />
-                      </svg>
+                      <Icon name="check" size={14} strokeWidth={3} />
                     </span>
                   )}
                 </button>
@@ -186,9 +185,7 @@ export function ChangePosterDialog({ title, targets, onClose }: { title: string;
             </h2>
             <p className="mt-1 text-sm text-neutral-400">{title} · Everyone on this server sees the poster you choose.</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="min-h-[44px] min-w-[44px] rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100">
-            ✕
-          </button>
+          <IconButton label="Close" icon="close" onClick={onClose} tip="below-end" className="grid min-h-[44px] min-w-[44px] place-items-center rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100" />
         </div>
 
         {targets.length > 1 && (
@@ -241,9 +238,7 @@ export function ChangePosterDialog({ title, targets, onClose }: { title: string;
                     pick?.by === 'upload' || dragging ? 'border-accent' : 'border-dashed border-neutral-600 hover:border-neutral-400'
                   }`}
                 >
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
-                    <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />
-                  </svg>
+                  <Icon name="upload" size={24} className="shrink-0" />
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-semibold">{pick?.by === 'upload' ? pick.file.name : 'Upload a picture'}</span>
                     <span className="mt-0.5 block text-[13px] leading-snug text-neutral-400">

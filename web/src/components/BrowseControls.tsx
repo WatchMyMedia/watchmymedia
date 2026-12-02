@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ChevronDownIcon, GridIcon, ListIcon } from './icons'
+import { Icon } from './Icon'
 import type { BrowseView } from '../lib/browsePrefs'
 
 // The library page's controls: chips, labelled selects, Grid or List, the
@@ -32,7 +32,7 @@ export function BrowseSelect<T extends string>({
       <b aria-hidden="true" className="font-semibold text-neutral-100">
         {shown}
       </b>
-      <ChevronDownIcon size={14} className="text-neutral-400" />
+      <Icon name="chev-down" size={14} className="text-neutral-400" />
       <select
         aria-label={name ?? label}
         value={value}
@@ -73,8 +73,8 @@ export function BrowseViewToggle({ value, onChange }: { value: BrowseView; onCha
   )
   return (
     <span role="group" aria-label="Show as" className="seg">
-      {item('grid', 'Grid', <GridIcon size={15} />)}
-      {item('list', 'List', <ListIcon size={15} />)}
+      {item('grid', 'Grid', <Icon name="grid" size={15} />)}
+      {item('list', 'List', <Icon name="list" size={15} />)}
     </span>
   )
 }

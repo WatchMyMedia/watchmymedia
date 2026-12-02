@@ -5,6 +5,7 @@ import { catalogueLine, notFoundWords } from '../../lib/mediaLists'
 import type { RowLayoutEntry } from '../../lib/rowLayout'
 import { useSettingsAccess } from '../../pages/settings/shared'
 import { Dialog } from '../Dialog'
+import { DoneTick, Icon } from '../Icon'
 
 /**
  * Add a row: a drawer of the
@@ -55,7 +56,7 @@ export function AddRowDrawer({ screen, screenName, rows, onAdd, onMake, onClose 
         </span>
         {done ? (
           <span role="status" className="inline-flex min-h-11 min-w-[84px] shrink-0 items-center justify-center rounded-md border border-emerald-900 bg-emerald-950/60 px-3.5 text-sm font-semibold text-emerald-300">
-            ✓ Added
+            <DoneTick />Added
           </span>
         ) : (
           <button
@@ -73,9 +74,7 @@ export function AddRowDrawer({ screen, screenName, rows, onAdd, onMake, onClose 
   const footer = (
     <div className="flex flex-col gap-2.5 border-t border-line px-6 pb-6 pt-4">
       <button type="button" disabled={atMax} onClick={onMake} className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md btn-primary px-5 text-sm font-semibold disabled:opacity-50">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-          <path d="M12 5v14M5 12h14" />
-        </svg>
+        <Icon name="plus" size={16} />
         Make a list
       </button>
       <p className={`text-[13px] leading-snug ${atMax ? 'text-orange-300' : 'text-neutral-400'}`}>

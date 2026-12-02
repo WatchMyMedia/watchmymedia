@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { healthQuery, librariesQuery } from '../api/queries'
 import { ActivityBar } from './ActivityBar'
 import { LibraryActions } from './LibraryActions'
+import { IconButton } from './Icon'
 
 /** Popover behind the top-bar scan-status button: every library's activity. */
 export function StatusPanel({ onClose }: { onClose: () => void }) {
@@ -13,9 +14,7 @@ export function StatusPanel({ onClose }: { onClose: () => void }) {
     <div className="absolute right-0 top-12 z-40 w-[min(92vw,440px)] rounded-lg border border-line-2 bg-surface p-4 shadow-xl">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold">Library status</h2>
-        <button type="button" onClick={onClose} className="text-neutral-400 hover:text-neutral-100">
-          ✕
-        </button>
+        <IconButton label="Close" icon="close" onClick={onClose} tip="below-end" size={16} className="grid size-9 shrink-0 place-items-center rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100" />
       </div>
       {health.data && !tmdb && <p className="mt-2 text-xs text-warn">TMDB API key not configured; matching is off.</p>}
       <ul className="mt-3 space-y-3">

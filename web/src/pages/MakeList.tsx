@@ -13,6 +13,7 @@ import {
 } from '../lib/mediaLists'
 import { screenLibraryId, screenTarget } from '../lib/screenRows'
 import { useSettingsAccess } from './settings/shared'
+import { Icon } from '../components/Icon'
 
 type Sources = components['schemas']['MediaListSources']
 type Library = components['schemas']['Library']
@@ -145,7 +146,7 @@ function Builder({ screen, back, list, sources, libraries: libs }: { screen: str
   return (
     <div className="pb-12">
       <button type="button" onClick={() => leave(false)} className="-ml-1 inline-flex min-h-10 items-center gap-1 pr-2 text-[13.5px] text-neutral-400 hover:text-neutral-100">
-        <Chevron />
+        <Icon name="arrow-left" size={16} />
         {backLabel}
       </button>
       <h1 className="mt-1 text-[28px] font-bold leading-[1.15] tracking-[-.02em] md:text-[32px]">{list ? `Edit ${list.name}` : 'Make a list'}</h1>
@@ -344,7 +345,7 @@ function NotReady({ source, admin }: { source?: components['schemas']['MediaList
   const mdblist = source?.kind === 'mdblist'
   return (
     <div role="status" className="panel flex items-start gap-3 px-4 py-3.5 text-sm leading-normal text-neutral-300">
-      <LockIcon />
+      <Icon name="lock" className="mt-0.5 shrink-0 text-neutral-400" />
       <span className="flex-1">
         <span className="block font-semibold text-neutral-100">{source?.name ?? 'This source'} isn’t connected</span>
         {sentence(source?.reason) ||
@@ -669,7 +670,7 @@ function ImportOptions({ d, edit, preview }: { d: SourceDraft; edit: (p: Partial
       <p className="text-[13px] leading-snug text-neutral-400">An IMDb list export or a Letterboxd export (CSV), or one title a line: IMDb IDs (tt…), TMDB links or Title (Year).</p>
       {preview && format && (
         <p role="status" className="flex items-center gap-2 text-sm text-emerald-300">
-          <CheckIcon />
+          <Icon name="check" size={13} strokeWidth={2.4} />
           Read as {format} · {preview.total.toLocaleString()} {preview.total === 1 ? 'title' : 'titles'}
           {!!preview.notFound && ` · ${preview.notFound.toLocaleString()} not found on TMDB`}
         </p>
@@ -703,7 +704,7 @@ function PreviewBody({ d, preview: p, stale, error, empty, fromLine }: { d: Sour
       )}
       <p aria-live="polite" className="mt-4 flex items-center gap-2 text-sm font-medium">
         <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded-full bg-ground/80 text-accent ring-1 ring-inset ring-accent/70">
-          <CheckIcon />
+          <Icon name="check" size={13} strokeWidth={2.4} />
         </span>
         {previewHaveWords(d.kind, p.inLibrary, p.total)}
       </p>
@@ -729,34 +730,9 @@ function PreviewEntry({ e }: { e: MediaListEntry }) {
       </span>
       {e.item && (
         <span aria-hidden="true" className="absolute right-[5px] top-[5px] grid size-[18px] place-items-center rounded-full bg-ground/80 text-accent ring-1 ring-inset ring-accent/70">
-          <CheckIcon size={11} />
+          <Icon name="check" size={11} strokeWidth={2.4} />
         </span>
       )}
     </span>
-  )
-}
-
-function Chevron() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="m15 18-6-6 6-6" />
-    </svg>
-  )
-}
-
-function LockIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0 text-neutral-400">
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-    </svg>
-  )
-}
-
-function CheckIcon({ size = 13 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="m5 12 4 4 10-10" />
-    </svg>
   )
 }

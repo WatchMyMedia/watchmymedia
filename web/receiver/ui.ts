@@ -3,6 +3,10 @@ import type { LiveProgramme } from '../src/api/liveTV'
 import { duration, episodeLine, progress, timeOfDay, timeRange } from '../src/lib/liveGuide'
 import { SKIP_LABELS } from '../src/lib/play/rules'
 import type { ReceiverFailure } from './live'
+import { iconMarkup } from '../src/lib/icons'
+
+// A failure's mark, the same warning picture the apps draw.
+const warning = `<span class="warn">${iconMarkup('warning')}</span>`
 
 /**
  * The receiver's own screens over the video. The Cast
@@ -59,7 +63,7 @@ function view(v: View): string {
     case 'stopped':
       return `<section class="message"><h1>Playback stopped</h1><p>${v.stopMessage ? `The server&rsquo;s admin stopped this play: &ldquo;${esc(v.stopMessage)}&rdquo;` : 'The server&rsquo;s admin stopped this play.'}</p></section>`
     case 'error':
-      return `<section class="message"><h1>Can&rsquo;t play this here</h1><p>${esc(v.error ?? '')}</p></section>`
+      return `<section class="message">${warning}<h1>Can&rsquo;t play this here</h1><p>${esc(v.error ?? '')}</p></section>`
     case 'ended':
       return v.upNext ? upNext(v) : `<section class="idle"><img src="logo.svg" alt="WatchMyMedia" class="logo" /><p>Finished ${esc(v.title ?? '')}</p></section>`
   }
@@ -109,7 +113,7 @@ function art(url?: string): string | undefined {
 }
 
 const message = (f: ReceiverFailure, cls = 'message') =>
-  `<section class="${cls}"><h1>${esc(f.title)}</h1><p>${esc(f.body)}</p>${f.small ? `<p class="small">${esc(f.small)}</p>` : ''}</section>`
+  `<section class="${cls}">${cls.includes('failure') ? warning : ''}<h1>${esc(f.title)}</h1><p>${esc(f.body)}</p>${f.small ? `<p class="small">${esc(f.small)}</p>` : ''}</section>`
 
 function liveView(s: LiveScreen, from: string): string {
   if (s.kind === 'failure') return message(s.failure, 'message failure')
@@ -122,7 +126,7 @@ function liveView(s: LiveScreen, from: string): string {
       return banner(s)
     case 'paused': {
       const left = s.pauseLeftMin ?? 0
-      return `<section class="paused"><span class="pz" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></span><h1>Paused</h1><p>${left > 0 ? `The tuner goes back in ${left} min, so someone else can watch.` : 'The tuner goes back any moment now, so someone else can watch.'}</p><p class="small">${esc([channel, now?.title].filter(Boolean).join(' · '))} · press play on the remote, your phone or your browser</p></section>`
+      return `<section class="paused"><span class="pz">${iconMarkup('pause')}</span><h1>Paused</h1><p>${left > 0 ? `The tuner goes back in ${left} min, so someone else can watch.` : 'The tuner goes back any moment now, so someone else can watch.'}</p><p class="small">${esc([channel, now?.title].filter(Boolean).join(' · '))} · press play on the remote, your phone or your browser</p></section>`
     }
     case 'still':
       return message({ title: `Still watching ${channel}?`, body: 'Press play, or answer on your phone or browser.', small: 'Nothing has been pressed for 4 hours, so the TV asks before it keeps the tuner.' })
@@ -139,7 +143,7 @@ function banner(s: Exclude<LiveScreen, { kind: 'failure' }>): string {
   const logoUrl = art(s.logo)
   const logo = logoUrl ? `<img src="${esc(logoUrl)}" alt="" crossorigin="anonymous" />` : ''
   const number = `<div class="tvnum">${logo}<span class="num">${esc(s.number)}</span><span class="name">${esc(s.name)}</span></div>`
-  if (!now) return `<section class="tvb">${number}<div class="tvnow"><div class="line"><span class="live">LIVE</span><span class="title">${esc(s.name)}</span></div><div class="times">No listings</div></div></section>`
+  if (!now) return `<section class="tvb">${number}<div class="tvnow"><div class="line"><span class="live">Live</span><span class="title">${esc(s.name)}</span></div><div class="times">No listings</div></div></section>`
   const start = Date.parse(now.start)
   const end = Date.parse(now.end)
   const pictureUrl = art(s.picture)
@@ -149,5 +153,5 @@ function banner(s: Exclude<LiveScreen, { kind: 'failure' }>): string {
   const following = next
     ? `<div class="tvnext"><span class="when">Next · ${esc(timeOfDay(Date.parse(next.start)))}</span><span class="title">${esc(next.title)}</span>${episodeLine(next) ? `<span class="ep">${esc(episodeLine(next))}</span>` : ''}</div>`
     : ''
-  return `<section class="tvb">${number}${picture}<div class="tvnow"><div class="line"><span class="live">LIVE</span><span class="title">${esc(now.title)}</span>${tags}</div>${ep ? `<div class="ep">${esc(ep)}</div>` : ''}<div class="times">${esc(timeRange(start, end))} · ${esc(duration(end - at))} left</div><div class="thin"><span style="width:${Math.round(progress(now, at))}%"></span></div></div>${following}</section>`
+  return `<section class="tvb">${number}${picture}<div class="tvnow"><div class="line"><span class="live">Live</span><span class="title">${esc(now.title)}</span>${tags}</div>${ep ? `<div class="ep">${esc(ep)}</div>` : ''}<div class="times">${esc(timeRange(start, end))} · ${esc(duration(end - at))} left</div><div class="thin"><span style="width:${Math.round(progress(now, at))}%"></span></div></div>${following}</section>`
 }

@@ -44,6 +44,7 @@ import {
 import { settingsHref } from '../../../lib/settingsRoutes'
 import { ProblemMessage, TestCaption } from './parts'
 import { toProblem, useAfterSave, type StepFrame } from './shared'
+import { Icon, Tip } from '../../../components/Icon'
 
 type StepProps<T> = { frame: StepFrame; nextLabel: string; onSaved: (result: T) => void; leaveWhat?: string }
 
@@ -253,14 +254,14 @@ export function FoldersStep({ connection: c, frame, nextLabel, onSaved, leaveWha
                       {lib ? <Pill tone="ok">{row.suggested ? 'Suggested · ' : ''}in {lib.name}</Pill> : (row.to.trim() || row.root) ? <Pill tone="warn">Outside every library</Pill> : null}
                     </span>
                     <span className="flex justify-end">
-                      <Button small variant="quiet" aria-label={`Remove the mapping for ${row.from || 'this row'}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>✕</Button>
+                      <Button small variant="quiet" aria-label={`Remove the mapping for ${row.from || 'this row'}`} onClick={() => setRows(rows.filter((_, j) => j !== i))} className="tip-host"><Icon name="trash" size={16} /><Tip place="below-end">{`Remove the mapping for ${row.from || 'this row'}`}</Tip></Button>
                     </span>
                   </li>
                 )
               })}
             </ul>
             <div className="border-t border-line px-4 py-3">
-              <Button small onClick={() => setRows([...rows, { from: '', to: '' }])}>Add a mapping</Button>
+              <Button small onClick={() => setRows([...rows, { from: '', to: '' }])}><Icon name="plus" size={16} />Add a mapping</Button>
             </div>
           </div>
           <datalist id={listId}>{libs.map((l) => <option key={l.id} value={l.path}>{l.name}</option>)}</datalist>

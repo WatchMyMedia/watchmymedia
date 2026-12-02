@@ -10,6 +10,7 @@ import { connectionChecklist, connectionPill, hubBanners, hubLede, type CheckIte
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { FlashBanner } from './parts'
 import { hubHref, pageHref } from './shared'
+import { DoneTick, Icon } from '../../../components/Icon'
 
 const addHref = (app: 'radarr' | 'sonarr' | 'seerr') => settingsHref('integrations', 'add', app)
 
@@ -131,7 +132,7 @@ function ConnectionRow({ c, checklist }: { c: Integration; checklist: CheckItem[
             <span key={item.key}>
               {i > 0 && ' · '}
               {item.state === 'done' ? (
-                <>✓ {item.label}</>
+                <><DoneTick size={13} />{item.label}</>
               ) : item.state === 'todo' ? (
                 <HrefLink href={pageHref(c.id, item.key)} className="relative z-10 text-warn underline underline-offset-2">{item.todo}</HrefLink>
               ) : (
@@ -142,7 +143,7 @@ function ConnectionRow({ c, checklist }: { c: Integration; checklist: CheckItem[
           {c.status.checkedAt && <> · checked {relativeTime(c.status.checkedAt)}</>}
         </p>
       </div>
-      <span aria-hidden="true" className="text-lg text-neutral-500">›</span>
+      <Icon name="chev" size={18} className="shrink-0 text-neutral-500" />
     </div>
   )
 }
@@ -190,7 +191,7 @@ function Approval() {
       <div className="mt-3 min-h-5">
         {saved ? (
           <span role="status" className="settings-fade text-sm text-emerald-300">
-            ✓ Saved.{' '}
+            <DoneTick />Saved.{' '}
             {last === 'everyone' ? (
               <>Requests already waiting in the <HrefLink href={settingsHref('inbox')} className="underline">Inbox</HrefLink> still wait there.</>
             ) : (
@@ -224,7 +225,7 @@ function AddMenu({ seerr }: { seerr: boolean }) {
   ]
   return (
     <div ref={box} className="relative">
-      <Button small guarded aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)}>Add…</Button>
+      <Button small guarded aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)}><Icon name="plus" size={16} />Add…</Button>
       {open && (
         <ul className="settings-fade absolute right-0 z-30 mt-1.5 min-w-44 rounded-lg border border-line-2 bg-surface py-1 shadow-xl">
           {links.map((l) => (

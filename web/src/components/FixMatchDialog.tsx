@@ -4,6 +4,7 @@ import { candidatesQuery, useApplyMatch } from '../api/queries'
 import { Poster } from './Poster'
 import { ID_SEARCH_HINT } from '../lib/searchHint'
 import type { components } from '../api/schema'
+import { IconButton } from './Icon'
 
 type Guess = components['schemas']['Guess']
 
@@ -53,9 +54,7 @@ export function FixMatchDialog({ file, type, onClose }: { file: FixTarget; type:
             <p className="break-all text-xs text-neutral-500">{file.relativePath}</p>
             {file.matchError && <p className="mt-1 text-xs text-amber-400">{file.matchError}</p>}
           </div>
-          <button type="button" onClick={onClose} className="text-neutral-400 hover:text-neutral-100">
-            ✕
-          </button>
+          <IconButton label="Close" icon="close" onClick={onClose} tip="below-end" size={16} className="grid size-9 shrink-0 place-items-center rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100" />
         </div>
 
         <form

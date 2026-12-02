@@ -38,8 +38,8 @@ export function failedLine(r: Pick<MediaRequest, 'mediaType' | 'note'>): string 
  */
 export function decisionNote(reply: Pick<MediaRequest, 'status' | 'mediaType' | 'note' | 'requestedBy'>): RowNote {
   if (reply.status === 'failed') return { tone: 'err', text: `It didn’t go through. ${failedLine(reply)}` }
-  if (reply.status === 'declined') return { tone: 'ok', text: `✓ Declined. ${reply.requestedBy} has been told.` }
-  return { tone: 'ok', text: `✓ Approved just now. ${requestApp(reply)} is searching. ${reply.requestedBy} has been told.` }
+  if (reply.status === 'declined') return { tone: 'ok', text: `Declined. ${reply.requestedBy} has been told.` }
+  return { tone: 'ok', text: `Approved just now. ${requestApp(reply)} is searching. ${reply.requestedBy} has been told.` }
 }
 
 /** A decision or Mark resolved the server refused or never answered: nothing changed. */

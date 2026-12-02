@@ -3,6 +3,7 @@ import type { Crumb } from '../../lib/settingsRoutes'
 import { grantBy, subscribeGrant } from '../../lib/passwordGrant'
 import type { SaveState } from './hooks'
 import { useAway, useGo } from './hooks'
+import { DoneTick, Icon } from '../Icon'
 
 // The pieces every Settings page and flow is drawn with:
 // the breadcrumb, the away chips and lock marks,
@@ -70,12 +71,7 @@ export function AwayChips() {
 }
 
 export function LockIcon({ className = '' }: { className?: string }) {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`shrink-0 ${className}`}>
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-    </svg>
-  )
+  return <Icon name="lock" size={14} className={`shrink-0 ${className}`} />
 }
 
 export function Spinner({ className = '' }: { className?: string }) {
@@ -288,7 +284,7 @@ export function ItemRow({ href, title, pill, detail, control, children, setting 
     return (
       <HrefLink href={href} data-setting={setting} className="flex min-h-[60px] items-center gap-4 px-5 py-3.5 hover:bg-surface-2 focus-visible:bg-surface-2">
         {body}
-        <span aria-hidden="true" className="text-lg text-neutral-500">›</span>
+        <Icon name="chev" size={18} className="shrink-0 text-neutral-500" />
       </HrefLink>
     )
   }
@@ -338,10 +334,10 @@ export function Message({ tone = 'info', title, children, actions, focus, classN
   )
 }
 
-/** A choice's result in its own row: Saving…, ✓ Saved, or why it failed. */
+/** A choice's result in its own row: Saving…, Saved with a tick, or why it failed. */
 export function SaveNote({ state, idle }: { state: SaveState; idle?: ReactNode }) {
   if (state.status === 'saving') return <span role="status" className="inline-flex items-center gap-1.5 text-sm text-neutral-400"><Spinner />Saving…</span>
-  if (state.status === 'saved') return <span role="status" className="settings-fade text-sm text-emerald-300">✓ Saved.{state.message ? ` ${state.message}` : ''}</span>
+  if (state.status === 'saved') return <span role="status" className="settings-fade text-sm text-emerald-300"><DoneTick />Saved.{state.message ? ` ${state.message}` : ''}</span>
   if (state.status === 'failed') return <span role="alert" className="settings-fade text-sm text-red-300">{state.message ?? 'Couldn’t save.'} It’s back as it was.</span>
   return idle ? <span className="text-sm text-neutral-400">{idle}</span> : null
 }

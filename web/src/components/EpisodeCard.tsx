@@ -4,6 +4,7 @@ import { Poster } from './Poster'
 import { seCode } from '../lib/format'
 import type { components } from '../api/schema'
 import { episodeLinks } from '../lib/cardLinks'
+import { NewMark } from './Marks'
 
 export type EpisodeCardData = components['schemas']['EpisodeCard']
 
@@ -22,7 +23,7 @@ export function EpisodeCard({ ep }: { ep: EpisodeCardData }) {
         <Poster path={ep.stillPath ?? ep.showBackdropPath} size="w300" alt={ep.title} ratio="aspect-video" />
         <Badge className="absolute bottom-1.5 left-1.5">{code.replace('E', ' · E')}</Badge>
         {!ep.hasFile && <Badge tone="warn" className="absolute right-1.5 top-1.5">Not in library</Badge>}
-        {ep.hasFile && ep.isNew && <Badge tone="accent" className="absolute left-1.5 top-1.5">New</Badge>}
+        {ep.hasFile && ep.isNew && <NewMark className="absolute left-1.5 top-1.5" />}
       </CardPicture>
       <CardTitle {...links.title} />
       <CardLine segments={links.line} className="text-neutral-300" />

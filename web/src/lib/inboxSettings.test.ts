@@ -24,7 +24,7 @@ describe('Inbox', () => {
   })
 
   it('reports Approve and Retry in their row', () => {
-    expect(decisionNote({ status: 'approved', mediaType: 'tv', requestedBy: 'Casey' })).toEqual({ tone: 'ok', text: '✓ Approved just now. Sonarr is searching. Casey has been told.' })
+    expect(decisionNote({ status: 'approved', mediaType: 'tv', requestedBy: 'Casey' })).toEqual({ tone: 'ok', text: 'Approved just now. Sonarr is searching. Casey has been told.' })
     expect(decisionNote({ status: 'failed', mediaType: 'movie', requestedBy: 'Alex', note: 'Movie already exists' }).tone).toBe('err')
   })
 

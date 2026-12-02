@@ -10,6 +10,7 @@ import { entryWord, isSorted, nextOpen, queueEntries, queuePlace, queueSummary, 
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { MatchingOff } from './parts'
 import type { components } from '../../../api/schema'
+import { DoneTick, Icon } from '../../../components/Icon'
 
 type Library = components['schemas']['Library']
 type Group = components['schemas']['UnmatchedGroup']
@@ -149,7 +150,7 @@ function Queue({ lib, step, crumbs }: { lib: Library; step?: string; crumbs: Ret
       </div>
       {!tmdb && <div className="mt-4"><MatchingOff /></div>}
       {said && said.key !== entry.key && (
-        <Message tone="ok" className="mt-4">✓ {said.outcome.text}</Message>
+        <Message tone="ok" className="mt-4"><DoneTick />{said.outcome.text}</Message>
       )}
       <div className="mt-5 grid items-start gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <QueueList entries={entries} at={at} type={lib.type} href={(i) => pos({ at: i + 1 })} />
@@ -158,7 +159,7 @@ function Queue({ lib, step, crumbs }: { lib: Library; step?: string; crumbs: Ret
             <SortedCard entry={entry} outcome={said?.key === entry.key ? said.outcome : undefined} />
           ) : (
             <>
-              {said?.key === entry.key && <Message tone="ok" className="mb-4">✓ {said.outcome.text}</Message>}
+              {said?.key === entry.key && <Message tone="ok" className="mb-4"><DoneTick />{said.outcome.text}</Message>}
               <UnmatchedGroupCard key={group.key} g={group} libraryId={lib.id} type={lib.type} onSorted={sortedHere} />
             </>
           )}
@@ -186,7 +187,7 @@ function QueueList({ entries, at, type, href }: { entries: QueueEntry[]; at: num
                 aria-current={current ? 'step' : undefined}
                 className={`flex min-h-[40px] items-center gap-2 px-3 py-1.5 ${current ? 'bg-accent/[0.08] font-semibold text-neutral-100' : 'text-neutral-300 hover:bg-surface-2'}`}
               >
-                <span aria-hidden="true" className={`w-3 shrink-0 ${isSorted(e.state) ? 'text-emerald-300' : 'text-neutral-600'}`}>{isSorted(e.state) ? '✓' : ''}</span>
+                <span aria-hidden="true" className="w-3.5 shrink-0 text-emerald-300">{isSorted(e.state) && <Icon name="check" size={14} strokeWidth={2.6} />}</span>
                 <span className="min-w-0 flex-1 truncate">{e.title}</span>
                 <span className={`shrink-0 text-xs ${isSorted(e.state) ? 'text-emerald-300' : e.state === 'skipped' ? 'text-neutral-500' : 'text-warn'}`}>{entryWord(e, type)}</span>
               </HrefLink>
@@ -203,7 +204,7 @@ function SortedCard({ entry, outcome }: { entry: QueueEntry; outcome?: GroupOutc
   return (
     <Message
       tone="ok"
-      title={`✓ ${entry.title} · ${how}`}
+      title={<><DoneTick />{entry.title} · {how}</>}
       actions={outcome?.showId != null
         ? <Link to="/shows/$showId" params={{ showId: String(outcome.showId) }} className="text-sm font-medium text-neutral-100 underline">Open show</Link>
         : outcome?.movieId != null && <Link to="/movies/$movieId" params={{ movieId: String(outcome.movieId) }} className="text-sm font-medium text-neutral-100 underline">Open movie</Link>}

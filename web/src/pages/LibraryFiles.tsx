@@ -5,7 +5,7 @@ import { BrowseChips } from '../components/BrowseControls'
 import { FilesTable } from '../components/FilesTable'
 import { LibraryHeader } from '../components/LibraryHeader'
 import { Pager } from '../components/Pager'
-import { SearchIcon } from '../components/icons'
+import { Icon } from '../components/Icon'
 import { filesChips, filesQueryOf, type FilesFilter } from '../lib/libraryFiles'
 
 const PAGE = 100
@@ -64,7 +64,7 @@ export function FilesView({ libraryId, type, initialMatch }: { libraryId: number
         )}
         <label className="relative flex min-h-9 max-w-[340px] flex-[1_1_220px] items-center">
           <span className="sr-only">Search files</span>
-          <SearchIcon size={16} className="pointer-events-none absolute left-3 text-neutral-400" />
+          <Icon name="search" size={16} className="pointer-events-none absolute left-3 text-neutral-400" />
           <input
             type="search"
             value={typed}

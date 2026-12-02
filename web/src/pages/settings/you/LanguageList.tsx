@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { languageName } from '../../../lib/format'
 import { languageList, moveLanguage } from '../../../lib/languagePreferences'
 import { Button, Card, Pill, fieldInput } from '../../../components/settings/Frame'
+import { Icon, Tip } from '../../../components/Icon'
 
 const commonLanguages = ['en', 'es', 'fr', 'de', 'it', 'pt', 'pt-BR', 'nl', 'ar', 'ur', 'hi', 'ja', 'ko', 'zh', 'zh-Hant', 'pl', 'ru', 'tr', 'sv', 'da', 'no', 'fi', 'el', 'he', 'id', 'th', 'vi']
 
@@ -58,8 +59,8 @@ export function LanguageList({ kind, languages, saved, onChange, disabled, empty
                   {saved && !saved.includes(tag) && <Pill tone="now">Added</Pill>}
                 </span>
                 <span className="flex gap-2">
-                  <Button small disabled={disabled || index === 0} aria-label={`Move ${name} up`} onClick={() => onChange(moveLanguage(languages, index, -1))}>↑</Button>
-                  <Button small disabled={disabled || index === languages.length - 1} aria-label={`Move ${name} down`} onClick={() => onChange(moveLanguage(languages, index, 1))}>↓</Button>
+                  <Button small disabled={disabled || index === 0} aria-label={`Move ${name} up`} onClick={() => onChange(moveLanguage(languages, index, -1))} className="tip-host"><Icon name="arrow-up" size={16} /><Tip>{`Move ${name} up`}</Tip></Button>
+                  <Button small disabled={disabled || index === languages.length - 1} aria-label={`Move ${name} down`} onClick={() => onChange(moveLanguage(languages, index, 1))} className="tip-host"><Icon name="arrow-down" size={16} /><Tip>{`Move ${name} down`}</Tip></Button>
                   <Button small disabled={disabled} aria-label={`Remove ${name}`} onClick={() => onChange(languages.filter((t) => t !== tag))}>Remove</Button>
                 </span>
               </li>
@@ -85,7 +86,7 @@ export function LanguageList({ kind, languages, saved, onChange, disabled, empty
             className={`${fieldInput} min-w-0 flex-1 basis-52`}
           />
           <datalist id={`${id}-options`}>{commonLanguages.map((tag) => <option key={tag} value={languageName(tag)} />)}</datalist>
-          <Button small disabled={!value.trim() || disabled || full} onClick={() => add(value)}>Add language</Button>
+          <Button small disabled={!value.trim() || disabled || full} onClick={() => add(value)}><Icon name="plus" size={16} />Add language</Button>
         </div>
         {error && <p id={`${id}-error`} role="alert" className="mt-1.5 text-sm text-red-300">{error}</p>}
         {full && <p className="mt-2 text-sm text-neutral-400">You can save up to {MAX_LANGUAGES} languages. Remove one before adding another.</p>}

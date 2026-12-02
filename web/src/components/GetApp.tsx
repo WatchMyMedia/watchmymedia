@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import appStoreBadge from '../assets/badges/download-on-the-app-store.svg'
 import googlePlayBadge from '../assets/badges/get-it-on-google-play.svg'
 import { APP_STORE_URL, GOOGLE_PLAY_URL, appPromptDismissed, dismissAppPrompt, storeName, storeURL, type DeviceApp } from '../lib/getApp'
+import { Icon, IconButton, Tip } from './Icon'
 
 const NEW_TAB = ' (opens in a new tab)'
 
@@ -50,18 +51,13 @@ export function GetAppMenu() {
         type="button"
         aria-expanded={open}
         aria-controls={panel}
-        title="Get the app"
         onClick={() => setOpen((o) => !o)}
-        className={`flex h-9 w-9 items-center justify-center gap-2 rounded-md border border-line-2 text-sm font-medium hover:text-neutral-100 lg:w-auto lg:pl-3 lg:pr-2.5 ${open ? 'bg-surface-2 text-neutral-100' : 'bg-surface text-neutral-300'}`}
+        className={`tip-host flex h-9 w-9 items-center justify-center gap-2 rounded-md border border-line-2 text-sm font-medium hover:text-neutral-100 lg:w-auto lg:pl-3 lg:pr-2.5 ${open ? 'bg-surface-2 text-neutral-100' : 'bg-surface text-neutral-300'}`}
       >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
-          <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
-          <path d="M11 18h2" />
-        </svg>
+        <Icon name="phone" size={16} className="shrink-0" />
         <span className="sr-only whitespace-nowrap lg:not-sr-only">Get the app</span>
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`hidden shrink-0 text-neutral-400 lg:block ${open ? 'rotate-180' : ''}`}>
-          <path d="m6 9 6 6 6-6" />
-        </svg>
+        <Icon name="chev-down" size={14} className={`hidden shrink-0 text-neutral-400 lg:block ${open ? 'rotate-180' : ''}`} />
+        <Tip place="below-end" className="lg:hidden">Get the app</Tip>
       </button>
       <div id={panel} hidden={!open} className="absolute right-0 top-11 z-40 w-64 rounded-xl bg-neutral-100 px-5 pb-4 pt-6 shadow-[0_12px_32px_rgba(0,0,0,.5)]">
         <ul className="flex flex-col items-center gap-4">
@@ -112,11 +108,7 @@ export function AppPrompt({ app }: { app: DeviceApp }) {
   return (
     <aside aria-label={`The ${app.device} app`} className="border-b border-line bg-surface">
       <div className="flex items-center gap-2.5 py-2.5 pl-1 pr-4 md:pl-9 md:pr-12">
-        <button type="button" onClick={close} aria-label="Not now" className="grid h-11 w-10 shrink-0 place-items-center text-neutral-400 hover:text-neutral-100">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6 6 18" />
-          </svg>
-        </button>
+        <IconButton onClick={close} label="Not now" icon="close" size={16} tip="below-start" className="grid h-11 w-10 shrink-0 place-items-center text-neutral-400 hover:text-neutral-100" />
         <img src="/apple-touch-icon.png" width={44} height={44} alt="" className="h-11 w-11 shrink-0 rounded-[10px]" />
         <p className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
           <span className="text-[15px] font-semibold text-neutral-100">{name}</span>

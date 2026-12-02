@@ -40,6 +40,7 @@ import {
 import { when } from '../../activity/shared'
 import { FlowWaiting, ListCard, Metrics, PlexNote, Working } from './parts'
 import { importKey, NO_IMPORT, plexCrumbs, plexHref, setAsideCheck, useClock, useLinkedNames, usePlexConnection, useStored, type ImportKept } from './state'
+import { DoneTick } from '../../../components/Icon'
 
 /**
  * Check and import: Check → What will change → Choose how → Import →
@@ -342,7 +343,7 @@ function PersonChanges({ person, busy, leftOut, onLeave }: {
                 </div>
                 {item.category === 'willMark' && !!item.itemId && (
                   leftOut.has(key) ? (
-                    <span className="text-[13px] text-emerald-300">✓ Left out</span>
+                    <span className="text-[13px] text-emerald-300"><DoneTick size={13} />Left out</span>
                   ) : (
                     <Button small disabled={busy} onClick={() => onLeave(person.userId, item.itemType, item.itemId!)}>Leave this unwatched</Button>
                   )

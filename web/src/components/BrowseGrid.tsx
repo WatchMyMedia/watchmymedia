@@ -20,7 +20,7 @@ import {
 import type { ItemFilter } from '../lib/browseOptions'
 import { BrowseAZRail, BrowseChips, BrowsePosterSize, BrowseSelect, BrowseViewToggle } from './BrowseControls'
 import { BrowseList, LibraryCard } from './LibraryCard'
-import { ChevronRightIcon } from './icons'
+import { Icon } from './Icon'
 import type { BrowseItem } from './PosterCard'
 
 const PAGE = 120
@@ -260,7 +260,7 @@ export function BrowseGenres({ libraryId, type, onGenre }: { libraryId: number; 
             </span>
             {genre !== 'Other' && (
               <button type="button" onClick={() => onGenre(genre)} className="more inline-flex items-center gap-0.5">
-                See all <ChevronRightIcon size={13} />
+                See all <Icon name="chev" size={13} />
               </button>
             )}
           </div>

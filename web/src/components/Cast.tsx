@@ -5,7 +5,8 @@ import { liveTVChannelsQuery } from '../api/queries'
 import { chooseDevice, playOrPause, send, stopCasting, useCast, type CastSnapshot } from '../cast/sender'
 import type { LiveInfo, StateMessage } from '../cast/protocol'
 import { liveBar, remoteChannel } from '../lib/liveCast'
-import { LiveBadge } from './liveTV/LiveBadge'
+import { Icon, IconButton } from './Icon'
+import { LiveMark } from './Marks'
 
 /** Google's Cast icon; filled while connected. */
 export function CastIcon({ connected, size = 18 }: { connected?: boolean; size?: number }) {
@@ -50,23 +51,22 @@ export function CastButton({ variant = 'header', notLive = false }: { variant?: 
     : `ib ib-ghost ${connected ? 'text-accent' : ''}`
   return (
     <div ref={root} className="relative shrink-0">
-      <button
-        type="button"
+      <IconButton
         onClick={() => (connected ? setMenu((m) => !m) : void chooseDevice())}
-        aria-label={connected ? `${notLive ? 'Connected' : 'Casting'} to ${device}` : 'Cast to a TV'}
+        label={connected ? `${notLive ? 'Connected' : 'Casting'} to ${device}` : 'Cast to a TV'}
         aria-haspopup={connected ? 'menu' : undefined}
         aria-expanded={connected ? menu : undefined}
-        title={connected ? `${notLive ? 'Connected' : 'Casting'} to ${device}` : 'Cast'}
+        tip="below-end"
         className={`${look} ${cast.status === 'connecting' ? 'animate-pulse' : ''}`}
       >
         <CastIcon connected={connected} />
-      </button>
+      </IconButton>
       {menu && connected && (
         <div role="menu" aria-label="Cast" className={`absolute right-0 top-[calc(100%+8px)] z-40 rounded-[10px] border border-line-2 bg-surface p-1.5 text-sm text-neutral-200 shadow-2xl ${notLive ? 'w-80 max-w-[calc(100vw-1.5rem)]' : 'w-60'}`}>
           <p className="mx-2.5 mb-1.5 mt-1 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">{notLive ? 'Connected' : 'Casting'} to {device}</p>
           {notLive && (
             <div className="mx-1 mb-2 flex gap-2.5 rounded-lg border border-line-2 bg-ground p-2.5">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0 text-warn"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
+              <Icon name="warning" size={16} className="mt-0.5 shrink-0 text-warn" />
               <span className="flex flex-col gap-1 text-[13px] leading-snug text-neutral-300"><b className="text-sm font-semibold text-neutral-100">This TV can’t play Live TV yet</b>The WatchMyMedia on {device} is older than Live TV casting. Once it updates, channels cast like anything else. Live TV keeps playing here.</span>
             </div>
           )}
@@ -110,9 +110,7 @@ export function CastBar({ docked = false }: { docked?: boolean }) {
             {r.subtitle ? `${r.subtitle} · ` : ''}on {cast.deviceName ?? 'TV'}
           </div>
         </Link>
-        <button type="button" onClick={playOrPause} aria-label={cast.paused ? 'Play' : 'Pause'} className="grid h-10 w-10 place-items-center rounded-md bg-surface text-neutral-100 hover:bg-surface-2">
-          {cast.paused ? '▶' : '❚❚'}
-        </button>
+        <IconButton onClick={playOrPause} label={cast.paused ? 'Play' : 'Pause'} icon={cast.paused ? 'play' : 'pause'} size={16} tip="above-end" className="grid h-10 w-10 place-items-center rounded-md bg-surface text-neutral-100 hover:bg-surface-2" />
       </div>
     </div>
   )
@@ -144,23 +142,14 @@ function LiveCastBar({ cast, receiver: r, live, place }: { cast: CastSnapshot; r
         <Link to="/live-tv/watch/$channelId" params={{ channelId: live.channelId }} aria-label={`Back to the remote for ${name} on ${device}`} className="flex min-w-0 flex-1 items-center gap-3">
           {logo && <img src={logo} alt="" onError={() => setBrokenLogo(logo)} className="h-7 w-10 shrink-0 object-contain" />}
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex min-w-0 items-center gap-2"><span className="truncate text-sm font-semibold">{bar.title}</span>{bar.badge && <LiveBadge behind={!!live.paused} />}</span>
+            <span className="flex min-w-0 items-center gap-2"><span className="truncate text-sm font-semibold">{bar.title}</span>{bar.badge && <LiveMark behind={!!live.paused} />}</span>
             <span className="truncate text-xs text-neutral-400">{bar.sub}</span>
             {bar.pct > 0 && <span aria-hidden="true" className="mt-0.5 block h-[3px] max-w-80 overflow-hidden rounded-full bg-white/15"><span className="block h-full bg-accent" style={{ width: `${bar.pct}%` }} /></span>}
           </span>
         </Link>
         {bar.ask && <button type="button" onClick={() => void send({ type: 'stillWatching', keep: true })} className="min-h-10 shrink-0 rounded-md btn-primary px-4 text-sm font-semibold">Keep watching</button>}
-        {bar.controls && <button type="button" onClick={playOrPause} aria-label={cast.paused ? `Play on ${device}` : `Pause on ${device}`} className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-line-2 bg-surface text-neutral-100 hover:bg-surface-2">
-          <PlayPauseIcon paused={cast.paused} />
-        </button>}
+        {bar.controls && <IconButton onClick={playOrPause} label={cast.paused ? `Play on ${device}` : `Pause on ${device}`} icon={cast.paused ? 'play' : 'pause'} size={16} tip="above-end" className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-line-2 bg-surface text-neutral-100 hover:bg-surface-2" />}
       </div>
     </div>
   )
-}
-
-/** Play while paused, Pause while playing. */
-export function PlayPauseIcon({ paused, size = 16 }: { paused: boolean; size?: number }) {
-  return paused
-    ? <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg>
-    : <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
 }

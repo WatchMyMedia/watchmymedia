@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { img } from '../lib/images'
 import type { components } from '../api/schema'
+import { Icon } from './Icon'
 
 type HomeHero = components['schemas']['HomeHero']
 
@@ -37,9 +38,10 @@ export function Hero({ hero }: { hero: HomeHero }) {
               to="/play/$fileId"
               params={{ fileId: String(hero.fileId) }}
               search={{ title: hero.kind === 'episode' ? `${hero.kicker.replace('New episode · ', '')} · ${hero.title}` : hero.title, back: '/' }}
-              className="rounded-md btn-primary px-4 py-2 text-sm font-semibold"
+              className="inline-flex items-center gap-2 rounded-md btn-primary px-4 py-2 text-sm font-semibold"
             >
-              ▶ Play
+              <Icon name="play" size={16} />
+              Play
             </Link>
           ) : null}
           {target && (

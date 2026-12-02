@@ -5,7 +5,7 @@ import { activityUsersQuery, autoRows, episodeLink, historyCSV, historyGroupQuer
 import { Dialog } from '../../components/Dialog'
 import { Poster } from '../../components/Poster'
 import { Avatar, StreamFacts, StreamReasons, StreamTable } from '../../components/activity/StreamDetail'
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CloseIcon, SearchIcon } from '../../components/icons'
+import { Icon, IconButton } from '../../components/Icon'
 import { useNow } from '../../components/useNow'
 import { byDay, clockWords, deviceWords, ENDED_WORDS, historyResult, NETWORK_WORDS, playDecision, timeWords, watchedWords } from '../../lib/activityWords'
 import { formatBytes } from '../../lib/format'
@@ -93,7 +93,7 @@ export function History({ search }: { search: HistorySearch }) {
     <div>
       <div className="mt-5 flex flex-wrap items-center gap-2.5">
         <label className="flex min-h-9 max-w-[320px] flex-[1_1_220px] items-center gap-2 rounded-[10px] border border-line-2 bg-surface pl-3 pr-2.5 text-neutral-400 focus-within:border-line-3">
-          <SearchIcon size={16} />
+          <Icon name="search" size={16} />
           <span className="sr-only">Search history</span>
           <input
             type="search"
@@ -208,7 +208,7 @@ export function History({ search }: { search: HistorySearch }) {
             }}
             className="inline-flex items-center gap-1.5 text-[13px] text-neutral-400 hover:text-accent"
           >
-            <CloseIcon size={14} />
+            <Icon name="close" size={14} />
             {scoped ? 'Show every title' : 'Clear filters'}
           </button>
         )}
@@ -396,7 +396,7 @@ function MoreFilters({ search, set }: { search: HistorySearch; set: (patch: Part
                     className="menu-item justify-between"
                   >
                     {p.label}
-                    {on && <CheckIcon size={15} className="text-accent" />}
+                    {on && <Icon name="check" size={15} className="text-accent" />}
                   </button>
                 )
               })}
@@ -485,16 +485,14 @@ function Row({
           <i style={{ width: `${pct}%` }} />
         </span>
         <span>{historyResult(r, grouped)}</span>
-        {r.completed && <CheckIcon size={15} className="shrink-0 text-accent" />}
+        {r.completed && <Icon name="watched" size={15} className="shrink-0 text-accent" />}
       </span>
       <span className="flex flex-[0_1_220px] flex-wrap items-center gap-x-2 gap-y-1.5 text-[13px] text-neutral-400">
         <span>{r.device?.name ?? 'An unknown device'}</span>
         {r.network !== 'local' && <span>· Away</span>}
         {converted && <span className="pill pill-warn">Converted</span>}
       </span>
-      <button type="button" onClick={onToggle} aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} the sittings of ${title}${subtitle ? `, ${subtitle}` : ''}`} className="ib ib-ghost ib-sm ml-auto">
-        {open ? <ChevronUpIcon size={16} /> : <ChevronDownIcon size={16} />}
-      </button>
+      <IconButton onClick={onToggle} aria-expanded={open} label={`${open ? 'Hide' : 'Show'} the sittings of ${title}${subtitle ? `, ${subtitle}` : ''}`} className="ib ib-ghost ib-sm ml-auto" icon={open ? 'chev-up' : 'chev-down'} size={16} tip="below-end" />
       {open && <Sittings groupId={r.groupId} admin={admin} />}
     </li>
   )

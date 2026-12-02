@@ -5,6 +5,7 @@ import { libraryCandidatesQuery, rematchPreviewQuery, useRematch, type RematchKi
 import { Poster } from './Poster'
 import { ID_SEARCH_HINT } from '../lib/searchHint'
 import { plural } from '../lib/format'
+import { IconButton } from './Icon'
 
 type Current = { id: number; libraryId: number; tmdbId: number; title: string; year?: number; files: number }
 
@@ -46,9 +47,7 @@ export function RematchDialog({ kind, current, onClose }: { kind: RematchKind; c
               Now matched to {name(current)}, with {plural(current.files, 'file')}.
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="min-h-[44px] min-w-[44px] rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100">
-            ✕
-          </button>
+          <IconButton label="Close" icon="close" onClick={onClose} tip="below-end" className="grid min-h-[44px] min-w-[44px] place-items-center rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100" />
         </div>
 
         <form

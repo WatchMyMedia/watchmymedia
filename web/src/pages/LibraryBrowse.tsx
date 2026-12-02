@@ -7,7 +7,7 @@ import { EditRows, EditRowsBar } from '../components/rows/EditRowsBar'
 import { ScreenRows } from '../components/rows/ScreenRows'
 import { UnmatchedView } from '../components/UnmatchedView'
 import { useBrowsePrefs } from '../components/useBrowsePrefs'
-import { ArrowLeftIcon } from '../components/icons'
+import { Icon } from '../components/Icon'
 import { useAuth } from '../authContext'
 import { chipCounts, libraryCountsLine, needsMatchWords, type BrowseTab } from '../lib/browsePrefs'
 import { BrowseCollections } from '../components/BrowseCollections'
@@ -101,7 +101,8 @@ function LibraryPage({ library, type, search, admin }: { library: Library; type:
         </div>
         {needs && !unmatchedView && (
           <Link to={to} search={{ library: search.library, view: 'unmatched' }} className="pill pill-warn min-h-8 px-3 text-[13px] md:ml-auto">
-            {needs} ›
+            {needs}
+            <Icon name="chev" size={14} strokeWidth={2.4} />
           </Link>
         )}
       </header>
@@ -109,7 +110,7 @@ function LibraryPage({ library, type, search, admin }: { library: Library; type:
       {unmatchedView ? (
         <div className="mt-5 space-y-5">
           <Link to={to} search={{ library: search.library }} className="inline-flex items-center gap-1.5 text-sm text-neutral-300 hover:text-accent">
-            <ArrowLeftIcon size={15} />
+            <Icon name="arrow-left" size={15} />
             Back to {title}
           </Link>
           <UnmatchedView libraryId={library.id} type={type} />

@@ -6,7 +6,7 @@ import { continueBack, continueWords } from '../../lib/cardFacts'
 import { leftAndEnds, percentWatched } from '../../lib/endTime'
 import { img } from '../../lib/images'
 import { Poster } from '../Poster'
-import { PlayIcon } from '../icons'
+import { Icon } from '../Icon'
 import { RemoveFromContinue } from '../RemoveFromContinue'
 import { useNow } from '../useNow'
 
@@ -83,7 +83,7 @@ function Feature({ item }: { item: ContinueItem }) {
         )}
         <div className="mt-1.5 flex flex-wrap gap-2.5">
           <Link to="/play/$fileId" params={{ fileId: String(item.fileId) }} search={playSearch(item)} className="btn btn-primary btn-lg">
-            <PlayIcon />
+            <Icon name="play" />
             Resume
           </Link>
           {details ? (

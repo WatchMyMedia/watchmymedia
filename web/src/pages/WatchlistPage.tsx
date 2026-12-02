@@ -4,7 +4,8 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { mediaListEntriesQuery } from '../api/queries'
 import { holdRemoval, isHeld, useDeleteWatchlist, useHeldRemovals, useUpdateWatchlist, watchlistsQuery } from '../api/watchlists'
 import { Dialog } from '../components/Dialog'
-import { Icon, ListEntryCard } from '../components/ListEntryCard'
+import { ListEntryCard } from '../components/ListEntryCard'
+import { Icon } from '../components/Icon'
 import { ListProgress } from '../components/ListParts'
 import { Pager } from '../components/Pager'
 import { RequestDialog } from '../components/RequestDialog'
@@ -102,7 +103,7 @@ export function WatchlistPage({ list, search }: { list: MediaList; search: ListS
                       aria-label={`Remove ${entry.item?.title ?? entry.title} from ${list.name}`}
                       className="absolute right-2 top-2 z-20 inline-flex min-h-7 items-center gap-1 rounded-md border border-line-3 bg-ground/90 pl-1.5 pr-2 text-xs font-semibold opacity-0 hover:border-accent hover:text-accent focus-visible:opacity-100 group-hover:opacity-100 max-md:min-h-9 max-md:opacity-100"
                     >
-                      <Icon d="M6 6l12 12M18 6 6 18" size={12} />
+                      <Icon name="trash" size={13} />
                       Remove
                     </button>
                   )}
@@ -132,7 +133,7 @@ function Header({ list, total, inLibrary }: { list: MediaList; total: number; in
   return (
     <div>
       <Link to="/watchlists" className="-ml-1 inline-flex min-h-10 items-center gap-1 pr-2 text-[13.5px] text-neutral-400 hover:text-neutral-100">
-        <Icon d="m15 18-6-6 6-6" size={15} />
+        <Icon name="arrow-left" size={15} />
         My lists
       </Link>
       <div className="mt-1 flex flex-wrap items-end gap-x-6 gap-y-4">

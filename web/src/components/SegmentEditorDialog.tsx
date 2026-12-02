@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { fileSegmentsQuery, useSaveSegments } from '../api/queries'
 import type { components } from '../api/schema'
 import { clock, parseClock } from '../lib/clock'
+import { Icon, IconButton } from './Icon'
 
 type Stored = components['schemas']['StoredSegment']
 type FileSegments = components['schemas']['FileSegments']
@@ -37,9 +38,7 @@ export function SegmentEditorDialog({ fileId, title, onClose }: { fileId: number
               {data.data?.durationMs ? ` · ${clock(data.data.durationMs)}` : ''}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="min-h-[44px] min-w-[44px] rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100">
-            ✕
-          </button>
+          <IconButton label="Close" icon="close" onClick={onClose} tip="below-end" className="grid min-h-[44px] min-w-[44px] place-items-center rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100" />
         </div>
         {data.isPending && <p className="px-6 py-5 text-sm text-neutral-400">Loading…</p>}
         {data.isError && <p className="px-6 py-5 text-sm text-red-400">{data.error.message}</p>}
@@ -141,7 +140,8 @@ function SegmentForm({ fileId, d, onClose }: { fileId: number; d: FileSegments; 
                   </li>
                 ))}
               </ul>
-              <button type="button" onClick={() => setRows([...rows, { key: Date.now(), kind: 'intro', start: '', end: '', final: false }])} className="min-h-[36px] rounded-md border border-line-2 bg-surface-2 px-3 text-sm hover:bg-ground">
+              <button type="button" onClick={() => setRows([...rows, { key: Date.now(), kind: 'intro', start: '', end: '', final: false }])} className="inline-flex min-h-[36px] items-center gap-2 rounded-md border border-line-2 bg-surface-2 px-3 text-sm hover:bg-ground">
+                <Icon name="plus" size={16} />
                 Add segment
               </button>
             </section>

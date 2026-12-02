@@ -5,7 +5,8 @@ import { ApiError } from '../api/client'
 import { librariesQuery, mediaListEntriesQuery, mediaListQuery, useDeleteMediaList, useRefreshMediaList } from '../api/queries'
 import { requestOptionsQuery } from '../api/requests'
 import { Dialog } from '../components/Dialog'
-import { Icon, ListEntryCard } from '../components/ListEntryCard'
+import { ListEntryCard } from '../components/ListEntryCard'
+import { Icon, OpensElsewhere } from '../components/Icon'
 import { useListView } from '../components/ListHooks'
 import { ListFilters, ListMoreMenu, ListProgress } from '../components/ListParts'
 import { RequestDialog } from '../components/RequestDialog'
@@ -111,7 +112,7 @@ function ListHeader({ list }: { list: MediaList }) {
         {...(target.to === '/' ? { to: '/' as const } : { to: target.to, search: { library: target.library } })}
         className="-ml-1 inline-flex min-h-10 items-center gap-1 pr-2 text-[13.5px] text-neutral-400 hover:text-neutral-100"
       >
-        <Icon d="m15 18-6-6 6-6" size={15} />
+        <Icon name="arrow-left" size={15} />
         {screenName(list.screen, libs)}
       </Link>
       <div className="mt-1 flex flex-wrap items-end gap-x-6 gap-y-4">
@@ -121,7 +122,8 @@ function ListHeader({ list }: { list: MediaList }) {
           <p className="meta">
             {meta.href ? (
               <a href={meta.href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-neutral-300 underline-offset-[3px] hover:text-accent hover:underline">
-                {meta.from} ↗<span className="sr-only"> (opens {new URL(meta.href).hostname.replace(/^www\./, '')})</span>
+                {meta.from}
+                <OpensElsewhere where={new URL(meta.href).hostname.replace(/^www\./, '')} />
               </a>
             ) : (
               <span>{meta.from}</span>
@@ -140,7 +142,7 @@ function ListHeader({ list }: { list: MediaList }) {
           <div className="flex flex-wrap items-center gap-2">
             {fetched && (
               <button type="button" disabled={!canRefresh(list) || refresh.isPending} onClick={() => refresh.mutate(list.id)} className="btn">
-                <Icon d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5" />
+                <Icon name="refresh" size={16} />
                 {list.fetching || refresh.isPending ? 'Refreshing…' : 'Refresh'}
               </button>
             )}
@@ -178,11 +180,7 @@ function Failed({ list }: { list: MediaList }) {
   const key = list.source.kind === 'mdblist' ? ({ to: '/settings/lists', label: 'Settings › Lists' } as const) : ({ to: '/settings/general', label: 'Settings › General' } as const)
   return (
     <div role="status" className="flex flex-wrap items-start gap-3 rounded-[10px] border border-orange-900 bg-orange-950/25 px-4 py-3.5 text-sm leading-normal">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0 text-warn">
-        <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
-        <path d="M12 9v4" />
-        <path d="M12 17h.01" />
-      </svg>
+      <Icon name="warning" className="mt-0.5 shrink-0 text-warn" />
       <span className="min-w-64 flex-1">
         <span className="block font-semibold text-neutral-100">
           Couldn’t refresh: {list.error}

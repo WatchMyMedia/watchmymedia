@@ -7,6 +7,8 @@ import { homeNotices, type HomeNotice } from '../../lib/homeNotices'
 import { serverRecords } from '../../lib/liveRecordings'
 import { markArrivalsSeen, useArrivals } from '../useArrivals'
 import { useNow } from '../useNow'
+import { Icon } from '../Icon'
+import { RecordingDot } from '../Marks'
 
 /**
  * The strip above Continue watching: what happened on the server that this
@@ -48,18 +50,9 @@ const chipClass = 'inline-flex min-h-9 items-center gap-2 whitespace-nowrap roun
 function NoticeLink({ notice: n }: { notice: HomeNotice }) {
   const body: ReactNode = (
     <>
-      {n.icon === 'rec' && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-red-400" />}
-      {n.icon === 'clash' && (
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-warn">
-          <path d="M12 3 2 20h20L12 3z" />
-          <path d="M12 10v4M12 17h.01" />
-        </svg>
-      )}
-      {n.icon === 'arrived' && (
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-accent">
-          <path d="M20 6 9 17l-5-5" />
-        </svg>
-      )}
+      {n.icon === 'rec' && <RecordingDot />}
+      {n.icon === 'clash' && <Icon name="warning" size={15} className="shrink-0 text-warn" />}
+      {n.icon === 'arrived' && <Icon name="check" size={15} className="shrink-0 text-accent" />}
       <b className="font-semibold text-neutral-100">{n.strong}</b>
       {n.rest}
       {n.action && <span className="font-semibold text-accent">{n.action}</span>}

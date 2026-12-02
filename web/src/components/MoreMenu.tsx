@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { Icon, Tip, type IconName } from './Icon'
 
 export type MoreItem = {
   label: string
@@ -8,7 +9,11 @@ export type MoreItem = {
   detail?: string
   /** The detail is a folder or a file: drawn in the fixed-width face. */
   detailMono?: boolean
-  icon?: 'replace' | 'delete' | 'flag' | 'check' | 'checks' | 'plus' | 'missing' | 'skip' | 'poster' | 'file' | 'match'
+  /**
+   * Its picture, from the shared set. A menu has one on every item or on
+   * none; Delete's is the bin, in the same plain text as the rest.
+   */
+  icon?: IconName
   /** A line above it, setting it apart from the items before. */
   divider?: boolean
   /**
@@ -33,47 +38,8 @@ function blocks(items: MoreItem[]): Block[] {
   return out
 }
 
-const icons = {
-  check: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="m8 12 3 3 5-6" />
-    </>
-  ),
-  checks: (
-    <>
-      <path d="m3 12 4 4 8-9" />
-      <path d="m11 15 1 1 8-9" />
-    </>
-  ),
-  plus: <path d="M12 5v14M5 12h14" />,
-  missing: <rect x="4" y="5" width="16" height="14" rx="2" strokeDasharray="3 3" />,
-  flag: <path d="M5 21V4h11l-1.5 4L16 12H5" />,
-  replace: <path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5" />,
-  delete: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
-  skip: <path d="M5 4v16M19 4v16M9 12h6M12 9l3 3-3 3" />,
-  file: (
-    <>
-      <path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z" />
-      <path d="M14 3v5h5M8.5 13h7M8.5 17h5" />
-    </>
-  ),
-  match: (
-    <>
-      <circle cx="11" cy="11" r="6" />
-      <path d="m20 20-4.5-4.5M8.5 11h5M11 8.5v5" />
-    </>
-  ),
-  poster: (
-    <>
-      <rect x="5" y="3" width="14" height="18" rx="2" />
-      <path d="m8 16 3-3 2 2 3-4" />
-    </>
-  ),
-}
-
 /**
- * The ⋯ button and its menu, as on the movie page. Renders nothing without items.
+ * The More button and its menu, as on the movie page. Renders nothing without items.
  * Every item is plain text: Delete is last, and its dialog's own button is the
  * one marked.
  * tall matches the episode page's 44px buttons.
@@ -158,13 +124,12 @@ export function MoreMenu({
   const width = items.some((it) => it.detail) ? 'w-80 max-w-[calc(100vw-4rem)]' : items.some((it) => it.group !== undefined) ? 'w-64' : 'w-60'
   return (
     <div ref={box} className="relative">
-      <button ref={trigger} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => setOpen(!open)} className={button}>
+      <button ref={trigger} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => setOpen(!open)} className={`${text === undefined ? 'tip-host ' : ''}${button}`}>
         {text ?? (
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <circle cx="5" cy="12" r="2" />
-            <circle cx="12" cy="12" r="2" />
-            <circle cx="19" cy="12" r="2" />
-          </svg>
+          <>
+            <Icon name="more" size={20} />
+            <Tip place={align === 'right' ? 'below-end' : 'below-start'}>{label}</Tip>
+          </>
         )}
       </button>
       {open && (
@@ -188,11 +153,7 @@ export function MoreMenu({
                 }}
                 className={`menu-item focus:bg-raise ${it.detail ? 'flex-col items-start gap-0.5 whitespace-normal py-2' : ''}`}
               >
-                {it.icon && (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    {icons[it.icon]}
-                  </svg>
-                )}
+                {it.icon && <Icon name={it.icon} size={16} className="shrink-0 text-neutral-400" />}
                 {it.detail ? <span className="font-medium">{it.label}</span> : it.label}
                 {it.detail && <span className={`[overflow-wrap:anywhere] text-neutral-400 ${it.detailMono ? 'font-mono text-xs' : 'text-[13px]'}`}>{it.detail}</span>}
               </button>
