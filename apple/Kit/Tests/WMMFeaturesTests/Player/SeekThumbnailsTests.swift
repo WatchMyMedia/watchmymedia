@@ -157,7 +157,8 @@ func meanGrey(_ image: CGImage) -> Int {
         thumbnails.prefetch(layout, sheet: 1)
         thumbnails.prefetch(layout, sheet: 1)
         thumbnails.prefetch(layout, sheet: 2) // not a sheet of this file
-        #expect(await eventually { loader.requests.count == 1 })
+        // Each prefetch asks from a task of its own: wait on the clock, not on yields.
+        #expect(await eventually(timeout: .seconds(5)) { loader.requests.count == 1 })
         #expect(loader.requests.first?.lastPathComponent == "1.jpg")
     }
 }
@@ -201,7 +202,8 @@ func meanGrey(_ image: CGImage) -> Int {
         h.spy.state.durationMs = 120_000
         h.spy.state.positionMs = 70_000
         h.spy.state.trickplay = layout
-        #expect(await eventually { loader.requests.map(\.lastPathComponent) == ["1.jpg"] })
+        // The request is made from a task of its own: wait on the clock, not on yields.
+        #expect(await eventually(timeout: .seconds(5)) { loader.requests.map(\.lastPathComponent) == ["1.jpg"] })
     }
 
     @Test func withoutThumbnailsTheTimeShowsAlone() async {
@@ -229,6 +231,10 @@ func meanGrey(_ image: CGImage) -> Int {
         await h.time.settle()
         h.model.scrub(x: 0.1, width: 1)
         #expect(await eventually { !h.model.showsScrubTile })
+        // Starting the scrub also asked ahead for the sheet beside this one, in
+        // a task of its own. Count only once that request is in, or a late one
+        // lands among the next scrub's.
+        #expect(await eventually(timeout: .seconds(5)) { loader.requests.contains { $0.lastPathComponent == "1.jpg" } })
         h.model.endScrub()
 
         loader.failing = []
