@@ -57,13 +57,13 @@ struct TrailerPlayerScreen: View {
     private var bar: some View {
         HStack(spacing: wide ? 14 : 12) {
             Button(action: onClose) {
-                Image(systemName: "xmark")
+                Image(symbol: .close)
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(Palette.text)
                     .frame(width: 44, height: 44)
                     .background(.white.opacity(0.12), in: Circle())
             }
-            .accessibilityLabel("Close")
+            .iconOnly("Close", symbol: .close)
             .accessibilityIdentifier("trailer-close")
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.trailer.name)
@@ -108,7 +108,7 @@ struct TrailerPlayerScreen: View {
 
     private var refused: some View {
         VStack(spacing: 10) {
-            Image(systemName: "film")
+            Image(symbol: .trailer)
                 .font(.system(size: 30))
                 .foregroundStyle(Palette.muted)
                 .accessibilityHidden(true)
@@ -119,7 +119,7 @@ struct TrailerPlayerScreen: View {
                 .scaledFont(14)
                 .foregroundStyle(Palette.muted)
             Button { openOutside(model.trailer.watchURL) } label: {
-                Label("Open in YouTube", systemImage: "arrow.up.right").labelStyle(TrailingIconLabelStyle())
+                Label("Open in YouTube", symbol: .opensOutside).labelStyle(TrailingIconLabelStyle())
             }
             .buttonStyle(GhostButtonStyle(height: 44, fullWidth: false))
             .padding(.top, 8)

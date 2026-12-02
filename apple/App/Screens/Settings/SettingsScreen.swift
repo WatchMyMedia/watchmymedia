@@ -577,7 +577,7 @@ private struct SettingsRoot: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .multilineTextAlignment(.leading)
                 if setting.opensWebApp {
-                    Image(systemName: "arrow.up.right.square")
+                    Image(symbol: .opensOutside)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Palette.faint)
                         .accessibilityHidden(true)
@@ -615,7 +615,7 @@ private struct SettingsRoot: View {
                             RowTitle(title: row.title, line: .plain(row.detail))
                         }
                     } trailing: {
-                        Image(systemName: "arrow.up.right.square")
+                        Image(symbol: .opensOutside)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Palette.faint)
                             .accessibilityHidden(true)

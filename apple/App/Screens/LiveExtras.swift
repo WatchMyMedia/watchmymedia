@@ -115,7 +115,7 @@ struct LiveStarButton: View {
             taps += 1
             Task { await extras.toggleFavourite(channel) }
         } label: {
-            Image(systemName: favourite ? "star.fill" : "star")
+            Image(symbol: favourite ? .favourited : .favourite)
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(favourite ? Palette.gold : Color(hex: 0x6B6B72))
                 .frame(width: 44, height: height)
@@ -123,7 +123,7 @@ struct LiveStarButton: View {
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.selection, trigger: taps)
-        .accessibilityLabel(liveFavouriteLabel(channel, favourite: favourite))
+        .iconOnly(liveFavouriteLabel(channel, favourite: favourite), symbol: favourite ? .favourited : .favourite)
         .accessibilityAddTraits(favourite ? .isSelected : [])
         .accessibilityIdentifier("live-star-\(channel.number)")
     }
@@ -210,10 +210,10 @@ struct LiveGoneReminderDetails: View {
                         if let channel { LiveStarButton(channel: channel, size: 20) }
                         if let close {
                             Button(action: close) {
-                                Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.textSecondary)
+                                Image(symbol: .close).font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.textSecondary)
                                     .frame(width: 30, height: 30).background(Palette.outline, in: Circle()).frame(width: 44, height: 44)
                             }
-                            .buttonStyle(.plain).accessibilityLabel("Close")
+                            .buttonStyle(.plain).iconOnly("Close", symbol: .close)
                         }
                     }
                     .frame(minHeight: 44)
@@ -239,7 +239,7 @@ struct LiveGoneReminderDetails: View {
             VStack(spacing: 10) {
                 LiveReminderStatus(reminder: reminder, now: now, replacement: replacement)
                 Button { if let channel { watch(channel) } } label: {
-                    Label("Watch \(reminder.number) now", systemImage: "play.fill")
+                    Label("Watch \(reminder.number) now", symbol: .play)
                 }
                 .buttonStyle(GhostButtonStyle(height: 50))
                 .disabled(channel?.available != true)
@@ -452,25 +452,25 @@ struct LiveSearchRow: View {
         let reminder = LiveProgrammeActions(hit.programme, on: hit.channel, now: now, extras: extras).reminder
         if onNow {
             Button { navigator.playLive(.init(channel: hit.channel)) } label: {
-                Image(systemName: "play.fill").font(.system(size: 15)).foregroundStyle(.white)
+                Image(symbol: .play).font(.system(size: 15)).foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .background(Palette.burgundy, in: Circle())
                     .overlay(Circle().strokeBorder(Palette.burgundyEdge))
             }
-            .buttonStyle(.plain).accessibilityLabel(label).disabled(!hit.channel.available)
+            .buttonStyle(.plain).iconOnly(label, symbol: .play).disabled(!hit.channel.available)
         } else if reminder == .set {
             Button { Task { await extras.removeReminder(for: hit.programme) } } label: {
-                Image(systemName: "bell.fill").font(.system(size: 16)).foregroundStyle(Palette.gold)
+                Image(symbol: .reminderSet).font(.system(size: 16)).foregroundStyle(Palette.gold)
                     .frame(width: 44, height: 44).background(Palette.gold.opacity(0.16), in: Circle())
             }
-            .buttonStyle(.plain).accessibilityLabel(label).accessibilityAddTraits(.isSelected)
+            .buttonStyle(.plain).iconOnly(label, symbol: .reminderSet).accessibilityAddTraits(.isSelected)
             .accessibilityIdentifier("live-search-bell-set")
         } else if reminder == .offered {
             Button { remind?(hit.programme, on: hit.channel) } label: {
-                Image(systemName: "bell").font(.system(size: 16)).foregroundStyle(Palette.text)
+                Image(symbol: .remindMe).font(.system(size: 16)).foregroundStyle(Palette.text)
                     .frame(width: 44, height: 44).background(.white.opacity(0.12), in: Circle())
             }
-            .buttonStyle(.plain).accessibilityLabel(label)
+            .buttonStyle(.plain).iconOnly(label, symbol: .remindMe)
             .accessibilityIdentifier("live-search-bell")
         }
     }

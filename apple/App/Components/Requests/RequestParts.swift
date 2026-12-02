@@ -69,7 +69,7 @@ struct SheetCloseButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "xmark")
+            Image(symbol: .close)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Palette.muted)
                 .frame(width: 30, height: 30)
@@ -80,7 +80,7 @@ struct SheetCloseButton: View {
         .buttonStyle(.plain)
         .padding(.top, -7)
         .padding(.trailing, -7)
-        .accessibilityLabel("Close")
+        .iconOnly("Close", symbol: .close)
     }
 }
 
@@ -92,7 +92,7 @@ struct SentCard: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "checkmark")
+            Image(symbol: .chosen)
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Palette.ground)
                 .frame(width: 32, height: 32)
@@ -128,7 +128,7 @@ struct InfoNote: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "info.circle").font(.system(size: 14)).accessibilityHidden(true)
+            Image(symbol: .info).font(.system(size: 14)).accessibilityHidden(true)
             Text(text).scaledFont(13).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(Palette.muted)

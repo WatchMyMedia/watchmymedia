@@ -62,8 +62,8 @@ private struct LiveTVContent: View {
                         ProgressView(liveLoadingChannels).frame(maxWidth: .infinity).padding(40)
                     } else if let message = model.error {
                         ContentUnavailableView {
-                            Label(liveChannelsFailedTitle, systemImage: "antenna.radiowaves.left.and.right.slash")
-                        } description: { Text(message) } actions: { Button("Try again") { Task { await model.refresh() } } }
+                            Label(liveChannelsFailedTitle, symbol: .warning)
+                        } description: { Text(message) } actions: { Button { Task { await model.refresh() } } label: { TryAgainLabel() } }
                     } else if let message = model.unavailableMessage {
                         ContentUnavailableView(liveUnavailableTitle, systemImage: "antenna.radiowaves.left.and.right.slash", description: Text(message))
                     } else if model.filteredChannels.isEmpty {
@@ -87,7 +87,7 @@ private struct LiveTVContent: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .navigationTitle("Live TV")
         .toolbar {
-            if recordings.available { ToolbarItem(placement: .topBarTrailing) { Button { navigator.open(.liveRecordings) } label: { Label("Recordings", systemImage: "record.circle") } } }
+            if recordings.available { ToolbarItem(placement: .topBarTrailing) { Button { navigator.open(.liveRecordings) } label: { Label("Recordings", symbol: .recording) } } }
             if model.listings && sizeClass.isWide {
                 ToolbarItem(placement: .principal) { LiveModePicker(mode: $mode) }
             }

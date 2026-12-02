@@ -169,7 +169,7 @@ private struct MovieView: View {
                 .minimumScaleFactor(0.6)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("title-page-title")
-            FactsLine(parts: facts.before, rating: movie.contentRating, after: facts.after)
+            FactsLine(parts: facts.before, rating: movie.contentRating, after: facts.after, score: movie.score)
             // Where else it is, and nothing more about other servers until the chooser opens.
             if let also = model.copies?.alsoLine {
                 Text(also).font(.tv(.caption1)).foregroundStyle(Palette.muted).accessibilityIdentifier("title-also-on")

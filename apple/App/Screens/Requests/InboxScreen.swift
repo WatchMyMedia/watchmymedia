@@ -113,7 +113,7 @@ private struct InboxView: View {
                         Text(request.title).scaledFont(26, weight: .bold).foregroundStyle(Palette.text)
                         card { requestCard(request) }
                     }
-                } else if !model.viaSeerr { EmptyState(systemImage: "tray", title: "Nothing to approve", message: "Requests from people who need approval wait here.") }
+                } else if !model.viaSeerr { EmptyState(systemImage: Symbol.requests.name, title: "Nothing to approve", message: "Requests from people who need approval wait here.") }
             case .problems:
                 if let problem = chosenProblem {
                     VStack(alignment: .leading, spacing: 18) {
@@ -157,7 +157,7 @@ private struct InboxView: View {
         if model.viaSeerr {
             card {
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "arrow.up.right.square")
+                    Image(symbol: .opensOutside)
                         .foregroundStyle(Palette.gold)
                         .frame(width: 30, height: 30)
                         .background(Palette.gold.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
@@ -172,7 +172,7 @@ private struct InboxView: View {
             }
         }
         if model.requestList.isEmpty && !model.viaSeerr {
-            EmptyState(systemImage: "tray", title: "Nothing to approve", message: "Requests from people who need approval wait here.")
+            EmptyState(systemImage: Symbol.requests.name, title: "Nothing to approve", message: "Requests from people who need approval wait here.")
                 .padding(.top, 40)
         } else {
             ForEach(model.requestList) { request in

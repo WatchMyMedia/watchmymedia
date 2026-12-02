@@ -59,12 +59,12 @@ private struct MovieView: View {
                         Button {
                             report = ReportProblemModel(requests: services.requests, target: .movie(movie))
                         } label: {
-                            Label(reportProblemTitle, systemImage: "exclamationmark.bubble")
+                            Label(reportProblemTitle, symbol: .reportProblem)
                         }
                     } label: {
-                        Image(systemName: "ellipsis")
+                        Image(symbol: .more)
                     }
-                    .accessibilityLabel("More")
+                    .iconOnly("More", symbol: .more)
                 }
             }
         }
@@ -92,7 +92,7 @@ private struct MovieView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         DetailColumnHeader(title: movie.title, backdropURL: url(movie.backdropPath, .w1280), posterURL: url(movie.posterPath, .w342)) {
                             DetailTitle(text: movie.title, size: 30)
-                            Text(movie.facts).scaledFont(14).foregroundStyle(Palette.textSecondary)
+                            Text.facts(movie.facts, score: movie.score).scaledFont(14).foregroundStyle(Palette.textSecondary)
                             AlsoOnLine(text: model.copies?.alsoLine)
                             FlowLayout(spacing: 4) { ForEach(movie.tags, id: \.self) { Tag($0) } }
                         }
@@ -150,7 +150,7 @@ private struct MovieView: View {
         VStack(alignment: .leading, spacing: 0) {
             DetailHeader(title: movie.title, backdropURL: url(movie.backdropPath, .w1280), posterURL: url(movie.posterPath, .w342), topInset: topInset) {
                 DetailTitle(text: movie.title)
-                Text(movie.facts)
+                Text.facts(movie.facts, score: movie.score)
                     .scaledFont(13)
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -184,7 +184,7 @@ private struct MovieView: View {
             WideDetailHeader(title: movie.title, backdropURL: url(movie.backdropPath, .w1280), posterURL: url(movie.posterPath, .w342), topInset: topInset, portrait: true) {
                 DetailTitle(text: movie.title, size: 36)
                 FlowLayout(spacing: 8, lineSpacing: 6) {
-                    Text(movie.facts).scaledFont(14).foregroundStyle(Palette.textSecondary)
+                    Text.facts(movie.facts, score: movie.score).scaledFont(14).foregroundStyle(Palette.textSecondary)
                     ForEach(movie.tags, id: \.self) { Tag($0) }
                 }
                 .accessibilityElement(children: .combine)
@@ -212,7 +212,7 @@ private struct MovieView: View {
 
     @ViewBuilder private func details(_ movie: MovieDetail) -> some View {
         if let recording = model.selectedVersion?.recording ?? movie.versions.first?.recording {
-            Label(recording.line(), systemImage: "record.circle").font(.footnote).foregroundStyle(Palette.liveText)
+            Label(recording.line(), symbol: .recording).font(.footnote).foregroundStyle(Palette.liveText)
         }
         if !movie.details.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
@@ -229,17 +229,17 @@ private struct MovieView: View {
     /// watched; without a trailer, Mark watched with Watchlist.
     @ViewBuilder private func playButtons(_ movie: MovieDetail) -> some View {
         let watchlist = movie.watchlistTitle.flatMap { watchlists.available ? WatchlistButton(title: $0, said: movie.watchlists) : nil }
-        let toggle = Button(model.watchToggleLabel) { Task { await model.setWatched(!model.watched) } }
+        let toggle = Button { Task { await model.setWatched(!model.watched) } } label: { WatchToggleLabel(watched: model.watched) }
             .buttonStyle(GhostButtonStyle())
             .disabled(model.busy)
         let trailer = model.trailer.map { _ in
-            Button { model.playTrailer() } label: { Label("Trailer", systemImage: "film") }
+            Button { model.playTrailer() } label: { Label("Trailer", symbol: .trailer) }
                 .buttonStyle(GhostButtonStyle())
                 .accessibilityIdentifier("movie-trailer")
         }
         VStack(spacing: 8) {
             if !movie.versions.isEmpty {
-                Button { model.play() } label: { Label(model.playLabel, systemImage: "play.fill") }
+                Button { model.play() } label: { Label(model.playLabel, symbol: .play) }
                     .buttonStyle(PrimaryButtonStyle(height: 46))
             }
             if model.resumable, let watch = model.copies?.latest?.watch ?? movie.watch {
@@ -248,7 +248,7 @@ private struct MovieView: View {
                     .padding(.horizontal, 2)
                     .padding(.top, -2)
                 HStack(spacing: 8) {
-                    Button("From the start") { model.play(fromStart: true) }
+                    Button { model.play(fromStart: true) } label: { Label("From the start", symbol: .fromTheStart) }
                         .buttonStyle(GhostButtonStyle())
                     if watchlist != nil { toggle } else if let trailer { trailer } else { toggle }
                 }

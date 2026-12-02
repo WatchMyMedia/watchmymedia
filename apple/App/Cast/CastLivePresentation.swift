@@ -22,7 +22,7 @@ struct CastLivePresentation: View {
                     if starting { ProgressView("Opening channel on TV") }
                     else {
                         Text(cast.message ?? "The TV has not confirmed Live TV support yet.").foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                        Button("Try TV again") { Task { await start() } }.buttonStyle(PrimaryButtonStyle())
+                        Button { Task { await start() } } label: { TryAgainLabel() }.buttonStyle(PrimaryButtonStyle())
                         Button("Watch on this device") { local = true }.buttonStyle(GhostButtonStyle())
                         Button("Back") { dismiss() }
                     }
@@ -47,7 +47,7 @@ struct CastLiveHandoverButton: View {
         Group {
             if cast.connected {
                 Button { Task { await transfer() } } label: { Image(systemName: "tv").frame(width: 44, height: 44) }
-                    .accessibilityLabel("Move live TV to \(cast.deviceName)")
+                    .iconOnly("Move live TV to \(cast.deviceName)", systemImage: "tv")
                     .disabled(!cast.supportsLive || transferring)
             } else { CastButton(tapped: { choseTV = true }) }
         }

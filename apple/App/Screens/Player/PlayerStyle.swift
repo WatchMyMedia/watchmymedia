@@ -72,7 +72,8 @@ struct PlayerMetrics: Equatable {
     }
 }
 
-/// A round icon-only button over the video: 44 pt, with its label for VoiceOver.
+/// A round icon-only button over the video: 44 pt, named for VoiceOver, a
+/// long press and an iPad's pointer.
 struct RoundIconButton: View {
     let systemImage: String
     let label: String
@@ -92,7 +93,15 @@ struct RoundIconButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        .iconOnly(label, systemImage: systemImage)
+    }
+}
+
+extension RoundIconButton {
+    /// One of the shared ideas' pictures.
+    init(symbol: Symbol, label: String, size: CGFloat = 44, iconSize: CGFloat = 20, weight: Font.Weight = .semibold,
+         background: Color = PlayerStyle.scrim, action: @escaping () -> Void) {
+        self.init(systemImage: symbol.name, label: label, size: size, iconSize: iconSize, weight: weight, background: background, action: action)
     }
 }
 

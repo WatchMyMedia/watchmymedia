@@ -74,7 +74,7 @@ struct NoticeBox: View {
                     Text(message).font(.footnote).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
-                Button(action.title, action: action.run)
+                Button(action: action.run) { ActionWords(action.title) }
                     .buttonStyle(SmallGhostButtonStyle())
             }
             .frame(maxWidth: .infinity, alignment: .leading)

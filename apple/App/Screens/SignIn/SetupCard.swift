@@ -30,7 +30,7 @@ struct SetupCard: View {
                     .buttonStyle(PrimaryButtonStyle())
             }
             if let error = model.error { ErrorLine(message: error) }
-            Button(model.checking ? "Checking…" : "Check again") { Task { await model.checkSetup() } }
+            Button { Task { await model.checkSetup() } } label: { Label(model.checking ? "Checking…" : "Check again", symbol: .tryAgain) }
                 .buttonStyle(GoldTextButtonStyle())
                 .disabled(model.checking)
                 .frame(maxWidth: .infinity)

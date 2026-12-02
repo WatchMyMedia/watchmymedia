@@ -102,7 +102,7 @@ struct ServerSettingsPage: View {
                 .accessibilityIdentifier("server-row-\(row.id)")
             }
             Button { startAdding() } label: {
-                LinkRowLabel(title: ServersWords.add, line: .plain(servers.addLine(device: device)))
+                LinkRowLabel(title: ServersWords.add, line: .plain(servers.addLine(device: device)), icon: (Symbol.add.name, .neutral))
                     .opacity(servers.canAdd ? 1 : 0.5)
             }
             .buttonStyle(SettingsRowStyle())
@@ -280,7 +280,7 @@ struct AboutSettingsPage: View {
 /// The arrow out of the app on rows that open Safari.
 private struct ExternalMark: View {
     var body: some View {
-        Image(systemName: "arrow.up.right.square")
+        Image(symbol: .opensOutside)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.faint)
             .accessibilityHidden(true)

@@ -69,7 +69,7 @@ struct LiveRecordControls: View {
                 }
                 // A programme of a series asks which; a film or a special records at once.
                 Button { if asks { choosing = true } else { save(.init()) } } label: {
-                    Label(liveRecordTitle(rest: rest), systemImage: "record.circle")
+                    Label(liveRecordTitle(rest: rest), symbol: .recording)
                 }
                 .buttonStyle(GhostButtonStyle(height: 48))
                 .disabled(recordings.changing.contains(programme.id))
@@ -247,15 +247,15 @@ struct LiveRecordingsScreen: View {
                     sectionView(section)
                 }
                 if recordings.pages.values.allSatisfy({ $0.items.isEmpty && $0.rules.isEmpty }), recordings.loading.isEmpty {
-                    plain { ContentUnavailableView(liveNoRecordings, systemImage: "record.circle", description: Text("Choose Record in the guide or make a recording by channel and time.")) }
+                    plain { ContentUnavailableView(liveNoRecordings, systemImage: Symbol.recording.name, description: Text("Choose Record in the guide or make a recording by channel and time.")) }
                 }
                 plain {
                     Text("Recordings go into your library. The server must be awake when they start. Set folders and access in the server’s web app, under Settings › Live TV › Recordings.")
                         .font(.footnote).foregroundStyle(Palette.muted)
                 }
-                if compact { plain { Button("New recording") { manual = true }.buttonStyle(PrimaryButtonStyle()) } }
+                if compact { plain { Button { manual = true } label: { Label("New recording", symbol: .add) }.buttonStyle(PrimaryButtonStyle()) } }
             } else {
-                plain { ContentUnavailableView(liveRecordingUnavailable, systemImage: "record.circle", description: Text("Ask the server’s admin to enable recording and allow your account.")) }
+                plain { ContentUnavailableView(liveRecordingUnavailable, systemImage: Symbol.recording.name, description: Text("Ask the server’s admin to enable recording and allow your account.")) }
             }
         }
         .listStyle(.insetGrouped)
@@ -263,7 +263,7 @@ struct LiveRecordingsScreen: View {
         .frame(maxWidth: compact ? .infinity : 1100).frame(maxWidth: .infinity)
         .navigationTitle(compact ? "" : "Recordings")
         .toolbar {
-            if !compact && recordings.available { ToolbarItem(placement: .topBarTrailing) { Button { manual = true } label: { Label("New recording", systemImage: "plus") }.accessibilityIdentifier("live-new-recording") } }
+            if !compact && recordings.available { ToolbarItem(placement: .topBarTrailing) { Button { manual = true } label: { Label("New recording", symbol: .add) }.accessibilityIdentifier("live-new-recording") } }
         }
         .groundBackground()
         .refreshable { await recordings.refresh() }
@@ -357,7 +357,7 @@ struct LiveRecordingsScreen: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             let actions = item.actions
             if actions.cancel {
-                Button(actions.swipeTitle, role: .destructive) { Task { await recordings.cancel(item.mark, programmeID: item.programmeID) } }
+                Button(role: .destructive) { Task { await recordings.cancel(item.mark, programmeID: item.programmeID) } } label: { Label(actions.swipeTitle, symbol: .stop) }
             }
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("recording-\(item.id)")

@@ -1,4 +1,5 @@
 import SwiftUI
+import WMMModel
 import WMMUI
 
 // The grouped look the account screens share (ServerPicker, Main, Settings*,
@@ -67,20 +68,20 @@ struct ErrorLine: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "exclamationmark.circle.fill")
+            Image(symbol: .warning)
                 .accessibilityHidden(true)
             Text(message)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             if let dismiss {
                 Button(action: dismiss) {
-                    Image(systemName: "xmark")
+                    Image(symbol: .close)
                         .font(.footnote.weight(.bold))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Dismiss")
+                .iconOnly("Dismiss", symbol: .close)
                 .padding(.vertical, -12)
             }
         }
@@ -112,7 +113,7 @@ struct RoundedGroup<Content: View>: View {
 /// A row's trailing chevron.
 struct RowChevron: View {
     var body: some View {
-        Image(systemName: "chevron.right")
+        Image(symbol: .opensPage)
             .font(.footnote.weight(.semibold))
             .foregroundStyle(Palette.faint)
             .accessibilityHidden(true)

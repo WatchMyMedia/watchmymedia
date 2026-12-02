@@ -9,7 +9,7 @@ import WMMUI
 // controls on the left page and On now on the right (`DuoBookLive`).
 // Nothing crosses the fold. Where each piece goes is ``PlayerArrangement``'s.
 
-/// What is drawn over the picture while folded: the channel's LIVE mark,
+/// What is drawn over the picture while folded: the channel's Live mark,
 /// tuning, and on the book's card Use the whole screen.
 struct FoldedLiveMarks: View {
     let model: LivePlayerModel
@@ -21,18 +21,21 @@ struct FoldedLiveMarks: View {
         let state = model.state
         ZStack {
             if let channel = state.channel {
-                let dot = Text(Image(systemName: "circle.fill")).foregroundStyle(Color(hex: 0xFF5A4F)).font(.system(size: 7))
-                Text("\(dot)  LIVE · \(book ? channel.number : "\(channel.number) \(channel.name)")")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Palette.text)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
-                    .padding(.leading, book ? 10 : insets.leading)
-                    .padding(.top, book ? 10 : insets.top)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .allowsHitTesting(false)
-                    .accessibilityLabel("Live, \(channel.number) \(channel.name)")
+                HStack(spacing: 7) {
+                    LiveBadge(size: 11)
+                    Text(book ? channel.number : "\(channel.number) \(channel.name)")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Palette.text)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+                .padding(.leading, book ? 10 : insets.leading)
+                .padding(.top, book ? 10 : insets.top)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Live, \(channel.number) \(channel.name)")
             }
             if state.status == .tuning || state.status == .buffering {
                 ProgressView(state.status == .tuning ? "Tuning channel" : "Buffering").tint(.white)
@@ -41,14 +44,14 @@ struct FoldedLiveMarks: View {
             }
             if book {
                 Button(action: onWholeScreen) {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    Image(symbol: .fullScreen)
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Palette.text)
                         .frame(width: 44, height: 44)
                         .background(.black.opacity(0.5), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Use the whole screen")
+                .iconOnly("Use the whole screen", symbol: .fullScreen)
                 .accessibilityIdentifier("live-whole-screen")
                 .padding(8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -58,7 +61,7 @@ struct FoldedLiveMarks: View {
 }
 
 /// The half lying flat under the channel: Close, what is on now and next,
-/// Record and Use the whole screen; Ch −, Go live and Ch +; and On now or
+/// Record and Use the whole screen; Channel down, Go live and Channel up; and On now or
 /// Favourites to change channel.
 struct TabletopLiveControls<List: View>: View {
     let model: LivePlayerModel
@@ -75,11 +78,11 @@ struct TabletopLiveControls<List: View>: View {
         let tab = LiveFoldList.shown(chosen, hasFavourite: hasFavourite)
         VStack(spacing: 12) {
             HStack(spacing: 12) {
-                FoldRoundButton(systemImage: "chevron.down", label: "Stop and close live TV", action: { model.close() })
+                FoldRoundButton(symbol: .close, label: "Stop and close live TV", action: { model.close() })
                 LiveNowLines(model: model, large: false)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 LiveRecordButton(model: model)
-                FoldRoundButton(systemImage: "arrow.up.left.and.arrow.down.right", label: "Use the whole screen", action: onWholeScreen)
+                FoldRoundButton(symbol: .fullScreen, label: "Use the whole screen", action: onWholeScreen)
                     .accessibilityIdentifier("live-whole-screen")
             }
             LiveFoldButtons(model: model, record: false)
@@ -102,8 +105,8 @@ struct TabletopLiveControls<List: View>: View {
     }
 }
 
-/// The left page under the channel's card: what is on and next, then Ch −,
-/// Go live, Ch + and Record at its foot.
+/// The left page under the channel's card: what is on and next, then Channel
+/// down, Go live, Channel up and Record at its foot.
 struct BookLiveControls: View {
     let model: LivePlayerModel
 
@@ -112,7 +115,7 @@ struct BookLiveControls: View {
             HStack(alignment: .top, spacing: 12) {
                 LiveNowLines(model: model, large: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                FoldRoundButton(systemImage: "xmark", label: "Stop and close live TV", action: { model.close() })
+                FoldRoundButton(symbol: .close, label: "Stop and close live TV", action: { model.close() })
             }
             Spacer(minLength: 0)
             LiveFoldButtons(model: model, record: true)
@@ -135,7 +138,7 @@ struct BookLiveOnNow<List: View>: View {
                 Text("On now").font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if model.listings {
-                    Button("Guide") { model.close(); navigator.select(.liveTV) }
+                    Button { model.close(); navigator.select(.liveTV) } label: { Label("Guide", symbol: .guide) }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Palette.gold)
                         .frame(minHeight: 44)
@@ -199,9 +202,9 @@ private struct LiveNowLines: View {
     }
 }
 
-/// Ch −, the button between (Go live, Pause, Play, or Watch live once stopped:
-/// ``LiveFoldMiddle``) and
-/// Ch +; on the book's page Record follows them.
+/// Channel down, the button between (Go live, Pause, Play, or Watch live once
+/// stopped: ``LiveFoldMiddle``) and Channel up, as chevrons; on the book's page
+/// Record follows them.
 private struct LiveFoldButtons: View {
     let model: LivePlayerModel
     let record: Bool
@@ -211,9 +214,9 @@ private struct LiveFoldButtons: View {
         let middle = LiveFoldMiddle.of(status: state.status, atLiveEdge: state.isAtLiveEdge)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: record ? 8 : 10) {
-                Button { model.previousChannel() } label: { Label("Ch −", systemImage: "chevron.down") }
+                Button { model.previousChannel() } label: { Image(symbol: .channelDown) }
                     .buttonStyle(LiveFoldButtonStyle())
-                    .accessibilityLabel("Previous channel")
+                    .iconOnly("Channel down", symbol: .channelDown)
                 Button {
                     switch middle {
                     case .goLive: model.goLive()
@@ -221,16 +224,13 @@ private struct LiveFoldButtons: View {
                     case .watchLive, .tryAgain: model.retry()
                     }
                 } label: {
-                    switch middle {
-                    case .play, .pause: Label(middle.title, systemImage: middle == .play ? "play.fill" : "pause.fill")
-                    default: Text(middle.title)
-                    }
+                    Label(middle.title, symbol: middle.symbol)
                 }
                 .buttonStyle(LiveFoldButtonStyle(live: middle != .play && middle != .pause))
                 .accessibilityIdentifier("live-play-pause")
-                Button { model.nextChannel() } label: { Label("Ch +", systemImage: "chevron.up") }
+                Button { model.nextChannel() } label: { Image(symbol: .channelUp) }
                     .buttonStyle(LiveFoldButtonStyle())
-                    .accessibilityLabel("Next channel")
+                    .iconOnly("Channel up", symbol: .channelUp)
                 if record {
                     LiveRecordButton(model: model, square: true)
                 }
@@ -313,7 +313,7 @@ private struct LiveRecordButton: View {
                 }
         case .record(let rest, let asks, _):
             Button { if asks { choosing = true } else { save(programme, .init()) } } label: {
-                look(systemImage: "record.circle", tint: Palette.text)
+                look(systemImage: Symbol.recording.name, tint: Palette.text)
             }
             .buttonStyle(.plain)
             .disabled(recordings.changing.contains(programme.id))

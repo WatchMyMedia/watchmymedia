@@ -172,7 +172,7 @@ struct WatchlistPickerView: View {
             } else {
                 Button { picker.startNaming() } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "plus")
+                        Image(symbol: .add)
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(Palette.gold)
                             .frame(width: 22)

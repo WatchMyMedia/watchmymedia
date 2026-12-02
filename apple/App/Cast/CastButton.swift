@@ -119,8 +119,8 @@ struct CastMiniController: View {
                 }.buttonStyle(.plain).accessibilityLabel("Open Cast remote for \(cast.deviceName)")
                 if mini.stopped == nil {
                     Button { cast.togglePlayPause() } label: {
-                        Image(systemName: mini.playing ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
-                    }.accessibilityLabel(mini.playing ? "Pause on TV" : "Play on TV")
+                        Image(symbol: mini.playing ? .pause : .play).frame(width: 44, height: 44)
+                    }.iconOnly(mini.playing ? "Pause on TV" : "Play on TV", symbol: mini.playing ? .pause : .play)
                 }
                 CastButton()
             }

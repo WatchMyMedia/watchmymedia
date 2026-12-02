@@ -94,7 +94,7 @@ private struct MediaListView: View {
                 if let source = model.sourceLine {
                     if let url = model.sourceURL {
                         Button { openURL(url) } label: {
-                            Text("\(source) \(Image(systemName: "arrow.up.right"))").foregroundStyle(Palette.gold).fontWeight(.semibold)
+                            Text("\(source) \(Image(symbol: .opensOutside))").foregroundStyle(Palette.gold).fontWeight(.semibold)
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint("Opens the list on its site")
@@ -118,11 +118,11 @@ private struct MediaListView: View {
     /// The last fetch failed: why, and that this is the list from before; Try again for whoever may refresh it.
     private func callout(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(Palette.warning).accessibilityHidden(true)
+            Image(symbol: .warning).foregroundStyle(Palette.warning).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
                 Text(text).scaledFont(13).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
                 if model.canRefresh {
-                    Button("Try again") { Task { await model.refreshNow() } }
+                    Button { Task { await model.refreshNow() } } label: { TryAgainLabel() }
                         .buttonStyle(SmallGhostButtonStyle())
                         .disabled(model.working)
                 }
@@ -139,15 +139,15 @@ private struct MediaListView: View {
     private var menu: some View {
         Menu {
             if model.canRefresh {
-                Button { Task { await model.refreshNow() } } label: { Label("Refresh now", systemImage: "arrow.clockwise") }
+                Button { Task { await model.refreshNow() } } label: { Label("Refresh now", symbol: .tryAgain) }
             }
             if model.canDelete {
-                Button(role: .destructive) { confirmingDelete = true } label: { Label("Delete list", systemImage: "trash") }
+                Button(role: .destructive) { confirmingDelete = true } label: { Label("Delete list", symbol: .delete) }
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(symbol: .more)
         }
-        .accessibilityLabel("List actions")
+        .iconOnly("List actions", symbol: .more)
         .confirmationDialog(model.deletePrompt, isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { Task { await model.delete() } }
         } message: {
@@ -261,7 +261,7 @@ struct EntryCard: View {
                 .accessibilityLabel("Request \(entry.title)")
                 .accessibilityIdentifier("request-\(entry.rank)")
         case .requested?, .available?:
-            Text("\(Image(systemName: "checkmark")) Requested")
+            Text("\(Image(symbol: .chosen)) Requested")
                 .scaledFont(13, weight: .semibold)
                 .foregroundStyle(Palette.textSecondary)
                 .padding(.horizontal, 11)
@@ -269,7 +269,7 @@ struct EntryCard: View {
                 .background(Palette.outline, in: Capsule())
                 .accessibilityLabel("\(entry.title), requested")
         case .downloading?:
-            Text("\(Image(systemName: "arrow.down.to.line")) Downloading")
+            Text("\(Image(symbol: .download)) Downloading")
                 .scaledFont(13, weight: .semibold)
                 .foregroundStyle(Palette.gold)
                 .frame(minHeight: 28)

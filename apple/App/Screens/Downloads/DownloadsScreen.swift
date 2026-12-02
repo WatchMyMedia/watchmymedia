@@ -120,7 +120,7 @@ private struct DownloadsView: View {
 
     private var empty: some View {
         Section {
-            EmptyState(systemImage: "arrow.down.circle", title: "Nothing downloaded yet", message: "Download a movie or an episode from its page to watch it without a connection.")
+            EmptyState(systemImage: Symbol.download.name, title: "Nothing downloaded yet", message: "Download a movie or an episode from its page to watch it without a connection.")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
                 .listRowBackground(Color.clear)
@@ -227,36 +227,36 @@ private struct DownloadsView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(named: "Open") { model.open(d) }
             .swipeActions(edge: .trailing) {
-                Button(d.downloaded ? "Remove" : "Cancel", systemImage: "trash", role: .destructive) { model.remove(d) }
+                Button(d.downloaded ? "Remove" : "Cancel", systemImage: Symbol.delete.name, role: .destructive) { model.remove(d) }
             }
             .overlay(alignment: .trailing) {
                 Menu {
                     rowMenu(d)
                 } label: {
-                    Image(systemName: "ellipsis")
+                    Image(symbol: .more)
                         .foregroundStyle(Palette.muted)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Options for \(downloadTitle(d.item))")
+                .iconOnly("Options for \(downloadTitle(d.item))", symbol: .more)
             }
             .listRowBackground(Palette.surfaceRaised)
     }
 
     @ViewBuilder private func rowMenu(_ d: OfflineDownload) -> some View {
         if d.downloaded {
-            Button("Play", systemImage: "play.fill") { model.play(d) }
+            Button("Play", systemImage: Symbol.play.name) { model.play(d) }
         }
         switch d.status {
-        case .downloading, .preparing: Button("Pause download", systemImage: "pause") { model.pause(d) }
-        case .paused: Button("Resume download", systemImage: "arrow.down") { model.resume(d) }
-        case .failed: Button("Try again", systemImage: "arrow.clockwise") { model.retry(d) }
+        case .downloading, .preparing: Button("Pause download", systemImage: Symbol.pause.name) { model.pause(d) }
+        case .paused: Button("Resume download", systemImage: Symbol.download.name) { model.resume(d) }
+        case .failed: Button { model.retry(d) } label: { TryAgainLabel() }
         default: EmptyView()
         }
         if d.item.movieID != nil || d.item.episodeID != nil {
-            Button(d.mark == .newVersion ? "Open to download again" : "Open page", systemImage: "info.circle") { model.open(d) }
+            Button(d.mark == .newVersion ? "Open to download again" : "Open page", systemImage: Symbol.info.name) { model.open(d) }
         }
-        Button(d.downloaded ? "Remove download" : "Cancel download", systemImage: d.downloaded ? "trash" : "xmark", role: .destructive) { model.remove(d) }
+        Button(d.downloaded ? "Remove download" : "Cancel download", systemImage: d.downloaded ? Symbol.delete.name : Symbol.stop.name, role: .destructive) { model.remove(d) }
     }
 }
 
@@ -305,13 +305,13 @@ struct DownloadRow: View {
         case .none: break
         }
         switch download.status {
-        case .downloaded: return "checkmark.circle"
-        case .downloading: return "arrow.down"
+        case .downloaded: return Symbol.downloaded.name
+        case .downloading: return Symbol.download.name
         case .waiting(.wifi): return "wifi"
         case .waiting: return "clock"
         case .preparing: return "hourglass"
         case .paused: return "pause.circle"
-        case .failed: return "exclamationmark.triangle"
+        case .failed: return Symbol.warning.name
         }
     }
 

@@ -110,7 +110,7 @@ struct LiveRemindersSettingsSection: View {
                 } trailing: {
                     HStack(spacing: 6) {
                         Text(notificationsOn ? "On" : "Off").font(.subheadline).foregroundStyle(Palette.muted)
-                        Image(systemName: "arrow.up.right.square").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.faint)
+                        Image(symbol: .opensOutside).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.faint)
                             .accessibilityHidden(true)
                     }
                 }

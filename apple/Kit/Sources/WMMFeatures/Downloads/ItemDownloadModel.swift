@@ -74,13 +74,13 @@ public final class ItemDownloadModel {
     /// The button's SF Symbol.
     public var buttonIcon: String {
         switch download?.status {
-        case nil, .downloading?: "arrow.down.to.line"
+        case nil, .downloading?: Symbol.download.name
         case .waiting(.wifi)?: "wifi"
         case .waiting?: "clock"
         case .preparing?: "hourglass"
         case .paused?: "pause.circle"
-        case .downloaded?: "checkmark.circle"
-        case .failed?: "exclamationmark.triangle"
+        case .downloaded?: Symbol.downloaded.name
+        case .failed?: Symbol.warning.name
         }
     }
 

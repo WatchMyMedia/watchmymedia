@@ -46,8 +46,10 @@ import Testing
     @Test func counts() {
         #expect(plural(1, "season") == "1 season")
         #expect(plural(3, "season") == "3 seasons")
-        #expect(formatRating(8.06) == "★ 8.1")
-        #expect(formatRating(0) == nil)
+        #expect(Score(8.06)?.text == "8.1")
+        #expect(Score(8.06)?.spoken == "rated 8.1")
+        #expect(Score(0) == nil)
+        #expect(Score(nil) == nil)
     }
 
     @Test func versionHeadingAndTags() {

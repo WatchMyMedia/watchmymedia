@@ -1,4 +1,5 @@
 import Foundation
+import WMMModel
 
 /// A panel beside the picture on a wide window (`DuoOpenPlayer`): the
 /// season's episodes, or the audio, subtitles and quality, scrolled to one.
@@ -10,6 +11,15 @@ public enum PlayerSidePanel: Hashable, Sendable {
         switch self {
         case .episodes: "Episodes"
         case .options: "Audio & subtitles"
+        }
+    }
+
+    /// The picture beside the title: Episodes, or the speech bubble that the
+    /// audio and subtitles go by.
+    public var symbol: Symbol {
+        switch self {
+        case .episodes: .episodes
+        case .options: .subtitles
         }
     }
 }

@@ -249,7 +249,7 @@ private struct ShowPageView: View {
                 }
                 FlowLayout(spacing: 10, lineSpacing: 8) {
                     if model.canMarkSeason {
-                        Button(model.seasonToggleLabel) { Task { await model.toggleSeasonWatched() } }
+                        Button { Task { await model.toggleSeasonWatched() } } label: { WatchToggleLabel(watched: model.seasonWatched, title: model.seasonToggleLabel) }
                             .lineLimit(1)
                             .buttonStyle(GhostButtonStyle(height: 36, fullWidth: false))
                             .fixedSize()
@@ -278,7 +278,7 @@ private struct ShowPageView: View {
         case .failed(let message):
             VStack(spacing: 8) {
                 Text(message).scaledFont(13).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                Button("Try again") { Task { await model.retrySeason() } }
+                Button { Task { await model.retrySeason() } } label: { TryAgainLabel() }
                     .buttonStyle(GhostButtonStyle(height: 44, fullWidth: false))
             }
             .frame(maxWidth: .infinity)
@@ -392,7 +392,7 @@ private struct ShowPageView: View {
     @ViewBuilder private func onTop(_ episode: EpisodeDetail, column: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: wide ? 10 : 8) {
             if model.offline {
-                Label("You’re offline · Downloaded on this \(downloadsDevice(services.client))", systemImage: "wifi.slash")
+                Label("You’re offline · Downloaded on this \(downloadsDevice(services.client))", symbol: .offline)
                     .font(.footnote)
                     .foregroundStyle(Palette.gold)
                     .accessibilityIdentifier("episode-offline")
@@ -419,7 +419,7 @@ private struct ShowPageView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             FlowLayout(spacing: 8, lineSpacing: 4) {
-                Text(episode.sheetMeta()).scaledFont(wide ? 14 : 13).foregroundStyle(Palette.textSecondary)
+                Text.facts(episode.meta(), score: episode.score).scaledFont(wide ? 14 : 13).foregroundStyle(Palette.textSecondary)
                 if episode.watched {
                     HStack(spacing: 5) {
                         WatchedCheck(size: 16)
@@ -434,7 +434,7 @@ private struct ShowPageView: View {
             // The file Play plays: the version chosen under Versions, else where the saved place is, else the first.
             let version = model.playingVersion
             if let recording = version?.recording {
-                Label(recording.line(), systemImage: "record.circle").font(.footnote).foregroundStyle(Palette.liveText)
+                Label(recording.line(), symbol: .recording).font(.footnote).foregroundStyle(Palette.liveText)
                 if !recording.gaps.isEmpty { Text("Partly recorded · \(recording.gaps.count) signal gap\(recording.gaps.count == 1 ? "" : "s")").font(.footnote).foregroundStyle(Palette.warning) }
             }
             if episode.hasFile {
@@ -502,7 +502,7 @@ private struct ShowPageView: View {
     @ViewBuilder private func buttons(_ episode: EpisodeDetail, column: Bool = false) -> some View {
         let actions = episode.actions()
         let play = Button { model.play() } label: {
-            Label(episode.pagePlayLabel ?? "Play", systemImage: "play.fill").lineLimit(1).frame(minWidth: wide && !column ? 188 : nil)
+            Label(episode.pagePlayLabel ?? "Play", symbol: .play).lineLimit(1).frame(minWidth: wide && !column ? 188 : nil)
         }
         .buttonStyle(PrimaryButtonStyle(height: wide ? 46 : 50, fullWidth: !wide))
         VStack(alignment: .leading, spacing: 8) {
@@ -532,14 +532,14 @@ private struct ShowPageView: View {
 
     @ViewBuilder private func secondaryButtons(_ episode: EpisodeDetail, actions: EpisodeActions) -> some View {
         if actions.fromStart {
-            Button("From the start") { model.play(fromStart: true) }
+            Button { model.play(fromStart: true) } label: { Label("From the start", symbol: .fromTheStart) }
                 .lineLimit(1)
                 .buttonStyle(GhostButtonStyle(height: 46, fullWidth: !wide))
                 .fixedSize(horizontal: wide, vertical: false)
         }
         if let toggle = actions.watchToggle {
             Button { Task { await model.toggleWatched() } } label: {
-                Label(toggle, systemImage: episode.watched ? "arrow.uturn.backward" : "checkmark.circle").lineLimit(1)
+                WatchToggleLabel(watched: episode.watched, title: toggle).lineLimit(1)
             }
             .buttonStyle(GhostButtonStyle(height: 46, fullWidth: !wide))
             .fixedSize(horizontal: wide, vertical: false)
@@ -580,7 +580,7 @@ private struct ShowPageView: View {
     }
 
     private func requestedMark(height: CGFloat) -> some View {
-        Label("Requested", systemImage: "checkmark")
+        Label("Requested", symbol: .chosen)
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Palette.muted)
             .padding(.horizontal, 12)
@@ -650,11 +650,12 @@ private struct ShowPageView: View {
     private func seasonBar(margin: CGFloat) -> some View {
         HStack(spacing: 10) {
             if let line = model.seasonLine {
-                Text(line).scaledFont(wide ? 14 : 13).foregroundStyle(Palette.muted).lineLimit(wide ? 1 : 3).fixedSize(horizontal: false, vertical: true)
+                // Upright on a phone it wraps as far as it needs: Mark season watched's picture took the room it had.
+                Text(line).scaledFont(wide ? 14 : 13).foregroundStyle(Palette.muted).lineLimit(wide ? 1 : nil).fixedSize(horizontal: false, vertical: true)
             }
             if !wide { Spacer(minLength: 4) }
             if model.canMarkSeason {
-                Button(model.seasonToggleLabel) { Task { await model.toggleSeasonWatched() } }
+                Button { Task { await model.toggleSeasonWatched() } } label: { WatchToggleLabel(watched: model.seasonWatched, title: model.seasonToggleLabel) }
                     .lineLimit(1)
                     .buttonStyle(GhostButtonStyle(height: 36, fullWidth: false))
                     .fixedSize()
@@ -682,12 +683,12 @@ private struct ShowPageView: View {
                         return "\(server.baseURL.absoluteString)|\(server.id)|\(user.id)"
                     }
                 } label: {
-                    Label("Download season", systemImage: "arrow.down.to.line")
+                    Label("Download season", symbol: .download)
                 }
             } label: {
-                Image(systemName: "ellipsis").foregroundStyle(Palette.text).frame(width: 44, height: 44)
+                Image(symbol: .more).foregroundStyle(Palette.text).frame(width: 44, height: 44)
             }
-            .accessibilityLabel("\(seasonName(season.season.number)) actions")
+            .iconOnly("\(seasonName(season.season.number)) actions", symbol: .more)
             .accessibilityIdentifier("season-download-menu")
         }
     }
@@ -724,7 +725,7 @@ private struct ShowPageView: View {
         case .failed(let message):
             VStack(spacing: 8) {
                 Text(message).scaledFont(13).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                Button("Try again") { Task { await model.retrySeason() } }
+                Button { Task { await model.retrySeason() } } label: { TryAgainLabel() }
                     .buttonStyle(GhostButtonStyle(height: 44, fullWidth: false))
             }
             .frame(maxWidth: .infinity)
@@ -883,7 +884,7 @@ private struct ShowPageView: View {
                         .scaledFont(wide ? 24 : 20, weight: .heavy)
                         .foregroundStyle(Palette.text)
                         .accessibilityAddTraits(.isHeader)
-                    Text(show.facts).scaledFont(wide ? 14 : 13).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                    Text.facts(show.facts, score: show.score).scaledFont(wide ? 14 : 13).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                     if let pill = show.statusPill { StatusPillView(pill: pill) }
                 }
             }
@@ -928,7 +929,7 @@ private struct ShowPageView: View {
 
     @ViewBuilder private var otherShowButtons: some View {
         if model.canMarkShow {
-            Button(model.showToggleLabel) { Task { await model.toggleShowWatched() } }
+            Button { Task { await model.toggleShowWatched() } } label: { WatchToggleLabel(watched: model.showWatched, title: model.showToggleLabel) }
                 .lineLimit(1)
                 .buttonStyle(GhostButtonStyle(height: 46, fullWidth: !wide))
                 .disabled(model.busy)
@@ -983,23 +984,23 @@ private struct ShowPageView: View {
     private var moreMenu: some View {
         Menu {
             if model.canReport {
-                Button { model.reportProblem() } label: { Label(reportProblemTitle, systemImage: "exclamationmark.bubble") }
+                Button { model.reportProblem() } label: { Label(reportProblemTitle, symbol: .reportProblem) }
             }
             if model.canReplace {
-                Button { model.askReplace() } label: { Label("Replace file", systemImage: "arrow.triangle.2.circlepath") }
+                Button { model.askReplace() } label: { Label("Replace file", symbol: .replace) }
             }
             if model.canDelete {
                 Divider()
-                Button(role: .destructive) { Task { await model.askDelete() } } label: { Label("Delete episode…", systemImage: "trash") }
+                Button(role: .destructive) { Task { await model.askDelete() } } label: { Label("Delete episode…", symbol: .delete) }
             }
         } label: {
-            Image(systemName: "ellipsis")
+            Image(symbol: .more)
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Palette.text)
                 .frame(width: wide ? 48 : 46, height: 46)
                 .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
         }
-        .accessibilityLabel("More")
+        .iconOnly("More", symbol: .more)
         .disabled(model.busy)
         // The iPhone's action sheet comes from the button that asked for it.
         .confirmationDialog(

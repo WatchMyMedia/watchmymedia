@@ -54,7 +54,7 @@ struct HomeOfflineView: View {
             : "Can’t reach \(serverName)."
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "wifi.slash")
+                Image(symbol: .offline)
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Palette.textSecondary)
                     .frame(width: 40, height: 40)
@@ -66,7 +66,7 @@ struct HomeOfflineView: View {
                 }
             }
             Button { Task { await tryAgain() } } label: {
-                Label(trying ? "Trying again…" : "Try again", systemImage: "arrow.clockwise")
+                TryAgainLabel(trying ? "Trying again…" : Symbol.tryAgainTitle)
             }
             .buttonStyle(GhostButtonStyle(height: 44, fullWidth: false))
             .disabled(trying)
@@ -98,7 +98,7 @@ struct HomeOfflineView: View {
                                 Artwork(url: services.library.imageURL(d.item.artPath, size: .w780), seed: d.item.showTitle ?? d.item.title)
                                     .frame(width: width, height: width * 9 / 16)
                                     .overlay {
-                                        Image(systemName: "play.fill")
+                                        Image(symbol: .play)
                                             .foregroundStyle(Palette.text)
                                             .frame(width: 44, height: 44)
                                             .background(.black.opacity(0.55), in: Circle())
@@ -156,8 +156,9 @@ struct HomeOfflineView: View {
                 Artwork(url: services.library.imageURL(poster, size: .w342), seed: title)
                     .frame(width: width, height: width * 1.5)
                     .overlay(alignment: .topTrailing) {
-                        Image(systemName: "arrow.down")
-                            .font(.system(size: 11, weight: .bold))
+                        // Downloaded's own mark: a gold disc with the arrow cut out of it.
+                        Image(symbol: .downloaded)
+                            .font(.system(size: 20, weight: .bold))
                             .foregroundStyle(Palette.gold)
                             .frame(width: 22, height: 22)
                             .background(.black.opacity(0.72), in: Circle())

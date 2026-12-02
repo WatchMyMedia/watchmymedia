@@ -87,8 +87,20 @@ struct WatchToggleButton: View {
         Button {
             Task { await action(!watched) }
         } label: {
-            Label(watchToggleLabel(watched: watched), systemImage: watched ? "eye.slash" : "checkmark.circle")
+            WatchToggleLabel(watched: watched)
         }
+    }
+}
+
+/// Mark watched with the watched tick, or Mark unwatched with its turned-back
+/// arrow, the same on every page and menu. `title` for the season's and
+/// show's own words ("Mark season watched").
+struct WatchToggleLabel: View {
+    let watched: Bool
+    var title: String?
+
+    var body: some View {
+        Label(title ?? watchToggleLabel(watched: watched), symbol: watched ? .markUnwatched : .watched)
     }
 }
 

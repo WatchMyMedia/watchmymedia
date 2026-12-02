@@ -111,7 +111,7 @@ struct AccountSettingsPage: View {
                 AdaptiveRow {
                     RowTitle(title: PasskeyWords.title, line: .plain(PasskeyWords.rowLine))
                 } trailing: {
-                    Image(systemName: "arrow.up.forward.square")
+                    Image(symbol: .opensOutside)
                         .font(.body)
                         .foregroundStyle(Palette.faint)
                         .accessibilityHidden(true)
@@ -319,7 +319,7 @@ private struct RenameSheet: View {
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Clear")
+                        .iconOnly("Clear", systemImage: "xmark.circle.fill")
                         .padding(.vertical, -8)
                     }
                 }

@@ -29,7 +29,7 @@ struct StillWatchingDialog: View {
                     .lineSpacing(3)
                 HStack(spacing: 10) {
                     Button { onAnswer(true) } label: {
-                        Label("Keep watching", systemImage: "play.fill")
+                        Label("Keep watching", symbol: .play)
                     }
                     .buttonStyle(PrimaryButtonStyle(height: 46))
                     Button("Stop") { onAnswer(false) }
@@ -76,7 +76,7 @@ struct PlayerEndState: View {
                     .padding(.horizontal, 120)
                     .opacity(0.6)
                 HStack {
-                    RoundIconButton(systemImage: "xmark", label: "Close", background: .white.opacity(0.1), action: onBack)
+                    RoundIconButton(symbol: .close, label: "Close", background: .white.opacity(0.1), action: onBack)
                     Spacer()
                 }
             }
@@ -132,14 +132,14 @@ struct PlayerEndState: View {
     private var icon: some View {
         switch kind {
         case .stopped:
-            Image(systemName: "stop.fill")
+            Image(symbol: .stop)
                 .font(.system(size: 24))
                 .foregroundStyle(Palette.text)
                 .frame(width: 60, height: 60)
                 .background(Palette.burgundy, in: Circle())
                 .accessibilityHidden(true)
         case .failed:
-            Image(systemName: "exclamationmark.triangle")
+            Image(symbol: .warning)
                 .font(.system(size: 26, weight: .semibold))
                 .foregroundStyle(Palette.ground)
                 .frame(width: 60, height: 60)
@@ -156,7 +156,7 @@ struct PlayerEndState: View {
                 .buttonStyle(PrimaryButtonStyle(height: 46, fullWidth: false))
         case .failed:
             HStack(spacing: 10) {
-                Button("Try again", action: onRetry)
+                Button(action: onRetry) { TryAgainLabel() }
                     .buttonStyle(PrimaryButtonStyle(height: 46, fullWidth: false))
                 Button("Back", action: onBack)
                     .buttonStyle(GhostButtonStyle(height: 46, fullWidth: false))

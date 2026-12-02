@@ -157,7 +157,7 @@ struct CardRow<Content: View>: View {
                     Spacer(minLength: 8)
                     if let seeAll {
                         Button(action: seeAll) {
-                            if seeAllTitle == "See all" { Text(seeAllTitle) } else { Text("\(seeAllTitle) \(Image(systemName: "chevron.right"))") }
+                            if seeAllTitle == "See all" { Text(seeAllTitle) } else { Text("\(seeAllTitle) \(Image(symbol: .opensPage))") }
                         }
                             .buttonStyle(GoldTextButtonStyle(font: .subheadline.weight(.semibold)))
                             .accessibilityLabel(seeAllLabel ?? (seeAllTitle == "See all" ? "See all \(detail ?? title)" : seeAllTitle))

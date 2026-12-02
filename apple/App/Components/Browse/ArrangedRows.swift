@@ -216,7 +216,7 @@ struct ContinueWatchingMenu: View {
             WatchToggleButton(watched: false) { await actions.setWatched(target, $0) }
         }
         if item.pageRoute != nil {
-            Button { actions.openPage(item) } label: { Label(item.pageLabel, systemImage: "info.circle") }
+            Button { actions.openPage(item) } label: { Label(item.pageLabel, symbol: .info) }
         }
     }
 }
@@ -284,7 +284,7 @@ struct EpisodeRowCard: View {
         .accessibilityHint(opensEpisodeHint)
         .contextMenu {
             if episode.playRequest != nil {
-                Button { actions.playEpisode(episode) } label: { Label("Play", systemImage: "play.fill") }
+                Button { actions.playEpisode(episode) } label: { Label("Play", symbol: .play) }
             }
             WatchToggleButton(watched: episode.watched) { await actions.setWatched(.episode(id: episode.episodeID), $0) }
         }
@@ -313,7 +313,7 @@ struct EditRowsButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: "slider.horizontal.3")
+            Label(title, symbol: .edit)
         }
         .buttonStyle(GhostButtonStyle(height: 44, fullWidth: false))
         .accessibilityIdentifier("editRows")
@@ -343,7 +343,7 @@ struct ServerEndCards: View {
             Button(action: failed.retry) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(failed.line).scaledFont(12).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-                    Text("Try again").scaledFont(13, weight: .semibold).foregroundStyle(Palette.gold)
+                    TryAgainLabel().scaledFont(13, weight: .semibold).foregroundStyle(Palette.gold)
                 }
                 .padding(12)
                 .frame(width: size.width, height: size.height, alignment: .leading)

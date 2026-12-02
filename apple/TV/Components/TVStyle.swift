@@ -532,22 +532,25 @@ struct TVStatusPill: View {
 /// A title's facts with dots between them, in Body: `lead` first in gold (the
 /// one fact to notice, "23 min left"), then `parts` ("Ends at 9:41 PM",
 /// "2024", "1 h 52 min"), the content rating in its box, then `after`
-/// ("Thriller").
+/// ("Thriller") and TMDB's score after its star.
 struct FactsLine: View {
     var lead: String?
     let parts: [String]
     var rating: String?
     var after: [String] = []
+    var score: Score?
 
-    init(lead: String? = nil, parts: [String], rating: String? = nil, after: [String] = []) {
+    init(lead: String? = nil, parts: [String], rating: String? = nil, after: [String] = [], score: Score? = nil) {
         self.lead = lead
         self.parts = parts
         self.rating = rating
         self.after = after
+        self.score = score
     }
 
     var body: some View {
-        let words: [Item] = [lead.map { Item.lead($0) }].compactMap { $0 } + parts.map(Item.part) + [rating.map(Item.rating)].compactMap { $0 } + after.map(Item.part)
+        let words: [Item] = [lead.map { Item.lead($0) }].compactMap { $0 } + parts.map(Item.part) + [rating.map(Item.rating)].compactMap { $0 }
+            + after.map(Item.part) + [score.map(Item.score)].compactMap { $0 }
         HStack(spacing: 14) {
             ForEach(Array(words.enumerated()), id: \.offset) { index, item in
                 if index > 0 { Text("·").foregroundStyle(Color.tvDot) }
@@ -555,6 +558,7 @@ struct FactsLine: View {
                 case .lead(let text): Text(text).font(.tv(.body, .semibold)).foregroundStyle(Palette.gold)
                 case .part(let text): Text(text)
                 case .rating(let text): TVRatingBox(text)
+                case .score(let score): Text(score: score)
                 }
             }
         }
@@ -573,6 +577,7 @@ struct FactsLine: View {
         case lead(String)
         case part(String)
         case rating(String)
+        case score(Score)
     }
 }
 

@@ -40,7 +40,7 @@ struct WatchlistPageView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     if model.countsLine == nil {
-                        EmptyState(systemImage: "bookmark", title: WatchlistWords.emptyTitle, message: WatchlistWords.emptyMessage)
+                        EmptyState(systemImage: Symbol.watchlist.name, title: WatchlistWords.emptyTitle, message: WatchlistWords.emptyMessage)
                             .frame(maxWidth: .infinity)
                     } else {
                         controls
@@ -87,21 +87,26 @@ struct WatchlistPageView: View {
 
     private var menu: some View {
         Menu {
-            Button { renaming = true } label: { Label(WatchlistWords.rename, systemImage: "pencil") }
+            Button { renaming = true } label: { Label(WatchlistWords.rename, symbol: .edit) }
+            // A picture on every row of the menu, this one's too.
             Toggle(isOn: Binding(get: { model.removesWatched }, set: { on in Task { await model.setRemovesWatched(on) } })) {
-                Text(WatchlistWords.removeWatched)
-                Text(WatchlistWords.removeWatchedDetail)
+                Label {
+                    Text(WatchlistWords.removeWatched)
+                    Text(WatchlistWords.removeWatchedDetail)
+                } icon: {
+                    Image(symbol: .watched)
+                }
             }
             Divider()
-            Button(role: .destructive) { confirmingDelete = true } label: { Label(WatchlistWords.delete, systemImage: "trash") }
+            Button(role: .destructive) { confirmingDelete = true } label: { Label(WatchlistWords.delete, symbol: .delete) }
         } label: {
-            Image(systemName: "ellipsis")
+            Image(symbol: .more)
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Palette.text)
                 .frame(width: 44, height: 44)
                 .background(Palette.surfaceRaised, in: Circle())
         }
-        .accessibilityLabel(WatchlistWords.moreLabel(model.title))
+        .iconOnly(WatchlistWords.moreLabel(model.title), symbol: .more)
         .accessibilityIdentifier("watchlist-more")
         .confirmationDialog(model.deletePrompt, isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button(WatchlistWords.delete, role: .destructive) { Task { await model.delete() } }
@@ -122,7 +127,7 @@ struct WatchlistPageView: View {
                     Toggle(WatchlistWords.sortName(sort), isOn: Binding(get: { model.sort == sort }, set: { if $0 { Task { await model.setSort(sort) } } }))
                 }
             } label: {
-                Text("\(WatchlistWords.sortName(model.sort)) \(Image(systemName: "chevron.down"))")
+                Text("\(WatchlistWords.sortName(model.sort)) \(Image(symbol: .opensList))")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.textSecondary)
                     .frame(minHeight: 44)
@@ -163,7 +168,7 @@ private struct WatchlistsPane: View {
                     }
                 }
                 if watchlists.canMakeMore {
-                    Button { naming = true } label: { Label(WatchlistWords.newWatchlist, systemImage: "plus") }
+                    Button { naming = true } label: { Label(WatchlistWords.newWatchlist, symbol: .add) }
                         .buttonStyle(GhostButtonStyle(height: 44, fullWidth: false))
                 }
             }

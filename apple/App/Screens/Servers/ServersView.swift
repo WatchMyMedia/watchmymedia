@@ -47,7 +47,7 @@ struct AccountButton: View {
             let presenting = ServersPresenter.current(navigator, flow, servers) == .button(tab)
             Button { servers.presented = true } label: { label(user) }
                 .buttonStyle(.plain)
-                .accessibilityLabel(ServersWords.accountLabel(user: user.name, server: servers.currentName))
+                .iconOnly(ServersWords.accountLabel(user: user.name, server: servers.currentName), symbol: .account)
                 .accessibilityIdentifier("account-button")
                 .popover(isPresented: Binding(get: { presenting }, set: { if !$0 { servers.presented = false } }),
                          attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
@@ -103,7 +103,7 @@ struct HomeServerName: View {
                         .scaledFont(15, weight: .semibold)
                         .foregroundStyle(Palette.textSecondary)
                         .lineLimit(1)
-                    Image(systemName: "chevron.down")
+                    Image(symbol: .opensList)
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Palette.muted)
                         .accessibilityHidden(true)
@@ -179,20 +179,20 @@ struct ServersView: View {
                 }
                 RoundedGroup {
                     Button(action: add) {
-                        ServersRowLabel(icon: "plus", title: ServersWords.add, line: servers.addLine(device: device)) { RowChevron() }
+                        ServersRowLabel(icon: Symbol.add.name, title: ServersWords.add, line: servers.addLine(device: device)) { RowChevron() }
                             .opacity(servers.canAdd ? 1 : 0.5)
                     }
                     .buttonStyle(SettingsRowStyle())
                     .disabled(!servers.canAdd || servers.busy)
                     .accessibilityIdentifier("servers-add")
                     Button(action: manage) {
-                        ServersRowLabel(icon: "slider.horizontal.3", title: ServersWords.manage) { RowChevron() }
+                        ServersRowLabel(icon: Symbol.edit.name, title: ServersWords.manage) { RowChevron() }
                     }
                     .buttonStyle(SettingsRowStyle())
                     .accessibilityIdentifier("servers-manage")
                     if settingsHasNoTab {
                         Button(action: settings) {
-                            ServersRowLabel(icon: "gearshape", title: ServersWords.settings) { RowChevron() }
+                            ServersRowLabel(icon: Symbol.settings.name, title: ServersWords.settings) { RowChevron() }
                         }
                         .buttonStyle(SettingsRowStyle())
                         .accessibilityIdentifier("servers-settings")
@@ -239,7 +239,7 @@ struct ServersView: View {
                 HStack {
                     Spacer()
                     Button { servers.presented = false } label: {
-                        Image(systemName: "xmark")
+                        Image(symbol: .close)
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(Palette.textSecondary)
                             .frame(width: 30, height: 30)
@@ -249,7 +249,7 @@ struct ServersView: View {
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
-                    .accessibilityLabel("Close")
+                    .iconOnly("Close", symbol: .close)
                     .accessibilityIdentifier("servers-close")
                 }
             }
@@ -260,7 +260,7 @@ struct ServersView: View {
     /// "Couldn’t reach Cabin server", where the app still is, and what can be done about it.
     private func failureBanner(_ failure: ServersModel.Failure) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.circle")
+            Image(symbol: .warning)
                 .foregroundStyle(Palette.warning)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -285,7 +285,7 @@ struct ServersView: View {
     }
 
     @ViewBuilder private func failureButtons(_ failure: ServersModel.Failure) -> some View {
-        Button(ServersWords.tryAgain) { Task { await servers.tryAgain() } }
+        Button { Task { await servers.tryAgain() } } label: { TryAgainLabel(ServersWords.tryAgain) }
             .buttonStyle(SmallGhostButtonStyle())
             .disabled(servers.busy)
             .accessibilityIdentifier("servers-try-again")

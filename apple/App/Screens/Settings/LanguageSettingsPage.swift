@@ -242,7 +242,7 @@ struct LanguageSettingsPage: View {
     private func addRow(_ list: LanguageList) -> some View {
         Button { adding = list } label: {
             HStack(spacing: 12) {
-                Image(systemName: "plus").font(.body.weight(.semibold))
+                Image(symbol: .add).font(.body.weight(.semibold))
                 Text(SettingsWords.addLanguage).font(.body.weight(.medium))
             }
             .foregroundStyle(Palette.gold)
@@ -303,7 +303,7 @@ private struct LanguageRow: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(Palette.text)
                 Spacer(minLength: 8)
-                Image(systemName: "ellipsis")
+                Image(symbol: .more)
                     .foregroundStyle(Palette.faint)
                     .accessibilityHidden(true)
             }
@@ -373,7 +373,7 @@ private struct SizeLine: View {
                 Text("Saving…").font(.footnote).foregroundStyle(Palette.muted)
             }
         case .saved(let text)?:
-            Text("\(Text("✓").foregroundStyle(Palette.gold).fontWeight(.bold)) \(text)")
+            Text.done(text)
                 .font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
         case .failed(let text)?:
             Text(text).font(.footnote).foregroundStyle(Palette.warning).fixedSize(horizontal: false, vertical: true)

@@ -31,7 +31,17 @@ public enum LiveFoldMiddle: Hashable, Sendable {
         case .play: "Play"
         case .pause: "Pause"
         case .watchLive: "Watch live"
-        case .tryAgain: "Try again"
+        case .tryAgain: Symbol.tryAgainTitle
+        }
+    }
+
+    /// The picture beside the title.
+    public var symbol: Symbol {
+        switch self {
+        case .goLive: .goLive
+        case .play, .watchLive: .play
+        case .pause: .pause
+        case .tryAgain: .tryAgain
         }
     }
 }

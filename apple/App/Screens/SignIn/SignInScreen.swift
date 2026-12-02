@@ -189,14 +189,14 @@ struct SignInContent: View {
                         .focused($focus, equals: .password)
                         .onSubmit { signIn() }
                         Button { model.toggleShowPassword() } label: {
-                            Image(systemName: model.showPassword ? "eye.slash" : "eye")
+                            Image(symbol: model.showPassword ? .hide : .show)
                                 .font(.body)
                                 .foregroundStyle(Palette.muted)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(model.showPassword ? "Hide password" : "Show password")
+                        .iconOnly(model.showPassword ? "Hide password" : "Show password", symbol: model.showPassword ? .hide : .show)
                         .padding(.vertical, -10)
                         .padding(.trailing, -10)
                     }

@@ -145,6 +145,9 @@ extension PictureInPicture: AVPictureInPictureControllerDelegate {
 
 /// The system AirPlay button, in the player's round style.
 struct AirPlayButton: UIViewRepresentable {
+    /// The picture the system's route picker draws, for its name on a long press.
+    static let symbol = "airplayvideo"
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
         view.prioritizesVideoDevices = true

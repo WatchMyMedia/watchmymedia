@@ -62,7 +62,7 @@ private struct ServerPickerContent: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { flow.choosingServer = false } label: {
                             HStack(spacing: 4) {
-                                Image(systemName: "chevron.left").fontWeight(.semibold)
+                                Image(symbol: .back).fontWeight(.semibold)
                                 Text("Sign in")
                             }
                         }
@@ -130,7 +130,7 @@ private struct ServerPickerContent: View {
                 serverButton(row)
                     .accountRow()
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button("Forget", role: .destructive) { Task { await model.forget(row) } }
+                        Button(role: .destructive) { Task { await model.forget(row) } } label: { Label("Forget", symbol: .delete) }
                     }
             }
         } header: {
@@ -191,7 +191,7 @@ private struct ServerPickerContent: View {
                 if model.connecting == row.id {
                     ProgressView().tint(Palette.gold)
                 } else if row.current {
-                    Image(systemName: "checkmark")
+                    Image(symbol: .chosen)
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Palette.gold)
                         .accessibilityLabel(serverInUse)

@@ -81,10 +81,10 @@ struct CastRemoteScreen: View {
                 Label("Playback stopped", systemImage: "stop.circle").font(.headline)
                 Text(stop.isEmpty ? "An admin stopped this play." : stop)
             } else if let error = state.error {
-                Label("Couldn’t play on TV", systemImage: "exclamationmark.triangle").font(.headline)
+                Label("Couldn’t play on TV", symbol: .warning).font(.headline)
                 Text(error).foregroundStyle(Palette.muted)
                 if let request = cast.request, cast.ownsMedia {
-                    Button("Try again") { Task { _ = await cast.play(request, quality: state.quality) } }
+                    Button { Task { _ = await cast.play(request, quality: state.quality) } } label: { TryAgainLabel() }
                         .buttonStyle(PrimaryButtonStyle())
                 }
             } else {
@@ -96,13 +96,13 @@ struct CastRemoteScreen: View {
                 }
                 HStack(spacing: 40) {
                     if live == nil {
-                        Button { cast.command(.seek(max(0, state.positionMs - 10_000))) } label: { Image(systemName: "gobackward.10").frame(width: 48, height: 48) }.accessibilityLabel("Back 10 seconds on TV")
+                        Button { cast.command(.seek(max(0, state.positionMs - 10_000))) } label: { Image(symbol: .back10).frame(width: 48, height: 48) }.iconOnly("Back 10 seconds on TV", symbol: .back10)
                     }
                     Button { cast.togglePlayPause() } label: { Image(systemName: state.status == .playing ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 60)).frame(width: 72, height: 72) }
-                        .accessibilityLabel(state.status == .playing ? "Pause on TV" : "Play on TV")
+                        .iconOnly(state.status == .playing ? "Pause on TV" : "Play on TV", symbol: state.status == .playing ? .pause : .play)
                         .accessibilityIdentifier("cast.remote.playPause")
                     if live == nil {
-                        Button { cast.command(.seek(min(state.durationMs, state.positionMs + 10_000))) } label: { Image(systemName: "goforward.10").frame(width: 48, height: 48) }.accessibilityLabel("Forward 10 seconds on TV")
+                        Button { cast.command(.seek(min(state.durationMs, state.positionMs + 10_000))) } label: { Image(symbol: .forward10).frame(width: 48, height: 48) }.iconOnly("Forward 10 seconds on TV", symbol: .forward10)
                     }
                 }.frame(maxWidth: .infinity).foregroundStyle(Palette.gold)
                 if state.askStillWatching {
@@ -194,11 +194,13 @@ struct CastRemoteScreen: View {
             Label("\(live.number) · \(live.name)", systemImage: "dot.radiowaves.left.and.right").font(.headline)
             if let now = live.now { Text(now.title); if let episode = now.episodeTitle { Text(episode).font(.subheadline).foregroundStyle(Palette.muted) } }
             HStack {
-                Button("Previous channel") { cast.command(.channelStep(-1)) }
+                Button { cast.command(.channelStep(-1)) } label: { Image(symbol: .channelDown).frame(minWidth: 44, minHeight: 44) }
+                    .iconOnly("Channel down", symbol: .channelDown)
                 Spacer()
-                Button("Go live") { cast.goLive() }
+                Button { cast.goLive() } label: { Label("Go live", symbol: .goLive) }
                 Spacer()
-                Button("Next channel") { cast.command(.channelStep(1)) }
+                Button { cast.command(.channelStep(1)) } label: { Image(symbol: .channelUp).frame(minWidth: 44, minHeight: 44) }
+                    .iconOnly("Channel up", symbol: .channelUp)
             }.frame(minHeight: 44)
             if cast.ownsMedia, cast.supportsLive {
                 Menu("Channels") {

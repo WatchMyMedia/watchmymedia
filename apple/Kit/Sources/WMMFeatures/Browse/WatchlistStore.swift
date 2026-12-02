@@ -53,7 +53,7 @@ public final class WatchlistStore {
         /// The menu's icon: a bookmark, struck through to remove.
         public var systemImage: String {
             switch self {
-            case .add, .choose: "bookmark"
+            case .add, .choose: Symbol.watchlist.name
             case .remove: "bookmark.slash"
             }
         }

@@ -80,7 +80,8 @@ public struct LivePictureView: View {
     }
 }
 
-/// "New" in gold, "Live" in red, "HD" in grey: outlined, as the boards draw them.
+/// A programme's tag: "New" as the gold badge and "Live" as the red one, the
+/// same marks as everywhere else, and "HD" outlined in grey.
 public struct LiveTag: View {
     let text: String
     let size: CGFloat
@@ -91,29 +92,41 @@ public struct LiveTag: View {
     }
 
     public var body: some View {
-        Text(text)
-            .font(.system(size: size, weight: .semibold))
+        switch text {
+        case "Live":
+            LiveBadge(size: size)
+        case "New":
+            NewBadge(size: size)
+        default:
+            Text(text)
+                .font(.system(size: size, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, size * 0.6)
+                .padding(.vertical, size * 0.1)
+                .foregroundStyle(Palette.textSecondary)
+                .overlay(Capsule().strokeBorder(Color(hex: 0x4A4A4F), lineWidth: 1))
+        }
+    }
+}
+
+/// The gold New mark, sized to the words beside it: ``Badge``'s gold one, as on cards.
+public struct NewBadge: View {
+    let size: CGFloat
+
+    public init(size: CGFloat = 10) { self.size = size }
+
+    public var body: some View {
+        Text("NEW")
+            .font(.system(size: size, weight: .bold))
+            .tracking(size * 0.05)
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, size * 0.6)
-            .padding(.vertical, size * 0.1)
-            .foregroundStyle(colour)
-            .overlay(Capsule().strokeBorder(border, lineWidth: 1))
-    }
-
-    private var colour: Color {
-        switch text {
-        case "New": Palette.gold
-        case "Live": Palette.liveText
-        default: Palette.textSecondary
-        }
-    }
-    private var border: Color {
-        switch text {
-        case "New": Palette.gold.opacity(0.6)
-        case "Live": Color(hex: 0xF04438).opacity(0.75)
-        default: Color(hex: 0x4A4A4F)
-        }
+            .padding(.vertical, size * 0.2)
+            .foregroundStyle(Palette.ground)
+            .background(Palette.gold, in: RoundedRectangle(cornerRadius: size * 0.5))
+            .accessibilityLabel("New")
     }
 }
 
@@ -159,19 +172,22 @@ public struct LiveProgressBar: View {
     }
 }
 
-/// The red LIVE mark with its dot.
+/// The Live mark: the word in white on red with a white dot before it. Red
+/// is for Live and Recording and nothing else.
 public struct LiveBadge: View {
     let size: CGFloat
 
     public init(size: CGFloat = 10) { self.size = size }
 
     public var body: some View {
-        Text("\(Image(systemName: "circle.fill")) LIVE")
+        Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: size * 0.6))) Live")
             .font(.system(size: size, weight: .bold))
-            .tracking(size * 0.06)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, size * 0.7)
             .padding(.vertical, size * 0.2)
             .foregroundStyle(.white)
             .background(Palette.liveRed, in: RoundedRectangle(cornerRadius: size * 0.5))
+            .accessibilityLabel("Live")
     }
 }

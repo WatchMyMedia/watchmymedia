@@ -123,7 +123,7 @@ struct NotificationSettingsPage: View {
     @ViewBuilder private var followedList: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !follows.loaded, follows.error != nil {
-                NoticeBox(systemImage: "exclamationmark.triangle", title: NewEpisodeWords.listFailedTitle, message: NewEpisodeWords.listFailedLine,
+                NoticeBox(systemImage: Symbol.warning.name, title: NewEpisodeWords.listFailedTitle, message: NewEpisodeWords.listFailedLine,
                           action: (NewEpisodeWords.tryAgain, { Task { await follows.refresh() } }))
                     .accessibilityIdentifier("notifications-list-failed")
             } else if !follows.loaded {

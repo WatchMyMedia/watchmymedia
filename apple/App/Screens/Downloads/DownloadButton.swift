@@ -131,7 +131,7 @@ struct DownloadSheet: View {
                     switch model.plan {
                     case .failed(let message)?:
                         ErrorLine(message: message)
-                        Button("Try again") { Task { await model.loadPlan() } }.buttonStyle(GhostButtonStyle())
+                        Button { Task { await model.loadPlan() } } label: { TryAgainLabel() }.buttonStyle(GhostButtonStyle())
                     case .loaded?:
                         content
                     default:
@@ -198,7 +198,7 @@ struct DownloadSheet: View {
             }
             .font(.footnote)
             let fits = model.chosen.map(model.fits) ?? true
-            line(fits ? (model.device == "iPad" ? "ipad" : "iphone") : "exclamationmark.triangle", model.spaceLine, color: fits ? Palette.muted : Palette.warning)
+            line(fits ? (model.device == "iPad" ? "ipad" : "iphone") : Symbol.warning.name, model.spaceLine, color: fits ? Palette.muted : Palette.warning)
         }
     }
 
@@ -215,7 +215,7 @@ struct DownloadSheet: View {
                 Text(downloadSize(option.sizeBytes, estimated: option.estimated))
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(fits ? Palette.text : Palette.faint)
-                Image(systemName: "checkmark")
+                Image(symbol: .chosen)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Palette.gold)
                     .opacity(selected ? 1 : 0)

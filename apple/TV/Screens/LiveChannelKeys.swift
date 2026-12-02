@@ -52,12 +52,12 @@ struct GoToChannelDialog: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(96), spacing: 14), count: 3), spacing: 14) {
                         ForEach(GoToChannelModel.keys, id: \.self) { key in
                             Button { model.press(key) } label: {
-                                Text(String(key)).font(.tv(.callout))
+                                Self.face(key).font(.tv(.callout))
                             }
                             .buttonStyle(KeyStyle())
-                            .focused($focus, equals: "key-\(key)")
-                            .accessibilityLabel(key == "⌫" ? "Delete" : key == "." ? "Dot" : String(key))
-                            .accessibilityIdentifier("live-goto-key-\(key == "⌫" ? "delete" : key == "." ? "dot" : String(key))")
+                            .focused($focus, equals: "key-\(Self.keyName(key))")
+                            .accessibilityLabel(Self.spokenName(key))
+                            .accessibilityIdentifier("live-goto-key-\(Self.keyName(key))")
                         }
                     }
                     .frame(width: 316)
@@ -115,6 +115,21 @@ struct GoToChannelDialog: View {
         .onExitCommand(perform: onClose)
         .onAppear { focus = "key-1" }
         .onDisappear { model.cancel() }
+    }
+
+    /// A key's name in focus and identifiers: the digit, "dot" or "delete".
+    private static func keyName(_ key: Character) -> String {
+        key == GoToChannelModel.deleteKey ? "delete" : key == "." ? "dot" : String(key)
+    }
+
+    /// What a key shows: its digit, or delete's symbol inside the text, so it grows with the key's focus.
+    private static func face(_ key: Character) -> Text {
+        key == GoToChannelModel.deleteKey ? Text(Image(symbol: .deleteLetter)) : Text(String(key))
+    }
+
+    /// What VoiceOver says for a key.
+    private static func spokenName(_ key: Character) -> String {
+        key == GoToChannelModel.deleteKey ? "Delete" : key == "." ? "Dot" : String(key)
     }
 }
 

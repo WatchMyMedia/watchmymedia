@@ -63,10 +63,21 @@ public func plural(_ n: Int, _ one: String, _ many: String? = nil) -> String {
     "\(formatCount(n)) \(n == 1 ? one : many ?? one + "s")"
 }
 
-/// "★ 8.1"; nil for no rating.
-public func formatRating(_ rating: Double?) -> String? {
-    guard let rating, rating > 0 else { return nil }
-    return String(format: "★ %.1f", rating)
+/// A title's score from TMDB, "8.1". The apps draw it after the rating's
+/// star (``Symbol/rating``), never a typed star, and VoiceOver says
+/// "rated 8.1".
+public struct Score: Hashable, Sendable {
+    /// "8.1".
+    public let text: String
+
+    /// Nil for no rating.
+    public init?(_ rating: Double?) {
+        guard let rating, rating > 0 else { return nil }
+        text = String(format: "%.1f", rating)
+    }
+
+    /// "rated 8.1".
+    public var spoken: String { "rated \(text)" }
 }
 
 private let isoDay: DateFormatter = {

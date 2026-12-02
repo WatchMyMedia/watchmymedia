@@ -33,7 +33,7 @@ struct PlayerSidePanelView: View {
                     .foregroundStyle(Palette.text)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                FoldRoundButton(systemImage: "xmark", label: "Close the panel", action: onClose)
+                FoldRoundButton(symbol: .close, label: "Close the panel", action: onClose)
             }
             switch panel {
             case .episodes:
@@ -111,7 +111,7 @@ struct TabletopPlayerControls: View {
     private func header(_ state: PlayerState) -> some View {
         let title = tabletopTitle(title: state.title.isEmpty ? model.request.title : state.title, subtitle: state.subtitle)
         return HStack(spacing: 12) {
-            FoldRoundButton(systemImage: "chevron.down", label: "Close", action: { model.close() })
+            FoldRoundButton(symbol: .close, label: "Close", action: { model.close() })
             VStack(alignment: .leading, spacing: 2) {
                 if let kicker = title.kicker {
                     Text(kicker.uppercased())
@@ -133,7 +133,7 @@ struct TabletopPlayerControls: View {
                     .frame(width: 44, height: 44)
                     .background(FoldRoundButton.fill, in: Circle())
             }
-            FoldRoundButton(systemImage: "arrow.up.left.and.arrow.down.right", label: "Use the whole screen", action: onWholeScreen)
+            FoldRoundButton(symbol: .fullScreen, label: "Use the whole screen", action: onWholeScreen)
                 .accessibilityIdentifier("player-whole-screen")
         }
     }
@@ -156,13 +156,13 @@ struct TabletopPlayerControls: View {
     private func transport(_ state: PlayerState) -> some View {
         let playing = state.status == .playing || state.status == .buffering || state.status == .loading
         return HStack(spacing: 44) {
-            RoundIconButton(systemImage: "gobackward.10", label: "Back 10 seconds", size: 56, iconSize: 30, weight: .medium, background: .clear) {
+            RoundIconButton(symbol: .back10, label: "Back 10 seconds", size: 56, iconSize: 30, weight: .medium, background: .clear) {
                 model.seek(byMs: -DoubleTapSeek.stepMs)
             }
             ZStack {
                 if model.isWaiting { SpinnerRing(size: 78, lineWidth: 3) }
                 Button { model.togglePlayPause() } label: {
-                    Image(systemName: playing ? "pause.fill" : "play.fill")
+                    Image(symbol: playing ? .pause : .play)
                         .font(.system(size: 28, weight: .semibold))
                         .foregroundStyle(Palette.ground)
                         .frame(width: 68, height: 68)
@@ -170,10 +170,10 @@ struct TabletopPlayerControls: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(playing ? "Pause" : "Play")
+                .iconOnly(playing ? "Pause" : "Play", symbol: playing ? .pause : .play)
                 .accessibilityIdentifier("player-play-pause")
             }
-            RoundIconButton(systemImage: "goforward.10", label: "Forward 10 seconds", size: 56, iconSize: 30, weight: .medium, background: .clear) {
+            RoundIconButton(symbol: .forward10, label: "Forward 10 seconds", size: 56, iconSize: 30, weight: .medium, background: .clear) {
                 model.seek(byMs: DoubleTapSeek.stepMs)
             }
         }
@@ -244,6 +244,13 @@ struct FoldRoundButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        .iconOnly(label, systemImage: systemImage)
+    }
+}
+
+extension FoldRoundButton {
+    /// One of the shared ideas' pictures.
+    init(symbol: Symbol, label: String, tint: Color = Palette.text, action: @escaping () -> Void) {
+        self.init(systemImage: symbol.name, label: label, tint: tint, action: action)
     }
 }

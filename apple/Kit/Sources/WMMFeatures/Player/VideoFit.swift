@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WMMModel
 
 /// How the picture meets the screen on iPhone and iPad.
 /// Fit shows the whole
@@ -65,7 +66,7 @@ public final class VideoFitModel {
     public var buttonLabel: String { filled ? "Fit the whole picture" : "Fill the screen" }
 
     /// Arrows out while fitted, arrows in while filled, as the board draws them.
-    public var buttonSymbol: String { filled ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right" }
+    public var buttonSymbol: String { filled ? Symbol.leaveFullScreen.name : Symbol.fullScreen.name }
 
     /// The button: switches and says so. `video` is the picture's size, when
     /// known; `screen` the area the picture is drawn in.

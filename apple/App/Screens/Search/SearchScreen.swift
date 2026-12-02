@@ -238,7 +238,7 @@ private struct SearchView: View {
                 }
                 ForEach(model.unlisted) { server in
                     HStack(alignment: .center, spacing: 10) {
-                        Image(systemName: "exclamationmark.circle")
+                        Image(symbol: .warning)
                             .foregroundStyle(Palette.warning)
                             .accessibilityHidden(true)
                         Text(server.line)
@@ -247,7 +247,7 @@ private struct SearchView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if server.canRetry {
-                            Button(SearchWords.tryAgain) { model.retry(server) }
+                            Button { model.retry(server) } label: { TryAgainLabel(SearchWords.tryAgain) }
                                 .buttonStyle(SmallGhostButtonStyle())
                                 .accessibilityLabel("\(SearchWords.tryAgain), \(server.server.name)")
                                 .accessibilityIdentifier("search-retry-\(server.id)")
@@ -265,7 +265,7 @@ private struct SearchView: View {
 
     private var searchPrompt: some View {
         let words = model.idleWords
-        return EmptyState(systemImage: "magnifyingglass", title: words.title, message: words.message)
+        return EmptyState(systemImage: Symbol.search.name, title: words.title, message: words.message)
     }
 
     private var recentQueries: some View {
@@ -408,7 +408,7 @@ private struct SearchView: View {
             // Playing and marking watched stay the server in use's.
             if found.server == nil {
                 if episode.playRequest != nil {
-                    Button { model.play(episode) } label: { Label("Play", systemImage: "play.fill") }
+                    Button { model.play(episode) } label: { Label("Play", symbol: .play) }
                 }
                 WatchToggleButton(watched: episode.watched) { await model.setWatched(episode, $0) }
             }
@@ -502,7 +502,7 @@ private struct ResultRow<Art: View>: View {
                 lines
                 Spacer(minLength: 0)
             }
-            Image(systemName: "chevron.right")
+            Image(symbol: .opensPage)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Palette.faint)
                 .accessibilityHidden(true)
@@ -533,9 +533,9 @@ private struct RequestPill: View {
         case .requestable:
             pill(Text("Request"), color: Palette.gold, fill: Palette.gold.opacity(0.14))
         case .requested, .available:
-            pill(Text("\(Image(systemName: "checkmark")) Requested"), color: Palette.textSecondary, fill: Palette.outline)
+            pill(Text("\(Image(symbol: .chosen)) Requested"), color: Palette.textSecondary, fill: Palette.outline)
         case .downloading:
-            pill(Text("\(Image(systemName: "arrow.down.to.line")) Downloading"), color: Palette.gold, fill: .clear)
+            pill(Text("\(Image(symbol: .download)) Downloading"), color: Palette.gold, fill: .clear)
         }
     }
 

@@ -20,7 +20,7 @@ struct WatchlistsScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if watchlists.loaded && watchlists.lists.isEmpty {
-                    EmptyState(systemImage: "bookmark", title: WatchlistWords.noneTitle, message: WatchlistWords.noneMessage)
+                    EmptyState(systemImage: Symbol.watchlist.name, title: WatchlistWords.noneTitle, message: WatchlistWords.noneMessage)
                         .frame(maxWidth: .infinity)
                     newButton.frame(maxWidth: .infinity)
                 } else if wide {
@@ -43,7 +43,7 @@ struct WatchlistsScreen: View {
             // On iPad the page's own button sits by its title, as the toolbar beside the tabs holds little.
             if wide, !watchlists.lists.isEmpty, watchlists.canMakeMore {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { naming = true } label: { Label(WatchlistWords.newWatchlist, systemImage: "plus") }
+                    Button { naming = true } label: { Label(WatchlistWords.newWatchlist, symbol: .add) }
                         .accessibilityIdentifier("watchlists-new")
                 }
             }
@@ -63,7 +63,7 @@ struct WatchlistsScreen: View {
     }
 
     private var newButton: some View {
-        Button { naming = true } label: { Label(WatchlistWords.newWatchlist, systemImage: "plus") }
+        Button { naming = true } label: { Label(WatchlistWords.newWatchlist, symbol: .add) }
             .buttonStyle(GhostButtonStyle(height: 46, fullWidth: false))
             .disabled(!watchlists.canMakeMore)
             .accessibilityIdentifier("watchlists-new")
@@ -87,7 +87,7 @@ private struct WatchlistCard: View {
                         Text(list.name).font(.headline).foregroundStyle(Palette.text)
                         Text(WatchlistWords.counts(titles: list.titles, inLibrary: list.inLibrary)).font(.subheadline).foregroundStyle(Palette.muted)
                         if !list.removeWatched {
-                            Text("\(Image(systemName: "checkmark.circle")) \(WatchlistWords.keepsWatched)")
+                            Text("\(Image(symbol: .watched)) \(WatchlistWords.keepsWatched)")
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(Palette.gold)
                         }

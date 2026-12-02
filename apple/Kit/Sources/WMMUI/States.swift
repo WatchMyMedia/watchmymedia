@@ -28,7 +28,8 @@ public struct LoadableView<Value, Content: View>: View {
     }
 }
 
-/// "Couldn't load this", the reason, and Try again.
+/// The warning symbol in a circle, "Couldn't load this", the reason, and
+/// Try again: drawn as ``EmptyState`` is, with a failure's one picture.
 public struct ErrorState: View {
     let title: String
     let message: String
@@ -42,10 +43,11 @@ public struct ErrorState: View {
 
     public var body: some View {
         VStack(spacing: 10) {
+            StateSymbol(.warning)
             Text(title).font(.title3.weight(.bold)).foregroundStyle(Palette.text)
             Text(message).font(.subheadline).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
             if let retry {
-                Button("Try again") { Task { await retry() } }
+                Button { Task { await retry() } } label: { TryAgainLabel() }
                     .buttonStyle(PrimaryButtonStyle(height: 44, fullWidth: false))
                     .padding(.top, 6)
             }
@@ -69,16 +71,29 @@ public struct EmptyState: View {
 
     public var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: systemImage)
-                .font(.system(size: 28, weight: .medium))
-                .foregroundStyle(Palette.faint)
-                .frame(width: 64, height: 64)
-                .background(Palette.surfaceRaised, in: Circle())
+            StateSymbol(systemImage: systemImage)
             Text(title).font(.title3.weight(.bold)).foregroundStyle(Palette.text)
             Text(message).font(.subheadline).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
         }
         .padding(32)
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// An empty or error state's symbol, in a circle.
+public struct StateSymbol: View {
+    let systemImage: String
+
+    public init(_ symbol: Symbol) { systemImage = symbol.name }
+    public init(systemImage: String) { self.systemImage = systemImage }
+
+    public var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 28, weight: .medium))
+            .foregroundStyle(Palette.faint)
+            .frame(width: 64, height: 64)
+            .background(Palette.surfaceRaised, in: Circle())
+            .accessibilityHidden(true)
     }
 }
 
