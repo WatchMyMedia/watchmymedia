@@ -8,9 +8,9 @@ workflow puts the section on the GitHub release. A pre-release such as
 ## 2.6.3
 
 Every app now draws each idea with one picture, the same idea the same way everywhere, and a
-button that is only a picture shows its name. This release changes the web app the server
-serves, the phone, tablet and TV apps and the Cast receiver, and nothing in the server's own
-workings.
+button that is only a picture shows its name. An episode's first play with subtitles on starts
+without buffering. This release changes the web app the server serves, the phone, tablet and TV
+apps, the Cast receiver, and how the server starts a video's subtitles.
 
 - This release doesn't change the server's database, so going back to 2.6.2 needs no backup.
 
@@ -54,6 +54,10 @@ workings.
 
 **Fixes**
 
+- With subtitles on, the first play of an episode no longer buffers and drops in quality while
+  the server reads the whole file for its subtitles. They start at once, read from the part of
+  the file being played. On a busy server that whole-file read took over 90 s, was stopped and
+  began again; it now carries on to the end, and replaces the parts read when it is done.
 - Five buttons on the web had no name a screen reader could read: closing Library status, the
   folder picker and Fix match, the folder picker's Up, and the Live TV player's Guide at phone
   width. AirPlay had none in the iPhone and iPad film player. Each now has one.
@@ -75,6 +79,8 @@ workings.
   the LG app's preview, against test servers with made-up libraries. They haven't yet been tried
   on real phones, tablets or TVs, with a screen reader, on a Chromecast, or under an iPad's
   pointer.
+- The subtitle change was tested on test videos and timed on a real server's USB disk, where
+  reading a minute of subtitles took under 0.4 s. It hasn't yet been tried on a TV.
 
 ## 2.6.2
 
