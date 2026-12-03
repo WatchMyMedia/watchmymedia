@@ -2,7 +2,9 @@
 
 This characterizes playback through the real HTTP routes and ffmpeg, including
 bounded event preparation and temporary storage. It never contacts the user's
-servers, media or physical tuners.
+servers, media or physical tuners. The capacity runner
+([Capacity with real-weight media](#capacity-with-real-weight-media)) can, but
+only a server named on its command line.
 
 ## Run it
 
@@ -286,6 +288,87 @@ Attach the runner only to that instance with
 `--base-url http://127.0.0.1:<port>`. An attached fixture is left running;
 the runner still stops the plays it created and resets the bandwidth profile.
 Use a dedicated instance: scenarios deliberately change its test bandwidth.
+
+## Capacity with real-weight media
+
+The harness above uses tiny 320×180 sources, so it says nothing about how
+many people a machine can serve. `capacity.py` measures that, with 1080p and
+4K HDR files and a player model like the web app's:
+- each viewer asks with a desktop browser's profile (H.264 and AAC, no HEVC,
+  a 1080p screen), or a TV's for direct plays;
+- it keeps 30 s buffered as hls.js does, starts once its first segment is in
+  (a direct play once 2 s are), plays at real time and counts every stall;
+- it reports its position every 10 s, as the web player does.
+
+A run is a list of steps. Each step starts its viewers a few seconds apart,
+holds, then stops them. It records:
+- start times, stalls and segment waits;
+- refusals, and the conversion slots in use;
+- how long browse requests (`/api/libraries`, a page of movies, `/api/home`)
+  took meanwhile.
+
+Kinds of viewer:
+
+| Kind | Plays | Expected mode |
+| --- | --- | --- |
+| `direct` | H.264 up to 1080p with AAC, AC-3 or E-AC-3, with a TV's profile | direct |
+| `audio` | H.264 up to 1080p with AC-3, E-AC-3, DTS or TrueHD | audio conversion |
+| `hevc` | 1080p HEVC, SDR | video conversion to H.264 |
+| `uhd` | 4K HEVC in HDR10, HLG or Dolby Vision 7/8 | video conversion with tone mapping |
+
+### On a server of its own
+
+This mode builds the server from this checkout and renders the media with
+ffmpeg (VideoToolbox where it is there, else libx264 and libx265, which are
+much slower at 4K). It starts the server on a free loopback port with its own
+data folder, accounts and library of hard links, and deletes all of it
+afterwards (`--keep` leaves it, with the server's log). It needs Go, ffmpeg
+and ffprobe on PATH:
+
+```bash
+python3 -I deploy/fixture/capacity.py owned --step 'two:hevc=1,uhd=1' --step 'eight:hevc=4,uhd=4' --step 'limit:hevc=4,uhd=5'
+```
+
+`--media-seconds` sets each file's length (default 600, rendered as 60-second
+pieces joined by stream copy). `--max-sessions` sets the server's
+`transcode.max_sessions`. `--hold` and `--stagger` set each step's length and
+the gap between starts (120 s and 2 s by default). On macOS and Linux the
+report adds the server's and ffmpeg's CPU and the server's memory.
+
+### On a server someone runs
+
+This mode tests a real library and its drives. Run it only on a server you
+run, with the people watching on it agreeing: it starts real conversions on
+their hardware. `--confirm-host` must repeat the URL's host before anything
+is sent:
+
+```bash
+python3 -I deploy/fixture/capacity.py server --url http://192.0.2.10:27587 --confirm-host 192.0.2.10 --monitor --step 'four:hevc=2,uhd=2'
+```
+
+It signs in by pairing code, as a TV does, so no password reaches it:
+- **Test plays:** approve the first code as an account kept for testing,
+  so no one's history or Continue watching fills with test plays. A
+  non-admin account is enough. All plays come from that account, each from
+  a device of its own.
+- **`--monitor`:** a second code, approved by an admin. That sign-in only
+  reads Activity every 2 seconds, for conversion slots and for the plays
+  that aren't the test's. When one of those stalls, the run stops at once
+  and exits with status 2.
+
+`--viewer-token-file` and `--monitor-token-file` keep the sign-ins in files
+(mode 0600) to reuse on the next run. Sign those devices out on the server
+when testing is done.
+
+The runner picks movies of at least 20 minutes by codec from the movie
+libraries. The report gives other plays only a number, with their mode,
+state, stalls and buffer: no names, titles or devices. It holds no tokens or
+file paths either.
+
+Reports go to `build/capacity/owned.json` or `build/capacity/server.json`
+(`--output` to change). The exit status is 1 when a viewer failed for a
+reason other than a refusal. Viewer counts in a report describe that machine,
+that mix and that network, not a capacity to advertise.
 
 ## Native client link changes
 
