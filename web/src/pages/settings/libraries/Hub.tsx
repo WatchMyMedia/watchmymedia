@@ -5,9 +5,9 @@ import { libraryFoldersQuery } from '../../../api/libraryAdmin'
 import { settingsQuery, useUpdateSettings } from '../../../api/settings'
 import { useEventState } from '../../../api/events'
 import { MoreMenu, type MoreItem } from '../../../components/MoreMenu'
-import { Card, HrefLink, HubPage, ItemRow, LoadingRows, Message, NextStep, Pill, SaveNote, Section, fieldInput } from '../../../components/settings/Frame'
+import { Card, HrefLink, HubPage, ItemRow, LoadingRows, Message, NextStep, Pill, SaveNote, Section, Switch, fieldInput } from '../../../components/settings/Frame'
 import { useGo, useInstantSave, useMedia } from '../../../components/settings/hooks'
-import { libraryState, nextScanIn, scanIntervalOptions } from '../../../lib/librariesSettings'
+import { libraryState, nextScanIn, scanIntervalOptions, sortingSaved } from '../../../lib/librariesSettings'
 import {
   combineHref,
   combineStepWords,
@@ -114,6 +114,7 @@ export function LibrariesHub() {
         </Section>
       ))}
       <ScanSchedule />
+      <SortingSection />
     </HubPage>
   )
 }
@@ -261,6 +262,28 @@ function ScanSchedule() {
               {scanIntervalOptions(value).map(([m, l]) => <option key={m} value={m}>{l}</option>)}
             </select>
           }
+        >
+          <div className="mt-1.5"><SaveNote state={save.state} /></div>
+        </ItemRow>
+      </Card>
+    </Section>
+  )
+}
+
+/** Leave out The, A and An: how every library sorts titles by name, for everyone. A switch, so it saves at once. */
+function SortingSection() {
+  const settings = useQuery(settingsQuery)
+  const update = useUpdateSettings()
+  const save = useInstantSave()
+  const on = settings.data?.sortSkipArticles !== false
+  return (
+    <Section title="Sorting" setting="sorting">
+      <Card>
+        <ItemRow
+          title="Leave out The, A and An"
+          detail="On, The Matrix is listed under M. Off, under T. Applies to every library, for everyone."
+          control={<Switch label="Leave out The, A and An" checked={on} disabled={!settings.data || save.state.status === 'saving'}
+            onChange={(next) => void save.run(() => update.mutateAsync({ sortSkipArticles: next }), sortingSaved(next))} />}
         >
           <div className="mt-1.5"><SaveNote state={save.state} /></div>
         </ItemRow>

@@ -66,6 +66,7 @@ type Settings struct {
 	Upload            *upload.Snapshot         `json:"upload,omitempty" required:"false" doc:"Remote media ceiling and live delivery accounting. The configured, reserved and delivered rates have different meanings."`
 	Storage           *PlaybackCacheLoad       `json:"storage,omitempty" required:"false" doc:"Owned temporary playback storage usage and configured limits. Library files and recordings are excluded."`
 	TrailersYouTube   bool                     `json:"trailersYouTube" required:"false" doc:"Movie pages offer TMDB's trailers, which play from YouTube (on by default). Absent on older servers."`
+	SortSkipArticles  bool                     `json:"sortSkipArticles" required:"false" doc:"Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39."`
 	// MDBList's key for lists: write-only, like the TMDB key.
 	ListsMDBListConfigured bool   `json:"listsMdblistConfigured" required:"false" doc:"An MDBList key is stored, so lists can come from MDBList (API level 22)."`
 	ListsMDBListKeyHint    string `json:"listsMdblistKeyHint,omitempty" required:"false" doc:"Last four characters of the stored MDBList key."`
@@ -168,6 +169,8 @@ type UpdateSettingsInput struct {
 		// TrailersYouTube turns YouTube trailers on or off.
 		// Trailer files in the library are not affected.
 		TrailersYouTube *bool `json:"trailersYouTube,omitempty" doc:"List movies' TMDB trailers, which play from YouTube, and let the web app show YouTube's player (on by default)."`
+		// SortSkipArticles takes effect at once: every sort by name reads it.
+		SortSkipArticles *bool `json:"sortSkipArticles,omitempty" required:"false" doc:"Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39)."`
 		// ListsMDBListKey is checked against MDBList before it is stored.
 		ListsMDBListKey *string `json:"listsMdblistKey,omitempty" required:"false" maxLength:"200" doc:"New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22)."`
 	}
@@ -445,6 +448,11 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 		}
 		if in.Body.TrailersYouTube != nil {
 			if err := saveTrailersYouTube(ctx, deps, *in.Body.TrailersYouTube); err != nil {
+				return nil, err
+			}
+		}
+		if in.Body.SortSkipArticles != nil {
+			if err := saveSortSkipsArticles(ctx, deps, *in.Body.SortSkipArticles); err != nil {
 				return nil, err
 			}
 		}
@@ -741,6 +749,7 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 	}
 	s.Activity = activitySettings(ActivityConfig(ctx, deps.Settings))
 	s.TrailersYouTube = deps.Trailers.YouTube()
+	s.SortSkipArticles = deps.Articles.Skip()
 	if deps.Lists != nil {
 		if key := deps.Lists.MDBList().Key(); key != "" {
 			s.ListsMDBListConfigured = true

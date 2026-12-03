@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/sorting"
 )
 
 // PersonInput names a person by TMDB's person ID.
@@ -139,7 +140,8 @@ func personDetail(ctx context.Context, deps Deps, personID int64) (PersonDetail,
 	// picked, so a copy they can see in another library still counts; a
 	// person in none of the rest is not in the library for them.
 	movies, shows = browseItemsInLimits(ctx, movies), browseItemsInLimits(ctx, shows)
-	movies, shows = onePerTitle(movies), onePerTitle(shows)
+	skip := deps.Articles.Skip()
+	movies, shows = onePerTitle(movies, skip), onePerTitle(shows, skip)
 	marks.apply(movies)
 	marks.apply(shows)
 	if len(movies) == 0 && len(shows) == 0 {
@@ -153,8 +155,9 @@ func personDetail(ctx context.Context, deps Deps, personID int64) (PersonDetail,
 }
 
 // onePerTitle keeps one card per TMDB title, the first library's copy, as
-// list rows do, newest first.
-func onePerTitle(items []BrowseItem) []BrowseItem {
+// list rows do, newest first, then by name under the Leave out The, A and An
+// switch (skip).
+func onePerTitle(items []BrowseItem, skip bool) []BrowseItem {
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].TMDBID != items[j].TMDBID {
 			return items[i].TMDBID < items[j].TMDBID
@@ -173,7 +176,7 @@ func onePerTitle(items []BrowseItem) []BrowseItem {
 		if a != b {
 			return a > b
 		}
-		return titleKey(out[i].Title) < titleKey(out[j].Title)
+		return sorting.Key(sorting.Title(out[i].Title, skip)) < sorting.Key(sorting.Title(out[j].Title, skip))
 	})
 	return out
 }

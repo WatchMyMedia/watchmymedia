@@ -1418,6 +1418,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/BrowseItem/seasonNumber`.
             public var seasonNumber: Swift.Int64?
+            /// What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BrowseItem/sortTitle`.
+            public var sortTitle: Swift.String?
             /// - Remark: Generated from `#/components/schemas/BrowseItem/status`.
             public var status: Swift.String?
             /// - Remark: Generated from `#/components/schemas/BrowseItem/subtitle`.
@@ -1474,6 +1478,7 @@ extension Components {
             ///   - runtimeMin:
             ///   - seasonCount: Shows: seasons with an episode that has a present file, specials left out.
             ///   - seasonNumber: Recently added shows: that episode's season.
+            ///   - sortTitle: What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.
             ///   - status:
             ///   - subtitle:
             ///   - title:
@@ -1511,6 +1516,7 @@ extension Components {
                 runtimeMin: Swift.Int64? = nil,
                 seasonCount: Swift.Int64? = nil,
                 seasonNumber: Swift.Int64? = nil,
+                sortTitle: Swift.String? = nil,
                 status: Swift.String? = nil,
                 subtitle: Swift.String? = nil,
                 title: Swift.String,
@@ -1548,6 +1554,7 @@ extension Components {
                 self.runtimeMin = runtimeMin
                 self.seasonCount = seasonCount
                 self.seasonNumber = seasonNumber
+                self.sortTitle = sortTitle
                 self.status = status
                 self.subtitle = subtitle
                 self.title = title
@@ -1586,6 +1593,7 @@ extension Components {
                 case runtimeMin
                 case seasonCount
                 case seasonNumber
+                case sortTitle
                 case status
                 case subtitle
                 case title
@@ -10623,6 +10631,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/PersonTitle/seasonNumber`.
             public var seasonNumber: Swift.Int64?
+            /// What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PersonTitle/sortTitle`.
+            public var sortTitle: Swift.String?
             /// - Remark: Generated from `#/components/schemas/PersonTitle/status`.
             public var status: Swift.String?
             /// - Remark: Generated from `#/components/schemas/PersonTitle/subtitle`.
@@ -10680,6 +10692,7 @@ extension Components {
             ///   - runtimeMin:
             ///   - seasonCount: Shows: seasons with an episode that has a present file, specials left out.
             ///   - seasonNumber: Recently added shows: that episode's season.
+            ///   - sortTitle: What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.
             ///   - status:
             ///   - subtitle:
             ///   - title:
@@ -10718,6 +10731,7 @@ extension Components {
                 runtimeMin: Swift.Int64? = nil,
                 seasonCount: Swift.Int64? = nil,
                 seasonNumber: Swift.Int64? = nil,
+                sortTitle: Swift.String? = nil,
                 status: Swift.String? = nil,
                 subtitle: Swift.String? = nil,
                 title: Swift.String,
@@ -10756,6 +10770,7 @@ extension Components {
                 self.runtimeMin = runtimeMin
                 self.seasonCount = seasonCount
                 self.seasonNumber = seasonNumber
+                self.sortTitle = sortTitle
                 self.status = status
                 self.subtitle = subtitle
                 self.title = title
@@ -10795,6 +10810,7 @@ extension Components {
                 case runtimeMin
                 case seasonCount
                 case seasonNumber
+                case sortTitle
                 case status
                 case subtitle
                 case title
