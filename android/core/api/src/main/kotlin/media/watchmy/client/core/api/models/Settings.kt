@@ -68,6 +68,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param listsMdblistConfigured An MDBList key is stored, so lists can come from MDBList (API level 22).
  * @param listsMdblistKeyHint Last four characters of the stored MDBList key.
  * @param remoteAdmin
+ * @param sortSkipArticles Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39.
  * @param storage
  * @param tmdbKeyFromConfig config.yaml or the environment (tmdb.api_key, WATCHMYMEDIA_TMDB_API_KEY) has a TMDB key too. A saved key overrides it; after the saved key is removed, the server uses that one again from its next restart.
  * @param tmdbKeyHint Last four characters of the stored key.
@@ -150,6 +151,10 @@ data class Settings (
 
     @SerialName(value = "remoteAdmin")
     val remoteAdmin: RemoteAdminSettings? = null,
+
+    /* Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39. */
+    @SerialName(value = "sortSkipArticles")
+    val sortSkipArticles: kotlin.Boolean? = null,
 
     @SerialName(value = "storage")
     val storage: PlaybackCacheLoad? = null,

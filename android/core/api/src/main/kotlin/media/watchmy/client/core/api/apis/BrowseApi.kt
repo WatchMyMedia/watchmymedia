@@ -44,6 +44,8 @@ import media.watchmy.client.core.api.models.SeasonDetail
 import media.watchmy.client.core.api.models.ShowCopies
 import media.watchmy.client.core.api.models.ShowDetail
 import media.watchmy.client.core.api.models.ShowList
+import media.watchmy.client.core.api.models.SortTitleInputBody
+import media.watchmy.client.core.api.models.SortTitleResult
 import media.watchmy.client.core.api.models.UpdateRowLayoutInputBody
 
 import kotlinx.serialization.SerialName
@@ -1754,6 +1756,160 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/api/search",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /api/movies/{id}/sort-title
+     * Set or clear a movie&#39;s sort title
+     * What it is listed as when titles sort by name, for everyone; refreshes from TMDB keep it, and Fix match to another title starts without one. Sends library.changed for its library. Admins only.
+     * @param id 
+     * @param sortTitleInputBody 
+     * @return SortTitleResult
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun setMovieSortTitle(id: kotlin.Long, sortTitleInputBody: SortTitleInputBody) : SortTitleResult = withContext(Dispatchers.IO) {
+        val localVarResponse = setMovieSortTitleWithHttpInfo(id = id, sortTitleInputBody = sortTitleInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as SortTitleResult
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /api/movies/{id}/sort-title
+     * Set or clear a movie&#39;s sort title
+     * What it is listed as when titles sort by name, for everyone; refreshes from TMDB keep it, and Fix match to another title starts without one. Sends library.changed for its library. Admins only.
+     * @param id 
+     * @param sortTitleInputBody 
+     * @return ApiResponse<SortTitleResult?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun setMovieSortTitleWithHttpInfo(id: kotlin.Long, sortTitleInputBody: SortTitleInputBody) : ApiResponse<SortTitleResult?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = setMovieSortTitleRequestConfig(id = id, sortTitleInputBody = sortTitleInputBody)
+
+        return@withContext request<SortTitleInputBody, SortTitleResult>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation setMovieSortTitle
+     *
+     * @param id 
+     * @param sortTitleInputBody 
+     * @return RequestConfig
+     */
+    fun setMovieSortTitleRequestConfig(id: kotlin.Long, sortTitleInputBody: SortTitleInputBody) : RequestConfig<SortTitleInputBody> {
+        val localVariableBody = sortTitleInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/api/movies/{id}/sort-title".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /api/shows/{id}/sort-title
+     * Set or clear a show&#39;s sort title
+     * What it is listed as when titles sort by name, for everyone; refreshes from TMDB keep it, and Fix match to another title starts without one. Sends library.changed for its library. Admins only.
+     * @param id 
+     * @param sortTitleInputBody 
+     * @return SortTitleResult
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun setShowSortTitle(id: kotlin.Long, sortTitleInputBody: SortTitleInputBody) : SortTitleResult = withContext(Dispatchers.IO) {
+        val localVarResponse = setShowSortTitleWithHttpInfo(id = id, sortTitleInputBody = sortTitleInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as SortTitleResult
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /api/shows/{id}/sort-title
+     * Set or clear a show&#39;s sort title
+     * What it is listed as when titles sort by name, for everyone; refreshes from TMDB keep it, and Fix match to another title starts without one. Sends library.changed for its library. Admins only.
+     * @param id 
+     * @param sortTitleInputBody 
+     * @return ApiResponse<SortTitleResult?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun setShowSortTitleWithHttpInfo(id: kotlin.Long, sortTitleInputBody: SortTitleInputBody) : ApiResponse<SortTitleResult?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = setShowSortTitleRequestConfig(id = id, sortTitleInputBody = sortTitleInputBody)
+
+        return@withContext request<SortTitleInputBody, SortTitleResult>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation setShowSortTitle
+     *
+     * @param id 
+     * @param sortTitleInputBody 
+     * @return RequestConfig
+     */
+    fun setShowSortTitleRequestConfig(id: kotlin.Long, sortTitleInputBody: SortTitleInputBody) : RequestConfig<SortTitleInputBody> {
+        val localVariableBody = sortTitleInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/api/shows/{id}/sort-title".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

@@ -192,20 +192,27 @@ internal class MergedPages(
     }
 
     companion object {
-        /** A title as the libraries sort it: without a leading article, any case. */
+        /** A title as servers before API level 39 sorted it: without a leading article, any case. */
         fun titleKey(title: String): String {
             val lower = title.lowercase(java.util.Locale.ROOT)
             val article = listOf("the ", "a ", "an ").firstOrNull { lower.startsWith(it) }
             return if (article == null) lower else lower.removePrefix(article)
         }
 
+        /**
+         * What a title sorts as, compared as its server compared it: the [BrowseItem.sortTitle] it sent
+         * (an admin's sort title, or the title under that server's Leave out The, A and An switch), else
+         * [titleKey]; in lower case. Each server's pages are in this order, so the merge keeps it.
+         */
+        fun sortKey(item: BrowseItem): String = item.sortTitle?.lowercase(java.util.Locale.ROOT) ?: titleKey(item.title)
+
         fun valueOrder(sort: ItemSort): Comparator<BrowseItem> = when (sort) {
-            ItemSort.Title -> compareBy { titleKey(it.title) }
+            ItemSort.Title -> compareBy { sortKey(it) }
             ItemSort.Added -> compareBy { it.addedAtMs ?: 0L }
-            ItemSort.Year, ItemSort.Aired -> compareBy<BrowseItem> { it.year ?: 0 }.thenBy { titleKey(it.title) }
-            ItemSort.Released -> compareBy<BrowseItem> { it.releaseDate.orEmpty() }.thenBy { titleKey(it.title) }
-            ItemSort.Rating -> compareBy<BrowseItem> { it.rating ?: 0.0 }.thenBy { titleKey(it.title) }
-            ItemSort.Runtime -> compareBy<BrowseItem> { it.runtimeMin ?: 0 }.thenBy { titleKey(it.title) }
+            ItemSort.Year, ItemSort.Aired -> compareBy<BrowseItem> { it.year ?: 0 }.thenBy { sortKey(it) }
+            ItemSort.Released -> compareBy<BrowseItem> { it.releaseDate.orEmpty() }.thenBy { sortKey(it) }
+            ItemSort.Rating -> compareBy<BrowseItem> { it.rating ?: 0.0 }.thenBy { sortKey(it) }
+            ItemSort.Runtime -> compareBy<BrowseItem> { it.runtimeMin ?: 0 }.thenBy { sortKey(it) }
         }
     }
 }

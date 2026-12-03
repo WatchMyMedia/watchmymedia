@@ -68,6 +68,12 @@ data class BrowseItem(
     val nextAirDate: String? = null,
     /** When it came into the library, in epoch milliseconds; what a row filled from several servers is ordered by. */
     val addedAtMs: Long? = null,
+    /**
+     * What its server sorts the title as by name: an admin's sort title, or the title without a leading
+     * The, A or An while that server leaves them out. Sent with a library's grid from API level 39; null
+     * elsewhere and from older servers, which always left the article out.
+     */
+    val sortTitle: String? = null,
     /** Which servers the title is on, when the device is signed in to several ([Where]). */
     val where: Where = Where.Here,
 )

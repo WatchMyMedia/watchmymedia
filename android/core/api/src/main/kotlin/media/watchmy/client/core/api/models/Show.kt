@@ -53,6 +53,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param posterSource Set when an admin chose the poster; absent for the match's own.
  * @param rating
  * @param seasonCount Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards.
+ * @param sortTitle The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
  * @param status
  * @param unwatchedCount Search results and findShowsByTMDB: episodes with a present file they haven't finished, as on cards.
  * @param watched Search results and findShowsByTMDB: the signed-in person has watched every episode with a present file.
@@ -119,6 +120,10 @@ data class Show (
     /* Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards. */
     @SerialName(value = "seasonCount")
     val seasonCount: kotlin.Long? = null,
+
+    /* The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles). */
+    @SerialName(value = "sortTitle")
+    val sortTitle: kotlin.String? = null,
 
     @SerialName(value = "status")
     val status: kotlin.String? = null,

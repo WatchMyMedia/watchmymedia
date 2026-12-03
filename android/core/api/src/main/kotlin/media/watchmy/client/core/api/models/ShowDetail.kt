@@ -68,6 +68,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param quality
  * @param rating
  * @param seasonCount Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards.
+ * @param sortTitle The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
  * @param status
  * @param tracks
  * @param unwatchedCount Search results and findShowsByTMDB: episodes with a present file they haven't finished, as on cards.
@@ -173,6 +174,10 @@ data class ShowDetail (
     /* Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards. */
     @SerialName(value = "seasonCount")
     val seasonCount: kotlin.Long? = null,
+
+    /* The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles). */
+    @SerialName(value = "sortTitle")
+    val sortTitle: kotlin.String? = null,
 
     @SerialName(value = "status")
     val status: kotlin.String? = null,
