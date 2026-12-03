@@ -354,9 +354,11 @@ class WorkflowIsolationTest(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/release.yml').read_text()
         jobs = {name: re.sub(r'(?m)^ *#.*\n', '', body) for name, body in re.findall(
             r'(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)', workflow.split('jobs:\n', 1)[1])}
-        self.assertIn('      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4\n'
-                      "        if: env.HAS_KEYSTORE == 'true'\n        with:\n          files: android/build/dist/*.apk\n",
-                      jobs['android'])
+        # Any full-hash pin of the action: Dependabot moves it, and the test
+        # is about the condition, not the version.
+        self.assertRegex(jobs['android'],
+                         r'      - uses: softprops/action-gh-release@[0-9a-f]{40} # v[0-9.]+\n'
+                         r"        if: env\.HAS_KEYSTORE == 'true'\n        with:\n          files: android/build/dist/\*\.apk\n")
         tv = jobs['tv']
         self.assertIn('    needs: check\n    runs-on: ubuntu-latest\n    permissions:\n      contents: write\n', tv)
         self.assertNotIn('secrets.', tv)
