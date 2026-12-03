@@ -12,6 +12,11 @@ test it, then add it. Run the initial channel scan in the HDHomeRun app; use
 must be able to reach the tuner on HTTP ports 80 and 5004. A server with only a
 tuner can finish setup without adding a movie or TV folder.
 
+Any HDHomeRun with tuners can be added: CONNECT, PRIME, FLEX, SCRIBE and
+EXTEND. A SERVIO has no tuners of its own. Only a CONNECT has been tried on
+real hardware so far, and ATSC 3.0 channels, such as a FLEX 4K's, have not
+been tested.
+
 Admins can choose who may watch, hide channels, and disable or remove a tuner.
 Live TV starts with admin-only access. Protected channels are excluded;
 channels missing from a refreshed lineup stay marked unavailable. Settings

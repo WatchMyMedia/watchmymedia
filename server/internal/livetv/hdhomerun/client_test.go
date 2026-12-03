@@ -91,6 +91,31 @@ func TestDeviceAndLineup(t *testing.T) {
 	}
 }
 
+// Every SiliconDust tuner family is an HDHomeRun, not just the CONNECT's
+// HDHR. A FLEX 4K was turned away as "not a tuner" while Channels DVR used it.
+func TestEveryTunerFamily(t *testing.T) {
+	fake := hdhrtest.New(nil)
+	server := httptest.NewServer(fake)
+	defer server.Close()
+	client, err := New("tuner.test", hdhrtest.Transport(server.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, model := range []string{"HDHR4-2US", "HDHR5-4K", "HDHR3-CC", "HDFX-4K", "HDFX-2US", "HDFX-4DT", "HDVR-4K-1TB", "HDVR-2US-1TB", "HDTC-2US", "HDTC-2US-M"} {
+		fake.Model = model
+		if device, err := client.Discover(t.Context()); err != nil || device.Model != model {
+			t.Errorf("%s: device=%+v err=%v", model, device, err)
+		}
+	}
+	// A SERVIO has storage but no tuners; the rest aren't SiliconDust's.
+	for _, model := range []string{"HHDD-2TB", "", "hdhr4-2us", "VBOX-XTI-3442"} {
+		fake.Model = model
+		if _, err := client.Discover(t.Context()); !errors.Is(err, ErrDevice) {
+			t.Errorf("accepted model %q: %v", model, err)
+		}
+	}
+}
+
 func TestRedirectAndUnboundedReply(t *testing.T) {
 	for _, handler := range []http.HandlerFunc{
 		func(w http.ResponseWriter, r *http.Request) {

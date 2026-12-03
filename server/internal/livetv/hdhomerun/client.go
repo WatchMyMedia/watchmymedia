@@ -188,7 +188,7 @@ func (c *Client) discover(ctx context.Context) (Device, Secret, error) {
 	if err := c.readJSON(ctx, "/discover.json", &raw); err != nil {
 		return Device{}, Secret{}, err
 	}
-	if !deviceID.MatchString(raw.DeviceID) || !strings.HasPrefix(raw.ModelNumber, "HDHR") || raw.TunerCount < 1 || raw.TunerCount > 32 || len(raw.FriendlyName) > 128 || len(raw.ModelNumber) > 64 || len(raw.FirmwareVersion) > 64 {
+	if !deviceID.MatchString(raw.DeviceID) || !tunerModel(raw.ModelNumber) || raw.TunerCount < 1 || raw.TunerCount > 32 || len(raw.FriendlyName) > 128 || len(raw.ModelNumber) > 64 || len(raw.FirmwareVersion) > 64 {
 		return Device{}, Secret{}, ErrDevice
 	}
 	// Discovery URLs are untrusted even though requests use fixed paths.
@@ -201,6 +201,21 @@ func (c *Client) discover(ctx context.Context) (Device, Secret, error) {
 		auth = Secret{raw.DeviceAuth}
 	}
 	return Device{ID: strings.ToUpper(raw.DeviceID), Name: raw.FriendlyName, Model: raw.ModelNumber, Firmware: raw.FirmwareVersion, Tuners: raw.TunerCount}, auth, nil
+}
+
+// tunerModel says whether a model number is one of SiliconDust's tuners:
+// CONNECT and PRIME (HDHR5-4K, HDHR4-2US, HDHR3-CC), FLEX (HDFX-4K,
+// HDFX-2US), SCRIBE (HDVR-4K-1TB) and EXTEND (HDTC-2US). Only HDHR was
+// accepted at first, so a FLEX, SCRIBE or EXTEND that Channels DVR used
+// without trouble was turned away as not an HDHomeRun. A SERVIO (HHDD-2TB)
+// stores recordings but has no tuners.
+func tunerModel(model string) bool {
+	for _, family := range []string{"HDHR", "HDFX", "HDVR", "HDTC"} {
+		if strings.HasPrefix(model, family) {
+			return true
+		}
+	}
+	return false
 }
 
 func sameDevice(raw string, port int, path string, hostOK func(string) bool) bool {
