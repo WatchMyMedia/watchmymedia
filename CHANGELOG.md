@@ -5,6 +5,45 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 2.6.4
+
+Live TV takes every HDHomeRun with tuners, not only the CONNECT and PRIME, so a FLEX, SCRIBE or
+EXTEND can be added. When a video or a channel is slow to start, the server's log says which step
+held it up. This release changes the server. The phone, tablet and TV apps change only their
+version number, apart from the Android app's video player library.
+
+- This release doesn't change the server's database, so going back to 2.6.3 needs no backup.
+
+**Fixes**
+
+- Testing the address of an HDHomeRun FLEX, SCRIBE or EXTEND in Settings › Live TV said
+  "Something answered, but not a tuner", though the tuner's own page opened in a browser and
+  other apps used it. The server took only model numbers beginning with HDHR, the CONNECT's and
+  PRIME's; it now takes the FLEX's (HDFX), the SCRIBE's (HDVR) and the EXTEND's (HDTC) as well. A
+  SERVIO, which has no tuners of its own, still can't be added.
+
+**Troubleshooting**
+
+- A video that takes 3 seconds or more to start leaves one `slow playback start` warning in the
+  server's log, with how long each step took under `steps_ms`: finding the file, choosing how to
+  play it, waiting for a free conversion, starting ffmpeg and its first piece of video. A Live
+  TV channel waits for 6 seconds of video by design, so it warns from 9 seconds, and adds the
+  tuner to its steps. Quicker starts log the same at the debug level.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app, the Windows
+  app and the Android app are 2.6.4. The Mac and Windows apps of 2.6.3 offer the update under
+  Check for updates.
+- The Android app moves to Media3 1.12.0-rc01, Google's release candidate after the 1.12.0-beta01
+  it used, for their fixes to its player. It has been through the app's tests but not yet tried on
+  a device. The other apps change only their version number, and 2.6.3's apps work with a 2.6.4
+  server as they did with 2.6.3.
+- The tuner fix was tested with a made-up tuner answering as each model; only a CONNECT has been
+  tried on real hardware, and ATSC 3.0 channels, such as a FLEX 4K's, haven't been tested. The
+  start timing was tested on test servers with 1080p and 4K HDR videos. It hasn't yet been tried
+  on the server whose starts were slow.
+
 ## 2.6.3
 
 Every app now draws each idea with one picture, the same idea the same way everywhere, and a
