@@ -254,11 +254,11 @@ public final class MergedGrid {
     /// Whether `a` comes before `b` in `sort`, as the server orders them.
     static func before(_ a: BrowseItem, _ b: BrowseItem, sort: ItemSort) -> Bool {
         switch sort {
-        case .title: return sortTitle(a.title) < sortTitle(b.title)
+        case .title: return titleBefore(a, b)
         case .added: return (a.addedAt ?? .distantPast) > (b.addedAt ?? .distantPast)
         case .year:
             if (a.year ?? 0) != (b.year ?? 0) { return (a.year ?? 0) > (b.year ?? 0) }
-            return sortTitle(a.title) < sortTitle(b.title)
+            return titleBefore(a, b)
         case .rating: return (a.rating ?? 0) > (b.rating ?? 0)
         case .released: return (a.releaseDate ?? "") > (b.releaseDate ?? "")
         case .runtime: return (a.runtimeMin ?? 0) > (b.runtimeMin ?? 0)
@@ -266,7 +266,22 @@ public final class MergedGrid {
         }
     }
 
-    /// A title as Title sorts it: without a leading "The", "A" or "An", in any case.
+    /// Whether `a`'s title comes first, compared as their servers compared
+    /// them: by `sortKey`, code point by code point.
+    static func titleBefore(_ a: BrowseItem, _ b: BrowseItem) -> Bool {
+        sortKey(a).unicodeScalars.lexicographicallyPrecedes(sortKey(b).unicodeScalars)
+    }
+
+    /// What a title sorts as: the sort title its server sent (an admin's, or
+    /// the title under that server's Leave out The, A and An switch), else
+    /// `sortTitle(_:)`, as servers before API level 39 sorted; in lower case.
+    /// Each server's pages are in this order, so the merge keeps it.
+    static func sortKey(_ item: BrowseItem) -> String {
+        item.sortTitle?.lowercased() ?? sortTitle(item.title)
+    }
+
+    /// A title as servers before API level 39 sorted it: without a leading
+    /// "The", "A" or "An", in any case.
     static func sortTitle(_ title: String) -> String {
         let lower = title.lowercased()
         for article in ["the ", "a ", "an "] where lower.hasPrefix(article) && lower.count > article.count {

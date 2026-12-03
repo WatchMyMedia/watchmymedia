@@ -82,12 +82,17 @@ public struct BrowseItem: Hashable, Sendable, Identifiable {
     public var lastAirDate: String?
     /// When its newest file arrived, which Date added sorts by; nil from fakes that don't say.
     public var addedAt: Date?
+    /// What its server sorts the title as by name: an admin's sort title, or
+    /// the title without a leading The, A or An while that server leaves them
+    /// out. Sent with a library's grid from API level 39; nil elsewhere and
+    /// from older servers, which always left the article out.
+    public var sortTitle: String?
     /// The server the card is on when it isn't the one in use (one card
     /// across servers): it opens in place from there, and its id is that server's.
     public var server: String?
 
     public init(kind: ItemKind, id: Int, libraryID: Int, title: String, year: Int? = nil, overview: String = "", genres: [String] = [], rating: Double? = nil, posterPath: String? = nil, backdropPath: String? = nil, quality: QualityLabel? = nil, hdr: Bool = false, isNew: Bool = false, subtitle: String? = nil, watched: Bool = false, progress: Double? = nil, episodeCount: Int? = nil, runtimeMin: Int? = nil, releaseDate: String? = nil, fileName: String? = nil, fileCount: Int? = nil, episodeID: Int? = nil, seasonNumber: Int? = nil, tmdbID: Int? = nil, watchlisted: Bool = false,
-                contentRating: String? = nil, unwatchedCount: Int? = nil, newEpisodeCount: Int? = nil, seasonCount: Int? = nil, nextAirDate: String? = nil, lastAirDate: String? = nil, addedAt: Date? = nil) {
+                contentRating: String? = nil, unwatchedCount: Int? = nil, newEpisodeCount: Int? = nil, seasonCount: Int? = nil, nextAirDate: String? = nil, lastAirDate: String? = nil, addedAt: Date? = nil, sortTitle: String? = nil) {
         self.kind = kind
         self.id = id
         self.libraryID = libraryID
@@ -120,6 +125,7 @@ public struct BrowseItem: Hashable, Sendable, Identifiable {
         self.nextAirDate = nextAirDate
         self.lastAirDate = lastAirDate
         self.addedAt = addedAt
+        self.sortTitle = sortTitle
     }
 }
 
