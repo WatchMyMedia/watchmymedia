@@ -1,5 +1,6 @@
 import type { components } from '../../../src/api/schema'
 import type { ItemSort, LibraryType } from '../../../src/lib/browseOptions'
+import { ruleSortTitle } from '../../../src/lib/sortTitle'
 import { libraryNoun, unwatchedWords } from './libraryView'
 import type { TaggedItem } from './oneCardHome'
 
@@ -22,10 +23,19 @@ export type Stream = { server: GridServer; items: readonly BrowseItem[]; total: 
 const at = (v: string | undefined) => v ?? ''
 const num = (v: number | undefined) => v ?? -Infinity
 
+/**
+ * What a title sorts as, compared as its server compared it: the sortTitle
+ * it sent (API level 39: an admin's sort title, or the title under that
+ * server's Leave out The, A and An switch), else the title without a leading
+ * article, as servers before it sorted; in lower case, by code unit. Each
+ * server's pages are in this order, so the merge keeps it.
+ */
+export const sortKey = (i: BrowseItem) => (i.sortTitle ?? ruleSortTitle(i.title, true)).toLowerCase()
+
 /** Whether `a` comes before `b` in the sort, as the server orders them: titles A to Z, the rest newest, highest or longest first. */
 export function before(sort: ItemSort, a: BrowseItem, b: BrowseItem): boolean {
   switch (sort) {
-    case 'title': return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) < 0
+    case 'title': return sortKey(a) < sortKey(b)
     case 'added': return at(a.addedAt) > at(b.addedAt)
     case 'year': return num(a.year) > num(b.year)
     case 'rating': return num(a.rating) > num(b.rating)
