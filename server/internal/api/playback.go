@@ -96,7 +96,7 @@ func registerPlayback(h huma.API, r *chi.Mux, deps Deps) {
 		Description: "Given the client's capability profile, returns the cheapest playback mode that works: direct play of the original file, an HLS remux, an audio-only transcode, or a full transcode. HLS modes start an ffmpeg session; a new request that sends back the returned playId replaces that play's session (used for seeking), while other people watching the same file keep theirs.",
 		Tags:        []string{"playback"},
 	}, func(ctx context.Context, in *PlaybackInput) (*PlaybackOutput, error) {
-		return withMediaToken(ctx, deps)(startFilePlayback(ctx, deps, in))
+		return withMediaToken(ctx, deps)(timedFilePlayback(ctx, deps, in))
 	})
 
 	huma.Register(h, huma.Operation{
@@ -236,6 +236,23 @@ func nextEpisodeSeen(ctx context.Context, deps Deps, n db.NextEpisodeAfterFileRo
 	return !v.Limited() || (v.Episode(n.EpisodeID) && fileSeenByID(ctx, deps, toInt64(n.FileID)))
 }
 
+// timedFilePlayback starts a file play, timing each step: the log names
+// them all when the start took playback.SlowStart or longer, and the
+// playback manager keeps the timing for the streaming fixture's metrics.
+func timedFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*PlaybackOutput, error) {
+	timing := playback.NewStartTiming(nil)
+	out, err := startFilePlayback(playback.WithStartTiming(ctx, timing), deps, in)
+	mode, session := "", ""
+	if out != nil {
+		mode, session = string(out.Body.Mode), out.Body.SessionID
+	}
+	rec := timing.Log(deps.Log, playback.SlowStart, "file", mode, err != nil, "file", in.ID, "session", session)
+	if deps.Playback != nil {
+		deps.Playback.RecordStart(rec)
+	}
+	return out, err
+}
+
 func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*PlaybackOutput, error) {
 	row, lib, info, err := playableFile(ctx, deps, in.ID)
 	if err != nil {
@@ -249,10 +266,12 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 		}
 	}
 	sidecars := playback.FindSidecars(row.Path)
+	playback.MarkStart(ctx, "sidecars")
 	var caps playback.Capabilities
 	if deps.Playback != nil {
 		caps = deps.Playback.Capabilities()
 	}
+	playback.MarkStart(ctx, "encoders")
 	// The person's preferences: their sound settings apply to every play
 	// of theirs; their audio languages to a request that names no track,
 	// and their subtitle preferences only to players that ask for them
@@ -272,6 +291,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 			}
 		}
 	}
+	playback.MarkStart(ctx, "preferences")
 	// A person limited to a quality plays a file above it converted down to
 	// it, whatever quality the player asked for.
 	in.Body.Profile = capToViewer(ctx, deref(row.Height), in.Body.Profile)
@@ -318,6 +338,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 	if d.PlayID == "" {
 		d.PlayID = playback.NewPlayID()
 	}
+	playback.MarkStart(ctx, "decision")
 	var undoUpload func()
 	committedUpload := false
 	defer func() {
@@ -356,6 +377,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 			return nil, huma.Error429TooManyRequests("remote upload limit is full; stop another stream or choose a lower quality")
 		}
 	}
+	playback.MarkStart(ctx, "upload")
 	// Playing an item makes it the user's own choice before any progress
 	// arrives (or with none, if they stop at once), so an import cannot
 	// mark it watched underneath them.
@@ -375,6 +397,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 	if signedIn {
 		withSubtitleTimings(ctx, deps, user.ID, row, sidecars, &d)
 	}
+	playback.MarkStart(ctx, "watch")
 	encoder := ""
 	for i := range d.Subtitles {
 		t := &d.Subtitles[i]
@@ -428,6 +451,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 			}
 			spec.Keyframes = keyframeFinder(deps, row, info, d)
 		}
+		playback.MarkStart(ctx, "vod_options")
 		s, adaptive := startAdaptiveVOD(ctx, deps, in.Body, info, spec, d.Bitrate)
 		if s == nil {
 			s, err = deps.Playback.Start(ctx, spec)
@@ -474,6 +498,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 	if m, ok := fileTrickplay(ctx, deps, row); ok {
 		d.Trickplay = m
 	}
+	playback.MarkStart(ctx, "extras")
 	if deps.Activity != nil && signedIn {
 		stream := streamInfo(info, filepath.Ext(row.Path), d, in.Body)
 		stream.Encoder = encoder
@@ -520,6 +545,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 			originalRequest.SubtitleMode == "auto" && originalRequest.SubtitleID == "" &&
 				mode == "on" && preferences.subtitles.AutomaticDownload && d.SubtitleID == "")
 	}
+	playback.MarkStart(ctx, "activity")
 	committedUpload = true
 	return &PlaybackOutput{Body: d}, nil
 }
@@ -706,9 +732,12 @@ func playableFile(ctx context.Context, deps Deps, id int64) (db.MediaFile, db.Li
 	if lib, err = libraryAt(ctx, deps.Queries, lib, row.Path); err != nil {
 		return row, lib, nil, err
 	}
+	playback.MarkStart(ctx, "file")
+	// This resolves links on the library's drive, so a busy drive shows here.
 	if err := playback.ValidateLibraryPath(lib.Path, row.Path); err != nil {
 		return row, lib, nil, huma.Error403Forbidden("file is outside its library")
 	}
+	playback.MarkStart(ctx, "path")
 	if row.Probe == nil {
 		return row, lib, nil, huma.Error422UnprocessableEntity("file has not been probed yet")
 	}

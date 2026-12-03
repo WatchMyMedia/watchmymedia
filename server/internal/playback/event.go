@@ -79,6 +79,7 @@ func (m *Manager) startEvent(ctx context.Context, spec Spec) (*Session, error) {
 	if err := m.admitStorage(); err != nil {
 		return nil, err
 	}
+	MarkStart(ctx, "storage")
 	encoder := m.encoderFor(spec)
 	window := m.eventAhead
 	if window <= 0 {
@@ -101,6 +102,7 @@ func (m *Manager) startEvent(ctx context.Context, spec Spec) (*Session, error) {
 			finder = nil
 			m.log.Debug("event start not on a keyframe", "file", spec.FileID, "start_ms", spec.StartMs)
 		}
+		MarkStart(ctx, "keyframes")
 	}
 	m.mu.Lock()
 	s, sessCtx, err := m.newSessionLocked(spec, encoder)
@@ -120,6 +122,9 @@ func (m *Manager) startEvent(ctx context.Context, spec Spec) (*Session, error) {
 	m.sessions[s.ID] = s
 	m.mu.Unlock()
 	go e.shutdown()
+	MarkStart(ctx, "session")
+	s.timing.Store(StartTimingFrom(ctx))
+	defer s.timing.Store(nil)
 	if err := e.startRun(ctx); err != nil {
 		m.Stop(s.ID)
 		return nil, err
@@ -129,6 +134,7 @@ func (m *Manager) startEvent(ctx context.Context, spec Spec) (*Session, error) {
 		m.Stop(s.ID)
 		return nil, err
 	}
+	MarkStart(ctx, "first_segment")
 	return s, nil
 }
 
@@ -189,6 +195,7 @@ func (e *eventState) startRun(caller context.Context) error {
 		cancel()
 		return caller.Err()
 	}
+	e.s.timing.Load().Mark("process_slot")
 	spec := e.spec
 	spec.StartMs = ceilMs(fromUs)
 	spec.eventChunk, spec.eventRunUs = e.window, runUs
@@ -246,6 +253,7 @@ func (e *eventState) startRun(caller context.Context) error {
 		cancel()
 		return e.stoppedOr(fmt.Errorf("start ffmpeg: %w", err))
 	}
+	e.s.timing.Load().Mark("ffmpeg")
 	var copied chan struct{}
 	if input != nil {
 		copied = make(chan struct{})

@@ -67,7 +67,7 @@ func registerRecordingPlayback(h huma.API, deps Deps) {
 			return nil, recordingError(dvr.ErrMissing)
 		}
 		if src.Recording.MediaFileID != nil && src.Recording.State != "recording" {
-			return startFilePlayback(ctx, deps, &PlaybackInput{ID: *src.Recording.MediaFileID, Body: in.Body})
+			return timedFilePlayback(ctx, deps, &PlaybackInput{ID: *src.Recording.MediaFileID, Body: in.Body})
 		}
 		if deps.Playback == nil || deps.Prober == nil {
 			return nil, huma.Error503ServiceUnavailable("transcoder not available")

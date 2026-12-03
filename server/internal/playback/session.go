@@ -119,6 +119,11 @@ type Session struct {
 	Encoder  string      `json:"encoder"`
 	Dir      string      `json:"-"`
 	Started  time.Time   `json:"started"`
+
+	// timing is the start's, while the session is starting: its first run
+	// marks when it got a process slot and when ffmpeg started.
+	timing atomic.Pointer[StartTiming]
+
 	// Video is the video plan the session runs, which differs from the
 	// one asked for when it fell back to software; Fallback then says why.
 	Video    VideoPlan `json:"-"`
@@ -386,6 +391,7 @@ type Manager struct {
 	keyframeWait atomic.Int64
 	resources    ResourceLimits
 	resourceMu   sync.Mutex
+	starts       startLog
 	liveRoot     string
 	stopLive     func(string)
 	// lastResources is the latest measurement, which LastResources serves
@@ -939,6 +945,7 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 	if err := m.admitStorage(); err != nil {
 		return nil, err
 	}
+	MarkStart(ctx, "storage")
 	encoder := m.encoderFor(spec)
 	m.mu.Lock()
 	s, sessCtx, err := m.newSessionLocked(spec, encoder)
@@ -965,6 +972,9 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 	}()
 	first := v.segmentAt(spec.StartMs * 1000)
 	m.log.Info("playback session started", "session", id, "file", spec.FileID, "mode", spec.Mode, "playlist", "vod", "segments", v.Segments(), "first", first, "encoder", encoder)
+	MarkStart(ctx, "session")
+	s.timing.Store(StartTimingFrom(ctx))
+	defer s.timing.Store(nil)
 	if spec.sharedKey != "" {
 		if _, _, err := v.sharedStartup(ctx); err != nil {
 			m.Stop(id)
@@ -974,6 +984,7 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 		m.Stop(id)
 		return nil, err
 	}
+	MarkStart(ctx, "first_segment")
 	if !v.running() {
 		s.starting.Store(false)
 	}
