@@ -114,8 +114,8 @@ in the grid and its A–Z bar, in collections and in lists sorted by title. An a
 that off in Settings › Libraries › Sorting (**Leave out The, A and An**): titles then sort as
 they are written, *The Matrix* under T. It is one choice for every library and everyone, it
 takes effect at once with no rescan, and every app follows it, since the server does the
-sorting. The titles shown don't change. A grid that the Android, Apple or TV apps fill from
-several servers at once still leaves the article out for now.
+sorting, and a grid the apps fill from several servers keeps each server's order. The titles
+shown don't change.
 
 An admin can also give one movie or show a sort title, from **Sort title…** in the ⋯ menu on
 its page on the web: what it is listed as when titles sort by name, used exactly as typed,
