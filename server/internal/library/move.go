@@ -264,6 +264,9 @@ func foldMovies(ctx context.Context, q *db.Queries, arg db.ListMoviePairsParams)
 		if err := q.FoldMovieFiles(ctx, db.FoldMovieFilesParams{FromID: &p.FromID, ToID: &p.ToID}); err != nil {
 			return 0, err
 		}
+		if err := q.FoldMovieSortTitle(ctx, db.FoldMovieSortTitleParams(p)); err != nil {
+			return 0, err
+		}
 		if err := foldItem(ctx, q, watchstate.Movie, p.FromID, p.ToID); err != nil {
 			return 0, err
 		}
@@ -323,6 +326,9 @@ func foldShows(ctx context.Context, q *db.Queries, arg db.ListShowPairsParams) (
 			moves = append(moves, folded...)
 		}
 		if err := q.FoldShowHistory(ctx, db.FoldShowHistoryParams{FromID: &p.FromID, ToID: &p.ToID}); err != nil {
+			return 0, err
+		}
+		if err := q.FoldShowSortTitle(ctx, db.FoldShowSortTitleParams(p)); err != nil {
 			return 0, err
 		}
 	}

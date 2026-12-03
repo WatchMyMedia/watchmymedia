@@ -366,6 +366,26 @@ SELECT * FROM episodes WHERE show_id = ? AND air_date = ? ORDER BY number;
 -- kept up to date by the upserts, and put back by an empty source. SQLite
 -- reads the row as it was for every expression of an UPDATE.
 
+-- name: SetMovieSortTitle :execrows
+-- An admin's sort title for a movie, used as typed when titles sort by
+-- name; empty clears it.
+UPDATE movies SET sort_title = sqlc.arg(sort_title), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE id = sqlc.arg(id);
+
+-- name: SetShowSortTitle :execrows
+-- An admin's sort title for a show, as SetMovieSortTitle.
+UPDATE shows SET sort_title = sqlc.arg(sort_title), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE id = sqlc.arg(id);
+
+-- name: ListMovieSortTitles :many
+-- Every movie an admin gave a sort title, for sorting by name: few rows,
+-- read from movies_sort_title_idx alone.
+SELECT id, sort_title FROM movies INDEXED BY movies_sort_title_idx WHERE sort_title <> '';
+
+-- name: ListShowSortTitles :many
+-- Every show an admin gave a sort title, as ListMovieSortTitles.
+SELECT id, sort_title FROM shows INDEXED BY shows_sort_title_idx WHERE sort_title <> '';
+
 -- name: SetMoviePoster :one
 UPDATE movies SET
     poster_tmdb = CASE WHEN poster_source = '' THEN poster_path ELSE poster_tmdb END,

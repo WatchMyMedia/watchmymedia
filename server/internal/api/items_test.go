@@ -37,7 +37,7 @@ func TestSortItems(t *testing.T) {
 	}
 	for _, c := range cases {
 		got := items()
-		sortItems(got, c.by, true)
+		sortItems(got, c.by, titleOrder{skip: true})
 		ids := make([]int64, len(got))
 		for i, it := range got {
 			ids[i] = it.ID
@@ -58,8 +58,8 @@ func TestSortItems(t *testing.T) {
 		{false, []int64{3, 2, 1, 4}, []string{"a Bug's Life", "Alien", "The Wire", "Zodiac"}},
 	} {
 		got := items()
-		sortItems(got, "title", c.skip)
-		sortTitles(got, c.skip)
+		sortItems(got, "title", titleOrder{skip: c.skip})
+		sortTitles(got, titleOrder{skip: c.skip})
 		sorts := make([]string, len(got))
 		for i, it := range got {
 			sorts[i] = it.SortTitle
@@ -67,6 +67,23 @@ func TestSortItems(t *testing.T) {
 		if ids := itemIDs(got); !slices.Equal(ids, c.want) || !slices.Equal(sorts, c.sorts) {
 			t.Errorf("skip %v: %v %q, want %v %q", c.skip, ids, sorts, c.want, c.sorts)
 		}
+	}
+
+	// A sort title an admin set is used as typed, article and all, while
+	// the rest follow the switch.
+	got := items()
+	for i := range got {
+		got[i].Kind = "movie"
+	}
+	order := titleOrder{skip: true, movies: map[int64]string{4: "A Zodiac"}}
+	sortItems(got, "title", order)
+	sortTitles(got, order)
+	sorts := make([]string, len(got))
+	for i, it := range got {
+		sorts[i] = it.SortTitle
+	}
+	if ids, want := itemIDs(got), []int64{4, 2, 3, 1}; !slices.Equal(ids, want) || !slices.Equal(sorts, []string{"A Zodiac", "Alien", "Bug's Life", "Wire"}) {
+		t.Errorf("with a sort title: %v %q, want %v", ids, sorts, want)
 	}
 }
 

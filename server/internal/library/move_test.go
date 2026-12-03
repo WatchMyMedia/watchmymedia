@@ -470,6 +470,53 @@ func TestMoveRefusals(t *testing.T) {
 // episode's id is something a move has to carry or leave on purpose. A
 // column added later fails here until it is given a line, so a table can't
 // be forgotten when libraries are combined.
+// A title both libraries have keeps the kept copy's sort title, or takes
+// the moving copy's when the kept one has none.
+func TestMoveFoldsSortTitles(t *testing.T) {
+	w := newWorld(t)
+	movies, uhd := w.library(TypeMovie, "Movies", nat("/media/movies")), w.library(TypeMovie, "Movies 4K", nat("/media/movies-4k"))
+	harbor := w.movie(movies, 11, "The Harbor", w.file(movies, nat("/media/movies/The Harbor (2001).mkv")))
+	field := w.movie(movies, 12, "An Empty Field", w.file(movies, nat("/media/movies/An Empty Field (2017).mkv")))
+	harbor4k := w.movie(uhd, 11, "The Harbor", w.file(uhd, nat("/media/movies-4k/The Harbor (2001) 2160p.mkv")))
+	field4k := w.movie(uhd, 12, "An Empty Field", w.file(uhd, nat("/media/movies-4k/An Empty Field (2017) 2160p.mkv")))
+	set := func(id int64, title string) {
+		n, err := w.q.SetMovieSortTitle(w.ctx, db.SetMovieSortTitleParams{SortTitle: title, ID: id})
+		w.must(err)
+		if n != 1 {
+			t.Fatalf("set %d: %d rows", id, n)
+		}
+	}
+	set(harbor4k.ID, "The Harbor")
+	set(field.ID, "Empty Field 1")
+	set(field4k.ID, "Empty Field 2")
+	_, err := Move(w.ctx, w.q, movies.ID, []int64{w.firstFolder(uhd).ID})
+	w.must(err)
+	for _, c := range []struct {
+		id   int64
+		want string
+	}{{harbor.ID, "The Harbor"}, {field.ID, "Empty Field 1"}} {
+		if m, err := w.q.GetMovie(w.ctx, c.id); err != nil || m.SortTitle != c.want {
+			t.Errorf("movie %d sorts as %q (%v), want %q", c.id, m.SortTitle, err, c.want)
+		}
+	}
+
+	tv, more := w.library(TypeTV, "TV Shows", nat("/media/tv")), w.library(TypeTV, "More TV", nat("/media/more-tv"))
+	desk := w.show(tv, 21, "The Night Desk")
+	w.episode(desk, 1, 1, w.file(tv, nat("/media/tv/The Night Desk/S01E01.mkv")))
+	desk2 := w.show(more, 21, "The Night Desk")
+	w.episode(desk2, 1, 2, w.file(more, nat("/media/more-tv/The Night Desk/S01E02.mkv")))
+	n, err := w.q.SetShowSortTitle(w.ctx, db.SetShowSortTitleParams{SortTitle: "The Night Desk", ID: desk2.ID})
+	w.must(err)
+	if n != 1 {
+		t.Fatalf("set the show's: %d rows", n)
+	}
+	_, err = Move(w.ctx, w.q, tv.ID, []int64{w.firstFolder(more).ID})
+	w.must(err)
+	if s, err := w.q.GetShow(w.ctx, desk.ID); err != nil || s.SortTitle != "The Night Desk" {
+		t.Errorf("the kept show sorts as %q (%v)", s.SortTitle, err)
+	}
+}
+
 func TestMoveKnowsEveryColumnThatNamesATitle(t *testing.T) {
 	w := newWorld(t)
 	handled := map[string]string{

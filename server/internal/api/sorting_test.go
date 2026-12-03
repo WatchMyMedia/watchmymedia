@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,5 +156,107 @@ func nextEvent(t *testing.T, ch <-chan events.Event, kind string) events.Event {
 			t.Fatalf("no %s event", kind)
 			return events.Event{}
 		}
+	}
+}
+
+// TestSortTitles sets, keeps and clears a movie's sort title: the grid's
+// order, sortTitle and letters, the movie's reply, the event, a refresh from
+// TMDB, and what is refused.
+func TestSortTitles(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	ctx := t.Context()
+	addSortMovies(t, srv.q, "The Night Desk", "Northbound", "Tidewater")
+
+	grid := func() (sorts []string, ids map[string]int64, letters []LetterOffset) {
+		t.Helper()
+		var list ItemList
+		doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/libraries/1/items?sort=title", "", &list)
+		ids = map[string]int64{}
+		for _, it := range list.Items {
+			sorts = append(sorts, it.SortTitle)
+			ids[it.Title] = it.ID
+		}
+		return sorts, ids, list.Letters
+	}
+	sorts, ids, _ := grid()
+	if want := []string{"Heat (1995).mkv", "Night Desk", "Northbound", "Tidewater"}; !slices.Equal(sorts, want) {
+		t.Fatalf("sort titles = %q, want %q", sorts, want)
+	}
+	desk := ids["The Night Desk"]
+	path := fmt.Sprintf("%s/api/movies/%d/sort-title", srv.URL, desk)
+
+	ch, cancel := srv.bus.Subscribe()
+	defer cancel()
+	var out SortTitleResult
+	if res := doJSON(t, srv.client, http.MethodPut, path, `{"sortTitle":"  The Night Desk  "}`, &out); res.StatusCode != http.StatusOK || out.SortTitle != "The Night Desk" {
+		t.Fatalf("set -> %d %+v", res.StatusCode, out)
+	}
+	if e := nextEvent(t, ch, "library.changed"); e.Data != (scanner.LibraryChanged{LibraryID: 1}) {
+		t.Errorf("event = %+v, want library.changed for library 1", e)
+	}
+	sorts, _, letters := grid()
+	if want := []string{"Heat (1995).mkv", "Northbound", "The Night Desk", "Tidewater"}; !slices.Equal(sorts, want) {
+		t.Errorf("with a sort title = %q, want %q", sorts, want)
+	}
+	if fmt.Sprint(letters) != fmt.Sprint([]LetterOffset{{"H", 0}, {"N", 1}, {"T", 2}}) {
+		t.Errorf("letters = %v", letters)
+	}
+	var movie map[string]any
+	doJSON(t, srv.client, http.MethodGet, fmt.Sprintf("%s/api/movies/%d", srv.URL, desk), "", &movie)
+	if movie["sortTitle"] != "The Night Desk" {
+		t.Errorf("the movie's reply has sortTitle %v", movie["sortTitle"])
+	}
+	var other map[string]any
+	doJSON(t, srv.client, http.MethodGet, fmt.Sprintf("%s/api/movies/%d", srv.URL, ids["Northbound"]), "", &other)
+	if _, ok := other["sortTitle"]; ok {
+		t.Errorf("a movie without one has sortTitle %v", other["sortTitle"])
+	}
+
+	// A refresh from TMDB, which rewrites the title, keeps it.
+	if _, err := srv.q.UpsertMovie(ctx, db.UpsertMovieParams{LibraryID: 1, TmdbID: 5000, Title: "The Night Desk: Final Edition", Overview: "o", Genres: "[]", Credits: "[]"}); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := srv.q.GetMovie(ctx, desk); err != nil || m.SortTitle != "The Night Desk" || m.Title != "The Night Desk: Final Edition" {
+		t.Errorf("after a refresh: %q sorts as %q (%v)", m.Title, m.SortTitle, err)
+	}
+
+	// What is refused, and an unknown movie or show.
+	for _, c := range []struct {
+		path, body string
+		code       int
+	}{
+		{path, fmt.Sprintf(`{"sortTitle":%q}`, strings.Repeat("x", 201)), http.StatusUnprocessableEntity},
+		{path, `{"sortTitle":"The Night\nDesk"}`, http.StatusUnprocessableEntity},
+		{srv.URL + "/api/movies/999999/sort-title", `{"sortTitle":"x"}`, http.StatusNotFound},
+		{srv.URL + "/api/shows/999999/sort-title", `{"sortTitle":"x"}`, http.StatusNotFound},
+	} {
+		if res := doJSON(t, srv.client, http.MethodPut, c.path, c.body, nil); res.StatusCode != c.code {
+			t.Errorf("%s %s -> %d, want %d", c.path, c.body, res.StatusCode, c.code)
+		}
+	}
+	if res := doJSON(t, srv.client, http.MethodPut, path, fmt.Sprintf(`{"sortTitle":%q}`, strings.Repeat("é", 200)), nil); res.StatusCode != http.StatusOK {
+		t.Errorf("200 characters -> %d", res.StatusCode)
+	}
+
+	// Clearing it sorts the title by the rule again.
+	var cleared map[string]any
+	if res := doJSON(t, srv.client, http.MethodPut, path, `{"sortTitle":"  "}`, &cleared); res.StatusCode != http.StatusOK || len(cleared) != 0 {
+		t.Errorf("clear -> %d %v", res.StatusCode, cleared)
+	}
+	if sorts, _, _ := grid(); sorts[1] != "Night Desk: Final Edition" {
+		t.Errorf("cleared, it sorts as %q", sorts[1])
+	}
+
+	// A show's works the same way.
+	show, err := srv.q.UpsertShow(ctx, db.UpsertShowParams{LibraryID: 1, TmdbID: 7000, Title: "A Quiet Harbor", Overview: "o", Genres: "[]", Credits: "[]"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := doJSON(t, srv.client, http.MethodPut, fmt.Sprintf("%s/api/shows/%d/sort-title", srv.URL, show.ID), `{"sortTitle":"Harbor, A Quiet"}`, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("set a show's -> %d", res.StatusCode)
+	}
+	if s, err := srv.q.GetShow(ctx, show.ID); err != nil || s.SortTitle != "Harbor, A Quiet" {
+		t.Errorf("the show sorts as %q (%v)", s.SortTitle, err)
 	}
 }

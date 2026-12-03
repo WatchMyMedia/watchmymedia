@@ -4,6 +4,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { movieQuery, serverQuery } from '../api/queries'
 import { RematchDialog } from '../components/RematchDialog'
 import { ChangePosterDialog } from '../components/ChangePosterDialog'
+import { SortTitleDialog } from '../components/SortTitleDialog'
 import { useAuth } from '../authContext'
 import { useCanDelete, useCanManage } from '../api/delete'
 import { DeleteDialog, ReplaceFileDialog } from '../components/DeleteDialog'
@@ -47,7 +48,7 @@ function MovieView({ m }: { m: MovieDetail }) {
   const [picked, setPicked] = useState<number | null>(null)
   const [choice, setChoice] = useState<TrackChoice>({ audio: '', subtitle: '' })
   const [filesOpen, setFilesOpen] = useState(false)
-  const [acting, setActing] = useState<'fix' | 'poster' | 'report' | 'who' | null>(null)
+  const [acting, setActing] = useState<'fix' | 'poster' | 'sortTitle' | 'report' | 'who' | null>(null)
   // The file to replace is held, so the dialog can say what happened once the page has refetched without it.
   const [managing, setManaging] = useState<{ kind: 'delete' } | { kind: 'replace'; file: components['schemas']['MediaFile']; app: string } | null>(null)
   const manage = useCanManage()
@@ -99,6 +100,7 @@ function MovieView({ m }: { m: MovieDetail }) {
     if (limits) items.push({ label: 'Who can watch this…', icon: 'users', group: 'Admin', onSelect: () => setActing('who') })
     items.push({ label: 'Fix match…', icon: 'search', group: 'Admin', onSelect: () => setActing('fix') })
     items.push({ label: 'Change poster…', icon: 'poster', group: 'Admin', onSelect: () => setActing('poster') })
+    items.push({ label: 'Sort title…', icon: 'sort', group: 'Admin', onSelect: () => setActing('sortTitle') })
   }
   if (manage && m.managedBy && selected) items.push({ label: 'Replace file…', icon: 'swap', group: admin ? 'Admin' : undefined, divider: !admin, onSelect: () => setManaging({ kind: 'replace', file: selected, app: m.managedBy ?? '' }) })
   // Members delete a movie with a file when admins allow it; admins can also remove one without. Last, and it asks first.
@@ -249,6 +251,7 @@ function MovieView({ m }: { m: MovieDetail }) {
       {managing?.kind === 'replace' && <ReplaceFileDialog file={managing.file} app={managing.app} what="movie" onClose={() => setManaging(null)} />}
       {acting === 'report' && selected && <ReportProblemDialog itemType="movie" itemId={m.id} fileId={selected.id} title={label} onClose={() => setActing(null)} />}
       {acting === 'poster' && <ChangePosterDialog title={label} targets={[{ kind: 'movie', id: m.id, label: 'Movie' }]} onClose={() => setActing(null)} />}
+      {acting === 'sortTitle' && <SortTitleDialog kind="movie" id={m.id} title={m.title} year={m.year} sortTitle={m.sortTitle} onClose={() => setActing(null)} />}
       {acting === 'who' && <WhoCanWatchDialog title={{ kind: 'movie', id: m.id, tmdbId: m.tmdbId, title: m.title, year: m.year, rating: m.contentRating || undefined }} onClose={() => setActing(null)} />}
       {acting === 'fix' && (
         <RematchDialog

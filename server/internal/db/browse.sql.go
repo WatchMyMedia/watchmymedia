@@ -255,7 +255,7 @@ func (q *Queries) ListMovieItems(ctx context.Context, libraryID int64) ([]ListMo
 }
 
 const listMoviesByTMDB = `-- name: ListMoviesByTMDB :many
-SELECT m.id, m.library_id, m.tmdb_id, m.imdb_id, m.title, m.original_title, m.year, m.release_date, m.overview, m.tagline, m.runtime_min, m.genres, m.rating, m.poster_path, m.backdrop_path, m.created_at, m.updated_at, m.credits, m.content_rating, m.trailers, m.trailers_checked_at, m.poster_tmdb, m.poster_source, m.collection_id, m.collection_name, m.related_checked_at, m.crew, m.cast_checked_at FROM movies m INDEXED BY movies_tmdb_idx
+SELECT m.id, m.library_id, m.tmdb_id, m.imdb_id, m.title, m.original_title, m.year, m.release_date, m.overview, m.tagline, m.runtime_min, m.genres, m.rating, m.poster_path, m.backdrop_path, m.created_at, m.updated_at, m.credits, m.content_rating, m.trailers, m.trailers_checked_at, m.poster_tmdb, m.poster_source, m.collection_id, m.collection_name, m.related_checked_at, m.crew, m.cast_checked_at, m.sort_title FROM movies m INDEXED BY movies_tmdb_idx
 WHERE m.tmdb_id = ? AND EXISTS (SELECT 1 FROM media_files f WHERE f.movie_id = m.id AND f.status = 'present')
 ORDER BY m.library_id, m.id
 `
@@ -300,6 +300,7 @@ func (q *Queries) ListMoviesByTMDB(ctx context.Context, tmdbID int64) ([]Movie, 
 			&i.RelatedCheckedAt,
 			&i.Crew,
 			&i.CastCheckedAt,
+			&i.SortTitle,
 		); err != nil {
 			return nil, err
 		}
@@ -1172,7 +1173,7 @@ func (q *Queries) ListShowSeasons(ctx context.Context, showID int64) ([]ListShow
 }
 
 const listShowsByTMDB = `-- name: ListShowsByTMDB :many
-SELECT s.id, s.library_id, s.tmdb_id, s.title, s.original_title, s.year, s.first_air_date, s.overview, s.status, s.genres, s.rating, s.poster_path, s.backdrop_path, s.created_at, s.updated_at, s.last_air_date, s.next_air_date, s.credits, s.content_rating, s.poster_tmdb, s.poster_source, s.related_checked_at, s.crew, s.cast_checked_at FROM shows s INDEXED BY shows_tmdb_idx
+SELECT s.id, s.library_id, s.tmdb_id, s.title, s.original_title, s.year, s.first_air_date, s.overview, s.status, s.genres, s.rating, s.poster_path, s.backdrop_path, s.created_at, s.updated_at, s.last_air_date, s.next_air_date, s.credits, s.content_rating, s.poster_tmdb, s.poster_source, s.related_checked_at, s.crew, s.cast_checked_at, s.sort_title FROM shows s INDEXED BY shows_tmdb_idx
 WHERE s.tmdb_id = ? AND EXISTS (SELECT 1 FROM episodes e
     CROSS JOIN episode_files ef ON ef.episode_id = e.id
     CROSS JOIN media_files f ON f.id = ef.media_file_id
@@ -1215,6 +1216,7 @@ func (q *Queries) ListShowsByTMDB(ctx context.Context, tmdbID int64) ([]Show, er
 			&i.RelatedCheckedAt,
 			&i.Crew,
 			&i.CastCheckedAt,
+			&i.SortTitle,
 		); err != nil {
 			return nil, err
 		}

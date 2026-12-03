@@ -2690,6 +2690,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/movies/{id}/sort-title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or clear a movie's sort title
+         * @description What it is listed as when titles sort by name, for everyone; refreshes from TMDB keep it, and Fix match to another title starts without one. Sends library.changed for its library. Admins only.
+         */
+        put: operations["setMovieSortTitle"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/movies/{id}/viewers": {
         parameters: {
             query?: never;
@@ -3931,6 +3951,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shows/{id}/sort-title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or clear a show's sort title
+         * @description What it is listed as when titles sort by name, for everyone; refreshes from TMDB keep it, and Fix match to another title starts without one. Sends library.changed for its library. Admins only.
+         */
+        put: operations["setShowSortTitle"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shows/{id}/tracks": {
         parameters: {
             query?: never;
@@ -5101,7 +5141,7 @@ export interface components {
              * @description Recently added shows: that episode's season.
              */
             seasonNumber?: number;
-            /** @description What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39. */
+            /** @description What the title sorts as by name: the sort title an admin set on the movie or show, used as typed; else the title without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39. */
             sortTitle?: string;
             status?: string;
             subtitle?: string;
@@ -6182,7 +6222,7 @@ export interface components {
             unwatched?: number;
         };
         LetterOffset: {
-            /** @description A–Z, or # for titles starting with a digit or symbol. Leading The, A and An are skipped. */
+            /** @description A–Z, or # for titles starting with a digit or symbol: the first letter of what each title sorts as (BrowseItem.sortTitle), so leading The, A and An are skipped while the server leaves them out. */
             letter: string;
             /**
              * Format: int64
@@ -7979,6 +8019,8 @@ export interface components {
             releaseDate?: string;
             /** Format: int64 */
             runtimeMin?: number;
+            /** @description The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles). */
+            sortTitle?: string;
             tagline?: string;
             title: string;
             /** Format: int64 */
@@ -8067,6 +8109,8 @@ export interface components {
             releaseDate?: string;
             /** Format: int64 */
             runtimeMin?: number;
+            /** @description The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles). */
+            sortTitle?: string;
             tagline?: string;
             title: string;
             /** Format: int64 */
@@ -8644,7 +8688,7 @@ export interface components {
              * @description Recently added shows: that episode's season.
              */
             seasonNumber?: number;
-            /** @description What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39. */
+            /** @description What the title sorts as by name: the sort title an admin set on the movie or show, used as typed; else the title without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39. */
             sortTitle?: string;
             status?: string;
             subtitle?: string;
@@ -10245,6 +10289,8 @@ export interface components {
              * @description Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards.
              */
             seasonCount?: number;
+            /** @description The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles). */
+            sortTitle?: string;
             /** @example Ended */
             status?: string;
             title: string;
@@ -10315,6 +10361,8 @@ export interface components {
              */
             seasonCount?: number;
             seasons: components["schemas"]["Season"][];
+            /** @description The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles). */
+            sortTitle?: string;
             /** @example Ended */
             status?: string;
             title: string;
@@ -10433,6 +10481,14 @@ export interface components {
             reservedBps: number;
             /** Format: int64 */
             waitNanos: number;
+        };
+        SortTitleInputBody: {
+            /** @description What the title is listed as when titles sort by name, used as typed: "The Tonight Show" sorts under T even while the server leaves out articles. At most 200 characters once the spaces around it are trimmed; empty clears it, and the title sorts by the server's rule again. */
+            sortTitle: string;
+        };
+        SortTitleResult: {
+            /** @description The sort title kept; absent once cleared. */
+            sortTitle?: string;
         };
         StartPairingInputBody: {
             /** @description The device to sign in; its name is what the person approving sees. */
@@ -17348,6 +17404,41 @@ export interface operations {
             };
         };
     };
+    setMovieSortTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SortTitleInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SortTitleResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     getMovieViewers: {
         parameters: {
             query?: never;
@@ -19915,6 +20006,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setShowSortTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SortTitleInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SortTitleResult"];
+                };
             };
             /** @description Error */
             default: {

@@ -1418,7 +1418,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/BrowseItem/seasonNumber`.
             public var seasonNumber: Swift.Int64?
-            /// What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.
+            /// What the title sorts as by name: the sort title an admin set on the movie or show, used as typed; else the title without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.
             ///
             /// - Remark: Generated from `#/components/schemas/BrowseItem/sortTitle`.
             public var sortTitle: Swift.String?
@@ -1478,7 +1478,7 @@ extension Components {
             ///   - runtimeMin:
             ///   - seasonCount: Shows: seasons with an episode that has a present file, specials left out.
             ///   - seasonNumber: Recently added shows: that episode's season.
-            ///   - sortTitle: What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.
+            ///   - sortTitle: What the title sorts as by name: the sort title an admin set on the movie or show, used as typed; else the title without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.
             ///   - status:
             ///   - subtitle:
             ///   - title:
@@ -4316,7 +4316,7 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/LetterOffset`.
         public struct LetterOffset: Codable, Hashable, Sendable {
-            /// A–Z, or # for titles starting with a digit or symbol. Leading The, A and An are skipped.
+            /// A–Z, or # for titles starting with a digit or symbol: the first letter of what each title sorts as (BrowseItem.sortTitle), so leading The, A and An are skipped while the server leaves them out.
             ///
             /// - Remark: Generated from `#/components/schemas/LetterOffset/letter`.
             public var letter: Swift.String
@@ -4327,7 +4327,7 @@ extension Components {
             /// Creates a new `LetterOffset`.
             ///
             /// - Parameters:
-            ///   - letter: A–Z, or # for titles starting with a digit or symbol. Leading The, A and An are skipped.
+            ///   - letter: A–Z, or # for titles starting with a digit or symbol: the first letter of what each title sorts as (BrowseItem.sortTitle), so leading The, A and An are skipped while the server leaves them out.
             ///   - offset: Offset of the letter's first item in the filtered list.
             public init(
                 letter: Swift.String,
@@ -8628,6 +8628,10 @@ extension Components {
             public var releaseDate: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Movie/runtimeMin`.
             public var runtimeMin: Swift.Int64?
+            /// The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
+            ///
+            /// - Remark: Generated from `#/components/schemas/Movie/sortTitle`.
+            public var sortTitle: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Movie/tagline`.
             public var tagline: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Movie/title`.
@@ -8659,6 +8663,7 @@ extension Components {
             ///   - rating: TMDB vote average, 0-10.
             ///   - releaseDate:
             ///   - runtimeMin:
+            ///   - sortTitle: The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
             ///   - tagline:
             ///   - title:
             ///   - tmdbId:
@@ -8681,6 +8686,7 @@ extension Components {
                 rating: Swift.Double? = nil,
                 releaseDate: Swift.String? = nil,
                 runtimeMin: Swift.Int64? = nil,
+                sortTitle: Swift.String? = nil,
                 tagline: Swift.String? = nil,
                 title: Swift.String,
                 tmdbId: Swift.Int64,
@@ -8703,6 +8709,7 @@ extension Components {
                 self.rating = rating
                 self.releaseDate = releaseDate
                 self.runtimeMin = runtimeMin
+                self.sortTitle = sortTitle
                 self.tagline = tagline
                 self.title = title
                 self.tmdbId = tmdbId
@@ -8726,6 +8733,7 @@ extension Components {
                 case rating
                 case releaseDate
                 case runtimeMin
+                case sortTitle
                 case tagline
                 case title
                 case tmdbId
@@ -8957,6 +8965,10 @@ extension Components {
             public var releaseDate: Swift.String?
             /// - Remark: Generated from `#/components/schemas/MovieDetail/runtimeMin`.
             public var runtimeMin: Swift.Int64?
+            /// The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
+            ///
+            /// - Remark: Generated from `#/components/schemas/MovieDetail/sortTitle`.
+            public var sortTitle: Swift.String?
             /// - Remark: Generated from `#/components/schemas/MovieDetail/tagline`.
             public var tagline: Swift.String?
             /// - Remark: Generated from `#/components/schemas/MovieDetail/title`.
@@ -9010,6 +9022,7 @@ extension Components {
             ///   - rating: TMDB vote average, 0-10.
             ///   - releaseDate:
             ///   - runtimeMin:
+            ///   - sortTitle: The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
             ///   - tagline:
             ///   - title:
             ///   - tmdbId:
@@ -9044,6 +9057,7 @@ extension Components {
                 rating: Swift.Double? = nil,
                 releaseDate: Swift.String? = nil,
                 runtimeMin: Swift.Int64? = nil,
+                sortTitle: Swift.String? = nil,
                 tagline: Swift.String? = nil,
                 title: Swift.String,
                 tmdbId: Swift.Int64,
@@ -9078,6 +9092,7 @@ extension Components {
                 self.rating = rating
                 self.releaseDate = releaseDate
                 self.runtimeMin = runtimeMin
+                self.sortTitle = sortTitle
                 self.tagline = tagline
                 self.title = title
                 self.tmdbId = tmdbId
@@ -9113,6 +9128,7 @@ extension Components {
                 case rating
                 case releaseDate
                 case runtimeMin
+                case sortTitle
                 case tagline
                 case title
                 case tmdbId
@@ -10631,7 +10647,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/PersonTitle/seasonNumber`.
             public var seasonNumber: Swift.Int64?
-            /// What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.
+            /// What the title sorts as by name: the sort title an admin set on the movie or show, used as typed; else the title without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.
             ///
             /// - Remark: Generated from `#/components/schemas/PersonTitle/sortTitle`.
             public var sortTitle: Swift.String?
@@ -10692,7 +10708,7 @@ extension Components {
             ///   - runtimeMin:
             ///   - seasonCount: Shows: seasons with an episode that has a present file, specials left out.
             ///   - seasonNumber: Recently added shows: that episode's season.
-            ///   - sortTitle: What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.
+            ///   - sortTitle: What the title sorts as by name: the sort title an admin set on the movie or show, used as typed; else the title without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.
             ///   - status:
             ///   - subtitle:
             ///   - title:
@@ -13994,6 +14010,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Show/seasonCount`.
             public var seasonCount: Swift.Int64?
+            /// The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
+            ///
+            /// - Remark: Generated from `#/components/schemas/Show/sortTitle`.
+            public var sortTitle: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Show/status`.
             public var status: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Show/title`.
@@ -14029,6 +14049,7 @@ extension Components {
             ///   - posterSource: Set when an admin chose the poster; absent for the match's own.
             ///   - rating:
             ///   - seasonCount: Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards.
+            ///   - sortTitle: The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
             ///   - status:
             ///   - title:
             ///   - tmdbId:
@@ -14052,6 +14073,7 @@ extension Components {
                 posterSource: Components.Schemas.Show.PosterSourcePayload? = nil,
                 rating: Swift.Double? = nil,
                 seasonCount: Swift.Int64? = nil,
+                sortTitle: Swift.String? = nil,
                 status: Swift.String? = nil,
                 title: Swift.String,
                 tmdbId: Swift.Int64,
@@ -14075,6 +14097,7 @@ extension Components {
                 self.posterSource = posterSource
                 self.rating = rating
                 self.seasonCount = seasonCount
+                self.sortTitle = sortTitle
                 self.status = status
                 self.title = title
                 self.tmdbId = tmdbId
@@ -14099,6 +14122,7 @@ extension Components {
                 case posterSource
                 case rating
                 case seasonCount
+                case sortTitle
                 case status
                 case title
                 case tmdbId
@@ -14280,6 +14304,10 @@ extension Components {
             public var seasonCount: Swift.Int64?
             /// - Remark: Generated from `#/components/schemas/ShowDetail/seasons`.
             public var seasons: [Components.Schemas.Season]
+            /// The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowDetail/sortTitle`.
+            public var sortTitle: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ShowDetail/status`.
             public var status: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ShowDetail/title`.
@@ -14338,6 +14366,7 @@ extension Components {
             ///   - rating:
             ///   - seasonCount: Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards.
             ///   - seasons:
+            ///   - sortTitle: The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
             ///   - status:
             ///   - title:
             ///   - tmdbId:
@@ -14374,6 +14403,7 @@ extension Components {
                 rating: Swift.Double? = nil,
                 seasonCount: Swift.Int64? = nil,
                 seasons: [Components.Schemas.Season],
+                sortTitle: Swift.String? = nil,
                 status: Swift.String? = nil,
                 title: Swift.String,
                 tmdbId: Swift.Int64,
@@ -14410,6 +14440,7 @@ extension Components {
                 self.rating = rating
                 self.seasonCount = seasonCount
                 self.seasons = seasons
+                self.sortTitle = sortTitle
                 self.status = status
                 self.title = title
                 self.tmdbId = tmdbId
@@ -14447,6 +14478,7 @@ extension Components {
                 case rating
                 case seasonCount
                 case seasons
+                case sortTitle
                 case status
                 case title
                 case tmdbId

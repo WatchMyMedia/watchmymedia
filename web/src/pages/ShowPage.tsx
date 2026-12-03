@@ -8,6 +8,7 @@ import type { components } from '../api/schema'
 import { useMarkSeasonWatched, useMarkShowWatched, useMarkWatched } from '../api/watch'
 import { useAuth } from '../authContext'
 import { ChangePosterDialog } from '../components/ChangePosterDialog'
+import { SortTitleDialog } from '../components/SortTitleDialog'
 import { DeleteDialog, ReplaceFileDialog } from '../components/DeleteDialog'
 import { RecordingProvenance } from '../components/liveTV/RecordingProvenance'
 import { MoreMenu, type MoreItem } from '../components/MoreMenu'
@@ -732,7 +733,7 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
   const { pick } = usePickSeason(s)
   // Saving keeps the whole show, by its TMDB id; following stays apart.
   const saving = watchlistTitle('show', s.tmdbId)
-  const [acting, setActing] = useState<'fix' | 'poster' | 'request' | 'deleteSeason' | 'deleteShow' | 'who' | null>(null)
+  const [acting, setActing] = useState<'fix' | 'poster' | 'sortTitle' | 'request' | 'deleteSeason' | 'deleteShow' | 'who' | null>(null)
   // Who can watch this: on a server that keeps per-person limits.
   const limits = canLimit(useQuery(serverQuery).data?.apiLevel)
   const today = new Date().toISOString().slice(0, 10)
@@ -754,6 +755,7 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
     })
   if (admin && limits) items.push({ label: 'Who can watch this…', icon: 'users', onSelect: () => setActing('who') })
   if (admin) items.push({ label: 'Change poster…', icon: 'poster', onSelect: () => setActing('poster') })
+  if (admin) items.push({ label: 'Sort title…', icon: 'sort', onSelect: () => setActing('sortTitle') })
   if (manage) {
     if (open) items.push({ label: `Delete ${seasonName(open.number)}…`, icon: 'trash', divider: true, onSelect: () => setActing('deleteSeason') })
     items.push({ label: 'Delete show…', icon: 'trash', divider: !open, onSelect: () => setActing('deleteShow') })
@@ -838,6 +840,9 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
           ]}
           onClose={() => setActing(null)}
         />
+      )}
+      {acting === 'sortTitle' && (
+        <SortTitleDialog kind="show" id={s.id} title={s.title} year={s.firstAirDate ? Number(s.firstAirDate.slice(0, 4)) : undefined} sortTitle={s.sortTitle} onClose={() => setActing(null)} />
       )}
       {acting === 'request' && <RequestDialog mediaType="tv" tmdbId={s.tmdbId} preselect={askable} onClose={() => setActing(null)} />}
       {acting === 'deleteShow' && <DeleteDialog item={{ type: 'show', id: s.id }} name={s.title} onClose={() => setActing(null)} onDeleted={() => void navigate({ to: '/tv' })} />}
