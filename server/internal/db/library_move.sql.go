@@ -249,6 +249,23 @@ func (q *Queries) FoldMovieFiles(ctx context.Context, arg FoldMovieFilesParams) 
 	return err
 }
 
+const foldMovieSortTitle = `-- name: FoldMovieSortTitle :exec
+UPDATE movies SET sort_title = (SELECT f.sort_title FROM movies AS f WHERE f.id = ?1)
+WHERE movies.id = ?2 AND movies.sort_title = ''
+`
+
+type FoldMovieSortTitleParams struct {
+	FromID int64 `json:"from_id"`
+	ToID   int64 `json:"to_id"`
+}
+
+// The movie kept keeps its own sort title, or takes the moving one's when it
+// has none.
+func (q *Queries) FoldMovieSortTitle(ctx context.Context, arg FoldMovieSortTitleParams) error {
+	_, err := q.db.ExecContext(ctx, foldMovieSortTitle, arg.FromID, arg.ToID)
+	return err
+}
+
 const foldOfflineDownloads = `-- name: FoldOfflineDownloads :exec
 UPDATE offline_downloads
 SET item_id = (SELECT f.to_id FROM library_move_folds AS f WHERE f.item_type = offline_downloads.item_type AND f.from_id = offline_downloads.item_id)
@@ -309,6 +326,22 @@ type FoldShowHistoryParams struct {
 // Episodes that moved keep their history under the show they are now in.
 func (q *Queries) FoldShowHistory(ctx context.Context, arg FoldShowHistoryParams) error {
 	_, err := q.db.ExecContext(ctx, foldShowHistory, arg.ToID, arg.FromID)
+	return err
+}
+
+const foldShowSortTitle = `-- name: FoldShowSortTitle :exec
+UPDATE shows SET sort_title = (SELECT f.sort_title FROM shows AS f WHERE f.id = ?1)
+WHERE shows.id = ?2 AND shows.sort_title = ''
+`
+
+type FoldShowSortTitleParams struct {
+	FromID int64 `json:"from_id"`
+	ToID   int64 `json:"to_id"`
+}
+
+// The show kept keeps its own sort title, or takes the moving one's.
+func (q *Queries) FoldShowSortTitle(ctx context.Context, arg FoldShowSortTitleParams) error {
+	_, err := q.db.ExecContext(ctx, foldShowSortTitle, arg.FromID, arg.ToID)
 	return err
 }
 

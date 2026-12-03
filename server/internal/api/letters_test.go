@@ -18,8 +18,8 @@ func TestLetterOffsets(t *testing.T) {
 	for i, title := range titles {
 		items[i] = BrowseItem{Title: title}
 	}
-	sortTitles(items, true)
-	sortItems(items, "title", true)
+	sortTitles(items, titleOrder{skip: true})
+	sortItems(items, "title", titleOrder{skip: true})
 	got := letterOffsets(items)
 	// # comes first and again at the end (É sorts after z); it keeps the first.
 	want := []LetterOffset{{"#", 0}, {"A", 2}, {"B", 4}, {"M", 5}, {"Z", 6}}

@@ -44,7 +44,7 @@ type BrowseItem struct {
 	LibraryID   int64  `json:"libraryId"`
 	Title       string `json:"title"`
 	// SortTitle is from API level 39.
-	SortTitle string   `json:"sortTitle,omitempty" required:"false" doc:"What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39."`
+	SortTitle string   `json:"sortTitle,omitempty" required:"false" doc:"What the title sorts as by name: the sort title an admin set on the movie or show, used as typed; else the title without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39."`
 	Year      int64    `json:"year,omitempty"`
 	Overview  string   `json:"overview"`
 	Genres    []string `json:"genres" nullable:"false"`
@@ -237,7 +237,7 @@ type ItemTotals struct {
 // LetterOffset is where a letter's first item sits in the whole sorted list,
 // so an A–Z bar can jump to a letter on a later page.
 type LetterOffset struct {
-	Letter string `json:"letter" doc:"A–Z, or # for titles starting with a digit or symbol. Leading The, A and An are skipped."`
+	Letter string `json:"letter" doc:"A–Z, or # for titles starting with a digit or symbol: the first letter of what each title sorts as (BrowseItem.sortTitle), so leading The, A and An are skipped while the server leaves them out."`
 	Offset int64  `json:"offset" doc:"Offset of the letter's first item in the filtered list."`
 }
 
@@ -299,9 +299,12 @@ func registerRows(h huma.API, deps Deps) {
 		items = append(items, unmatched...)
 		facets := facetsOf(items)
 		items, genreCounts, ratingCounts := filterItemsWith(items, in, fc)
-		skip := deps.Articles.Skip()
-		sortTitles(items, skip)
-		sortItemsOrder(items, in.Sort, in.Order, skip)
+		order, err := loadTitleOrder(ctx, deps)
+		if err != nil {
+			return nil, err
+		}
+		sortTitles(items, order)
+		sortItemsOrder(items, in.Sort, in.Order, order)
 		var letters []LetterOffset
 		if in.Sort == "title" {
 			letters = letterOffsets(items)
@@ -871,13 +874,13 @@ func containsFold(list []string, s string) bool {
 	return false
 }
 
-func sortItems(items []BrowseItem, by string, skip bool) { sortItemsOrder(items, by, "", skip) }
+func sortItems(items []BrowseItem, by string, o titleOrder) { sortItemsOrder(items, by, "", o) }
 
 // sortItemsOrder sorts by a key, in its own direction or the order asked:
-// A to Z for title, under the Leave out The, A and An switch (skip), the
+// A to Z for title, by what each title sorts as (o), the
 // most or newest first for the rest.
-func sortItemsOrder(items []BrowseItem, by, order string, skip bool) {
-	less := sortLess(items, by, skip)
+func sortItemsOrder(items []BrowseItem, by, order string, o titleOrder) {
+	less := sortLess(items, by, o)
 	if (order == "asc" && by != "title") || (order == "desc" && by == "title") {
 		forward := less
 		less = func(i, j int) bool { return forward(j, i) }
@@ -887,8 +890,8 @@ func sortItemsOrder(items []BrowseItem, by, order string, skip bool) {
 
 // sortLess compares items by a key; by title, by what each title sorts as
 // (sortTitles sets the same on a reply).
-func sortLess(items []BrowseItem, by string, skip bool) func(i, j int) bool {
-	key := func(it BrowseItem) string { return sorting.Key(sorting.Title(it.Title, skip)) }
+func sortLess(items []BrowseItem, by string, o titleOrder) func(i, j int) bool {
+	key := func(it BrowseItem) string { return sorting.Key(o.of(it.Kind, it.ID, it.Title)) }
 	less := func(i, j int) bool { return key(items[i]) < key(items[j]) }
 	switch by {
 	case "added":
@@ -969,7 +972,7 @@ func libraryRows(ctx context.Context, deps Deps, lib db.Library, limit int, mark
 		return rows, err
 	}
 	added := append(rows.RecentlyAdded, unmatched...)
-	sortItems(added, "added", deps.Articles.Skip())
+	sortItems(added, "added", articlesOnly(deps))
 	rows.RecentlyAdded = added[:min(limit, len(added))]
 	return rows, nil
 }

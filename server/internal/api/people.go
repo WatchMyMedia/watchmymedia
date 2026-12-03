@@ -140,8 +140,11 @@ func personDetail(ctx context.Context, deps Deps, personID int64) (PersonDetail,
 	// picked, so a copy they can see in another library still counts; a
 	// person in none of the rest is not in the library for them.
 	movies, shows = browseItemsInLimits(ctx, movies), browseItemsInLimits(ctx, shows)
-	skip := deps.Articles.Skip()
-	movies, shows = onePerTitle(movies, skip), onePerTitle(shows, skip)
+	order, err := loadTitleOrder(ctx, deps)
+	if err != nil {
+		return out, err
+	}
+	movies, shows = onePerTitle(movies, order), onePerTitle(shows, order)
 	marks.apply(movies)
 	marks.apply(shows)
 	if len(movies) == 0 && len(shows) == 0 {
@@ -156,8 +159,8 @@ func personDetail(ctx context.Context, deps Deps, personID int64) (PersonDetail,
 
 // onePerTitle keeps one card per TMDB title, the first library's copy, as
 // list rows do, newest first, then by name under the Leave out The, A and An
-// switch (skip).
-func onePerTitle(items []BrowseItem, skip bool) []BrowseItem {
+// sort titles and switch (o).
+func onePerTitle(items []BrowseItem, o titleOrder) []BrowseItem {
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].TMDBID != items[j].TMDBID {
 			return items[i].TMDBID < items[j].TMDBID
@@ -176,7 +179,7 @@ func onePerTitle(items []BrowseItem, skip bool) []BrowseItem {
 		if a != b {
 			return a > b
 		}
-		return sorting.Key(sorting.Title(out[i].Title, skip)) < sorting.Key(sorting.Title(out[j].Title, skip))
+		return sorting.Key(o.of(out[i].Kind, out[i].ID, out[i].Title)) < sorting.Key(o.of(out[j].Kind, out[j].ID, out[j].Title))
 	})
 	return out
 }

@@ -446,6 +446,7 @@ type Movie struct {
 	RelatedCheckedAt  *string  `json:"related_checked_at"`
 	Crew              string   `json:"crew"`
 	CastCheckedAt     *string  `json:"cast_checked_at"`
+	SortTitle         string   `json:"sort_title"`
 }
 
 type MovieCast struct {
@@ -843,6 +844,7 @@ type Show struct {
 	RelatedCheckedAt *string  `json:"related_checked_at"`
 	Crew             string   `json:"crew"`
 	CastCheckedAt    *string  `json:"cast_checked_at"`
+	SortTitle        string   `json:"sort_title"`
 }
 
 type ShowCast struct {

@@ -117,6 +117,12 @@ takes effect at once with no rescan, and every app follows it, since the server 
 sorting. The titles shown don't change. A grid that the Android, Apple or TV apps fill from
 several servers at once still leaves the article out for now.
 
+An admin can also give one movie or show a sort title, from **Sort title…** in the ⋯ menu on
+its page on the web: what it is listed as when titles sort by name, used exactly as typed,
+article and all, whatever the switch says. Use it for the one title the rule gets wrong, or to
+keep a series in story order. A refresh from TMDB keeps it; Fix match to another title starts
+without one. Leave the field empty, or choose **Use the title**, to go back to the rule.
+
 "Recently added" rows, the added sort and the NEW badge use each file's modified date
 from when a scan first found it, so the first scan of an existing collection keeps the
 order the files arrived in. A file that changes later keeps its place. Files copied

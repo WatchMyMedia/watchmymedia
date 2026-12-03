@@ -82,9 +82,9 @@ func registerCollections(h huma.API, deps Deps) {
 		for _, r := range rows {
 			out.Items = append(out.Items, collectionFromRow(r))
 		}
-		skip := deps.Articles.Skip()
+		order := articlesOnly(deps)
 		sort.SliceStable(out.Items, func(i, j int) bool {
-			return sorting.Key(sorting.Title(out.Items[i].Name, skip)) < sorting.Key(sorting.Title(out.Items[j].Name, skip))
+			return sorting.Key(order.of("", 0, out.Items[i].Name)) < sorting.Key(order.of("", 0, out.Items[j].Name))
 		})
 		return &struct{ Body LibraryCollections }{Body: out}, nil
 	})

@@ -298,6 +298,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	registerRequests(h, deps)
 	registerDelete(h, deps)
 	registerPosters(h, deps)
+	registerSortTitles(h, deps)
 	registerTrickplay(h, r, deps)
 	registerOffline(h, r, deps)
 	registerLiveTV(h, deps)

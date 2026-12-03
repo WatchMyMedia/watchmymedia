@@ -73,6 +73,17 @@ UPDATE plays SET history_item_id = sqlc.arg(to_item) WHERE history_item_id = sql
 -- name: DeleteHistoryItem :exec
 DELETE FROM history_items WHERE id = ?;
 
+-- name: FoldMovieSortTitle :exec
+-- The movie kept keeps its own sort title, or takes the moving one's when it
+-- has none.
+UPDATE movies SET sort_title = (SELECT f.sort_title FROM movies AS f WHERE f.id = sqlc.arg(from_id))
+WHERE movies.id = sqlc.arg(to_id) AND movies.sort_title = '';
+
+-- name: FoldShowSortTitle :exec
+-- The show kept keeps its own sort title, or takes the moving one's.
+UPDATE shows SET sort_title = (SELECT f.sort_title FROM shows AS f WHERE f.id = sqlc.arg(from_id))
+WHERE shows.id = sqlc.arg(to_id) AND shows.sort_title = '';
+
 -- name: FoldShowHistory :exec
 -- Episodes that moved keep their history under the show they are now in.
 UPDATE history_items SET show_id = sqlc.arg(to_id) WHERE show_id = sqlc.arg(from_id);

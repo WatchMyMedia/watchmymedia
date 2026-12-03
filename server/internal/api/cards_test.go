@@ -27,7 +27,7 @@ func TestSortItemsOrder(t *testing.T) {
 		{"title", "desc", []int64{3, 1, 2}},
 	} {
 		got := items()
-		sortItemsOrder(got, c.by, c.order, true)
+		sortItemsOrder(got, c.by, c.order, titleOrder{skip: true})
 		if ids := itemIDs(got); !slices.Equal(ids, c.want) {
 			t.Errorf("sort %s %s = %v, want %v", c.by, c.order, ids, c.want)
 		}

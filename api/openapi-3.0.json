@@ -2097,7 +2097,7 @@
             "type": "integer"
           },
           "sortTitle": {
-            "description": "What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.",
+            "description": "What the title sorts as by name: the sort title an admin set on the movie or show, used as typed; else the title without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.",
             "type": "string"
           },
           "status": {
@@ -4914,7 +4914,7 @@
         "additionalProperties": false,
         "properties": {
           "letter": {
-            "description": "A–Z, or # for titles starting with a digit or symbol. Leading The, A and An are skipped.",
+            "description": "A–Z, or # for titles starting with a digit or symbol: the first letter of what each title sorts as (BrowseItem.sortTitle), so leading The, A and An are skipped while the server leaves them out.",
             "type": "string"
           },
           "offset": {
@@ -9336,6 +9336,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "sortTitle": {
+            "description": "The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).",
+            "type": "string"
+          },
           "tagline": {
             "type": "string"
           },
@@ -9532,6 +9536,10 @@
           "runtimeMin": {
             "format": "int64",
             "type": "integer"
+          },
+          "sortTitle": {
+            "description": "The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).",
+            "type": "string"
           },
           "tagline": {
             "type": "string"
@@ -10943,7 +10951,7 @@
             "type": "integer"
           },
           "sortTitle": {
-            "description": "What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.",
+            "description": "What the title sorts as by name: the sort title an admin set on the movie or show, used as typed; else the title without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.",
             "type": "string"
           },
           "status": {
@@ -15020,6 +15028,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "sortTitle": {
+            "description": "The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).",
+            "type": "string"
+          },
           "status": {
             "example": "Ended",
             "type": "string"
@@ -15189,6 +15201,10 @@
               "$ref": "#/components/schemas/Season"
             },
             "type": "array"
+          },
+          "sortTitle": {
+            "description": "The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).",
+            "type": "string"
           },
           "status": {
             "example": "Ended",
@@ -15479,6 +15495,30 @@
           "activeDownloads",
           "generation"
         ],
+        "type": "object"
+      },
+      "SortTitleInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "sortTitle": {
+            "description": "What the title is listed as when titles sort by name, used as typed: \"The Tonight Show\" sorts under T even while the server leaves out articles. At most 200 characters once the spaces around it are trimmed; empty clears it, and the title sorts by the server's rule again.",
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sortTitle"
+        ],
+        "type": "object"
+      },
+      "SortTitleResult": {
+        "additionalProperties": false,
+        "properties": {
+          "sortTitle": {
+            "description": "The sort title kept; absent once cleared.",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "StartPairingInputBody": {
@@ -27007,6 +27047,59 @@
         ]
       }
     },
+    "/api/movies/{id}/sort-title": {
+      "put": {
+        "description": "What it is listed as when titles sort by name, for everyone; refreshes from TMDB keep it, and Fix match to another title starts without one. Sends library.changed for its library. Admins only.",
+        "operationId": "setMovieSortTitle",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SortTitleInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SortTitleResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set or clear a movie's sort title",
+        "tags": [
+          "browse"
+        ]
+      }
+    },
     "/api/movies/{id}/viewers": {
       "get": {
         "description": "Everyone on the server, whether they can watch the movie, and why.",
@@ -30438,6 +30531,59 @@
         "summary": "Mark every episode of a season watched",
         "tags": [
           "watch"
+        ]
+      }
+    },
+    "/api/shows/{id}/sort-title": {
+      "put": {
+        "description": "What it is listed as when titles sort by name, for everyone; refreshes from TMDB keep it, and Fix match to another title starts without one. Sends library.changed for its library. Admins only.",
+        "operationId": "setShowSortTitle",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SortTitleInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SortTitleResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set or clear a show's sort title",
+        "tags": [
+          "browse"
         ]
       }
     },

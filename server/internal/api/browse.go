@@ -38,6 +38,7 @@ type Movie struct {
 	ContentRating string          `json:"contentRating,omitempty" example:"PG-13" doc:"US certification from TMDB; empty when it has none."`
 	PosterPath    string          `json:"posterPath,omitempty" doc:"Image path; fetch via /api/images/{size}{posterPath}. TMDB's, or a picture an admin chose."`
 	PosterSource  string          `json:"posterSource,omitempty" required:"false" enum:"tmdb,upload,url" doc:"Set when an admin chose the poster: another of TMDB's, an upload or a link. Absent for the match's own poster."`
+	SortTitle     string          `json:"sortTitle,omitempty" required:"false" doc:"The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles)."`
 	BackdropPath  string          `json:"backdropPath,omitempty"`
 	FileCount     int64           `json:"fileCount"`
 	Credits       []people.Credit `json:"credits" nullable:"false"`
@@ -93,6 +94,7 @@ type Show struct {
 	ContentRating string          `json:"contentRating,omitempty" example:"TV-14" doc:"US certification from TMDB; empty when it has none."`
 	PosterPath    string          `json:"posterPath,omitempty"`
 	PosterSource  string          `json:"posterSource,omitempty" required:"false" enum:"tmdb,upload,url" doc:"Set when an admin chose the poster; absent for the match's own."`
+	SortTitle     string          `json:"sortTitle,omitempty" required:"false" doc:"The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles)."`
 	BackdropPath  string          `json:"backdropPath,omitempty"`
 	EpisodeCount  int64           `json:"episodeCount" doc:"Episodes with a present file."`
 	LastAirDate   string          `json:"lastAirDate,omitempty"`
@@ -679,7 +681,7 @@ func movieFromDB(r db.Movie) Movie {
 		OriginalTitle: deref(r.OriginalTitle), Year: deref(r.Year), ReleaseDate: deref(r.ReleaseDate), Overview: r.Overview,
 		Tagline: deref(r.Tagline), RuntimeMin: deref(r.RuntimeMin), Genres: genres(r.Genres), Rating: deref(r.Rating),
 		PosterPath: deref(r.PosterPath), BackdropPath: deref(r.BackdropPath), Credits: credits(r.Credits),
-		ContentRating: deref(r.ContentRating), PosterSource: r.PosterSource,
+		ContentRating: deref(r.ContentRating), PosterSource: r.PosterSource, SortTitle: r.SortTitle,
 	}
 }
 
@@ -689,7 +691,7 @@ func showFromDB(r db.Show) Show {
 		Year: deref(r.Year), FirstAirDate: deref(r.FirstAirDate), Overview: r.Overview, Status: deref(r.Status),
 		Genres: genres(r.Genres), Rating: deref(r.Rating), PosterPath: deref(r.PosterPath), BackdropPath: deref(r.BackdropPath),
 		LastAirDate: deref(r.LastAirDate), NextAirDate: deref(r.NextAirDate), Credits: credits(r.Credits),
-		ContentRating: deref(r.ContentRating), PosterSource: r.PosterSource,
+		ContentRating: deref(r.ContentRating), PosterSource: r.PosterSource, SortTitle: r.SortTitle,
 	}
 }
 
