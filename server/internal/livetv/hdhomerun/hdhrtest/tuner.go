@@ -24,6 +24,7 @@ type Tuner struct {
 	active, peak, opens int
 	Capacity            int
 	DeviceID            string
+	Model               string
 	Channels            []Channel
 	Stream              http.HandlerFunc
 	Error               string
@@ -46,7 +47,7 @@ func (t *Tuner) DeviceAuth() string {
 func deviceAuth(n int) string { return fmt.Sprintf("fictional-never-return-to-viewers-%d", n) }
 
 func New(stream http.HandlerFunc) *Tuner {
-	return &Tuner{Capacity: 2, DeviceID: "12345678", Stream: stream,
+	return &Tuner{Capacity: 2, DeviceID: "12345678", Model: "HDHR4-2US", Stream: stream,
 		Channels: []Channel{
 			{GuideNumber: "7.1", GuideName: "Meadow News", URL: "http://tuner.test:5004/auto/v7.1", VideoCodec: "MPEG2", AudioCodec: "AC3"},
 			{GuideNumber: "12.2", GuideName: "Orchard Arts", URL: "http://tuner.test:5004/auto/v12.2", VideoCodec: "H264", AudioCodec: "AAC"},
@@ -71,7 +72,7 @@ func (t *Tuner) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/discover.json":
 		t.mu.Lock()
 		t.auths++
-		reply := map[string]any{"FriendlyName": "Meadow Antenna", "ModelNumber": "HDHR4-2US", "FirmwareVersion": "20260101", "DeviceID": t.DeviceID, "TunerCount": t.Capacity, "BaseURL": "http://tuner.test", "LineupURL": "http://tuner.test/lineup.json", "DeviceAuth": deviceAuth(t.auths)}
+		reply := map[string]any{"FriendlyName": "Meadow Antenna", "ModelNumber": t.Model, "FirmwareVersion": "20260101", "DeviceID": t.DeviceID, "TunerCount": t.Capacity, "BaseURL": "http://tuner.test", "LineupURL": "http://tuner.test/lineup.json", "DeviceAuth": deviceAuth(t.auths)}
 		if t.OldFirmware {
 			reply["FirmwareVersion"] = "20170815"
 			delete(reply, "DeviceAuth")
