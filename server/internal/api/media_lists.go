@@ -20,6 +20,7 @@ import (
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/lists"
 	"watchmymedia/server/internal/memo"
+	"watchmymedia/server/internal/sorting"
 )
 
 // List limits.
@@ -684,7 +685,7 @@ func registerMediaLists(h huma.API, deps Deps) {
 				all[i].Rank = i + 1
 			}
 		}
-		all = sortEntries(entriesOfType(all, in.MediaType), in.Sort)
+		all = sortEntries(entriesOfType(all, in.MediaType), in.Sort, deps.Articles.Skip())
 		for i := range all {
 			if all[i].Item != nil {
 				out.InLibrary++
@@ -718,9 +719,10 @@ func entriesOfType(es []MediaListEntry, mediaType string) []MediaListEntry {
 	return slices.DeleteFunc(es, func(e MediaListEntry) bool { return e.MediaType != mediaType })
 }
 
-// sortEntries sorts a list page by title or by release, newest first; any
-// other sort keeps the list's own order.
-func sortEntries(es []MediaListEntry, by string) []MediaListEntry {
+// sortEntries sorts a list page by title, under the Leave out The, A and An
+// switch (skip), or by release, newest first; any other sort keeps the
+// list's own order.
+func sortEntries(es []MediaListEntry, by string, skip bool) []MediaListEntry {
 	title := func(e MediaListEntry) string {
 		if e.Item != nil {
 			return e.Item.Title
@@ -738,7 +740,8 @@ func sortEntries(es []MediaListEntry, by string) []MediaListEntry {
 	}
 	switch by {
 	case "title":
-		slices.SortStableFunc(es, func(a, b MediaListEntry) int { return strings.Compare(titleKey(title(a)), titleKey(title(b))) })
+		key := func(e MediaListEntry) string { return sorting.Key(sorting.Title(title(e), skip)) }
+		slices.SortStableFunc(es, func(a, b MediaListEntry) int { return strings.Compare(key(a), key(b)) })
 	case "released":
 		slices.SortStableFunc(es, func(a, b MediaListEntry) int { return strings.Compare(released(b), released(a)) })
 	}

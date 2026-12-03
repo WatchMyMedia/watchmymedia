@@ -225,7 +225,7 @@ func libraryListItems(ctx context.Context, deps Deps, l db.MediaList, marks *wat
 	items = access.Filter(access.From(ctx), items, func(it BrowseItem) (string, int64) { return it.Kind, it.ID })
 	marks.apply(items)
 	items, _ = filterItems(items, &ItemsInput{Filter: p.Filter, Genre: p.Genre, Decade: p.Decade})
-	sortItems(items, lists.LibrarySort(p))
+	sortItems(items, lists.LibrarySort(p), deps.Articles.Skip())
 	return items, nil
 }
 

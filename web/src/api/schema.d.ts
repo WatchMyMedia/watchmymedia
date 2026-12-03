@@ -5101,6 +5101,8 @@ export interface components {
              * @description Recently added shows: that episode's season.
              */
             seasonNumber?: number;
+            /** @description What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39. */
+            sortTitle?: string;
             status?: string;
             subtitle?: string;
             title: string;
@@ -8642,6 +8644,8 @@ export interface components {
              * @description Recently added shows: that episode's season.
              */
             seasonNumber?: number;
+            /** @description What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39. */
+            sortTitle?: string;
             status?: string;
             subtitle?: string;
             title: string;
@@ -10177,6 +10181,8 @@ export interface components {
             serverName: string;
             /** @description The name used when none is set: the host name. */
             serverNameDefault: string;
+            /** @description Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39. */
+            sortSkipArticles?: boolean;
             /** @description Owned temporary playback storage usage and configured limits. Library files and recordings are excluded. */
             storage?: components["schemas"]["PlaybackCacheLoad"];
             subtitles: components["schemas"]["SubtitleStatus"];
@@ -10876,6 +10882,8 @@ export interface components {
             scanIntervalMinutes?: number;
             /** @description Empty string goes back to the host name. */
             serverName?: string;
+            /** @description Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39). */
+            sortSkipArticles?: boolean;
             subtitles?: components["schemas"]["SubtitlesUpdate"];
             /** @description New key; empty string clears it; omit to keep. */
             tmdbApiKey?: string;

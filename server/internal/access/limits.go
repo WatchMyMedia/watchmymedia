@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"watchmymedia/server/internal/library"
+	"watchmymedia/server/internal/sorting"
 )
 
 // Qualities are the highest qualities a person can be limited to, lowest
@@ -533,8 +534,9 @@ func Preview(userID int64, l *Limits, lib *Library) *Viewer {
 
 // Hidden lists the movies and shows within the folders and quality that the
 // rating or a name hides, and the unrated ones shown, for the admin's lists
-// at the line.
-func Hidden(lib *Library, l *Limits) (byRating, unratedShown []Title) {
+// at the line, in name order under the Leave out The, A and An switch
+// (skip).
+func Hidden(lib *Library, l *Limits, skip bool) (byRating, unratedShown []Title) {
 	lib.index()
 	inQuality := func(f File) bool { return l.folderAllows(lib.folderOf[f.ID]) && l.qualityAllows(QualityOf(f.Height)) }
 	_, movies, shows, _ := stage(lib, inQuality, func(string, Title) bool { return true })
@@ -555,15 +557,16 @@ func Hidden(lib *Library, l *Limits) (byRating, unratedShown []Title) {
 	for id := range shows {
 		add(KindShow, lib.Shows[id])
 	}
-	sortTitles(byRating)
-	sortTitles(unratedShown)
+	sortTitles(byRating, skip)
+	sortTitles(unratedShown, skip)
 	return byRating, unratedShown
 }
 
-// sortTitles puts titles in name order, then year.
-func sortTitles(ts []Title) {
+// sortTitles puts titles in name order, as the library sorts them, then
+// year.
+func sortTitles(ts []Title, skip bool) {
 	slices.SortFunc(ts, func(a, b Title) int {
-		if c := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
+		if c := strings.Compare(sorting.Key(sorting.Title(a.Name, skip)), sorting.Key(sorting.Title(b.Name, skip))); c != 0 {
 			return c
 		}
 		return int(a.Year - b.Year)

@@ -2096,6 +2096,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "sortTitle": {
+            "description": "What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.",
+            "type": "string"
+          },
           "status": {
             "type": "string"
           },
@@ -10938,6 +10942,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "sortTitle": {
+            "description": "What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.",
+            "type": "string"
+          },
           "status": {
             "type": "string"
           },
@@ -14852,6 +14860,10 @@
             "description": "The name used when none is set: the host name.",
             "type": "string"
           },
+          "sortSkipArticles": {
+            "description": "Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39.",
+            "type": "boolean"
+          },
           "storage": {
             "$ref": "#/components/schemas/PlaybackCacheLoad",
             "description": "Owned temporary playback storage usage and configured limits. Library files and recordings are excluded."
@@ -16627,6 +16639,10 @@
             "description": "Empty string goes back to the host name.",
             "maxLength": 63,
             "type": "string"
+          },
+          "sortSkipArticles": {
+            "description": "Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39).",
+            "type": "boolean"
           },
           "subtitles": {
             "$ref": "#/components/schemas/SubtitlesUpdate"

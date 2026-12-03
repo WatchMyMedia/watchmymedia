@@ -22,6 +22,7 @@ import (
 	"watchmymedia/server/internal/library"
 	"watchmymedia/server/internal/metadata"
 	"watchmymedia/server/internal/people"
+	"watchmymedia/server/internal/sorting"
 )
 
 // newWindow is how long after its newest file arrived an item can carry the
@@ -38,14 +39,16 @@ type BrowseItem struct {
 	Kind string `json:"kind" enum:"movie,show,unmatched"`
 	ID   int64  `json:"id"`
 	// TMDBID and Watchlisted are from API level 33.
-	TMDBID      int64    `json:"tmdbId,omitempty" required:"false" doc:"The movie's or show's TMDB id, which saving it to a watchlist takes. Absent for a title TMDB hasn't matched, which can't be saved."`
-	Watchlisted bool     `json:"watchlisted,omitempty" required:"false" doc:"It is on one of the signed-in person's watchlists: a card's menu offers Remove from Watchlist rather than Add."`
-	LibraryID   int64    `json:"libraryId"`
-	Title       string   `json:"title"`
-	Year        int64    `json:"year,omitempty"`
-	Overview    string   `json:"overview"`
-	Genres      []string `json:"genres" nullable:"false"`
-	Rating      float64  `json:"rating,omitempty"`
+	TMDBID      int64  `json:"tmdbId,omitempty" required:"false" doc:"The movie's or show's TMDB id, which saving it to a watchlist takes. Absent for a title TMDB hasn't matched, which can't be saved."`
+	Watchlisted bool   `json:"watchlisted,omitempty" required:"false" doc:"It is on one of the signed-in person's watchlists: a card's menu offers Remove from Watchlist rather than Add."`
+	LibraryID   int64  `json:"libraryId"`
+	Title       string `json:"title"`
+	// SortTitle is from API level 39.
+	SortTitle string   `json:"sortTitle,omitempty" required:"false" doc:"What the title sorts as by name: without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39."`
+	Year      int64    `json:"year,omitempty"`
+	Overview  string   `json:"overview"`
+	Genres    []string `json:"genres" nullable:"false"`
+	Rating    float64  `json:"rating,omitempty"`
 	// ContentRating is the US certification from TMDB (TV-14, R).
 	ContentRating string    `json:"contentRating,omitempty"`
 	PosterPath    string    `json:"posterPath,omitempty"`
@@ -296,7 +299,9 @@ func registerRows(h huma.API, deps Deps) {
 		items = append(items, unmatched...)
 		facets := facetsOf(items)
 		items, genreCounts, ratingCounts := filterItemsWith(items, in, fc)
-		sortItemsOrder(items, in.Sort, in.Order)
+		skip := deps.Articles.Skip()
+		sortTitles(items, skip)
+		sortItemsOrder(items, in.Sort, in.Order, skip)
 		var letters []LetterOffset
 		if in.Sort == "title" {
 			letters = letterOffsets(items)
@@ -866,12 +871,13 @@ func containsFold(list []string, s string) bool {
 	return false
 }
 
-func sortItems(items []BrowseItem, by string) { sortItemsOrder(items, by, "") }
+func sortItems(items []BrowseItem, by string, skip bool) { sortItemsOrder(items, by, "", skip) }
 
 // sortItemsOrder sorts by a key, in its own direction or the order asked:
-// A to Z for title, the most or newest first for the rest.
-func sortItemsOrder(items []BrowseItem, by, order string) {
-	less := sortLess(items, by)
+// A to Z for title, under the Leave out The, A and An switch (skip), the
+// most or newest first for the rest.
+func sortItemsOrder(items []BrowseItem, by, order string, skip bool) {
+	less := sortLess(items, by, skip)
 	if (order == "asc" && by != "title") || (order == "desc" && by == "title") {
 		forward := less
 		less = func(i, j int) bool { return forward(j, i) }
@@ -879,8 +885,11 @@ func sortItemsOrder(items []BrowseItem, by, order string) {
 	sort.SliceStable(items, less)
 }
 
-func sortLess(items []BrowseItem, by string) func(i, j int) bool {
-	less := func(i, j int) bool { return titleKey(items[i].Title) < titleKey(items[j].Title) }
+// sortLess compares items by a key; by title, by what each title sorts as
+// (sortTitles sets the same on a reply).
+func sortLess(items []BrowseItem, by string, skip bool) func(i, j int) bool {
+	key := func(it BrowseItem) string { return sorting.Key(sorting.Title(it.Title, skip)) }
+	less := func(i, j int) bool { return key(items[i]) < key(items[j]) }
 	switch by {
 	case "added":
 		less = func(i, j int) bool { return items[i].AddedAt.After(items[j].AddedAt) }
@@ -898,35 +907,16 @@ func sortLess(items []BrowseItem, by string) func(i, j int) bool {
 	return less
 }
 
-// titleKey sorts "The Matrix" under M.
-func titleKey(t string) string {
-	t = strings.ToLower(t)
-	for _, a := range []string{"the ", "a ", "an "} {
-		if strings.HasPrefix(t, a) {
-			return t[len(a):]
-		}
-	}
-	return t
-}
-
-// letterOf is an item's A–Z bar letter, from the key it sorts by: "The
-// Matrix" is under M, and titles that start with a digit or symbol under #.
-func letterOf(title string) string {
-	k := titleKey(title)
-	if k != "" && k[0] >= 'a' && k[0] <= 'z' {
-		return string(k[0] - 'a' + 'A')
-	}
-	return "#"
-}
-
 // letterOffsets lists the offset of each letter's first item in items, which
-// are sorted by title. # can come twice in the sort (punctuation and digits
-// before a, accented letters after z); it keeps the first.
+// are sorted by title: the letter of its sortTitle, so with the switch on
+// "The Matrix" is under M, and titles that start with a digit or symbol are
+// under #. # can come twice in the sort (punctuation and digits before a,
+// accented letters after z); it keeps the first.
 func letterOffsets(items []BrowseItem) []LetterOffset {
 	out := []LetterOffset{}
 	seen := map[string]bool{}
 	for i, it := range items {
-		l := letterOf(it.Title)
+		l := sorting.Letter(it.SortTitle)
 		if !seen[l] {
 			seen[l] = true
 			out = append(out, LetterOffset{Letter: l, Offset: int64(i)})
@@ -979,7 +969,7 @@ func libraryRows(ctx context.Context, deps Deps, lib db.Library, limit int, mark
 		return rows, err
 	}
 	added := append(rows.RecentlyAdded, unmatched...)
-	sortItems(added, "added")
+	sortItems(added, "added", deps.Articles.Skip())
 	rows.RecentlyAdded = added[:min(limit, len(added))]
 	return rows, nil
 }

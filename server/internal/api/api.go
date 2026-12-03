@@ -44,6 +44,7 @@ import (
 	"watchmymedia/server/internal/related"
 	"watchmymedia/server/internal/scanner"
 	"watchmymedia/server/internal/settings"
+	"watchmymedia/server/internal/sorting"
 	"watchmymedia/server/internal/subtitles"
 	"watchmymedia/server/internal/tmdb"
 	"watchmymedia/server/internal/trailers"
@@ -139,6 +140,9 @@ type Deps struct {
 	// Trailers refreshes movies' TMDB trailers and says whether YouTube
 	// trailers are on; nil makes one that reads the setting but doesn't run.
 	Trailers *trailers.Refresher
+	// Articles is the Leave out The, A and An switch, which every sort by
+	// name follows; nil makes one from the setting.
+	Articles *sorting.Articles
 	// Related fetches titles' related data from TMDB in the background;
 	// nil fetches nothing.
 	Related *related.Refresher
@@ -206,6 +210,9 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	}
 	if deps.Trailers == nil && deps.Queries != nil {
 		deps.Trailers = trailers.New(deps.Queries, deps.TMDB, deps.Log, TrailersYouTube(context.Background(), deps.Settings))
+	}
+	if deps.Articles == nil {
+		deps.Articles = sorting.NewArticles(SortSkipsArticles(context.Background(), deps.Settings))
 	}
 	if deps.LiveTV == nil && deps.Queries != nil && deps.Settings != nil {
 		deps.LiveTV = livetv.New(deps.Queries, deps.Settings, nil)

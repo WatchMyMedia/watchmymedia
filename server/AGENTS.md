@@ -53,6 +53,7 @@ Under `internal/`:
 | `segments`, `subtitles`, `opensubtitles` | Intro and credits detection; subtitles from files and OpenSubtitles |
 | `trickplay` | Seek thumbnails: the background job that makes the JPEG sheets under `<data_dir>/trickplay`, their versions and the sweep, and the I-frame track VOD master playlists offer Apple TV, made from the sheets on first request |
 | `settings`, `config` | Settings kept in the database; `config.yaml` and `WATCHMYMEDIA_*` variables |
+| `sorting` | How titles sort by name: the Leave out The, A and An switch (`Articles`, `Deps.Articles`), what a title sorts as (`Title`), how two are compared (`Key`) and the A–Z bar's letter (`Letter`). Every sort by name goes through it, so a library's grid, its A–Z offsets, collections, lists and the limits' title lists agree; a library's items carry the result as `sortTitle` |
 | `discovery`, `events`, `backup`, `updates`, `webui` | mDNS, the in-process event bus behind `/api/events`, backups, update checks, the embedded web app |
 | `watchstate` | Every change to watch state, with the guards that keep local choices safe from imports, and offline progress applied by when it happened (`ReportAt`, `MarkAt`) |
 | `offline` | Offline downloads outside the database: who may download (`offline.access`) and the transfers running now; the records, routes and sync are in `api` (`offline.go`, `offline_media.go`) |

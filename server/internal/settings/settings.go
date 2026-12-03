@@ -49,6 +49,10 @@ const (
 	// KeyTrailersYouTube turns movies' TMDB trailers, which play from
 	// YouTube, off ("0"); they are on unless it is set.
 	KeyTrailersYouTube = "trailers.youtube"
+	// KeySortSkipArticles keeps "The", "A" and "An" when titles are sorted
+	// by name ("0"), so The Matrix is listed under T; they are left out
+	// unless it is set.
+	KeySortSkipArticles = "sort.skip_articles"
 	// KeyListsMDBListKey is the admin's MDBList API key, for lists from
 	// MDBList.
 	KeyListsMDBListKey = "lists.mdblist.api_key" //nolint:gosec // G101: a setting's name, not its value

@@ -738,7 +738,7 @@ func checkLimits(ctx context.Context, deps Deps, id int64, l *access.Limits) (*L
 	if err != nil {
 		return nil, err
 	}
-	byRating, unrated := access.Hidden(lib, l)
+	byRating, unrated := access.Hidden(lib, l, deps.Articles.Skip())
 	out.HiddenByRating = titleRefs(byRating, 60)
 	out.UnratedShown = titleRefs(unrated, 60)
 	if id != 0 {

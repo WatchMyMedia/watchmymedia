@@ -71,6 +71,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
 
   { tab: 'libraries', id: 'add-folder', name: 'Add a folder', words: ['add a library'] },
   { tab: 'libraries', id: 'scan', name: 'Scan every folder', heading: 'Scanning', words: ['rescan', 'refresh'] },
+  { tab: 'libraries', id: 'sorting', name: 'Leave out The, A and An', heading: 'Sorting', words: ['sort', 'alphabetical', 'order', 'articles', 'A–Z'] },
 
   { tab: 'lists', id: 'mdblist', name: 'MDBList', heading: 'Sources', words: ['API key'] },
   { tab: 'lists', id: 'household-lists', name: 'The household’s lists', words: ['make a list'] },

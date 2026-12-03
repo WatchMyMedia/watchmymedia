@@ -37,13 +37,35 @@ func TestSortItems(t *testing.T) {
 	}
 	for _, c := range cases {
 		got := items()
-		sortItems(got, c.by)
+		sortItems(got, c.by, true)
 		ids := make([]int64, len(got))
 		for i, it := range got {
 			ids[i] = it.ID
 		}
 		if !slices.Equal(ids, c.want) {
 			t.Errorf("sort %q = %v, want %v", c.by, ids, c.want)
+		}
+	}
+
+	// With The, A and An kept, "a Bug's Life" is under A, before Alien, and
+	// "The Wire" under T, and their sort titles say so.
+	for _, c := range []struct {
+		skip  bool
+		want  []int64
+		sorts []string
+	}{
+		{true, []int64{2, 3, 1, 4}, []string{"Alien", "Bug's Life", "Wire", "Zodiac"}},
+		{false, []int64{3, 2, 1, 4}, []string{"a Bug's Life", "Alien", "The Wire", "Zodiac"}},
+	} {
+		got := items()
+		sortItems(got, "title", c.skip)
+		sortTitles(got, c.skip)
+		sorts := make([]string, len(got))
+		for i, it := range got {
+			sorts[i] = it.SortTitle
+		}
+		if ids := itemIDs(got); !slices.Equal(ids, c.want) || !slices.Equal(sorts, c.sorts) {
+			t.Errorf("skip %v: %v %q, want %v %q", c.skip, ids, sorts, c.want, c.sorts)
 		}
 	}
 }

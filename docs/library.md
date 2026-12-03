@@ -109,6 +109,14 @@ find *Spider-Man*), the words can be in any order or left out ("lord rings"), an
 after them finds the title from that year ("dune 2021"). The server does the matching, so
 the apps search the same way.
 
+Sorting by title leaves out a leading "The", "A" or "An", so *The Matrix* is listed under M
+in the grid and its A–Z bar, in collections and in lists sorted by title. An admin can turn
+that off in Settings › Libraries › Sorting (**Leave out The, A and An**): titles then sort as
+they are written, *The Matrix* under T. It is one choice for every library and everyone, it
+takes effect at once with no rescan, and every app follows it, since the server does the
+sorting. The titles shown don't change. A grid that the Android, Apple or TV apps fill from
+several servers at once still leaves the article out for now.
+
 "Recently added" rows, the added sort and the NEW badge use each file's modified date
 from when a scan first found it, so the first scan of an existing collection keeps the
 order the files arrived in. A file that changes later keeps its place. Files copied

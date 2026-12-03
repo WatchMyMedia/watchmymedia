@@ -222,7 +222,13 @@ type HealthOutput struct {
 // reads; and User.maxQuality on getMe and the auth status, the highest
 // quality the person can play. A title outside someone's limits is absent
 // for them on every route, and their Live TV follows their own switch.
-const APILevel = 38
+// 39: titles can sort with a leading The, A or An. Settings.sortSkipArticles
+// and updateSettings' sortSkipArticles switch it for the whole server (on,
+// leaving them out, by default), and saving a change sends library.changed
+// with no library. BrowseItem.sortTitle says what a title sorts as, and a
+// library's items always carry it, so apps that merge several servers'
+// grids compare titles as each server did.
+const APILevel = 39
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

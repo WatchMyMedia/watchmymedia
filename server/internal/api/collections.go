@@ -15,6 +15,7 @@ import (
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/library"
+	"watchmymedia/server/internal/sorting"
 	"watchmymedia/server/internal/tmdb"
 )
 
@@ -81,7 +82,10 @@ func registerCollections(h huma.API, deps Deps) {
 		for _, r := range rows {
 			out.Items = append(out.Items, collectionFromRow(r))
 		}
-		sort.SliceStable(out.Items, func(i, j int) bool { return titleKey(out.Items[i].Name) < titleKey(out.Items[j].Name) })
+		skip := deps.Articles.Skip()
+		sort.SliceStable(out.Items, func(i, j int) bool {
+			return sorting.Key(sorting.Title(out.Items[i].Name, skip)) < sorting.Key(sorting.Title(out.Items[j].Name, skip))
+		})
 		return &struct{ Body LibraryCollections }{Body: out}, nil
 	})
 

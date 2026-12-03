@@ -299,6 +299,11 @@ export function nextScanIn(minutes: number) {
   return `${minutes} minutes`
 }
 
+/** What the Sorting switch says after “Saved.”: how titles are listed now. */
+export function sortingSaved(skip: boolean) {
+  return skip ? 'Titles are listed without The, A or An.' : 'Titles are listed as they’re written: The Matrix under T.'
+}
+
 // ── Remove ───────────────────────────────────────────────────────────────
 
 type Removal = components['schemas']['LibraryRemoval']

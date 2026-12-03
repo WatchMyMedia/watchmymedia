@@ -8,33 +8,8 @@ import (
 	"time"
 
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/sorting"
 )
-
-func TestLetterOf(t *testing.T) {
-	t.Parallel()
-	for title, want := range map[string]string{
-		"The Matrix":    "M",
-		"the office":    "O",
-		"A Quiet Place": "Q",
-		"An Education":  "E",
-		"Alien":         "A",
-		"Annie Hall":    "A",
-		"A.I.":          "A",
-		"Theodore":      "T",
-		"9 Songs":       "#",
-		"(500) Days":    "#",
-		"'Allo 'Allo!":  "#",
-		"Élite":         "#",
-		"Ōoku":          "#",
-		"The 100":       "#",
-		"zoo":           "Z",
-		"":              "#",
-	} {
-		if got := letterOf(title); got != want {
-			t.Errorf("letterOf(%q) = %q, want %q", title, got, want)
-		}
-	}
-}
 
 func TestLetterOffsets(t *testing.T) {
 	t.Parallel()
@@ -43,7 +18,8 @@ func TestLetterOffsets(t *testing.T) {
 	for i, title := range titles {
 		items[i] = BrowseItem{Title: title}
 	}
-	sortItems(items, "title")
+	sortTitles(items, true)
+	sortItems(items, "title", true)
 	got := letterOffsets(items)
 	// # comes first and again at the end (É sorts after z); it keeps the first.
 	want := []LetterOffset{{"#", 0}, {"A", 2}, {"B", 4}, {"M", 5}, {"Z", 6}}
@@ -116,7 +92,7 @@ func TestItemLetters(t *testing.T) {
 		}
 		var want []LetterOffset
 		for i, it := range all.Items {
-			if l := letterOf(it.Title); len(want) == 0 || want[len(want)-1].Letter != l {
+			if l := sorting.Letter(it.SortTitle); len(want) == 0 || want[len(want)-1].Letter != l {
 				want = append(want, LetterOffset{l, int64(i)})
 			}
 		}
@@ -127,7 +103,7 @@ func TestItemLetters(t *testing.T) {
 		for _, lo := range page.Letters {
 			var p ItemList
 			doJSON(t, srv.client, http.MethodGet, fmt.Sprintf("%s&limit=200&offset=%d", base, lo.Offset/200*200), "", &p)
-			if it := p.Items[lo.Offset%200]; letterOf(it.Title) != lo.Letter {
+			if it := p.Items[lo.Offset%200]; sorting.Letter(it.SortTitle) != lo.Letter {
 				t.Errorf("%s: %s at %d is %q", query, lo.Letter, lo.Offset, it.Title)
 			}
 		}
@@ -154,5 +130,18 @@ func TestItemLetters(t *testing.T) {
 	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/libraries/1/items?sort=added", "", &added)
 	if added.Letters != nil {
 		t.Errorf("letters when sorting by date added: %v", added.Letters)
+	}
+
+	// With The, A and An kept, the offsets still land on each letter's
+	// first title, and a title with an article is under the article's
+	// letter: T gains a twelfth of the movies, so U starts later.
+	doJSON(t, srv.client, http.MethodPut, srv.URL+"/api/settings", `{"sortSkipArticles":false}`, nil)
+	kept := check("sort=title")
+	offset := map[string]int64{}
+	for _, lo := range kept {
+		offset[lo.Letter] = lo.Offset
+	}
+	if len(kept) != 27 || offset["U"]-offset["T"] != 12+2*12 {
+		t.Errorf("letters with articles kept = %v", kept)
 	}
 }

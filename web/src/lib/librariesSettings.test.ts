@@ -19,6 +19,7 @@ import {
   mostUnmatched,
   nextOpen,
   nextScanIn,
+  sortingSaved,
   parentFolder,
   queueEntries,
   queuePlace,
@@ -252,6 +253,10 @@ describe('a library’s state in words', () => {
     expect(nextScanIn(60)).toBe('an hour')
     expect(nextScanIn(360)).toBe('6 hours')
     expect(nextScanIn(1440)).toBe('a day')
+  })
+  it('says how titles are listed once the Sorting switch is saved', () => {
+    expect(sortingSaved(true)).toBe('Titles are listed without The, A or An.')
+    expect(sortingSaved(false)).toBe('Titles are listed as they’re written: The Matrix under T.')
   })
 })
 
