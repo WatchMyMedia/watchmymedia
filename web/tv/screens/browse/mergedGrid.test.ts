@@ -16,6 +16,23 @@ describe('a library from every server', () => {
     expect(before('title', item(1, 1, 1, 'apple'), item(2, 2, 1, 'Banana'))).toBe(true)
   })
 
+  it('orders titles by what each server says they sort as', () => {
+    const titled = (id: number, title: string, sortTitle?: string): BrowseItem => ({ ...item(id, 600 + id, 1, title), ...(sortTitle !== undefined ? { sortTitle } : {}) })
+    // A server that keeps The, A and An, and one with an admin's sort title.
+    expect(before('title', titled(1, 'The Night Desk', 'The Night Desk'), titled(2, 'Northbound', 'Northbound'))).toBe(false)
+    expect(before('title', titled(1, 'Marigold', 'Marigold'), titled(2, 'Northbound', 'A Northbound'))).toBe(false)
+    // A server before sortTitle left the article out.
+    expect(before('title', titled(1, 'The Night Desk'), titled(2, 'Northbound'))).toBe(true)
+
+    // Home leaves the article out, so The Avengers is under A, before Brazil;
+    // Cabin's Casablanca goes after Brazil, not before The Avengers.
+    const streams: Stream[] = [
+      { server: home, items: [titled(1, 'The Avengers', 'Avengers'), titled(2, 'Brazil', 'Brazil')], total: 2, done: true },
+      { server: cabin, items: [titled(51, 'Casablanca', 'Casablanca')], total: 1, done: true },
+    ]
+    expect(mergeStreams(streams, 'title').items.map((i) => i.title)).toEqual(['The Avengers', 'Brazil', 'Casablanca'])
+  })
+
   it('merges the pages in the sort, one card a title, and stops where a server needs its next page', () => {
     const streams: Stream[] = [
       { server: home, items: [item(1, 500, 22), item(2, 501, 18)], total: 4, done: false },
