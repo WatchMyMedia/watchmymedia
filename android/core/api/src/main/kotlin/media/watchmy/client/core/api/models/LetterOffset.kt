@@ -34,14 +34,14 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * @param letter A–Z, or # for titles starting with a digit or symbol. Leading The, A and An are skipped.
+ * @param letter A–Z, or # for titles starting with a digit or symbol: the first letter of what each title sorts as (BrowseItem.sortTitle), so leading The, A and An are skipped while the server leaves them out.
  * @param offset Offset of the letter's first item in the filtered list.
  */
 @Serializable
 
 data class LetterOffset (
 
-    /* A–Z, or # for titles starting with a digit or symbol. Leading The, A and An are skipped. */
+    /* A–Z, or # for titles starting with a digit or symbol: the first letter of what each title sorts as (BrowseItem.sortTitle), so leading The, A and An are skipped while the server leaves them out. */
     @SerialName(value = "letter")
     val letter: kotlin.String,
 

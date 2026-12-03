@@ -135,6 +135,7 @@ internal fun ApiBrowseItem.toModel(): BrowseItem? = BrowseItem(
     seasonCount = seasonCount?.toInt()?.takeIf { it > 0 },
     nextAirDate = nextAirDate.orNullIfBlank(),
     addedAtMs = epochMs(addedAt),
+    sortTitle = sortTitle.orNullIfBlank(),
 )
 
 /** Search's and the copies' movies; their marks and TMDB id are sent from [media.watchmy.client.model.REDESIGN_API_LEVEL]. */

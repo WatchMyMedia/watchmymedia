@@ -48,6 +48,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param remoteAdmin
  * @param scanIntervalMinutes
  * @param serverName Empty string goes back to the host name.
+ * @param sortSkipArticles Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39).
  * @param subtitles
  * @param tmdbApiKey New key; empty string clears it; omit to keep.
  * @param trailersYouTube List movies' TMDB trailers, which play from YouTube, and let the web app show YouTube's player (on by default).
@@ -88,6 +89,10 @@ data class UpdateSettingsInputBody (
     /* Empty string goes back to the host name. */
     @SerialName(value = "serverName")
     val serverName: kotlin.String? = null,
+
+    /* Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39). */
+    @SerialName(value = "sortSkipArticles")
+    val sortSkipArticles: kotlin.Boolean? = null,
 
     @SerialName(value = "subtitles")
     val subtitles: SubtitlesUpdate? = null,

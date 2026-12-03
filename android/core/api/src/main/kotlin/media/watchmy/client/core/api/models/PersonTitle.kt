@@ -66,6 +66,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param runtimeMin
  * @param seasonCount Shows: seasons with an episode that has a present file, specials left out.
  * @param seasonNumber Recently added shows: that episode's season.
+ * @param sortTitle What the title sorts as by name: the sort title an admin set on the movie or show, used as typed; else the title without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39.
  * @param status
  * @param subtitle
  * @param tmdbId The movie's or show's TMDB id, which saving it to a watchlist takes. Absent for a title TMDB hasn't matched, which can't be saved.
@@ -182,6 +183,10 @@ data class PersonTitle (
     /* Recently added shows: that episode's season. */
     @SerialName(value = "seasonNumber")
     val seasonNumber: kotlin.Long? = null,
+
+    /* What the title sorts as by name: the sort title an admin set on the movie or show, used as typed; else the title without a leading The, A or An while the server leaves them out (Settings.sortSkipArticles), as written otherwise. Sent with a library's items (listLibraryItems), whatever their sort, so apps that merge several servers' grids order them as each server does: compare in lower case, by code point. Absent from other replies, and on servers before API level 39. */
+    @SerialName(value = "sortTitle")
+    val sortTitle: kotlin.String? = null,
 
     @SerialName(value = "status")
     val status: kotlin.String? = null,

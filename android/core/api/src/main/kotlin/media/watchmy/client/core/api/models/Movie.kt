@@ -53,6 +53,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param rating TMDB vote average, 0-10.
  * @param releaseDate
  * @param runtimeMin
+ * @param sortTitle The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
  * @param tagline
  * @param watched Search results and findMoviesByTMDB: the signed-in person finished it. Absent elsewhere; a movie's page has watch.
  * @param year
@@ -119,6 +120,10 @@ data class Movie (
 
     @SerialName(value = "runtimeMin")
     val runtimeMin: kotlin.Long? = null,
+
+    /* The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles). */
+    @SerialName(value = "sortTitle")
+    val sortTitle: kotlin.String? = null,
 
     @SerialName(value = "tagline")
     val tagline: kotlin.String? = null,
