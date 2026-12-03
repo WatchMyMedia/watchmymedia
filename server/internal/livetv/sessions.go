@@ -704,6 +704,22 @@ func (w *liveProgressWriter) Write(b []byte) (int, error) {
 }
 
 func (m *Sessions) run(s *session) {
+	// How long each step of the tune took, up to the first segment: the log
+	// names them all when that took playback.SlowStart longer than the media
+	// the tune waits for, and a tune that fails before it is logged as failed.
+	timing, timed := playback.NewStartTiming(nil), false
+	logStart := func(failed bool) {
+		if timed {
+			return
+		}
+		timed = true
+		m.mu.Lock()
+		mode := s.view.Mode
+		m.mu.Unlock()
+		slow := liveStartupSeconds*time.Second + playback.SlowStart
+		m.playback.RecordStart(timing.Log(m.opts.Log, slow, "live", mode, failed, "session", s.view.ID, "channel", s.view.Channel.ID))
+	}
+	defer func() { logStart(true) }()
 	// Bound the whole tune, including encoder detection and upstream headers,
 	// rather than starting the deadline only after ffmpeg has launched.
 	startup := time.AfterFunc(time.Until(s.view.StartedAt.Add(TuneTimeout)), func() {
@@ -776,6 +792,7 @@ func (m *Sessions) run(s *session) {
 		}
 		defer releaseRung()
 	}
+	timing.Mark("process_slot")
 	if !s.producer && !m.authorized(s.ctx, s) {
 		m.fail(s, "access_revoked")
 		return
@@ -796,6 +813,7 @@ func (m *Sessions) run(s *session) {
 		}
 		return
 	}
+	timing.Mark("tuner")
 	if s.profile != nil {
 		if _, ok := body.(interface {
 			Inspect(context.Context, string) (SourceInfo, error)
@@ -864,6 +882,7 @@ func (m *Sessions) run(s *session) {
 	if !s.producer && plan.Mode == "video" {
 		encoder = selectLiveEncoder(s.ctx, m.opts.FFmpeg, caps, s.profile != nil)
 	}
+	timing.Mark("encoders")
 	step := playback.StepByID(s.view.Quality)
 	if s.producer && s.profile != nil {
 		if s.profile.MaxHeight > 0 {
@@ -900,6 +919,7 @@ func (m *Sessions) run(s *session) {
 		m.fail(s, "encoder_failed")
 		return
 	}
+	timing.Mark("ffmpeg")
 	// A tuner can stall just as ffmpeg exits. Feeding through exec.Cmd.Stdin
 	// makes Wait wait for its blocked copy goroutine, delaying tuner release.
 	// Own the copier so process exit closes the upstream and joins both sides.
@@ -973,13 +993,18 @@ func (m *Sessions) run(s *session) {
 				if family != nil {
 					family.playlists = family.next
 				}
-				if s.view.State == "starting" && (family != nil || liveStartupReady(b)) {
+				ready := s.view.State == "starting" && (family != nil || liveStartupReady(b))
+				if ready {
 					s.view.State = "playing"
 					startup.Stop()
 					s.view.ReadyAt = &now
 					close(s.ready)
 				}
 				m.mu.Unlock()
+				if ready {
+					timing.Mark("first_segment")
+					logStart(false)
+				}
 			}
 			outputTimeout := TuneTimeout
 			if family != nil && lastPlaylist != "" {

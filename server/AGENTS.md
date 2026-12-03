@@ -600,6 +600,16 @@ client reconnects and refetches; the server's own loops use `Bus.Subscribe`.
   say what each client got (direct, remux, audio, transcode); match them by
   client address and time. The menu bar app writes
   `~/Library/Logs/WatchMyMedia/server.log` on the machine it runs on.
+- A play that was slow to start logs `slow playback start` with
+  `steps_ms.<step>` for each step: the file lookup and path check, the
+  sidecar listing, encoders, preferences, the decision, upload, watch state,
+  VOD options, then for a session the storage check, the session, the
+  process slot, ffmpeg and the first segment. A Live TV tune logs the
+  process slot, tuner, encoders, ffmpeg and first segment. File plays warn
+  from 3 s (`playback.SlowStart`); a tune warns from 3 s past the 6 s of
+  media it waits for. Quicker starts log the same at debug level. Each step
+  runs from the previous mark (`playback.MarkStart`), so a step that waited
+  on a busy drive or a lock shows as the long one.
 - Behind a reverse proxy on the same machine, every client arrives from
   127.0.0.1 unless `network.trusted_proxies` is set, so addresses in the log
   can't tell clients apart there. A trusted proxy must send

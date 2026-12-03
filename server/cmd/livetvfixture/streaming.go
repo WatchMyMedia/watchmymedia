@@ -396,8 +396,8 @@ func (s *streamingFixture) register(router chi.Router, manager *playback.Manager
 		free, freeErr := bgwork.FreeBytes(dir)
 		cache, cacheErr := manager.Resources()
 		write(w, map[string]any{"traffic": s.shaper.Snapshot(), "playbackReservations": manager.Running(), "playbackClaims": manager.Claimed(), "playbackLimit": manager.Limit(),
-			"renditions": manager.RenditionStats(),
-			"sessions":   sessions, "plays": summary, "tuners": map[string]int{"active": active, "peak": peak, "opens": opens},
+			"renditions": manager.RenditionStats(), "starts": manager.RecentStarts(),
+			"sessions": sessions, "plays": summary, "tuners": map[string]int{"active": active, "peak": peak, "opens": opens},
 			"playbackCache": cache, "playbackCacheMeasured": cacheErr == nil,
 			"temporaryBytes": cacheBytes + liveBytes, "playbackCacheFiles": cacheFiles, "diskScanComplete": scanErr == nil && liveErr == nil,
 			"temporaryVolumeFreeBytes": free, "freeSpaceMeasured": freeErr == nil,

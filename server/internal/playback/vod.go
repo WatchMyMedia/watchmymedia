@@ -373,6 +373,7 @@ func (v *vodState) startRunLocked(k int) error {
 	if err != nil {
 		return err
 	}
+	v.s.timing.Load().Mark("process_slot")
 	v.runs++
 	r := &vodRun{n: v.runs, seg: k, startUs: v.bounds[k], next: v.bounds[k], done: make(chan struct{})}
 	spec := v.spec
@@ -398,6 +399,7 @@ func (v *vodState) startRunLocked(k int) error {
 		}
 		return fmt.Errorf("start ffmpeg: %w", err)
 	}
+	v.s.timing.Load().Mark("ffmpeg")
 	v.live.Add(1)
 	v.run = r
 	v.notifyLocked()
