@@ -73,6 +73,20 @@ import WMMModel
         #expect(MergedGrid.before(newer, older, sort: .added), "newest first")
     }
 
+    @Test func theMergedGridComparesWhatEachServerSaysATitleSortsAs() {
+        func item(_ id: Int, _ title: String, _ sortTitle: String? = nil) -> BrowseItem {
+            BrowseItem(kind: .movie, id: id, libraryID: 1, title: title, sortTitle: sortTitle)
+        }
+        // A server that keeps The, A and An, and an admin's sort title, used as typed.
+        #expect(!MergedGrid.before(item(1, "The Night Desk", "The Night Desk"), item(2, "Northbound", "Northbound"), sort: .title))
+        #expect(MergedGrid.before(item(1, "Northbound", "A Northbound"), item(2, "Marigold", "Marigold"), sort: .title))
+        // A server before sort titles left the article out.
+        #expect(MergedGrid.before(item(1, "The Night Desk"), item(2, "Northbound"), sort: .title))
+        #expect(MergedGrid.sortKey(item(1, "The Night Desk", "The Night Desk")) == "the night desk")
+        // By code point, as the server compares: z before é.
+        #expect(MergedGrid.before(item(1, "Zodiac", "Zodiac"), item(2, "Élite", "Élite"), sort: .title))
+    }
+
     @Test func aGridCardIsKnownByWhatTheGridScrollsTo() {
         // A letter jump and Page Down scroll to the server in use's id
         // (scrollTargetID); keyed by cardID alone, they found nothing to scroll to.

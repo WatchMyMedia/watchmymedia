@@ -116,7 +116,8 @@ extension Components.Schemas.BrowseItem {
             seasonCount: seasonCount.map(Int.init),
             nextAirDate: Mapping.nonBlank(nextAirDate),
             lastAirDate: Mapping.nonBlank(lastAirDate),
-            addedAt: addedAt
+            addedAt: addedAt,
+            sortTitle: Mapping.nonBlank(sortTitle)
         )
     }
 }
