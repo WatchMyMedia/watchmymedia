@@ -268,6 +268,9 @@ type TranscodeConfig struct {
 	MinFreeBytes    int64         `yaml:"min_free_bytes"`
 	EventAhead      time.Duration `yaml:"event_ahead"`
 	EventKeepBehind time.Duration `yaml:"event_keep_behind"`
+	// VODAhead is how far ahead of the player a seekable (VOD) conversion
+	// runs before it pauses; it goes on when the player is halfway there.
+	VODAhead time.Duration `yaml:"vod_ahead"`
 }
 
 func Default() Config {
@@ -278,7 +281,7 @@ func Default() Config {
 		Scan:    ScanConfig{Interval: 15 * time.Minute, StableFor: 10 * time.Second, Workers: 4, DetectSegments: true},
 		Transcode: TranscodeConfig{HWAccel: "auto", IdleTimeout: 60 * time.Second, MaxSessions: 8, MaxDownloadSessions: 1,
 			MaxCacheBytes: 4 << 30, MaxSessionBytes: 512 << 20, MinFreeBytes: 1 << 30,
-			EventAhead: 32 * time.Second, EventKeepBehind: 32 * time.Second},
+			EventAhead: 32 * time.Second, EventKeepBehind: 32 * time.Second, VODAhead: 90 * time.Second},
 		Auth:    AuthConfig{SessionTTL: 30 * 24 * time.Hour, DeviceSessionTTL: 365 * 24 * time.Hour},
 		Network: NetworkConfig{AdminNetworks: []string{netguard.Local}, Discovery: true},
 		Cast:    CastConfig{Enabled: true, AppID: DefaultCastAppID, ReceiverOrigins: []string{DefaultCastReceiverOrigin}},
@@ -445,6 +448,7 @@ func applyEnv(cfg *Config) error {
 		bytesValue("REMOTE_UPLOAD_BPS", &cfg.Network.RemoteUploadBps),
 		boolean("ENFORCE_UPLOAD", &cfg.Network.EnforceUpload),
 		duration("TRANSCODE_EVENT_AHEAD", &cfg.Transcode.EventAhead),
+		duration("TRANSCODE_VOD_AHEAD", &cfg.Transcode.VODAhead),
 		duration("TRANSCODE_EVENT_KEEP_BEHIND", &cfg.Transcode.EventKeepBehind),
 		duration("TRANSCODE_IDLE_TIMEOUT", &cfg.Transcode.IdleTimeout),
 		duration("AUTH_SESSION_TTL", &cfg.Auth.SessionTTL),
@@ -537,6 +541,9 @@ func (c *Config) finalize() error {
 	}
 	if c.Transcode.EventAhead < 8*time.Second || c.Transcode.EventAhead > 4*time.Minute || c.Transcode.EventKeepBehind < 0 || c.Transcode.EventKeepBehind > 4*time.Minute {
 		return errors.New("transcode.event_ahead must be 8s–4m and event_keep_behind must be 0–4m")
+	}
+	if c.Transcode.VODAhead < 30*time.Second || c.Transcode.VODAhead > 4*time.Minute {
+		return errors.New("transcode.vod_ahead must be 30s–4m")
 	}
 
 	if err := c.Cast.finalize(); err != nil {

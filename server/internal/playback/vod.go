@@ -38,8 +38,12 @@ import (
 // a segment no run is about to reach starts a new run there; the old run
 // stops but its pieces stay usable. A run pauses once it is vodAhead past
 // the latest segment asked for, and goes on from where it paused when
-// requests come within vodResume of it, so ffmpeg works no more than a few
-// minutes ahead of the player. The pieces also stay within a byte budget,
+// requests come within vodResume of it, so ffmpeg works no more than about
+// a minute and a half ahead of the player (transcode.vod_ahead). Players
+// keep 30–45 s buffered, so this is a reserve for a slow moment of the
+// encoder, not for the network; four minutes made every new play race
+// ahead at full speed, and plays started together took the encoder and the
+// drive from each other. The pieces also stay within a byte budget,
 // three quarters of the per-session storage limit (vodBudget): a few
 // minutes of a high bit rate file is more than that limit, and the storage
 // watchdog stops a session past it. At the budget, pieces behind the player
@@ -61,8 +65,8 @@ const (
 	// before it pauses, and how much a seek keeps of what lies ahead of it;
 	// vodResume is how close to where a run paused requests come before it
 	// goes on.
-	vodAhead  = 4 * time.Minute
-	vodResume = time.Minute
+	vodAhead  = 90 * time.Second
+	vodResume = 45 * time.Second
 	vodWait   = 30 * time.Second
 	// vodBudgetShare is the share of the per-session storage limit a VOD
 	// session's pieces may fill. The rest is room for the piece ffmpeg is
