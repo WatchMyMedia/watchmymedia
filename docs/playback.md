@@ -51,13 +51,17 @@ Activity page say when a filter was missing.
 
 Event HLS prepares about 32 seconds at a time and resumes near the prepared edge as
 segments are delivered. It keeps about 32 seconds of already viewed segments for
-brief retries; pausing a viewer also pauses further preparation. VOD uses its own
-seekable preparation window. Live TV keeps a rolling one-minute playlist. The
+brief retries; pausing a viewer also pauses further preparation. VOD converts up
+to 90 seconds ahead of the player, then waits until the player is halfway there
+before going on: players keep 30–45 seconds buffered, so a longer lead only made
+plays that start together compete for the encoder and the drive. Live TV keeps a
+rolling one-minute playlist. The
 server accounts for temporary file and Live TV output together, with default
 limits of 4 GiB total, 512 MiB per file session and 1 GiB free space. Adjust
 `transcode.max_cache_bytes`, `transcode.max_session_bytes`,
-`transcode.min_free_bytes`, `transcode.event_ahead` and
-`transcode.event_keep_behind` in `config.yaml` (or the matching
+`transcode.min_free_bytes`, `transcode.event_ahead`,
+`transcode.event_keep_behind` and `transcode.vod_ahead` (30 s to 4 minutes) in
+`config.yaml` (or the matching
 `WATCHMYMEDIA_TRANSCODE_*` variables). The monitor checks every 250 ms and may
 stop an active session with a storage error when a limit is crossed. A segment
 being written can briefly exceed a byte limit before the next check and process exit.

@@ -45,6 +45,8 @@ transcode:
   min_free_bytes: 1073741824    # 1 GiB free on the temporary volume; 0 disables
   event_ahead: 32s              # event fallback prepares one window at a time
   event_keep_behind: 32s        # retain recently served event segments for retries
+  vod_ahead: 90s                # a seekable conversion runs this far ahead of the player, then
+                                # pauses until the player is halfway there (30s to 4m)
 auth:
   session_ttl: 720h      # sign-ins last 30 days, sliding
   device_session_ttl: 8760h  # TV and phone apps stay signed in a year of disuse, sliding

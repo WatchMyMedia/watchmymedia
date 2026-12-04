@@ -282,7 +282,7 @@ func serve() error {
 	sessions := playback.NewManager(cfg.FFmpeg.FFmpeg, cfg.Transcode.Dir, playback.Capabilities{}, cfg.Transcode.IdleTimeout, cfg.Transcode.MaxSessions, log)
 	sessions.SetResourceLimits(playback.ResourceLimits{MaxCacheBytes: cfg.Transcode.MaxCacheBytes,
 		MaxSessionBytes: cfg.Transcode.MaxSessionBytes, MinFreeBytes: cfg.Transcode.MinFreeBytes,
-		EventAhead: cfg.Transcode.EventAhead, EventKeepBehind: cfg.Transcode.EventKeepBehind})
+		EventAhead: cfg.Transcode.EventAhead, EventKeepBehind: cfg.Transcode.EventKeepBehind, VODAhead: cfg.Transcode.VODAhead})
 	sessions.SetDownloadLimit(cfg.Transcode.MaxDownloadSessions)
 	sessions.SetAdapterScanner(newAdapterScanner())
 	// Encoder detection takes seconds; the server listens meanwhile, and

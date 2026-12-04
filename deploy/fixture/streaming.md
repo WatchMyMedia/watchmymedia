@@ -51,8 +51,9 @@ physical playback smoke and a long physical recovery check establish different
 facts, so choose the duration before taking over an authorized device.
 
 Use `--scenario preparation --media-seconds 600` to compare event preparation
-with the VOD four-minute window. Shorter media may fit entirely inside that
-window and cannot reveal the difference.
+with the VOD window (90 seconds ahead by default, `transcode.vod_ahead`).
+Shorter media may fit entirely inside that window and cannot reveal the
+difference.
 
 For negotiated recovery, add `--auto-recovery`. The synthetic player then opts
 in on each play, fills a 30-second model buffer, reports the age of a completed
