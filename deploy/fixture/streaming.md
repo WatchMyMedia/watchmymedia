@@ -332,7 +332,8 @@ python3 -I deploy/fixture/capacity.py owned --step 'two:hevc=1,uhd=1' --step 'ei
 
 `--media-seconds` sets each file's length (default 600, rendered as 60-second
 pieces joined by stream copy). `--max-sessions` sets the server's
-`transcode.max_sessions`. `--hold` and `--stagger` set each step's length and
+`transcode.max_sessions` (0 by default, which sets it from the encoder's measured
+speed). `--hold` and `--stagger` set each step's length and
 the gap between starts (120 s and 2 s by default). On macOS and Linux the
 report adds the server's and ffmpeg's CPU and the server's memory.
 

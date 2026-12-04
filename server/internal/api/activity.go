@@ -341,8 +341,8 @@ type LiveActivity struct {
 }
 
 type TranscoderLoad struct {
-	Sessions int    `json:"sessions" doc:"ffmpeg sessions running, for plays and downloads: what max limits."`
-	Max      int    `json:"max"`
+	Sessions int    `json:"sessions" doc:"Video conversions running or reserved, for plays, downloads and Live TV: what max limits. Remuxes and audio-only conversions don't count."`
+	Max      int    `json:"max" doc:"How many video conversions may run at once: the admin's transcode.max_sessions, or one set from this machine's measured encoder speed."`
 	Encoder  string `json:"encoder"`
 	// Downloads is optional: servers before API level 10 don't send it.
 	Downloads int                `json:"downloads" required:"false" doc:"Of the sessions, how many are offline downloads' transcodes (they give way to plays)."`
@@ -515,7 +515,7 @@ func registerActivity(h huma.API, deps Deps) {
 		if deps.Playback != nil {
 			// Running, as the limit counts them: sessions kept for a paused
 			// player or a download between requests take no slot.
-			out.Body.Transcoder = TranscoderLoad{Sessions: deps.Playback.Running(), Max: deps.Playback.Limit(), Encoder: deps.Playback.Capabilities().Encoder,
+			out.Body.Transcoder = TranscoderLoad{Sessions: deps.Playback.Claimed(), Max: deps.Playback.Limit(), Encoder: deps.Playback.Capabilities().Encoder,
 				Downloads: deps.Playback.DownloadsRunning()}
 			if v.Admin {
 				resources, scanErr := deps.Playback.LastResources()

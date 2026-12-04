@@ -3,6 +3,7 @@ package playback
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -40,7 +41,7 @@ func TestLiveAndFileAdmissionShareTheLimit(t *testing.T) {
 }
 
 func TestProcessHandoverWaitsForActualExit(t *testing.T) {
-	slots := processSlots{slots: make(chan struct{}, 2)}
+	slots := newProcessSlots(2)
 	var active, peak atomic.Int32
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -61,8 +62,11 @@ func TestProcessHandoverWaitsForActualExit(t *testing.T) {
 	}
 	close(start)
 	wg.Wait()
-	if peak.Load() > 2 || len(slots.slots) != 0 {
-		t.Fatalf("processes=%d slots=%d", peak.Load(), len(slots.slots))
+	slots.mu.Lock()
+	used := slots.used
+	slots.mu.Unlock()
+	if peak.Load() > 2 || used != 0 {
+		t.Fatalf("processes=%d slots=%d", peak.Load(), used)
 	}
 	one, _ := slots.acquire(t.Context())
 	two, _ := slots.acquire(t.Context())
@@ -73,9 +77,138 @@ func TestProcessHandoverWaitsForActualExit(t *testing.T) {
 	}
 	// Removing a logical session never releases these process slots: only
 	// the process owner calling its release after Wait makes room.
-	if len(slots.slots) != 2 {
+	slots.mu.Lock()
+	held := slots.used
+	slots.mu.Unlock()
+	if held != 2 {
 		t.Fatal("canceled waiter freed another process")
 	}
 	one()
 	two()
+}
+
+func TestConversionsForSpeed(t *testing.T) {
+	for _, c := range []struct {
+		speed float64
+		want  int
+	}{{0, 8}, {-1, 8}, {10, 2}, {40, 5}, {72.4, 9}, {74.8, 9}, {400, 32}} {
+		if got := ConversionsForSpeed(c.speed); got != c.want {
+			t.Errorf("ConversionsForSpeed(%v) = %d, want %d", c.speed, got, c.want)
+		}
+	}
+}
+
+// running puts a session whose ffmpeg is running into m, in mode.
+func running(t *testing.T, m *Manager, id string, mode Mode) {
+	t.Helper()
+	s := fakeSession(t, m, id, true, time.Now())
+	m.mu.Lock()
+	s.Mode = mode
+	m.mu.Unlock()
+}
+
+// A remux or an audio-only conversion copies the video: it takes no
+// conversion slot, only a place under the ceiling on every ffmpeg.
+func TestRemuxesDontTakeConversionSlots(t *testing.T) {
+	m := NewManager("unused", t.TempDir(), Capabilities{}, time.Minute, 1, testLog)
+	if m.Limit() != 1 || m.ProcessLimit() != 3 {
+		t.Fatalf("limits %d / %d", m.Limit(), m.ProcessLimit())
+	}
+	running(t, m, "film", ModeTranscode)
+	admit := func(mode Mode) error {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		_, _, err := m.newSessionLocked(Spec{FileID: 9, Mode: mode}, "libx264")
+		return err
+	}
+	if err := admit(ModeTranscode); !errors.Is(err, ErrTooManySessions) {
+		t.Fatalf("a second conversion past a limit of one: %v", err)
+	}
+	if err := admit(ModeRemux); err != nil {
+		t.Fatalf("a remux took a conversion slot: %v", err)
+	}
+	if err := admit(ModeAudio); err != nil {
+		t.Fatalf("an audio-only conversion took a conversion slot: %v", err)
+	}
+	if m.Claimed() != 1 {
+		t.Fatalf("claimed %d, want the one conversion", m.Claimed())
+	}
+	running(t, m, "remux-1", ModeRemux)
+	running(t, m, "remux-2", ModeAudio)
+	if err := admit(ModeRemux); !errors.Is(err, ErrTooManySessions) || !strings.Contains(err.Error(), "processes") {
+		t.Fatalf("a remux past the process ceiling: %v", err)
+	}
+	if m.Running() != 3 {
+		t.Fatalf("running %d", m.Running())
+	}
+}
+
+// With transcode.max_sessions 0 the limit follows the measured 4K speed once
+// detection finishes; a number the admin set stays.
+func TestAutomaticLimitFollowsTheMeasuredSpeed(t *testing.T) {
+	m := NewManager("unused", t.TempDir(), Capabilities{}, time.Minute, 0, testLog)
+	if m.Limit() != defaultConversions {
+		t.Fatalf("before detection %d", m.Limit())
+	}
+	m.setCaps(m.newDetection(), Capabilities{Encoder: "h264_videotoolbox", Speed4K: 72.4})
+	if m.Limit() != 9 || m.ProcessLimit() != 27 {
+		t.Fatalf("after detection %d / %d", m.Limit(), m.ProcessLimit())
+	}
+	m.processes.mu.Lock()
+	ceiling := m.processes.max
+	m.processes.mu.Unlock()
+	if ceiling != 27 {
+		t.Fatalf("process gate %d", ceiling)
+	}
+	m.setCaps(m.newDetection(), Capabilities{Encoder: "libx264"})
+	if m.Limit() != 9 {
+		t.Fatalf("a detection without a 4K test changed the limit to %d", m.Limit())
+	}
+	if NewManager("unused", t.TempDir(), Capabilities{Speed4K: 40}, time.Minute, 0, testLog).Limit() != 5 {
+		t.Fatal("a known speed at start was not used")
+	}
+	set := NewManager("unused", t.TempDir(), Capabilities{}, time.Minute, 5, testLog)
+	set.setCaps(set.newDetection(), Capabilities{Speed4K: 72.4})
+	if set.Limit() != 5 {
+		t.Fatalf("the admin's limit became %d", set.Limit())
+	}
+}
+
+// Lowering the ceiling stops nothing that runs; nothing new starts until
+// enough processes have exited.
+func TestLoweringTheProcessCeiling(t *testing.T) {
+	slots := newProcessSlots(3)
+	var releases []func()
+	for range 3 {
+		release, err := slots.acquire(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		releases = append(releases, release)
+	}
+	slots.setMax(1)
+	releases[0]()
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := slots.acquire(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("admitted with two of one running: %v", err)
+	}
+	got := make(chan error, 1)
+	go func() {
+		release, err := slots.acquire(t.Context())
+		if err == nil {
+			release()
+		}
+		got <- err
+	}()
+	releases[1]()
+	releases[2]()
+	select {
+	case err := <-got:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a freed slot did not wake the waiter")
+	}
 }

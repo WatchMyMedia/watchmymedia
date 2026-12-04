@@ -164,8 +164,18 @@ not open your library, database, configuration or network services. No usable H.
 encoder produces a failing exit status. Hosted Windows CI retains the software report
 and native adapter inventory as private artifacts for seven days. The probe report includes
 the same inventory on Windows. Test results do not establish physical Windows,
-GPU-vendor, HDR quality or hybrid-laptop acceptance. `transcode.max_sessions` remains an
-operator-set cap; one pipeline measurement cannot establish a concurrent-stream limit.
+GPU-vendor, HDR quality or hybrid-laptop acceptance.
+
+`transcode.max_sessions` is how many video conversions may run at once, Live TV's
+included; the next play that needs one is refused with a busy reply. Remuxes and
+audio-only conversions don't count toward it, only toward a ceiling of three times it
+on every ffmpeg. Left at 0, the default, the server sets it from its 4K test: one
+conversion for every 8 frames a second, from 2 to 32. Two Macs whose 4K HDR-to-SDR test
+ran at 72 and 75 fps get nine: one ran eight 4K HDR conversions together at 1.4 times
+real time each, the other eight mixed 4K and 1080p ones at 1.3 times or better. Without
+a hardware encoder there is no 4K test, and the limit is 8. It is an estimate from one
+pipeline's speed: a number set in `config.yaml` (or `WATCHMYMEDIA_TRANSCODE_MAX_SESSIONS`)
+replaces it.
 
 For repeatable Windows machine results, use the [local hardware evidence collector](../windows/README.md#collect-hardware-test-evidence).
 It records packaged binary hashes, driver and platform metadata, native indices and

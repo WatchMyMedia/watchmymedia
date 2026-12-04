@@ -125,8 +125,8 @@ func (m *Manager) newDetectionLocked() int {
 // started, and wakes those waiting.
 func (m *Manager) setCaps(gen int, c Capabilities) bool {
 	m.capsMu.Lock()
-	defer m.capsMu.Unlock()
 	if gen != m.capsGen {
+		m.capsMu.Unlock()
 		return false
 	}
 	m.caps = c
@@ -134,6 +134,12 @@ func (m *Manager) setCaps(gen int, c Capabilities) bool {
 	case <-m.capsReady:
 	default:
 		close(m.capsReady)
+	}
+	m.capsMu.Unlock()
+	// With transcode.max_sessions 0 the conversion limit follows the
+	// measured speed; a machine without a hardware encoder keeps its limit.
+	if m.autoLimit && c.Speed4K > 0 {
+		m.setLimit(ConversionsForSpeed(c.Speed4K))
 	}
 	return true
 }

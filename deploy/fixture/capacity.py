@@ -814,7 +814,7 @@ def main(argv=None):
         p.add_argument('--output', default=str(REPO / 'build' / 'capacity' / f'{name}.json'))
         if name == 'owned':
             p.add_argument('--media-seconds', type=int, default=600, help='length of each test file (default 600)')
-            p.add_argument('--max-sessions', type=int, default=8, help="the server's transcode.max_sessions (default 8)")
+            p.add_argument('--max-sessions', type=int, default=0, help="the server's transcode.max_sessions (default 0: set from the encoder's measured speed)")
             p.add_argument('--ffmpeg', default='ffmpeg')
             p.add_argument('--ffprobe', default='ffprobe')
             p.add_argument('--keep', action='store_true', help='keep the media, data and server log')
