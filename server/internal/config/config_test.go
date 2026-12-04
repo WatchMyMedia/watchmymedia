@@ -68,13 +68,24 @@ func TestPlaybackResourceConfig(t *testing.T) {
 	t.Setenv("WATCHMYMEDIA_TRANSCODE_MIN_FREE_BYTES", "4096")
 	t.Setenv("WATCHMYMEDIA_TRANSCODE_EVENT_AHEAD", "24s")
 	t.Setenv("WATCHMYMEDIA_TRANSCODE_EVENT_KEEP_BEHIND", "12s")
+	if Default().Transcode.VODAhead != 90*time.Second {
+		t.Fatalf("default VOD lead %v", Default().Transcode.VODAhead)
+	}
+	t.Setenv("WATCHMYMEDIA_TRANSCODE_VOD_AHEAD", "2m")
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Transcode.MaxCacheBytes != 1048576 || c.Transcode.MaxSessionBytes != 524288 || c.Transcode.MinFreeBytes != 4096 || c.Transcode.EventAhead != 24*time.Second || c.Transcode.EventKeepBehind != 12*time.Second {
+	if c.Transcode.MaxCacheBytes != 1048576 || c.Transcode.MaxSessionBytes != 524288 || c.Transcode.MinFreeBytes != 4096 || c.Transcode.EventAhead != 24*time.Second || c.Transcode.EventKeepBehind != 12*time.Second || c.Transcode.VODAhead != 2*time.Minute {
 		t.Fatalf("resource settings: %+v", c.Transcode)
 	}
+	for _, bad := range []string{"10s", "5m"} {
+		t.Setenv("WATCHMYMEDIA_TRANSCODE_VOD_AHEAD", bad)
+		if _, err := Load(); err == nil {
+			t.Fatalf("VOD lead %s accepted", bad)
+		}
+	}
+	t.Setenv("WATCHMYMEDIA_TRANSCODE_VOD_AHEAD", "90s")
 	t.Setenv("WATCHMYMEDIA_TRANSCODE_MAX_SESSION_BYTES", "-1")
 	if _, err := Load(); err == nil {
 		t.Fatal("negative byte budget accepted")
