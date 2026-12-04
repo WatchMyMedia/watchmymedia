@@ -17,10 +17,10 @@ func TestScansIgnoreMediaSymlinks(t *testing.T) {
 	if err := os.Symlink(outside, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if files, _, err := collect(context.Background(), root, root); err != nil || len(files) != 0 {
+	if files, _, err := collect(context.Background(), root, root, nil); err != nil || len(files) != 0 {
 		t.Fatalf("full scan: %v, %v", files, err)
 	}
-	if files, _, err := collectPaths(context.Background(), root, []string{link}); err != nil || len(files) != 0 {
+	if files, _, err := collectPaths(context.Background(), root, []string{link}, nil); err != nil || len(files) != 0 {
 		t.Fatalf("watcher scan: %v, %v", files, err)
 	}
 }

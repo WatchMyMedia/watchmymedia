@@ -56,6 +56,7 @@ import (
 	"watchmymedia/server/internal/scanner"
 	"watchmymedia/server/internal/segments"
 	"watchmymedia/server/internal/settings"
+	"watchmymedia/server/internal/sidecars"
 	onlinesubs "watchmymedia/server/internal/subtitles"
 	"watchmymedia/server/internal/tmdb"
 	"watchmymedia/server/internal/trailers"
@@ -229,11 +230,13 @@ func serve() error {
 	go matcher.Run(ctx)
 
 	prober := &probe.Prober{Path: cfg.FFmpeg.FFprobe}
+	subtitleFiles := sidecars.New()
 	sc := scanner.New(queries, prober, bus, log, scanner.Options{
 		Workers:      cfg.Scan.Workers,
 		StableFor:    cfg.Scan.StableFor,
 		Interval:     api.ScanInterval(ctx, store, cfg.Scan.Interval),
 		MatchesAfter: matcher.Configured,
+		Sidecars:     subtitleFiles,
 	})
 	go sc.Run(ctx)
 	links := integrations.New(queries, sc, log)
@@ -489,7 +492,7 @@ func serve() error {
 		guard.SetRemoteAdmin(*cfg.Network.RemoteAdmin)
 	}
 	router, _ := api.New(api.Deps{Version: version, Host: cfg.Updates.Host, Queries: queries, Log: log, Bus: bus, Scanner: sc, Matcher: matcher,
-		AdaptiveHLS: cfg.Transcode.AdaptiveHLS, Images: imageCache.Handler(), Artwork: customArt, ImagesDir: imageCache.Dir(), Playback: sessions, Subtitles: subtitles, OnlineSubtitles: online, Keyframes: keyframes, Prober: prober, Auth: authSvc,
+		AdaptiveHLS: cfg.Transcode.AdaptiveHLS, Images: imageCache.Handler(), Artwork: customArt, ImagesDir: imageCache.Dir(), Playback: sessions, Subtitles: subtitles, OnlineSubtitles: online, Keyframes: keyframes, Sidecars: subtitleFiles, Prober: prober, Auth: authSvc,
 		Settings: store, TMDB: tmdbClient, Conn: conn, DataDir: cfg.DataDir, ConfigFile: cfg.File, DefaultHWAccel: cfg.Transcode.HWAccel, DefaultHWDevice: cfg.Transcode.HWDevice,
 		Net: guard, RemoteAdminConfig: cfg.Network.RemoteAdmin, TMDBKeyFromConfig: cfg.TMDB.APIKey != "",
 		Upload: uploadLimiter,

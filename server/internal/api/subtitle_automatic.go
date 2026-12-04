@@ -226,7 +226,7 @@ func automaticSubtitle(ctx context.Context, deps Deps, user auth.User, fileID in
 		return AutomaticSubtitleResult{}
 	}
 	// Another play may have downloaded a local match since admission.
-	d, _ := decideTracks(ctx, deps, row, info, req, playback.FindSidecars(row.Path), playback.Capabilities{}, p.tracks())
+	d, _ := decideTracks(ctx, deps, row, info, req, playback.SidecarsFor(deps.Sidecars, row.Path), playback.Capabilities{}, p.tracks())
 	audioLanguage := selectedAudioLanguage(d)
 	// foreignAudio downloads only for audio the person doesn't follow.
 	if mode, _ := playback.StartingSubtitles(audioLanguage, p.Audio.Languages, p.Subtitles); mode != "on" {

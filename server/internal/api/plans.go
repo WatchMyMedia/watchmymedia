@@ -81,7 +81,7 @@ func registerPlans(h huma.API, deps Deps) {
 			// folder is listed only when the caller asks for the tracks.
 			var sidecars []playback.Sidecar
 			if in.Body.Tracks {
-				sidecars = playback.FindSidecars(row.Path)
+				sidecars = playback.SidecarsFor(deps.Sidecars, row.Path)
 			}
 			languages := audioLanguages
 			if user, ok := auth.UserFrom(ctx); ok {
