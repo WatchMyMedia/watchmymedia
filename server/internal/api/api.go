@@ -44,6 +44,7 @@ import (
 	"watchmymedia/server/internal/related"
 	"watchmymedia/server/internal/scanner"
 	"watchmymedia/server/internal/settings"
+	"watchmymedia/server/internal/sidecars"
 	"watchmymedia/server/internal/sorting"
 	"watchmymedia/server/internal/subtitles"
 	"watchmymedia/server/internal/tmdb"
@@ -88,6 +89,9 @@ type Deps struct {
 	// Keyframes finds keyframes for VOD playlists of copied video; nil
 	// means copied video always gets event playlists.
 	Keyframes *playback.Keyframes
+	// Sidecars is the subtitle files the scanner and the folder watcher saw
+	// beside each video, so a play start needn't list the folder.
+	Sidecars *sidecars.Index
 	// Prober reads chapters at playback start; nil skips them.
 	Prober *probe.Prober
 	// Auth guards every API route except the public ones; nil disables auth (tests, spec dumps).

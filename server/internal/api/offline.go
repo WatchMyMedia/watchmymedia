@@ -410,7 +410,7 @@ func requestFileID(rec db.OfflineDownload) (int64, bool) {
 // offlineDecide runs the playback decision for a download: the stored
 // request against the file, with its sidecar and downloaded subtitles.
 func offlineDecide(ctx context.Context, deps Deps, row db.MediaFile, info *probe.MediaInfo, req playback.Request) (playback.Decision, []playback.Sidecar) {
-	sidecars := playback.FindSidecars(row.Path)
+	sidecars := playback.SidecarsFor(deps.Sidecars, row.Path)
 	var caps playback.Capabilities
 	if deps.Playback != nil {
 		caps = deps.Playback.Capabilities()

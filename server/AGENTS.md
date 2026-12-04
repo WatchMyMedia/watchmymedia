@@ -51,6 +51,7 @@ Under `internal/`:
 | `auth`, `challenge`, `turnstile`, `recaptcha`, `netguard` | Accounts, device sessions and pairing; sign-in protection, the bot check before a password is tried: `challenge` holds the `Provider` interface, the shared errors, the siteverify client both providers embed (`Verifier`: what is sent, how a reply decides a token, no redirects), and `Gate`, the one place that knows which check is on (at most one: saving one's keys clears the other's in one write), with Google's monthly count (`Meter`); `turnstile` (Cloudflare) and `recaptcha` (Google's v2 checkbox, whose "Over free quota" reply is refused though it says the token passed) configure it with their endpoint, words and codes; the real client address behind trusted proxies (`netguard.ClientIP`), and where admin and setup work |
 | `passkey`, `internal/passkey/passkeytest` | Passkeys: the only package that imports go-webauthn (the site a ceremony belongs to, read from the browser's Origin; the options; the checks on a reply), and a software authenticator for tests. The ceremonies, the "has passkeys" answer per site and the passkey routes are in `auth` (`passkeys.go`) and `api` (`passkeys.go`) |
 | `segments`, `subtitles`, `opensubtitles` | Intro and credits detection; subtitles from files and OpenSubtitles |
+| `sidecars` | The subtitle files beside each video, folder by folder, as the scanner and the folder watcher last saw them; a play start reads them here (`playback.SidecarsFor`) instead of listing the folder |
 | `trickplay` | Seek thumbnails: the background job that makes the JPEG sheets under `<data_dir>/trickplay`, their versions and the sweep, and the I-frame track VOD master playlists offer Apple TV, made from the sheets on first request |
 | `settings`, `config` | Settings kept in the database; `config.yaml` and `WATCHMYMEDIA_*` variables |
 | `sorting` | How titles sort by name: the Leave out The, A and An switch (`Articles`, `Deps.Articles`), what a title sorts as (`Title`), how two are compared (`Key`) and the A–Z bar's letter (`Letter`). The sort titles admins set on movies and shows (`sort_title`, never written by the upserts, so refreshes keep it; folded by library moves) win over the rule: `internal/api/sorting.go`'s `titleOrder`, loaded per request with `loadTitleOrder`, is what every sort by name calls, so a library's grid, its A–Z offsets, collections, lists and the limits' title lists agree; a library's items carry the result as `sortTitle` |
@@ -603,7 +604,9 @@ client reconnects and refetches; the server's own loops use `Bus.Subscribe`.
   `~/Library/Logs/WatchMyMedia/server.log` on the machine it runs on.
 - A play that was slow to start logs `slow playback start` with
   `steps_ms.<step>` for each step: the file lookup and path check, the
-  sidecar listing, encoders, preferences, the decision, upload, watch state,
+  subtitle files beside the video (`sidecars`: from the scanner's index,
+  `internal/sidecars`, or a listing of a folder it hasn't seen), encoders,
+  preferences, the decision, upload, watch state,
   VOD options, then for a session the storage check, the session, the
   process slot, ffmpeg and the first segment. A Live TV tune logs the
   process slot, tuner, encoders, ffmpeg and first segment. File plays warn

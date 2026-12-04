@@ -27,6 +27,7 @@ import (
 	"watchmymedia/server/internal/library"
 	"watchmymedia/server/internal/parser"
 	"watchmymedia/server/internal/probe"
+	"watchmymedia/server/internal/sidecars"
 )
 
 type Options struct {
@@ -44,6 +45,10 @@ type Options struct {
 	// then leaves the announcement to it, so apps refresh once, with the new
 	// files already under their show or movie.
 	MatchesAfter func() bool
+	// Sidecars, when set, gets the subtitle files of every folder a scan
+	// reads, and of every folder the watcher sees one change in, so a play
+	// start needn't list the folder (sidecars.Index).
+	Sidecars *sidecars.Index
 }
 
 const (
@@ -513,9 +518,9 @@ func (s *Scanner) scanFolder(ctx context.Context, lib db.Library, folder db.Libr
 	var unreadable []string
 	var err error
 	if full {
-		files, unreadable, err = collect(ctx, root, root)
+		files, unreadable, err = collect(ctx, root, root, s.opts.Sidecars)
 	} else {
-		files, paths, err = collectPaths(ctx, root, s.spellPaths(ctx, lib.ID, root, paths))
+		files, paths, err = collectPaths(ctx, root, s.spellPaths(ctx, lib.ID, root, paths), s.opts.Sidecars)
 	}
 	if err != nil {
 		s.bus.Publish(events.Event{Type: "scan.failed", Data: ScanFailed{LibraryID: lib.ID, Folder: root, Error: err.Error()}})
@@ -954,9 +959,12 @@ func (s *Scanner) process(ctx context.Context, lib db.Library, j job, token int6
 
 // collect walks dir, which is root or a folder below it, and returns every
 // video file worth scanning and the folders below dir it could not read.
-func collect(ctx context.Context, root, dir string) ([]entry, []string, error) {
+// After a complete walk it gives index the subtitle files of every folder
+// it read, none included.
+func collect(ctx context.Context, root, dir string, index *sidecars.Index) ([]entry, []string, error) {
 	var files []entry
 	var unreadable []string
+	subtitles := map[string][]string{}
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -976,6 +984,11 @@ func collect(ctx context.Context, root, dir string) ([]entry, []string, error) {
 			if p != dir && skipDir(root, p) {
 				return fs.SkipDir
 			}
+			subtitles[p] = subtitles[p][:0:0]
+			return nil
+		}
+		if d.Type().IsRegular() && sidecars.IsSubtitle(d.Name()) {
+			subtitles[filepath.Dir(p)] = append(subtitles[filepath.Dir(p)], d.Name())
 			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 || !parser.IsVideo(d.Name()) || parser.SkipFile(d.Name()) {
@@ -989,6 +1002,11 @@ func collect(ctx context.Context, root, dir string) ([]entry, []string, error) {
 		}
 		return nil
 	})
+	if err == nil {
+		for folder, names := range subtitles {
+			index.Set(folder, names)
+		}
+	}
 	return files, unreadable, err
 }
 
@@ -1054,7 +1072,7 @@ func unreadableError(root string, dirs []string) string {
 // gone adds nothing, so what was there is marked missing; one that cannot be
 // read is left out of the scan, so nothing there is. It returns the paths
 // the scan covers.
-func collectPaths(ctx context.Context, root string, paths []string) ([]entry, []string, error) {
+func collectPaths(ctx context.Context, root string, paths []string, index *sidecars.Index) ([]entry, []string, error) {
 	var files []entry
 	covered := paths[:0:0]
 	for _, p := range paths {
@@ -1071,7 +1089,7 @@ func collectPaths(ctx context.Context, root string, paths []string) ([]entry, []
 			if skipDir(root, p) {
 				continue
 			}
-			found, _, err := collect(ctx, root, p)
+			found, _, err := collect(ctx, root, p, index)
 			if err != nil {
 				if errors.Is(err, fs.ErrNotExist) {
 					break // removed while being read

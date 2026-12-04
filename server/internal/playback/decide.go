@@ -15,6 +15,7 @@ import (
 
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/probe"
+	"watchmymedia/server/internal/sidecars"
 )
 
 type Mode string
@@ -315,25 +316,39 @@ type Sidecar struct {
 	Forced   bool
 }
 
-var sidecarExts = map[string]string{".srt": "subrip", ".ass": "ass", ".ssa": "ass", ".vtt": "webvtt"}
-
 // FindSidecars lists subtitle files that share the video's base name:
-// "Movie.srt", "Movie.en.srt", "Movie.en.forced.srt".
+// "Movie.srt", "Movie.en.srt", "Movie.en.forced.srt". It reads the folder;
+// SidecarsFor takes them from what the scanner saw instead.
 func FindSidecars(videoPath string) []Sidecar {
-	dir := filepath.Dir(videoPath)
-	stem := strings.TrimSuffix(filepath.Base(videoPath), filepath.Ext(videoPath))
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(filepath.Dir(videoPath))
 	if err != nil {
 		return nil
 	}
+	return sidecarsIn(videoPath, sidecars.Regular(entries))
+}
+
+// SidecarsFor is FindSidecars from the scanner's index when it has seen
+// the video's folder, so starting a play doesn't read a drive that may be
+// busy; a folder it hasn't seen (a server just started) is listed.
+func SidecarsFor(index *sidecars.Index, videoPath string) []Sidecar {
+	if names, ok := index.Names(filepath.Dir(videoPath)); ok {
+		return sidecarsIn(videoPath, names)
+	}
+	return FindSidecars(videoPath)
+}
+
+// sidecarsIn picks the video's subtitle files from names, the file names
+// in its folder.
+func sidecarsIn(videoPath string, names []string) []Sidecar {
+	dir := filepath.Dir(videoPath)
+	stem := strings.TrimSuffix(filepath.Base(videoPath), filepath.Ext(videoPath))
 	var out []Sidecar
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || e.Type()&os.ModeSymlink != 0 || !strings.HasPrefix(name, stem+".") {
+	for _, name := range names {
+		if !strings.HasPrefix(name, stem+".") {
 			continue
 		}
 		ext := strings.ToLower(filepath.Ext(name))
-		codec, ok := sidecarExts[ext]
+		codec, ok := sidecars.Codecs[ext]
 		if !ok {
 			continue
 		}

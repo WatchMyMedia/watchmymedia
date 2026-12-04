@@ -293,7 +293,10 @@ gates.
 
 Subtitles come from the file itself (embedded text and image tracks, and `.srt`/`.ass`/`.vtt`
 files named after the video) and from [OpenSubtitles.com](https://www.opensubtitles.com),
-listed first. Players search in the background once a video is playing and download the
+listed first. The server learns of subtitle files beside a video when it scans the library, and
+from the folder watcher when one is added or removed, so starting a play doesn't list the folder
+on a drive that may be busy; a subtitle file added where the folder isn't watched (some network
+shares) is offered after the next scan. Players search in the background once a video is playing and download the
 result someone picks; downloads are kept in `<data>/subtitles-downloaded` and backed up.
 Release builds carry WatchMyMedia's OpenSubtitles API key (the `OPENSUBTITLES_API_KEY`
 repository secret, passed to `make` and the Docker build). Sign in with an OpenSubtitles

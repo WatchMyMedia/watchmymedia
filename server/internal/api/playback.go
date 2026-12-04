@@ -265,7 +265,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 			return nil, huma.Error409Conflict("quality switch generation is stale; keep the current stream")
 		}
 	}
-	sidecars := playback.FindSidecars(row.Path)
+	sidecars := playback.SidecarsFor(deps.Sidecars, row.Path)
 	playback.MarkStart(ctx, "sidecars")
 	var caps playback.Capabilities
 	if deps.Playback != nil {
@@ -853,7 +853,7 @@ func writeSubtitle(w http.ResponseWriter, r *http.Request, deps Deps, row db.Med
 		}
 		data, err = deps.Subtitles.Embedded(r.Context(), row.ID, row.Path, n, format)
 	case "x":
-		sidecars := playback.FindSidecars(row.Path)
+		sidecars := playback.SidecarsFor(deps.Sidecars, row.Path)
 		if n >= len(sidecars) {
 			http.NotFound(w, r)
 			return

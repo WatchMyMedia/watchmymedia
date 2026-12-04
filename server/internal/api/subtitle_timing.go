@@ -147,7 +147,7 @@ func timingTrack(ctx context.Context, deps Deps, in SubtitleTimingPath) (db.Medi
 			}
 		}
 	case 'x':
-		if sidecars := playback.FindSidecars(row.Path); n < int64(len(sidecars)) {
+		if sidecars := playback.SidecarsFor(deps.Sidecars, row.Path); n < int64(len(sidecars)) {
 			return row, sidecarTimingKey(sidecars[n]), nil
 		}
 	case 'd':

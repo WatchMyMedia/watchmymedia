@@ -15,6 +15,7 @@ import (
 
 	"watchmymedia/server/internal/library"
 	"watchmymedia/server/internal/parser"
+	"watchmymedia/server/internal/sidecars"
 )
 
 // WatchStatus returns how much of a library the filesystem watcher covers.
@@ -132,6 +133,12 @@ func (s *Scanner) runWatcher(ctx context.Context) {
 			if id == 0 {
 				continue
 			}
+			if sidecars.IsSubtitle(base) {
+				// Not scanned, but its folder's subtitle list is read again
+				// here, so a play start never has to list the folder.
+				s.opts.Sidecars.Refresh(filepath.Dir(ev.Name))
+				continue
+			}
 			if ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename) {
 				// A folder moved away keeps its watch under the old name on
 				// some systems; the new name arrives as a Create.
@@ -150,7 +157,7 @@ func (s *Scanner) runWatcher(ctx context.Context) {
 				wt.addTree(root, ev.Name)
 				wt.publish(id)
 			case !parser.IsVideo(base):
-				continue // artwork, subtitles and .nfo files are not scanned
+				continue // artwork and .nfo files are not scanned
 			}
 			changes.add(ctx, id, ev.Name)
 		}
