@@ -35,7 +35,9 @@ transcode:
                        # Set hwaccel to that backend explicitly before selecting an index.
                        # WATCHMYMEDIA_TRANSCODE_DEVICE; saved settings take precedence.
   idle_timeout: 60s    # stop a session nobody is fetching from
-  max_sessions: 8
+  max_sessions: 0      # video conversions at once; 0 sets it from this machine's measured encoder
+                       # speed (8 without a hardware encoder). Remuxes and audio-only conversions
+                       # don't count, but every ffmpeg counts toward three times this number.
   max_download_sessions: 1  # of those, how many offline downloads may transcode at once (low
                             # priority; a play that finds every session taken stops one)
   max_cache_bytes: 4294967296    # 4 GiB across owned file and Live TV playback output; 0 disables

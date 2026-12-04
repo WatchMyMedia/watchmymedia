@@ -36,7 +36,7 @@ func startLadderOrSkip(t *testing.T, m *Manager, low, high Spec) *Session {
 	t.Helper()
 	s, err := m.StartVODLadder(t.Context(), low, high)
 	if errors.Is(err, ErrLadderNotReady) {
-		t.Skipf("host too slow to admit a family with %d configured slots: %v", m.limit, err)
+		t.Skipf("host too slow to admit a family with %d configured slots: %v", m.Limit(), err)
 	}
 	if err != nil {
 		t.Fatal(err)

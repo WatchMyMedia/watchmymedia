@@ -10680,11 +10680,14 @@ export interface components {
              */
             downloads?: number;
             encoder: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description How many video conversions may run at once: the admin's transcode.max_sessions, or one set from this machine's measured encoder speed.
+             */
             max: number;
             /**
              * Format: int64
-             * @description ffmpeg sessions running, for plays and downloads: what max limits.
+             * @description Video conversions running or reserved, for plays, downloads and Live TV: what max limits. Remuxes and audio-only conversions don't count.
              */
             sessions: number;
         };

@@ -354,10 +354,16 @@ type Manager struct {
 	root             string
 	log              *slog.Logger
 	idle             time.Duration
-	limit            int
-	processes        processSlots
+	processes        *processSlots
 	liveReservations int
 	renditions       *renditionCache
+	// limit is how many video conversions (and Live TV encoders) may run
+	// at once; remuxes and audio-only conversions don't count toward it,
+	// only toward the process gate's larger ceiling (processBound).
+	limit atomic.Int64
+	// autoLimit sets limit from the encoder's measured speed once
+	// detection finishes (transcode.max_sessions 0).
+	autoLimit bool
 	// downloads is how many offline download sessions may run ffmpeg at
 	// once, inside limit.
 	downloads int
@@ -419,20 +425,52 @@ func NewManager(ffmpeg, dir string, caps Capabilities, idle time.Duration, limit
 	if idle <= 0 {
 		idle = 60 * time.Second
 	}
-	if limit <= 0 {
-		limit = 8
+	auto := limit <= 0
+	if auto {
+		limit = defaultConversions
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	ready := make(chan struct{})
 	close(ready)
-	return &Manager{ffmpeg: ffmpeg, root: filepath.Join(dir, SessionsDir), log: log, idle: idle, limit: limit, downloads: 1, processes: processSlots{slots: make(chan struct{}, limit)},
+	m := &Manager{ffmpeg: ffmpeg, root: filepath.Join(dir, SessionsDir), log: log, idle: idle, downloads: 1, processes: newProcessSlots(processBound(limit)),
+		autoLimit:  auto,
 		renditions: newRenditionCache(128<<20, limit, 32, 5*time.Minute),
 		resources:  DefaultResourceLimits(),
 		ctx:        ctx, cancel: cancel, caps: caps, capsReady: ready, sessions: map[string]*Session{}, retiring: map[string]*Session{}}
+	m.limit.Store(int64(limit))
+	if auto && caps.Speed4K > 0 {
+		m.setLimit(ConversionsForSpeed(caps.Speed4K))
+	}
+	return m
 }
 
-// Limit is how many sessions may run at once.
-func (m *Manager) Limit() int { return m.limit }
+// Limit is how many video conversions may run at once, Live TV's encoders
+// included. Remuxes and audio-only conversions count only toward
+// ProcessLimit.
+func (m *Manager) Limit() int { return int(m.limit.Load()) }
+
+// ProcessLimit is how many ffmpeg processes may run at once, of every kind.
+func (m *Manager) ProcessLimit() int { return processBound(m.Limit()) }
+
+// processBound is the process ceiling for a conversion limit: remuxes and
+// audio-only conversions cost far less than a video conversion, but each
+// is still a process with open files.
+func processBound(conversions int) int { return 3 * conversions }
+
+// setLimit changes the conversion limit, and the process ceiling with it.
+// Sessions running above a lower limit keep going; new ones wait or are
+// refused until enough have stopped.
+func (m *Manager) setLimit(n int) {
+	n = max(n, 1)
+	if int(m.limit.Swap(int64(n))) == n {
+		return
+	}
+	m.processes.setMax(processBound(n))
+	m.mu.Lock()
+	m.downloads = min(m.downloads, n)
+	m.mu.Unlock()
+	m.log.Info("conversion limit", "conversions", n, "processes", processBound(n))
+}
 
 // SetDownloadLimit sets how many offline download sessions may run ffmpeg
 // at once (transcode.max_download_sessions, 1 by default), within Limit.
@@ -440,7 +478,7 @@ func (m *Manager) Limit() int { return m.limit }
 func (m *Manager) SetDownloadLimit(n int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.downloads = min(max(n, 1), m.limit)
+	m.downloads = min(max(n, 1), m.Limit())
 }
 
 // DownloadsAtNormalPriority runs download sessions' ffmpeg at normal
@@ -486,8 +524,22 @@ var ErrStopped = errors.New("playback session stopped")
 var ErrTooManySessions = errors.New("too many playback sessions")
 
 func (m *Manager) tooMany() error {
-	return fmt.Errorf("%w (%d)", ErrTooManySessions, m.limit)
+	return fmt.Errorf("%w (%d)", ErrTooManySessions, m.Limit())
 }
+
+// tooManyProcesses refuses a remux or audio-only session at the process
+// ceiling, which only those can reach without the conversion limit first.
+func (m *Manager) tooManyProcesses() error {
+	return fmt.Errorf("%w (%d processes)", ErrTooManySessions, m.ProcessLimit())
+}
+
+// converts reports whether the session counts toward the conversion
+// limit: everything but a remux or an audio-only conversion, whose ffmpeg
+// copies the video, and any session holding a reserved slot (a ladder's
+// cold rung), whatever it copies.
+func (s *Session) converts() bool { return s.reserved || converting(s.Mode) }
+
+func converting(mode Mode) bool { return mode != ModeRemux && mode != ModeAudio }
 
 // reapEvery is how often Run looks for idle sessions.
 const reapEvery = 10 * time.Second
@@ -794,8 +846,11 @@ func (m *Manager) newSessionLocked(spec Spec, encoder string) (*Session, context
 			}
 		}
 	}
-	if (spec.sharedKey == "" || spec.ReserveSlot) && m.claimedLocked(nil) >= m.limit && !m.yieldLocked() {
+	if (converting(spec.Mode) || spec.ReserveSlot) && (spec.sharedKey == "" || spec.ReserveSlot) && m.claimedLocked(nil) >= m.Limit() && !m.yieldLocked() {
 		return nil, nil, m.tooMany()
+	}
+	if m.activeLocked(nil) >= m.ProcessLimit() {
+		return nil, nil, m.tooManyProcesses()
 	}
 	id := newID()
 	dir := filepath.Join(m.root, id)
@@ -822,19 +877,21 @@ func (m *Manager) activeLocked(except *Session) int {
 	return n
 }
 
-// claimedLocked includes admitted ladder rungs even while their ffmpeg is
-// paused. An unrelated start cannot steal the slot promised by a manifest.
+// claimedLocked counts what the conversion limit covers: Live TV encoders,
+// video conversions running, and admitted ladder rungs even while their
+// ffmpeg is paused. An unrelated start cannot steal the slot promised by a
+// manifest. Remuxes and audio-only conversions aren't counted.
 func (m *Manager) claimedLocked(except *Session) int {
 	n := m.liveReservations
 	for s := range m.ownedSessionsLocked() {
-		if s != except && (s.reserved || s.runningLocked()) {
+		if s != except && s.converts() && (s.reserved || s.runningLocked()) {
 			n++
 		}
 	}
 	return n
 }
 
-// runningLocked reports whether the session's ffmpeg counts against the limit.
+// runningLocked reports whether the session's ffmpeg is running or starting.
 func (s *Session) runningLocked() bool {
 	return !s.yielding.Load() && (s.starting.Load() || (s.vod == nil && s.event == nil) || (s.vod != nil && s.vod.running()) || (s.event != nil && s.event.running()))
 }
@@ -857,7 +914,8 @@ func (m *Manager) downloadsActiveLocked(except *Session) int {
 func (m *Manager) yieldLocked() bool {
 	var victim *Session
 	for _, s := range m.sessions {
-		if s.Download && s.runningLocked() && (victim == nil || s.Started.After(victim.Started)) {
+		// Only a converting download frees a conversion slot.
+		if s.Download && s.converts() && s.runningLocked() && (victim == nil || s.Started.After(victim.Started)) {
 			victim = s
 		}
 	}
@@ -878,13 +936,16 @@ func (m *Manager) yieldLocked() bool {
 func (m *Manager) reserveRun(s *Session) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.activeLocked(s) >= m.ProcessLimit() {
+		return false
+	}
 	switch {
 	case s.Download:
-		if m.claimedLocked(s) >= m.limit || m.downloadsActiveLocked(s) >= m.downloads {
+		if (s.converts() && m.claimedLocked(s) >= m.Limit()) || m.downloadsActiveLocked(s) >= m.downloads {
 			return false
 		}
 		s.yielding.Store(false)
-	case m.claimedLocked(s) >= m.limit && !m.yieldLocked():
+	case s.converts() && m.claimedLocked(s) >= m.Limit() && !m.yieldLocked():
 		return false
 	}
 	s.starting.Store(true)

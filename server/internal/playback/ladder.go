@@ -115,10 +115,10 @@ func (m *Manager) startLadderMember(ctx context.Context, spec Spec) (*Session, e
 	if took := time.Duration(m.ladderTook.Load()); took != 0 {
 		production, producedAt = took, now
 	}
-	ready := ladderPreparationReady(production, media, producedAt, now, m.limit)
+	ready := ladderPreparationReady(production, media, producedAt, now, m.Limit())
 	if !ready {
 		m.Stop(s.ID)
-		return nil, fmt.Errorf("%w: %s media took %s with %d configured slots, or evidence expired", ErrLadderNotReady, media, production.Round(time.Millisecond), m.limit)
+		return nil, fmt.Errorf("%w: %s media took %s with %d configured slots, or evidence expired", ErrLadderNotReady, media, production.Round(time.Millisecond), m.Limit())
 	}
 	return s, nil
 }
@@ -234,7 +234,7 @@ func (m *Manager) startVODLadder(ctx context.Context, lower, higher Spec) (*Sess
 func (m *Manager) ladderFits() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	free := m.limit - m.claimedLocked(nil)
+	free := m.Limit() - m.claimedLocked(nil)
 	for _, s := range m.sessions {
 		if s.Download && s.runningLocked() {
 			free++

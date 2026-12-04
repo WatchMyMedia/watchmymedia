@@ -8,15 +8,24 @@ import (
 	"time"
 )
 
-// A start over the limit says so, for the API to answer 503 and retry.
+// A start over the limit says so, for the API to answer 503 and retry. The
+// limit counts conversions: a remux goes on past it, up to the ceiling on
+// every ffmpeg.
 func TestStartOverTheLimit(t *testing.T) {
 	t.Parallel()
 	m := NewManager("/nonexistent/ffmpeg", t.TempDir(), Capabilities{Encoder: "libx264"}, time.Minute, 1, slog.New(slog.DiscardHandler))
 	fakeSession(t, m, "busy", false, time.Now())
-	for _, spec := range []Spec{vodTranscodeSpec("/m/a.mkv"), {FileID: 2, Path: "/m/b.mkv", Mode: ModeRemux, Video: VideoPlan{Copy: true}, BurnIn: -1}} {
-		if _, err := m.Start(context.Background(), spec); !errors.Is(err, ErrTooManySessions) {
-			t.Errorf("vod %v: %v", spec.VOD != nil, err)
-		}
+	if _, err := m.Start(context.Background(), vodTranscodeSpec("/m/a.mkv")); !errors.Is(err, ErrTooManySessions) {
+		t.Errorf("a conversion past the limit: %v", err)
+	}
+	remux := Spec{FileID: 2, Path: "/m/b.mkv", Mode: ModeRemux, Video: VideoPlan{Copy: true}, BurnIn: -1}
+	if _, err := m.Start(context.Background(), remux); err == nil || errors.Is(err, ErrTooManySessions) {
+		t.Errorf("a remux past the conversion limit was refused, or started a missing ffmpeg: %v", err)
+	}
+	fakeSession(t, m, "busy-2", false, time.Now())
+	fakeSession(t, m, "busy-3", false, time.Now())
+	if _, err := m.Start(context.Background(), remux); !errors.Is(err, ErrTooManySessions) {
+		t.Errorf("a remux past the process ceiling: %v", err)
 	}
 }
 
@@ -27,9 +36,9 @@ func TestStartOverTheLimit(t *testing.T) {
 func TestEventStartStoppedBeforeFFmpegIsStopped(t *testing.T) {
 	t.Parallel()
 	m := NewManager(fakeVODFFmpeg(t, ""), t.TempDir(), Capabilities{Encoder: "libx264"}, time.Minute, 4, slog.New(slog.DiscardHandler))
-	for range cap(m.processes.slots) {
-		m.processes.slots <- struct{}{} // every ffmpeg slot busy: the start waits
-	}
+	m.processes.mu.Lock()
+	m.processes.used = m.processes.max // every ffmpeg slot busy: the start waits
+	m.processes.mu.Unlock()
 	spec := Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: "/m/a.mkv", Mode: ModeTranscode, Video: VideoPlan{Codec: "h264", Height: 144}, Audio: AudioPlan{Index: 1, Copy: true}, BurnIn: -1}
 	result := make(chan error, 1)
 	go func() {

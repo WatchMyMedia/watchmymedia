@@ -256,7 +256,11 @@ type TranscodeConfig struct {
 	HWDevice *int `yaml:"device"`
 	// IdleTimeout stops a session nobody has fetched from for this long.
 	IdleTimeout time.Duration `yaml:"idle_timeout"`
-	MaxSessions int           `yaml:"max_sessions"`
+	// MaxSessions is how many video conversions (and Live TV encoders) may
+	// run at once; 0, the default, sets it from the encoder's measured
+	// speed. Remuxes and audio-only conversions don't count toward it, only
+	// toward a ceiling of three times it on every ffmpeg.
+	MaxSessions int `yaml:"max_sessions"`
 	// MaxDownloadSessions is how many of those sessions offline downloads
 	// may use at once; they run at low priority
 	// and give way to plays.
@@ -276,7 +280,7 @@ func Default() Config {
 		Port:    27587,
 		Log:     LogConfig{Level: "info", Format: "text"},
 		Scan:    ScanConfig{Interval: 15 * time.Minute, StableFor: 10 * time.Second, Workers: 4, DetectSegments: true},
-		Transcode: TranscodeConfig{HWAccel: "auto", IdleTimeout: 60 * time.Second, MaxSessions: 8, MaxDownloadSessions: 1,
+		Transcode: TranscodeConfig{HWAccel: "auto", IdleTimeout: 60 * time.Second, MaxSessions: 0, MaxDownloadSessions: 1,
 			MaxCacheBytes: 4 << 30, MaxSessionBytes: 512 << 20, MinFreeBytes: 1 << 30,
 			EventAhead: 32 * time.Second, EventKeepBehind: 32 * time.Second},
 		Auth:    AuthConfig{SessionTTL: 30 * 24 * time.Hour, DeviceSessionTTL: 365 * 24 * time.Hour},
