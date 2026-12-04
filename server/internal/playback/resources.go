@@ -23,7 +23,10 @@ type ResourceLimits struct {
 	MinFreeBytes    int64
 	EventAhead      time.Duration
 	EventKeepBehind time.Duration
-	Free            func(string) (uint64, error) // test hook
+	// VODAhead is how far ahead of the player a VOD run converts; the next
+	// run starts when the player is halfway there. Zero keeps the default.
+	VODAhead time.Duration
+	Free     func(string) (uint64, error) // test hook
 }
 
 func DefaultResourceLimits() ResourceLimits {
@@ -35,6 +38,9 @@ func (m *Manager) SetResourceLimits(l ResourceLimits) {
 	m.resources = l
 	m.eventAhead = l.EventAhead
 	m.eventResume = min(l.EventAhead/4, eventResume)
+	if l.VODAhead > 0 {
+		m.vodAhead, m.vodResume = l.VODAhead, l.VODAhead/2
+	}
 }
 
 type SessionResources struct {

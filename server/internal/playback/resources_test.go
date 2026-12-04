@@ -306,3 +306,23 @@ func TestLastResourcesNeedsNoScan(t *testing.T) {
 		t.Fatalf("stale snapshot served: %+v %v", r, err)
 	}
 }
+
+// A VOD run converts 90 s ahead by default and goes on halfway back; the
+// operator's transcode.vod_ahead replaces both, and limits without it keep
+// the defaults (and a test's own window).
+func TestVODLeadFollowsTheSetting(t *testing.T) {
+	if vodAhead != 90*time.Second || vodResume != 45*time.Second {
+		t.Fatalf("defaults %v / %v", vodAhead, vodResume)
+	}
+	m := &Manager{}
+	m.SetResourceLimits(DefaultResourceLimits())
+	if m.vodAhead != 0 || m.vodResume != 0 {
+		t.Fatalf("limits without a lead changed it: %v / %v", m.vodAhead, m.vodResume)
+	}
+	l := DefaultResourceLimits()
+	l.VODAhead = 2 * time.Minute
+	m.SetResourceLimits(l)
+	if m.vodAhead != 2*time.Minute || m.vodResume != time.Minute {
+		t.Fatalf("lead %v / %v", m.vodAhead, m.vodResume)
+	}
+}
