@@ -5,6 +5,80 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 2.7.0
+
+Titles can sort the way you want: an admin can keep The, A and An when sorting by name, or give
+one movie or show a sort title of its own. Videos start sooner while the server is busy: a
+conversion runs 90 seconds ahead of the player rather than four minutes, a remux no longer takes
+a conversion slot, the number of conversions is set from how fast the encoder is, and a play no
+longer lists its folder for subtitle files. This release changes the server, the web app, and
+how the phone, tablet and TV apps merge grids from several servers.
+
+- This release changes the server's database. Back up before updating: Settings › Backups ›
+  Back up now, or `watchmymedia backup`. Going back to 2.6.4 afterwards needs that backup.
+
+**Sorting**
+
+- Settings › Libraries › Sorting has a switch, **Leave out The, A and An**. It is on, as before,
+  so nobody's order changes on update. Turned off, every library sorts titles as written, so
+  "The Tonight Show" is under T, for everyone. It applies at once, without a rescan, and open
+  pages sort again by themselves. Settings search finds it.
+- An admin can give one movie or show a sort title: **Sort title…** in its ⋯ menu in the web app,
+  below Change poster. The dialog shows how the title sorts now, and the letter it will be listed
+  under as you type; **Use the title** clears it. A sort title is used as typed, whatever the
+  switch says, and refreshing the title's details from TMDB keeps it. Fix match starts the new
+  title without one.
+- Every sort by name follows the switch and the sort titles: library grids and their A–Z
+  letters, rows from a library, collections, lists sorted by title, a cast member's titles, and
+  the titles named in a person's limits, which used to sort with the article.
+- The Android, iPhone, iPad, Apple TV, and Samsung and LG TV apps merge Movies and TV Shows from
+  several servers in the order each server sorted them, so a server that keeps The or has sort
+  titles lines up with the rest. On an older server they leave the article out, as before. The
+  Samsung and LG TV app used to compare whole titles here, so "The Avengers" from one server
+  came after "Casablanca" from another; it no longer does.
+
+**Playback**
+
+- A converted video runs 90 seconds ahead of the player, rather than four minutes, and goes on
+  when the player is 45 seconds from where it stopped. Players keep 30 to 45 seconds, so the
+  longer lead helped nobody and slowed the other plays: on a server converting six films at
+  once, direct plays beside them took 1.5 to 7 seconds to start. `transcode.vod_ahead` in
+  `config.yaml` (`WATCHMYMEDIA_TRANSCODE_VOD_AHEAD`) sets the lead, from 30 seconds to 4 minutes.
+- The limit on conversions counts video conversions and Live TV only. A remux or a conversion of
+  the sound alone copies the video, costs a fraction of a conversion, and no longer takes a slot,
+  so it isn't refused while the server has time to spare. Every ffmpeg together stays under
+  three times the limit.
+- With a hardware encoder, the limit is set from the 4K HDR test the server runs when it finds
+  the encoder: one conversion for every 8 frames a second it measured, from 2 to 32. Two Macs
+  that measured 72 and 75 frames a second get 9; one of them ran eight 4K HDR conversions at
+  once at 1.4 times real time each. Without a hardware encoder the limit stays 8. A number in
+  `transcode.max_sessions` (`WATCHMYMEDIA_TRANSCODE_MAX_SESSIONS`) still replaces it: a
+  `config.yaml` copied from the example before 2.7.0 says 8, so set it to 0 for the measured
+  limit. Activity's "Every converter slot is in use" counts against the same limit.
+- A play takes a video's subtitle files from what the library scan found, rather than listing
+  its folder at every start, plan, download and subtitle request. Just after a scan, with the
+  same hard drive busy, that listing held starts up for as long as 5 seconds. The folder watcher
+  picks up a subtitle file added, changed or removed. Where a folder isn't watched, as on some
+  network shares, a new subtitle file is offered after the next scan.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app, the Windows
+  app and the Android app are 2.7.0. The Mac and Windows apps of 2.6.4 offer the update under
+  Check for updates. The iPhone, iPad and Apple TV apps are 2.7.0 once the App Store approves
+  them, and the Samsung and LG TV apps' 2.7.0 follows their earlier versions through Samsung's
+  and LG's reviews.
+- The switch and sort titles need the 2.7.0 server, and are set in the web app. Every app shows
+  one server's grid in the server's order. 2.6.4's apps work with a 2.7.0 server, but a grid
+  they merge from several servers can put a title out of place when a server keeps The or has
+  sort titles.
+- Sorting was tested against test servers with made-up movies in a browser, and the apps'
+  merges by their own tests; the apps haven't been tried with two servers on a device. The
+  shorter lead and the new limit were tested on Macs with VideoToolbox; NVIDIA, Intel and AMD
+  encoders and more than eight conversions at once on real hardware haven't been. Subtitle files
+  from the scan were tested on macOS, and the folder watcher's part of it not yet on Linux or
+  Windows.
+
 ## 2.6.4
 
 Live TV takes every HDHomeRun with tuners, not only the CONNECT and PRIME, so a FLEX, SCRIBE or
