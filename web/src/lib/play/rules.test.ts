@@ -145,14 +145,39 @@ describe('StallMeter', () => {
     m.waiting(8_000)
     expect(m.report(8_500)).toMatchObject({ stalls: 1, stallMs: 500 })
   })
-  it('counts again once a seek inside the buffer settles', () => {
+  it('counts again a second after a seek inside the buffer settles', () => {
     const m = new StallMeter()
     m.asked(0)
     m.playing(1_000)
     m.excuse()
-    m.settled()
+    m.settled(1_000)
     m.waiting(2_000)
     expect(m.report(2_000).stalls).toBe(1)
+  })
+  it('takes buffering in the second after a seek lands for the seek’s own', () => {
+    const m = new StallMeter()
+    m.asked(0)
+    m.playing(1_000)
+    // A TV says playing as its seek lands, then buffering again just after.
+    m.excuse()
+    m.waiting(2_000)
+    m.playing(4_000)
+    expect(m.waiting(4_050)).toBe(false)
+    m.playing(4_500)
+    // A video whose seek settled before it said buffering, and that says
+    // buffering again as it lands.
+    m.excuse()
+    m.settled(10_000)
+    expect(m.waiting(10_010)).toBe(false)
+    m.playing(11_500)
+    expect(m.waiting(11_550)).toBe(false)
+    m.playing(12_000)
+    expect(m.report(12_500)).toMatchObject({ stalls: 0, stallMs: 0 })
+    // A second on, buffering is a stall again; a later playing starts no grace.
+    expect(m.waiting(20_000)).toBe(true)
+    m.playing(20_400)
+    expect(m.waiting(30_000)).toBe(true)
+    expect(m.report(30_500)).toMatchObject({ stalls: 2 })
   })
   it('starts over with each decision', () => {
     const m = new StallMeter()

@@ -271,6 +271,36 @@ func TestNextStepRules(t *testing.T) {
 		}
 	})
 
+	t.Run("stalls a player counted in the beats that saw its seeks", func(t *testing.T) {
+		// Seeks back 10 s at a time, each beat soon after the seek; the
+		// player counted each seek's buffering as a stall.
+		s, _ := NextStep(start, beat(2, "playing", 300, 30))
+		s, _ = NextStep(s, beat(20, "playing", 318, 30))
+		for i, pos := range []float64{300, 285, 270, 255} {
+			in := beat(22+i*2, "buffering", pos, 0)
+			in.Stalls = i + 1
+			var ch *StepChange
+			if s, ch = NextStep(s, in); ch != nil {
+				t.Fatalf("seek %d stepped down: %+v", i+1, ch)
+			}
+		}
+		// A stall where it plays on, though, is one.
+		in := beat(40, "playing", 268, 3)
+		in.Stalls = 4
+		s, _ = NextStep(s, in)
+		in = beat(60, "buffering", 287, 0)
+		in.Stalls = 5
+		s, _ = NextStep(s, in)
+		in = beat(65, "playing", 289, 3)
+		in.Stalls = 5
+		s, _ = NextStep(s, in)
+		in = beat(90, "buffering", 312, 0)
+		in.Stalls = 6
+		if _, ch := NextStep(s, in); ch == nil {
+			t.Fatal("no step down on a second real stall within 2 minutes")
+		}
+	})
+
 	t.Run("the transcoder behind real time", func(t *testing.T) {
 		s := AutoState{}.NewStream("1080", 8_192_000, autoT0)
 		s.Estimate = 50_000_000

@@ -398,6 +398,25 @@ What the first session on the QN90D found:
   server's answer. Each seek before the first frame took about 3 s there.
 - Not yet tried there: image subtitles.
 
+A third session, after the TV had updated to Tizen 9, chased a report that a
+run of ⏪ and ⏩ presses froze the app, lowered the quality and then closed it:
+
+- Each `seekTo` holds the app's JavaScript until AVPlay has landed, 1.3 to
+  2.5 s on this TV (3.5 s once), and the second seek after landing past the
+  frame doubles it; presses made meanwhile wait their turn. AVPlay says
+  buffering and buffering complete before the seek's success callback, and
+  now and then buffering again 50 ms after it, for about half a second. The
+  engine counts all of that as the seek's, and so does the stall count for a
+  second after a seek lands; counted as stalls, they had Automatic leave the
+  original for a conversion after a few quick seeks.
+- `prepareAsync` on an HLS master playlist listing 21 or more subtitle
+  renditions holds the app's JavaScript inside AVPlay until the TV closes
+  the app, about 20 s later; 20 played, however long the playlists. Files
+  with 40 or more subtitle tracks are common, so the server lists at most 16
+  in this app's playlists. The app draws subtitles itself from the decision's
+  tracks and never shows a rendition, so its Subtitles menu still lists
+  every track.
+
 Do not broadly trust `Origin: null` on the server. HDR, certification and
 more model groups are still to do.
 

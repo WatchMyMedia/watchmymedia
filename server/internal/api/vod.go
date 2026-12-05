@@ -57,10 +57,13 @@ func vodOptions(ctx context.Context, deps Deps, row db.MediaFile, info *probe.Me
 			}
 		}
 	}
-	for _, t := range d.Subtitles {
-		if t.Format == "image" || (d.BurnIn != nil && d.BurnIn.ID == t.ID) {
-			continue
+	audioLanguage := ""
+	for _, a := range info.Audio {
+		if a.Index == d.Audio.Index {
+			audioLanguage = a.Language
 		}
+	}
+	for _, t := range renditionSubtitles(d, audioLanguage, subtitleRenditionLimit(req.Profile)) {
 		o.Subtitles = append(o.Subtitles, playback.VODSubtitle{ID: t.ID, Name: subtitleName(t), Language: bcp47(t.Language), Forced: t.Forced, Default: t.Default})
 	}
 	if len(o.Subtitles) > 0 && deps.Subtitles != nil {
@@ -125,6 +128,85 @@ func vodBandwidth(info *probe.MediaInfo, d playback.Decision, p playback.Profile
 		}
 	}
 	return playback.PeakBandwidthWithAudio(video, d.AudioBitrate(info))
+}
+
+// subtitleRenditionLimit is the most text subtitles a VOD master offers
+// this client as renditions, or 0 for every one. Samsung's player stops the
+// app's JavaScript while it reads a master with more than 20 (a 2024 QN90D
+// on Tizen 9: 20 played, 21 froze the app until the TV closed it), and
+// files with 40 or more subtitle tracks are common. The Samsung and LG TV
+// app draws its subtitles itself and offers every track from the decision,
+// so a shorter list costs it nothing; the copies already on TVs can't be
+// changed, so the server knows the app by its profile's name. Safari, and
+// AirPlay from it, show the rendition at a track's place among the
+// decision's text subtitles, so every other client gets them all.
+func subtitleRenditionLimit(p playback.Profile) int {
+	if strings.HasPrefix(p.Name, "samsung-tv") || strings.HasPrefix(p.Name, "lg-tv") {
+		return tvSubtitleRenditions
+	}
+	return 0
+}
+
+// tvSubtitleRenditions leaves room under Samsung's 20 for TVs that take
+// fewer.
+const tvSubtitleRenditions = 16
+
+// renditionSubtitles picks the text subtitles a VOD master offers, in the
+// file's order: all of them up to limit (0 is no limit), else the ones a
+// viewer is likeliest to want. First the one this play shows, the file's
+// default and forced ones; then those in the language of that subtitle or
+// of the audio; then files beside the video, named after it, and
+// downloaded ones; then the rest in the file's order.
+func renditionSubtitles(d playback.Decision, audioLanguage string, limit int) []playback.SubtitleTrack {
+	var text []playback.SubtitleTrack
+	for _, t := range d.Subtitles {
+		if t.Format == "image" || (d.BurnIn != nil && d.BurnIn.ID == t.ID) {
+			continue
+		}
+		text = append(text, t)
+	}
+	if limit <= 0 || len(text) <= limit {
+		return text
+	}
+	languages := map[string]bool{}
+	if l := bcp47(audioLanguage); l != "" {
+		languages[l] = true
+	}
+	for _, t := range text {
+		if t.ID == d.SubtitleID {
+			if l := bcp47(t.Language); l != "" {
+				languages[l] = true
+			}
+		}
+	}
+	rank := func(t playback.SubtitleTrack) int {
+		switch {
+		case t.ID == d.SubtitleID || t.Default || t.Forced:
+			return 0
+		case languages[bcp47(t.Language)]:
+			return 1
+		case t.External:
+			return 2
+		}
+		return 3
+	}
+	chosen := make([]bool, len(text))
+	picked := 0
+	for r := 0; r <= 3 && picked < limit; r++ {
+		for i, t := range text {
+			if !chosen[i] && rank(t) == r && picked < limit {
+				chosen[i] = true
+				picked++
+			}
+		}
+	}
+	out := make([]playback.SubtitleTrack, 0, picked)
+	for i, t := range text {
+		if chosen[i] {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func subtitleName(t playback.SubtitleTrack) string {

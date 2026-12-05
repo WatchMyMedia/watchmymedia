@@ -200,6 +200,24 @@ describe('heartbeats and directives', () => {
     expect(bodies.at(-1)).toMatchObject({ stalls: 1, stallMs: 1000 })
   })
 
+  it('counts no rebuffer for the buffering a seek brings, as it lands or just after', async () => {
+    const h = harness()
+    await started(h)
+    await h.run(2000)
+    // A Samsung TV: buffering as the seek goes, playing as it lands, and
+    // buffering again a moment after.
+    h.c.seekTo(300_000); await h.settle()
+    h.player.emit({ state: 'buffering' }); await h.run(2000)
+    h.player.emit({ positionMs: 300_000, state: 'playing' }); await h.run(50)
+    h.player.emit({ state: 'buffering' }); await h.run(450)
+    h.player.emit({ state: 'playing' }); await h.run(5000)
+    expect(h.beats().at(-1)?.body).toMatchObject({ stalls: 0, stallMs: 0 })
+    // Seconds on, buffering is a stall.
+    h.player.emit({ state: 'buffering' }); await h.run(1000)
+    h.player.emit({ state: 'playing' }); await h.run(10_000)
+    expect(h.beats().at(-1)?.body).toMatchObject({ stalls: 1, stallMs: 1000 })
+  })
+
   it('stops for an admin, with their words, and reports nothing more', async () => {
     let calls = 0
     const h = harness({ progress: () => ++calls === 3 ? { completed: false, positionMs: 0, durationMs: 0, updatedAt: '', directive: { action: 'stop', message: 'Maintenance' } } : { completed: false, positionMs: 0, durationMs: 0, updatedAt: '' } })

@@ -646,7 +646,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
     const onSeeking = () => meter.excuse()
     // HAVE_FUTURE_DATA: the seek landed in what is buffered.
     const onSeeked = () => {
-      if (!video.paused && video.readyState >= 3) meter.settled()
+      if (!video.paused && video.readyState >= 3) meter.settled(Date.now())
       // The next tick saves where it landed (beatDue).
       seekLanded.current = true
     }
