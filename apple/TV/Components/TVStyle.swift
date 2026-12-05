@@ -16,8 +16,9 @@ import WMMUI
 //
 // Cards and rows (posters, wide cards, episode rows, servers) draw their own
 // lift from `isFocused` and use the system's `.borderless` button style: on
-// tvOS a long press opens a `.contextMenu` only on the system's styles, not
-// on a custom `ButtonStyle`.
+// tvOS a long press was found to open a `.contextMenu` only on the system's
+// styles, not on a custom `ButtonStyle`. On tvOS 27.2 the season tabs'
+// `TVChipStyle` opens one as well; older tvOS hasn't been checked.
 
 enum TVLayout {
     /// The left and right margin of every screen: tvOS's safe area at the sides.

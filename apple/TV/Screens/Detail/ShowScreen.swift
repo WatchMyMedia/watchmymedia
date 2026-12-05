@@ -633,7 +633,7 @@ private struct SeasonTabs: View, Equatable {
                     // as the season comes in, the tab would be rebuilt under the focus.
                     .contextMenu { menu(season.number) }
                     .accessibilityLabel([season.chipName, detail, season.allWatched ? "Watched" : nil].compactMap { $0 }.joined(separator: ", "))
-                    // The hint under the row, which is drawn only, read out with the tab.
+                    // The hint above the tabs' end, which is drawn only, read out with the tab.
                     .accessibilityHint(choices.flatMap { $0.season == season.number ? "Hold · \($0.hint)" : nil } ?? "")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
