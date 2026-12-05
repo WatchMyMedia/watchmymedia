@@ -82,7 +82,8 @@ viewers of one channel share an output only when their settings match.
 API-level-25 clients can also opt into Live TV Automatic when shared sources
 are enabled. A client starts with `quality: "auto"`, `autoRecovery: true` and
 its live profile, then sends fresh transfer speed, buffer and stall readings
-on heartbeats. The server prepares a lower or higher output and returns a
+on heartbeats; the buffering that Go live, a seek or a resume brings is not
+counted as a stall. The server prepares a lower or higher output and returns a
 generation and URL; the client acknowledges that generation after its first
 frame. The viewer's session ID and physical tuner stay the same. If the
 server is out of spare output capacity, an upgrade waits while the current

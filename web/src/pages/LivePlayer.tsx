@@ -13,7 +13,7 @@ import { LIVE_QUALITIES, liveEdge, liveFailure, liveQuality, liveViewingPrompt, 
 import { prefersNativeHls } from '../lib/airplay'
 import { failureRoute, observedRendition } from '../lib/play/adaptive'
 import { TransferMeter } from '../lib/play/recovery'
-import { bufferedAhead } from '../lib/play/rules'
+import { StallMeter, bufferedAhead } from '../lib/play/rules'
 import { LiveActivity } from '../components/liveTV/LiveActivity'
 import { ChannelName } from '../components/liveTV/LiveGuide'
 import { RecordControls } from '../components/liveTV/LiveRecordings'
@@ -378,7 +378,8 @@ function LiveVideo({ session, controller, videoRef, volume, onState }: { session
     const meter = new TransferMeter()
     let hasPlayed = false
     let waiting = false
-    let stalls = 0
+    // Rebuffers for Automatic: Go live and a resume bring buffering of their own, which isn't one.
+    const stalls = new StallMeter()
     let frameConfirmed = false
     let observed: ReturnType<typeof observedRendition>
     const firstFrame = () => {
@@ -391,7 +392,7 @@ function LiveVideo({ session, controller, videoRef, volume, onState }: { session
       const transfer = meter.read(performance.now())
       controller.reportPlayback(session.id, {
         state, ...observed, bufferedMs: Math.round(bufferedAhead(element.buffered, element.currentTime) * 1000),
-        throughputBps: transfer?.throughputBps, throughputAgeMs: transfer?.throughputAgeMs, stalls,
+        throughputBps: transfer?.throughputBps, throughputAgeMs: transfer?.throughputAgeMs, stalls: stalls.report(Date.now()).stalls,
       })
     }
     const update = () => {
@@ -401,11 +402,14 @@ function LiveVideo({ session, controller, videoRef, volume, onState }: { session
       measure(element.paused ? 'paused' : waiting ? 'buffering' : 'playing')
     }
     const play = () => {
-      hasPlayed = true; waiting = false; setBlocked(false); controller.setPaused(session.id, false); update()
+      hasPlayed = true; waiting = false; stalls.playing(Date.now()); setBlocked(false); controller.setPaused(session.id, false); update()
       if (generationRef.current && typeof element.requestVideoFrameCallback === 'function') element.requestVideoFrameCallback(firstFrame)
     }
-    const pause = () => { controller.setPaused(session.id, true); measure('paused'); update() }
-    const stall = () => { if (hasPlayed && !waiting) stalls++; waiting = true; measure('buffering') }
+    const pause = () => { stalls.paused(Date.now()); controller.setPaused(session.id, true); measure('paused'); update() }
+    const stall = () => { stalls.waiting(Date.now()); waiting = true; measure('buffering') }
+    const seeking = () => stalls.excuse()
+    // HAVE_FUTURE_DATA: it landed in what is buffered.
+    const seeked = () => { if (!element.paused && element.readyState >= 3) stalls.settled(Date.now()) }
     const frameFallback = () => { if (typeof element.requestVideoFrameCallback !== 'function' && hasPlayed && element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) firstFrame() }
     let failurePending = false
     const failed = () => {
@@ -422,7 +426,7 @@ function LiveVideo({ session, controller, videoRef, volume, onState }: { session
       })
     }
     const begin = () => { void element.play().catch((error: unknown) => { if (active && error instanceof DOMException && error.name === 'NotAllowedError') { setBlocked(true); controller.setPaused(session.id, true) } }) }
-    element.addEventListener('playing', play); element.addEventListener('pause', pause); element.addEventListener('waiting', stall); element.addEventListener('timeupdate', update); element.addEventListener('timeupdate', frameFallback); element.addEventListener('progress', update); element.addEventListener('volumechange', update); element.addEventListener('error', failed)
+    element.addEventListener('playing', play); element.addEventListener('pause', pause); element.addEventListener('waiting', stall); element.addEventListener('seeking', seeking); element.addEventListener('seeked', seeked); element.addEventListener('timeupdate', update); element.addEventListener('timeupdate', frameFallback); element.addEventListener('progress', update); element.addEventListener('volumechange', update); element.addEventListener('error', failed)
     if (prefersNativeHls() && element.canPlayType('application/vnd.apple.mpegurl')) { element.src = sourceURL; element.addEventListener('loadedmetadata', begin, { once: true }) }
     else if (Hls.isSupported()) {
       hls = new Hls({ liveSyncDurationCount: 3, maxLiveSyncPlaybackRate: 1, maxBufferLength: 30, backBufferLength: 10 })
@@ -447,7 +451,7 @@ function LiveVideo({ session, controller, videoRef, volume, onState }: { session
     else void controller.stop('This browser cannot play live HLS video.')
     return () => {
       active = false
-      element.removeEventListener('playing', play); element.removeEventListener('pause', pause); element.removeEventListener('waiting', stall); element.removeEventListener('timeupdate', update); element.removeEventListener('timeupdate', frameFallback); element.removeEventListener('progress', update); element.removeEventListener('volumechange', update); element.removeEventListener('error', failed); element.removeEventListener('loadedmetadata', begin)
+      element.removeEventListener('playing', play); element.removeEventListener('pause', pause); element.removeEventListener('waiting', stall); element.removeEventListener('seeking', seeking); element.removeEventListener('seeked', seeked); element.removeEventListener('timeupdate', update); element.removeEventListener('timeupdate', frameFallback); element.removeEventListener('progress', update); element.removeEventListener('volumechange', update); element.removeEventListener('error', failed); element.removeEventListener('loadedmetadata', begin)
       hls?.destroy(); element.pause(); element.removeAttribute('src'); element.load()
     }
   }, [session.id, sourceURL, controller, videoRef, onState])
