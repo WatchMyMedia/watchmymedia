@@ -5,6 +5,51 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 2.7.1
+
+A run of quick ⏪ and ⏩ presses on a Samsung TV no longer lowers the quality or closes the app,
+and Live TV's Automatic quality no longer steps down after Go live. This release changes the
+server, the web app, the Samsung and LG TV app and the Cast receiver. The Android, iPhone, iPad
+and Apple TV apps have no changes.
+
+- This release doesn't change the server's database, so going back to 2.7.0 needs no backup.
+
+**Fixes**
+
+- Pressing ⏪ or ⏩ several times quickly on a Samsung TV could freeze the app, drop the video
+  from the original to 720p, and then the TV closed the app and went back to its Home screen.
+  The app counted the buffering of its own seeks as stalls, which Automatic took for a slow
+  connection, and the converted video's playlist listed every one of the file's subtitle
+  tracks, which stops Samsung's player when there are 21 or more. A seek's buffering no longer
+  counts, and the server lists at most 16 subtitle tracks in the TV app's playlists: the one
+  that's on, the file's default and forced ones, those in the language of that subtitle or of
+  the audio, then subtitle files beside the video and downloaded ones. The app's Subtitles menu
+  still offers every track.
+- Automatic, in the web app, the TV app and the Cast receiver, takes buffering in the second
+  after a seek lands for the seek's own, as the Android and Apple apps already do. The server
+  also leaves out a stall count that went up while the player was seeking, so apps already
+  installed don't step down this way either.
+- Live TV's Automatic quality, in the web app, the Samsung and LG TV app and the Cast receiver,
+  no longer counts the buffering that Go live, a resume at live after a long pause, or a seek
+  from a casting phone brings as a stall. Two of them within two minutes lowered the channel's
+  quality.
+
+**Known**
+
+- Each seek on a Samsung TV still holds the picture and the remote for one to two and a half
+  seconds while Samsung's player finds the spot; presses made meanwhile wait their turn. A run
+  of quick presses is one seek.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app, the Windows
+  app, and the Samsung and LG TV app are 2.7.1. The Mac and Windows apps of 2.7.0 offer the
+  update under Check for updates. The Cast receiver's change reaches TVs when it is next
+  deployed. 2.7.0's phone, tablet and Apple TV apps work with a 2.7.1 server as they did.
+- The seek fix was tested on a 2024 Samsung QN90D against a 2.7.0 server. The subtitle limit,
+  the server's stall rule and the Live TV change were tested on test servers, and the LG TV app
+  hasn't been tried on a TV.
+
 ## 2.7.0
 
 Titles can sort the way you want: an admin can keep The, A and An when sorting by name, or give
