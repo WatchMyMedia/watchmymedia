@@ -37,6 +37,10 @@ final class TestLibrary: LibraryRepository {
     var tmdbGate: (@MainActor () async -> Void)?
     /// Changes each season the fake sends, for episodes it doesn't have (two versions of one).
     var seasonEdit: ((inout SeasonDetail) -> Void)?
+    /// Changes each show the fake sends, for seasons it doesn't have (one with nothing on disk).
+    var showEdit: ((inout ShowDetail) -> Void)?
+    /// Holds each season until opened, for a season still on its way.
+    var seasonGate: Gate?
     private var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var typedListeners: [UUID: AsyncStream<LibraryChange>.Continuation] = [:]
 
@@ -72,12 +76,15 @@ final class TestLibrary: LibraryRepository {
     func show(id: Int) async throws -> ShowDetail {
         showCalls += 1
         try check()
-        return try await fake.show(id: id)
+        var show = try await fake.show(id: id)
+        showEdit?(&show)
+        return show
     }
 
     func season(showID: Int, number: Int) async throws -> SeasonDetail {
         seasonCalls.append(number)
         try check()
+        if let seasonGate { try await seasonGate.wait() }
         var season = try await fake.season(showID: showID, number: number)
         seasonEdit?(&season)
         return season

@@ -12,8 +12,10 @@ import WMMUI
 /// formats), Report a problem, Replace file and Delete episode….
 ///
 /// The season tabs say what is left of each (a tick on a season watched),
-/// with Mark season watched as a chip at their end; the season's episodes
-/// follow in a row, the one on top marked by a gold bar under its card. A
+/// with Mark Season N watched as a chip at their end; a long press on the
+/// chosen tab offers its season's choices (Mark Season 1 unwatched…). The
+/// season's episodes follow in a row, the one on top marked by a gold bar
+/// under its card. A
 /// press down is About the show (Notify me, Watchlist and More, whose panel
 /// has Mark show watched, Request missing seasons and Show missing), the
 /// cast, then More like this.
@@ -253,6 +255,16 @@ private struct ShowPageView: View {
         }
     }
 
+    /// While a season tab has focus and its season is on screen with choices
+    /// to offer, what holding Select there does: "Hold · Mark Season 1
+    /// unwatched", or "Hold · More for Season 4".
+    @ViewBuilder private var holdHint: some View {
+        if case .tab(let number)? = focus, let choices = model.seasonChoices(number) {
+            TVLiveHint(systemImage: "hand.tap", text: "Hold · \(choices.hint)")
+                .foregroundStyle(Palette.text)
+        }
+    }
+
     /// What lies below the row, named along its foot: "About Harbor Lights · More like this".
     private func belowLine(_ show: ShowDetail) -> String {
         (["About \(show.title)"] + (show.cast.isEmpty ? [] : ["Cast"]) + (model.relatedRows.isEmpty ? [] : ["More like this"])).joined(separator: " · ")
@@ -404,11 +416,19 @@ private struct ShowPageView: View {
             SeasonTabs(
                 singleSeason: model.singleSeason, tabs: model.tabs, selectedSeason: model.selectedSeason,
                 missingShown: model.missingShown, missingSummary: model.missingShown ? model.seasonLine : nil,
-                markSeasonLabel: model.canMarkSeason ? model.seasonToggleLabel : nil,
+                markSeasonLabel: model.canMarkSeason ? model.seasonToggleNamedLabel : nil,
+                choices: model.selectedSeason.flatMap { model.seasonChoices($0) },
                 busy: model.busy, model: model, focus: $focus
             )
             .equatable()
             .padding(.horizontal, TVLayout.gutter)
+            // Just above the tabs' end, over the backdrop: on screen while the tabs have
+            // focus (the row runs to the screen's foot), and taking no room as it comes and goes.
+            .overlay(alignment: .topTrailing) {
+                holdHint
+                    .padding(.trailing, TVLayout.gutter)
+                    .alignmentGuide(.top) { $0[.bottom] + 12 }
+            }
             if let note = model.note {
                 Text(note)
                     .font(.tv(.caption1, .semibold))
@@ -556,10 +576,15 @@ private struct Separately<Content: View>: View {
 }
 
 /// The season tabs (or one season's heading), each saying what is left of
-/// it, with Mark season watched at the end. A view of its own that compares
+/// it, with Mark Season N watched at the end. A view of its own that compares
 /// what it shows and reads neither the model nor the focus, so moving along
 /// the episode row (which changes the episode on top and the focus) doesn't
 /// redraw it.
+///
+/// Focus on a tab chooses its season, so the button at the end, reached
+/// from an earlier tab past the later ones, acts on the last; it names the
+/// season it marks, and a long press on a tab offers that season's choices
+/// (``SeasonChoices``) once its season is on screen.
 private struct SeasonTabs: View, Equatable {
     /// One season: a plain heading instead of a lone tab.
     let singleSeason: Bool
@@ -568,15 +593,19 @@ private struct SeasonTabs: View, Equatable {
     let missingShown: Bool
     /// With Show missing on: "5 of 8 episodes · 3 missing".
     let missingSummary: String?
-    /// "Mark season watched" or "Mark season unwatched"; nil when there is nothing to mark.
+    /// "Mark Season 2 watched" or "Mark Season 2 unwatched"; nil when there is nothing to mark.
     let markSeasonLabel: String?
+    /// What a long press on the chosen tab offers; nil while its season is
+    /// on its way, or when it has nothing to offer.
+    let choices: SeasonChoices?
     let busy: Bool
     let model: ShowPageModel
     var focus: FocusState<PageFocus?>.Binding
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.singleSeason == b.singleSeason && a.tabs == b.tabs && a.selectedSeason == b.selectedSeason && a.missingShown == b.missingShown
-            && a.missingSummary == b.missingSummary && a.markSeasonLabel == b.markSeasonLabel && a.busy == b.busy && a.model === b.model
+            && a.missingSummary == b.missingSummary && a.markSeasonLabel == b.markSeasonLabel && a.choices == b.choices && a.busy == b.busy
+            && a.model === b.model
     }
 
     var body: some View {
@@ -600,7 +629,12 @@ private struct SeasonTabs: View, Equatable {
                     }
                     .buttonStyle(TVChipStyle(selected: selected))
                     .focused(focus, equals: .tab(season.number))
+                    // Always there, empty on a tab with nothing to offer: put on and taken off
+                    // as the season comes in, the tab would be rebuilt under the focus.
+                    .contextMenu { menu(season.number) }
                     .accessibilityLabel([season.chipName, detail, season.allWatched ? "Watched" : nil].compactMap { $0 }.joined(separator: ", "))
+                    // The hint under the row, which is drawn only, read out with the tab.
+                    .accessibilityHint(choices.flatMap { $0.season == season.number ? "Hold · \($0.hint)" : nil } ?? "")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
@@ -618,6 +652,21 @@ private struct SeasonTabs: View, Equatable {
         // Across the page, so Up from the row and Down from the top both reach it.
         .frame(maxWidth: .infinity, alignment: .leading)
         .focusSection()
+    }
+
+    /// A long press on `number`'s tab: its season's choices under its name,
+    /// each doing what its button does; nothing on another tab. Focus comes
+    /// back to the tab when the menu closes.
+    @ViewBuilder private func menu(_ number: Int) -> some View {
+        if let choices, choices.season == number {
+            Section(choices.title) {
+                ForEach(choices.items) { item in
+                    Button(item.label) { Task { await model.choose(item.choice, onTab: number) } }
+                        // As their buttons: while a mark, search or monitor is being sent, all but Request wait.
+                        .disabled(busy && item.choice != .request)
+                }
+            }
+        }
     }
 }
 

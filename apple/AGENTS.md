@@ -370,6 +370,17 @@ server, and on iPad in both a regular and a compact width.
     (measured 2026-11-13: one `TabPage` content build per owner redraw, none
     besides), and the model reads in the content would then redraw the owner
     rather than `TabPage` alone.
+    Since reaching the button after the tabs passes every later tab, a long
+    press on the chosen tab opens its season's choices
+    (`ShowPageModel.seasonChoices`, none while its season is still loading).
+    The tab's `.contextMenu` stays on, empty where there is nothing to
+    offer: an empty one shows nothing on a long press, and focus stays
+    (tvOS 27.2 simulator), while putting the modifier on and taking it off
+    as the season comes in would rebuild the tab under the focus. The
+    chips' own `ButtonStyle` opens it, despite `TVStyle.swift`'s note. The
+    row runs to the screen's foot, so the line under it is out of sight
+    while the tabs have focus: the long press's hint sits above the tabs'
+    end.
   - Apple TV's Settings (`TV/Screens/Settings/SettingsScreen.swift`, the
     groups beside their page) moves focus the focus engine puts elsewhere:
     Right from the list lands on the row level with the group, so it goes

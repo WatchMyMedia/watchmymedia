@@ -24,6 +24,15 @@ final class RemoteTests: XCTestCase {
         element.waitForFocus(timeout: timeout)
     }
 
+    /// A screenshot kept with the results, to look at what a test saw.
+    @MainActor
+    private func snap(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// Waits until `query` finds `n` elements.
     @MainActor
     private func count(_ query: XCUIElementQuery, is n: Int, timeout: TimeInterval = 5) -> Bool {
@@ -100,6 +109,35 @@ final class RemoteTests: XCTestCase {
     }
 
     @MainActor
+    func testALongPressOnAnEarlierSeasonsTabMarksThatSeasonNotTheLast() {
+        // The Quiet Meridian: two seasons, the first watched, the second under way and on top.
+        let app = launch(["-open", "watchmymedia://shows/101"])
+        let resume = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Resume")).firstMatch
+        XCTAssertTrue(resume.waitUntilExists(timeout: 15), "the show's page is open")
+        XCTAssertTrue(focused(resume))
+        remote.press(.down)
+        let second = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Season 2")).firstMatch
+        XCTAssertTrue(focused(second), "Down reaches the season on top")
+        // The button at the tabs' end names the season it marks.
+        XCTAssertTrue(app.buttons["Mark Season 2 watched"].waitUntilExists(timeout: 5))
+        remote.press(.left)
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Season 1")).firstMatch
+        XCTAssertTrue(focused(first), "Left reaches Season 1, which focus chooses")
+        XCTAssertTrue(app.buttons["Mark Season 1 unwatched"].waitUntilExists(timeout: 5), "the button follows the chosen season")
+        snap("tv-season-tab-hint")
+        remote.press(.select, forDuration: 1.5)
+        // The menu's items are not buttons to XCUI; the button at the tabs' end has the same words.
+        let mark = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType != %d", "Mark Season 1 unwatched", XCUIElement.ElementType.button.rawValue)).firstMatch
+        XCTAssertTrue(mark.waitUntilExists(timeout: 5), "a long press on Season 1 offers its mark")
+        snap("tv-season-menu")
+        remote.press(.select)
+        XCTAssertTrue(mark.waitUntilGone(timeout: 5), "choosing closes the menu")
+        XCTAssertTrue(app.buttons["Mark Season 1 watched"].waitUntilExists(timeout: 10), "Season 1 is marked unwatched")
+        XCTAssertTrue(focused(first), "and focus is still on Season 1's tab")
+        snap("tv-season-marked")
+    }
+
+    @MainActor
     func testDeletingAsksFullScreenWithFocusOnCancel() {
         let app = launch(["-open", "watchmymedia://shows/100?season=3&episode=100037"])
         let play = app.buttons["Play · 52 min"]
@@ -112,8 +150,8 @@ final class RemoteTests: XCTestCase {
         let delete = app.buttons["episode-delete"]
         XCTAssertTrue(delete.waitUntilExists(timeout: 5), "More offers Delete episode…")
         XCTAssertEqual(delete.label, "Delete episode…")
-        // The show's group moved to About the show.
-        XCTAssertFalse(app.descendants(matching: .any)["Mark Season 3 watched"].exists)
+        // The show's group moved to About the show; the season's own button is under the panel, out of reach.
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label == %@ AND isEnabled == true", "Mark Season 3 watched")).firstMatch.exists)
         XCTAssertFalse(app.descendants(matching: .any)["Cast & details"].exists)
         for _ in 0..<10 where !delete.hasFocus { remote.press(.down) }
         remote.press(.select)
