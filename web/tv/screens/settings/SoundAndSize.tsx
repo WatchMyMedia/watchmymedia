@@ -24,8 +24,12 @@ const id = (row: string) => paneRowId('languages', row)
 const soundKey = (setting: SoundSetting) => `sound/${setting}`
 const CONTEXT = 'Audio & subtitles · your account'
 
-/** The line every preview shows on the TV, as Playback's did. */
-export const TV_PREVIEW_LINE = 'Who moved the markers, Maren?'
+/**
+ * The line every preview shows on the TV. Short enough to take two lines at
+ * most in the panel at Largest (72 px), so the preview and the sizes above it
+ * fit the panel's height.
+ */
+export const TV_PREVIEW_LINE = 'Who moved the markers?'
 
 /** Sound: the two settings, after the audio languages. */
 export function SoundSection({ prefs, saves }: { prefs: Preferences; saves: Saves }) {

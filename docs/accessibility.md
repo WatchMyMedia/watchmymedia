@@ -61,7 +61,7 @@ Subtitle size is Smaller, Normal, Larger or Largest, for the subtitles each app 
 |---|---|
 | iPhone, iPad and Apple TV | The device's own caption size and style (Accessibility › Subtitles & Captioning in the device's Settings), which the other steps scale |
 | Android phones and tablets | The device's own caption size and style when captions are on in Android's settings, which the other steps scale |
-| Android TV, and Samsung and LG TVs | A size made for reading across the room |
+| Android TV, and Samsung and LG TVs | A size made for reading across the room, the same on both: Normal is about 4.4% of the picture's height |
 | Web app and Cast | A size in proportion to the picture, so it looks the same in a window and full screen |
 
 Subtitles with their own styles (ASS) and subtitles that are part of the picture (image
