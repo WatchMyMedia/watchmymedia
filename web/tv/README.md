@@ -79,8 +79,8 @@ The screens:
   eight-poster grid and the A–Z strip; See all and list pages.
 - The movie page (versions, tracks, cast, the collection and More like this,
   Report a problem) and the one show page (the episode on top and its
-  versions, season tabs, missing episodes with requests, Notify me, Delete
-  episode for admins); YouTube
+  versions, season tabs with each season's choices on Hold OK, missing
+  episodes with requests, Notify me, Delete episode for admins); YouTube
   trailers inside the app.
 - The player for files, recordings and trailer files: the controls, held
   seeking with thumbnails, Skip, the Next episode card, Still watching, the

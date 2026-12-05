@@ -42,7 +42,11 @@ export function useRowCards(row: ScreenRow, base: Omit<RowContext, 'now'>): { ca
 
 export type FocusHintWords = { ok?: string; hold?: string }
 
-/** What OK and Hold OK do on the element that has focus under `root`, from its `data-hint` and `data-hold`. */
+/**
+ * What OK and Hold OK do on the element that has focus under `root`, from
+ * its `data-hint` and `data-hold`, followed as they change while it keeps
+ * focus (a show page's season tab offers its choices once its season is in).
+ */
 export function useFocusHint(root: RefObject<HTMLElement | null>): FocusHintWords {
   const [words, setWords] = useState<FocusHintWords>({})
   useEffect(() => {
@@ -54,11 +58,14 @@ export function useFocusHint(root: RefObject<HTMLElement | null>): FocusHintWord
       setWords((w) => (w.ok === next.ok && w.hold === next.hold ? w : next))
     }
     const onOut = (e: Event) => { if (!el.contains((e as FocusEvent).relatedTarget as Node | null)) setWords({}) }
+    const again = () => { if (document.activeElement && el.contains(document.activeElement)) onIn({ target: document.activeElement } as unknown as Event) }
     // Focus may have come before this listened (the shell puts it back as the screen draws).
-    if (document.activeElement && el.contains(document.activeElement)) onIn({ target: document.activeElement } as unknown as Event)
+    again()
     el.addEventListener('focusin', onIn)
     el.addEventListener('focusout', onOut)
-    return () => { el.removeEventListener('focusin', onIn); el.removeEventListener('focusout', onOut) }
+    const changed = new MutationObserver(again)
+    changed.observe(el, { subtree: true, attributes: true, attributeFilter: ['data-hint', 'data-hold'] })
+    return () => { el.removeEventListener('focusin', onIn); el.removeEventListener('focusout', onOut); changed.disconnect() }
   }, [root])
   return words
 }
