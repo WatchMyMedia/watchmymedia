@@ -58,15 +58,19 @@ import media.watchmy.client.ui.components.WmmIcons
 
 /**
  * Under the season's row, the name of what is below ("About Harbor Lights")
- * with a chevron, in sight before ▼ goes there, and what OK does on an
- * episode while the row has focus.
+ * with a chevron, in sight before ▼ goes there; what OK does on an episode
+ * while the row has focus, and what Hold OK does on a season tab while the
+ * tabs have it ([holdHint]: "Mark Season 1 unwatched").
  */
 @Composable
-internal fun AboutPeek(show: ShowDetail, rowFocused: Boolean, modifier: Modifier = Modifier) {
+internal fun AboutPeek(show: ShowDetail, rowFocused: Boolean, holdHint: String?, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().padding(start = ContentStart, end = ContentEnd), verticalAlignment = Alignment.CenterVertically) {
         Icon(WmmIcons.Expand, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(28.dp))
         Text("About ${show.title}", style = TvType.Second, color = WmmColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp).weight(1f))
-        if (rowFocused) HintBar(listOf(KeyHint(RemoteKey.Ok, "Up to Play")))
+        when {
+            rowFocused -> HintBar(listOf(KeyHint(RemoteKey.Ok, "Up to Play")))
+            holdHint != null -> HintBar(listOf(KeyHint(RemoteKey.HoldOk, holdHint)))
+        }
     }
 }
 
