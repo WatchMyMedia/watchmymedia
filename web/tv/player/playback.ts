@@ -917,7 +917,7 @@ export class FilePlayback {
     const produced = Math.max(this.ctx.player.position(), v.playerDurationMs)
     if (whole || (local >= 0 && local <= produced + EVENT_SEEK_SLACK_MS)) {
       const seek = ++v.seeks
-      void this.ctx.player.seek(local).then(() => v.meter.settled(), (error: unknown) => this.seekFailed(v, seek, target, error))
+      void this.ctx.player.seek(local).then(() => v.meter.settled(this.clock.now()), (error: unknown) => this.seekFailed(v, seek, target, error))
       this.refresh(0)
     } else this.reload(v, { seekMs: target })
   }

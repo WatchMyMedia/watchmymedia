@@ -224,7 +224,9 @@ The server can also pick the quality for the viewer. A play at Automatic starts 
 network, and elsewhere at the step the device last measured from that address (the original
 when it has measured nothing). When the player stalls, starts too slowly or its buffer drains,
 it is told to drop to the highest step its connection carries (4K · 20, 1080p · 8, 720p · 4,
-480p · 2 or 360p · 1 Mbps) and reloads where it was. Existing players only go down within a
+480p · 2 or 360p · 1 Mbps) and reloads where it was. The buffering a seek brings is not a
+stall: the players leave it out of their count, and the server leaves out a count that rose
+while the player was seeking. Existing players only go down within a
 play; the next play starts from the newest measurement. From API level 24, a player can opt in
 to cautious recovery using the age of its own completed media transfers. The server asks for
 at least a minute of fresh evidence, a healthy buffer, three minutes since the last switch,

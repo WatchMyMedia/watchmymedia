@@ -126,6 +126,16 @@ export function waitingAtJoint(buffered: Ranges, t: number): boolean {
 }
 
 /**
+ * How long after a seek or a resume lands its buffering is still its own.
+ * Samsung's player says buffering again a moment after a seek has landed
+ * (50 ms after, on a 2024 TV, for half a second), and LG's video says it
+ * just after its seek is set going; counted, a few quick seeks were enough
+ * for Automatic to step down. The Android and Apple apps allow the same
+ * second.
+ */
+const SEEK_GRACE_MS = 1_000
+
+/**
  * Counts a player's stalls for the heartbeat:
  * buffering after the stream's first frame that no seek, reload or resume
  * caused, and the time they took; and, once, how long the first stream took
@@ -139,6 +149,8 @@ export class StallMeter {
   private played = false
   // A seek or a resume is under way: the buffering it brings is not a stall.
   private excused = false
+  // Until then, buffering is still that of a seek or resume that has landed.
+  private graceUntil = 0
   private askedAt: number | undefined
   private startupMs = 0
   private startupSent = false
@@ -149,7 +161,7 @@ export class StallMeter {
    */
   asked(now: number) {
     if (this.askedAt === undefined && !this.played && !this.startupMs) this.askedAt = now
-    this.stalls = this.stallMs = this.stallSince = this.stallEnded = 0
+    this.stalls = this.stallMs = this.stallSince = this.stallEnded = this.graceUntil = 0
     this.played = this.excused = false
   }
 
@@ -164,7 +176,7 @@ export class StallMeter {
       this.stallEnded = now
     }
     this.stallSince = 0
-    this.excused = false
+    this.endExcuse(now)
     if (!this.played && this.askedAt !== undefined && !this.startupMs) this.startupMs = Math.max(1, now - this.askedAt)
     this.askedAt = undefined
     this.played = true
@@ -177,6 +189,8 @@ export class StallMeter {
    */
   waiting(now: number): boolean {
     if (!this.played || this.excused || this.stallSince) return false
+    // Still the seek's: so is the rest of it, and a second after it lands.
+    if (now < this.graceUntil) { this.excused = true; return false }
     this.stallSince = now
     if (this.stallEnded && now - this.stallEnded < 1000) return false
     this.stalls++
@@ -190,10 +204,16 @@ export class StallMeter {
 
   /**
    * A seek finished with enough to play on. A seek inside the buffer may
-   * bring no buffering and so no new "playing"; buffering from here is a stall.
+   * bring no buffering and so no new "playing"; buffering from a second on
+   * is a stall.
    */
-  settled() {
-    if (this.played) this.excused = false
+  settled(now: number) {
+    if (this.played) this.endExcuse(now)
+  }
+
+  private endExcuse(now: number) {
+    if (this.excused) this.graceUntil = now + SEEK_GRACE_MS
+    this.excused = false
   }
 
   paused(now: number) {

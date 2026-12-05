@@ -1281,7 +1281,7 @@ pm.addEventListener(cast.framework.events.EventType.PLAYING, () => {
 pm.addEventListener([cast.framework.events.EventType.SEEKING, cast.framework.events.EventType.PLAY], () => play?.meter.excuse())
 pm.addEventListener(cast.framework.events.EventType.SEEKED, () => {
   if (!play) return
-  if (pm.getPlayerState() === M.PlayerState.PLAYING) play.meter.settled()
+  if (pm.getPlayerState() === M.PlayerState.PLAYING) play.meter.settled(Date.now())
   // The next tick saves where it landed (beatDue).
   play.seekLanded = true
 })

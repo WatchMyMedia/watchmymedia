@@ -234,6 +234,35 @@ describe('AVPlay tracks, live streams and backgrounding', () => {
     expect(f.updates.at(-1)).toEqual({ positionMs: 20_800, state: 'playing' })
   })
 
+  it('says a seek’s buffering once, as one seek, even when it lands past the frame and seeks again', async () => {
+    const f = fixture({ keyframeMs: 10_400 })
+    await opened(f)
+    f.listener().onbufferingcomplete()
+    f.updates.length = 0
+    const seeking = f.player.seek(11_000)
+    await flush()
+    // AVPlay buffers after each seekTo, and comes out of it before the second.
+    f.listener().onbufferingstart(); f.listener().onbufferingcomplete(); f.sought()
+    await flush()
+    f.listener().onbufferingstart(); f.listener().onbufferingcomplete(); f.sought()
+    await seeking
+    expect(vi.mocked(f.api.seekTo).mock.calls.map(([ms]) => ms)).toEqual([11_000, 10_300])
+    expect(f.updates.filter((u) => u.state)).toEqual([{ state: 'buffering' }, { positionMs: 10_400, state: 'playing' }])
+    // Buffering after the seek has landed is the player's again.
+    f.listener().onbufferingstart()
+    expect(f.updates.at(-1)).toEqual({ state: 'buffering' })
+  })
+
+  it('ends a seek that failed, so later buffering is said again', async () => {
+    const f = fixture()
+    await opened(f)
+    vi.mocked(f.api.seekTo).mockImplementationOnce((_ms, _ok, fail) => { fail('PLAYER_ERROR_INVALID_STATE') })
+    await expect(f.player.seek(30_000)).rejects.toBeInstanceOf(PlaybackFailure)
+    f.updates.length = 0
+    f.listener().onbufferingstart()
+    expect(f.updates).toEqual([{ state: 'buffering' }])
+  })
+
   it('classifies failures by code and status', () => {
     expect(failureOf('PLAYER_ERROR_NOT_SUPPORTED_FORMAT').kind).toBe('format')
     expect(failureOf('PLAYER_ERROR_GENEREIC').kind).toBe('network')

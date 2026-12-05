@@ -247,7 +247,11 @@ func NextStep(s AutoState, in AutoSample) (AutoState, *StepChange) {
 	// count, buffering after playing that no seek explains.
 	stalled := false
 	if in.Stalls >= 0 {
-		stalled = in.Stalls > s.stalls
+		// A count that went up in a beat that also saw a seek is the seek's
+		// own buffering, which a player may have counted: a TV app did for
+		// each of a run of quick seeks, and a link at four times the file's
+		// rate stepped down from Original.
+		stalled = in.Stalls > s.stalls && !seeked
 		s.stalls = in.Stalls
 	} else {
 		stalled = in.State == "buffering" && prevState == "playing" && !seeked

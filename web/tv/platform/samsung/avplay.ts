@@ -132,6 +132,16 @@ export class AVPlayPlayer implements Player {
   private live = false
   private lastPosition = 0
   private httpStatus?: number
+  /**
+   * A seek under way. AVPlay buffers after each seekTo, and a landing past
+   * the frame seeks once more, so one seek can bring two rounds of
+   * buffering. They are the seek's own: it says buffering as it starts and
+   * playing as it lands, and nothing between. A "playing" between the two
+   * would end the seek for the controller, which then counted the second
+   * round as a stall; a few quick seeks were enough for Automatic to give up
+   * the file for a conversion.
+   */
+  private seeking = false
   private listeners = new Set<PlayerListener>()
 
   constructor(private api: AVPlayAPI, private options: { timeoutMs?: number; width?: number; height?: number } = {}) {}
@@ -174,8 +184,8 @@ export class AVPlayPlayer implements Player {
   private listenNative(generation: number) {
     const emit = (update: PlayerUpdate) => this.emit(generation, update)
     this.api.setListener({
-      onbufferingstart: () => emit({ state: 'buffering' }),
-      onbufferingcomplete: () => { if (this.started) emit({ state: this.paused ? 'paused' : 'playing' }) },
+      onbufferingstart: () => { if (!this.seeking) emit({ state: 'buffering' }) },
+      onbufferingcomplete: () => { if (this.started && !this.seeking) emit({ state: this.paused ? 'paused' : 'playing' }) },
       oncurrentplaytime: (time) => emit({ positionMs: time }),
       onstreamcompleted: () => emit({ state: 'ended' }),
       onevent: (type, data) => {
@@ -242,8 +252,12 @@ export class AVPlayPlayer implements Player {
     return this.serial(async () => {
       if (generation !== this.generation || !this.started || seek !== this.seeks) return
       let landedMs = Math.round(Math.max(0, ms))
-      if (this.live) await this.callback((ok, fail) => this.api.seekTo(landedMs, ok, fail))
-      else landedMs = await this.land(generation, ms)
+      this.seeking = true
+      this.emit(generation, { state: 'buffering' })
+      try {
+        if (this.live) await this.callback((ok, fail) => this.api.seekTo(landedMs, ok, fail))
+        else landedMs = await this.land(generation, ms)
+      } finally { this.seeking = false }
       this.emit(generation, { positionMs: landedMs, state: this.paused ? 'paused' : 'playing' })
     })
   }
