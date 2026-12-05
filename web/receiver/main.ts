@@ -747,7 +747,8 @@ type LivePlay = {
   quality: LiveQuality
   automaticEnabled: boolean
   transfer: TransferMeter
-  stalls: number
+  /** Rebuffers for Automatic: a seek, Go live and a resume bring buffering of their own, which isn't one. */
+  stalls: StallMeter
   waiting: boolean
   played: boolean
   handledGeneration: number
@@ -895,7 +896,7 @@ async function prepareLive(req: framework.messages.LoadRequestData, load: LoadDa
     const automaticEnabled = level >= 26 && !!caps?.data?.automatic && castRecoveryAvailable(level)
     const controller = new LiveTVController(castLiveTransport(api, load.device?.name || 'Chromecast', { profile: level >= 25, automatic: automaticEnabled, adaptive: level >= ADAPTIVE_LEVEL }))
     l = { load, serverKey, base, api, credential, controller, unsubscribe: () => {}, channelId: want.channelId,
-      quality: '1080', automaticEnabled, transfer: new TransferMeter(), stalls: 0, waiting: false, played: false,
+      quality: '1080', automaticEnabled, transfer: new TransferMeter(), stalls: new StallMeter(), waiting: false, played: false,
       handledGeneration: 0, channels: [], pauseSeconds: 300, bannerUntil: 0, lastBeat: 0, loaded: false }
     if (caps?.data?.pauseSeconds) l.pauseSeconds = caps.data.pauseSeconds
     const self = l
@@ -911,7 +912,7 @@ async function prepareLive(req: framework.messages.LoadRequestData, load: LoadDa
   l.pausedAt = undefined
   l.loaded = false
   l.transfer.reset()
-  l.stalls = 0
+  l.stalls = new StallMeter()
   l.waiting = false
   l.played = false
   l.handledGeneration = 0
@@ -981,7 +982,7 @@ function reportLivePlayback(l: LivePlay) {
     state: l.pausedAt !== undefined ? 'paused' : l.waiting ? 'buffering' : 'playing',
     ...currentRendition(session.directive ? session.directive.adaptive : session.adaptive),
     ...(video ? { bufferedMs: Math.round(bufferedAhead(video.buffered, video.currentTime) * 1000) } : {}),
-    throughputBps: transfer?.throughputBps, throughputAgeMs: transfer?.throughputAgeMs, stalls: l.stalls,
+    throughputBps: transfer?.throughputBps, throughputAgeMs: transfer?.throughputAgeMs, stalls: l.stalls.report(Date.now()).stalls,
   })
 }
 
@@ -1215,16 +1216,20 @@ for (const [type, state] of [
       // A pause keeps the tuner for the server's allowance; it says so.
       l.pausedAt = state === 'paused' ? (l.pausedAt ?? Date.now()) : undefined
       l.controller.setPaused(id, state === 'paused')
+      if (state === 'paused') l.stalls.paused(Date.now())
       if (state === 'playing') {
         l.played = true
         l.waiting = false
+        l.stalls.playing(Date.now())
         const generation = l.switchGeneration
         if (generation) {
           const confirm = () => {
             if (live !== l || l.switchGeneration !== generation) return
             l.switchGeneration = undefined
             l.switchURL = undefined
-            l.stalls = 0
+            // The new output counts afresh, already playing.
+            l.stalls = new StallMeter()
+            l.stalls.playing(Date.now())
             void l.controller.settleOutput(id, generation, false)
           }
           const video = mediaElement()
@@ -1253,7 +1258,8 @@ pm.addEventListener(cast.framework.events.EventType.BUFFERING, (e) => {
   const l = live
   if (l?.automaticEnabled && l.loaded) {
     const buffering = (e as framework.events.BufferingEvent).isBuffering
-    if (buffering && l.played && !l.waiting) l.stalls++
+    if (buffering) l.stalls.waiting(Date.now())
+    else if (l.pausedAt === undefined) l.stalls.playing(Date.now())
     l.waiting = buffering
     if (buffering) { reportLivePlayback(l); void l.controller.poll(true) }
   }
@@ -1278,8 +1284,12 @@ pm.addEventListener(cast.framework.events.EventType.PLAYING, () => {
   play.meter.playing(Date.now())
   play.sampled = true
 })
-pm.addEventListener([cast.framework.events.EventType.SEEKING, cast.framework.events.EventType.PLAY], () => play?.meter.excuse())
+pm.addEventListener([cast.framework.events.EventType.SEEKING, cast.framework.events.EventType.PLAY], () => {
+  play?.meter.excuse()
+  live?.stalls.excuse()
+})
 pm.addEventListener(cast.framework.events.EventType.SEEKED, () => {
+  if (live && pm.getPlayerState() === M.PlayerState.PLAYING) live.stalls.settled(Date.now())
   if (!play) return
   if (pm.getPlayerState() === M.PlayerState.PLAYING) play.meter.settled(Date.now())
   // The next tick saves where it landed (beatDue).
