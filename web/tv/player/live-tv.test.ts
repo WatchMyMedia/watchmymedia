@@ -265,6 +265,25 @@ describe('Automatic', () => {
     expect(h.live.snapshot().autoStep).toBe('1080p')
   })
 
+  it('counts a rebuffer, but not the buffering Go live or a resume brings', async () => {
+    const h = harness({ caps: { automatic: true }, view: (s) => ({ ...s, automatic: true }) })
+    h.live.setQuality('auto')
+    await tuned(h)
+    h.player.window = { startMs: 0, endMs: 60_000 }
+    h.player.positionMs = 20_000
+    await h.run(5000)
+    const stalls = () => h.beats().map((b) => b.body?.stalls).filter((n) => n !== undefined).at(-1)
+    h.live.goLive(); h.player.emit({ state: 'buffering' }); await h.run(2000)
+    h.player.emit({ state: 'playing' }); await h.run(5000)
+    h.live.pause(); await h.run(5000)
+    h.live.resume(); h.player.emit({ state: 'buffering' }); await h.run(1000)
+    h.player.emit({ state: 'playing' }); await h.run(10_000)
+    expect(stalls()).toBe(0)
+    h.player.emit({ state: 'buffering' }); await h.run(1000)
+    h.player.emit({ state: 'playing' }); await h.run(10_000)
+    expect(stalls()).toBe(1)
+  })
+
   it('reports a failed output and reopens the one before', async () => {
     let n = 0
     const directive = { generation: 3, url: '/api/live-tv/sessions/live-1/g3.m3u8', from: '1080', to: '720', mode: 'video', modeReason: '', reason: '' }

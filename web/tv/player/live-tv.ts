@@ -2,6 +2,7 @@ import type { LiveProfile, LiveQuality } from '../../src/api/liveTV'
 import { LIVE_QUALITIES, liveFailure, nextLiveChannel, liveViewingPrompt, pauseExpired } from '../../src/lib/liveTV'
 import { takeoverWords } from '../../src/lib/liveRecordings'
 import { LiveTVController, type LiveState, type LiveTransport } from '../../src/lib/liveTVController'
+import { StallMeter } from '../../src/lib/play/rules'
 import { withRequestTimeout } from '../../src/lib/requestTimeout'
 import { call, reasonOf, type LiveCapabilities, type LiveChannel, type LiveSession, type PlayerApi } from './api'
 import type { Player, PlayerFailure, PlayerUpdate } from './player'
@@ -159,8 +160,8 @@ export class LivePlayback {
   private playerPaused = false
   private pausedAt?: number
   private everPlayed = false
-  private waiting = false
-  private stalls = 0
+  // Rebuffers for Automatic: Go live and a resume bring buffering of their own, which isn't one.
+  private stalls = new StallMeter()
   private dismissedTakeover = ''
   private note?: { text: string; until: number }
   private suspendedChannel?: string
@@ -250,7 +251,7 @@ export class LivePlayback {
     const window = this.ctx.player.liveWindow()
     const position = this.ctx.player.position()
     if (held >= (session.bufferSeconds || this.capabilities?.bufferSeconds || 60) * 1000 || (window && pauseExpired(position, window.startMs, window.endMs))) {
-      void this.ctx.player.seekToLiveEdge().catch(() => undefined)
+      this.seekToLiveEdge()
       this.showNote('Your pause passed the buffer. Resuming at live.')
     }
     this.pausedAt = undefined
@@ -262,12 +263,17 @@ export class LivePlayback {
 
   togglePause() { if (this.playerPaused) this.resume(); else this.pause() }
 
+  private seekToLiveEdge() {
+    this.stalls.excuse()
+    void this.ctx.player.seekToLiveEdge().then(() => this.stalls.settled(this.clock.now()), () => undefined)
+  }
+
   goLive() {
     this.noteInput()
     const live = this.controller.getSnapshot()
     if (live.phase === 'ended' || live.phase === 'error') { this.retry(); return }
     if (live.phase !== 'playing' || !live.session) return
-    void this.ctx.player.seekToLiveEdge().catch(() => undefined)
+    this.seekToLiveEdge()
     if (this.playerPaused) {
       this.playerPaused = false
       this.pausedAt = undefined
@@ -415,8 +421,7 @@ export class LivePlayback {
     this.playerPaused = false
     this.pausedAt = undefined
     this.everPlayed = false
-    this.waiting = false
-    this.stalls = 0
+    this.stalls = new StallMeter()
   }
 
   /** The controller's state changed: put its session on the player, or take it off. */
@@ -460,7 +465,7 @@ export class LivePlayback {
     if (!session || this.loaded?.session !== session.id) return
     if (u.state === 'playing') {
       this.everPlayed = true
-      this.waiting = false
+      this.stalls.playing(this.clock.now())
       this.playerPaused = false
       const pending = this.pendingSwitch
       if (pending?.session === session.id) {
@@ -470,11 +475,11 @@ export class LivePlayback {
       this.controller.setPaused(session.id, false)
       this.measure(session.id, 'playing')
     } else if (u.state === 'buffering') {
-      if (this.everPlayed && !this.waiting) this.stalls++
-      this.waiting = true
+      this.stalls.waiting(this.clock.now())
       this.measure(session.id, 'buffering')
     } else if (u.state === 'paused') {
       this.playerPaused = true
+      this.stalls.paused(this.clock.now())
       this.controller.setPaused(session.id, true)
       this.measure(session.id, 'paused')
     } else if (u.state === 'error' || u.state === 'ended') {
@@ -486,7 +491,7 @@ export class LivePlayback {
 
   private measure(id: string, state: 'playing' | 'paused' | 'buffering') {
     // What the TV knows truthfully: its state and its rebuffers. AVPlay gives no transfer timing.
-    this.controller.reportPlayback(id, { state, stalls: this.stalls })
+    this.controller.reportPlayback(id, { state, stalls: this.stalls.report(this.clock.now()).stalls })
   }
 
   /**
