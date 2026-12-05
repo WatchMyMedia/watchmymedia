@@ -41,13 +41,15 @@ function Row({ row, autoFocus }: { row: MoreRow; autoFocus: boolean }) {
 /**
  * More, from the right: the title's other actions as rows, focus on the
  * first or on the one a panel was opened from. Rows that delete or replace
- * come last, under a line.
+ * come last, under a line. `heading` names a part of the title the rows are
+ * for in More's place (a show's season, from Hold OK on its tab), with the
+ * title the line under it.
  */
-export function MorePanelRows({ title, rows, start, onClose }: { title: string; rows: MoreRow[]; start?: string; onClose(): void }) {
+export function MorePanelRows({ title, rows, start, heading, onClose }: { title: string; rows: MoreRow[]; start?: string; heading?: string; onClose(): void }) {
   const plain = rows.filter((r) => !r.danger), danger = rows.filter((r) => r.danger)
   const first = rows.some((r) => r.id === start) ? start : rows[0]?.id
-  return <SidePanel title="More" sub={title} onClose={onClose}>
-    <div role="menu" aria-label={`More for ${title}`} className="dt-rows">
+  return <SidePanel title={heading ?? 'More'} sub={title} onClose={onClose}>
+    <div role="menu" aria-label={`More for ${heading ?? title}`} className="dt-rows">
       {plain.map((r) => <Row key={r.id} row={r} autoFocus={r.id === first}/>)}
       {danger.length > 0 && plain.length > 0 && <PanelLine/>}
       {danger.map((r) => <Row key={r.id} row={r} autoFocus={r.id === first}/>)}

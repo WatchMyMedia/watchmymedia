@@ -177,10 +177,69 @@ export function seasonLine(here: Pick<Season, 'episodeCount' | 'availableCount' 
   return next ? `${base}${SEP}${cardCode(next)} airs ${dayWords(next.airDate, today)}` : base
 }
 
-/** Mark season watched, or "Season watched" once every episode of it on disk is (pressing it unmarks); none without episodes on disk. */
-export function seasonMark(here: Pick<Season, 'availableCount' | 'watchedCount'>): { label: string; watched: boolean } | undefined {
+/** "Mark Season 1 watched", "Mark Specials unwatched": marking a season, named for it; `watched` is what it marks it. */
+export const markSeasonLabel = (n: number, watched: boolean) => `Mark ${seasonName(n)} ${watched ? 'watched' : 'unwatched'}`
+
+/** "Request season 2", "Request specials": the season's Request. */
+export const requestSeasonLabel = (n: number) => `Request ${seasonName(n).toLowerCase()}`
+
+/**
+ * The button at the end of the tabs, named for the season on screen, which
+ * it acts on: "Mark Season 2 watched", or "Season 2 watched" once every
+ * episode of it on disk is (pressing it unmarks); none without episodes on
+ * disk.
+ */
+export function seasonMark(here: Pick<Season, 'number' | 'availableCount' | 'watchedCount'>): { label: string; watched: boolean } | undefined {
   if (here.availableCount === 0) return undefined
-  return here.watchedCount >= here.availableCount ? { label: 'Season watched', watched: false } : { label: 'Mark season watched', watched: true }
+  return here.watchedCount >= here.availableCount ? { label: `${seasonName(here.number)} watched`, watched: false } : { label: markSeasonLabel(here.number, true), watched: true }
+}
+
+/** What Hold OK on a season tab offers, in this order. */
+export type SeasonChoice = 'mark' | 'request' | 'search' | 'monitor'
+
+/** What the season's buttons at the end of the tabs offer, and which season they act on. */
+export type SeasonOffer = {
+  /** The chosen tab: it changes at once as focus reaches a tab. */
+  chosen: number
+  /** The season on screen, which the buttons act on: until the chosen tab's episodes are in, the one before. */
+  shown: number
+  /** Mark the season watched, or unwatched (`watched` is what it marks it); none without episodes on disk. */
+  mark?: { watched: boolean }
+  /** With Show missing on, the season's own. */
+  actions?: { request: boolean; search: boolean; monitor: boolean }
+}
+
+/**
+ * Hold OK on `tab`: Mark Season N watched (or unwatched), then while
+ * missing episodes show its Request, Search now and Monitor, as the buttons
+ * at the end of the tabs offer them. Focus on a tab shows its season, so
+ * reaching those buttons from an earlier tab passes the later ones and
+ * shows the last season; Hold OK is how an earlier season is marked.
+ * Nothing until that tab's season is on screen, since the buttons act on
+ * the season on screen.
+ */
+export function seasonChoices(offer: SeasonOffer, tab: number): SeasonChoice[] {
+  if (tab !== offer.shown || offer.chosen !== offer.shown) return []
+  const a = offer.actions
+  const offered: [SeasonChoice, boolean | undefined][] = [['mark', !!offer.mark], ['request', a?.request], ['search', a?.search], ['monitor', a?.monitor]]
+  return offered.filter(([, on]) => on).map(([choice]) => choice)
+}
+
+/** A choice's words, the same as its button's: "Mark Season 1 unwatched", "Request season 4", "Search now", "Monitor". */
+export function seasonChoiceLabel(offer: SeasonOffer, choice: SeasonChoice): string {
+  switch (choice) {
+    case 'mark': return markSeasonLabel(offer.shown, offer.mark?.watched ?? true)
+    case 'request': return requestSeasonLabel(offer.shown)
+    case 'search': return 'Search now'
+    case 'monitor': return 'Monitor'
+  }
+}
+
+/** What the hint says Hold OK does on `tab`: its one choice ("Mark Season 1 unwatched"), "More for Season 4" for several, none for none. */
+export function seasonHoldHint(offer: SeasonOffer, tab: number): string | undefined {
+  const choices = seasonChoices(offer, tab)
+  if (choices.length === 0) return undefined
+  return choices.length === 1 ? seasonChoiceLabel(offer, choices[0]) : `More for ${seasonName(offer.shown)}`
 }
 
 /** Mark show watched, or "Show watched" once every season on disk is; none with nothing on disk. */

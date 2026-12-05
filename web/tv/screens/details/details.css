@@ -97,6 +97,9 @@
 .dt-ep__thumb { padding: 0 1rem; font-size: var(--t-label); font-weight: 500; color: var(--muted); text-align: center; }
 .dt-about-cue { position: absolute; right: var(--safe-x); bottom: var(--safe-y); display: flex; align-items: center; gap: .75rem; font-size: var(--t-small); color: var(--muted); pointer-events: none; }
 .dt-about-cue svg { width: 1.375rem; height: 1.375rem; }
+/* What Hold OK does on the season tab with focus, before About's cue on the same line. */
+.dt-hold-hint { display: flex; align-items: center; gap: .75rem; margin-right: 2.25rem; color: var(--text-3); white-space: nowrap; }
+.dt-hold-hint[hidden] { display: none; }
 
 /* About the show, past the row: shown as focus reaches it. */
 .dt-about { position: relative; display: flex; flex-direction: column; align-items: flex-start; width: 73.75rem; margin-top: 7.5rem; transition: opacity 200ms ease-out; }

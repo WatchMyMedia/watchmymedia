@@ -3,7 +3,8 @@ import type { components } from '../../../src/api/schema'
 import { formatDate } from '../../../src/lib/format'
 import {
   abilities, arrivalOf, cardLine, dayWords, deleteWhere, replaceBody, replacedMessage, unansweredLines, episodeFacts, episodeKicker, episodeMore, episodePlay, episodeProgress, episodeTech, episodeVersions, missingOf, onTopFor,
-  playLabel, seasonActions, seasonLine, seasonMark, showFacts, showMark, showStatus, tabCount, topActions, zoneOffset, type Selection,
+  markSeasonLabel, playLabel, requestSeasonLabel, seasonActions, seasonChoiceLabel, seasonChoices, seasonHoldHint, seasonLine, seasonMark, showFacts, showMark, showStatus, tabCount, topActions, zoneOffset,
+  type SeasonOffer, type Selection,
 } from './showLabels'
 
 type Episode = components['schemas']['Episode']
@@ -165,10 +166,18 @@ describe('the season tabs', () => {
     expect(seasonLine(season(4, { availableCount: 0, episodeCount: 6 }), [], true, today)).toBe('6 episodes · none in the library')
   })
 
-  it('mark the season, or unmark it once all of it is watched', () => {
-    expect(seasonMark(season(3))).toEqual({ label: 'Mark season watched', watched: true })
-    expect(seasonMark(season(1, { availableCount: 10, watchedCount: 10 }))).toEqual({ label: 'Season watched', watched: false })
+  it('mark the season, or unmark it once all of it is watched, naming the season it acts on', () => {
+    expect(seasonMark(season(3))).toEqual({ label: 'Mark Season 3 watched', watched: true })
+    expect(seasonMark(season(1, { availableCount: 10, watchedCount: 10 }))).toEqual({ label: 'Season 1 watched', watched: false })
+    expect(seasonMark(season(0, { availableCount: 2, watchedCount: 0 }))).toEqual({ label: 'Mark Specials watched', watched: true })
     expect(seasonMark(season(4, { availableCount: 0 }))).toBeUndefined()
+  })
+
+  it('word marking and requesting a season', () => {
+    expect(markSeasonLabel(1, false)).toBe('Mark Season 1 unwatched')
+    expect(markSeasonLabel(0, true)).toBe('Mark Specials watched')
+    expect(requestSeasonLabel(4)).toBe('Request season 4')
+    expect(requestSeasonLabel(0)).toBe('Request specials')
   })
 
   it('offer the season’s request, and its search and monitor to admins', () => {
@@ -176,6 +185,69 @@ describe('the season tabs', () => {
     expect(seasonActions(season(3), eps, show(), abilities(true, admin), '2026-11-19')).toEqual({ request: true, requested: false, search: true, monitor: false })
     expect(seasonActions(season(4, { monitored: false }), eps, show(), abilities(false, member), '2026-11-19')).toEqual({ request: true, requested: false, search: false, monitor: false })
     expect(seasonActions(season(4, { monitored: false }), eps, show(), abilities(true, admin), '2026-11-19').monitor).toBe(true)
+  })
+})
+
+describe('Hold OK on a season tab', () => {
+  /** Season 1 on screen and chosen, watched to the end: its mark unmarks it. */
+  const offer = (over: Partial<SeasonOffer> = {}): SeasonOffer => ({ chosen: 1, shown: 1, mark: { watched: false }, ...over })
+  const labels = (o: SeasonOffer, tab: number) => seasonChoices(o, tab).map((c) => seasonChoiceLabel(o, c))
+
+  it('offers the season on screen its mark, named for it, and the hint says so', () => {
+    expect(seasonChoices(offer(), 1)).toEqual(['mark'])
+    expect(seasonChoiceLabel(offer(), 'mark')).toBe('Mark Season 1 unwatched')
+    expect(seasonHoldHint(offer(), 1)).toBe('Mark Season 1 unwatched')
+    expect(seasonChoiceLabel(offer({ mark: { watched: true } }), 'mark')).toBe('Mark Season 1 watched')
+  })
+
+  it('offers nothing on a tab whose season is still on its way, since the buttons act on the one on screen', () => {
+    // Focus reached Season 2's tab and chose it; Season 1 stays on screen until Season 2's episodes are in.
+    const loading = offer({ chosen: 2, shown: 1 })
+    expect(seasonChoices(loading, 2)).toEqual([])
+    expect(seasonChoices(loading, 1)).toEqual([])
+    expect(seasonHoldHint(loading, 2)).toBeUndefined()
+  })
+
+  it('offers nothing on a tab other than the season on screen', () => {
+    expect(seasonChoices(offer({ chosen: 2, shown: 2 }), 1)).toEqual([])
+    expect(seasonHoldHint(offer({ chosen: 2, shown: 2 }), 1)).toBeUndefined()
+  })
+
+  it('follows the mark with the season’s Request, Search now and Monitor while missing episodes show', () => {
+    const missing = offer({ chosen: 4, shown: 4, mark: { watched: true }, actions: { request: true, search: true, monitor: true } })
+    expect(seasonChoices(missing, 4)).toEqual(['mark', 'request', 'search', 'monitor'])
+    expect(labels(missing, 4)).toEqual(['Mark Season 4 watched', 'Request season 4', 'Search now', 'Monitor'])
+    expect(seasonHoldHint(missing, 4)).toBe('More for Season 4')
+  })
+
+  it('offers only what the season has: no mark without episodes on disk, no Request once asked for', () => {
+    const none = offer({ chosen: 1, shown: 1, mark: undefined, actions: { request: false, search: true, monitor: true } })
+    expect(labels(none, 1)).toEqual(['Search now', 'Monitor'])
+    expect(seasonHoldHint(none, 1)).toBe('More for Season 1')
+    const specials = offer({ chosen: 0, shown: 0, mark: { watched: true }, actions: { request: false, search: false, monitor: false } })
+    expect(seasonHoldHint(specials, 0)).toBe('Mark Specials watched')
+  })
+
+  it('offers nothing for a season with nothing on disk and nothing to ask for, and has no hint', () => {
+    const empty = offer({ mark: undefined, actions: { request: false, search: false, monitor: false } })
+    expect(seasonChoices(empty, 1)).toEqual([])
+    expect(seasonHoldHint(empty, 1)).toBeUndefined()
+  })
+
+  it('marks Season 1 of a two-season show from its own tab, where the buttons at the end only reached Season 2', () => {
+    // Season 1 watched to the end, Season 2 under way and on screen.
+    const one = season(1, { availableCount: 7, watchedCount: 7 }), two = season(2, { availableCount: 7, watchedCount: 3 })
+    const onTwo: SeasonOffer = { chosen: 2, shown: 2, mark: seasonMark(two) }
+    expect(seasonMark(two)?.label).toBe('Mark Season 2 watched')
+    expect(seasonHoldHint(onTwo, 2)).toBe('Mark Season 2 watched')
+    // ◀ to Season 1: chosen at once, offering nothing until its episodes are in.
+    expect(seasonHoldHint({ ...onTwo, chosen: 1 }, 1)).toBeUndefined()
+    const onOne: SeasonOffer = { chosen: 1, shown: 1, mark: seasonMark(one) }
+    expect(seasonMark(one)?.label).toBe('Season 1 watched')
+    expect(seasonHoldHint(onOne, 1)).toBe('Mark Season 1 unwatched')
+    expect(seasonChoices(onOne, 1)).toEqual(['mark'])
+    // Choosing it sends the season's own mark: unwatched.
+    expect(onOne.mark?.watched).toBe(false)
   })
 })
 

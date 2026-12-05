@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fileOn, plansOn, seasonOn, showOn, showRelatedOn } from '../../session/sourceQueries'
@@ -35,13 +35,15 @@ import { ShowAbout } from './ShowAbout'
 import { DeleteEpisodeDialog, ReplaceDialog } from './ShowDialogs'
 import { ShowTop } from './ShowTop'
 import { AudioPanel, FileDetailsPanel, MorePanelRows, ReportPanel, VersionsPanel, type MoreRow } from './TitlePanels'
+import { useFocusHint } from '../browse/browseHooks'
+import { HintPill } from '../browse/Hints'
 import { planProfile } from './planProfile'
 import { alongButtons } from './pageKeys'
 import { nextEpisodeLine } from './titleWords'
 import { relatedPosterRows } from './relatedCards'
 import {
-  FOLLOW_LIMIT, abilities, arrivalOf, episodeKicker, episodeMore, episodePlay, episodeVersions, followRefused, missingOf, onTopFor, replacedMessage, seasonActions, seasonLine, seasonMark,
-  showMark, topActions, zoneOffset, type Zone,
+  FOLLOW_LIMIT, abilities, arrivalOf, episodeKicker, episodeMore, episodePlay, episodeVersions, followRefused, missingOf, onTopFor, replacedMessage, seasonActions, seasonChoiceLabel, seasonChoices, seasonLine, seasonMark,
+  seasonName, showMark, topActions, zoneOffset, type SeasonChoice, type SeasonOffer, type Zone,
 } from './showLabels'
 import { useWatchlistsOn } from '../watchlists/useWatchlistsOn'
 import './details.css'
@@ -60,7 +62,8 @@ const kept = new Map<number, { tab: number; pin?: Pin }>()
 /**
  * One page for a show, its seasons and its episodes, without the menu.
  * The episode on top with its picture filling the screen, Play focused
- * first; ▼ the season tabs, where focus changes the season at once; ▼ the
+ * first; ▼ the season tabs, where focus changes the season at once and
+ * Hold OK opens that season's choices (Mark Season 1 watched…); ▼ the
  * episode row, where the episode on top follows focus and OK goes back up
  * to Play; ▼ About the show and its cast; ▼ More like this. Return from
  * below the top comes back to it first, then leaves.
@@ -206,7 +209,7 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
   const search = useSearchMissing(show.id)
   const monitor = useMonitorEpisodes(show.id)
   const [searched, setSearched] = useState<string>()
-  const [dialog, setDialog] = useState<'more' | 'copies' | 'versions' | 'report' | 'tracks' | 'file' | 'replace' | 'delete' | { request: number[] }>()
+  const [dialog, setDialog] = useState<'more' | 'copies' | 'versions' | 'report' | 'tracks' | 'file' | 'replace' | 'delete' | { request: number[] } | { season: number }>()
   const [remembered, setRemembered] = useState<Record<string, ChosenCopy>>({})
   const [moreAt, setMoreAt] = useState<string>()
 
@@ -311,6 +314,8 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
   const sMark = own ? seasonMark(here) : undefined
   const target = (seasons: number[]): RequestTarget => ({ kind: 'tv', tmdbId: show.tmdbId, title: show.title, seasons })
   const searchKey = (episode?: number) => `${season.number}:${episode ?? 'all'}`
+  // The season's buttons and Hold OK on its tab act on the season on screen.
+  const offer: SeasonOffer = { chosen: tab, shown: season.number, mark: sMark, actions: seasonOwn }
 
   // Marks the episode on every server that has it, as the person sees one episode.
   const doMark = () => {
@@ -329,6 +334,21 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
     onSuccess: () => say({ title: `${show.managedBy ?? 'Sonarr'} now monitors ${season.number === 0 ? 'Specials' : `season ${season.number}`}` }),
     onError: (err) => fail('Couldn’t start monitoring', err),
   })
+  const doMarkSeason = (watched: boolean) => markSeason.mutate({ showId: show.id, number: season.number, watched }, {
+    onSuccess: () => say({ title: markedMessage(watched) }), onError: (err) => fail('Couldn’t change the watched marks', err),
+  })
+  // Hold OK on a season's tab: what its buttons do, each closing the panel, so focus goes back to the tab.
+  const holding = typeof dialog === 'object' && 'season' in dialog ? dialog.season : undefined
+  const choose = (choice: SeasonChoice) => {
+    setDialog(undefined)
+    if (choice === 'mark') doMarkSeason(offer.mark?.watched ?? true)
+    else if (choice === 'request') setDialog({ request: [season.number] })
+    else if (choice === 'search') doSearch()
+    else doMonitor()
+  }
+  const seasonRows: MoreRow[] = holding === undefined ? [] : seasonChoices(offer, holding).map((c) => ({ id: `season-choice/${c}`, label: seasonChoiceLabel(offer, c), onPress: () => choose(c) }))
+  // Its season went, or has nothing left to offer: the panel goes with it.
+  if (holding !== undefined && seasonRows.length === 0) setDialog(undefined)
   const doFollow = () => {
     const on = !show.following
     follow.mutate({ showId: show.id, tmdbId: show.tmdbId, follow: on }, {
@@ -371,11 +391,11 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
             onMonitor={doMonitor} onInbox={() => nav.push({ name: 'requests', inbox: true })}/>
         </div>
         <div className={`dt-seasons${topZone ? '' : ' dt-head--away'}`}>
-          <SeasonBar tabs={tabs} chosen={tab} showMissing={missingOn} line={missingOn ? seasonLine(here, season.episodes, missingOn, today) : nextEpisodeLine(season.episodes, today)} mark={sMark} marking={markSeason.isPending}
+          <SeasonBar tabs={tabs} chosen={tab} shown={season.number} showMissing={missingOn} line={missingOn ? seasonLine(here, season.episodes, missingOn, today) : nextEpisodeLine(season.episodes, today)} mark={sMark} marking={markSeason.isPending}
             actions={seasonOwn} searching={searched === searchKey()} start={!top.request && !top.search && !top.monitor && !top.inbox && !e.hasFile}
             // The switch goes with Show missing: focus goes to the chosen tab rather than nowhere.
-            onTab={pickTab} onShowMissing={(on) => { setShowMissing(on); if (!on) focus.restore([`tab/${tab}`, 'season/mark']) }} onRequest={() => setDialog({ request: [season.number] })} onSearch={() => doSearch()} onMonitor={doMonitor}
-            onMark={(watched) => markSeason.mutate({ showId: show.id, number: season.number, watched }, { onSuccess: () => say({ title: markedMessage(watched) }), onError: (err) => fail('Couldn’t change the watched marks', err) })}/>
+            onTab={pickTab} onHold={(n) => setDialog({ season: n })} onShowMissing={(on) => { setShowMissing(on); if (!on) focus.restore([`tab/${tab}`, 'season/mark']) }} onRequest={() => setDialog({ request: [season.number] })} onSearch={() => doSearch()} onMonitor={doMonitor}
+            onMark={doMarkSeason}/>
           <div data-zone="episodes">
             <EpisodeRow show={show.title} season={season.number} episodes={listed} onTopId={e.id} options={options.data} today={today} onPick={pick} onOk={toTop}/>
           </div>
@@ -387,10 +407,11 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
         {rows.map((row) => <RelatedSection key={row.id} row={row}/>)}
       </div>
     </div>
-    {topZone && <p className="dt-about-cue" aria-hidden="true"><Icon name="chev-down"/>About {show.title}</p>}
+    {topZone && <div className="dt-about-cue" aria-hidden="true"><HoldHint root={page}/><Icon name="chev-down"/>About {show.title}</div>}
     <NoticeBanner notice={notice}/>
 
     {dialog === 'more' && <MorePanelRows title={e.title || `Episode ${e.number}`} rows={moreItems} start={moreAt} onClose={closeDialog}/>}
+    {holding !== undefined && seasonRows.length > 0 && <MorePanelRows heading={seasonName(holding)} title={show.title} rows={seasonRows} onClose={closeDialog}/>}
     {dialog === 'versions' && <VersionsPanel title={e.title || `Episode ${e.number}`} versions={detailed} chosen={version?.id} planFor={planFor} onChoose={chooseVersion} onClose={backToMore}/>}
     {dialog === 'copies' && <CopiesPanel sub={`${show.title} · S${season.number} E${e.number}${e.title ? ` · ${e.title}` : ''}`} groups={epView.groups} note={epView.resumeNote}
       asking={others.asking} onChoose={chooseCopy} onClose={closeDialog}/>}
@@ -408,6 +429,12 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
       if (next) setState((s) => ({ ...s, pin: { season: season.number, episodeId: next.episode.id } }))
       say({ title: deletedLine(e.title || `Episode ${e.number}`, next?.which) })
     }}/>}
-    {typeof dialog === 'object' && <RequestDialog target={target(dialog.request)} onClose={(requested) => { closeDialog(); if (requested) void qc.invalidateQueries({ queryKey: ['show', show.id] }) }}/>}
+    {typeof dialog === 'object' && 'request' in dialog && <RequestDialog target={target(dialog.request)} onClose={(requested) => { closeDialog(); if (requested) void qc.invalidateQueries({ queryKey: ['show', show.id] }) }}/>}
   </div>
+}
+
+/** What Hold OK does on the season tab with focus, from its `data-hold` (the browsing screens' cards say theirs the same way); nothing elsewhere. */
+function HoldHint({ root }: { root: RefObject<HTMLElement | null> }) {
+  const words = useFocusHint(root)
+  return <HintPill words={words} className="dt-hold-hint"/>
 }
