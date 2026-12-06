@@ -523,7 +523,10 @@ has no bar, and plays from the start (`playLabel`: Play, not Resume). On the
 phone and tablet a Continue watching card's long press has Remove from
 Continue watching where the server can (level 34), and its note offers Undo
 (`HomeViewModel.undoHide`); on a next episode, Remove takes the show off the
-row until one of its episodes is played.
+row until one of its episodes is played. A card arriving in front of the
+first one, as the show just finished does with its next episode, shows at
+the row's start rather than off to the left (`KeepStart` on the phone's
+arranged rows); a row scrolled along keeps its place.
 
 - **Edit Home** (end of Home, and Settings › Home rows) and a
   library's **Edit rows**: a page on the phone, a dialog on the tablet.

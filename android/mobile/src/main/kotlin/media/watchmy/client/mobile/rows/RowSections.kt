@@ -23,6 +23,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
@@ -84,6 +86,33 @@ internal class RowActions(
     val onSetWatched: (WatchTarget, Boolean) -> Unit,
     val onHideContinue: ((ContinueItem) -> Unit)? = null,
 )
+
+/** A Continue watching card's key in its row; it carries the card's server, as two servers' ids can be the same. */
+private fun continueKey(item: ContinueItem) = "${item.where.serverId}:${item.fileId}"
+
+/** What [KeepStart] last saw first in its row. */
+private class FirstKey(var key: Any?)
+
+/**
+ * Keeps a row at its start when cards arrive in front of the first one while
+ * it is there, as when the show just finished comes back to the front of
+ * Continue watching with its next episode. A keyed lazy row otherwise keeps
+ * the card that was first in view, and the new ones wait off to the left. A
+ * row scrolled along keeps its place.
+ */
+@Composable
+internal fun LazyListState.KeepStart(firstKey: Any?) {
+    val seen = remember { FirstKey(firstKey) }
+    if (seen.key == firstKey) return
+    seen.key = firstKey
+    // Asked before the row measures its new cards, which it then lays out from the start.
+    stayAtStart()
+}
+
+/** Back at the start on the next layout if it is there now; read without observing, so nothing composes again as the row scrolls. */
+private fun LazyListState.stayAtStart() = Snapshot.withoutReadObservation {
+    if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) requestScrollToItem(0)
+}
 
 /**
  * A Continue watching card's long press, wherever it is drawn: Mark watched
@@ -170,6 +199,7 @@ internal fun ArrangedRow(
         row.style == RowStyle.Wide -> 10.dp
         else -> 12.dp
     }
+    if (row.style == RowStyle.Continue) state.KeepStart(row.continueItems.firstOrNull()?.let(::continueKey))
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ArrangedRowHeading(row, tablet, seeAll, edge, counter)
         LazyRow(state = state, flingBehavior = flingBehavior, contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(spacing)) {
@@ -178,7 +208,7 @@ internal fun ArrangedRow(
                 RowStyle.Poster -> itemsIndexed(row.items, key = { _, it -> "${it.where.serverId}${it.kind}${it.id}" }) { i, item -> PosterRowCard(item, library, tablet, actions, outlined = i == lead) }
                 RowStyle.Wide -> itemsIndexed(row.items, key = { _, it -> "${it.where.serverId}${it.kind}${it.id}" }) { i, item -> WideRowCard(item, library, tablet, actions, outlined = i == lead) }
                 RowStyle.Episode -> itemsIndexed(row.episodes, key = { _, it -> "${it.where.serverId}:${it.episodeId}" }) { i, ep -> EpisodeRowCard(ep, library, actions, outlined = i == lead) }
-                RowStyle.Continue -> itemsIndexed(row.continueItems, key = { _, it -> "${it.where.serverId}:${it.fileId}" }) { i, item ->
+                RowStyle.Continue -> itemsIndexed(row.continueItems, key = { _, it -> continueKey(it) }) { i, item ->
                     WideCard(
                         title = item.title,
                         subtitle = item.cardSubtitle,
