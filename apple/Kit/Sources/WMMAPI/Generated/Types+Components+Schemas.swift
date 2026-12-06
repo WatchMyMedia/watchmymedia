@@ -6652,6 +6652,10 @@ extension Components {
             public var renditionBitrate: Swift.Int64?
             /// - Remark: Generated from `#/components/schemas/LiveTVSessionView/renditionHeight`.
             public var renditionHeight: Swift.Int64?
+            /// API level 42: after a start that named the session being left in replaces, that session's ID while it keeps playing. It ends when the player first reads this session's media, or shortly after the tune timeout if the player never does; if this session fails, it plays on. Absent when the change ended it first, once it has ended, and on older servers.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LiveTVSessionView/replacing`.
+            public var replacing: Swift.String?
             /// - Remark: Generated from `#/components/schemas/LiveTVSessionView/startedAt`.
             public var startedAt: Foundation.Date
             /// starting, playing, stopping, stopped or failed. Unknown states are not playable.
@@ -6701,6 +6705,7 @@ extension Components {
             ///   - reason:
             ///   - renditionBitrate:
             ///   - renditionHeight:
+            ///   - replacing: API level 42: after a start that named the session being left in replaces, that session's ID while it keeps playing. It ends when the player first reads this session's media, or shortly after the tune timeout if the player never does; if this session fails, it plays on. Absent when the change ended it first, once it has ended, and on older servers.
             ///   - startedAt:
             ///   - state: starting, playing, stopping, stopped or failed. Unknown states are not playable.
             ///   - switchStatus: Why a live Automatic switch is waiting or failed.
@@ -6732,6 +6737,7 @@ extension Components {
                 reason: Swift.String? = nil,
                 renditionBitrate: Swift.Int64? = nil,
                 renditionHeight: Swift.Int64? = nil,
+                replacing: Swift.String? = nil,
                 startedAt: Foundation.Date,
                 state: Swift.String,
                 switchStatus: Swift.String? = nil,
@@ -6763,6 +6769,7 @@ extension Components {
                 self.reason = reason
                 self.renditionBitrate = renditionBitrate
                 self.renditionHeight = renditionHeight
+                self.replacing = replacing
                 self.startedAt = startedAt
                 self.state = state
                 self.switchStatus = switchStatus
@@ -6795,6 +6802,7 @@ extension Components {
                 case reason
                 case renditionBitrate
                 case renditionHeight
+                case replacing
                 case startedAt
                 case state
                 case switchStatus
@@ -6843,6 +6851,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVStartInputBody/quality`.
             public var quality: Components.Schemas.LiveTVStartInputBody.QualityPayload?
+            /// API level 42: the ID of this sign-in's session being left, to change channel in one request instead of stopping it first. When a tuner and a conversion are free the old session plays on until the player reads the new one (the reply's replacing names it); otherwise it ends before the new one starts. Someone else's session, or one that has ended, is ignored. Older servers ignore the field: below API level 42, stop the old session before starting.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LiveTVStartInputBody/replaces`.
+            public var replaces: Swift.String?
             /// Retry with the same ID to retrieve the same session for two minutes after it ends; use a new ID for a deliberate retry or channel change.
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVStartInputBody/requestId`.
@@ -6857,6 +6869,7 @@ extension Components {
             ///   - initialThroughputBps: A fresh measured link estimate for the first live output; zero starts at the usual 1080p cap.
             ///   - profile: Optional negotiated live HLS capabilities from API level 25; older clients omit it and retain H.264/AAC conversion.
             ///   - quality: Fixed output cap; defaults to 1080p. API-level-26 clients may opt into auto with a live profile and autoRecovery.
+            ///   - replaces: API level 42: the ID of this sign-in's session being left, to change channel in one request instead of stopping it first. When a tuner and a conversion are free the old session plays on until the player reads the new one (the reply's replacing names it); otherwise it ends before the new one starts. Someone else's session, or one that has ended, is ignored. Older servers ignore the field: below API level 42, stop the old session before starting.
             ///   - requestId: Retry with the same ID to retrieve the same session for two minutes after it ends; use a new ID for a deliberate retry or channel change.
             public init(
                 adaptive: Swift.Bool? = nil,
@@ -6866,6 +6879,7 @@ extension Components {
                 initialThroughputBps: Swift.Int64? = nil,
                 profile: Components.Schemas.LiveTVLiveProfile? = nil,
                 quality: Components.Schemas.LiveTVStartInputBody.QualityPayload? = nil,
+                replaces: Swift.String? = nil,
                 requestId: Swift.String
             ) {
                 self.adaptive = adaptive
@@ -6875,6 +6889,7 @@ extension Components {
                 self.initialThroughputBps = initialThroughputBps
                 self.profile = profile
                 self.quality = quality
+                self.replaces = replaces
                 self.requestId = requestId
             }
             public enum CodingKeys: String, CodingKey {
@@ -6885,6 +6900,7 @@ extension Components {
                 case initialThroughputBps
                 case profile
                 case quality
+                case replaces
                 case requestId
             }
         }
