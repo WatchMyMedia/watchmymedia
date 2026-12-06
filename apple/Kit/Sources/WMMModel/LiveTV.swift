@@ -97,9 +97,14 @@ public struct LiveSession: Hashable, Sendable, Identifiable {
     public var switchStatus: String?
     public var mode: String?
     public var modeReason: String?
+    /// After a change in one call (API level 42): the session being left,
+    /// while it plays on until the player reads this one. Nil when the
+    /// change ended it first, once it has ended, and on older servers.
+    public var replacing: String?
     public init(id: String, channel: LiveChannel, state: LiveSessionState, reason: String? = nil, quality: LiveQuality = .p1080, streamURL: URL? = nil, paused: Bool = false, pauseRemainingSeconds: Int = 300, bufferSeconds: Int = 60, takeover: LiveRecordingTakeover? = nil,
-                automatic: Bool = false, actualQuality: LiveQuality? = nil, actualOutput: String? = nil, outputGeneration: Int = 0, directive: LiveOutputDirective? = nil, switchStatus: String? = nil, mode: String? = nil, modeReason: String? = nil) {
-        self.takeover = takeover
+                automatic: Bool = false, actualQuality: LiveQuality? = nil, actualOutput: String? = nil, outputGeneration: Int = 0, directive: LiveOutputDirective? = nil, switchStatus: String? = nil, mode: String? = nil, modeReason: String? = nil,
+                replacing: String? = nil) {
+        self.takeover = takeover; self.replacing = replacing
         self.id = id; self.channel = channel; self.state = state; self.reason = reason; self.quality = quality
         self.streamURL = streamURL; self.paused = paused
         self.pauseRemainingSeconds = max(0, pauseRemainingSeconds); self.bufferSeconds = max(0, bufferSeconds)
@@ -136,6 +141,11 @@ public struct LiveMeasurement: Hashable, Sendable {
 public protocol LiveSessionGateway: Sendable {
     func start(channelID: String, quality: LiveQuality, requestID: String) async throws -> LiveSession
     func start(channelID: String, quality: LiveQuality, requestID: String, profile: PlaybackProfile?) async throws -> LiveSession
+    /// Whether a change is one start naming the session left (API level 42).
+    var changesInOneCall: Bool { get }
+    /// A change in one call: `replaces` is this sign-in's session being
+    /// left. Only where ``changesInOneCall``; elsewhere stop it first.
+    func start(channelID: String, quality: LiveQuality, requestID: String, profile: PlaybackProfile?, replaces: String?) async throws -> LiveSession
     func status(sessionID: String) async throws -> LiveSession
     func heartbeat(sessionID: String, paused: Bool, interacted: Bool) async throws -> LiveSession
     func heartbeat(sessionID: String, paused: Bool, interacted: Bool, measurement: LiveMeasurement?) async throws -> LiveSession
@@ -146,6 +156,10 @@ public protocol LiveSessionGateway: Sendable {
 extension LiveSessionGateway {
     public func start(channelID: String, quality: LiveQuality, requestID: String, profile: PlaybackProfile?) async throws -> LiveSession {
         try await start(channelID: channelID, quality: quality, requestID: requestID)
+    }
+    public var changesInOneCall: Bool { false }
+    public func start(channelID: String, quality: LiveQuality, requestID: String, profile: PlaybackProfile?, replaces: String?) async throws -> LiveSession {
+        try await start(channelID: channelID, quality: quality, requestID: requestID, profile: profile)
     }
     public func heartbeat(sessionID: String, paused: Bool, interacted: Bool, measurement: LiveMeasurement?) async throws -> LiveSession {
         try await heartbeat(sessionID: sessionID, paused: paused, interacted: interacted)

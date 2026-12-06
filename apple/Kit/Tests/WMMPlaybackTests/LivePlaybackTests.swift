@@ -42,6 +42,26 @@ private final class LiveGatewaySpy: LiveSessionGateway {
     var nextState: LiveSessionState = .playing
     var tokenExpiry = TestClock.wallStart.addingTimeInterval(24 * 3600)
     var tokens = 0
+    /// A server at API level 42: a change is one start naming the session left.
+    nonisolated(unsafe) var oneCall = false
+    /// With one call, a tuner and a conversion are free: the old session plays on.
+    var keepsOld = true
+    nonisolated var changesInOneCall: Bool { oneCall }
+    func start(channelID: String, quality: LiveQuality, requestID: String, profile: PlaybackProfile?, replaces: String?) async throws -> LiveSession {
+        guard let replaces else { return try await start(channelID: channelID, quality: quality, requestID: requestID, profile: profile) }
+        let named = sessions[replaces]
+        calls.append("change:\(named?.channel.id ?? "gone")")
+        // Of the session named and the one it replaces, the one on screen is kept if it plays.
+        var keep: String?
+        if let old = named?.replacing, sessions[old]?.state == .playing { keep = old }
+        else if named?.state == .playing { keep = replaces }
+        if !keepsOld { keep = nil }
+        for id in [replaces, named?.replacing].compactMap({ $0 }) where id != keep { sessions.removeValue(forKey: id) }
+        var session = try await start(channelID: channelID, quality: quality, requestID: requestID, profile: profile)
+        session.replacing = keep
+        sessions[requestID] = session
+        return session
+    }
     func start(channelID: String, quality: LiveQuality, requestID: String) async throws -> LiveSession {
         starts.append((channelID, quality)); requestIDs.append(requestID); calls.append("start:\(channelID)")
         if let existing = sessions[requestID] {
@@ -103,11 +123,14 @@ private final class LiveMediaSpy: LiveMediaPlayer {
     var transfer: MediaTransfer? = .init(bps: 4_000_000, ageMs: 300)
     var stalls = 1
     var goLives = 0
+    var stops = 0
+    var muted = false
     func load(url: URL, title: String, play: Bool) { loads.append(url); playing = play; firstFrameRendered = false; failed = false; failure = nil }
     func play() { playing = true }
     func pause() { playing = false }
     func goLive() { goLives += 1; position = (seekable?.upperBound ?? 60) - 2 }
-    func stop() { playing = false }
+    func stop() { playing = false; stops += 1 }
+    func setMuted(_ muted: Bool) { self.muted = muted }
 }
 
 /// Jumping monotonic time exercises deadlines without thousands of real task yields.
@@ -143,10 +166,21 @@ private final class LiveRig {
     let clock = LiveClock()
     let repository: LiveRepositorySpy
     let controller: RealLivePlaybackController
+    /// The players a change loaded the new channel into, in order.
+    let made = MadeMedia()
+    @MainActor final class MadeMedia { var players: [LiveMediaSpy] = [] }
+    /// `changes`: a change loads the new channel into another player, as the app's does.
     init(cellular: @escaping @MainActor () -> Bool = { false }, profile: @escaping @MainActor () -> PlaybackProfile = { PlaybackProfile(name: "Apple Live TV", containers: ["mpegts"], videoCodecs: ["h264"], audioCodecs: ["aac"], maxHeight: 1080) },
-         system: (any PlaybackSystem)? = nil) {
+         system: (any PlaybackSystem)? = nil, changes: Bool = false) {
         repository = LiveRepositorySpy(gateway: gateway)
-        controller = RealLivePlaybackController(repository: repository, media: media, clock: clock, cellular: cellular, profile: profile, system: system)
+        let made = made
+        let make: @MainActor () -> any LiveMediaPlayer = {
+            let next = LiveMediaSpy()
+            made.players.append(next)
+            return next
+        }
+        controller = RealLivePlaybackController(repository: repository, media: media, clock: clock, cellular: cellular, profile: profile, system: system,
+                                                makeMedia: changes ? make : nil)
     }
     func start(_ index: Int = 0) async { controller.start(.init(channel: repository.channels[index])); await settle() }
     func settle() async { for _ in 0..<25 { await Task.yield() } }
@@ -676,6 +710,213 @@ struct LivePlaybackTests {
         #expect(rig.gateway.tokens == 2)
         #expect(rig.media.loads.count == 2)
         #expect(rig.gateway.starts.count == 1)
+        await rig.finish()
+    }
+}
+
+/// A change of channel while another channel's picture is on screen: the old
+/// picture stays until the new one's first frame, Stay keeps the old channel,
+/// and a change that fails offers it back. From API level 42 a change is one
+/// start naming the session left, and the old channel plays on where the
+/// server keeps it (`replacing`).
+@Suite @MainActor
+struct LiveChannelChangeTests {
+    /// Channel one playing, its picture on screen, and the next session tuning for a while.
+    private func playing(oneCall: Bool, keepsOld: Bool = true) async -> LiveRig {
+        let rig = LiveRig(changes: true)
+        rig.gateway.oneCall = oneCall
+        rig.gateway.keepsOld = keepsOld
+        await rig.start(0)
+        #expect(rig.controller.state.status == .playing)
+        #expect(rig.media.playing)
+        rig.gateway.nextState = .starting
+        rig.media.stops = 0
+        return rig
+    }
+
+    @Test func belowLevel42AChangeStopsThenStartsAndHoldsTheLastFrame() async {
+        let rig = await playing(oneCall: false)
+        await rig.start(1)
+        #expect(rig.gateway.calls == ["start:one", "stop:one", "start:two"], "today's two calls")
+        let state = rig.controller.state
+        #expect(state.status == .tuning)
+        #expect(state.channel?.id == "two", "the new channel's banner at once")
+        #expect(state.changingFrom?.id == "one")
+        #expect(state.stillShowing == "Still showing 2.1 Cedar One")
+        #expect(!rig.media.playing, "its session ended: the last frame stays")
+        #expect(rig.media.stops == 0, "never cleared to black")
+        await rig.finish()
+    }
+
+    @Test func theNewPictureLoadsSilentlyBehindTheOldAndTakesItsPlaceAtItsFirstFrame() async {
+        let rig = await playing(oneCall: false)
+        await rig.start(1)
+        rig.gateway.nextState = .playing
+        await rig.advance(1_000)
+        let next = try? #require(rig.made.players.first)
+        #expect(next?.loads.count == 1)
+        #expect(next?.muted == true)
+        #expect(rig.media.loads.count == 1, "the old player keeps its picture")
+        #expect(rig.controller.state.status == .tuning, "Tuning until the new picture shows")
+        #expect(rig.controller.state.changingFrom?.id == "one")
+        next?.firstFrameRendered = true
+        await rig.advance(500)
+        #expect(rig.controller.state.changingFrom == nil)
+        #expect(rig.controller.state.status == .playing)
+        #expect(next?.muted == false)
+        #expect(rig.media.stops == 1, "the old player goes once the new one shows")
+        await rig.finish()
+    }
+
+    @Test func fromLevel42AChangeIsOneCallAndTheOldPictureKeepsPlaying() async {
+        let rig = await playing(oneCall: true)
+        await rig.start(1)
+        #expect(rig.gateway.calls == ["start:one", "change:one", "start:two"], "no stop first")
+        #expect(rig.media.playing, "the server kept it: it keeps moving")
+        #expect(rig.controller.state.changingFrom?.id == "one")
+        #expect(rig.gateway.sessions.count == 2)
+        rig.gateway.nextState = .playing
+        await rig.advance(1_000)
+        rig.made.players.first?.firstFrameRendered = true
+        await rig.advance(500)
+        #expect(rig.controller.state.status == .playing)
+        #expect(rig.controller.state.changingFrom == nil)
+        #expect(!rig.gateway.calls.contains("stop:one"), "the server ends it once the new one is read")
+        await rig.finish()
+    }
+
+    @Test func whenTheServerCantKeepTheOldOneItsLastFrameStays() async {
+        let rig = await playing(oneCall: true, keepsOld: false)
+        await rig.start(1)
+        #expect(rig.gateway.calls == ["start:one", "change:one", "start:two"])
+        #expect(!rig.media.playing)
+        #expect(rig.media.stops == 0)
+        #expect(rig.gateway.sessions.count == 1)
+        await rig.finish()
+    }
+
+    @Test func stayDuringAnOverlapStopsTheNewSessionAndKeepsTheOldPlaying() async {
+        let rig = await playing(oneCall: true)
+        await rig.start(1)
+        rig.controller.stay(); await rig.settle()
+        #expect(rig.gateway.calls.last == "stop:two")
+        #expect(!rig.gateway.calls.contains("stop:one"))
+        let state = rig.controller.state
+        #expect(state.channel?.id == "one")
+        #expect(state.status == .playing)
+        #expect(state.changingFrom == nil)
+        #expect(rig.media.playing)
+        #expect(rig.gateway.starts.count == 2, "instant: nothing tuned again")
+        let beats = rig.gateway.beats.count
+        await rig.advance(10_000)
+        #expect(rig.gateway.beats.count > beats, "the old session is heartbeated again")
+        #expect(rig.gateway.sessions.count == 1)
+        await rig.finish()
+        #expect(rig.gateway.calls.last == "stop:one")
+    }
+
+    @Test func pickingTheChannelStillOnScreenIsStay() async {
+        let rig = await playing(oneCall: true)
+        await rig.start(1)
+        await rig.start(0)
+        #expect(rig.controller.state.channel?.id == "one")
+        #expect(rig.controller.state.changingFrom == nil)
+        #expect(rig.gateway.starts.count == 2)
+        await rig.finish()
+    }
+
+    @Test func stayBelowLevel42TunesTheOldChannelAgain() async {
+        let rig = await playing(oneCall: false)
+        await rig.start(1)
+        rig.controller.stay(); await rig.settle()
+        #expect(rig.gateway.calls == ["start:one", "stop:one", "start:two", "stop:two", "start:one"])
+        #expect(rig.controller.state.channel?.id == "one")
+        await rig.finish()
+    }
+
+    @Test func aSecondPickWhileTuningReplacesTheChangeAndKeepsTheOldPicture() async {
+        let rig = await playing(oneCall: true)
+        await rig.start(1)
+        await rig.start(2)
+        #expect(rig.gateway.calls == ["start:one", "change:one", "start:two", "change:two", "start:three"])
+        #expect(rig.controller.state.changingFrom?.id == "one", "still showing the first")
+        #expect(rig.media.playing)
+        #expect(rig.gateway.sessions.count == 2, "never more than two")
+        rig.controller.stay(); await rig.settle()
+        #expect(rig.controller.state.channel?.id == "one")
+        #expect(rig.gateway.sessions.count == 1)
+        await rig.finish()
+    }
+
+    @Test func aChangeThatFailsDuringAnOverlapOffersTheOldChannelStillPlaying() async {
+        let rig = await playing(oneCall: true)
+        await rig.start(1)
+        let id = rig.gateway.requestIDs.last!
+        rig.gateway.sessions[id]?.state = .failed
+        rig.gateway.sessions[id]?.reason = "no_signal"
+        rig.gateway.nextState = .failed
+        rig.gateway.terminalReason = "no_signal"
+        await rig.advance(1_000)
+        rig.gateway.terminalReason = nil; rig.gateway.nextState = .playing
+        let state = rig.controller.state
+        #expect(state.status == .playing)
+        #expect(state.channel?.id == "one")
+        let failed = state.failedChange
+        #expect(failed?.channel.id == "two")
+        #expect(failed?.back.id == "one")
+        #expect(failed?.backPlaying == true)
+        #expect(failed?.title == "No signal on 5.1")
+        #expect(failed?.backTitle == "Back to 2.1 Cedar One")
+        #expect(failed?.tryAgainTitle == "Try 5.1 again")
+        #expect(rig.media.playing)
+        rig.controller.dismissFailedChange()
+        #expect(rig.controller.state.failedChange == nil)
+        await rig.finish()
+    }
+
+    @Test func aChangeThatFailsWithoutAnOverlapOffersBackAsATune() async {
+        let rig = await playing(oneCall: false)
+        rig.gateway.failure = LiveTVError(reason: "no_signal")
+        await rig.start(1)
+        let state = rig.controller.state
+        #expect(state.status == .error)
+        #expect(state.stopReason == "no_signal")
+        #expect(state.failedChange?.back.id == "one")
+        #expect(state.failedChange?.backPlaying == false)
+        #expect(state.failedChange?.message == "The tuner couldn’t pick up this channel.")
+        rig.gateway.failure = nil
+        rig.controller.start(.init(channel: rig.repository.channels[0])); await rig.settle()
+        #expect(rig.controller.state.failedChange == nil)
+        #expect(rig.gateway.calls.suffix(1) == ["start:one"])
+        await rig.finish()
+    }
+
+    @Test func aFailedOneCallStartAsksWhetherTheOldChannelPlaysOn() async {
+        let rig = await playing(oneCall: true)
+        rig.gateway.failure = LiveTVError(reason: "tuners_busy")
+        await rig.start(1)
+        #expect(rig.controller.state.status == .playing, "the server kept it: it plays on")
+        #expect(rig.controller.state.failedChange?.backPlaying == true)
+        #expect(rig.controller.state.failedChange?.title == "No tuner is free")
+        await rig.finish()
+    }
+
+    @Test func leavingDuringAnOverlapStopsBothSessions() async {
+        let rig = await playing(oneCall: true)
+        await rig.start(1)
+        await rig.finish()
+        #expect(rig.gateway.calls.contains("stop:two"))
+        #expect(rig.gateway.calls.contains("stop:one"))
+        #expect(rig.gateway.sessions.isEmpty)
+    }
+
+    @Test func theOldPlayersFailureDuringAChangeIsNobodysConcern() async {
+        let rig = await playing(oneCall: false)
+        await rig.start(1)
+        rig.media.failed = true
+        await rig.advance(1_000)
+        #expect(rig.controller.state.status == .tuning)
+        #expect(rig.controller.state.failedChange == nil)
         await rig.finish()
     }
 }

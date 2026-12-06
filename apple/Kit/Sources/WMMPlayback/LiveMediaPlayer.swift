@@ -26,9 +26,15 @@ public protocol LiveMediaPlayer: AnyObject {
     func pause()
     func goLive()
     func stop()
+    /// Silences it, as a channel being tuned behind the one on screen is until it shows.
+    func setMuted(_ muted: Bool)
+    /// It plays on another screen (AirPlay), where a second player can't take over.
+    var externalPlayback: Bool { get }
 }
 
 extension LiveMediaPlayer {
+    public func setMuted(_ muted: Bool) {}
+    public var externalPlayback: Bool { false }
     public var failure: PlayerFailure? { nil }
     public var buffering: Bool { !ready }
     public var firstFrameRendered: Bool { ready && playing }
@@ -152,6 +158,8 @@ public final class AVLiveMediaPlayer: LiveMediaPlayer {
     }
     public func play() { player?.play() }
     public func pause() { player?.pause() }
+    public func setMuted(_ muted: Bool) { player?.isMuted = muted }
+    public var externalPlayback: Bool { player?.isExternalPlaybackActive == true }
     public func goLive() {
         guard let range = seekable,
               let target = Self.forwardLiveEdgeTarget(position: position, seekable: range) else { return }
