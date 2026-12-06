@@ -12517,6 +12517,10 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/RowLayoutEntry`.
         public struct RowLayoutEntry: Codable, Hashable, Sendable {
+            /// The style the row has when the person hasn't chosen one (the household's choice, else the built-in one), from API level 41. Sent with styles.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RowLayoutEntry/defaultStyle`.
+            public var defaultStyle: Swift.String?
             /// The person hid it, or it is a list made for another screen and not placed here yet. Add a row offers the hidden rows.
             ///
             /// - Remark: Generated from `#/components/schemas/RowLayoutEntry/hidden`.
@@ -12541,15 +12545,20 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/RowLayoutEntry/shown`.
             public var shown: Swift.Bool
-            /// As ScreenRow.style.
+            /// As ScreenRow.style: the style the row is drawn in.
             ///
             /// - Remark: Generated from `#/components/schemas/RowLayoutEntry/style`.
             public var style: Swift.String
+            /// The styles the person can choose for this row, from API level 41: poster and wide for a row of titles, none for the others. Offer a choice only when two or more are styles you draw.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RowLayoutEntry/styles`.
+            public var styles: [Swift.String]?
             /// - Remark: Generated from `#/components/schemas/RowLayoutEntry/title`.
             public var title: Swift.String
             /// Creates a new `RowLayoutEntry`.
             ///
             /// - Parameters:
+            ///   - defaultStyle: The style the row has when the person hasn't chosen one (the household's choice, else the built-in one), from API level 41. Sent with styles.
             ///   - hidden: The person hid it, or it is a list made for another screen and not placed here yet. Add a row offers the hidden rows.
             ///   - id:
             ///   - kind: builtin or list. A plain string.
@@ -12557,9 +12566,11 @@ extension Components {
             ///   - note: Why a row that is not hidden is not shown.
             ///   - owner: Lists: me (the person's own) or everyone (the household's).
             ///   - shown: It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something, unless getHome is asked for emptyRows.
-            ///   - style: As ScreenRow.style.
+            ///   - style: As ScreenRow.style: the style the row is drawn in.
+            ///   - styles: The styles the person can choose for this row, from API level 41: poster and wide for a row of titles, none for the others. Offer a choice only when two or more are styles you draw.
             ///   - title:
             public init(
+                defaultStyle: Swift.String? = nil,
                 hidden: Swift.Bool,
                 id: Swift.String,
                 kind: Swift.String,
@@ -12568,8 +12579,10 @@ extension Components {
                 owner: Swift.String? = nil,
                 shown: Swift.Bool,
                 style: Swift.String,
+                styles: [Swift.String]? = nil,
                 title: Swift.String
             ) {
+                self.defaultStyle = defaultStyle
                 self.hidden = hidden
                 self.id = id
                 self.kind = kind
@@ -12578,9 +12591,11 @@ extension Components {
                 self.owner = owner
                 self.shown = shown
                 self.style = style
+                self.styles = styles
                 self.title = title
             }
             public enum CodingKeys: String, CodingKey {
+                case defaultStyle
                 case hidden
                 case id
                 case kind
@@ -12589,6 +12604,7 @@ extension Components {
                 case owner
                 case shown
                 case style
+                case styles
                 case title
             }
         }
@@ -12598,21 +12614,29 @@ extension Components {
             public var hidden: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/RowPlacement/id`.
             public var id: Swift.String
+            /// From API level 41: the style chosen for a row of titles, poster or wide (one of RowLayoutEntry.styles). Left out, the row keeps the style already saved for it, so an older app's save changes no style. A style the row can't take is refused. One equal to the row's default is saved as no choice, so the row follows later changes to the default.
+            ///
+            /// - Remark: Generated from `#/components/schemas/RowPlacement/style`.
+            public var style: Swift.String?
             /// Creates a new `RowPlacement`.
             ///
             /// - Parameters:
             ///   - hidden:
             ///   - id:
+            ///   - style: From API level 41: the style chosen for a row of titles, poster or wide (one of RowLayoutEntry.styles). Left out, the row keeps the style already saved for it, so an older app's save changes no style. A style the row can't take is refused. One equal to the row's default is saved as no choice, so the row follows later changes to the default.
             public init(
                 hidden: Swift.Bool? = nil,
-                id: Swift.String
+                id: Swift.String,
+                style: Swift.String? = nil
             ) {
                 self.hidden = hidden
                 self.id = id
+                self.style = style
             }
             public enum CodingKeys: String, CodingKey {
                 case hidden
                 case id
+                case style
             }
         }
         /// - Remark: Generated from `#/components/schemas/RowsChanged`.
@@ -12844,7 +12868,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ScreenRow/source`.
             public var source: Components.Schemas.ScreenRowSource?
-            /// How to draw it: poster (items), wide (items as 16:9 cards), episode (episodes), continue (continue) or live (no items: draw the app's Live TV row in this place). A plain string: skip a row whose style you don't know.
+            /// How to draw it: poster (items), wide (items as 16:9 cards), episode (episodes), continue (continue) or live (no items: draw the app's Live TV row in this place). A plain string: skip a row whose style you don't know. A row of titles is poster or wide as the person, or else the household, chose (from API level 41); wide says nothing about which row it is, so word its cards by the row.
             ///
             /// - Remark: Generated from `#/components/schemas/ScreenRow/style`.
             public var style: Swift.String
@@ -12852,6 +12876,8 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ScreenRow/subtitle`.
             public var subtitle: Swift.String?
+            /// A built-in row on Home has two parts: what it holds, then what it is (Movies · Recently added, TV Shows · Recently aired). Draw the part before ' · ' in bold and the rest smaller. Before API level 41 the parts were the other way round (Recently added · Movies).
+            ///
             /// - Remark: Generated from `#/components/schemas/ScreenRow/title`.
             public var title: Swift.String
             /// Creates a new `ScreenRow`.
@@ -12864,9 +12890,9 @@ extension Components {
             ///   - listId: Lists: the list's ID.
             ///   - seeAll: Where the row's See all goes.
             ///   - source: Lists: where the list comes from, for the attribution line.
-            ///   - style: How to draw it: poster (items), wide (items as 16:9 cards), episode (episodes), continue (continue) or live (no items: draw the app's Live TV row in this place). A plain string: skip a row whose style you don't know.
+            ///   - style: How to draw it: poster (items), wide (items as 16:9 cards), episode (episodes), continue (continue) or live (no items: draw the app's Live TV row in this place). A plain string: skip a row whose style you don't know. A row of titles is poster or wide as the person, or else the household, chose (from API level 41); wide says nothing about which row it is, so word its cards by the row.
             ///   - subtitle: Lists: how many of the list's titles the library has, and where it is from.
-            ///   - title:
+            ///   - title: A built-in row on Home has two parts: what it holds, then what it is (Movies · Recently added, TV Shows · Recently aired). Draw the part before ' · ' in bold and the rest smaller. Before API level 41 the parts were the other way round (Recently added · Movies).
             public init(
                 _continue: [Components.Schemas.ContinueItem]? = nil,
                 episodes: [Components.Schemas.EpisodeCard]? = nil,
@@ -15381,14 +15407,14 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/UpdateRowLayoutInputBody`.
         public struct UpdateRowLayoutInputBody: Codable, Hashable, Sendable {
-            /// Rows in order. Rows left out keep their default place, shown. Unknown IDs are refused.
+            /// Rows in order. Rows left out keep their default place, shown, and the style saved for them. Unknown IDs are refused.
             ///
             /// - Remark: Generated from `#/components/schemas/UpdateRowLayoutInputBody/rows`.
             public var rows: [Components.Schemas.RowPlacement]
             /// Creates a new `UpdateRowLayoutInputBody`.
             ///
             /// - Parameters:
-            ///   - rows: Rows in order. Rows left out keep their default place, shown. Unknown IDs are refused.
+            ///   - rows: Rows in order. Rows left out keep their default place, shown, and the style saved for them. Unknown IDs are refused.
             public init(rows: [Components.Schemas.RowPlacement]) {
                 self.rows = rows
             }
