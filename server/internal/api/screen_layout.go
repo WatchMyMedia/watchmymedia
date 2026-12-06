@@ -42,30 +42,38 @@ const (
 type rowDef struct {
 	ID    string
 	Title string
-	Style string
-	Kind  string
+	Style string // the built-in style
+	// Styles are those the row can be chosen in: titleStyles for a row of
+	// titles, none for the others.
+	Styles []string
+	Kind   string
 	// List is the row's list, for list rows.
 	List  *db.MediaList
 	Owner string // me or everyone, for lists
 }
 
-// The built-in rows of each screen, in their default order.
+// titleStyles are the styles a row of titles can be drawn in.
+var titleStyles = []string{RowStylePoster, RowStyleWide}
+
+// The built-in rows of each screen, in their default order. On Home a row
+// that holds one kind of title says so first, the bold part of its heading
+// ("Movies · Recently added"); a library's screen already says which it is.
 var (
 	homeBuiltins = []rowDef{
 		{ID: rowContinue, Title: "Continue watching", Style: RowStyleContinue},
-		{ID: rowFollowed, Title: "New from shows you follow", Style: RowStyleEpisode},
+		{ID: rowFollowed, Title: "TV Shows · New from shows you follow", Style: RowStyleEpisode},
 		{ID: rowLive, Title: "Live TV", Style: RowStyleLive},
-		{ID: rowRecentlyAddedShows, Title: "Recently added · TV Shows", Style: RowStylePoster},
-		{ID: rowRecentlyAired, Title: "Recently aired · Episodes", Style: RowStyleEpisode},
-		{ID: rowRecentlyAddedMovies, Title: "Recently added · Movies", Style: RowStylePoster},
-		{ID: rowRecentlyReleased, Title: "Recently released · Movies", Style: RowStyleWide},
+		{ID: rowRecentlyAddedShows, Title: "TV Shows · Recently added", Style: RowStylePoster, Styles: titleStyles},
+		{ID: rowRecentlyAired, Title: "TV Shows · Recently aired", Style: RowStyleEpisode},
+		{ID: rowRecentlyAddedMovies, Title: "Movies · Recently added", Style: RowStylePoster, Styles: titleStyles},
+		{ID: rowRecentlyReleased, Title: "Movies · Recently released", Style: RowStyleWide, Styles: titleStyles},
 	}
 	movieLibraryBuiltins = []rowDef{
-		{ID: rowRecentlyAdded, Title: "Recently added", Style: RowStylePoster},
-		{ID: rowRecentlyReleased, Title: "Recently released", Style: RowStyleWide},
+		{ID: rowRecentlyAdded, Title: "Recently added", Style: RowStylePoster, Styles: titleStyles},
+		{ID: rowRecentlyReleased, Title: "Recently released", Style: RowStyleWide, Styles: titleStyles},
 	}
 	tvLibraryBuiltins = []rowDef{
-		{ID: rowRecentlyAdded, Title: "Recently added", Style: RowStylePoster},
+		{ID: rowRecentlyAdded, Title: "Recently added", Style: RowStylePoster, Styles: titleStyles},
 		{ID: rowRecentlyAired, Title: "Recently aired", Style: RowStyleEpisode},
 	}
 )
@@ -105,6 +113,12 @@ func (s screenRef) defaultKey() string {
 	}
 	return fmt.Sprintf("rows.default.library.%d", s.LibraryID)
 }
+
+// stylesKey is where the styles a person chose for the screen's rows are
+// kept, beside their order and apart from it, so a row's style stays
+// whatever its place; defaultStylesKey is the household's.
+func (s screenRef) stylesKey() string        { return s.prefKey() + ".styles" }
+func (s screenRef) defaultStylesKey() string { return s.defaultKey() + ".styles" }
 
 // screenCat is every row a screen can show for a person (or, with user
 // nil, for the household's default).
@@ -203,7 +217,7 @@ func catalogue(ctx context.Context, deps Deps, ref screenRef, user *auth.User) (
 		if ref.LibraryID != 0 && l.MediaType != "all" && l.MediaType != c.lib.Type {
 			continue
 		}
-		d := rowDef{ID: listRowID(l.ID), Title: l.Name, Style: RowStylePoster, Kind: rowKindList, List: l, Owner: "everyone"}
+		d := rowDef{ID: listRowID(l.ID), Title: l.Name, Style: RowStylePoster, Styles: titleStyles, Kind: rowKindList, List: l, Owner: "everyone"}
 		if l.OwnerID != nil {
 			d.Owner = "me"
 		}
@@ -345,12 +359,100 @@ func storedRows(raw string) (rows []RowPlacement, ok bool) {
 	return rows, true
 }
 
+// encodeRows is a saved order. Styles are kept apart (rowStyles), so they
+// are left out.
 func encodeRows(rows []RowPlacement) string {
-	if rows == nil {
-		rows = []RowPlacement{}
+	out := make([]RowPlacement, len(rows))
+	for i, r := range rows {
+		out[i] = RowPlacement{ID: r.ID, Hidden: r.Hidden}
 	}
-	b, _ := json.Marshal(rows)
+	b, _ := json.Marshal(out)
 	return string(b)
+}
+
+// rowStyles are the styles chosen for a screen's rows, by row ID. A row
+// that isn't in it has the default.
+type rowStyles map[string]string
+
+func decodeStyles(raw string) rowStyles {
+	s := rowStyles{}
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &s)
+	}
+	return s
+}
+
+// encode is the styles to save: "" when there are none, which deletes them.
+func (s rowStyles) encode() string {
+	if len(s) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// householdStyles are the styles an admin chose for the household.
+func householdStyles(ctx context.Context, deps Deps, ref screenRef) (rowStyles, error) {
+	if deps.Settings == nil {
+		return rowStyles{}, nil
+	}
+	raw, err := deps.Settings.Get(ctx, ref.defaultStylesKey(), "")
+	if err != nil {
+		return nil, err
+	}
+	return decodeStyles(raw), nil
+}
+
+// personStyles are the styles the person chose.
+func personStyles(ctx context.Context, deps Deps, userID int64, ref screenRef) (rowStyles, error) {
+	raw, err := deps.Queries.GetUserPreference(ctx, db.GetUserPreferenceParams{UserID: userID, Key: ref.stylesKey()})
+	if errors.Is(err, sql.ErrNoRows) {
+		return rowStyles{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return decodeStyles(raw), nil
+}
+
+// styleOf is the style row d is drawn in and its default, the style it
+// has while mine holds no choice for it: mine's choice, else household's,
+// else the built-in one. A saved style the row can't take counts as none.
+func styleOf(d rowDef, household, mine rowStyles) (style, def string) {
+	def = d.Style
+	if s := household[d.ID]; slices.Contains(d.Styles, s) {
+		def = s
+	}
+	style = def
+	if s := mine[d.ID]; slices.Contains(d.Styles, s) {
+		style = s
+	}
+	return style, def
+}
+
+// chooseStyles is saved after a save of rows: a row given a style takes it,
+// kept as no choice when it is the row's default (defaultOf), and a row
+// given none, or left out, keeps what saved holds for it. Rows the screen
+// no longer has are dropped. checkPlacements has refused a style a row
+// can't take.
+func chooseStyles(c screenCat, saved rowStyles, rows []RowPlacement, defaultOf func(rowDef) string) rowStyles {
+	out := rowStyles{}
+	for id, s := range saved {
+		if d, ok := c.byID[id]; ok && slices.Contains(d.Styles, s) {
+			out[id] = s
+		}
+	}
+	for _, r := range rows {
+		if r.Style == "" {
+			continue
+		}
+		if d := c.byID[r.ID]; r.Style == defaultOf(d) {
+			delete(out, r.ID)
+		} else {
+			out[r.ID] = r.Style
+		}
+	}
+	return out
 }
 
 // householdRows is the household's saved default for the screen, if any.
@@ -383,6 +485,10 @@ func personRows(ctx context.Context, deps Deps, userID int64, ref screenRef) ([]
 type placedRow struct {
 	rowDef
 	Hidden bool
+	// DefaultStyle is the style the row has while the person (or, for the
+	// household's layout, an admin) hasn't chosen one; rowDef.Style is the
+	// style it is drawn in.
+	DefaultStyle string
 }
 
 // arrange is the screen's rows in order for c's person: their saved
@@ -416,8 +522,23 @@ func arrange(ctx context.Context, deps Deps, c screenCat) (rows []placedRow, cus
 	if c.user == nil {
 		defaults = builtins
 	}
+	householdChose, err := householdStyles(ctx, deps, c.ref)
+	if err != nil {
+		return nil, false, err
+	}
+	// A person's rows default to the household's styles; the household's
+	// own layout defaults to the built-in ones.
+	over, chose := rowStyles{}, householdChose
+	if c.user != nil {
+		over = householdChose
+		if chose, err = personStyles(ctx, deps, c.user.ID, c.ref); err != nil {
+			return nil, false, err
+		}
+	}
 	for _, p := range mergeRows(base, defaults, builtins, own, other) {
-		rows = append(rows, placedRow{rowDef: c.byID[p.ID], Hidden: p.Hidden})
+		r := placedRow{rowDef: c.byID[p.ID], Hidden: p.Hidden}
+		r.Style, r.DefaultStyle = styleOf(r.rowDef, over, chose)
+		rows = append(rows, r)
 	}
 	return rows, customized, nil
 }
@@ -431,12 +552,19 @@ func placementIDs(rows []RowPlacement) []string {
 }
 
 // checkPlacements refuses an order naming a row the screen doesn't have,
-// or one row twice.
+// one row twice, or a style a row can't take.
 func checkPlacements(c screenCat, rows []RowPlacement) error {
 	seen := map[string]bool{}
 	for _, r := range rows {
-		if _, ok := c.byID[r.ID]; !ok {
+		d, ok := c.byID[r.ID]
+		if !ok {
 			return huma.Error422UnprocessableEntity(fmt.Sprintf("this screen has no row %q", r.ID))
+		}
+		if r.Style != "" && !slices.Contains(d.Styles, r.Style) {
+			if len(d.Styles) == 0 {
+				return huma.Error422UnprocessableEntity(fmt.Sprintf("%s is drawn one way only; it has no other style", d.Title))
+			}
+			return huma.Error422UnprocessableEntity(fmt.Sprintf("%s can be %s, not %q", d.Title, strings.Join(d.Styles, " or "), r.Style))
 		}
 		if seen[r.ID] {
 			return huma.Error422UnprocessableEntity(fmt.Sprintf("row %q is placed twice", r.ID))
@@ -457,6 +585,9 @@ func layoutEntries(rows []placedRow, counts map[int64]listCounts) []RowLayoutEnt
 	drawn := 0
 	for _, r := range rows {
 		e := RowLayoutEntry{ID: r.ID, Title: r.Title, Style: r.Style, Kind: r.Kind, Hidden: r.Hidden, Owner: r.Owner}
+		if len(r.Styles) > 1 {
+			e.Styles, e.DefaultStyle = r.Styles, r.DefaultStyle
+		}
 		if r.List != nil {
 			e.ListID = r.List.ID
 		}
@@ -594,6 +725,7 @@ func arrangedRows(ctx context.Context, deps Deps, c screenCat, rows []placedRow,
 		}
 		if rows[i].List != nil {
 			if r, ok := listRows[rows[i].List.ID]; ok {
+				r.Style = e.Style
 				out = append(out, r)
 			}
 			continue

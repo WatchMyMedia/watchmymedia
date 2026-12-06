@@ -129,6 +129,15 @@ func publishRowsChanged(deps Deps, screen string, userID *int64) {
 	deps.Bus.Publish(e)
 }
 
+// savePersonStyles keeps the styles a person chose for a screen's rows,
+// deleting them when there are none.
+func savePersonStyles(ctx context.Context, deps Deps, userID int64, ref screenRef, styles rowStyles) error {
+	if v := styles.encode(); v != "" {
+		return deps.Queries.UpsertUserPreference(ctx, db.UpsertUserPreferenceParams{UserID: userID, Key: ref.stylesKey(), Value: v})
+	}
+	return deps.Queries.DeleteUserPreference(ctx, db.DeleteUserPreferenceParams{UserID: userID, Key: ref.stylesKey()})
+}
+
 func registerScreenRows(h huma.API, deps Deps) {
 	// mine is the signed-in person's catalogue of a screen.
 	mine := func(ctx context.Context, screen string) (auth.User, screenCat, error) {
@@ -188,7 +197,19 @@ func registerScreenRows(h huma.API, deps Deps) {
 		if err := checkPlacements(c, in.Body.Rows); err != nil {
 			return nil, err
 		}
+		household, err := householdStyles(ctx, deps, c.ref)
+		if err != nil {
+			return nil, err
+		}
+		saved, err := personStyles(ctx, deps, u.ID, c.ref)
+		if err != nil {
+			return nil, err
+		}
+		styles := chooseStyles(c, saved, in.Body.Rows, func(d rowDef) string { _, def := styleOf(d, household, nil); return def })
 		if err := deps.Queries.UpsertUserPreference(ctx, db.UpsertUserPreferenceParams{UserID: u.ID, Key: c.ref.prefKey(), Value: encodeRows(in.Body.Rows)}); err != nil {
+			return nil, err
+		}
+		if err := savePersonStyles(ctx, deps, u.ID, c.ref, styles); err != nil {
 			return nil, err
 		}
 		publishRowsChanged(deps, c.ref.Name, &u.ID)
@@ -206,8 +227,10 @@ func registerScreenRows(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		if err := deps.Queries.DeleteUserPreference(ctx, db.DeleteUserPreferenceParams{UserID: u.ID, Key: c.ref.prefKey()}); err != nil {
-			return nil, err
+		for _, key := range []string{c.ref.prefKey(), c.ref.stylesKey()} {
+			if err := deps.Queries.DeleteUserPreference(ctx, db.DeleteUserPreferenceParams{UserID: u.ID, Key: key}); err != nil {
+				return nil, err
+			}
 		}
 		publishRowsChanged(deps, c.ref.Name, &u.ID)
 		return layout(ctx, c)
@@ -242,7 +265,12 @@ func registerScreenRows(h huma.API, deps Deps) {
 		if err := checkPlacements(c, in.Body.Rows); err != nil {
 			return nil, err
 		}
-		if err := deps.Settings.Set(ctx, c.ref.defaultKey(), encodeRows(in.Body.Rows)); err != nil {
+		saved, err := householdStyles(ctx, deps, c.ref)
+		if err != nil {
+			return nil, err
+		}
+		styles := chooseStyles(c, saved, in.Body.Rows, func(d rowDef) string { return d.Style })
+		if err := deps.Settings.SetMany(ctx, map[string]string{c.ref.defaultKey(): encodeRows(in.Body.Rows), c.ref.defaultStylesKey(): styles.encode()}); err != nil {
 			return nil, err
 		}
 		publishRowsChanged(deps, c.ref.Name, nil)
@@ -260,7 +288,7 @@ func registerScreenRows(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		if err := deps.Settings.Set(ctx, c.ref.defaultKey(), ""); err != nil {
+		if err := deps.Settings.SetMany(ctx, map[string]string{c.ref.defaultKey(): "", c.ref.defaultStylesKey(): ""}); err != nil {
 			return nil, err
 		}
 		publishRowsChanged(deps, c.ref.Name, nil)
