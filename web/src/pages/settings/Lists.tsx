@@ -8,8 +8,8 @@ import { Button, Card, Field, HrefLink, HubPage, ItemRow, LoadingRows, Message, 
 import { Dialog } from '../../components/Dialog'
 import { errorText } from '../../components/settings/hooks'
 import { relativeTime } from '../../lib/format'
-import { mdblistSaveError, rowsSaveError, type ListsSaveError } from '../../lib/listsSettings'
-import { holdsWords, listFromLine, refreshWords, screenName, sentence, sourceWords } from '../../lib/mediaLists'
+import { mdblistKeyState, mdblistSaveError, rowsSaveError, type ListsSaveError } from '../../lib/listsSettings'
+import { holdsWords, listFromLine, refreshWords, screenName, sourceWords } from '../../lib/mediaLists'
 import { mergeDraft, placements, samePlacement, type RowLayoutEntry } from '../../lib/rowLayout'
 import { libraryScreen } from '../../lib/screenRows'
 import { settingsCrumbs, settingsHref } from '../../lib/settingsRoutes'
@@ -35,7 +35,6 @@ export function ListsSettings() {
 
 function Sources() {
   const settings = useQuery(settingsQuery)
-  const sources = useQuery(mediaListSourcesQuery)
   const lists = useQuery(mediaListsQuery)
   const update = useUpdateSettings()
   const [adding, setAdding] = useState(false)
@@ -43,9 +42,9 @@ function Sources() {
   const [done, setDone] = useState<string | null>(null)
   const s = settings.data
   if (!s) return <Section title="Sources"><LoadingRows rows={2} /></Section>
-  const on = !!s.listsMdblistConfigured
-  const mdblist = sources.data?.sources.find((x) => x.kind === 'mdblist')
-  const refused = on && !!mdblist && !mdblist.ready
+  const key = mdblistKeyState(s)
+  const on = key !== 'none'
+  const refused = key === 'refused'
   const using = (lists.data?.items ?? []).filter((l) => l.source.kind === 'mdblist')
   return (
     <Section title="Sources">
@@ -67,7 +66,7 @@ function Sources() {
             <Button small variant="danger" onClick={() => { update.reset(); setRemoving(true) }}>Remove key…</Button>
           </> : <Button small onClick={() => { update.reset(); setAdding(true) }}><Icon name="plus" size={16} />Add a key</Button>}
         >
-          {refused && <p className="mt-1 text-sm text-warn">{sentence(mdblist?.reason) || 'MDBList refused the key.'} Lists from MDBList keep the titles they had until it accepts a key again.</p>}
+          {refused && <p className="mt-1 text-sm text-warn">MDBList refused this key the last time a list was fetched. Lists from MDBList keep the titles they had until it accepts a key again.</p>}
           {done && <p role="status" className="settings-fade mt-1 text-sm text-emerald-300"><DoneTick />{done}</p>}
         </ItemRow>
       </Card>

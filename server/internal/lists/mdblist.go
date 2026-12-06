@@ -32,8 +32,11 @@ const DefaultMDBListURL = "https://api.mdblist.com"
 // accounts get about a thousand requests a day; lists are fetched once a
 // day each.
 type MDBList struct {
-	mu      sync.RWMutex
-	key     string
+	mu  sync.RWMutex
+	key string
+	// refused is the key MDBList last turned down when a list was fetched
+	// with it, as /user confirmed; "" when it hasn't.
+	refused string
 	base    string
 	http    *http.Client
 	limiter *rate.Limiter
@@ -74,11 +77,39 @@ func (c *MDBList) Key() string {
 	return c.key
 }
 
-// SetKey replaces the key (Settings › Lists).
+// SetKey replaces the key (Settings › Lists). The new key was checked
+// with MDBList before it was kept, so a refusal is forgotten.
 func (c *MDBList) SetKey(key string) {
 	c.mu.Lock()
 	c.key = strings.TrimSpace(key)
+	c.refused = ""
 	c.mu.Unlock()
+}
+
+// Refused reports whether MDBList turned down the key in use the last
+// time a list was fetched with it. It is false again once MDBList answers
+// with that key or another key is set. It is kept in memory only: after a
+// restart it waits for the next fetch.
+func (c *MDBList) Refused() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.key != "" && c.refused == c.key
+}
+
+// noteKey keeps MDBList's verdict on key while it is the key in use.
+func (c *MDBList) noteKey(key string, refused bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case key != c.key:
+	case refused:
+		c.refused = key
+	default:
+		c.refused = ""
+	}
 }
 
 // MDBList's answers that are not the list.
@@ -86,6 +117,8 @@ var (
 	ErrMDBListKey      = &RefusedError{Reason: "MDBList refused the key"}
 	ErrMDBListNotFound = &RefusedError{Reason: "MDBList has no such list; it may be private or deleted"}
 	ErrMDBListNoKey    = &RefusedError{Reason: "An admin can add an MDBList key in Settings › Lists"}
+	// ErrMDBListDenied is a list refused while MDBList accepts the key.
+	ErrMDBListDenied = &RefusedError{Reason: "MDBList won't share this list with the server's key; it may be private"}
 )
 
 // MDBListLimitError is MDBList's daily request limit used up.
@@ -101,6 +134,38 @@ func (c *MDBList) Verify(ctx context.Context, key string) error {
 		UserID json.RawMessage `json:"user_id"`
 	}
 	return c.get(ctx, strings.TrimSpace(key), "/user", nil, &out)
+}
+
+// listGet is get with the key in use, for a list. MDBList turns down a
+// key it doesn't know with 401 on a list and 403 on /user, both "Invalid
+// API key" (seen 2026-12-06), and its documents don't say how it turns
+// down a list it won't share. So a list's 401 or 403 counts against the
+// key only once /user refuses the key too; when /user accepts it, the
+// list is the one refused.
+func (c *MDBList) listGet(ctx context.Context, path string, q url.Values, out any) error {
+	key := c.Key()
+	err := c.get(ctx, key, path, q, out)
+	if err == nil {
+		c.noteKey(key, false)
+		return nil
+	}
+	if !errors.Is(err, ErrMDBListKey) {
+		return err
+	}
+	c.mu.RLock()
+	known := c.refused == key
+	c.mu.RUnlock()
+	if known {
+		return err
+	}
+	switch verr := c.Verify(ctx, key); {
+	case verr == nil:
+		c.noteKey(key, false)
+		return ErrMDBListDenied
+	case errors.Is(verr, ErrMDBListKey):
+		c.noteKey(key, true)
+	}
+	return err
 }
 
 func (c *MDBList) get(ctx context.Context, key, path string, q url.Values, out any) error {
@@ -223,7 +288,7 @@ func (i MDBListInfo) URL() string {
 // half and a show half.
 func (c *MDBList) Info(ctx context.Context, ref MDBListRef) (MDBListInfo, error) {
 	var out []MDBListInfo
-	if err := c.get(ctx, c.Key(), ref.path(), nil, &out); err != nil {
+	if err := c.listGet(ctx, ref.path(), nil, &out); err != nil {
 		return MDBListInfo{}, err
 	}
 	if len(out) == 0 {
@@ -255,7 +320,7 @@ type MDBListItem struct {
 func (c *MDBList) Items(ctx context.Context, ref MDBListRef, limit int) ([]MDBListItem, error) {
 	q := url.Values{"limit": {strconv.Itoa(max(limit, 1))}, "append_to_response": {"poster"}}
 	var raw json.RawMessage
-	if err := c.get(ctx, c.Key(), ref.path()+"/items", q, &raw); err != nil {
+	if err := c.listGet(ctx, ref.path()+"/items", q, &raw); err != nil {
 		return nil, err
 	}
 	var items []MDBListItem
