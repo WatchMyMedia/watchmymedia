@@ -227,8 +227,14 @@ type HealthOutput struct {
 // leaving them out, by default), and saving a change sends library.changed
 // with no library. BrowseItem.sortTitle says what a title sorts as, and a
 // library's items always carry it, so apps that merge several servers'
-// grids compare titles as each server did.
-const APILevel = 39
+// grids compare titles as each server did. 40: Continue watching offers
+// the next episode of each show the person is watching, for an app that
+// asks with nextUp=true on getHome or listContinueWatching: one item a
+// show, the next episode marked ContinueItem.next (positionMs 0), and
+// ContinueItem.isNew. hideFromContinueWatching on such an episode takes the
+// show off the row until one of its episodes is played, and
+// showInContinueWatching puts it back.
+const APILevel = 40
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

@@ -4957,17 +4957,24 @@ public enum Operations {
                 ///
                 /// - Remark: Generated from `#/paths/api/home/GET/query/emptyRows`.
                 public var emptyRows: Swift.Bool?
+                /// Continue watching (continueWatching, or the continue row with arranged=true) also offers the next episode of each show the person is watching, one item a show, marked next (API level 40). Off, it is only what they are partway through, as before.
+                ///
+                /// - Remark: Generated from `#/paths/api/home/GET/query/nextUp`.
+                public var nextUp: Swift.Bool?
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
                 ///   - arranged: Send rows in the person's order instead of continueWatching and the four fixed arrays, which come back empty (API level 22).
                 ///   - emptyRows: With arranged=true: also send each built-in row the person shows that this server has nothing for right now, with its id, style, title and seeAll and no items, for an app that fills them from its other servers. Rows the person hid stay out. Off, a row with nothing in it is left out, as before.
+                ///   - nextUp: Continue watching (continueWatching, or the continue row with arranged=true) also offers the next episode of each show the person is watching, one item a show, marked next (API level 40). Off, it is only what they are partway through, as before.
                 public init(
                     arranged: Swift.Bool? = nil,
-                    emptyRows: Swift.Bool? = nil
+                    emptyRows: Swift.Bool? = nil,
+                    nextUp: Swift.Bool? = nil
                 ) {
                     self.arranged = arranged
                     self.emptyRows = emptyRows
+                    self.nextUp = nextUp
                 }
             }
             public var query: Operations.GetHome.Input.Query
@@ -19777,11 +19784,28 @@ public enum Operations {
     }
     /// Items the user is partway through, newest first
     ///
+    /// With nextUp=true (API level 40), also the next episode of each show the person is watching, one item a show.
+    ///
     /// - Remark: HTTP `GET /api/watch/continue`.
     /// - Remark: Generated from `#/paths//api/watch/continue/get(listContinueWatching)`.
     public enum ListContinueWatching {
         public static let id: Swift.String = "listContinueWatching"
         public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/watch/continue/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// Also offer the next episode of each show the person is watching, one item a show (API level 40). Off, the list is only what they are partway through, as before.
+                ///
+                /// - Remark: Generated from `#/paths/api/watch/continue/GET/query/nextUp`.
+                public var nextUp: Swift.Bool?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - nextUp: Also offer the next episode of each show the person is watching, one item a show (API level 40). Off, the list is only what they are partway through, as before.
+                public init(nextUp: Swift.Bool? = nil) {
+                    self.nextUp = nextUp
+                }
+            }
+            public var query: Operations.ListContinueWatching.Input.Query
             /// - Remark: Generated from `#/paths/api/watch/continue/GET/header`.
             public struct Headers: Sendable, Hashable {
                 public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ListContinueWatching.AcceptableContentType>]
@@ -19797,8 +19821,13 @@ public enum Operations {
             /// Creates a new `Input`.
             ///
             /// - Parameters:
+            ///   - query:
             ///   - headers:
-            public init(headers: Operations.ListContinueWatching.Input.Headers = .init()) {
+            public init(
+                query: Operations.ListContinueWatching.Input.Query = .init(),
+                headers: Operations.ListContinueWatching.Input.Headers = .init()
+            ) {
+                self.query = query
                 self.headers = headers
             }
         }
@@ -19940,7 +19969,7 @@ public enum Operations {
     }
     /// Take a movie or episode off Continue watching, keeping its place
     ///
-    /// The position and watched mark stay. Playing the item again brings it back. Nothing happens when the signed-in person has no progress on it. From API level 34.
+    /// The position and watched mark stay. Playing the item again brings it back. From API level 40, an episode Continue watching offers as a show's next one (nextUp=true) takes its show off the row until the person plays one of the show's episodes. Nothing happens for an item that is neither. From API level 34.
     ///
     /// - Remark: HTTP `PUT /api/watch/{type}/{id}/hidden`.
     /// - Remark: Generated from `#/paths//api/watch/{type}/{id}/hidden/put(hideFromContinueWatching)`.
@@ -20113,7 +20142,7 @@ public enum Operations {
     }
     /// Put a movie or episode taken off Continue watching back on it
     ///
-    /// Undoes hideFromContinueWatching. From API level 34.
+    /// Undoes hideFromContinueWatching, for a show's next episode too (API level 40). From API level 34.
     ///
     /// - Remark: HTTP `DELETE /api/watch/{type}/{id}/hidden`.
     /// - Remark: Generated from `#/paths//api/watch/{type}/{id}/hidden/delete(showInContinueWatching)`.

@@ -141,6 +141,9 @@ type HomeInput struct {
 	// without it a built-in row this server has nothing for is left out,
 	// so the app had no row to put another server's titles in.
 	EmptyRows bool `query:"emptyRows" required:"false" doc:"With arranged=true: also send each built-in row the person shows that this server has nothing for right now, with its id, style, title and seeAll and no items, for an app that fills them from its other servers. Rows the person hid stay out. Off, a row with nothing in it is left out, as before."`
+	// NextUp is for apps that draw a next episode as one to play from the
+	// start: older apps would word it as one to resume.
+	NextUp bool `query:"nextUp" required:"false" doc:"Continue watching (continueWatching, or the continue row with arranged=true) also offers the next episode of each show the person is watching, one item a show, marked next (API level 40). Off, it is only what they are partway through, as before."`
 }
 
 type HomeHero struct {

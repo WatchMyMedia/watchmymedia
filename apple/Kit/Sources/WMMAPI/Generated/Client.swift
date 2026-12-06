@@ -2339,6 +2339,13 @@ public struct Client: APIProtocol {
                     name: "emptyRows",
                     value: input.query.emptyRows
                 )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: false,
+                    name: "nextUp",
+                    value: input.query.nextUp
+                )
                 converter.setAcceptHeader(
                     in: &request.headerFields,
                     contentTypes: input.headers.accept
@@ -8874,6 +8881,8 @@ public struct Client: APIProtocol {
     }
     /// Items the user is partway through, newest first
     ///
+    /// With nextUp=true (API level 40), also the next episode of each show the person is watching, one item a show.
+    ///
     /// - Remark: HTTP `GET /api/watch/continue`.
     /// - Remark: Generated from `#/paths//api/watch/continue/get(listContinueWatching)`.
     public func listContinueWatching(_ input: Operations.ListContinueWatching.Input) async throws -> Operations.ListContinueWatching.Output {
@@ -8890,6 +8899,13 @@ public struct Client: APIProtocol {
                     method: .get
                 )
                 suppressMutabilityWarning(&request)
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: false,
+                    name: "nextUp",
+                    value: input.query.nextUp
+                )
                 converter.setAcceptHeader(
                     in: &request.headerFields,
                     contentTypes: input.headers.accept
@@ -8951,7 +8967,7 @@ public struct Client: APIProtocol {
     }
     /// Take a movie or episode off Continue watching, keeping its place
     ///
-    /// The position and watched mark stay. Playing the item again brings it back. Nothing happens when the signed-in person has no progress on it. From API level 34.
+    /// The position and watched mark stay. Playing the item again brings it back. From API level 40, an episode Continue watching offers as a show's next one (nextUp=true) takes its show off the row until the person plays one of the show's episodes. Nothing happens for an item that is neither. From API level 34.
     ///
     /// - Remark: HTTP `PUT /api/watch/{type}/{id}/hidden`.
     /// - Remark: Generated from `#/paths//api/watch/{type}/{id}/hidden/put(hideFromContinueWatching)`.
@@ -9013,7 +9029,7 @@ public struct Client: APIProtocol {
     }
     /// Put a movie or episode taken off Continue watching back on it
     ///
-    /// Undoes hideFromContinueWatching. From API level 34.
+    /// Undoes hideFromContinueWatching, for a show's next episode too (API level 40). From API level 34.
     ///
     /// - Remark: HTTP `DELETE /api/watch/{type}/{id}/hidden`.
     /// - Remark: Generated from `#/paths//api/watch/{type}/{id}/hidden/delete(showInContinueWatching)`.

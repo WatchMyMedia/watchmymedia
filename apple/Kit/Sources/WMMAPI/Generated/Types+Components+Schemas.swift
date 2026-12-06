@@ -1837,6 +1837,10 @@ extension Components {
             public var episodeNumber: Swift.Int64?
             /// - Remark: Generated from `#/components/schemas/ContinueItem/fileId`.
             public var fileId: Swift.Int64
+            /// On a next episode: a present file arrived within the last 7 days and the person hasn't watched it, as EpisodeCard.isNew. From API level 40.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ContinueItem/isNew`.
+            public var isNew: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ContinueItem/kind`.
             @frozen public enum KindPayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
                 case movie
@@ -1879,6 +1883,10 @@ extension Components {
             public var kind: Components.Schemas.ContinueItem.KindPayload
             /// - Remark: Generated from `#/components/schemas/ContinueItem/movieId`.
             public var movieId: Swift.Int64?
+            /// The next episode of a show the person is watching, to play from the start: positionMs is 0 and durationMs its length. Absent on an item they are partway through. From API level 40, with nextUp=true.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ContinueItem/next`.
+            public var next: Swift.Bool?
             /// The episode's summary, or the movie's; absent when TMDB has none.
             ///
             /// - Remark: Generated from `#/components/schemas/ContinueItem/overview`.
@@ -1912,8 +1920,10 @@ extension Components {
             ///   - episodeId:
             ///   - episodeNumber:
             ///   - fileId:
+            ///   - isNew: On a next episode: a present file arrived within the last 7 days and the person hasn't watched it, as EpisodeCard.isNew. From API level 40.
             ///   - kind:
             ///   - movieId:
+            ///   - next: The next episode of a show the person is watching, to play from the start: positionMs is 0 and durationMs its length. Absent on an item they are partway through. From API level 40, with nextUp=true.
             ///   - overview: The episode's summary, or the movie's; absent when TMDB has none.
             ///   - positionMs:
             ///   - posterPath:
@@ -1931,8 +1941,10 @@ extension Components {
                 episodeId: Swift.Int64? = nil,
                 episodeNumber: Swift.Int64? = nil,
                 fileId: Swift.Int64,
+                isNew: Swift.Bool? = nil,
                 kind: Components.Schemas.ContinueItem.KindPayload,
                 movieId: Swift.Int64? = nil,
+                next: Swift.Bool? = nil,
                 overview: Swift.String? = nil,
                 positionMs: Swift.Int64,
                 posterPath: Swift.String? = nil,
@@ -1950,8 +1962,10 @@ extension Components {
                 self.episodeId = episodeId
                 self.episodeNumber = episodeNumber
                 self.fileId = fileId
+                self.isNew = isNew
                 self.kind = kind
                 self.movieId = movieId
+                self.next = next
                 self.overview = overview
                 self.positionMs = positionMs
                 self.posterPath = posterPath
@@ -1970,8 +1984,10 @@ extension Components {
                 case episodeId
                 case episodeNumber
                 case fileId
+                case isNew
                 case kind
                 case movieId
+                case next
                 case overview
                 case positionMs
                 case posterPath

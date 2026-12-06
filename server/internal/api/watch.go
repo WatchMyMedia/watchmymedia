@@ -97,6 +97,15 @@ type ContinueItem struct {
 	Overview      string `json:"overview,omitempty" required:"false" doc:"The episode's summary, or the movie's; absent when TMDB has none."`
 	// TMDBID is from API level 34.
 	TMDBID int64 `json:"tmdbId,omitempty" required:"false" doc:"The movie's TMDB id, or for an episode its show's, so an app signed in to several servers shows one card for a title on more than one."`
+	// Next and IsNew are from API level 40, and only for a request that
+	// asks with nextUp=true.
+	Next  bool `json:"next,omitempty" required:"false" doc:"The next episode of a show the person is watching, to play from the start: positionMs is 0 and durationMs its length. Absent on an item they are partway through. From API level 40, with nextUp=true."`
+	IsNew bool `json:"isNew,omitempty" required:"false" doc:"On a next episode: a present file arrived within the last 7 days and the person hasn't watched it, as EpisodeCard.isNew. From API level 40."`
+}
+
+// ContinueInput is listContinueWatching's query.
+type ContinueInput struct {
+	NextUp bool `query:"nextUp" required:"false" doc:"Also offer the next episode of each show the person is watching, one item a show (API level 40). Off, the list is only what they are partway through, as before."`
 }
 
 type ContinueList struct {
@@ -391,7 +400,7 @@ func registerWatch(h huma.API, deps Deps) {
 		Method:        http.MethodPut,
 		Path:          Prefix + "/watch/{type}/{id}/hidden",
 		Summary:       "Take a movie or episode off Continue watching, keeping its place",
-		Description:   "The position and watched mark stay. Playing the item again brings it back. Nothing happens when the signed-in person has no progress on it. From API level 34.",
+		Description:   "The position and watched mark stay. Playing the item again brings it back. From API level 40, an episode Continue watching offers as a show's next one (nextUp=true) takes its show off the row until the person plays one of the show's episodes. Nothing happens for an item that is neither. From API level 34.",
 		Tags:          []string{"watch"},
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *WatchItemInput) (*struct{}, error) {
@@ -412,7 +421,7 @@ func registerWatch(h huma.API, deps Deps) {
 		Method:        http.MethodDelete,
 		Path:          Prefix + "/watch/{type}/{id}/hidden",
 		Summary:       "Put a movie or episode taken off Continue watching back on it",
-		Description:   "Undoes hideFromContinueWatching. From API level 34.",
+		Description:   "Undoes hideFromContinueWatching, for a show's next episode too (API level 40). From API level 34.",
 		Tags:          []string{"watch"},
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *WatchItemInput) (*struct{}, error) {
@@ -431,8 +440,9 @@ func registerWatch(h huma.API, deps Deps) {
 		Method:      http.MethodGet,
 		Path:        Prefix + "/watch/continue",
 		Summary:     "Items the user is partway through, newest first",
+		Description: "With nextUp=true (API level 40), also the next episode of each show the person is watching, one item a show.",
 		Tags:        []string{"watch"},
-	}, func(ctx context.Context, _ *struct{}) (*ContinueOutput, error) {
+	}, func(ctx context.Context, in *ContinueInput) (*ContinueOutput, error) {
 		user, err := currentUser(ctx)
 		if err != nil {
 			return nil, err
