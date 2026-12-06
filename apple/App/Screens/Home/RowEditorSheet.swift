@@ -187,6 +187,10 @@ private struct EditorRow: View {
             .opacity(entry.hidden ? 0.45 : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            // On the words, not the row: a row's identifier would replace the
+            // menu's and Hide's (apple/AGENTS.md), and making the row an
+            // element would take Move up and Move down from its children.
+            .accessibilityIdentifier("editor-\(entry.id)")
             if model.offersFormat(entry), let style = entry.style {
                 FormatMenu(model: model, entry: entry, style: style)
             } else if model.offersFormats {
@@ -201,7 +205,6 @@ private struct EditorRow: View {
         .padding(.vertical, 4)
         .accessibilityAction(named: "Move up") { model.moveUp(entry.id) }
         .accessibilityAction(named: "Move down") { model.moveDown(entry.id) }
-        .accessibilityIdentifier("editor-\(entry.id)")
     }
 }
 
