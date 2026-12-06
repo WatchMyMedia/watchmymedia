@@ -5,6 +5,91 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 2.8.0
+
+Continue watching offers the next episode of each show you're watching: finish Season 3,
+Episode 3 and Episode 4 is waiting there, and a new season's first episode appears when it
+arrives. On Android TV, Apple TV and Samsung and LG TVs, holding OK on a season's tab marks that
+season watched or unwatched. The Samsung and LG TV app draws subtitles at Android TV's sizes,
+and an episode without a title of its own says its number once. This release changes the
+server, the web app, the Cast receiver and every app.
+
+- This release changes the server's database. Back up before updating: Settings › Backups ›
+  Back up now, or `watchmymedia backup`. Going back to 2.7.1 afterwards needs that backup.
+
+**Next episodes in Continue watching**
+
+- Continue watching offers one card a show: the episode you're partway through, or else the
+  first episode after the furthest one you've finished, outside Specials, that is on the server
+  and that you may watch. A next episode's card reads "Next · S3 E4 · 51 min", or carries the
+  New mark when it arrived after you'd caught up. It has no progress bar, its button says Play
+  rather than Resume, and it plays from the start.
+- A show is followed this way for 16 weeks after you finish, play or mark one of its episodes
+  here. Watch history imported or synced from Plex doesn't count. A new season's first episode
+  is offered when it arrives, however long ago you finished the season before.
+- An episode you skipped isn't offered, rewatching an earlier one doesn't bring it back, and a
+  missing one is passed over for the next one on the server.
+- Remove on a next episode's card takes the show off Continue watching until you play or mark
+  one of its episodes. A new episode arriving, an import or time don't bring it back. The web
+  app, the Android phone and tablet app, and the iPhone and iPad app offer Undo.
+- The show page's Play next follows the same rule; it used to go on from the episode you
+  finished most recently. New from shows you follow leaves out an episode Continue watching
+  already offers.
+- With several servers, the Android, iPhone, iPad, Apple TV, and Samsung and LG TV apps show one
+  card a show, whichever server it's on: the one played or arrived most recently.
+- Android TV's Watch Next row on the launcher marks a next episode as next and a new one as new.
+  Apple TV's Top Shelf says "Next · S2, E5" under it.
+- In the web app, Home's note counts the two apart ("2 in progress · 3 next"), and a Continue
+  watching card in a row reads as Home's does: "S3 E7 · The Long Dark · 23 min left".
+- On Android phones, Continue watching stays at its start when a card arrives in front of the
+  first one, so the show you've just finished is in view with its next episode.
+
+**Seasons on the TVs**
+
+- On Android TV, Apple TV, and Samsung and LG TVs, holding OK on a season's tab (a long press on
+  Apple TV's remote) opens that season's choices: Mark Season 1 watched or unwatched, and with
+  Show missing on, the season's Request, Search now and Monitor. An earlier season can be marked
+  from its own tab, and focus stays there.
+- The button at the end of the tabs names the season it marks, "Mark Season 2 watched", and a
+  hint says what holding OK does while a tab has focus.
+
+**Fixes**
+
+- An episode TMDB has no title for yet said its number twice, as in "Season 3 · Episode 3 ·
+  Episode 3" at the top of the Samsung TV app's player. The web app, the TV apps, the phone and
+  tablet apps and the Cast receiver now say it once. A title such as "Episode 27" on Season 2,
+  Episode 3 still shows.
+- The Samsung and LG TV app's subtitles were 22, 28, 34 and 42 pixels high on its 1080 page,
+  small enough to strain at from the couch. They are now 38, 48, 58 and 72, with Normal at
+  Android TV's 48. The preview in Settings › Audio & subtitles grows with its line rather than
+  cutting it off.
+- For a person with limits, the player's Up next offered nothing when the next episode was one
+  they may not watch. It now offers the one after.
+
+**Known**
+
+- Apple TV's Remove from Continue watching still has no Undo.
+- A long press on a season's tab was tried on tvOS 27.2. On tvOS 26.5 and older it may open
+  nothing, while the hint still shows.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app, the Windows
+  app and the Android app are 2.8.0. The Mac and Windows apps of 2.7.1 offer the update under
+  Check for updates. The iPhone, iPad and Apple TV apps are 2.8.0 once the App Store approves
+  them, and the Samsung and LG TV apps' 2.8.0 follows their earlier versions through Samsung's
+  and LG's reviews. The Cast receiver's change reaches TVs when it is next deployed.
+- Next episodes need a 2.8.0 server (API level 40) and a 2.8.0 app. Apps before 2.8.0 get
+  Continue watching from a 2.8.0 server as they did, though the show page's Play next and the
+  player's Up next follow the new rule in them too. 2.8.0's apps ask an older server as before.
+- The server's choices were tested against test databases, with Home answering in about a
+  tenth of a second for 500 followed shows. The web app and the Samsung TV app in a browser, the Android app on phone and
+  TV emulators, and the iPhone and iPad app in simulators were tried against a test server with
+  made-up shows. Apple TV against a server, Watch Next on a real launcher, the LG TV app, several
+  servers at once outside the tests, and real phones and TVs haven't been. The season choices
+  were tried on emulators, simulators and the TV app in a browser, and the subtitle sizes in
+  Settings on a Samsung QN90D, not yet during playback.
+
 ## 2.7.1
 
 A run of quick ⏪ and ⏩ presses on a Samsung TV no longer lowers the quality or closes the app,
