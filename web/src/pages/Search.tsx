@@ -12,6 +12,7 @@ import { OnLiveTV } from '../components/liveTV/OnLiveTV'
 import { useNow } from '../components/useNow'
 import { factKey, scoreFact, showStatusWords } from '../lib/cardFacts'
 import { leftWords, percentWatched } from '../lib/endTime'
+import { ownTitle } from '../lib/episodeTitle'
 import { formatRuntime, plural } from '../lib/format'
 import { requestSource } from '../lib/requests'
 import {
@@ -245,8 +246,7 @@ function BestShow({ show: s }: { show: Show }) {
       {next && (
         <div className="flex flex-col gap-2 pt-1.5">
           <p className="text-sm">
-            <span className="text-neutral-400">Up next</span> · S{next.seasonNumber} E{next.episodeNumber}
-            {next.title ? ` · ${next.title}` : ''}
+            <span className="text-neutral-400">Up next</span> · {[`S${next.seasonNumber} E${next.episodeNumber}`, ownTitle(next.title, next.episodeNumber)].filter(Boolean).join(' · ')}
           </p>
           {left && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

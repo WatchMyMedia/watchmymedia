@@ -31,6 +31,7 @@ describe('the player’s title', () => {
   it('puts a show over its episode', () => {
     expect(playerTitle('Harbor Lights · S03E07 The Long Dark')).toEqual({ kicker: 'Harbor Lights', heading: 'S3 E7 · The Long Dark' })
     expect(playerTitle('Harbor Lights · S03E07')).toEqual({ kicker: 'Harbor Lights', heading: 'S3 E7' })
+    expect(playerTitle('Harbor Lights · S03E03 Episode 3')).toEqual({ kicker: 'Harbor Lights', heading: 'S3 E3' })
     expect(playerTitle('Night Shift · S01E02-E03 Double')).toEqual({ kicker: 'Night Shift', heading: 'S1 E2 · Double' })
   })
 
@@ -190,6 +191,7 @@ describe('previous episode', () => {
     expect(previousSeason([{ number: 0 }, { number: 1 }], 1)).toBeUndefined()
     expect(lastWithFile([ep(1, 1), ep(2, 2), ep(3, 3, false)])?.id).toBe(2)
     expect(episodeName(3, 6, 'Slack Water')).toBe('S3 E6, Slack Water')
+    expect(episodeName(3, 4, 'Episode 4')).toBe('S3 E4')
   })
 })
 

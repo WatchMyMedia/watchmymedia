@@ -56,6 +56,9 @@ describe('result lines', () => {
     expect(w.title).toBe('Saltmarsh · S1 E3 · Safe Harbor')
     expect(w.line).toMatch(/^Aired .*2025 · Watched$/)
     expect(w.label).toBe('Saltmarsh, season 1 episode 3, Safe Harbor')
+    const numbered = episodeRowWords({ showTitle: 'Saltmarsh', seasonNumber: 3, number: 3, title: 'Episode 3', watched: false })
+    expect(numbered.title).toBe('Saltmarsh · S3 E3')
+    expect(numbered.label).toBe('Saltmarsh, season 3 episode 3')
   })
 })
 

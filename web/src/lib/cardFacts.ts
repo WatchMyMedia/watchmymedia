@@ -1,6 +1,7 @@
 import type { components } from '../api/schema'
 import { formatDate, formatRuntime } from './format'
 import { leftWords } from './endTime'
+import { ownTitle } from './episodeTitle'
 import { episodePath } from './showPage'
 import { scoreFact, type Fact } from './score'
 
@@ -75,9 +76,9 @@ export function continueWords(item: Pick<ContinueItem, 'kind' | 'title' | 'subti
     const line = ['Movie', year].filter(Boolean).join(' · ')
     return { eyebrow: line, heading: item.title, title: item.title, line, left, label: item.title }
   }
-  const episodeTitle = (item.subtitle ?? '').replace(/^S\d+E\d+\s*/, '').trim()
   const s = item.seasonNumber ?? 0
   const e = item.episodeNumber ?? 0
+  const episodeTitle = ownTitle((item.subtitle ?? '').replace(/^S\d+E\d+\s*/, ''), e)
   const code = s || e ? `S${s} E${e}` : ''
   const seasonPart = s === 0 ? 'Specials' : `Season ${s}`
   return {

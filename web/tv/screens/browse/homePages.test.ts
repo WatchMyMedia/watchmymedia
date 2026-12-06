@@ -138,6 +138,7 @@ describe('Home’s screens', () => {
   it('words the resume hero from what Continue watching carries', () => {
     expect(resumeLine({ kind: 'episode', seasonNumber: 3, episodeNumber: 7, subtitle: 'S03E07 The Long Dark' })).toBe('Season 3 · Episode 7 · The Long Dark')
     expect(resumeLine({ kind: 'episode', seasonNumber: 2, episodeNumber: 4, subtitle: 'S02 E04 · 23 min left' })).toBe('Season 2 · Episode 4')
+    expect(resumeLine({ kind: 'episode', seasonNumber: 3, episodeNumber: 3, subtitle: 'S03E03 Episode 3' })).toBe('Season 3 · Episode 3')
     expect(resumeLine({ kind: 'movie', subtitle: '2026' })).toBe('2026')
     expect(resumeLine({ kind: 'movie', subtitle: '1 h 12 min left' })).toBe('')
     expect(episodeTitleOf('S1E2 Pilot')).toBe('Pilot')

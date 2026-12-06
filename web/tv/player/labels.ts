@@ -1,4 +1,5 @@
 import { knownLanguage, languageName, resolutionLabel } from '../../src/lib/format'
+import { ownTitle } from '../../src/lib/episodeTitle'
 import { AUTO, QUALITIES, stepName } from '../../src/lib/quality'
 import type { AudioTrack, Decision, OnlineSubtitle, SubtitleTrack } from './api'
 
@@ -75,7 +76,7 @@ export function onlineWords(result: OnlineSubtitle): OptionWords {
 /** The Next episode card's heading: "S03 E08 · Squall Line". */
 export function episodeWords(next: { seasonNumber: number; episodeNumber: number; title: string }): string {
   const two = (n: number) => String(n).padStart(2, '0')
-  return `S${two(next.seasonNumber)} E${two(next.episodeNumber)}${SEP}${next.title}`
+  return [`S${two(next.seasonNumber)} E${two(next.episodeNumber)}`, ownTitle(next.title, next.episodeNumber)].filter(Boolean).join(SEP)
 }
 
 const order = (id: string) => QUALITIES.findIndex((q) => q.id === id)

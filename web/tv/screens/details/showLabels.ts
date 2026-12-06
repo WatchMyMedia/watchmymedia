@@ -1,5 +1,6 @@
 import type { components } from '../../../src/api/schema'
 import { episodeActions, episodeMinutes, isPartlyWatched, minutesLeft, showYears, trackSummary } from '../../../src/lib/episode'
+import { ownTitle } from '../../../src/lib/episodeTitle'
 import { formatBytes, formatDate, plural, resolutionLabel, seCode } from '../../../src/lib/format'
 import { canRequestSeason, missingStatus, seasonSummary, seasonTabCount, type MissingStatus } from '../../../src/lib/requests'
 import { episodeOnTop, missingActions, seasonRequested, type Arrival, type MissingActions, type OnTopReason } from '../../../src/lib/showPage'
@@ -125,7 +126,7 @@ export function episodePlay(show: Pick<ShowDetail, 'title' | 'backdropPath'>, se
   const from = start ?? (fileId !== primary.fileId && e.watch && isPartlyWatched(e) ? e.watch.positionMs : undefined)
   return {
     kind: 'file', fileId, startMs: from, title: show.title,
-    subtitle: `${season === 0 ? 'SP' : `S${String(season).padStart(2, '0')}`} E${String(e.number).padStart(2, '0')}${SEP}${e.title || `Episode ${e.number}`}`,
+    subtitle: [`${season === 0 ? 'SP' : `S${String(season).padStart(2, '0')}`} E${String(e.number).padStart(2, '0')}`, ownTitle(e.title, e.number)].filter(Boolean).join(SEP),
     backdropPath: e.stillPath ?? show.backdropPath,
   }
 }

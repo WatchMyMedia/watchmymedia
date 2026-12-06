@@ -31,6 +31,7 @@ describe('player words', () => {
     expect(subtitleWords({ id: 'd1', codec: 'subrip', format: 'webvtt', burnInOnly: false, default: false, external: true, forced: false, source: 'opensubtitles', language: 'es', release: 'Release.1080p' })).toEqual({ label: 'Spanish', detail: 'OpenSubtitles · Release.1080p' })
     expect(onlineWords({ id: 'r', language: 'de', release: 'R', hashMatch: true, hearingImpaired: true, forced: false, aiTranslated: false, downloads: 1, trusted: true })).toEqual({ label: 'German', detail: 'matches this file · HI · R' })
     expect(episodeWords({ seasonNumber: 3, episodeNumber: 8, title: 'Squall Line' })).toBe('S03 E08 · Squall Line')
+    expect(episodeWords({ seasonNumber: 3, episodeNumber: 4, title: 'Episode 4' })).toBe('S03 E04')
   })
 
   it('notes Automatic’s moves', () => {

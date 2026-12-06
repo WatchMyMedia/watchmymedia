@@ -16,6 +16,7 @@ import { useFollowShow } from '../../../src/api/follows'
 import { watchlistTitle } from '../../../src/lib/watchlists'
 import type { components } from '../../../src/api/schema'
 import { pageEpisodes } from '../../../src/lib/episode'
+import { ownTitle } from '../../../src/lib/episodeTitle'
 import { afterEpisodeDelete, arrivalSeason, askableSeasons, deletedLine, seasonTabs } from '../../../src/lib/showPage'
 import { useShowMissing } from '../../../src/lib/showMissing'
 import { playOn, SourceContext, useBack, useEntry, useFocus, useKeys, useNav, usePeers, useSession, useSource } from '../../app/hooks'
@@ -413,7 +414,7 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
     {dialog === 'more' && <MorePanelRows title={e.title || `Episode ${e.number}`} rows={moreItems} start={moreAt} onClose={closeDialog}/>}
     {holding !== undefined && seasonRows.length > 0 && <MorePanelRows heading={seasonName(holding)} title={show.title} rows={seasonRows} onClose={closeDialog}/>}
     {dialog === 'versions' && <VersionsPanel title={e.title || `Episode ${e.number}`} versions={detailed} chosen={version?.id} planFor={planFor} onChoose={chooseVersion} onClose={backToMore}/>}
-    {dialog === 'copies' && <CopiesPanel sub={`${show.title} · S${season.number} E${e.number}${e.title ? ` · ${e.title}` : ''}`} groups={epView.groups} note={epView.resumeNote}
+    {dialog === 'copies' && <CopiesPanel sub={[show.title, `S${season.number} E${e.number}`, ownTitle(e.title, e.number)].filter(Boolean).join(' · ')} groups={epView.groups} note={epView.resumeNote}
       asking={others.asking} onChoose={chooseCopy} onClose={closeDialog}/>}
     {dialog === 'tracks' && probe && <AudioPanel probe={probe} onClose={backToMore}/>}
     {dialog === 'file' && fileShown && <FileDetailsPanel versions={detailed} chosen={fileShown} planFor={planFor} onChoose={local ? chooseVersion : () => undefined} onClose={backToMore}/>}

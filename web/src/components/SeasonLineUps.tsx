@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { libraryCandidatesQuery, seasonPreviewQuery, useMatchSeasons } from '../api/queries'
 import { Poster } from './Poster'
+import { ownTitle } from '../lib/episodeTitle'
 import { formatDate } from '../lib/format'
 import { ID_SEARCH_HINT } from '../lib/searchHint'
 import {
@@ -325,7 +326,7 @@ function SeasonLineUpDialog({
                   {seasonKnown &&
                     pv?.episodes.map((e) => (
                       <option key={e.number} value={e.number}>
-                        {`E${String(e.number).padStart(2, '0')} · ${e.title}${e.airDate ? ` · ${formatDate(e.airDate)}` : ''}`}
+                        {[`E${String(e.number).padStart(2, '0')}`, ownTitle(e.title, e.number), e.airDate ? formatDate(e.airDate) : ''].filter(Boolean).join(' · ')}
                       </option>
                     ))}
                 </select>

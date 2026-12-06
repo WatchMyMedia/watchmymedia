@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { StallMeter, activeSegment, beatDue, bufferedAhead, nextCardShowing, segmentsAt, skipPlan, waitingAtJoint } from './rules'
+import { StallMeter, activeSegment, beatDue, bufferedAhead, episodeLine, nextCardShowing, segmentsAt, skipPlan, waitingAtJoint } from './rules'
 
 const intro = { id: 1, kind: 'intro', startMs: 10_000, endMs: 70_000 }
 const credits = { id: 2, kind: 'credits', startMs: 1_700_000, final: true }
@@ -224,5 +224,13 @@ describe('waitingAtJoint', () => {
     expect(waitingAtJoint(ranges([50, 100.02], [100.1, 100.6]), 100)).toBe(false)
     expect(waitingAtJoint(ranges([50, 100.02], [100.05, 160]), 120)).toBe(false)
     expect(waitingAtJoint(ranges(), 0)).toBe(false)
+  })
+})
+
+describe('episodeLine', () => {
+  it('names the episode by number and title, and says the number once when TMDB has no title yet', () => {
+    expect(episodeLine(1, 2, 'Title')).toBe('S1 · E2 · Title')
+    expect(episodeLine(3, 4, 'Episode 4')).toBe('S3 · E4')
+    expect(episodeLine(3, 4, '')).toBe('S3 · E4')
   })
 })

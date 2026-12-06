@@ -5,6 +5,8 @@
  * shows, and how often heartbeats go out. Times are seconds of the file.
  */
 
+import { ownTitle } from '../episodeTitle'
+
 /** Seconds the Next Episode card counts down before playing it. */
 export const NEXT_COUNTDOWN = 10
 /** Milliseconds the Skip button waits in "auto-delay" mode before skipping by itself. */
@@ -236,5 +238,5 @@ export class StallMeter {
   }
 }
 
-/** "S1 · E2 · Title" */
-export const episodeLine = (season: number, episode: number, title: string) => `S${season} · E${episode} · ${title}`
+/** "S1 · E2 · Title"; "S1 · E2" while it has no title of its own. */
+export const episodeLine = (season: number, episode: number, title: string) => [`S${season}`, `E${episode}`, ownTitle(title, episode)].filter(Boolean).join(' · ')

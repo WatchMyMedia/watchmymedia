@@ -1,7 +1,7 @@
 import type { StateMessage } from '../src/cast/protocol'
 import type { LiveProgramme } from '../src/api/liveTV'
 import { duration, episodeLine, progress, timeOfDay, timeRange } from '../src/lib/liveGuide'
-import { SKIP_LABELS } from '../src/lib/play/rules'
+import { SKIP_LABELS, episodeLine as fileEpisodeLine } from '../src/lib/play/rules'
 import type { ReceiverFailure } from './live'
 import { iconMarkup } from '../src/lib/icons'
 
@@ -84,7 +84,7 @@ function view(v: View): string {
 function upNext(v: View) {
   const n = v.upNext!
   const left = n.secondsLeft
-  return `<aside class="next">${n.stillUrl ? `<img src="${esc(n.stillUrl)}" alt="" />` : ''}<div><p class="small">Up next${left !== null ? ` · playing in ${left}` : ''}</p><h2>${esc(n.showTitle)}</h2><p>S${n.seasonNumber} · E${n.episodeNumber} · ${esc(n.title)}</p></div></aside>`
+  return `<aside class="next">${n.stillUrl ? `<img src="${esc(n.stillUrl)}" alt="" />` : ''}<div><p class="small">Up next${left !== null ? ` · playing in ${left}` : ''}</p><h2>${esc(n.showTitle)}</h2><p>${esc(fileEpisodeLine(n.seasonNumber, n.episodeNumber, n.title))}</p></div></aside>`
 }
 
 // Pictures load before they are drawn: one the server can't fetch, or a

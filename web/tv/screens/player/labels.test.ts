@@ -16,6 +16,8 @@ describe('the buttons’ words', () => {
     expect(episodeCode(3, 7)).toBe('S03 E07')
     expect(episodeLine(3, 7, 'The Long Dark')).toBe('Season 3 · Episode 7 · The Long Dark')
     expect(episodeLine(0, 2, '')).toBe('Season 0 · Episode 2')
+    // TMDB's name for an episode that has none yet says the number once.
+    expect(episodeLine(3, 3, 'Episode 3')).toBe('Season 3 · Episode 3')
   })
 
   it('says what audio, subtitles and quality hold', () => {
@@ -117,6 +119,7 @@ describe('Up next', () => {
     expect(nextKicker({})).toBe('Up next')
     expect(nextTitle(episode)).toBe('Episode 8 · Ebb')
     expect(nextTitle({ ...episode, seasonFinale: true })).toBe('Episode 8 · Ebb · season finale')
+    expect(nextTitle({ ...episode, title: 'Episode 8' })).toBe('Episode 8')
     expect(nextLine(episode, new Date(2026, 10, 23, 20, 46).getTime(), 'en-US')).toBe('50 min · ends at 9:36 PM')
     expect(nextLine({ runtimeMin: undefined }, 0)).toBeUndefined()
     expect(creditsLine('Harbor Lights', 'S3 E7 · The Long Dark')).toBe('Harbor Lights · S3 E7 · The Long Dark · credits')
