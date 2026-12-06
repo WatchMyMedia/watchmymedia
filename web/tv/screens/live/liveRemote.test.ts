@@ -3,25 +3,58 @@ import { liveBackAction, liveKeyAction, numberKey, type LiveKeyState } from './l
 import { channelNumberHint, editChannelNumber, exactChannel } from '../../player'
 import type { LiveChannel } from '../../../src/api/liveTV'
 
-const hidden: LiveKeyState = { controls: false, terminal: false, prompt: false }
+const hidden: LiveKeyState = { controls: false, terminal: false, prompt: false, listings: true }
 const shown: LiveKeyState = { ...hidden, controls: true }
 
 describe('the Live TV player’s remote', () => {
-  it('changes channel with ▲ ▼ and CH ± while the controls are hidden', () => {
-    expect(liveKeyAction('up', hidden)).toBe('channelUp')
-    expect(liveKeyAction('down', hidden)).toBe('channelDown')
-    expect(liveKeyAction('channelUp', shown)).toBe('channelUp')
+  it('opens On now on the channel before or after with ▲ ▼ and the channel keys, and never changes channel itself', () => {
+    expect(liveKeyAction('up', hidden)).toBe('onNowBefore')
+    expect(liveKeyAction('down', hidden)).toBe('onNowAfter')
+    expect(liveKeyAction('channelDown', hidden)).toBe('onNowBefore')
+    expect(liveKeyAction('channelUp', shown)).toBe('onNowAfter')
+    expect(liveKeyAction('channelUp', { ...hidden, panel: 'quality' })).toBe('onNowAfter')
     expect(liveKeyAction('up', shown)).toBe('swallow')
     expect(liveKeyAction('down', shown)).toBe('swallow')
-    expect(liveKeyAction('previousChannel', hidden)).toBe('previousChannel')
   })
 
-  it('opens On now with ◀ and the controls with OK or ▶', () => {
+  it('goes back to Last channel with PRE-CH', () => {
+    expect(liveKeyAction('previousChannel', hidden)).toBe('lastChannel')
+    expect(liveKeyAction('previousChannel', { ...hidden, panel: 'onNow' })).toBe('lastChannel')
+  })
+
+  it('opens On now with ◀, the guide with ▶ or Guide, and the controls with OK', () => {
     expect(liveKeyAction('left', hidden)).toBe('onNow')
+    expect(liveKeyAction('right', hidden)).toBe('guide')
+    expect(liveKeyAction('guide', hidden)).toBe('guide')
+    expect(liveKeyAction('guide', shown)).toBe('guide')
     expect(liveKeyAction('ok', hidden)).toBe('controls')
-    expect(liveKeyAction('right', hidden)).toBe('controls')
     expect(liveKeyAction('ok', shown)).toBe('pass')
-    expect(liveKeyAction('right', { ...hidden, panel: 'onNow' })).toBe('onNow')
+    expect(liveKeyAction('right', { ...hidden, panel: 'onNow' })).toBe('closePanel')
+  })
+
+  it('shows the controls with ▶ where there is no guide, and On now for Guide', () => {
+    const plain = { ...hidden, listings: false }
+    expect(liveKeyAction('right', plain)).toBe('controls')
+    expect(liveKeyAction('guide', plain)).toBe('onNow')
+  })
+
+  it('leaves the guide over the picture its own keys, and closes it with Guide', () => {
+    const guide = { ...hidden, panel: 'guide' as const }
+    expect(liveKeyAction('up', guide)).toBe('pass')
+    expect(liveKeyAction('channelUp', guide)).toBe('pass')
+    expect(liveKeyAction('digit', guide)).toBe('pass')
+    expect(liveKeyAction('previousChannel', guide)).toBe('pass')
+    expect(liveKeyAction('guide', guide)).toBe('closePanel')
+    expect(liveKeyAction('playPause', guide)).toBe('togglePause')
+  })
+
+  it('opens On now with ◀ ▲ ▼ and the guide with ▶ while a change tunes, and nothing with OK', () => {
+    const changing = { ...hidden, changing: true }
+    expect(liveKeyAction('left', changing)).toBe('onNow')
+    expect(liveKeyAction('up', changing)).toBe('onNowBefore')
+    expect(liveKeyAction('down', changing)).toBe('onNowAfter')
+    expect(liveKeyAction('right', changing)).toBe('guide')
+    expect(liveKeyAction('ok', changing)).toBe('swallow')
   })
 
   it('opens Go to channel with a digit, and leaves digits to it once open', () => {
@@ -47,12 +80,26 @@ describe('the Live TV player’s remote', () => {
     expect(liveKeyAction('guide', terminal)).toBe('guide')
   })
 
+  it('lets On now work over a change that failed', () => {
+    const failed = { ...hidden, terminal: true, changeFailed: true, panel: 'onNow' as const }
+    expect(liveKeyAction('down', failed)).toBe('pass')
+    expect(liveKeyAction('right', failed)).toBe('closePanel')
+    expect(liveBackAction(failed)).toBe('closePanel')
+  })
+
   it('walks Return back: the prompt, the panel, the controls, then leaves', () => {
     expect(liveBackAction({ ...hidden, prompt: true, panel: 'quality' })).toBe('keepWatching')
     expect(liveBackAction({ ...shown, panel: 'quality' })).toBe('closePanel')
+    expect(liveBackAction({ ...hidden, panel: 'guide' })).toBe('closePanel')
     expect(liveBackAction(shown)).toBe('hideControls')
     expect(liveBackAction(hidden)).toBe('leave')
     expect(liveBackAction({ ...shown, terminal: true })).toBe('leave')
+  })
+
+  it('stays on the old channel while a change tunes, and goes back to it when the change fails', () => {
+    expect(liveBackAction({ ...hidden, changing: true })).toBe('stay')
+    expect(liveBackAction({ ...hidden, changing: true, panel: 'onNow' })).toBe('closePanel')
+    expect(liveBackAction({ ...hidden, terminal: true, changeFailed: true })).toBe('backTo')
   })
 })
 

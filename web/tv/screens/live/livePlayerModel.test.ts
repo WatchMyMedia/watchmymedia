@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { busyWords, favouritesFirst, liveBadge, nextWords, onNowLine, takeoverLine } from './livePlayerModel'
+import { LAST_ENTRY, busyWords, controlsNote, favouritesFirst, liveBadge, nextWords, onNowLine, onNowOpening, takeoverLine } from './livePlayerModel'
 
 const at = (h: number, m = 0) => new Date(2026, 10, 23, h, m).toISOString()
 
@@ -44,5 +44,29 @@ describe('the Live TV player’s words', () => {
     expect(busyWords([news], 2, 'en-US')?.why).toBe('One is recording: Harbor Evening News until 8:30 PM.')
     expect(busyWords([news], 2, 'en-US')?.what.startsWith('Until then')).toBe(true)
     expect(busyWords([], 2)).toBeUndefined()
+  })
+
+  it('says what the keys do with the controls hidden, naming the last channel on a remote with PRE-CH', () => {
+    expect(controlsNote({ numberKeys: true, listings: true, last: '7.1' })).toBe('With these hidden, Up and Down or the channel keys open On now on the channel before or after, PRE-CH goes back to 7.1, Right opens the guide, and the number keys open Go to channel.')
+    expect(controlsNote({ numberKeys: true, listings: false })).toBe('With these hidden, Up and Down or the channel keys open On now on the channel before or after, PRE-CH goes back to the last channel, and the number keys open Go to channel.')
+    expect(controlsNote({ numberKeys: false, listings: true })).toBe('With these hidden, Up and Down open On now on the channel before or after, Left opens it on the last channel, and Right opens the guide.')
+    expect(controlsNote({ numberKeys: false, listings: false })).toBe('With these hidden, Up and Down open On now on the channel before or after, Left opens it on the last channel.')
+  })
+})
+
+describe('where On now opens', () => {
+  const ids = ['2.1', '2.2', '4.1', '4.2']
+  it('opens on Last channel for ◀, or on the channel being watched without one', () => {
+    expect(onNowOpening(ids, '4.1', true, 'last')).toBe(LAST_ENTRY)
+    expect(onNowOpening(ids, '4.1', false, 'last')).toBe('4.1')
+  })
+
+  it('opens on the channel before or after the one being watched, stopping at the ends', () => {
+    expect(onNowOpening(ids, '4.1', true, 'before')).toBe('2.2')
+    expect(onNowOpening(ids, '4.1', true, 'after')).toBe('4.2')
+    expect(onNowOpening(ids, '2.1', true, 'before')).toBe('2.1')
+    expect(onNowOpening(ids, '4.2', false, 'after')).toBe('4.2')
+    expect(onNowOpening(ids, 'gone', false, 'after')).toBe('2.1')
+    expect(onNowOpening([], undefined, false, 'after')).toBeUndefined()
   })
 })

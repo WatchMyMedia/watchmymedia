@@ -1,4 +1,4 @@
-import { PlaybackFailure, type OpenOptions, type Player, type PlayerFailure, type PlayerListener, type PlayerTrack, type PlayerUpdate } from '../../player'
+import { PlaybackFailure, areaPixels, type OpenOptions, type Player, type PlayerFailure, type PlayerListener, type PlayerTrack, type PlayerUpdate, type VideoArea } from '../../player'
 
 type AVState = 'NONE' | 'IDLE' | 'READY' | 'PLAYING' | 'PAUSED'
 type AVTrack = { index: number; type: string; extra_info: string }
@@ -142,6 +142,8 @@ export class AVPlayPlayer implements Player {
    * the file for a conversion.
    */
   private seeking = false
+  /** Where the picture is drawn: the whole screen, or the guide's corner. */
+  private area?: VideoArea
   private listeners = new Set<PlayerListener>()
 
   constructor(private api: AVPlayAPI, private options: { timeoutMs?: number; width?: number; height?: number } = {}) {}
@@ -210,7 +212,7 @@ export class AVPlayPlayer implements Player {
         this.api.open(url)
         // AVPlay decodes UHD only in 4K mode, which must be set between open and prepare.
         if (options.uhd) this.api.setStreamingProperty('SET_MODE_4K', 'TRUE')
-        this.api.setDisplayRect(0, 0, this.options.width ?? 1920, this.options.height ?? 1080)
+        this.showIn(this.area)
         this.api.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX')
         this.listenNative(generation)
         const startMs = this.live ? 0 : Math.max(0, options.startMs ?? 0)
@@ -334,6 +336,35 @@ export class AVPlayPlayer implements Player {
       if (!this.tracks().some((t) => t.kind === kind && t.index === index)) return
       try { this.api.setSelectTrack(kind === 'audio' ? 'AUDIO' : 'TEXT', index); done = true } catch { done = false }
     }).then(() => done)
+  }
+
+  private showIn(area: VideoArea | undefined) {
+    this.api.setDisplayRect(...areaPixels(area, this.options.width ?? 1920, this.options.height ?? 1080))
+  }
+
+  /**
+   * AVPlay's display rectangle, in the app's 1920 by 1080: moved at once
+   * while a stream is open (AVPlay takes it from IDLE to PAUSED), and kept
+   * for the next open. Not queued behind a prepare, which can take seconds.
+   */
+  place(area?: VideoArea) {
+    this.area = area
+    try { if (this.api.getState() !== 'NONE') this.showIn(area) } catch { /* Taken at the next open. */ }
+  }
+
+  /**
+   * Pauses on the last frame, which AVPlay keeps on its plane, and drops
+   * everything the stream says after it: the server ends the old channel's
+   * session at once, so its fetches fail. The next open closes it.
+   */
+  hold(): Promise<void> {
+    const generation = ++this.generation
+    return this.serial(() => {
+      if (generation !== this.generation) return
+      try { if (this.api.getState() === 'PLAYING') this.api.pause() } catch { /* Still on screen either way. */ }
+      this.paused = true
+      this.started = false
+    })
   }
 
   stop(): Promise<void> {

@@ -111,15 +111,24 @@ waiting its turn when a newer one comes is dropped.
 ## Live TV
 
 `live.open(channelId)` reads the capabilities and the channel list once, and
-tunes. `LivePlaybackState` has the `phase` (`idle`, `loading`, `tuning`,
-`playing`, `ended`, `error`), the `channel` and `channels` (the server's order),
-`session`, `paused`, `behind`, `pauseLeftSeconds`, the pending `number`
-(digits, `match`, `hint`), `previousChannelId`, `quality` and `qualities`,
+tunes; the channel already on is left playing as it is. `LivePlaybackState`
+has the `phase` (`idle`, `loading`, `tuning`, `playing`, `ended`, `error`), the
+`channel` and `channels` (the server's order), `session`, `paused`, `behind`,
+`pauseLeftSeconds`, the pending `number` (digits, `match`, `hint`), `holding`
+(the last picture of the channel being left, held still while the next one
+tunes and under the message when it fails), `changedFrom` (the channel that
+change left, which had played: Stay and Back to go there; gone once the new
+one plays), `quality` and `qualities`,
 `autoStep`, `askStillWatching`, `failure` (title and detail in the shared
 words; `recordingId` when a recording took the tuner, to play it from the
 start as a recording), `note` and `takeover`.
 
-Commands: `channelUp`, `channelDown`, `previousChannel`, `typeDigit('0'…'9' or
+A channel changes only when one is asked for: the engine never steps to the
+next one. The screens decide which channel a key asks for (On now, Last
+channel), and keep the device's Last channel themselves.
+
+Commands: `place(area?)` (draws the picture in the guide's corner, as
+fractions of the screen, or across it with none), `typeDigit('0'…'9' or
 '.')`, `deleteDigit`, `commitNumber` (OK; a partial number never tunes),
 `clearNumber`, `pause`, `resume`, `togglePause`, `goLive`, `setQuality`,
 `keepWatching`, `noteInput`, `retry`, `dismissTakeover`, `suspend` and `restore`
@@ -135,3 +144,7 @@ playlists, seeking near the end, `getTotalTrackInfo` and `setSelectTrack`,
 status event, 4K mode and HDR10 all wait for the QN90D session,
 as does how often AVPlay reports the time, which the cue
 timing rides on, and how a stuck AVPlay looks (buffering or playing, still).
+So does Live TV's guide: `setDisplayRect` moving a playing stream into the
+corner and back, and the held frame of a channel being left, which stays up
+while the next one tunes but goes when the next stream opens (AVPlay has one
+stream at a time, so the TV shows black while it prepares).

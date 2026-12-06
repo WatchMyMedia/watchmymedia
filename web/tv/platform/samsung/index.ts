@@ -26,6 +26,7 @@ export const platform: TvPlatform = {
     copies: 'watchmymedia.tizen.copies.v1',
     recentSearches: 'watchmymedia.tizen.recentSearches.v1',
     remindersSeen: 'wmm.tizen.reminders.seen',
+    lastChannels: 'watchmymedia.tizen.lastChannels.v1',
   },
   keyCodes: SAMSUNG_KEY_CODES,
   typing: { done: [IME_DONE], cancel: [IME_CANCEL, RETURN] },

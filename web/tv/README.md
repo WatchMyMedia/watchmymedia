@@ -88,8 +88,9 @@ The screens:
   seeking with thumbnails, Skip, the Next episode card, Still watching, the
   Audio, Subtitles and Quality panels, Episodes, the administrator's stop.
 - Live TV: home, the guide with favourites, reminders and recording, the Live
-  TV player with CH ▲▼ and Go to channel, Recordings, Reminders and the
-  reminder banner.
+  TV player with On now (Last channel first), Go to channel and the guide
+  over the picture, which keeps playing in the guide's corner, Recordings,
+  Reminders and the reminder banner.
 - Search with the on-screen keyboard and the TV's own, On Live TV and requests;
   Your requests and the Inbox; Settings in groups, About listing the last
   playback errors.
@@ -126,13 +127,14 @@ LG TV**, so everything below that a TV decides is a claim to check there.
   and the media keys of LG's conventional remotes; held keys are acted on
   every 100 ms. With nothing left to go back to, Back hands over to webOS
   (`platformBack`), which asks and goes to the TV's Home. LG gives apps no
-  channel or number keys: Up and Down change channel in the live player, and
-  Go to channel is a button there and in the guide, its pad taking focus.
+  channel or number keys: Up and Down open On now on the channel before or
+  after in the live player, Left on the Last channel, and Go to channel is a
+  button there and in the guide, its pad taking focus.
 - **The Magic Remote's pointer**: pointing focuses, a click presses, the
   wheel steps through a row or down a page, and while the pointer shows,
   rows have arrows at their ends, a focused card has a More button (its
-  Hold OK actions), the player has a Back button and the live player CH ▲▼
-  at the right edge.
+  Hold OK actions), and the player and the guide over the live
+  picture have a Back button.
 - **The TV's own calls** (`platform/lg/webos.ts`), made through the system
   objects webOSTV.js wraps rather than a copy of LG's library: the model and
   webOS version for Settings › About and the devices list, whether it shows
@@ -226,6 +228,16 @@ this dedicated fixture. The sign-in screen names this page's own address, which
 serves no link page: open the server's at <http://127.0.0.1:27686/link> in
 another tab instead, sign in as the fictional viewer from
 `deploy/fixture/fixture.sh`, and approve the code shown.
+
+For Live TV with a real stream, run the fictional tuner and listings in
+place of that fixture, on the same port (`cd server && go run
+./cmd/livetvfixture -dvr -port 27686`), and sign in with a password as
+Fixture Admin or Fixture Viewer (`fixture-password`). Open the preview at
+a host name of its own, such as <http://tv.localhost:5186>: a browser
+sends `localhost` and `127.0.0.1` cookies from any port, and the server
+reads a stale session cookie before the media token in a stream's
+address, so every playlist and picture is refused (401). The TV's page
+has no cookies.
 
 Use the arrows and Enter, or a mouse. Escape or Backspace is the remote's
 Return, PageUp and PageDown are CH ▲▼, and the digits are the number keys.

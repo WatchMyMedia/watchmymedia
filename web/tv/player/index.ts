@@ -1,5 +1,5 @@
 // The TV app's player engine: what the screens build on (README.md).
-export { PlaybackFailure, uhd, type OpenOptions, type Player, type PlayerFailure, type PlayerListener, type PlayerState, type PlayerTrack, type PlayerUpdate } from './player'
+export { PlaybackFailure, areaPixels, placeVideo, uhd, type OpenOptions, type VideoArea, type Player, type PlayerFailure, type PlayerListener, type PlayerState, type PlayerTrack, type PlayerUpdate } from './player'
 export { PlayerError, safeMessage, type ClientInfo, type LiveChannel, type LiveSession, type PlayerApi, type Preferences, type Segment, type UpNext } from './api'
 export { systemClock, randomId, type Clock } from './clock'
 export { FakePlayer } from './fake-player'

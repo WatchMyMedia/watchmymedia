@@ -225,6 +225,74 @@ export function stripFor(channel: LiveChannel, programme: LiveProgramme | undefi
   }
 }
 
+/** What the guide says of the focused programme while a channel plays in its corner, beside the picture rather than over a picture of its own. */
+export type PictureHero = {
+  /** "On now", "Watching" (gold), "Tonight at 9:00". */
+  kicker?: string
+  watching: boolean
+  title: string
+  isNew: boolean
+  /** "7:30 – 8:30 PM · 18 min left", "9:00 – 10:00 PM · starts in 48 min". */
+  when: string
+  /** "Season 9 · Episode 5 · Bread Week". */
+  ep: string
+  about: string
+  /** What OK does: "Full screen", "Watch 2.1", "Record or remind". */
+  ok: string
+}
+
+/** "starts in 48 min", "starts in 2 hr 5 min", or nothing once it is further off than that. */
+export function startsIn(start: number, now: number): string | undefined {
+  const minutes = Math.max(1, Math.ceil((start - now) / 60_000))
+  if (minutes < 60) return `starts in ${minutes} min`
+  if (minutes < 180) return `starts in ${Math.floor(minutes / 60)} hr${minutes % 60 ? ` ${minutes % 60} min` : ''}`
+  return undefined
+}
+
+/** "Tonight at 9:00", "Tomorrow at 6:30 AM", "Thursday at 9:00 PM": a later programme's day and time. */
+export function laterKicker(start: number, now: number, locale?: string): string {
+  const days = Math.round((localDay(start) - localDay(now)) / 86_400_000)
+  const time = timeOfDay(start, locale)
+  if (days <= 0) return new Date(start).getHours() >= 17 ? `Tonight at ${time.replace(/\s?[AP]\.?M\.?$/i, '')}` : `Today at ${time}`
+  return `${days === 1 ? 'Tomorrow' : new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(start)} at ${time}`
+}
+
+export function pictureHero(channel: LiveChannel, programme: LiveProgramme | undefined, ctx: HeroContext & { watching: boolean }): PictureHero {
+  const { now, locale, watching } = ctx
+  const watch = watching ? 'Full screen' : `Watch ${channel.number}`
+  if (!programme) return { kicker: watching ? 'Watching' : undefined, watching, title: channel.name, isNew: false, when: 'No listings', ep: '', about: 'This channel has no listings. It still plays.', ok: watch }
+  const p = programme
+  const start = ms(p.start), end = ms(p.end)
+  const airing = isOn(p, now)
+  const ep = [seasonEpisode(p), p.episodeTitle].filter(Boolean).join(' · ')
+  const about = p.description || p.categories?.join(' · ') || ''
+  const range = timeRange(start, end, ' – ', locale)
+  if (airing) return { kicker: watching ? 'Watching' : 'On now', watching, title: p.title, isNew: !!p.new, when: `${range} · ${leftWords(end, now)}`, ep, about, ok: watch }
+  const state = remindState(p, ctx.reminder ?? p.reminder, ctx.lead, now)
+  const soon = start > now ? startsIn(start, now) : undefined
+  return {
+    kicker: laterKicker(start, now, locale), watching: false, title: p.title, isNew: !!p.new, when: soon ? `${range} · ${soon}` : range, ep, about,
+    ok: laterOk(ctx.canRecord && end > now, remindable(state)),
+  }
+}
+
+/** The small picture's label: "Valley Bake-Off · 18 min left" after the channel, or nothing without listings. */
+export function pictureLine(programme: Pick<LiveProgramme, 'title' | 'end'> | undefined, now: number): string | undefined {
+  return programme ? `${programme.title} · ${leftWords(ms(programme.end), now)}` : undefined
+}
+
+/**
+ * Whether the half hour at `slot` (0–1 across the window) gives way to Now
+ * with the clock beside it ("Now · 9:12"), which is wider than a half hour's
+ * label: from a little before it, as the clock runs into it, until the clock
+ * has passed it.
+ */
+export function slotGivesWay(slot: number, now: number | undefined): boolean {
+  if (now === undefined) return false
+  const past = now - slot
+  return past > -0.1 && past < 0.07
+}
+
 /** Where now falls across the window, 0–1, or undefined when it isn't in view. */
 export function nowFraction(start: number, now: number): number | undefined {
   const f = (now - start) / (GUIDE_HOURS * HOUR)

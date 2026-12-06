@@ -156,6 +156,36 @@ describe('AVPlay lifecycle', () => {
   })
 })
 
+describe('AVPlay in Live TV’s guide', () => {
+  it('draws the picture in the guide’s corner at once while open, and keeps the place for the next open', async () => {
+    const f = fixture()
+    f.player.place({ left: 0.6, top: 0.05, width: 0.35, height: 0.3 })
+    expect(f.api.setDisplayRect).not.toHaveBeenCalled()
+    await opened(f, { live: true })
+    expect(f.api.setDisplayRect).toHaveBeenLastCalledWith(1152, 54, 672, 324)
+    f.player.place()
+    expect(f.api.setDisplayRect).toHaveBeenLastCalledWith(0, 0, 1920, 1080)
+    await opened(f, { live: true })
+    expect(f.api.setDisplayRect).toHaveBeenLastCalledWith(0, 0, 1920, 1080)
+  })
+
+  it('holds the last frame still, says nothing more of the held stream, and closes it at the next open', async () => {
+    const f = fixture()
+    await opened(f, { live: true })
+    const held = f.listener()
+    const before = f.updates.length
+    await f.player.hold()
+    expect(f.api.pause).toHaveBeenCalledOnce()
+    expect(f.api.close).toHaveBeenCalledOnce()
+    held.onerror('PLAYER_ERROR_CONNECTION_FAILED')
+    held.onbufferingcomplete()
+    expect(f.updates).toHaveLength(before)
+    await opened(f, { live: true })
+    expect(f.api.close).toHaveBeenCalledTimes(2)
+    expect(f.updates.at(-1)).toEqual({ state: 'playing' })
+  })
+})
+
 describe('AVPlay tracks, live streams and backgrounding', () => {
   it('lists tracks from extra_info and switches by AVPlay’s own index', async () => {
     const f = fixture()

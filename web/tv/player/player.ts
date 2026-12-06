@@ -62,6 +62,12 @@ export type OpenOptions = {
   latestMs?: number
 }
 
+/**
+ * Where the picture goes, as fractions of the screen's width and height
+ * from its top left: Live TV's guide keeps the channel in its corner.
+ */
+export type VideoArea = { left: number; top: number; width: number; height: number }
+
 export interface Player {
   readonly name: string
   /** Updates go to every listener; the controllers drop those of plays they don't own. */
@@ -79,6 +85,32 @@ export interface Player {
   tracks(): PlayerTrack[]
   /** Switches the stream's own audio or text track; false when it can't, and the server must send it. */
   selectTrack(kind: 'audio' | 'text', index: number): Promise<boolean>
+  /**
+   * Draws the picture in `area`, or across the whole screen with none. The
+   * place is kept for the plays after it, until it is moved again.
+   */
+  place(area?: VideoArea): void
+  /**
+   * Keeps the last picture on screen, still and silent, and stops reading
+   * the stream: the channel being left, while the next one tunes. Nothing
+   * the held stream does is reported; the next open or stop lets go of it.
+   */
+  hold(): Promise<void>
+}
+
+/** A place on a screen of `width` by `height`, in whole pixels; the whole screen without one. */
+export function areaPixels(area: VideoArea | undefined, width: number, height: number): [number, number, number, number] {
+  if (!area) return [0, 0, width, height]
+  return [Math.round(area.left * width), Math.round(area.top * height), Math.round(area.width * width), Math.round(area.height * height)]
+}
+
+/** Puts a video element in `area` (fixed to the screen), or back over the whole screen. */
+export function placeVideo(video: HTMLVideoElement, area: VideoArea | undefined) {
+  const s = video.style
+  const pct = (f: number) => `${(f * 100).toFixed(3)}%`
+  if (!area) { s.left = s.top = s.width = s.height = s.right = s.bottom = ''; return }
+  s.left = pct(area.left); s.top = pct(area.top); s.width = pct(area.width); s.height = pct(area.height)
+  s.right = 'auto'; s.bottom = 'auto'
 }
 
 /** Whether the stream the server sends is larger than 1080p, which some TVs' players decode only in a 4K mode. */

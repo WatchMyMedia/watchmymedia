@@ -154,6 +154,49 @@
 .live-nowline { position: absolute; top: -2.5rem; bottom: 0; z-index: 0; width: .25rem; margin-left: -.125rem; border-radius: .125rem; background: var(--accent); pointer-events: none; }
 .live-guide__empty { position: absolute; left: var(--live-chc-w); top: 1rem; display: flex; flex-direction: column; align-items: flex-start; gap: 1.5rem; max-width: 60rem; }
 
+/* ------------------------------------------------------------ the guide with a channel on
+   The channel plays in the top right corner: the page is clear (the plane
+   shows through) and the frame's shadow is the guide's ground, so only the
+   frame shows the picture. The frame comes first among the guide's parts,
+   so everything after it draws over its shadow. */
+.live-section--picture { background: transparent; }
+.live-pic { position: absolute; right: var(--safe-x); top: var(--safe-y); width: 33rem; }
+.live-pic__frame { position: relative; width: 33rem; height: 18.5625rem; border-radius: var(--radius); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .14), 0 0 0 200rem var(--ground); }
+.live-pic__frame--stand { background: radial-gradient(11rem 9.375rem at 50% 40%, rgba(255, 236, 200, .32), transparent 70%), linear-gradient(165deg, var(--ph-a), var(--ph-b) 60%, var(--ground-deep)); }
+.live-pic__badge { position: absolute; left: .875rem; top: .875rem; }
+.live-pic__badge.lp-badge--grey { background: rgba(21, 21, 24, .8); }
+.live-pic__words { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 1rem; padding: 0 2rem; text-align: center; font-size: var(--t-label); font-weight: 600; color: var(--text-2); }
+.live-pic__bar { position: absolute; left: 0; right: 0; bottom: 0; height: .375rem; overflow: hidden; border-radius: 0 0 var(--radius) var(--radius); background: rgba(0, 0, 0, .6); }
+.live-pic__bar i { display: block; height: 100%; background: var(--accent); }
+/* Positioned, so it draws over the frame's shadow. */
+.live-pic__label { position: relative; display: flex; align-items: center; gap: .75rem; margin-top: .75rem; font-size: var(--t-label); white-space: nowrap; }
+.live-pic__icon { width: 1.625rem; height: 1.625rem; flex: none; color: var(--accent); }
+.live-pic__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.live-pic__text b { font-weight: 600; color: var(--text); }
+
+/* Beside the picture: the tabs stop short of it, the clock moves to the Now line, and the grid starts lower with five channels and a sixth peeking. */
+.live-tabs--picture { right: calc(var(--safe-x) + 35rem); }
+.live-tabs--picture .live-tabs__fill { display: none; }
+.live-hero { position: absolute; left: var(--content-left); top: 8.75rem; width: 64.5rem; display: flex; flex-direction: column; gap: .5rem; }
+.live-hero__chan { display: flex; align-items: center; gap: .875rem; }
+.live-hero__name { font-size: var(--t-label); color: var(--text-2); white-space: nowrap; }
+.live-hero__kicker { margin-left: .625rem; font-size: var(--t-label); font-weight: 600; color: var(--text-3); white-space: nowrap; }
+.live-hero__kicker--gold { color: var(--accent); }
+.live-hero__about { max-width: 62.5rem; font-size: var(--t-body); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.live-hero__hints { margin-top: .375rem; }
+.live-guide--picture .live-guide__grid { top: 27.25rem; width: 100.5rem; --live-track-w: 79.75rem; }
+.live-chc__playing { display: inline-flex; flex: none; color: var(--accent); }
+.live-chc__playing svg { width: 1.75rem; height: 1.75rem; }
+.live-cell__watching { flex: none; color: var(--accent); font-weight: 700; }
+.live-cell__watching::after { content: "·"; margin-left: .625rem; color: var(--muted); font-weight: 400; }
+
+/* The guide over the picture: a layer of the player, without the menu or tabs. */
+.live-tabs--over { left: var(--safe-x); top: var(--safe-y); right: calc(var(--safe-x) + 35rem); }
+.live-tabs__title { margin-right: 1.625rem; font-size: var(--t-head); font-weight: 700; white-space: nowrap; }
+.live-tabs__back { width: 4rem; height: 4rem; margin-right: .875rem; }
+.live-guide--over .live-hero { left: var(--safe-x); width: 72rem; }
+.live-guide--over .live-guide__grid { left: var(--safe-x); width: 108rem; --live-track-w: 87.25rem; }
+
 /* A programme's panel */
 .tv-panel.live-ppanel { gap: 0; }
 .live-ppanel .live-art--panel { width: 100%; height: 15rem; border-radius: var(--radius-m); }

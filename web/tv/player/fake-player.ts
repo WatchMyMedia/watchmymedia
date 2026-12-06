@@ -1,4 +1,4 @@
-import type { OpenOptions, Player, PlayerListener, PlayerState, PlayerTrack, PlayerUpdate } from './player'
+import type { OpenOptions, Player, PlayerListener, PlayerState, PlayerTrack, PlayerUpdate, VideoArea } from './player'
 
 /**
  * A Player for tests and screen previews: it does what it's told at once,
@@ -12,6 +12,10 @@ export class FakePlayer implements Player {
   state: PlayerState = 'idle'
   window?: { startMs: number; endMs: number }
   trackList: PlayerTrack[] = []
+  /** Where the picture is: none for the whole screen. */
+  area?: VideoArea
+  /** The last picture is held on screen (hold), until the next open or stop. */
+  held = false
   /** Whether selectTrack switches. */
   selects = true
   /** Opening reaches playing (or paused) by itself. */
@@ -36,6 +40,7 @@ export class FakePlayer implements Player {
 
   async open(url: string, options: OpenOptions = {}) {
     this.calls.push('open')
+    this.held = false
     this.opened.push({ url, options })
     this.emit({ state: 'buffering', positionMs: options.live ? 0 : options.startMs ?? 0 })
     await this.openHook?.(url, options)
@@ -49,7 +54,10 @@ export class FakePlayer implements Player {
     this.calls.push('live-edge')
     if (this.window) this.emit({ positionMs: this.window.endMs - 3000 })
   }
-  async stop() { this.calls.push('stop'); this.emit({ state: 'idle' }) }
+  async stop() { this.calls.push('stop'); this.held = false; this.emit({ state: 'idle' }) }
+  place(area?: VideoArea) { this.calls.push(area ? 'place:area' : 'place:full'); this.area = area }
+  /** Holds the picture: nothing is reported, as a TV's player drops what the held stream says. */
+  async hold() { this.calls.push('hold'); this.held = true; this.state = 'paused' }
   position() { return this.positionMs }
   liveWindow() { return this.window }
   tracks() { return this.trackList }
