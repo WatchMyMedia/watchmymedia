@@ -128,7 +128,7 @@ internal fun KeepScreenOn(on: Boolean) {
 }
 
 /** The buttons Android shows on the picture-in-picture window. */
-internal enum class PipAction { Replay, PlayPause, Forward, ChannelDown, ChannelUp }
+internal enum class PipAction { Replay, PlayPause, Forward }
 
 /** A button on the picture-in-picture window, and what it says to TalkBack. */
 internal data class PipButton(val action: PipAction, val title: String)
@@ -211,8 +211,6 @@ private fun pipParams(activity: Activity, broadcast: String, aspect: Pair<Int, I
             PipAction.Replay -> android.R.drawable.ic_media_rew
             PipAction.PlayPause -> if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
             PipAction.Forward -> android.R.drawable.ic_media_ff
-            PipAction.ChannelDown -> android.R.drawable.arrow_down_float
-            PipAction.ChannelUp -> android.R.drawable.arrow_up_float
         }
         val intent = Intent(broadcast).setPackage(activity.packageName).putExtra(EXTRA_PIP_ACTION, a.ordinal)
         val pending = PendingIntent.getBroadcast(activity, a.ordinal, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

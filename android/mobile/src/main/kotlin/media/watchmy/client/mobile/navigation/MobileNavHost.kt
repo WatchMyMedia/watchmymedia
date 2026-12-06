@@ -89,6 +89,7 @@ import media.watchmy.client.mobile.link.LinkTvScreen
 import media.watchmy.client.mobile.live.LiveChannelsScreen
 import media.watchmy.client.mobile.live.LiveCastMini
 import media.watchmy.client.mobile.live.LivePlayerScreen
+import media.watchmy.client.mobile.live.LocalLiveWatching
 import media.watchmy.client.mobile.live.LiveRemindersScreen
 import media.watchmy.client.mobile.live.LiveSearchScreen
 import media.watchmy.client.mobile.live.castMiniLine
@@ -115,6 +116,7 @@ import media.watchmy.client.model.Trailer
 import media.watchmy.client.model.isYouTubeKey
 import media.watchmy.client.presentation.live.LiveChannelsViewModel
 import media.watchmy.client.presentation.live.LiveGuideViewModel
+import media.watchmy.client.presentation.live.LiveWatching
 import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.rememberRequestBadge
@@ -277,6 +279,9 @@ fun MobileNavHost(
     onOpenElsewhere: (serverId: String, query: String, page: DeepLink) -> Unit = { _, _, _ -> },
 ) {
     val services = LocalAppServices.current
+    // The channel Live TV keeps on: one controller while its guide or player is on top, which both draw.
+    val liveWatching = remember(services) { LiveWatching.forSignIn(services) }
+    DisposableEffect(liveWatching) { onDispose { liveWatching.release() } }
     val liveModel = viewModel { LiveChannelsViewModel(services.live, services.servers, services.auth) }
     val live by liveModel.state.collectAsStateWithLifecycle()
     // The channel list is polled only while a screen showing channels is on screen.
@@ -300,6 +305,9 @@ fun MobileNavHost(
         if (!nav.popBackStack<MobileRoutes.LiveTV>(inclusive = false)) nav.openTab(MobileTab.LiveTV)
     }
     val entry by nav.currentBackStackEntryAsState()
+    // Leaving Live TV (another section, Recordings, Reminders or Search, another play) stops the channel.
+    val inLive = entry?.destination?.let { it.hasRoute<MobileRoutes.LiveTV>() || it.hasRoute<MobileRoutes.LivePlayer>() }
+    LaunchedEffect(inLive) { if (inLive == false) liveWatching.leave() }
     val tab = entry?.destination?.tab()
     // Search settings lasts while Settings' pages open and close; leaving Settings for another tab forgets it.
     val settingsSearch = rememberSettingsSearch()
@@ -438,6 +446,7 @@ fun MobileNavHost(
     CompositionLocalProvider(
         LocalTabReselect provides reselect,
         LocalLiveChannelsShown provides showChannels,
+        LocalLiveWatching provides liveWatching,
         LocalServersButton provides serversButton,
         LocalWatchlistControls provides watchlistControls,
     ) {
@@ -533,6 +542,8 @@ fun MobileNavHost(
                                 onReminderTime = openReminderTime,
                                 target = guideTarget, onTargetShown = { guideTarget = null },
                                 castDevice = castDevice, notLiveDevice = notLiveDevice,
+                                // The channel already on, full screen here even with a TV connected.
+                                onFullScreen = { channel -> nav.navigate(MobileRoutes.LivePlayer(channel.id, channel.sourceId, channel.number, channel.name)) },
                             )
                         }
                         composable<MobileRoutes.LiveSearch> {

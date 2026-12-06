@@ -106,6 +106,10 @@ internal enum class ExtrasPanel { Programme, Search, Reminders, Recordings }
  * time), [onSearchListings], [onReminders] and [onReminderTime]; from
  * 1000 dp they are header buttons that switch the panel beside the guide.
  * [target] opens the guide at a programme once, then [onTargetShown].
+ *
+ * While a channel is on in Live TV ([LocalLiveWatching], on a tablet back
+ * from the full picture) the panel leads with its picture, the grid marks it,
+ * and its programme offers Full screen ([onFullScreen]) in place of Watch.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -127,16 +131,21 @@ fun LiveChannelsScreen(
     onTargetShown: () -> Unit = {},
     castDevice: String? = null,
     notLiveDevice: String? = null,
+    onFullScreen: (LiveChannel) -> Unit = onWatch,
 ) {
     ShowsLiveChannels()
     val layout = rememberTabletLayout()
+    val watching = LocalLiveWatching.current
+    val onAir = rememberChannelOn(watching)
+    val picture: (@Composable (Modifier) -> Unit)? = onAir?.let { air -> { m -> GuidePicture(air.controller, state.channels, onFullScreen, m) } }
     var unavailable by remember { mutableStateOf<LiveChannel?>(null) }
     var panel by rememberSaveable { mutableStateOf(ExtrasPanel.Programme) }
     var menu by remember { mutableStateOf(false) }
     val reminders by LocalAppServices.current.live.reminders.collectAsStateWithLifecycle()
     val now = rememberLiveNow()
     val upcoming = reminders?.items.orEmpty().count { it.endMs > now }
-    Column(modifier.fillMaxSize().background(WmmColors.Ground)) {
+    // Moving through the guide while a channel plays counts as the person being there, for Still watching.
+    Column(modifier.fillMaxSize().background(WmmColors.Ground).then(if (onAir != null && watching != null) Modifier.countsAsLiveInput(watching::noteInput) else Modifier)) {
         // Cast shows only where the server lets this account cast a channel.
         MainTopBar(
             "Live TV", userName,
@@ -170,11 +179,13 @@ fun LiveChannelsScreen(
                     state.listings -> LiveGuideContent(state, onSearch, onSelect, onWatch = { channel ->
                         if (channel.available) onWatch(channel) else unavailable = channel
                     }, onRefresh, panel = panel.takeIf { state.extras } ?: ExtrasPanel.Programme, onPanel = { panel = it },
-                        onReminderTime = onReminderTime, onPlayRecording = onPlayRecording, target = target, onTargetShown = onTargetShown, castDevice = castDevice, notLiveDevice = notLiveDevice)
+                        onReminderTime = onReminderTime, onPlayRecording = onPlayRecording, target = target, onTargetShown = onTargetShown, castDevice = castDevice, notLiveDevice = notLiveDevice,
+                        playing = onAir?.channelId, picture = picture, onFullScreen = onFullScreen)
                     else -> {
                         if (state.error != null) InlineError(state.error!!, onRefresh)
                         Row(Modifier.fillMaxSize().padding(horizontal = if (layout.isTablet) 24.dp else 16.dp), horizontalArrangement = if (layout.twoPane) Arrangement.spacedBy(24.dp) else Arrangement.Center) {
                             Column(if (layout.twoPane) Modifier.width(360.dp) else Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
+                                if (!layout.twoPane) picture?.invoke(Modifier.padding(bottom = 12.dp))
                                 OutlinedTextField(
                                     value = state.query,
                                     onValueChange = onSearch,
@@ -200,13 +211,16 @@ fun LiveChannelsScreen(
                                     }
                                 }
                             }
+                            if (layout.twoPane && picture != null && state.selected == null) Column(Modifier.weight(1f).panel().padding(28.dp)) { picture(Modifier) }
                             if (layout.twoPane) state.selected?.let { channel ->
-                                Column(Modifier.weight(1f).panel().padding(28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Column(Modifier.weight(1f).panel().verticalScroll(rememberScrollState()).padding(28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    picture?.invoke(Modifier)
                                     Text(channel.number, color = WmmColors.Accent, fontFamily = Inter, fontSize = 40.sp, fontWeight = FontWeight.Bold)
                                     Text(channel.name, color = WmmColors.Text, fontFamily = Inter, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                                     Text("No listings for this channel", color = WmmColors.TextMuted)
                                     Text(channel.reason?.let(::liveTVError) ?: "Watch this channel live. Brief pauses use a rolling buffer. Recordings are managed separately from the live player.", color = WmmColors.TextMuted)
-                                    FilledButton("Watch live", { onWatch(channel) }, enabled = channel.available, icon = WmmIcons.Play, large = true)
+                                    if (channel.id == onAir?.channelId) FilledButton("Full screen", { onFullScreen(channel) }, icon = WmmIcons.FullScreen, large = true)
+                                    else FilledButton("Watch live", { onWatch(channel) }, enabled = channel.available, icon = WmmIcons.Play, large = true)
                                 }
                             }
                         }
@@ -343,6 +357,9 @@ private fun LiveGuideContent(
     onTargetShown: () -> Unit = {},
     castDevice: String? = null,
     notLiveDevice: String? = null,
+    playing: String? = null,
+    picture: (@Composable (Modifier) -> Unit)? = null,
+    onFullScreen: (LiveChannel) -> Unit = onWatch,
 ) {
     val services = LocalAppServices.current
     val model = viewModel { LiveGuideViewModel(services.live, services.servers, services.auth) }
@@ -409,27 +426,40 @@ private fun LiveGuideContent(
         state.notice?.let { InlineError(it, model::dismissNotice) }
         if (layout.twoPane) notLiveDevice?.let { NotLiveNote(it, tablet = true, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) }
         when {
-            layout.twoPane && view == LiveView.Channels -> TabletChannels(channels, now, format, onSearch, onSelect, onWatch, Modifier.weight(1f), castDevice = castDevice)
+            layout.twoPane && view == LiveView.Channels -> TabletChannels(channels, now, format, onSearch, onSelect, onWatch, Modifier.weight(1f), castDevice = castDevice, playing = playing, picture = picture, onFullScreen = onFullScreen)
             layout.twoPane -> Row(Modifier.weight(1f).padding(start = 24.dp, end = 24.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight().panel()) {
                     GuideControls(channels.query, state, format, onSearch, controls, Modifier.padding(12.dp))
-                    GuideGrid(rows, state, now, format, ::pick, onWatch, controls, Modifier.weight(1f), extras = extras, channelWidth = channelWidth)
+                    GuideGrid(rows, state, now, format, ::pick, onWatch, controls, Modifier.weight(1f), extras = extras, channelWidth = channelWidth, playing = playing)
                 }
-                when (panel) {
-                    ExtrasPanel.Recordings -> LiveRecordingsPanel(channels.channels, onClose = { onPanel(ExtrasPanel.Programme) }, onPlay = onPlayRecording, modifier = Modifier.width(380.dp).fillMaxHeight().panel())
-                    ExtrasPanel.Search -> LiveSearchPanel(
-                        onClose = { onPanel(ExtrasPanel.Programme) }, onWatch = onWatch,
-                        onOpen = { hit -> openAt(hit.channel.id, hit.programme.id, hit.programme.startMs) },
-                        modifier = Modifier.width(380.dp).fillMaxHeight().panel(), castDevice = castDevice,
-                    )
-                    ExtrasPanel.Reminders -> LiveRemindersPanel(
-                        channels.channels, onClose = { onPanel(ExtrasPanel.Programme) },
-                        onOpen = { r -> r.channelId?.let { openAt(it, r.programmeId, r.startMs) } }, onSettings = onReminderTime,
-                        modifier = Modifier.width(380.dp).fillMaxHeight().panel(),
-                    )
-                    ExtrasPanel.Programme -> Column(Modifier.width(360.dp).fillMaxHeight().panel().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                        state.selection?.let { ProgrammeDetails(it, now, format, onWatch = { onWatch(it.channel) }, extras = extras, personal = state.personalFor(it), castDevice = castDevice) }
-                            ?: Text("Pick a programme to see what it is.", color = WmmColors.TextMuted, fontSize = 14.sp)
+                // The panel beside the grid; with a channel on, its picture leads (above Recordings, Search and Reminders too).
+                Column(Modifier.width(if (panel == ExtrasPanel.Programme) 360.dp else 380.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (panel != ExtrasPanel.Programme) picture?.invoke(Modifier.panel().padding(12.dp))
+                    val beside = Modifier.fillMaxWidth().weight(1f).panel()
+                    when (panel) {
+                        ExtrasPanel.Recordings -> LiveRecordingsPanel(channels.channels, onClose = { onPanel(ExtrasPanel.Programme) }, onPlay = onPlayRecording, modifier = beside)
+                        ExtrasPanel.Search -> LiveSearchPanel(
+                            onClose = { onPanel(ExtrasPanel.Programme) }, onWatch = onWatch,
+                            onOpen = { hit -> openAt(hit.channel.id, hit.programme.id, hit.programme.startMs) },
+                            modifier = beside, castDevice = castDevice,
+                        )
+                        ExtrasPanel.Reminders -> LiveRemindersPanel(
+                            channels.channels, onClose = { onPanel(ExtrasPanel.Programme) },
+                            onOpen = { r -> r.channelId?.let { openAt(it, r.programmeId, r.startMs) } }, onSettings = onReminderTime,
+                            modifier = beside,
+                        )
+                        ExtrasPanel.Programme -> Column(beside.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                            picture?.invoke(Modifier.padding(bottom = 16.dp))
+                            state.selection?.let { selection ->
+                                ProgrammeDetails(
+                                    selection, now, format, onWatch = { onWatch(selection.channel) },
+                                    // The live picture leads, so the programme's own picture stays out.
+                                    picture = if (picture != null) ({}) else null,
+                                    extras = extras, personal = state.personalFor(selection), castDevice = castDevice,
+                                    onFullScreen = { onFullScreen(selection.channel) }.takeIf { selection.channel.id == playing },
+                                )
+                            } ?: Text("Pick a programme to see what it is.", color = WmmColors.TextMuted, fontSize = 14.sp)
+                        }
                     }
                 }
             }
@@ -437,6 +467,7 @@ private fun LiveGuideContent(
                 // One item for what comes and goes above the grid, so its arrival doesn't scroll the list past it.
                 item("top") {
                     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        picture?.invoke(Modifier.fillMaxWidth())
                         if (state.stale) StaleListingsNote(state.updatedAtMs, format)
                         notLiveDevice?.let { NotLiveNote(it, tablet = layout.isTablet) }
                         state.selection?.let { selection ->
@@ -447,7 +478,7 @@ private fun LiveGuideContent(
                     }
                 }
                 stickyHeader("times") { GuideTimeHeader(state, format, controls.onEarlier, controls.onLater, channelWidth = channelWidth) }
-                items(rows, key = { it.channel.id }) { row -> GuideRow(row, state, now, format, ::pick, onWatch, extras = extras) }
+                items(rows, key = { it.channel.id }) { row -> GuideRow(row, state, now, format, ::pick, onWatch, extras = extras, watching = row.channel.id == playing) }
                 if (rows.isEmpty()) item("none") { NoGuideRows(query, state.loading, Modifier.padding(16.dp)) }
             }
         }
@@ -501,11 +532,12 @@ private fun GuideGrid(
     modifier: Modifier = Modifier,
     extras: GuideExtras? = null,
     channelWidth: Dp = 84.dp,
+    playing: String? = null,
 ) {
     Column(modifier) {
         GuideTimeHeader(state, format, moves.onEarlier, moves.onLater, channelWidth = channelWidth)
         LazyColumn(Modifier.weight(1f)) {
-            items(rows, key = { it.channel.id }) { row -> GuideRow(row, state, now, format, onPick, onWatch, extras = extras) }
+            items(rows, key = { it.channel.id }) { row -> GuideRow(row, state, now, format, onPick, onWatch, extras = extras, watching = row.channel.id == playing) }
             if (rows.isEmpty()) item("none") { NoGuideRows("", state.loading, Modifier.padding(16.dp)) }
         }
     }
@@ -534,6 +566,9 @@ private fun TabletChannels(
     onWatch: (LiveChannel) -> Unit,
     modifier: Modifier = Modifier,
     castDevice: String? = null,
+    playing: String? = null,
+    picture: (@Composable (Modifier) -> Unit)? = null,
+    onFullScreen: (LiveChannel) -> Unit = onWatch,
 ) {
     Row(modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.width(380.dp).fillMaxHeight().panel()) {
@@ -548,16 +583,22 @@ private fun TabletChannels(
             }
             LazyColumn(Modifier.weight(1f)) {
                 items(state.visibleChannels, key = { it.id }) { channel ->
-                    OnNowRow(channel, now, format, watching = false, onClick = { onSelect(channel) }, pictureWidth = 72.dp,
+                    OnNowRow(channel, now, format, watching = channel.id == playing, onClick = { onSelect(channel) }, pictureWidth = 72.dp,
                         modifier = Modifier.background(if (channel.id == state.selected?.id) WmmColors.Surface2 else Color.Transparent))
                 }
             }
         }
         Column(Modifier.weight(1f).fillMaxHeight().panel().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            picture?.invoke(Modifier)
             state.selected?.let { channel ->
                 val on = channel.onAt(now)
-                if (on != null) ProgrammeDetails(LiveGuideViewModel.Selection(channel, on), now, format, onWatch = { onWatch(channel) }, castDevice = castDevice)
-                else {
+                if (on != null) {
+                    ProgrammeDetails(
+                        LiveGuideViewModel.Selection(channel, on), now, format, onWatch = { onWatch(channel) }, castDevice = castDevice,
+                        picture = if (picture != null) ({}) else null,
+                        onFullScreen = { onFullScreen(channel) }.takeIf { channel.id == playing },
+                    )
+                } else {
                     ProgrammePicture(null, channel, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)))
                     Text("${channel.number} · ${channel.name}", color = WmmColors.Text, fontFamily = Inter, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text(if (channel.available) "No listings for this channel. It still plays." else channel.reason?.let(::liveTVError) ?: "Channel unavailable", color = WmmColors.TextMuted)
