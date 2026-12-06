@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -33,6 +34,7 @@ import media.watchmy.client.fake.FakeLiveChannels
 import media.watchmy.client.fake.fakeLatencyMs
 import media.watchmy.client.model.AppServices
 import media.watchmy.client.model.LiveCapabilities
+import media.watchmy.client.model.LiveChange
 import media.watchmy.client.model.LiveChannel
 import media.watchmy.client.model.LiveClockFormat
 import media.watchmy.client.model.LivePlaybackController
@@ -46,6 +48,7 @@ import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.model.canRemind
 import media.watchmy.client.model.spokenName
 import media.watchmy.client.presentation.live.LiveChannelsViewModel
+import media.watchmy.client.presentation.live.LiveWatching
 import media.watchmy.client.tv.TvTheme
 import media.watchmy.client.tv.TvApp
 import media.watchmy.client.tv.components.LocalLiveTVAvailable
@@ -195,32 +198,38 @@ class LiveTVScreenTest {
 
     /**
      * The live player's map: it opens on the banner with nothing focused, OK shows the controls on Pause,
-     * Go live stays focusable while dimmed, ◀ with the controls hidden opens On now on the channel playing,
-     * and ▶ closes it.
+     * Go live stays focusable while dimmed, and with the controls hidden ◀ opens On now on the channel
+     * playing, ▼ on the one after it, and ▶ (with no listings, no guide) On now too. Nothing tunes until a pick.
      */
-    @Test fun `the player opens on the banner, OK shows the controls, and left opens On now`() {
+    @Test fun `the player opens on the banner, OK shows the controls, and the arrows open On now`() {
         val controller = RecordingController()
         showPlayer(controller)
         compose.onNode(hasText("Pause") and hasClickAction()).assertDoesNotExist()
-        compose.onNodeWithText("Change channel").assertExists()
+        compose.onNodeWithText("Channels").assertExists()
+        compose.onNodeWithText("Change channel").assertDoesNotExist()
         press(Key.DirectionCenter)
         compose.onNode(hasText("Pause") and hasClickAction()).assertIsFocused()
         press(Key.DirectionRight)
         compose.onNode(hasText("Go live") and hasClickAction()).assertIsFocused()
         press(Key.Back)
         compose.onNode(hasText("Pause") and hasClickAction()).assertDoesNotExist()
-        // ▶ does nothing with the controls hidden.
-        press(Key.DirectionRight)
-        compose.onNode(hasText("Pause") and hasClickAction()).assertDoesNotExist()
         press(Key.DirectionLeft)
         compose.onNodeWithText("Watching").assertExists()
         compose.onNode(isFocused()).assert(hasText(channels.first().name))
         press(Key.DirectionRight)
         compose.onNodeWithText("Watching").assertDoesNotExist()
+        press(Key.DirectionDown)
+        compose.onNode(isFocused()).assert(hasText(channels[1].name))
+        press(Key.Back)
+        compose.onNodeWithText("Watching").assertDoesNotExist()
+        press(Key.DirectionRight)
+        compose.onNode(isFocused()).assert(hasText(channels.first().name))
+        press(Key.Back)
         assertEquals(channels.first(), controller.state.value.target?.channel)
+        assertEquals("Opening On now tuned nothing", 1, controller.starts)
     }
 
-    @Test fun `Back hides controls before releasing the tuner and leaving`() {
+    @Test fun `Back hides the controls, then leaves without stopping the channel`() {
         val controller = RecordingController()
         var exits = 0
         showPlayer(controller, exit = { exits++ })
@@ -228,48 +237,200 @@ class LiveTVScreenTest {
         compose.onNode(hasText("Pause") and hasClickAction()).assertExists()
         press(Key.Back)
         compose.onNode(hasText("Pause") and hasClickAction()).assertDoesNotExist()
-        assertEquals(0, controller.stops)
         press(Key.Back)
         assertEquals(1, exits)
-        assertEquals(1, controller.stops)
+        assertEquals("The Live TV guide shows the channel playing on", 0, controller.stops)
     }
 
-    @Test fun `channel panel closes on Back then hidden Up changes channel and Stop releases immediately`() {
+    @Test fun `On now tunes a pick, Last channel comes first, and Stop releases at once`() {
         val controller = RecordingController()
         var exits = 0
         showPlayer(controller, exit = { exits++ })
         press(Key.DirectionCenter)
         compose.onNode(hasText("Channels") and hasClickAction()).performClick()
         compose.onNodeWithText("Watching").assertExists()
+        compose.onNodeWithText("Last channel").assertDoesNotExist()
         press(Key.Back)
         compose.onNodeWithText("Watching").assertDoesNotExist()
         press(Key.Back)
-        press(Key.DirectionUp)
+        press(Key.DirectionDown)
+        assertEquals(channels.first(), controller.state.value.target?.channel)
+        press(Key.DirectionCenter)
         assertEquals(channels[1], controller.state.value.target?.channel)
+        // Back in On now, the channel just left is first, and focus opens on it: ◀ then OK goes back.
+        press(Key.DirectionLeft)
+        compose.onNode(isFocused()).assert(hasText("Last channel"))
+        press(Key.DirectionDown)
+        compose.onNode(isFocused()).assert(hasText(channels.first().name))
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+        assertEquals(channels.first(), controller.state.value.target?.channel)
         native(AndroidKey.KEYCODE_MEDIA_STOP)
         assertEquals(1, controller.stops)
         assertEquals(1, exits)
     }
 
-    @Test fun `the remote's Last goes back to the channel before, and Guide leaves for the guide`() {
+    @Test fun `the channel keys open On now before or after, and Last goes back to the channel before`() {
         val controller = RecordingController()
-        var guide = 0
-        compose.setContent {
-            CompositionLocalProvider(LocalAppServices provides FakeAppServices(tv = true)) {
-                TvTheme { LivePlayerScreen(LiveTarget(channels.first()), channels, onExit = {}, onChannels = { guide++ }, controller = controller) }
+        showPlayer(controller)
+        native(AndroidKey.KEYCODE_CHANNEL_UP)
+        compose.onNode(isFocused()).assert(hasText(channels[1].name))
+        assertEquals("Nothing tunes until a channel is picked", channels.first(), controller.state.value.target?.channel)
+        press(Key.DirectionCenter)
+        assertEquals(channels[1], controller.state.value.target?.channel)
+        native(AndroidKey.KEYCODE_CHANNEL_DOWN)
+        compose.onNode(isFocused()).assert(hasText(channels.first().name))
+        press(Key.Back)
+        native(AndroidKey.KEYCODE_LAST_CHANNEL)
+        assertEquals("Last goes back one channel", channels.first(), controller.state.value.target?.channel)
+        native(AndroidKey.KEYCODE_LAST_CHANNEL)
+        assertEquals("and again, back to where it was", channels[1], controller.state.value.target?.channel)
+        assertEquals("The first channel, the pick, then Last twice", 4, controller.starts)
+        assertEquals(0, controller.stops)
+    }
+
+    /**
+     * ▶ and Guide open the guide over the picture: the same channel, never
+     * tuned again, its picture moved into the guide's corner. Back gives the
+     * full picture back, and OK on the channel playing goes full screen.
+     */
+    @Test fun `the guide opens over the picture, and the channel plays on in its corner`() {
+        val previous = fakeLatencyMs
+        fakeLatencyMs = 0
+        try {
+            val services = FakeAppServices(tv = true).also { it.live.favourites = emptySet() }
+            val lineup = runBlocking { services.live.channels() }
+            val playing = lineup.first()
+            val controller = RecordingController()
+            showPlayer(controller, lineup = lineup, listings = true, services = services)
+            val full = pictureBounds()
+            press(Key.DirectionRight)
+            compose.onNodeWithContentDescription("Playing: ${playing.number} ${playing.name}", substring = true).assertExists()
+            val small = pictureBounds()
+            assertTrue("The picture went to the corner: $small in $full", small.width < full.width / 2 && small.right > full.center.x && small.top < full.center.y)
+            assertTrue("\"${focusedSpoken()}\" is what the channel playing has on", focusedSpoken().endsWith(", watching"))
+            compose.onNodeWithText("The picture").assertExists()
+            press(Key.Back)
+            compose.onNodeWithContentDescription("Playing: ", substring = true).assertDoesNotExist()
+            assertEquals(full, pictureBounds())
+            native(AndroidKey.KEYCODE_GUIDE)
+            compose.onNodeWithContentDescription("Playing: ", substring = true).assertExists()
+            press(Key.DirectionCenter)
+            compose.onNodeWithContentDescription("Playing: ", substring = true).assertDoesNotExist()
+            assertEquals(full, pictureBounds())
+            assertEquals(playing, controller.state.value.target?.channel)
+            assertEquals("One channel, tuned once", 1, controller.starts)
+            assertEquals(0, controller.stops)
+        } finally { fakeLatencyMs = previous }
+    }
+
+    /** The Live TV section's guide with a channel playing: its picture in the corner, its programme in focus, and Back's hint says leaving stops it. */
+    @Test fun `the Live TV guide shows the channel playing, and Back's hint says leaving stops it`() {
+        val previous = fakeLatencyMs
+        fakeLatencyMs = 0
+        try {
+            val services = FakeAppServices(tv = true).also { it.live.favourites = emptySet() }
+            val listed = runBlocking { services.live.channels() }
+            val controller = RecordingController()
+            val holder = LiveWatching({ controller })
+            holder.watch(listed.first())
+            compose.setContent {
+                CompositionLocalProvider(LocalAppServices provides services, LocalLiveTVAvailable provides true, LocalLiveWatching provides holder) {
+                    TvTheme {
+                        LiveChannelsScreen(
+                            LiveChannelsViewModel.State(supported = true, guideLevel = true, capabilities = LiveCapabilities(true, true, true, guide = true), channels = listed, selectedId = "live-2-2"),
+                            onSelect = {}, onWatch = {}, onRefresh = {}, onNavigate = {},
+                        )
+                    }
+                }
             }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Playing: ${listed.first().number} ${listed.first().name}", substring = true).assertExists()
+            assertTrue("\"${focusedSpoken()}\" is what the channel playing has on", focusedSpoken().endsWith(", watching"))
+            compose.onNodeWithText("Leaves Live TV, and ${listed.first().number} stops").assertExists()
+            assertEquals(0, controller.stops)
+        } finally { fakeLatencyMs = previous }
+    }
+
+    /** While a change tunes, the old picture stays with Still showing, the new banner says Tuning, and Back stays. */
+    @Test fun `Back during a change stays on the channel being left`() {
+        val controller = RecordingController().also { it.tuning = true }
+        var exits = 0
+        showPlayer(controller, exit = { exits++ })
+        press(Key.DirectionDown)
+        press(Key.DirectionCenter)
+        val from = channels.first()
+        compose.onNodeWithText("Still showing ${from.number} ${from.name}").assertExists()
+        compose.onNodeWithText("Tuning").assertExists()
+        compose.onNodeWithText("Stay on ${from.number}").assertExists()
+        press(Key.Back)
+        assertEquals(1, controller.stays)
+        assertEquals(0, exits)
+        assertEquals(from, controller.state.value.target?.channel)
+        compose.onNodeWithText("Still showing ${from.number} ${from.name}").assertDoesNotExist()
+        compose.onNodeWithText("Tuning").assertDoesNotExist()
+    }
+
+    /** A change that failed offers the way back first, then On now, then Try again; Back goes back. */
+    @Test fun `a failed change offers the channel it left first, and Back goes back to it`() {
+        val controller = RecordingController().also { it.tuning = true }
+        var exits = 0
+        showPlayer(controller, exit = { exits++ })
+        press(Key.DirectionDown)
+        press(Key.DirectionCenter)
+        compose.runOnIdle { controller.failChange("All tuners are in use. Try again when a tuner is free.") }
+        val (from, to) = channels[0] to channels[1]
+        compose.onNodeWithText("Back to ${from.number} ${from.name}").assertIsFocused()
+        press(Key.DirectionRight)
+        compose.onNode(hasText("Channels") and hasClickAction()).assertIsFocused()
+        press(Key.DirectionRight)
+        compose.onNodeWithText("Try ${to.number} again").assertIsFocused()
+        // On now from here opens on Last channel, the channel left, marks that channel, and Back returns to the message.
+        press(Key.DirectionLeft)
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Watching").assertExists()
+        compose.onNode(isFocused()).assert(hasText("Last channel"))
+        press(Key.Back)
+        compose.onNodeWithText("Back to ${from.number} ${from.name}").assertIsFocused()
+        press(Key.Back)
+        assertEquals(1, controller.stays)
+        assertEquals(0, exits)
+        assertEquals(from, controller.state.value.target?.channel)
+        compose.onNodeWithText("Back to ${from.number} ${from.name}").assertDoesNotExist()
+    }
+
+    /** The nav host's channel: Back from the player keeps it playing in the guide's corner; leaving Live TV releases it. */
+    @Test fun `Back from the player keeps the channel playing in the guide, and leaving Live TV releases it`() {
+        val previousLatency = fakeLatencyMs
+        fakeLatencyMs = 0
+        val base = quietTvFakes().also { it.live.favourites = emptySet() }
+        val controllers = mutableListOf<RecordingController>()
+        val services = object : AppServices by base {
+            override val livePlayback = LivePlaybackControllerFactory { RecordingController().also(controllers::add) }
         }
-        compose.waitForIdle()
-        native(AndroidKey.KEYCODE_CHANNEL_UP)
-        native(AndroidKey.KEYCODE_CHANNEL_UP)
-        assertEquals(channels[2], controller.state.value.target?.channel)
-        native(AndroidKey.KEYCODE_LAST_CHANNEL)
-        assertEquals("Last goes back one channel", channels[1], controller.state.value.target?.channel)
-        native(AndroidKey.KEYCODE_LAST_CHANNEL)
-        assertEquals("and again, back to where it was", channels[2], controller.state.value.target?.channel)
-        native(AndroidKey.KEYCODE_GUIDE)
-        assertEquals(1, guide)
-        assertEquals("Leaving for the guide releases the tuner", 1, controller.stops)
+        try {
+            compose.setContent { CompositionLocalProvider(LocalAppServices provides services) { TvApp() } }
+            compose.waitForIdle()
+            press(Key.Guide)
+            press(Key.DirectionCenter)
+            val controller = controllers.single()
+            compose.onNodeWithContentDescription("Playing: ", substring = true).assertDoesNotExist()
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Playing: ", substring = true).assertExists()
+            assertEquals(0, controller.stops)
+            assertEquals(0, controller.releases)
+            // OK on it goes full screen again, as it was.
+            press(Key.DirectionCenter)
+            compose.onNodeWithContentDescription("Playing: ", substring = true).assertDoesNotExist()
+            assertEquals(1, controller.starts)
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Home").performClick()
+            compose.waitForIdle()
+            assertEquals(1, controller.releases)
+            assertEquals(listOf(controller), controllers)
+        } finally { fakeLatencyMs = previousLatency }
     }
 
     @Test fun `live quality contains four fixed choices and no file playback controls`() {
@@ -367,14 +528,23 @@ class LiveTVScreenTest {
         } finally { fakeLatencyMs = previousLatency }
     }
 
-    private fun showPlayer(controller: RecordingController, exit: () -> Unit = {}, lineup: List<LiveChannel> = channels) {
+    private fun showPlayer(
+        controller: RecordingController,
+        exit: () -> Unit = {},
+        lineup: List<LiveChannel> = channels,
+        listings: Boolean = false,
+        services: AppServices = FakeAppServices(tv = true),
+    ) {
         compose.setContent {
-            CompositionLocalProvider(LocalAppServices provides FakeAppServices(tv = true)) {
-                TvTheme { LivePlayerScreen(LiveTarget(lineup.first()), lineup, onExit = exit, onChannels = exit, controller = controller) }
+            CompositionLocalProvider(LocalAppServices provides services) {
+                TvTheme { LivePlayerScreen(LiveTarget(lineup.first()), lineup, onExit = exit, onChannels = exit, controller = controller, listings = listings) }
             }
         }
         compose.waitForIdle()
     }
+
+    /** Where the player's picture is drawn. */
+    private fun pictureBounds() = compose.onNodeWithTag(LIVE_PICTURE).fetchSemanticsNode().boundsInRoot
     /** The guide with listings, opened on 2.2; [personal] adds favourites and reminders, which make a channel's own cell a place focus goes. */
     /** The guide on the fakes; without [favourites] the person has starred none, so it opens on All channels. */
     private fun showGuide(personal: Boolean = false, onWatch: (LiveChannel) -> Unit = {}, quiet: Boolean = false, favourites: Boolean = false): FakeAppServices {
@@ -447,10 +617,34 @@ class LiveTVScreenTest {
     private class RecordingController : LivePlaybackController {
         override val state = MutableStateFlow(LivePlayerState())
         override val player = MutableStateFlow<Player?>(null)
+        var starts = 0
         var stops = 0
         var retries = 0
         var releases = 0
-        override fun start(target: LiveTarget) { state.value = LivePlayerState(target, PlayerStatus.Playing, LiveSession("fake", target.channel, LiveSessionState.Playing, state.value.quality, null), quality = state.value.quality) }
+        var stays = 0
+
+        /** A change holds while it tunes, over the channel being left, as a real one does, rather than playing at once. */
+        var tuning = false
+
+        override fun start(target: LiveTarget) {
+            starts++
+            val from = state.value.target?.channel?.takeIf { state.value.status in listOf(PlayerStatus.Playing, PlayerStatus.Paused) }
+            state.value = if (tuning && from != null && from.id != target.channel.id) {
+                LivePlayerState(target, PlayerStatus.Loading, quality = state.value.quality, change = LiveChange(from, moving = true))
+            } else playing(target)
+        }
+        private fun playing(target: LiveTarget) =
+            LivePlayerState(target, PlayerStatus.Playing, LiveSession("fake", target.channel, LiveSessionState.Playing, state.value.quality, null), quality = state.value.quality)
+
+        /** The change under way fails, as when every tuner is in use. */
+        fun failChange(error: String) {
+            state.value = state.value.copy(status = PlayerStatus.Error, error = error, change = state.value.change?.copy(failed = true))
+        }
+        override fun stay() {
+            val from = state.value.change?.from ?: return
+            stays++
+            state.value = playing(LiveTarget(from))
+        }
         override fun play() { state.value = state.value.copy(status = PlayerStatus.Playing) }
         override fun pause() { state.value = state.value.copy(status = PlayerStatus.Paused, atLiveEdge = false) }
         override fun togglePlayPause() = if (state.value.status == PlayerStatus.Paused) play() else pause()
@@ -458,7 +652,7 @@ class LiveTVScreenTest {
         override fun selectQuality(quality: StreamQuality) { state.value = state.value.copy(quality = quality) }
         override fun noteUserInput() { state.value = state.value.copy(askStillWatching = false) }
         override fun answerStillWatching(keepWatching: Boolean) { state.value = state.value.copy(askStillWatching = false) }
-        override fun retry() { retries++; play() }
+        override fun retry() { retries++; state.value = state.value.copy(status = PlayerStatus.Playing, error = null, change = null) }
         override fun stop() { stops++; state.value = state.value.copy(status = PlayerStatus.Ended) }
         override fun release() { releases++ }
     }
