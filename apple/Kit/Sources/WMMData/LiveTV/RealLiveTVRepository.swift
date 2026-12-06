@@ -162,6 +162,13 @@ public struct APILiveSessionGateway: LiveSessionGateway {
         try await start(channelID: channelID, quality: quality, requestID: requestID, profile: nil)
     }
     public func start(channelID: String, quality: LiveQuality, requestID: String, profile: PlaybackProfile?) async throws -> LiveSession {
+        try await start(channelID: channelID, quality: quality, requestID: requestID, profile: profile, replaces: nil)
+    }
+    /// From API level 42 a channel change is this one call: `replaces` names
+    /// the session being left, which the server keeps playing until the new
+    /// one is read when there is room (the reply's `replacing`), or ends first.
+    public var changesInOneCall: Bool { features.liveChange }
+    public func start(channelID: String, quality: LiveQuality, requestID: String, profile: PlaybackProfile?, replaces: String?) async throws -> LiveSession {
         let automatic = quality == .auto && features.liveAutomatic && automaticAvailable && profile != nil
         let selected: LiveQuality = quality == .auto && !automatic ? .p1080 : quality
         return try await liveCall {
@@ -169,7 +176,8 @@ public struct APILiveSessionGateway: LiveSessionGateway {
                 try await $0.startLiveTV(body: .json(.init(autoRecovery: automatic ? true : nil,
                                                           channelId: channelID, clientName: String(clientName.prefix(128)),
                                                           profile: features.liveProfile ? profile?.liveProfile : nil,
-                                                          quality: .init(rawValue: selected.rawValue), requestId: requestID))).ok.body.json
+                                                          quality: .init(rawValue: selected.rawValue),
+                                                          replaces: features.liveChange ? replaces : nil, requestId: requestID))).ok.body.json
             }
             do { return try LiveTVMapping.session(response, on: api) }
             catch {
@@ -330,7 +338,8 @@ enum LiveTVMapping {
                      }, automatic: session.automatic == true, actualQuality: session.actualQuality.flatMap(LiveQuality.init(rawValue:)), actualOutput: session.actualQuality,
                      outputGeneration: Int(session.outputGeneration ?? 0), directive: directive,
                      switchStatus: Mapping.nonBlank(session.switchStatus),
-                     mode: Mapping.nonBlank(session.mode), modeReason: Mapping.nonBlank(session.modeReason))
+                     mode: Mapping.nonBlank(session.mode), modeReason: Mapping.nonBlank(session.modeReason),
+                     replacing: Mapping.nonBlank(session.replacing))
     }
 }
 

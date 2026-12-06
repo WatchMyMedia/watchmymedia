@@ -3,7 +3,9 @@ import WMMModel
 
 /// A channel that can't play, on Apple TV: why, in the viewer's words, then
 /// what can be done, the most useful first. Nothing names the tuner's make,
-/// a session count or an address.
+/// a session count or an address. A change of channel that didn't play
+/// offers the channel before first ("Back to 4.1 NFLD"), then Channels,
+/// then trying again.
 public struct TVLiveProblem: Hashable, Sendable {
     public enum Action: Hashable, Sendable {
         /// A recording that holds a tuner, or took this one, from its start.
@@ -16,14 +18,23 @@ public struct TVLiveProblem: Hashable, Sendable {
         case otherChannels
         /// Leave for the guide.
         case backToGuide
+        /// After a change that didn't play: the channel before.
+        case backToChannel
+        /// After a change that didn't play: that channel again.
+        case tryChange
     }
 
     public struct Row: Hashable, Sendable, Identifiable {
         public var title: String
         /// At the row's right: the channel a recording is on.
         public var value: String?
+        /// Under the title: what is on the channel Back goes to.
+        public var line: String?
         public var action: Action
         public var id: String { title }
+        public init(title: String, value: String? = nil, line: String? = nil, action: Action) {
+            self.title = title; self.value = value; self.line = line; self.action = action
+        }
     }
 
     public var title: String
@@ -34,7 +45,19 @@ public struct TVLiveProblem: Hashable, Sendable {
     /// asks Still watching). `recordingNow` is what Recordings knows to be
     /// recording now; `otherChannels` is false when there is no other
     /// channel to offer.
-    public init?(state: LivePlayerState, recordingNow: [LiveRecording], otherChannels: Bool, clock: LiveClock = .device) {
+    /// `channels` names what is on now on the channel before a failed change.
+    public init?(state: LivePlayerState, recordingNow: [LiveRecording], otherChannels: Bool, channels: [LiveChannel] = [],
+                 clock: LiveClock = .device, now: Date = .now) {
+        if let failed = state.failedChange {
+            title = failed.title
+            why = failed.message
+            let back = channels.first { $0.id == failed.back.id } ?? failed.back
+            let line = back.programme(at: now).map { "\($0.title) · \(liveTimeLeft($0, now: now))" }
+            rows = [Row(title: failed.backTitle, line: line, action: .backToChannel)]
+                + (otherChannels ? [Row(title: "Channels", action: .otherChannels)] : [])
+                + [Row(title: failed.tryAgainTitle, action: .tryChange)]
+            return
+        }
         let name = state.channel.map { "\($0.number) \($0.name)" } ?? "this channel"
         let others: [Row] = otherChannels ? [Row(title: "Other channels", action: .otherChannels)] : []
         let back = Row(title: "Back to the guide", action: .backToGuide)

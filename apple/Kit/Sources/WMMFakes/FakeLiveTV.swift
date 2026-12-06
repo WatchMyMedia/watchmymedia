@@ -272,10 +272,47 @@ public final class FakeLivePlaybackController: LivePlaybackController {
     public private(set) var state = LivePlayerState()
     public var player: AVPlayer? { nil }
     private let automatic: Bool
+    /// `-liveChanging`: a change of channel stays Tuning over the old
+    /// channel until ``finishChange()``, ``failChange(reason:backPlaying:)``
+    /// or Stay, for screenshots and UI checks.
+    public var holdsChanges = false
+    /// The old channel's state during a held change.
+    private var before: LivePlayerState?
     public init(automatic: Bool = false) { self.automatic = automatic }
     public func start(_ request: LivePlayRequest) {
+        if let before, request.channel.id == before.channel?.id { stay(); return }
+        let previous = before ?? state
+        let changing = holdsChanges && previous.channel.map { $0.id != request.channel.id } == true
+            && [.playing, .paused, .buffering].contains(previous.status)
         state = .init(); state.channel = request.channel; state.quality = automatic ? .auto : request.quality; state.status = .playing
         if automatic { state.qualities = [.auto] + LiveQuality.fixed; state.actualQuality = .p1080; state.actualOutput = "original" }
+        if changing {
+            before = previous
+            state.status = .tuning; state.changingFrom = previous.channel
+        } else {
+            before = nil
+        }
+    }
+    public func stay() {
+        guard let before else { return }
+        state = before; self.before = nil
+    }
+    public func dismissFailedChange() { state.failedChange = nil }
+    /// The held change plays.
+    public func finishChange() {
+        guard before != nil else { return }
+        before = nil; state.changingFrom = nil; state.status = .playing
+    }
+    /// The held change fails: the old channel plays on, or it ended with the change.
+    public func failChange(reason: String = "no_signal", backPlaying: Bool = true) {
+        guard let before, let failed = state.channel, let back = before.channel else { return }
+        if backPlaying {
+            state = before
+        } else {
+            state.status = .error; state.stopReason = reason; state.error = LiveTVError.message(reason); state.changingFrom = nil
+        }
+        state.failedChange = .init(channel: failed, back: back, reason: reason, backPlaying: backPlaying)
+        self.before = nil
     }
     public func play() { state.status = .playing }
     public func pause() { state.status = .paused; state.isAtLiveEdge = false }

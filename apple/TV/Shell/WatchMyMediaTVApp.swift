@@ -21,6 +21,11 @@ struct WatchMyMediaTVApp: App {
     @State private var follows: FollowsStore
     /// The person's watchlists: changed at once, with no message, as Apple TV says nothing after a change.
     @State private var watchlists: WatchlistStore
+    /// The channel being watched, kept for as long as the person is in Live
+    /// TV: the full picture, the guide over it and the Live TV tab's guide
+    /// draw it. Focus sliding along the tab bar chooses each tab it passes,
+    /// so another tab stops it only once it has stayed chosen two seconds.
+    @State private var live: LiveWatch
 
     init() {
         // Launch to Home's first content. tvOS has no MetricKit, so start() does nothing here.
@@ -36,6 +41,10 @@ struct WatchMyMediaTVApp: App {
         _recordings = State(initialValue: LiveRecordingsStore(repository: services.liveTV))
         _follows = State(initialValue: FollowsStore(repository: services.follows))
         _watchlists = State(initialValue: WatchlistStore(repository: services.watchlists, confirms: false))
+        // On the fakes Last channel lasts the launch, so each UI test starts with none.
+        let arguments = ProcessInfo.processInfo.arguments
+        _live = State(initialValue: LiveWatch(services: services, navigator: navigator, keepsPlayingInGuide: true, awayDelay: .seconds(2),
+                                              lastChannelOnDevice: !arguments.contains("-fakes") || arguments.contains("-fakesKeepLastChannel")))
         Self.markSelectedTab()
     }
 
@@ -69,6 +78,7 @@ struct WatchMyMediaTVApp: App {
                 .environment(servers)
                 .environment(extras)
                 .environment(recordings)
+                .environment(live)
                 .environment(follows)
                 .environment(watchlists)
                 .environment(\.imageLoader, services.images)

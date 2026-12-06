@@ -44,6 +44,7 @@ import WMMModel
         ("qualityCap", 38, "User.maxQuality", { $0.qualityCap }),
         ("nextUp", 40, "the next episode of each show", { $0.nextUp }),
         ("rowFormats", 41, "posters or wide cards", { $0.rowFormats }),
+        ("liveChange", 42, "channel change is one request", { $0.liveChange }),
     ]
 
     @Test(arguments: table.indices)

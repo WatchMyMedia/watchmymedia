@@ -1200,9 +1200,48 @@ top right for ten seconds while the app is open, which never takes focus:
 over the tabs it says to open Live TV (the guide is then on that programme),
 and in the Live TV player to swipe down (Channels puts it first).
 
+The channel belongs to Live TV, not to the player's full-screen cover.
+`LiveWatch` (`WMMFeatures`, one per app in the environment) follows the
+`Navigator` and owns the `LivePlayerModel`, and the full picture and the guide
+draw that one model. On iPad, on the iPhone Duo open (any window regular both
+ways) and on Apple TV, leaving a full picture opened from the Live TV tab, or
+its Guide, goes to the tab's guide with the channel still playing, drawn small
+by a second `AVPlayerLayer` on the same `AVPlayer` (`LiveSmallPicture`,
+`TVLiveSmallPicture`): at the head of the iPad's panel beside the grid, above
+the selected programme where there is no panel, and beside the Apple TV
+guide's details. The guide lands on what that channel shows now, its row has a
+speaker mark and its programme says Watching. Full screen (on Apple TV, Select
+on that programme) goes back to the full picture with no retune, and Watch on
+another channel changes it and goes full screen. The channel stops when
+anything else plays, when another tab is chosen (at once on iPad; on Apple TV
+once that tab has stayed chosen for two seconds, since focus passes every tab
+on its way along the bar), when a full picture opened from elsewhere (Home,
+Search, a reminder) closes, on a server without listings, and when it had
+stopped by itself. Guide from a full picture opened elsewhere goes to the Live
+TV tab's guide, still playing. On iPhone the guide is the player's own:
+upright, a Channels / Guide switch sits under the pinned picture; on its side,
+Guide draws the picture small at the top left with the guide around it, and
+Done or Full screen goes back. Closing the player stops the channel there.
+`LiveWatchTests` holds these rules.
+
+Last channel is kept on the device for each server and person
+(`LastChannelStore`), so it is there the next time Live TV opens: first in
+Channels, in the player's bar on its side ("Last · 4.2"), and as a tile on
+Apple TV. On the fakes it lasts the launch, so each UI test starts with none;
+`-fakesKeepLastChannel` keeps it on the device there too. A channel change
+tunes under the old picture: the new channel's banner shows at once with
+Tuning over the old picture, dimmed, which says what it still shows, and Stay
+on (the old channel) goes back. From API level 42
+(`ServerFeatures.liveChange`) a change is one call naming the session left
+(`replaces`); where the server answers `replacing`, the old channel keeps
+moving until the new one's first picture. Below 42 the old session stops
+before the new one starts, as before, and its last frame stays. A change that
+fails offers Back to the old channel first (the default button, and Back on
+Apple TV), then Channels and Try again.
+
 Live playback uses its own session and never writes file progress, watch history,
-or Continue watching. Changing channel or quality releases the previous tuner
-before starting another session. Stop, leaving the player, signing out, or
+or Continue watching. Changing quality, and changing channel below API level
+42, releases the previous tuner before starting another session. Stop, leaving the player, signing out, or
 changing server releases it too. If the previous sign-in can no longer confirm
 cleanup, the player asks you to retry after its one-minute session lease before
 acquiring another tuner. A brief pause resumes from its current position while that remains in the
@@ -1252,22 +1291,30 @@ does not certify physical AirPlay, PiP, cellular networks or Apple TV remotes.
 
 Apple TV uses AVKit's native Play/Pause and a linear live transport. Nothing
 about the stream is on the picture: after a channel change, and with the bar,
-a banner at the foot says live (or behind, or paused) and the channel, the
-programme, time left in gold, its times and what is next. Record (Stop
-recording, once this person's recording of it is under way), Channel down and
-Channel up are transport bar buttons, before the system's own, each naming
-where it goes; as contextual actions they took Select from the bar. Go live
-stays a contextual action. Page Up and Page Down change channel, the banner
-naming it at once; the 123 key (tvOS 18.1) or Channels' Go to channel opens a
+a banner at the foot says live (or behind, or paused, or tuning) and the
+channel, the programme, time left in gold, its times and what is next, and
+under them what a swipe down or Back does; it stays five seconds after a
+change. Record (Stop recording, once this person's recording of it is under
+way) is the transport bar's button, before the system's own, naming the
+programme; as a contextual action it took Select from the bar. Go live stays
+a contextual action. Page Up and Page Down (the remote's channel keys) open
+Channels on the channel after or before the one playing, and nothing tunes
+until one is chosen; the 123 key (tvOS 18.1) or Channels' Go to channel opens a
 keypad that lists the channels whose number starts with what was typed and
 tunes the first two seconds after the last key, or the one chosen; digit keys
 type into it and Back closes it. `LiveChannelStep` (the list's order, skipping
 channels that can't be watched, wrapping) and `GoToChannelModel` are the
 rules, shared with the iPhone's channel keys. Swipe down opens Channels and
-Quality while video continues: Channels opens on the channel being watched,
-with Last channel and Go to channel to its left; Quality says what is playing.
-Back closes an open native panel first, then stops and returns to the guide on
-that channel. The still-watching prompt takes focus; its first Back keeps
+Quality while video continues: Channels leads with a column of Last channel,
+Go to channel and Guide tiles, then the channels in a row, and opens on Last
+channel when there is one, else on the channel being watched; Quality says
+what is playing. Guide opens the guide over the picture, on what the channel
+shows now, and the channel keeps playing small beside its details ("Back · The
+picture"), with the system player out of the way while it shows. Back closes
+an open native panel first, then the guide over the picture; while a change
+tunes it stays on the old channel; then it goes to the Live TV tab's guide with
+the channel still playing (or stops it, for a full picture opened from
+elsewhere). The still-watching prompt takes focus; its first Back keeps
 watching, and the next Back leaves. A channel that can't play says why in the
 viewer's words (no tuner free, no signal, stopped for a recording) with what
 can be done, most useful first (`TVLiveProblem`): watch a recording that holds
@@ -1291,7 +1338,14 @@ On Apple TV, `-liveBannerSeconds N` (debug builds) keeps a reminder's banner
 up N seconds rather than ten, so a UI test on a busy simulator can read it.
 Debug fake states add `-liveStillWatching`, `-livePauseExpired`, `-liveBusy`,
 `-liveTakeover` (a recording needs the tuner in 2 minutes) or `-liveTakenOver`
-(stopped for a recording).
+(stopped for a recording). `-liveChanging` holds a change to the next channel
+while it tunes, and `-liveFailedChange` fails it with the old channel playing
+(on Apple TV, `-liveNoSignal` gives the first channel no signal). `-liveGuide`
+opens the guide as Guide does: the player's own on iPhone, the Live TV tab's
+with the channel kept on iPad, and on Apple TV the guide over the picture. On iPhone `-liveChannels` opens
+the Channels panel and `-liveLandscape` turns the phone on its side, as Full
+screen does; the window turns about two seconds after launch, and
+`simctl io` screenshots can lag a turn, so take a second one.
 `-fakesLiveAutomatic` uses an API-level-26 fictional server and shows Live TV
 Automatic; the fake controller can step between Original and 480p without media.
 On Apple TV, `-livePanel channels` or `-livePanel quality` previews the same

@@ -14,7 +14,13 @@ import WMMUI
 /// to what airs on the next channel at the time it came from. The channel
 /// watched last is marked, and the guide opens on what is on it now. It
 /// opens on Favourites when the person has starred a channel, otherwise on
-/// All channels.
+/// All channels. While a channel plays, the details band grows to show it
+/// small at its right; watching the programme already on goes back to the
+/// full picture with no retune, and another channel's changes to it.
+///
+/// Opened from the picture (`overPicture`) it is a layer of the player: a
+/// Guide heading, no tab bar, and no Reminders or Recordings, so nothing in
+/// it leaves Live TV; Back goes back to the picture.
 struct TVLiveGuideScreen: View {
     /// A later programme's sheet.
     private struct SheetTarget: Identifiable {
@@ -41,11 +47,28 @@ struct TVLiveGuideScreen: View {
     @State private var anchor: Date?
     @Environment(Navigator.self) private var navigator
     @Environment(LiveExtrasStore.self) private var extras
+    @Environment(LiveWatch.self) private var liveWatch: LiveWatch?
     private let watching = TVLiveWatching.shared
+    private let overPicture: Bool
 
-    init(repository: any LiveTVRepository, extras: LiveExtrasStore) {
-        _model = State(initialValue: LiveGuideModel(repository: repository, extras: extras, spanMinutes: 90, opensOnFavourites: true))
+    init(repository: any LiveTVRepository, extras: LiveExtrasStore, overPicture: Bool = false) {
+        _model = State(initialValue: LiveGuideModel(repository: repository, extras: extras, spanMinutes: 90, opensOnFavourites: !overPicture))
         _live = State(initialValue: LiveTVModel(repository: repository))
+        self.overPicture = overPicture
+    }
+
+    /// The channel playing, drawn small beside the details: behind this
+    /// layer in the player, or kept for Live TV beside the tab's guide.
+    private var playing: LivePlayerModel? {
+        guard let liveWatch, let model = liveWatch.model, !model.isDisposed else { return nil }
+        return overPicture || !liveWatch.fullScreen ? model : nil
+    }
+
+    /// What Back does from here, under the small picture.
+    private func backHint(_ playing: LivePlayerModel) -> String {
+        if overPicture { return "Back · The picture" }
+        let number = playing.state.channel?.number ?? "The channel"
+        return "Back · The tab bar. \(number) stops when you leave Live TV"
     }
 
     /// The channel column, then 500 pt for each half hour across the 1760 pt between the margins.
@@ -55,23 +78,23 @@ struct TVLiveGuideScreen: View {
     private static let track: CGFloat = 1760 - column
 
     var body: some View {
-        TabPage {
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                VStack(alignment: .leading, spacing: 0) {
-                    TVGuideSummary(selected: model.selected, next: nextAfterSelected, now: context.date, stale: model.staleNotice)
-                        .padding(.horizontal, TVLayout.gutter)
-                        .frame(height: 150, alignment: .topLeading)
-                    chips
-                        .padding(.horizontal, TVLayout.gutter)
-                        .padding(.top, 4)
-                        .padding(.bottom, 18)
-                    grid(now: context.date)
-                }
+        Group {
+            if overPicture {
+                page
+                    .padding(.top, 50)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(Palette.ground)
+            } else {
+                TabPage { page }
             }
         }
         // The lines and chips stay put: only the rows scroll under them.
         .scrollDisabled(true)
-        .task { await model.load() }
+        .task {
+            await model.load()
+            // Opened from the picture: on what the channel playing shows now.
+            if overPicture { landOnWatched() }
+        }
         .task(id: model.start) { await model.load() }
         // Its marks follow recording events without waiting for the listings to age.
         .task(id: model.end) { await recordings.showGuide(from: model.start, to: model.end) }
@@ -109,6 +132,34 @@ struct TVLiveGuideScreen: View {
         .accessibilityIdentifier("live-tv-guide")
     }
 
+    private var page: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            VStack(alignment: .leading, spacing: 0) {
+                if overPicture {
+                    Text("Guide").font(.tv(.title3)).foregroundStyle(Palette.text)
+                        .padding(.horizontal, TVLayout.gutter)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("live-guide-over-picture")
+                }
+                // Today's guide has no picture: with one, the band grows to take it, and one row fewer shows.
+                HStack(alignment: .top, spacing: 40) {
+                    TVGuideSummary(selected: model.selected, next: nextAfterSelected, now: context.date, stale: model.staleNotice)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    if let playing {
+                        TVLiveSmallPicture(model: playing, hint: backHint(playing)).padding(.top, 20)
+                    }
+                }
+                .padding(.horizontal, TVLayout.gutter)
+                .frame(height: playing == nil ? 150 : 330, alignment: .topLeading)
+                chips
+                    .padding(.horizontal, TVLayout.gutter)
+                    .padding(.top, 4)
+                    .padding(.bottom, 18)
+                grid(now: context.date)
+            }
+        }
+    }
+
     /// What follows the focused programme on its channel.
     private var nextAfterSelected: LiveProgramme? {
         guard let selected = model.selected, let programme = selected.programme,
@@ -122,7 +173,7 @@ struct TVLiveGuideScreen: View {
     /// Favourites, All channels, the categories that fit, the day, Go to
     /// channel, Reminders and Recordings: eight at most.
     private var chips: some View {
-        let fixed = (model.hasFavourites ? 1 : 0) + 1 + 1 + 1 + (extras.available ? 1 : 0) + (recordings.available ? 1 : 0)
+        let fixed = (model.hasFavourites ? 1 : 0) + 1 + 1 + 1 + (extras.available && !overPicture ? 1 : 0) + (recordings.available && !overPicture ? 1 : 0)
         return HStack(spacing: 16) {
             if model.hasFavourites {
                 Button { if model.showingFavourites { model.showAll() } else { model.showFavourites() } } label: {
@@ -165,13 +216,14 @@ struct TVLiveGuideScreen: View {
                 .buttonStyle(TVChipStyle(selected: false)).fixedSize()
                 .accessibilityLabel(liveGoToChannel)
                 .accessibilityIdentifier("live-guide-goto")
-            if extras.available {
+            // Reminders and Recordings leave Live TV's player: the guide over the picture has neither.
+            if extras.available && !overPicture {
                 Button { navigator.open(.liveReminders) } label: { Text("\(Image(symbol: .remindMe)) \(liveRemindersTitle)") }
                     .buttonStyle(TVChipStyle(selected: false)).fixedSize()
                     .accessibilityLabel(liveRemindersTitle)
                     .accessibilityIdentifier("live-guide-reminders")
             }
-            if recordings.available {
+            if recordings.available && !overPicture {
                 // Recording's mark is red wherever it is.
                 Button { navigator.open(.liveRecordings) } label: { Text("\(Text(Image(symbol: .recording)).foregroundStyle(Palette.liveText)) Recordings") }
                     .buttonStyle(TVChipStyle(selected: false)).fixedSize()

@@ -40,6 +40,7 @@ struct CastLiveHandoverButton: View {
     let model: LivePlayerModel
     @Environment(CastService.self) private var cast
     @Environment(Navigator.self) private var navigator
+    @Environment(LiveWatch.self) private var watch
     @State private var choseTV = false
     @State private var transferring = false
     @State private var failed = false
@@ -61,6 +62,7 @@ struct CastLiveHandoverButton: View {
         let moved = await cast.playLive(LivePlayRequest(channel: channel, quality: model.state.quality))
         transferring = false
         guard moved, !Task.isCancelled else { failed = true; return }
-        model.dispose(); navigator.closePlayer()
+        // The TV has it now: the channel stops here, whatever kept it.
+        watch.stop(); navigator.closePlayer()
     }
 }

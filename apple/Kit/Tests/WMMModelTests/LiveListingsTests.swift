@@ -109,6 +109,20 @@ import WMMModel
         #expect(plain(liveOnNowHeading(now: now, clock: us)) == "On now · 8:12 PM")
     }
 
+    @Test func channelsAndTheSmallPictureSayWhatIsOnAndWhatFollows() {
+        let now = at(20, 12)
+        var next = sleuth; next.id = "p2"; next.start = at(21); next.end = at(22); next.title = "Night Ferry"
+        let channel = LiveChannel(id: "c", number: "2.1", name: "HRBR", now: sleuth, next: next)
+        #expect(plain(liveThenLine(next, clock: us)) == "then Night Ferry at 9:00")
+        #expect(plain(liveChannelLine(channel, now: now, clock: us) ?? "") == "48 min left · then Night Ferry at 9:00")
+        #expect(liveChannelLine(LiveChannel(id: "c", number: "2.1", name: "HRBR", now: sleuth), now: now, clock: us) == "48 min left")
+        #expect(liveChannelLine(LiveChannel(id: "c", number: "2.1", name: "HRBR"), now: now, clock: us) == nil)
+        #expect(liveLastChannelLine(channel, now: now) == "2.1 HRBR · The Sleuth Files")
+        #expect(liveLastChannelLine(LiveChannel(id: "c", number: "7.1", name: "LKSD"), now: now) == "7.1 LKSD")
+        #expect(livePlayingLine(channel, now: now) == "2.1 HRBR · The Sleuth Files · 48 min left")
+        #expect(livePlayingAccessibilityLabel(channel, now: now) == "Playing: 2.1 HRBR, The Sleuth Files. Full screen")
+    }
+
     @Test func noticesAndAccessibleNames() {
         #expect(plain(liveNoListingsAfter(at(19, day: 4), clock: us)) == "No listings after Wed 7 PM")
         #expect(plain(liveNoListingsAfter(at(19, 30, day: 4), clock: us)) == "No listings after Wed 7:30 PM")

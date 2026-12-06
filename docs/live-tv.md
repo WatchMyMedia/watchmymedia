@@ -77,6 +77,19 @@ still comes first: the channel being tuned is the newest viewer, so it gives
 way. Clients that don't send `replaces` stop one session and start another, as
 before.
 
+In the iPhone, iPad and Apple TV apps the channel keeps playing while you look
+for another. On iPad and Apple TV, Guide (or leaving the full picture opened
+from Live TV) goes to the Live TV guide with the channel still playing, small,
+beside the programme details; Full screen goes back to it without tuning again.
+On iPhone the guide sits under the picture, or around it with the phone on its
+side. On Apple TV, Channels opens with Last channel, Go to channel and Guide,
+the remote's channel keys open Channels rather than changing at once, and the
+guide also opens over the picture. Leaving Live TV or playing something else
+stops the channel. The last channel watched is remembered on the device. A
+change shows the new channel's banner with Tuning over the old picture; from
+API level 42 the old channel keeps playing there until the new one starts, and
+if the new one fails, Back to the old channel is the first choice.
+
 API-level-24 clients may send a live HLS profile at session start. The server
 inspects bounded bytes from that same tuner source and copies compatible
 MPEG-TS video and audio, remuxes into fMP4, or converts only audio when that is

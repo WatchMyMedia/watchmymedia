@@ -43,7 +43,7 @@ struct LivePlayerControlsTests {
         let h = try await Harness()
         #expect(h.model.controls.hideAtMs == ControlsAutoHide.hideDelayMs)
         await h.time.advance(byMs: 2_000)
-        h.model.nextChannel()
+        h.model.input()
         #expect(h.model.controls.hideAtMs == 5_000)
         await h.time.advance(byMs: 2_999)
         #expect(h.model.showsControls)
@@ -137,27 +137,51 @@ struct LivePlayerKeyTests {
         return (model, controller, repository)
     }
 
-    @Test func spacePausesAndUpAndDownChangeChannel() async throws {
+    @Test func spacePausesAndUpAndDownOpenChannelsOnTheNeighbourTuningNothing() async throws {
         let (model, _, repository) = try await model()
+        let channels = repository.channels.filter(\.available)
         #expect(model.handle(.space))
         #expect(model.state.status == .paused)
         #expect(model.handle(.space))
         #expect(model.state.status == .playing)
-        #expect(model.handle(.up))
-        #expect(model.state.channel?.id == repository.channels[1].id)
         #expect(model.handle(.down))
-        #expect(model.state.channel?.id == repository.channels[0].id)
+        #expect(model.channelsOpen)
+        #expect(model.channelsFocus == channels[1].id, "down: the channel after, the list running lowest first")
+        #expect(model.state.channel?.id == channels[0].id, "nothing tunes")
+        model.channelsOpen = false
+        #expect(model.channelsFocus == nil)
+        #expect(model.handle(.up))
+        #expect(model.channelsFocus == channels.last?.id, "up from the first: round to the last")
+        #expect(model.state.channel?.id == channels[0].id)
         #expect(!model.handle(.left), "Live TV doesn't seek")
         #expect(!model.handle(.right))
         model.dispose()
     }
 
-    @Test func escapeClosesChannelsFirstThenLeaves() async throws {
+    @Test func escapeDuringAChangeStaysOnTheOldChannel() async throws {
+        let (model, controller, repository) = try await model()
+        controller.holdsChanges = true
+        model.switchChannel(repository.channels[2])
+        #expect(model.state.changingFrom?.id == repository.channels[0].id)
+        #expect(model.state.stillShowing == "Still showing \(repository.channels[0].number) \(repository.channels[0].name)")
+        #expect(model.handle(.escape))
+        #expect(model.state.channel?.id == repository.channels[0].id)
+        #expect(model.state.changingFrom == nil)
+        #expect(model.lastChannel?.id == repository.channels[2].id, "the channel not changed to is Last channel")
+        model.dispose()
+    }
+
+    @Test func escapeClosesChannelsFirstThenTheGuideThenLeaves() async throws {
         var exits = 0
         let (model, _, _) = try await model(onExit: { exits += 1 })
         model.toggleChannels()
         #expect(model.handle(.escape))
         #expect(!model.channelsOpen)
+        #expect(exits == 0)
+        model.toggleGuide()
+        #expect(model.guideOpen)
+        #expect(model.handle(.escape))
+        #expect(!model.guideOpen)
         #expect(exits == 0)
         #expect(model.handle(.escape))
         #expect(exits == 1)

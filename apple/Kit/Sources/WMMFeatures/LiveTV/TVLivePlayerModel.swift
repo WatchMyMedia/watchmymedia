@@ -9,11 +9,11 @@ public enum TVLivePlayerOverlay: Hashable, Sendable {
 }
 
 /// Live-only AVKit actions: no seek, file progress, subtitles or next episode.
-/// Record, Channel down and Channel up are the transport bar's buttons, to
-/// the left of the system's (as contextual actions they took Select from the
-/// bar); Last channel and Go to channel lead the Channels tab.
+/// Record is the transport bar's button, to the left of the system's (as a
+/// contextual action it took Select from the bar); Last channel, Go to
+/// channel and Guide lead the Channels tab. Nothing steps to the next channel.
 public struct TVLivePlayerAction: Hashable, Sendable, Identifiable {
-    public enum Kind: String, Hashable, Sendable { case record, stopRecording, lastChannel, previousChannel, nextChannel, goToChannel, goLive, stop }
+    public enum Kind: String, Hashable, Sendable { case record, stopRecording, lastChannel, goToChannel, guide, goLive, stop }
     public let kind: Kind
     public let title: String
     /// Under the title while the button has focus: where it goes ("7.1 LKSD-HD · Valley Bake-Off").
@@ -30,9 +30,8 @@ public struct TVLivePlayerAction: Hashable, Sendable, Identifiable {
         case .record: "Record this programme"
         case .stopRecording: "Stop recording this programme"
         case .lastChannel: "Last channel"
-        case .previousChannel: "Channel down"
-        case .nextChannel: "Channel up"
         case .goToChannel: "Go to channel"
+        case .guide: "Guide"
         case .goLive: "Go live"
         case .stop: "Stop live TV"
         }
@@ -46,9 +45,8 @@ public struct TVLivePlayerAction: Hashable, Sendable, Identifiable {
         case .record: .recording
         case .stopRecording, .stop: .stop
         case .lastChannel: .lastChannel
-        case .previousChannel: .channelDown
-        case .nextChannel: .channelUp
         case .goToChannel: .goToChannel
+        case .guide: .guide
         case .goLive: .goLive
         }
     }
@@ -58,8 +56,10 @@ public struct TVLivePlayerAction: Hashable, Sendable, Identifiable {
 }
 
 /// tvOS policy around the shared live lifecycle. AVKit gets the first Back to
-/// close its info panel; a Back forwarded to this model answers Still watching
-/// before a later Back leaves. Opening Channels or Quality keeps video playing.
+/// close its info panel; a Back forwarded to this model closes one layer at a
+/// time (Go to channel, Still watching, the guide over the picture, a change
+/// still tuning, which stays on the old channel) before a later Back leaves.
+/// Opening Channels, the guide or Quality keeps video playing.
 @MainActor @Observable
 public final class TVLivePlayerModel {
     public let live: LivePlayerModel
@@ -75,17 +75,38 @@ public final class TVLivePlayerModel {
     public private(set) var transportBarVisible = false
     /// Go to channel's keypad, while it is open.
     public private(set) var goTo: GoToChannelModel?
+    /// Channels asked for by a channel or Page key: the panel opens with
+    /// focus on this channel. Taken by the view.
+    public var channelsAsked: TVChannelsAsk?
+    /// The guide over the picture, opened from Channels' Guide tile.
+    public var guideOpen: Bool {
+        get { live.guideOpen }
+        set { live.guideOpen = newValue }
+    }
     /// Recordings, for the bar's Record; nil where the screen records nothing.
     public let recordings: LiveRecordingsStore?
     /// Record found the tuners booked: the choice of which one gives way.
     public var clash: LiveRecordingClash?
     @ObservationIgnored private var disposed = false
     @ObservationIgnored private var pictureInPicturePossible = false
+    /// It made ``live`` and stops it when it goes; a model kept for Live TV
+    /// (``LiveWatch``) outlives the full picture.
+    @ObservationIgnored private let ownsLive: Bool
+    @ObservationIgnored private var asks = 0
 
     public init(request: LivePlayRequest, repository: any LiveTVRepository, controller: any LivePlaybackController,
-                recordings: LiveRecordingsStore? = nil, onExit: (@MainActor () -> Void)? = nil) {
-        live = LivePlayerModel(request: request, repository: repository, controller: controller, onExit: onExit)
+                recordings: LiveRecordingsStore? = nil, lastChannels: LastChannelStore = .inMemory(), onExit: (@MainActor () -> Void)? = nil) {
+        live = LivePlayerModel(request: request, repository: repository, controller: controller, lastChannels: lastChannels, onExit: onExit)
         self.recordings = recordings
+        ownsLive = true
+    }
+
+    /// The full picture of a channel Live TV keeps (``LiveWatch``): leaving
+    /// it asks `live`'s ``LivePlayerModel/onLeave``, which decides whether it stops.
+    public init(live: LivePlayerModel, recordings: LiveRecordingsStore? = nil) {
+        self.live = live
+        self.recordings = recordings
+        ownsLive = false
     }
 
     public var overlay: TVLivePlayerOverlay? {
@@ -114,9 +135,8 @@ public final class TVLivePlayerModel {
         guard videoTakesInput, let takeover = state.takeover, takeover.canCancel else { return nil }
         return takeover
     }
-    /// The transport bar's buttons: Record (or Stop recording) for the
-    /// programme on now, then Channel down and Channel up naming where they
-    /// go. Back stops; Last channel and Go to channel are in Channels.
+    /// The transport bar's button: Record (or Stop recording) for the
+    /// programme on now. Last channel, Go to channel and Guide are in Channels.
     public var transportBarActions: [TVLivePlayerAction] {
         transportBarActions(now: .now)
     }
@@ -129,31 +149,35 @@ public final class TVLivePlayerModel {
                 ? .init(kind: .record, title: "Record", subtitle: offer.programme.title)
                 : .init(kind: .stopRecording, title: liveStopRecording, subtitle: offer.programme.title))
         }
-        if changesChannel {
-            let down = live.channel(steppedBy: -1).map(TVLivePlayerAction.label)
-            let up = live.channel(steppedBy: 1).map(TVLivePlayerAction.label)
-            actions += [
-                .init(kind: .previousChannel, title: "Channel down", subtitle: down, channel: down),
-                .init(kind: .nextChannel, title: "Channel up", subtitle: up, channel: up),
-            ]
-        }
         return actions
     }
 
-    /// Channels' first tiles, left of the channel being watched: Last channel
-    /// once there is one that can be watched, then Go to channel.
+    /// Channels' tiles, in a column left of the channels: Last channel once
+    /// there is one that can be watched, Go to channel, and with listings
+    /// the Guide, over the picture, the channel still playing.
     public func channelsPanelActions(now: Date = .now) -> [TVLivePlayerAction] {
         guard videoTakesInput else { return [] }
         var actions: [TVLivePlayerAction] = []
-        if let last = live.lastChannel.map({ last in channels.first { $0.id == last.id } ?? last }), last.available, last.id != state.channel?.id {
+        if let last = live.lastChannel, last.available, last.id != state.channel?.id {
             let name = TVLivePlayerAction.label(last)
-            let on = listings ? last.programme(at: now)?.title : nil
-            actions.append(.init(kind: .lastChannel, title: "Last channel", subtitle: [name, on].compactMap { $0 }.joined(separator: " · "), channel: name))
+            actions.append(.init(kind: .lastChannel, title: "Last channel", subtitle: name, channel: name))
         }
         if changesChannel {
             actions.append(.init(kind: .goToChannel, title: "Go to channel", subtitle: "By its number"))
         }
+        if listings {
+            let playing = state.channel.map { "\($0.number) keeps playing" }
+            actions.append(.init(kind: .guide, title: "Guide", subtitle: playing))
+        }
         return actions
+    }
+
+    /// Where Channels opens: Last channel when there is one, else the
+    /// channel watched. A channel or Page key's ask comes first.
+    public func channelsInitialFocus(now: Date = .now) -> String? {
+        if let asked = channelsAsked { return asked.channelID }
+        if channelsPanelActions(now: now).contains(where: { $0.kind == .lastChannel }) { return TVLivePlayerAction.Kind.lastChannel.rawValue }
+        return state.channel?.id
     }
 
     /// The programme on now that the bar's Record would record, and the
@@ -173,27 +197,62 @@ public final class TVLivePlayerModel {
 
 
     public func start() { guard !disposed else { return }; live.start() }
-    public func dispose() { guard !disposed else { return }; disposed = true; closeGoToChannel(); live.dispose() }
+    /// The full picture goes; the channel stops only with the model that made it.
+    public func dispose() {
+        guard !disposed else { return }
+        disposed = true; closeGoToChannel()
+        if ownsLive { live.dispose() }
+    }
+    /// Leaves the full picture: where the channel was kept for Live TV, its
+    /// owner says whether it stops (``LivePlayerModel/close()``).
     public func close() { guard !disposed else { return }; disposed = true; closeGoToChannel(); live.close() }
     public func retry() { guard !disposed else { return }; controller.noteUserInput(); live.retry() }
-    public func switchChannel(_ channel: LiveChannel) { guard !disposed else { return }; live.switchChannel(channel) }
-    public func previousChannel() { guard videoTakesInput else { return }; live.previousChannel() }
-    public func nextChannel() { guard videoTakesInput else { return }; live.nextChannel() }
+    /// Changes to `channel`, picked in Channels, the guide or Go to channel:
+    /// the guide closes to the full picture.
+    public func switchChannel(_ channel: LiveChannel) {
+        guard !disposed else { return }
+        channelsAsked = nil
+        live.switchChannel(channel)
+    }
     /// The channel watched before this one (not the one before it in the list): the Last channel button.
     public var lastChannel: LiveChannel? { live.lastChannel }
-    public func switchToLastChannel() { guard videoTakesInput else { return }; live.switchToLastChannel() }
+    public func switchToLastChannel() { guard videoTakesInput else { return }; channelsAsked = nil; live.switchToLastChannel() }
 
     // MARK: - The remote's channel keys
 
-    /// Page Up: the next channel, as Ch+ does, with a note naming it.
+    /// Page Up or Channel up: Channels, on the channel after the one playing. Nothing tunes.
     public func pageUp() { page(1) }
-    /// Page Down: the channel before, as Ch− does.
+    /// Page Down or Channel down: Channels, on the channel before.
     public func pageDown() { page(-1) }
 
-    /// The banner names the new channel at once, as after any change.
     private func page(_ delta: Int) {
-        guard videoTakesInput, goTo == nil, let target = live.channel(steppedBy: delta) else { return }
-        live.switchChannel(target)
+        guard videoTakesInput, goTo == nil, !guideOpen, let target = live.channel(steppedBy: delta) else { return }
+        controller.noteUserInput()
+        asks += 1
+        channelsAsked = TVChannelsAsk(channelID: target.id, count: asks)
+    }
+
+    /// Channels' Guide tile: the guide over the picture.
+    public func openGuide() {
+        guard videoTakesInput, listings else { return }
+        controller.noteUserInput()
+        channelsAsked = nil
+        live.guideOpen = true
+    }
+
+    /// The guide over the picture closes to it; the channel never stopped.
+    public func closeGuide() {
+        controller.noteUserInput()
+        live.guideOpen = false
+    }
+
+    /// A programme picked in the guide over the picture: the one on now on
+    /// another channel changes to it; the one being watched goes back to the
+    /// picture. Either way the picture is full screen again.
+    public func watchFromGuide(_ channel: LiveChannel) {
+        guard !disposed else { return }
+        live.guideOpen = false
+        live.switchChannel(channel)
     }
 
     /// The 123 key or the Go to channel button: the keypad.
@@ -238,9 +297,8 @@ public final class TVLivePlayerModel {
         switch kind {
         case .record, .stopRecording: record()
         case .lastChannel: switchToLastChannel()
-        case .previousChannel: previousChannel()
-        case .nextChannel: nextChannel()
         case .goToChannel: openGoToChannel()
+        case .guide: openGuide()
         case .goLive: controller.goLive()
         case .stop: break
         }
@@ -277,18 +335,29 @@ public final class TVLivePlayerModel {
         else if videoTakesInput { controller.noteUserInput(); controller.togglePlayPause() }
     }
     /// Menu that reached the app (AVKit closes its own panel first): it
-    /// answers Still watching, then puts away a reminder banner, which never
-    /// takes focus so Menu is the remote's way to it, then leaves. Returns
-    /// ``TVLiveBack/closeBanner`` when the view should hide `bannerShowing`'s banner.
+    /// closes Go to channel, answers Still watching, closes the guide over
+    /// the picture, stays on the old channel while a change tunes, then puts
+    /// away a reminder banner, which never takes focus so Menu is the
+    /// remote's way to it, then leaves. Returns ``TVLiveBack/closeBanner``
+    /// when the view should hide `bannerShowing`'s banner.
     @discardableResult
     public func back(bannerShowing: Bool = false) -> TVLiveBack {
         guard !disposed else { return .handled }
         if goTo != nil { closeGoToChannel(); return .handled }
         if overlay == .stillWatching { answerStillWatching(keepWatching: true); return .handled }
+        if guideOpen { closeGuide(); return .handled }
+        if state.changingFrom != nil { live.stay(); return .handled }
         if bannerShowing && overlay == nil { return .closeBanner }
         close()
         return .handled
     }
+}
+
+/// Channels asked for by a channel or Page key, on `channelID`; `count`
+/// tells one press from the next.
+public struct TVChannelsAsk: Hashable, Sendable {
+    public var channelID: String
+    public var count: Int
 }
 
 /// What Menu in the Live TV player leaves to the view.

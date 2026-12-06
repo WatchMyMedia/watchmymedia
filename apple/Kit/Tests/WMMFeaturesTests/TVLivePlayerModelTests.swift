@@ -20,6 +20,8 @@ private final class TVLiveControllerSpy: LivePlaybackController {
     func noteUserInput() { calls.append("input"); state.askStillWatching = false }
     func answerStillWatching(keepWatching: Bool) { calls.append(keepWatching ? "keep" : "stop-answer"); state.askStillWatching = false; if !keepWatching { stop() } }
     func stop() { calls.append("stop"); state.status = .stopped }
+    func stay() { calls.append("stay"); if let from = state.changingFrom { state.channel = from; state.changingFrom = nil; state.status = .playing } }
+    func dismissFailedChange() { state.failedChange = nil }
     func release() { calls.append("release"); state.status = .stopped }
 }
 
@@ -44,23 +46,55 @@ struct TVLivePlayerModelTests {
         #expect(model.cancellableTakeover?.recordingID == "r1")
         // The banner takes no focus: nothing joins the contextual actions or the transport bar.
         #expect(!model.contextualActions.contains { $0.title.contains("record") })
-        #expect(model.transportBarActions.map(\.kind) == [.previousChannel, .nextChannel])
+        #expect(model.transportBarActions.isEmpty)
         controller.state.askStillWatching = true
         #expect(model.cancellableTakeover == nil, "Not under a prompt")
         model.dispose()
     }
-    @Test func channelActionsStaySeparateFromFileTransportAndWrapPlayableChannels() async throws {
+    @Test func theChannelKeysSkipChannelsThatCantBeWatchedAndKeepTheQuality() async throws {
         let (model, controller, repository) = try await fixture()
         repository.availableChannels[1].available = false
-        #expect(model.contextualActions.isEmpty, "the channel buttons are on the transport bar, not contextual actions")
-        #expect(model.transportBarActions.prefix(2).map(\.title) == ["Channel down", "Channel up"])
+        #expect(model.contextualActions.isEmpty)
         model.pickQuality(.p480)
-        model.perform(.nextChannel)
+        model.pageUp()
+        #expect(model.channelsAsked?.channelID == repository.channels[2].id, "past the one off the air")
+        model.switchChannel(repository.channels[2])
         #expect(model.state.channel?.id == repository.channels[2].id)
         #expect(model.state.quality == .p480)
-        model.perform(.previousChannel); model.perform(.previousChannel)
-        #expect(model.state.channel?.id == repository.channels.last?.id)
-        #expect(controller.calls.filter { $0.hasPrefix("start:") }.count == 4)
+        model.pageUp(); model.pageDown(); model.pageDown()
+        #expect(model.channelsAsked?.channelID == repository.channels[0].id)
+        #expect(controller.calls.filter { $0.hasPrefix("start:") }.count == 2, "the first and the pick")
+        model.dispose()
+    }
+
+    @Test func backClosesTheGuideOverThePictureThenStaysOnTheOldChannelThenLeaves() async throws {
+        var exits = 0
+        let (model, controller, repository) = try await fixture(onExit: { exits += 1 })
+        model.guideOpen = true
+        model.back()
+        #expect(!model.guideOpen, "Back from the guide: the picture, no retune")
+        #expect(controller.calls.filter { $0.hasPrefix("start:") }.count == 1)
+        controller.state.changingFrom = repository.channels[0]
+        controller.state.channel = repository.channels[2]
+        controller.state.status = .tuning
+        model.back()
+        #expect(controller.calls.last == "stay")
+        #expect(controller.state.channel?.id == repository.channels[0].id)
+        #expect(exits == 0)
+        model.back()
+        #expect(exits == 1)
+    }
+
+    @Test func aGuidePickChangesChannelAndGoesFullScreenAndTheOneWatchedOnlyCloses() async throws {
+        let (model, controller, repository) = try await fixture()
+        model.guideOpen = true
+        model.watchFromGuide(repository.channels[0])
+        #expect(!model.guideOpen)
+        #expect(controller.calls.filter { $0.hasPrefix("start:") }.count == 1, "the one watched: no retune")
+        model.guideOpen = true
+        model.watchFromGuide(repository.channels[2])
+        #expect(!model.guideOpen)
+        #expect(controller.calls.last == "start:\(repository.channels[2].id)")
         model.dispose()
     }
     @Test func aSinglePlayableChannelHasNoRedundantChannelActions() async throws {
@@ -74,16 +108,16 @@ struct TVLivePlayerModelTests {
     }
     @Test func pauseOrBehindLiveAddsGoLiveAndItReturnsToTheEdge() async throws {
         let (model, controller, _) = try await fixture()
-        #expect(model.transportBarActions.map(\.kind) == [.previousChannel, .nextChannel])
+        #expect(model.transportBarActions.isEmpty)
         controller.state.isAtLiveEdge = false
         #expect(model.contextualActions.map(\.kind) == [.goLive])
-        #expect(model.transportBarActions.map(\.kind) == [.previousChannel, .nextChannel])
+        #expect(model.transportBarActions.isEmpty)
         model.perform(.goLive)
         #expect(model.contextualActions.isEmpty)
-        #expect(model.transportBarActions.map(\.kind) == [.previousChannel, .nextChannel])
+        #expect(model.transportBarActions.isEmpty)
         controller.state.status = .paused
         #expect(model.contextualActions.map(\.kind) == [.goLive])
-        #expect(model.transportBarActions.map(\.kind) == [.previousChannel, .nextChannel])
+        #expect(model.transportBarActions.isEmpty)
         model.dispose()
     }
     @Test func firstBackAnswersStillWatchingAndSecondBackStopsAndExitsOnce() async throws {
@@ -164,8 +198,9 @@ struct TVLivePlayerModelTests {
         controller.state.status = .error; controller.state.error = "All tuners are in use."
         #expect(model.overlay == .failed("All tuners are in use."))
         let before = controller.calls
-        model.perform(.nextChannel); model.perform(.goLive); model.playPause()
+        model.pageUp(); model.perform(.goLive); model.playPause()
         #expect(controller.calls == before)
+        #expect(model.channelsAsked == nil)
         model.dispose()
     }
     @Test func retryKeepsTheLatestChannelAndFixedQuality() async throws {
@@ -237,7 +272,7 @@ struct TVLivePlayerModelTests {
         let (model, controller, repository) = try await fixture(onExit: { exits += 1 })
         model.perform(.stop)
         let before = controller.calls
-        model.retry(); model.start(); model.perform(.nextChannel)
+        model.retry(); model.start(); model.pageUp()
         model.switchChannel(repository.channels[1]); model.back(); model.dispose()
         #expect(controller.calls == before)
         #expect(exits == 1)

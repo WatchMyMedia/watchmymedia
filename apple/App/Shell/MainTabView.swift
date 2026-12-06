@@ -16,6 +16,8 @@ struct MainTabView: View {
     @Environment(ServersModel.self) private var servers
     @Environment(WatchlistStore.self) private var watchlists
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var verticalClass
+    @Environment(LiveWatch.self) private var live
 
     private var liveAvailable: Bool { services.liveTV.capabilities?.available == true }
     /// Live TV as the tabs are laid out: with it, Settings leaves the tab bar
@@ -98,6 +100,11 @@ struct MainTabView: View {
             WatchlistPickerView(picker: picker)
         }
         .modifier(TabShellKeys())
+        // A window regular both ways (iPad, the iPhone Duo open) has the guide that
+        // shows the picture: leaving the full picture for it keeps the channel playing.
+        .onChange(of: PlayerWindow(horizontal: sizeClass, vertical: verticalClass) == .wide, initial: true) { _, wide in
+            live.keepsPlayingInGuide = wide
+        }
         // A note left by a page that has gone ("Deleted").
         .messageToast(Binding(get: { navigator.toast }, set: { navigator.toast = $0 }))
         // "Now on Cabin server", after a switch.

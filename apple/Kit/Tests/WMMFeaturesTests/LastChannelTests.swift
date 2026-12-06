@@ -4,17 +4,41 @@ import WMMFakes
 import WMMModel
 @testable import WMMFeatures
 
-/// The channel watched before this one, which
-/// Ch− (the previous channel in the list) is not.
+/// The channel watched before this one, which the previous channel in the
+/// list is not, kept on the device for each server and person.
 @Suite @MainActor
 struct LastChannelTests {
-    private func fixture() async throws -> (LivePlayerModel, FakeLiveTVRepository) {
+    private func fixture(store: LastChannelStore = .inMemory()) async throws -> (LivePlayerModel, FakeLiveTVRepository) {
         FakeLatency.duration = .zero
         let repository = FakeLiveTVRepository()
         try await repository.refresh()
-        let model = LivePlayerModel(request: .init(channel: repository.channels[0]), repository: repository, controller: FakeLivePlaybackController())
+        let model = LivePlayerModel(request: .init(channel: repository.channels[0]), repository: repository, controller: FakeLivePlaybackController(),
+                                    lastChannels: store)
         model.start()
         return (model, repository)
+    }
+
+    private func defaults() -> UserDefaults {
+        let name = "LastChannelTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    @Test func itIsKeptOnTheDeviceAfterLeavingThePlayer() async throws {
+        let defaults = defaults()
+        let (first, repository) = try await fixture(store: LastChannelStore(defaults: defaults, scope: "server/7"))
+        let channels = repository.channels.filter(\.available)
+        first.switchChannel(channels[3])
+        first.close()
+        // Back later, on the channel it ended on.
+        let again = LivePlayerModel(request: .init(channel: channels[3]), repository: repository, controller: FakeLivePlaybackController(),
+                                    lastChannels: LastChannelStore(defaults: defaults, scope: "server/7"))
+        again.start()
+        #expect(again.lastChannel?.id == channels[0].id)
+        let someoneElse = LastChannelStore(defaults: defaults, scope: "server/8")
+        #expect(someoneElse.last(playing: nil, in: channels) == nil, "each person and server has their own")
+        again.dispose()
     }
 
     @Test func thereIsNoneUntilTheFirstSwitch() async throws {
@@ -39,12 +63,12 @@ struct LastChannelTests {
         model.dispose()
     }
 
-    @Test func chMinusAndChPlusCountAsSwitches() async throws {
+    @Test func theKeysThatSteppedOnlyOpenChannels() async throws {
         let (model, repository) = try await fixture()
         let channels = repository.channels.filter(\.available)
-        model.nextChannel()
-        #expect(model.state.channel?.id == channels[1].id)
-        #expect(model.lastChannel?.id == channels[0].id)
+        model.handle(.down)
+        #expect(model.state.channel?.id == channels[0].id)
+        #expect(model.lastChannel == nil, "nothing tuned, so nothing to go back to")
         model.dispose()
     }
 

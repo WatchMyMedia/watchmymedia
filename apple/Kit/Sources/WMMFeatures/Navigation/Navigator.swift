@@ -92,7 +92,8 @@ public enum PlaybackPresentation: Hashable, Sendable, Identifiable {
     public var id: String {
         switch self {
         case .file(let request): "file:" + request.id
-        case .live(let request): "live:" + request.id
+        // One for every channel: a change of channel keeps the full picture.
+        case .live: "live"
         }
     }
 }
@@ -110,6 +111,9 @@ public final class Navigator {
     public var playing: PlayRequest?
     /// Live channels never become file play requests.
     public var livePlaying: LivePlayRequest?
+    /// Counts ``playLive(_:)``, so a channel asked for again (the same one,
+    /// from the guide under a full picture that changed channel since) is seen.
+    public private(set) var liveAsks = 0
     private var liveIntent = 0
     public var playbackPresentation: PlaybackPresentation? {
         if let livePlaying { return .live(livePlaying) }
@@ -245,6 +249,7 @@ public final class Navigator {
         liveIntent += 1
         playing = nil
         livePlaying = request
+        liveAsks += 1
     }
 
     public func closePlayer() {

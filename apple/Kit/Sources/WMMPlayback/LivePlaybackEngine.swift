@@ -34,9 +34,11 @@ public final class LivePlaybackEngine: LivePlaybackControllerFactory {
     public func make() -> any LivePlaybackController {
         let previous = current
         previous?.release()
+        let userAgent = userAgent
         let next = RealLivePlaybackController(repository: repository, media: AVLiveMediaPlayer(userAgent: userAgent), clock: SystemPlaybackClock(),
                                               cellular: { [network] in network.cellular }, profile: { [profile] in profile.current() },
-                                              beforeStart: { try await previous?.ensureStopped() }, system: system)
+                                              beforeStart: { try await previous?.ensureStopped() }, system: system,
+                                              makeMedia: { AVLiveMediaPlayer(userAgent: userAgent) })
         current = next
         return next
     }
@@ -60,6 +62,20 @@ private final class LiveNetworkPath {
     deinit { monitor.cancel() }
 }
 
+/// A change of channel while another channel's picture is on screen: what
+/// going back to that channel needs.
+private struct Leaving {
+    var request: LivePlayRequest
+    var state: LivePlayerState
+    var loadedURL: URL?
+    var startedProfile: PlaybackProfile?
+    var wantsPlay: Bool
+    var pausedAt: Int?
+    var pauseBudget: Int
+    var switches: SwitchGenerations<Int>
+    var lastNativePlaying: Bool
+}
+
 /// Independent of file playback: all server calls are live-session operations.
 @MainActor @Observable
 public final class RealLivePlaybackController: LivePlaybackController {
@@ -68,7 +84,28 @@ public final class RealLivePlaybackController: LivePlaybackController {
     @ObservationIgnored private let repository: any LiveTVRepository
     @ObservationIgnored private let contextID: String?
     @ObservationIgnored private let gateway: Result<any LiveSessionGateway, Error>
-    @ObservationIgnored private let media: any LiveMediaPlayer
+    /// The player on screen. A change of channel loads the new one into
+    /// another (``incoming``) and puts it here at its first frame, so the
+    /// screens follow ``player``.
+    private var media: any LiveMediaPlayer
+    /// During a change: the new channel, loading silently behind the old picture.
+    @ObservationIgnored private var incoming: (any LiveMediaPlayer)?
+    /// Makes the player a change loads into; nil loads it in place of the old one.
+    @ObservationIgnored private let makeMedia: (@MainActor () -> any LiveMediaPlayer)?
+    /// A change of channel while another channel's picture is on screen.
+    @ObservationIgnored private var leaving: Leaving?
+    /// The session whose picture is on screen.
+    @ObservationIgnored private var shown: LiveSession?
+    /// During a change in one call: the session on screen, which the server
+    /// keeps playing until the player reads the new one.
+    @ObservationIgnored private var kept: LiveSession?
+    /// Sessions given up (an abandoned start, a change stayed from), stopped by the next pass.
+    @ObservationIgnored private var stale: [LiveSession] = []
+    /// Stay was asked for before the server said whether it kept the old channel.
+    @ObservationIgnored private var staying = false
+    /// The session playing is the one wanted (the old channel, gone back
+    /// to): a pass only stops what was given up.
+    @ObservationIgnored private var settled = false
     @ObservationIgnored private let clock: any PlaybackClock
     @ObservationIgnored private let cellular: @MainActor () -> Bool
     @ObservationIgnored private let profile: @MainActor () -> PlaybackProfile
@@ -117,8 +154,9 @@ public final class RealLivePlaybackController: LivePlaybackController {
 
     public init(repository: any LiveTVRepository, media: any LiveMediaPlayer, clock: any PlaybackClock, cellular: @escaping @MainActor () -> Bool = { false },
                 profile: @escaping @MainActor () -> PlaybackProfile = { PlaybackProfile(name: "Apple Live TV", containers: ["mpegts"], videoCodecs: ["h264"], audioCodecs: ["aac"], maxHeight: 1080) },
-                beforeStart: @escaping @MainActor () async throws -> Void = {}, system: (any PlaybackSystem)? = nil) {
-        self.repository = repository; self.contextID = repository.contextID; self.system = system
+                beforeStart: @escaping @MainActor () async throws -> Void = {}, system: (any PlaybackSystem)? = nil,
+                makeMedia: (@MainActor () -> any LiveMediaPlayer)? = nil) {
+        self.repository = repository; self.contextID = repository.contextID; self.system = system; self.makeMedia = makeMedia
         self.gateway = Result { try repository.makeSessionGateway() }
         self.media = media; self.clock = clock; self.cellular = cellular; self.profile = profile; self.beforeStart = beforeStart
         tokens = TokenKeeper(clock: clock)
@@ -129,17 +167,34 @@ public final class RealLivePlaybackController: LivePlaybackController {
 
     public func start(_ request: LivePlayRequest) {
         guard !released, identityMatches else { return }
+        // The channel still on screen, picked during a change: stay on it.
+        if let leaving, request.channel.id == leaving.request.channel.id { stay(); return }
+        begin(request)
+    }
+
+    private func begin(_ request: LivePlayRequest) {
         var request = request
         if request.quality == .auto && repository.capabilities?.automatic != true { request.quality = .p1080 }
         request.quality = request.quality.cappedForCellular(cellular())
-        generation += 1; desired = request; lastRequest = request
+        let from = leaving ?? changeSource(to: request)
+        generation += 1; desired = request; lastRequest = request; staying = false; settled = false
         loaded = false; wantsPlay = true; pausedAt = nil; pauseBudget = 300_000
         loadedURL = nil; switches = SwitchGenerations(); pendingOutput = nil
         renewingToken = false; tokenRenewals = 0
         noteUserInput()
-        media.stop()
+        dropIncoming()
+        if let from {
+            // The old picture stays: playing on if the server may keep its
+            // session (one call, API level 42), else its last frame.
+            if leaving == nil && !changesInOneCall { media.pause() }
+            leaving = from
+        } else {
+            leaving = nil; shown = nil
+            media.stop()
+        }
         state = LivePlayerState(); state.channel = request.channel; state.quality = request.quality
         state.status = .tuning
+        state.changingFrom = from?.request.channel
         updateNetworkState()
         openSystemSession()
         updateNowPlaying()
@@ -148,7 +203,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
     }
 
     public func play() {
-        guard !released else { return }
+        guard !released, leaving == nil else { return }
         noteUserInput()
         guard activeSession != nil, state.status != .stopped, state.status != .error else {
             if let request = lastRequest { start(request) }; return
@@ -162,7 +217,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
         sendHeartbeat(force: true)
     }
     public func pause() {
-        guard activeSession != nil, !released else { return }
+        guard activeSession != nil, !released, leaving == nil else { return }
         noteUserInput(); wantsPlay = false
         if pendingOutput != nil { rejectOutput() }
         media.pause(); lastNativePlaying = false
@@ -173,6 +228,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
     }
     public func togglePlayPause() { wantsPlay ? pause() : play() }
     public func goLive() {
+        guard leaving == nil else { return }
         guard activeSession != nil, !released else { play(); return }
         noteUserInput(); media.goLive(); media.play(); wantsPlay = true; pausedAt = nil; lastNativePlaying = true
         state.isAtLiveEdge = true; state.status = .playing; state.message = "Returned to live TV."
@@ -195,13 +251,35 @@ public final class RealLivePlaybackController: LivePlaybackController {
         else { finish(reason: "inactive") }
     }
     public func stop() {
-        generation += 1; desired = nil; loaded = false
+        generation += 1; desired = nil; loaded = false; staying = false; settled = false
         loadedURL = nil; pendingOutput = nil; switches = SwitchGenerations(handled: switches.handled)
+        leaving = nil; shown = nil; dropIncoming()
         ticker.stop(); media.stop()
-        state.status = .stopped; state.askStillWatching = false
+        state.status = .stopped; state.askStillWatching = false; state.changingFrom = nil
         updateNowPlaying()
         runSwitches()
     }
+
+    public func stay() {
+        guard !released, let leaving else { return }
+        noteUserInput()
+        generation += 1
+        dropIncoming()
+        if let kept {
+            // The old channel never stopped: the new one goes, and that's all.
+            if let session = activeSession, session.id != kept.id { stale.append(session) }
+            self.kept = nil
+            restore(leaving, session: kept)
+        } else {
+            // Not known yet, or the change ended it: the next pass finds out.
+            staying = true; desired = nil
+            state = LivePlayerState(); state.channel = leaving.request.channel; state.quality = leaving.request.quality
+            state.status = .tuning
+        }
+        runSwitches()
+    }
+
+    public func dismissFailedChange() { state.failedChange = nil }
     public func release() {
         guard !released else { return }
         stop(); released = true
@@ -211,12 +289,12 @@ public final class RealLivePlaybackController: LivePlaybackController {
     func ensureStopped() async throws {
         await worker?.value
         retireExpiredOwnership()
-        if activeSession != nil || uncertainStart != nil {
+        if activeSession != nil || uncertainStart != nil || kept != nil || !stale.isEmpty {
             // A stop failure leaves ownership uncertain. Do not let another controller
             // acquire a tuner until another explicit Stop succeeds or the lease expires.
             runSwitches()
             await worker?.value
-            if activeSession != nil || uncertainStart != nil { throw APIError(status: nil, message: "Could not release the previous channel. Check the connection and try again, or wait one minute for its lease to expire.") }
+            if activeSession != nil || uncertainStart != nil || kept != nil || !stale.isEmpty { throw APIError(status: nil, message: "Could not release the previous channel. Check the connection and try again, or wait one minute for its lease to expire.") }
         }
     }
 
@@ -254,16 +332,39 @@ public final class RealLivePlaybackController: LivePlaybackController {
                             throw error
                         }
                     }
-                    if let session = activeSession {
-                        // Never allocate a second tuner before the old upstream closes.
-                        do { try await bound.stop(sessionID: session.id) }
-                        catch {
-                            // Failed Stops do not renew a lease. Preserve the first
-                            // deadline so a revoked sign-in cannot block its replacement forever.
-                            if uncertainUntil == nil { uncertainUntil = clock.elapsedMs + 65_000 }
-                            throw error
+                    while let session = stale.first {
+                        try await stopSession(bound, session)
+                        stale.removeFirst()
+                    }
+                    if settled { continue }
+                    if staying {
+                        // Stay, asked before the server said whether it kept the old channel.
+                        if let session = activeSession, session.id != kept?.id { try await stopSession(bound, session) }
+                        activeSession = nil
+                        staying = false
+                        guard version == generation, let leaving else { continue }
+                        if let kept {
+                            self.kept = nil
+                            restore(leaving, session: kept)
+                        } else {
+                            // The change ended it: tune it again.
+                            self.leaving = nil
+                            begin(leaving.request)
                         }
-                        activeSession = nil; uncertainUntil = nil
+                        continue
+                    }
+                    // A change while the old picture shows is one start naming the
+                    // session left, where the server takes it (API level 42).
+                    let oneCall = desired != nil && leaving != nil && bound.changesInOneCall
+                    if let session = activeSession, !oneCall || session.state.terminal {
+                        // Never allocate a second tuner before the old upstream closes.
+                        try await stopSession(bound, session)
+                        activeSession = nil
+                    }
+                    if desired == nil, let kept {
+                        // Nothing wanted any more: the channel kept on screen goes too.
+                        try await stopSession(bound, kept)
+                        self.kept = nil
                     }
                     guard version == generation else { continue }
                     guard let request = desired, !released, identityMatches else { continue }
@@ -272,24 +373,47 @@ public final class RealLivePlaybackController: LivePlaybackController {
                     let fetched: MediaToken? = tokens.valid ? nil : try await bound.mediaToken()
                     guard version == generation, !released, identityMatches else { continue }
                     let selectedProfile = liveProfile()
-                    let session = try await createSession(bound, request: request, requestID: UUID().uuidString, profile: selectedProfile)
-                    activeSession = session
+                    let replaces = oneCall ? activeSession?.id : nil
+                    let session: LiveSession
+                    do {
+                        session = try await createSession(bound, request: request, requestID: UUID().uuidString, profile: selectedProfile, replaces: replaces)
+                    } catch {
+                        if replaces != nil {
+                            // The session named has ended; whether the one on screen
+                            // plays on depends on why the start failed, so ask.
+                            activeSession = nil
+                            if let shown, let now = try? await bound.status(sessionID: shown.id), now.state == .playing { kept = now } else { kept = nil }
+                        }
+                        throw error
+                    }
+                    if replaces != nil {
+                        // The session named has ended, unless it is the one the server keeps on screen.
+                        activeSession = nil
+                        if let id = session.replacing, let shown, id == shown.id { kept = shown } else { keptEnded() }
+                    }
                     guard version == generation, !released, identityMatches else {
                         // The reply belongs to the abandoned request. Loop through Stop
                         // even when the screen/account disappeared while Start was running.
+                        stale.append(session)
                         if version == generation { generation += 1; desired = nil }
                         continue
                     }
+                    activeSession = session
                     if let fetched { tokens.keep(fetched) }
                     startedProfile = selectedProfile
                     lastBeat = clock.elapsedMs; lastSuccessfulBeat = clock.elapsedMs
                     apply(session)
                 } catch {
                     if version == generation, !released {
-                        desired = nil; state.status = .error; state.error = error.displayMessage
-                        // Why, for a screen that words it (Apple TV's problem sheet); a new start clears it.
-                        state.stopReason = (error as? LiveTVError)?.reason
-                        media.stop()
+                        let reason = (error as? LiveTVError)?.reason
+                        if leaving != nil && desired != nil {
+                            changeFailed(reason: reason, error: error.displayMessage)
+                        } else {
+                            desired = nil; state.status = .error; state.error = error.displayMessage
+                            // Why, for a screen that words it (Apple TV's problem sheet); a new start clears it.
+                            state.stopReason = reason
+                            media.stop()
+                        }
                     }
                     // A failed stop keeps the session identity for Retry, which must stop
                     // it again before it is allowed to acquire another tuner.
@@ -297,6 +421,108 @@ public final class RealLivePlaybackController: LivePlaybackController {
             }
             worker = nil
         }
+    }
+
+    /// Stops a session this controller owns. A failure keeps it owned, and
+    /// starts the wait for its lease if one hasn't begun.
+    private func stopSession(_ bound: any LiveSessionGateway, _ session: LiveSession) async throws {
+        do { try await bound.stop(sessionID: session.id) }
+        catch {
+            // Failed Stops do not renew a lease. Preserve the first
+            // deadline so a revoked sign-in cannot block its replacement forever.
+            if uncertainUntil == nil { uncertainUntil = clock.elapsedMs + 65_000 }
+            throw error
+        }
+        uncertainUntil = nil
+    }
+
+    private var changesInOneCall: Bool { (try? gateway.get())?.changesInOneCall == true }
+
+    /// The channel on screen, when `request` changes away from it: what
+    /// going back to it needs.
+    private func changeSource(to request: LivePlayRequest) -> Leaving? {
+        guard loaded, leaving == nil, let current = lastRequest, let shown, activeSession?.id == shown.id,
+              let channel = state.channel, channel.id != request.channel.id,
+              [.playing, .paused, .buffering].contains(state.status) else { return nil }
+        var kept = state
+        kept.failedChange = nil; kept.message = nil; kept.changingFrom = nil
+        return Leaving(request: current, state: kept, loadedURL: loadedURL, startedProfile: startedProfile, wantsPlay: wantsPlay,
+                       pausedAt: pausedAt, pauseBudget: pauseBudget, switches: switches, lastNativePlaying: lastNativePlaying)
+    }
+
+    /// The server ended the session on screen with the change: its last frame stays.
+    private func keptEnded() {
+        kept = nil
+        if leaving != nil && incoming == nil { media.pause() }
+    }
+
+    /// Back to the channel still on screen, whose session plays on.
+    private func restore(_ leaving: Leaving, session: LiveSession) {
+        self.leaving = nil
+        dropIncoming()
+        activeSession = session; shown = session; settled = true
+        desired = leaving.request; lastRequest = leaving.request
+        loaded = true; loadedURL = leaving.loadedURL; startedProfile = leaving.startedProfile
+        wantsPlay = leaving.wantsPlay; pausedAt = leaving.pausedAt; pauseBudget = leaving.pauseBudget
+        switches = leaving.switches; lastNativePlaying = leaving.lastNativePlaying
+        media.setMuted(false)
+        if wantsPlay && !media.playing { media.play(); lastNativePlaying = true }
+        state = leaving.state
+        state.status = wantsPlay ? (media.buffering ? .buffering : .playing) : .paused
+        updateNowPlaying()
+        scheduleTick()
+        sendHeartbeat(force: true)
+    }
+
+    /// The new channel didn't play. Where the server kept the old one it
+    /// plays on, and the message offers it first; otherwise it ended with
+    /// the change, and going back tunes it again. `stopNew` stops the new
+    /// session (it answered, then failed); a start that failed has none.
+    private func changeFailed(reason: String?, error: String?, stopNew: Bool = false) {
+        guard let leaving else { return }
+        let failed = state.channel ?? lastRequest?.channel ?? leaving.request.channel
+        dropIncoming()
+        if stopNew, let session = activeSession, session.id != kept?.id {
+            stale.append(session); activeSession = nil
+        }
+        let change = LiveFailedChange(channel: failed, back: leaving.request.channel, reason: reason, error: error, backPlaying: kept != nil)
+        if let kept {
+            self.kept = nil
+            generation += 1
+            restore(leaving, session: kept)
+        } else {
+            self.leaving = nil; shown = nil
+            if stopNew { generation += 1 }
+            desired = nil; loaded = false; loadedURL = nil
+            ticker.stop(); media.stop()
+            state.status = .error; state.changingFrom = nil; state.askStillWatching = false
+            state.stopReason = reason
+            state.error = reason.map(LiveTVError.message) ?? error ?? LiveTVError.message("")
+            state.message = state.error
+            updateNowPlaying()
+        }
+        state.failedChange = change
+        runSwitches()
+    }
+
+    /// The new channel's first frame: its player takes the old one's place.
+    private func swapIn(_ next: any LiveMediaPlayer) {
+        let old = media
+        media = next; incoming = nil
+        old.stop()
+        next.setMuted(false)
+        shown = activeSession
+        changed()
+    }
+
+    /// The picture is the new channel's from here.
+    private func changed() {
+        leaving = nil; kept = nil
+        state.changingFrom = nil
+    }
+
+    private func dropIncoming() {
+        incoming?.stop(); incoming = nil
     }
 
     private func liveProfile() -> PlaybackProfile {
@@ -308,8 +534,12 @@ public final class RealLivePlaybackController: LivePlaybackController {
         return result
     }
 
-    private func createSession(_ bound: any LiveSessionGateway, request: LivePlayRequest, requestID: String, profile: PlaybackProfile) async throws -> LiveSession {
-        do { return try await bound.start(channelID: request.channel.id, quality: request.quality, requestID: requestID, profile: profile) }
+    private func createSession(_ bound: any LiveSessionGateway, request: LivePlayRequest, requestID: String, profile: PlaybackProfile, replaces: String? = nil) async throws -> LiveSession {
+        func call() async throws -> LiveSession {
+            if let replaces { return try await bound.start(channelID: request.channel.id, quality: request.quality, requestID: requestID, profile: profile, replaces: replaces) }
+            return try await bound.start(channelID: request.channel.id, quality: request.quality, requestID: requestID, profile: profile)
+        }
+        do { return try await call() }
         catch {
             // A lost HTTP response may still have allocated the tuner. Reusing the
             // server's idempotency key retrieves that session, including for cleanup
@@ -317,7 +547,8 @@ public final class RealLivePlaybackController: LivePlaybackController {
             guard (error as? APIError)?.status == nil && error is APIError || error is URLError else { throw error }
             uncertainStart = (request, requestID, profile)
             do {
-                let recovered = try await bound.start(channelID: request.channel.id, quality: request.quality, requestID: requestID, profile: profile)
+                // The same request again: a change already made answers as before and ends nothing.
+                let recovered = try await call()
                 uncertainStart = nil; uncertainUntil = nil
                 return recovered
             } catch {
@@ -330,11 +561,19 @@ public final class RealLivePlaybackController: LivePlaybackController {
     private func retireExpiredOwnership() {
         if let deadline = uncertainUntil, clock.elapsedMs >= deadline {
             activeSession = nil; uncertainStart = nil; uncertainUntil = nil
+            kept = nil; stale = []
         }
     }
 
     private func apply(_ session: LiveSession) {
         activeSession = session
+        if leaving != nil {
+            if session.state.terminal || session.state == .stopping {
+                changeFailed(reason: session.reason, error: nil, stopNew: true); return
+            }
+            // The server no longer keeps the old channel (the player read the new one).
+            if session.replacing == nil, kept != nil { keptEnded() }
+        }
         state.bufferSeconds = session.bufferSeconds
         state.takeover = session.takeover
         state.actualQuality = session.actualQuality
@@ -345,9 +584,21 @@ public final class RealLivePlaybackController: LivePlaybackController {
         }
         guard session.state == .playing else { state.status = .tuning; return }
         if !loaded, let url = session.streamURL, let token = tokens.token {
-            media.load(url: token.apply(to: url), title: session.channel.title, play: wantsPlay)
             loaded = true; loadedURL = url; lastNativePlaying = wantsPlay
+            if leaving != nil, let makeMedia, !media.externalPlayback {
+                // Behind the old picture, silent, until its first frame (tick).
+                let next = makeMedia()
+                next.setMuted(true)
+                next.load(url: token.apply(to: url), title: session.channel.title, play: true)
+                incoming = next
+            } else {
+                media.load(url: token.apply(to: url), title: session.channel.title, play: wantsPlay)
+                shown = session
+                if leaving != nil { changed() }
+            }
         }
+        // Tuning until the new picture's first frame.
+        if leaving != nil { state.status = .tuning; return }
         if session.automatic && wantsPlay { prepareOutput(session) }
         if !wantsPlay {
             // The server's remaining allowance can shorten, never extend, this pause.
@@ -389,6 +640,9 @@ public final class RealLivePlaybackController: LivePlaybackController {
     }
     private func tick() {
         guard identityMatches else { finish(reason: "access_revoked"); return }
+        if leaving != nil {
+            changeTick(); return
+        }
         if let startedProfile, activeSession != nil, state.status != .tuning, startedProfile != liveProfile(),
            let request = lastRequest {
             start(request); return
@@ -427,6 +681,29 @@ public final class RealLivePlaybackController: LivePlaybackController {
         }
         sendHeartbeat(force: false)
     }
+    /// During a change: the new picture replaces the old at its first frame,
+    /// and the old player's failure (its session ended) is nobody's concern.
+    private func changeTick() {
+        updateNetworkState()
+        if let next = incoming {
+            if next.failed {
+                // The server ended the old channel when the player read the new one.
+                kept = nil
+                changeFailed(reason: "signal_lost", error: nil, stopNew: true); return
+            }
+            if next.firstFrameRendered {
+                swapIn(next)
+                state.status = media.buffering ? .buffering : .playing
+                updateNowPlaying()
+                sendHeartbeat(force: true)
+                return
+            }
+        }
+        let idle = clock.elapsedMs - lastInput
+        if idle >= 4 * 3_600_000 + 60_000 { finish(reason: "inactive"); return }
+        sendHeartbeat(force: false)
+    }
+
     /// The stream refused the media token (a 401 or 403 for a playlist or a
     /// segment): a new token and the same stream again, as the file player
     /// does, rather than "signal lost". The tuner's session is kept.
@@ -514,8 +791,9 @@ public final class RealLivePlaybackController: LivePlaybackController {
         lastBeat = clock.elapsedMs
         let version = generation, input = inputVersion, paused = !wantsPlay
         let accepted = switches.accepted, failed = switches.failed
-        let transfer = session.automatic ? media.transfer : nil
-        let measurement: LiveMeasurement? = session.automatic ? .init(
+        let measures = session.automatic && leaving == nil
+        let transfer = measures ? media.transfer : nil
+        let measurement: LiveMeasurement? = measures ? .init(
             state: paused ? .paused : media.ready && media.playing && !media.buffering ? .playing : .buffering,
             bufferedMs: media.bufferedMs, throughputBps: transfer?.bps, throughputAgeMs: transfer?.ageMs,
             stalls: media.stalls, switchGeneration: accepted, switchFailedGeneration: failed) : nil
@@ -532,7 +810,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
                 let fresh = try await bound.mediaToken()
                 guard version == generation, activeSession?.id == session.id, !released else { return }
                 tokens.keep(fresh)
-                if let url = loadedURL ?? updated.streamURL {
+                if leaving == nil, let url = loadedURL ?? updated.streamURL {
                     media.load(url: fresh.apply(to: url), title: updated.channel.title, play: wantsPlay)
                     state.message = "Reconnected at live TV."
                 }

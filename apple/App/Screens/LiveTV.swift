@@ -48,6 +48,8 @@ private struct LiveTVContent: View {
     @Environment(Navigator.self) private var navigator
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(LiveRecordingsStore.self) private var recordings
+    /// The channel kept playing in Live TV (iPad): drawn small above the list.
+    @Environment(LiveWatch.self) private var liveWatch: LiveWatch?
     @State private var width: CGFloat = 0
 
     var body: some View {
@@ -101,6 +103,10 @@ private struct LiveTVContent: View {
 
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if sizeClass.isWide, let playing = liveWatch?.inGuide {
+                LiveSmallPicture(model: playing, fullScreen: { liveWatch?.openFullScreen() })
+                    .frame(maxWidth: 420)
+            }
             Label("Channels", systemImage: "antenna.radiowaves.left.and.right")
                 .font(.headline).foregroundStyle(Palette.gold)
             Text(model.listings ? "Choose a channel to watch live." : "Choose a channel to watch live. Programme listings aren't available yet.")

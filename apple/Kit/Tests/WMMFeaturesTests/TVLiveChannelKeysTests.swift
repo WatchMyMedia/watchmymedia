@@ -21,11 +21,13 @@ private final class KeysControllerSpy: LivePlaybackController {
     func noteUserInput() { inputs += 1; state.askStillWatching = false }
     func answerStillWatching(keepWatching: Bool) { state.askStillWatching = false }
     func stop() { state.status = .stopped }
+    func stay() { if let from = state.changingFrom { state.channel = from; state.changingFrom = nil; state.status = .playing } }
+    func dismissFailedChange() { state.failedChange = nil }
     func release() { state.status = .stopped }
 }
 
-/// The channel buttons on Live TV's transport bar, the Channels tab's first
-/// tiles and the remote's channel keys. The fakes' channels are 2.1 Cedar One,
+/// Live TV's transport bar, the Channels tab's tiles and the remote's
+/// channel keys, which open Channels and never tune. The fakes' channels are 2.1 Cedar One,
 /// 5.1 Northline, 5.2 Northline Extra, 8.1 Coast Public and 12.1 Valley News.
 @Suite @MainActor
 struct TVLiveChannelKeysTests {
@@ -39,15 +41,10 @@ struct TVLiveChannelKeysTests {
         return (model, controller, repository)
     }
 
-    @Test func theChannelButtonsAreOnTheTransportBarNamingWhereTheyGoAndNoneTakesSelect() async throws {
+    @Test func theTransportBarHasNoChannelButtonsAndNothingTakesSelect() async throws {
         let (model, _, _) = try await fixture()
         #expect(model.contextualActions.isEmpty, "nothing takes Select from the bar at the live edge")
-        let bar = model.transportBarActions
-        #expect(bar.map(\.kind) == [.previousChannel, .nextChannel], "no Record without recordings; Back stops")
-        #expect(bar[0].title == "Channel down")
-        #expect(bar[0].subtitle == "2.1 Cedar One")
-        #expect(bar[0].accessibilityLabel == "Channel down, 2.1 Cedar One")
-        #expect(bar[1].accessibilityLabel == "Channel up, 5.2 Northline Extra")
+        #expect(model.transportBarActions.isEmpty, "no Record without recordings, and no Channel down or up")
         let tiles = model.channelsPanelActions()
         #expect(tiles.map(\.kind) == [.goToChannel], "no Last channel before a switch")
         #expect(tiles[0].subtitle == "By its number")
@@ -56,8 +53,8 @@ struct TVLiveChannelKeysTests {
     }
 
     @Test func lastChannelComesWithTheFirstSwitchAndSwapsBack() async throws {
-        let (model, controller, _) = try await fixture()
-        model.perform(.nextChannel)
+        let (model, controller, repository) = try await fixture()
+        model.switchChannel(repository.channels[2])
         let last = try #require(model.channelsPanelActions().first)
         #expect(last.kind == .lastChannel)
         #expect(last.accessibilityLabel == "Last channel, 5.1 Northline")
@@ -71,7 +68,7 @@ struct TVLiveChannelKeysTests {
 
     @Test func lastChannelHidesWhenItCantBeWatched() async throws {
         let (model, _, repository) = try await fixture()
-        model.perform(.nextChannel)
+        model.switchChannel(repository.channels[2])
         repository.availableChannels[1].available = false
         #expect(model.channelsPanelActions().first?.kind == .goToChannel)
         model.dispose()
@@ -98,14 +95,28 @@ struct TVLiveChannelKeysTests {
         model.dispose()
     }
 
-    /// The banner names the new channel, as after any change: no note of its own.
-    @Test func pageUpAndDownChangeChannel() async throws {
+    /// Picking comes first: Page Up and Down open Channels on the channel
+    /// after or before the one playing, and tune nothing.
+    @Test func pageUpAndDownOpenChannelsOnTheNeighbour() async throws {
         let (model, controller, _) = try await fixture()
         model.pageUp()
-        #expect(controller.starts.last == "live-3")
+        #expect(model.channelsAsked?.channelID == "live-3")
+        #expect(model.channelsInitialFocus() == "live-3")
+        let first = try #require(model.channelsAsked)
         model.pageDown()
-        model.pageDown()
-        #expect(controller.starts.last == "live-1")
+        #expect(model.channelsAsked?.channelID == "live-1")
+        #expect(model.channelsAsked != first, "each press is its own ask")
+        #expect(controller.starts == ["live-2"], "nothing tuned")
+        model.switchChannel(model.channels[3])
+        #expect(model.channelsAsked == nil, "a pick closes it")
+        model.dispose()
+    }
+
+    @Test func channelsOpensOnLastChannelWhenThereIsOneElseTheChannelWatched() async throws {
+        let (model, _, repository) = try await fixture()
+        #expect(model.channelsInitialFocus() == "live-2")
+        model.switchChannel(repository.channels[3])
+        #expect(model.channelsInitialFocus() == TVLivePlayerAction.Kind.lastChannel.rawValue)
         model.dispose()
     }
 
@@ -116,6 +127,7 @@ struct TVLiveChannelKeysTests {
         model.openGoToChannel()
         #expect(controller.starts == ["live-2"])
         #expect(model.goTo == nil)
+        #expect(model.channelsAsked == nil)
         model.dispose()
     }
 

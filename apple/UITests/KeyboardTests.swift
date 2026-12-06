@@ -1,7 +1,8 @@
 import XCTest
 
 /// A hardware keyboard on iPad: space and the
-/// arrows in the players, and ⌘F for Search. On the fakes;
+/// arrows in the players (in Live TV, Up and Down open Channels), and ⌘F for
+/// Search. On the fakes;
 /// iPad only, since an iPhone is rarely used with a keyboard and the keys
 /// are the same.
 final class KeyboardTests: XCTestCase {
@@ -50,8 +51,12 @@ final class KeyboardTests: XCTestCase {
         let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' · '")).firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         let channel = title.label
+        // Up opens Channels near the channel playing; a channel changes only when one is picked.
         app.typeKey(XCUIKeyboardKey.upArrow.rawValue, modifierFlags: [])
-        XCTAssertTrue(waitFor(app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' · '")).firstMatch, "label != %@", channel), "Up goes to the next channel")
+        XCTAssertTrue(app.buttons["Close channels"].waitForExistence(timeout: 5), "Up opens Channels")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' · '")).firstMatch.label, channel, "and tunes nothing")
+        app.scrollViews["live-player-channels"].buttons["live-channel-5.2"].tap()
+        XCTAssertTrue(app.staticTexts["5.2 · Northline Extra"].waitForExistence(timeout: 8), "The channel picked there plays")
     }
 
     @MainActor

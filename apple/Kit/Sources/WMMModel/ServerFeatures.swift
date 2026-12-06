@@ -81,6 +81,9 @@ public struct ServerFeatures: Hashable, Sendable {
         /// Each row of titles drawn as posters or wide cards, as each person
         /// chooses; Home's built-in titles lead with what the row holds.
         public static let rowFormats = 41
+        /// A Live TV channel change is one start naming the session being
+        /// left; the old channel can play on while the new one tunes.
+        public static let liveChange = 42
     }
 
     /// The server's API level; 0 when it isn't known.
@@ -178,6 +181,12 @@ public struct ServerFeatures: Hashable, Sendable {
     /// ``RowLayoutEntry/styles``). Home's built-in titles lead with what the
     /// row holds: "Movies · Recently added" (``ScreenRow/typeFirst``).
     public var rowFormats: Bool { apiLevel >= Level.rowFormats }
+    /// 42: a Live TV channel change is one start that names the session
+    /// being left (`replaces`). With a tuner and a conversion free the old
+    /// session plays on until the player reads the new one, and the reply
+    /// names it (``LiveSession/replacing``); otherwise it ends first. Below
+    /// it a change stops the old session, then starts the new one.
+    public var liveChange: Bool { apiLevel >= Level.liveChange }
 }
 
 extension Server {

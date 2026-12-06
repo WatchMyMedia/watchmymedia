@@ -89,6 +89,27 @@ import WMMModel
         #expect(body["profile"] as? [String: Any] != nil)
     }
 
+    @Test func aChannelChangeIsOneCallFromLevel42AndReadsWhatIsKept() async throws {
+        let older = Harness(); try await ready(older, level: 41)
+        var gateway = try older.services.liveTV.makeSessionGateway()
+        #expect(!gateway.changesInOneCall, "below 42 a change stops the old session first")
+        _ = try await gateway.start(channelID: "c1", quality: .p720, requestID: "older", profile: nil, replaces: "live0")
+        var body = try older.body(older.router.last("POST /api/live-tv/sessions"))
+        #expect(body["replaces"] == nil, "an older server never sees it")
+
+        let newer = Harness(); try await ready(newer, level: 42)
+        newer.router.on("POST /api/live-tv/sessions", .json(session.replacingOccurrences(of: #""paused":false"#, with: #""paused":false,"replacing":"live0""#)))
+        gateway = try newer.services.liveTV.makeSessionGateway()
+        #expect(gateway.changesInOneCall)
+        let result = try await gateway.start(channelID: "c1", quality: .p720, requestID: "newer", profile: nil, replaces: "live0")
+        body = try newer.body(newer.router.last("POST /api/live-tv/sessions"))
+        #expect(body["replaces"] as? String == "live0")
+        #expect(result.replacing == "live0", "the old session plays on until this one is read")
+        _ = try await gateway.start(channelID: "c1", quality: .p720, requestID: "first", profile: nil)
+        body = try newer.body(newer.router.last("POST /api/live-tv/sessions"))
+        #expect(body["replaces"] == nil, "a first start names nothing")
+    }
+
     @Test func automaticHeartbeatReportsMeasurementAndKeepsDirectivesOnServer() async throws {
         let h = Harness(); try await ready(h, level: 26)
         let live = session.replacingOccurrences(of: #""quality":"720""#, with: #""quality":"auto","automatic":true,"actualQuality":"480","outputGeneration":1,"directive":{"from":"720","to":"480","mode":"video","modeReason":"bandwidth","generation":2,"url":"/api/live-tv/sessions/live1/hls/g2.m3u8","reason":"bandwidth"}"#)

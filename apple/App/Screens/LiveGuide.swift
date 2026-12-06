@@ -30,6 +30,8 @@ struct LiveGuideScreen: View {
     @Environment(LiveExtrasStore.self) private var extras
     @Environment(LiveRecordingsStore.self) private var recordings
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The channel kept playing beside the guide (iPad), drawn small at the head of its panel.
+    @Environment(LiveWatch.self) private var liveWatch: LiveWatch?
 
     /// `model` belongs to the Live TV tab, so the guide keeps its time,
     /// selection and listings when an iPad goes to Channels and back.
@@ -75,8 +77,10 @@ struct LiveGuideScreen: View {
                             // An iPad's toolbar beside the tab bar has room for little; its buttons sit by the title.
                             if wide && extras.available { padHeader }
                             notice
+                            if wide, let playing { smallPicture(playing) }
                             if let selected = model.selected {
-                                LiveSelectedCard(channel: selected.channel, programme: selected.programme, now: now) {
+                                LiveSelectedCard(channel: selected.channel, programme: selected.programme, now: now,
+                                                 playing: selected.channel.id == playingID) {
                                     details = .init(channelID: selected.channel.id, programmeID: selected.programme?.id)
                                 }
                             }
@@ -124,7 +128,7 @@ struct LiveGuideScreen: View {
             if let resolved = model.resolve(selection) {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     LiveProgrammeDetails(channel: resolved.channel, programme: resolved.programme, now: context.date, wide: false,
-                                         close: { details = nil }) { watch(resolved.channel) }
+                                         playing: resolved.channel.id == playingID, close: { details = nil }) { watch(resolved.channel) }
                 }
                 .liveRemindFlow()
                 .presentationDetents([.fraction(0.66), .large])
@@ -146,6 +150,21 @@ struct LiveGuideScreen: View {
             extras.reveal = nil
         }
         .onChange(of: panelBeside) { _, beside in if !beside { panel = .programme; gone = nil } }
+        // Back from the full picture with the channel kept (or Guide from it):
+        // the guide is on what that channel shows now, as Apple TV's lands there.
+        .onChange(of: liveWatch?.inGuide.map(ObjectIdentifier.init), initial: true) { _, kept in
+            guard kept != nil, let player = liveWatch?.inGuide, let channel = player.listedChannel ?? player.state.channel else { return }
+            let now = Date()
+            // On the grid as it is (its chip and day kept) where the channel's row shows.
+            if let row = model.rows.first(where: { $0.channel.id == channel.id }),
+               let cell = row.cells.first(where: { $0.programme?.isOn(at: now) == true }) {
+                model.select(row, cell)
+            } else {
+                model.reveal(.init(channelID: channel.id, programmeID: channel.programme(at: now)?.id, start: now))
+            }
+            gone = nil
+            panel = .programme
+        }
     }
 
     /// The iPad's title row (Pad2LiveExtras): Live TV, then Search listings,
@@ -184,6 +203,16 @@ struct LiveGuideScreen: View {
     private func refresh() async {
         await live.refresh()
         await model.reload()
+    }
+
+    /// The channel playing beside the guide, while the full picture is down.
+    private var playing: LivePlayerModel? { liveWatch?.inGuide }
+    private var playingID: String? { playing?.state.channel?.id }
+
+    /// The channel playing, small, with its label: Full screen goes back to
+    /// it with no retune.
+    private func smallPicture(_ playing: LivePlayerModel) -> some View {
+        LiveSmallPicture(model: playing, fullScreen: { liveWatch?.openFullScreen() })
     }
 
     private func watch(_ channel: LiveChannel) {
@@ -294,7 +323,7 @@ struct LiveGuideScreen: View {
             ContentUnavailableView("No channels", systemImage: "tv",
                                    description: Text(model.query.isEmpty && model.filter == nil ? "Your server's administrator can add channels in the web app." : liveNoChannelMatches))
         } else {
-            LiveGuideGrid(model: model, now: now, wide: wide, stars: extras.available) { row, cell in
+            LiveGuideGrid(model: model, now: now, wide: wide, stars: extras.available, watching: playingID) { row, cell in
                 model.select(row, cell)
                 gone = nil
                 if panelBeside { panel = .programme } else { details = .init(channelID: row.channel.id, programmeID: cell.programme?.id) }
@@ -341,8 +370,14 @@ struct LiveGuideScreen: View {
                 if let gone {
                     LiveGoneReminderDetails(reminder: gone, now: now, wide: true, replacement: replacement(for: gone), close: nil) { watch($0) }
                 } else if let selected = model.selected {
-                    LiveProgrammeDetails(channel: selected.channel, programme: selected.programme, now: now, wide: true, close: nil) {
-                        watch(selected.channel)
+                    VStack(spacing: 0) {
+                        if let playing {
+                            smallPicture(playing).padding([.horizontal, .top], 16)
+                        }
+                        LiveProgrammeDetails(channel: selected.channel, programme: selected.programme, now: now, wide: true,
+                                             playing: selected.channel.id == playingID, close: nil) {
+                            watch(selected.channel)
+                        }
                     }
                 }
             }
@@ -441,6 +476,9 @@ struct LiveGuideGrid: View {
     let wide: Bool
     /// Each channel's star (API level 15): the column widens to 96 pt on iPhone and 176 on iPad.
     var stars = false
+    /// The channel playing, small beside the guide or in the player above it:
+    /// a gold mark by its name, and Watching in what is on now.
+    var watching: String?
     let choose: (LiveGuideModel.Row, LiveGuideModel.Cell) -> Void
     @State private var track: CGFloat = 0
     @Environment(LiveExtrasStore.self) private var extras
@@ -477,10 +515,17 @@ struct LiveGuideGrid: View {
                             LiveChannelLabel(channel: row.channel, wide: wide, leading: stars ? 0 : 10)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
+                        .overlay(alignment: .topTrailing) {
+                            if row.channel.id == watching {
+                                Image(systemName: "speaker.wave.2.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.gold)
+                                    .padding(5).accessibilityHidden(true)
+                            }
+                        }
                         .frame(width: column, height: rowHeight)
                         HStack(spacing: 0) {
                             ForEach(row.cells) { cell in
-                                LiveGuideCell(clock: model.clock, row: row, cell: cell, selected: model.isSelected(row, cell), now: now, choose: choose)
+                                LiveGuideCell(clock: model.clock, row: row, cell: cell, selected: model.isSelected(row, cell),
+                                              watching: row.channel.id == watching, now: now, choose: choose)
                                     .equatable()
                                     .frame(width: max(track * cell.end.timeIntervalSince(cell.start) / model.span, 0), height: rowHeight)
                             }
@@ -511,13 +556,15 @@ private struct LiveGuideCell: View, Equatable {
     let row: LiveGuideModel.Row
     let cell: LiveGuideModel.Cell
     let selected: Bool
+    /// Its channel is the one playing.
+    var watching = false
     let now: Date
     let choose: (LiveGuideModel.Row, LiveGuideModel.Cell) -> Void
     @Environment(LiveExtrasStore.self) private var extras
     @Environment(LiveRecordingsStore.self) private var recordings
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.row.channel == b.row.channel && a.cell == b.cell && a.selected == b.selected && a.now == b.now
+        a.row.channel == b.row.channel && a.cell == b.cell && a.selected == b.selected && a.watching == b.watching && a.now == b.now
     }
 
     var body: some View {
@@ -525,6 +572,7 @@ private struct LiveGuideCell: View, Equatable {
         case .programme(let p):
             let reminded = extras.isReminded(p)
             let mark = recordings.mark(for: p)
+            let playing = watching && p.isOn(at: now)
             let detail = p.episodeLine ?? clock.shortRange(p.start, p.end)
             // Began before the guide's first hour: the earlier chevron before the title.
             let title = cell.startsBefore ? Text("\(Image(symbol: .earlier)) \(p.title)") : Text(p.title)
@@ -543,8 +591,12 @@ private struct LiveGuideCell: View, Equatable {
                     }
                     HStack(spacing: 5) {
                         if !p.tags.isEmpty { LiveTags(p.tags, size: 10) }
-                        Text(detail)
-                            .font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
+                        if playing {
+                            Text("Watching").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.gold).lineLimit(1)
+                        } else {
+                            Text(detail)
+                                .font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
+                        }
                     }
                 }
                 .foregroundStyle(Palette.text)
@@ -564,7 +616,7 @@ private struct LiveGuideCell: View, Equatable {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(spoken)
+            .accessibilityLabel(playing ? "\(spoken), playing" : spoken)
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityIdentifier("live-cell-\(row.channel.number)-\(p.title)")
         case .noListings:
@@ -637,6 +689,8 @@ struct LiveSelectedCard: View {
     let channel: LiveChannel
     let programme: LiveProgramme?
     let now: Date
+    /// Its channel is playing beside the guide: Watch is Full screen, with no retune.
+    var playing = false
     let showDetails: () -> Void
     @Environment(Navigator.self) private var navigator
     @Environment(LiveExtrasStore.self) private var extras
@@ -708,7 +762,8 @@ struct LiveSelectedCard: View {
                     watchNow(programme)
                 } else {
                     Button { navigator.playLive(.init(channel: channel)) } label: {
-                        Label(liveWatchLabel(channel, programme: programme, now: now), systemImage: "play.fill")
+                        if playing { Label(liveFullScreenTitle, symbol: .fullScreen) }
+                        else { Label(liveWatchLabel(channel, programme: programme, now: now), systemImage: "play.fill") }
                     }
                     .buttonStyle(PrimaryButtonStyle(height: 44, fullWidth: false))
                     .disabled(!channel.available)
@@ -742,6 +797,8 @@ struct LiveProgrammeDetails: View {
     let programme: LiveProgramme?
     let now: Date
     let wide: Bool
+    /// Its channel is playing beside the guide: Watch on what is on now is Full screen, with no retune.
+    var playing = false
     let close: (() -> Void)?
     let watch: () -> Void
     @Environment(LiveExtrasStore.self) private var extras
@@ -840,6 +897,10 @@ struct LiveProgrammeDetails: View {
                             .buttonStyle(GhostButtonStyle(height: 50, fullWidth: false))
                             .disabled(!channel.available)
                             .accessibilityIdentifier("live-details-watch")
+                    } else if playing && (programme.map { $0.isOn(at: now) } ?? true) {
+                        Button(action: watch) { Label(liveFullScreenTitle, symbol: .fullScreen) }
+                            .buttonStyle(PrimaryButtonStyle(height: 50))
+                            .accessibilityIdentifier("live-details-full-screen")
                     } else {
                         Button(action: watch) { Label(liveWatchLabel(channel, programme: programme, now: now), systemImage: "play.fill") }
                             .buttonStyle(PrimaryButtonStyle(height: 50))
