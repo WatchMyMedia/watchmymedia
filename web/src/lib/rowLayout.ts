@@ -1,7 +1,7 @@
 import type { components } from '../api/schema'
 
-// Edit rows: the order a person gives a screen's rows and
-// which are hidden, kept as a draft until Done saves it.
+// Edit rows: the order a person gives a screen's rows, which are hidden
+// and how each row of titles is drawn, kept as a draft until Done saves it.
 
 export type RowLayoutEntry = components['schemas']['RowLayoutEntry']
 export type RowPlacement = components['schemas']['RowPlacement']
@@ -61,6 +61,44 @@ export function setHidden(rows: readonly RowLayoutEntry[], id: string, hidden: b
   return rows.map((r) => (r.id === id ? { ...r, hidden } : r))
 }
 
+/** The two ways a row of titles can be drawn: 2:3 posters or 16:9 wide cards. */
+export const ROW_FORMATS = ['poster', 'wide'] as const
+export type RowFormat = (typeof ROW_FORMATS)[number]
+
+/**
+ * Whether the person can choose a row's format: the server offers both
+ * (`styles`, API level 41) for a row of titles, and nothing for episodes,
+ * Continue watching or Live TV.
+ */
+export function canChooseFormat(row: Pick<RowLayoutEntry, 'styles'>): boolean {
+  return ROW_FORMATS.every((f) => row.styles?.includes(f))
+}
+
+/** Draws a row as posters or wide cards, in place; a row that can't take the format stays as it is. */
+export function setStyle(rows: readonly RowLayoutEntry[], id: string, style: RowFormat): RowLayoutEntry[] {
+  return rows.map((r) => (r.id === id && canChooseFormat(r) ? { ...r, style } : r))
+}
+
+/** "Posters", "Wide cards": a format's name in the editors. */
+export function formatName(style: string): string {
+  return style === 'wide' ? 'Wide cards' : 'Posters'
+}
+
+/**
+ * The line under a row in the editors, with its format after it when the
+ * row can change: "Built-in · Wide cards", "For everyone · From TMDB ·
+ * Posters". Other rows keep their line.
+ */
+export function formatLine(row: Pick<RowLayoutEntry, 'style' | 'styles'>, line: string): string {
+  if (!canChooseFormat(row)) return line
+  return [line, formatName(row.style)].filter(Boolean).join(' · ')
+}
+
+/** "Movies · Recently added, wide cards": what the editor says when a row's format changes. */
+export function formatWords(title: string, style: string): string {
+  return `${title}, ${style === 'wide' ? 'wide cards' : 'posters'}`
+}
+
 /** Add a row: the row goes to the top of the screen, shown, as a new list's row does; the person moves it from there. */
 export function addRow(rows: readonly RowLayoutEntry[], id: string): RowLayoutEntry[] {
   const row = rows.find((r) => r.id === id)
@@ -73,20 +111,26 @@ export function addable(rows: readonly RowLayoutEntry[]): RowLayoutEntry[] {
   return rows.filter((r) => r.hidden)
 }
 
-/** The body updateRowLayout takes: every row in order, so hidden ones stay hidden. */
-export function placements(rows: readonly RowLayoutEntry[]): RowPlacement[] {
-  return rows.map((r) => ({ id: r.id, hidden: r.hidden }))
+/**
+ * The body updateRowLayout takes: every row in order, so hidden ones stay
+ * hidden. With `styles`, each row that can change carries its format; the
+ * server keeps one equal to the row's default as no choice. Without it no
+ * row does, and the server keeps the formats already saved: a server older
+ * than API level 41 refuses the field.
+ */
+export function placements(rows: readonly RowLayoutEntry[], { styles = false }: { styles?: boolean } = {}): RowPlacement[] {
+  return rows.map((r) => (styles && canChooseFormat(r) ? { id: r.id, hidden: r.hidden, style: r.style } : { id: r.id, hidden: r.hidden }))
 }
 
-/** Whether two layouts put the same rows in the same order with the same ones hidden. */
+/** Whether two layouts put the same rows in the same order with the same ones hidden, each in the same format. */
 export function samePlacement(a: readonly RowLayoutEntry[], b: readonly RowLayoutEntry[]): boolean {
-  return a.length === b.length && a.every((r, i) => r.id === b[i].id && r.hidden === b[i].hidden)
+  return a.length === b.length && a.every((r, i) => r.id === b[i].id && r.hidden === b[i].hidden && r.style === b[i].style)
 }
 
 /**
  * Brings the server's latest layout into a draft being edited, as the
- * server merges a saved order: the draft keeps its order and its hidden
- * choices; rows gone from the layout (a deleted list) leave; a row new to
+ * server merges a saved order: the draft keeps its order, its hidden
+ * choices and the formats it chose, where the row can still take them; rows gone from the layout (a deleted list) leave; a row new to
  * it (a list just made) goes after the nearest row before it in the latest
  * layout, or first when none is.
  */
@@ -94,7 +138,9 @@ export function mergeDraft(draft: readonly RowLayoutEntry[], latest: readonly Ro
   const fresh = new Map(latest.map((r) => [r.id, r]))
   const out = draft.flatMap((r) => {
     const now = fresh.get(r.id)
-    return now ? [{ ...now, hidden: r.hidden }] : []
+    if (!now) return []
+    const style = canChooseFormat(now) && now.styles?.includes(r.style) ? r.style : now.style
+    return [{ ...now, hidden: r.hidden, style }]
   })
   latest.forEach((r, i) => {
     if (out.some((o) => o.id === r.id)) return

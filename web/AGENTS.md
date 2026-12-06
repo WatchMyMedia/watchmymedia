@@ -128,7 +128,18 @@ the user asks in this conversation; see Authority in the root file.
 - **Rows**: Home and each library's Overview draw the
   server's `rows` (`arranged=true`) by `style`, skipping styles they don't
   know and `live`; `src/lib/screenRows.ts`, `src/lib/rowLayout.ts` and `src/lib/mediaLists.ts`
-  hold the rules. Reordering is Move up and Move down plus our own pointer
+  hold the rules. A row of titles is `poster` or `wide` as the person, else
+  the household, chose: the editors' Posters | Wide cards switch shows on
+  rows whose `styles` hold both, and their save sends `style`
+  (`placements(rows, { styles: true })`; without the option no `style` goes,
+  which a server below API level 41 needs, so the TV app checks the level
+  first). `WideCard` draws every wide row and says what a poster in that
+  row says (`wideCardWords`): only Recently released puts its date on the
+  picture, and a title with no backdrop shows its whole poster at the left
+  on a blurred copy, never the poster cut to 16:9. Home's built-in titles
+  lead with what the row holds ("Movies · Recently added"): `Row` draws the
+  first part bold and the rest beside it, in the heading a screen reader
+  reads. Reordering is Move up and Move down plus our own pointer
   hook (`src/components/rows/useRowDrag.ts`), not a drag library. Edit rows and
   Add a row live in the address (`?edit`, `&add`) so Make a list
   (`/lists/new`) can come back to them; the unsaved order waits in
