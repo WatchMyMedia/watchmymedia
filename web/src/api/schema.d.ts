@@ -10231,6 +10231,8 @@ export interface components {
             listsMdblistConfigured?: boolean;
             /** @description Last four characters of the stored MDBList key. */
             listsMdblistKeyHint?: string;
+            /** @description MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers. */
+            listsMdblistKeyRefused?: boolean;
             remoteAdmin?: components["schemas"]["RemoteAdminSettings"];
             /**
              * Format: int64
