@@ -56,6 +56,13 @@ server, and on iPad in both a regular and a compact width.
   and test it in `Kit/Tests/WMMFeaturesTests` against the fakes with
   `FakeLatency.duration = .zero`. Formatting goes in a `WMMModel` helper with a
   test, worded as the Android app words it.
+- **Live TV's channel belongs to `LiveWatch`** (one per app, in the
+  environment), not to the player's cover: a screen starts or changes a
+  channel with `Navigator.playLive` and reads `LiveWatch.model`, and never
+  makes a `LivePlayerModel` itself, or the guide's small picture and the full
+  picture would hold two sessions. The small picture is a second
+  `AVPlayerLayer` on the same `AVPlayer`; the full one keeps its place in the
+  view tree. What keeps and stops the channel is tested in `LiveWatchTests`.
 - **Kit tests don't wait on the real clock.** A busy runner can leave the main
   actor hundreds of milliseconds behind, so a fixed `Task.sleep` before an
   assertion fails now and then. Give the model or fake a `sleep` (and `now`)
@@ -274,6 +281,10 @@ server, and on iPad in both a regular and a compact width.
   arranged rows are a `VStack` (`HomeScreen.arrangedRows`). In a `List` in edit
   mode (the rows sheet's `.onMove`) a row's plain `Button` takes no taps: give
   it `.buttonStyle(.borderless)` or a style of its own.
+  A horizontal `ScrollView` with `.scrollClipDisabled()` beside other
+  content draws the cards scrolled past its start over that content and past
+  its panel's edge (Apple TV's Channels panel, its tiles beside the row):
+  keep it clipped and give the focused card's lift a content margin.
   In a horizontal `ScrollView` with `.contentMargins` (Apple TV's rows,
   90 pt), three measures of "where" disagree (tvOS 27.2 simulator): a
   card's `frame(in: .scrollView(axis: .horizontal))` counts from the
