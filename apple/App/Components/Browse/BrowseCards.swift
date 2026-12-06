@@ -65,12 +65,15 @@ struct PosterCard: View {
     }
 }
 
-/// A 16:9 card (Continue watching, Recently aired, Recently released):
-/// artwork with `overlay` on it (badges placed with `pinned`), then the caption.
+/// A 16:9 card (Continue watching, Recently aired, a row of titles shown as
+/// wide cards): artwork with `overlay` on it (badges placed with `pinned`),
+/// then the caption. A title with no backdrop shows its poster (`posterURL`)
+/// over a blurred copy of itself.
 struct WideCard<Overlay: View>: View {
     let title: String
     var subtitle: String?
     let imageURL: URL?
+    var posterURL: URL?
     let seed: String
     var width: CGFloat = 220
     /// The gold ring of the iPad's leading card.
@@ -83,7 +86,7 @@ struct WideCard<Overlay: View>: View {
             Color.clear
                 .frame(width: width, height: (width * 9 / 16).rounded())
                 // As wide as it is drawn: 220 points is 660 pixels on a 3× iPhone.
-                .overlay { Artwork(url: imageURL, seed: seed, maxPixel: width * displayScale) }
+                .overlay { WideArtwork(backdrop: imageURL, poster: posterURL, seed: seed, maxPixel: width * displayScale) }
                 .overlay { ZStack { overlay() } }
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .leadingRing(leading, cornerRadius: 10)
