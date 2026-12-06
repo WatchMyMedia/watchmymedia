@@ -18,7 +18,7 @@ import { linkSearch } from './lib/appLink'
 // fetches a page's code when a link to it is hovered or followed.
 const LiveTV = lazyRouteComponent(() => import('./pages/LiveTV'), 'LiveTV')
 const LiveRecordings = lazyRouteComponent(() => import('./pages/LiveRecordings'), 'LiveRecordings')
-const LivePlayer = lazyRouteComponent(() => import('./pages/LivePlayer'), 'LivePlayer')
+const LiveTVLayout = lazyRouteComponent(() => import('./pages/LiveTVLayout'), 'LiveTVLayout')
 const LiveTVSettings = lazyRouteComponent(() => import('./pages/settings/LiveTV'), 'LiveTVSettings')
 const Player = lazyRouteComponent(() => import('./pages/Player'), 'Player')
 const TrailerPage = lazyRouteComponent(() => import('./pages/Trailer'), 'TrailerPage')
@@ -300,13 +300,21 @@ const episodeRoute = createRoute({
   },
 })
 
-const liveTVRoute = createRoute({
+// The guide and the whole picture share one layout, which owns the channel
+// playing: moving between them keeps it, and leaving both stops it.
+const liveLayoutRoute = createRoute({
   getParentRoute: () => rootRoute,
+  id: 'live',
+  component: LiveTVLayout,
+})
+const liveTVRoute = createRoute({
+  getParentRoute: () => liveLayoutRoute,
   path: '/live-tv',
   validateSearch: validateGuideSearch,
-  component: function LiveTVRoute() {
+  // Preloaded, the guide's page never suspends the layout and the picture it keeps playing.
+  component: rendering(function LiveTVRoute() {
     return <LiveTV open={liveTVRoute.useSearch()} />
-  },
+  }, LiveTV),
 })
 const liveRecordingsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -324,13 +332,11 @@ const recordingPlayerRoute = createRoute({
     return <Player key={recordingId} fileId={0} recordingId={recordingId} start={start} title={title} back={back ?? '/live-tv'} />
   }, Player),
 })
+// The layout draws the picture for this address.
 const livePlayerRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => liveLayoutRoute,
   path: '/live-tv/watch/$channelId',
-  component: rendering(function LivePlayerRoute() {
-    // Preserve the controller across channel changes so release precedes retune.
-    return <LivePlayer channelId={livePlayerRoute.useParams().channelId} />
-  }, LivePlayer),
+  component: () => null,
 })
 
 const playRoute = createRoute({
@@ -441,8 +447,7 @@ const routeTree = rootRoute.addChildren([
   seasonRoute,
   episodeRoute,
   playRoute,
-  liveTVRoute,
-  livePlayerRoute,
+  liveLayoutRoute.addChildren([liveTVRoute, livePlayerRoute]),
   liveRecordingsRoute,
   recordingPlayerRoute,
   linkRoute,
@@ -466,5 +471,7 @@ declare module '@tanstack/react-router' {
   /** Carried to the page a navigation lands on: the show page says which episode of the season was just deleted, and which one it shows instead. */
   interface HistoryState {
     deleted?: { title: string; season: number; which?: 'next' | 'previous' }
+    /** Live TV: the view this one was opened from, so its way back is the browser's Back. */
+    liveFrom?: 'guide' | 'picture'
   }
 }

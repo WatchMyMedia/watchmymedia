@@ -31,13 +31,14 @@ export const setLiveGuideChannel = (id: string, listings: boolean) => api.PUT('/
 export const stopLiveAsAdmin = (id: string) => api.DELETE('/api/live-tv/activity/{id}', { params: { path: { id } } }).then(unwrap)
 
 export const liveTransport: LiveTransport = {
-  async start(channelId, quality, requestId) {
+  async start(channelId, quality, requestId, replaces) {
     // A network retry keeps the original request ID. An ambiguous response
     // must never allocate a second tuner for the same start.
     const adaptive = quality === "auto" && !prefersNativeHls()
     const start = () => withRequestTimeout(async (signal) => unwrap(await api.POST('/api/live-tv/sessions', { body: {
       adaptive, channelId, quality, requestId, clientName: 'Web browser', profile: adaptive ? { ...compatibleLiveProfile, segmentFormats: ["fmp4", "mpegts"] } : compatibleLiveProfile,
       ...(quality === 'auto' ? { autoRecovery: true } : {}),
+      ...(replaces ? { replaces } : {}),
     }, signal })))
     try { return await start() } catch (error) {
       if (error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError')) return start()

@@ -22,6 +22,7 @@ import { PasskeySuggestion } from './components/PasskeySuggestion'
 import { SeeAsBar, SeeAsNoPlay } from './components/SeeAsBar'
 import { setSeeAs, useSeeAs } from './components/seeAs'
 import { endsSeeAs, seeAsFrom } from './lib/seeAs'
+import { useLiveChrome } from './components/liveTV/liveChrome'
 
 export function Layout() {
   const auth = useAuth()
@@ -46,7 +47,11 @@ function Shell() {
   // Computers get Get the app in the bar; phones and tablets their own app above it.
   const [apps] = useState(() => ({ menu: showsGetAppMenu(navigator.userAgent, navigator.maxTouchPoints), prompt: appPrompt(navigator.userAgent, navigator.maxTouchPoints) }))
   const navigate = useNavigate()
-  const player = path.startsWith('/play/') || path.startsWith('/live-tv/watch/') || /^\/movies\/[^/]+\/trailer\/?$/.test(path)
+  const player = path.startsWith('/play/') || /^\/movies\/[^/]+\/trailer\/?$/.test(path)
+  // Live TV's picture and guide are one page that draws the picture itself,
+  // so the shell stays the same between them and only its bars give way.
+  const livePicture = path.startsWith('/live-tv/watch/')
+  const chrome = useLiveChrome()
   // Every cached reply was the other view's, so it all reads again.
   const qc = useQueryClient()
   useEffect(() => { setSeeAs(wanted) }, [wanted])
@@ -85,8 +90,9 @@ function Shell() {
 
   // Reminders and new episodes come on every page, from one place in each so
   // moving between them keeps their timers; their banners stay off the players.
-  const notices = <Notices banner={!player} />
+  const notices = <Notices banner={!player && !livePicture} />
   if (player) return seeAs ? <SeeAsNoPlay /> : <><Outlet />{notices}</>
+  if (livePicture && seeAs) return <SeeAsNoPlay />
   // A Settings task is focused: it draws its own bar with Exit.
   if (isSettingsFlow(path)) return <><><Outlet /><CastBar /></>{notices}<ToastHost /></>
 
@@ -101,16 +107,16 @@ function Shell() {
   }
   return <>
     <div className="flex min-h-screen flex-col">
-      {apps.prompt && <AppPrompt app={apps.prompt} />}
+      {apps.prompt && chrome.top && <AppPrompt app={apps.prompt} />}
       <SeeAsBar />
-      <AppBar sections={sections} castHere={!path.startsWith('/live-tv') || castsLive} getApp={apps.menu} search={hasLibraries || showLiveTV} />
+      {chrome.top && <AppBar sections={sections} castHere={!path.startsWith('/live-tv') || castsLive} getApp={apps.menu} search={hasLibraries || showLiveTV} />}
       <main className="wrap flex-1 pb-10 pt-5">
         <Outlet />
       </main>
       {/* Casting's bar sits on the foot bar at phone width, and at the foot of the window above that. */}
       <div className="sticky bottom-0 z-30">
-        <CastBar docked />
-        <FootBar sections={sections} />
+        {chrome.foot && <CastBar docked />}
+        {chrome.foot && <FootBar sections={sections} />}
       </div>
     </div>
     {notices}

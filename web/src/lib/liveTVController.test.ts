@@ -26,7 +26,9 @@ function player() {
   const events: string[] = []
   let maximumTuners = 0
   let requestNumber = 0
-  function allocate(channel: string, quality: LiveQuality, requestId: string) {
+  function allocate(channel: string, quality: LiveQuality, requestId: string, replaces?: string) {
+    // This server changes channel in two requests: it never sees a session named.
+    if (replaces) events.push(`replaces ${replaces}`)
     let view = requests.get(requestId)
     if (!view) {
       view = session(`session-${requests.size + 1}`, channel, quality)
@@ -561,5 +563,194 @@ describe('LiveTVController polling and viewer input', () => {
     await controller.stop('inactive')
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ended', error: 'inactive', session: undefined })
     expect(allocated.size).toBe(0)
+  })
+})
+
+/**
+ * A server that changes channel in one request: with a tuner free, the
+ * session named in `replaces` plays on until the new one is read; with none,
+ * it ends first. A pick while one is tuning ends the one tuning.
+ */
+function changingServer({ tuners = 2 }: { tuners?: number } = {}) {
+  const sessions = new Map<string, LiveSession>()
+  const requests = new Map<string, string>()
+  let requestNumber = 0
+  let peak = 0
+  const live = () => [...sessions.values()].filter((s) => s.state === 'playing' || s.state === 'starting')
+  const end = (id: string, reason = 'replaced') => {
+    const s = sessions.get(id)
+    if (s && (s.state === 'playing' || s.state === 'starting')) sessions.set(id, { ...s, state: 'ended', reason, replacing: undefined })
+  }
+  const transport = {
+    start: vi.fn<LiveTransport['start']>(async (channel, quality, requestId, replaces) => {
+      const known = requests.get(requestId)
+      if (known) return sessions.get(known)!
+      let keep: LiveSession | undefined
+      const named = replaces ? sessions.get(replaces) : undefined
+      if (named?.state === 'starting' && named.replacing) { keep = sessions.get(named.replacing); end(named.id) }
+      else if (named?.state === 'playing') keep = named
+      if (keep && live().length >= tuners) { end(keep.id); keep = undefined }
+      if (live().length >= tuners) throw new Error('All tuners are in use')
+      const view = { ...session(`session-${sessions.size + 1}`, channel, quality), replacing: keep?.id }
+      sessions.set(view.id, view)
+      requests.set(requestId, view.id)
+      peak = Math.max(peak, live().length)
+      return view
+    }),
+    stop: vi.fn<LiveTransport['stop']>(async (id) => { end(id, 'stopped') }),
+    status: vi.fn<LiveTransport['status']>(async (id) => sessions.get(id)!),
+    heartbeat: vi.fn<LiveTransport['heartbeat']>(async (id, paused) => ({ ...sessions.get(id)!, paused })),
+  }
+  const controller = new LiveTVController(transport, () => `request-${++requestNumber}`, { changesInOneCall: () => true })
+  return {
+    controller, transport, sessions, peak: () => peak, end,
+    /** The tuner locks and the session plays. */
+    play(id: string) { sessions.set(id, { ...sessions.get(id)!, state: 'playing' }) },
+    /** The player reads the new session: the server ends the one it replaces. */
+    read(id: string) { const s = sessions.get(id)!; if (s.replacing) end(s.replacing); sessions.set(id, { ...s, replacing: undefined }) },
+  }
+}
+
+async function watching(server: ReturnType<typeof changingServer>, channel = 'one') {
+  await server.controller.switchTo(channel, '1080')
+  server.play(server.controller.getSnapshot().session!.id)
+  await server.controller.poll(false)
+  expect(server.controller.getSnapshot().phase).toBe('playing')
+  return server.controller.getSnapshot().session!
+}
+
+describe('LiveTVController changes channel in one request', () => {
+  it('keeps the channel being left playing until the new one shows', async () => {
+    const server = changingServer()
+    const { controller, transport } = server
+    const first = await watching(server)
+    const pick = controller.switchTo('two', '1080')
+    // The banner can name the new channel at once, over the old picture.
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'tuning', channel: 'two', leaving: { session: { id: first.id }, playing: true } })
+    await pick
+    expect(transport.start).toHaveBeenLastCalledWith('two', '1080', 'request-2', first.id)
+    expect(transport.stop).not.toHaveBeenCalled()
+    const second = controller.getSnapshot().session!
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'tuning', leaving: { playing: true } })
+    server.play(second.id)
+    await controller.poll(false)
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'playing', session: { id: second.id }, leaving: { session: { id: first.id }, playing: true } })
+    server.read(second.id)
+    controller.settleChange(second.id)
+    expect(controller.getSnapshot().leaving).toBeUndefined()
+    expect(server.peak()).toBe(2)
+    await controller.stop()
+    expect(server.sessions.get(second.id)!.state).toBe('ended')
+  })
+
+  it('stays on the old channel at once, and stops only the one tuning', async () => {
+    const server = changingServer()
+    const { controller, transport } = server
+    const first = await watching(server)
+    await controller.switchTo('two', '1080')
+    const second = controller.getSnapshot().session!
+    await controller.stay()
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'playing', channel: 'one', session: { id: first.id } })
+    expect(controller.getSnapshot().leaving).toBeUndefined()
+    expect(transport.stop).toHaveBeenCalledWith(second.id)
+    expect(transport.stop).not.toHaveBeenCalledWith(first.id)
+    expect(transport.start).toHaveBeenCalledTimes(2)
+    expect(server.sessions.get(first.id)!.state).toBe('playing')
+  })
+
+  it('offers the channel left after the new one fails, and goes back without a tune', async () => {
+    const server = changingServer()
+    const { controller, transport } = server
+    const first = await watching(server)
+    await controller.switchTo('two', '1080')
+    const second = controller.getSnapshot().session!
+    server.sessions.set(second.id, { ...second, state: 'ended', reason: 'no_signal' })
+    await controller.poll(false)
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ended', error: 'no_signal', leaving: { session: { id: first.id }, playing: true } })
+    await controller.stay()
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'playing', session: { id: first.id } })
+    expect(transport.start).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows the last frame and tunes back when no tuner was free', async () => {
+    const server = changingServer({ tuners: 1 })
+    const { controller, transport } = server
+    const first = await watching(server)
+    await controller.switchTo('two', '1080')
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'tuning', leaving: { session: { id: first.id }, playing: false } })
+    expect(server.sessions.get(first.id)!.state).toBe('ended')
+    expect(server.peak()).toBe(1)
+    const second = controller.getSnapshot().session!
+    await controller.stay()
+    expect(transport.stop).toHaveBeenCalledWith(second.id)
+    expect(transport.start).toHaveBeenLastCalledWith('one', '1080', 'request-3')
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'tuning', channel: 'one' })
+    expect(controller.getSnapshot().leaving).toBeUndefined()
+  })
+
+  it('ends the channel tuning, not the one playing, when another is picked', async () => {
+    const server = changingServer()
+    const { controller, transport } = server
+    const first = await watching(server)
+    await controller.switchTo('two', '1080')
+    const second = controller.getSnapshot().session!
+    await controller.switchTo('three', '1080')
+    expect(transport.start).toHaveBeenLastCalledWith('three', '1080', 'request-3', second.id)
+    expect(controller.getSnapshot()).toMatchObject({ channel: 'three', leaving: { session: { id: first.id }, playing: true } })
+    expect(server.sessions.get(second.id)!.state).toBe('ended')
+    expect(server.peak()).toBe(2)
+    await controller.stop()
+    expect([...server.sessions.values()].every((s) => s.state === 'ended')).toBe(true)
+  })
+
+  it('asks whether the channel left still plays after a refused start', async () => {
+    const server = changingServer()
+    const { controller, transport } = server
+    const first = await watching(server)
+    transport.start.mockRejectedValueOnce(new Error('This channel is turned off'))
+    await controller.switchTo('two', '1080')
+    expect(transport.status).toHaveBeenLastCalledWith(first.id)
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'error', error: 'This channel is turned off', leaving: { session: { id: first.id }, playing: true } })
+    server.end(first.id)
+    transport.start.mockRejectedValueOnce(new Error('All tuners are in use'))
+    await controller.switchTo('three', '1080')
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'error', leaving: { playing: false } })
+  })
+
+  it('ends only the new channel when its picture cannot play', async () => {
+    const server = changingServer()
+    const { controller, transport } = server
+    const first = await watching(server)
+    await controller.switchTo('two', '1080')
+    const second = controller.getSnapshot().session!
+    server.play(second.id)
+    await controller.poll(false)
+    await controller.abandon(second.id, 'encoder_failed')
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ended', error: 'encoder_failed', leaving: { session: { id: first.id }, playing: true } })
+    expect(transport.stop).toHaveBeenCalledWith(second.id)
+    expect(server.sessions.get(first.id)!.state).toBe('playing')
+  })
+
+  it('picking the channel being left is staying on it', async () => {
+    const server = changingServer()
+    const { controller, transport } = server
+    const first = await watching(server)
+    await controller.switchTo('two', '1080')
+    await controller.switchTo('one', '1080')
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'playing', session: { id: first.id } })
+    expect(transport.start).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops then starts, keeping the last frame, when the server changes in two requests', async () => {
+    const server = changingServer()
+    const controller = new LiveTVController(server.transport, () => `plain-${Math.random()}`)
+    await controller.switchTo('one', '1080')
+    const first = controller.getSnapshot().session!
+    server.play(first.id)
+    await controller.poll(false)
+    await controller.switchTo('two', '1080')
+    expect(server.transport.start).toHaveBeenLastCalledWith('two', '1080', expect.any(String))
+    expect(server.transport.stop).toHaveBeenCalledWith(first.id)
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'tuning', leaving: { session: { id: first.id }, playing: false } })
   })
 })
