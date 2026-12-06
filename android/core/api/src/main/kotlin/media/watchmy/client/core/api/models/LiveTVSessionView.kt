@@ -62,6 +62,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param reason
  * @param renditionBitrate
  * @param renditionHeight
+ * @param replacing API level 42: after a start that named the session being left in replaces, that session's ID while it keeps playing. It ends when the player first reads this session's media, or shortly after the tune timeout if the player never does; if this session fails, it plays on. Absent when the change ended it first, once it has ended, and on older servers.
  * @param switchStatus Why a live Automatic switch is waiting or failed.
  * @param takeoverAt
  * @param takeoverCanCancel
@@ -153,6 +154,10 @@ data class LiveTVSessionView (
 
     @SerialName(value = "renditionHeight")
     val renditionHeight: kotlin.Long? = null,
+
+    /* API level 42: after a start that named the session being left in replaces, that session's ID while it keeps playing. It ends when the player first reads this session's media, or shortly after the tune timeout if the player never does; if this session fails, it plays on. Absent when the change ended it first, once it has ended, and on older servers. */
+    @SerialName(value = "replacing")
+    val replacing: kotlin.String? = null,
 
     /* Why a live Automatic switch is waiting or failed. */
     @SerialName(value = "switchStatus")
