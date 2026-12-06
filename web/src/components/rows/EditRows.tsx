@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { librariesQuery, mediaListsQuery, rowLayoutQuery, useSaveRowLayout } from '../../api/queries'
+import { useAuth } from '../../authContext'
 import { editorLine } from '../../lib/mediaLists'
 import { addRow, addable, countWords, editTitle, layoutView, mergeDraft, overWords, placements, samePlacement, MAX_ROWS, type RowLayoutEntry } from '../../lib/rowLayout'
 import { secondaryButton } from '../SettingsPanel'
@@ -30,15 +32,16 @@ type Props = {
 
 /**
  * Edit rows: a screen's rows folded into a list in place of the
- * screen. Done saves the person's order; Cancel discards it; Reset to
- * default goes back to the household's order, which Cancel undoes. Add a
- * row and Make a list keep the draft for the visit.
+ * screen. Done saves the person's order and formats; Cancel discards them;
+ * Reset to default goes back to the household's order and formats, which
+ * Cancel undoes. Add a row and Make a list keep the draft for the visit.
  */
 export function EditRows({ screen, screenName, adding, onAdding, onMakeList, onClose, above, below }: Props) {
   const kind = 'me'
   const layout = useQuery(rowLayoutQuery(kind, screen))
   const lists = useQuery(mediaListsQuery)
   const libraries = useQuery(librariesQuery)
+  const admin = useAuth().user?.isAdmin ?? false
   const { save, reset } = useSaveRowLayout(kind, screen)
   const storeKey = `${kind}:${screen}`
   const [store, setStoreState] = useState<RowDraft>(() => readRowDraft(storeKey))
@@ -74,7 +77,7 @@ export function EditRows({ screen, screenName, adding, onAdding, onMakeList, onC
   }
   const done = () => {
     if (!changed) return finish()
-    save.mutate(placements(rows), { onSuccess: finish })
+    save.mutate(placements(rows, { styles: true }), { onSuccess: finish })
   }
   const cancel = () => {
     save.reset()
@@ -89,7 +92,7 @@ export function EditRows({ screen, screenName, adding, onAdding, onMakeList, onC
       setResetDone(true)
       return
     }
-    const restore = store.restore ?? placements(saved)
+    const restore = store.restore ?? placements(saved, { styles: true })
     reset.mutate(undefined, {
       onSuccess: () => {
         setStore({ rows: null, restore })
@@ -127,7 +130,7 @@ export function EditRows({ screen, screenName, adding, onAdding, onMakeList, onC
     <>
       {resetDone && (
         <p role="status" className="rounded-[10px] border border-line-2 px-4 py-3 text-sm text-neutral-300">
-          {store.restore ? 'Back to the household’s default rows. Done saves it; Cancel keeps your own order.' : 'Your rows follow the household’s default.'}
+          {store.restore ? 'Back to the household’s default rows and formats. Done saves it; Cancel keeps your own.' : 'Your rows follow the household’s default.'}
         </p>
       )}
       {view.over > 0 && (
@@ -166,9 +169,19 @@ export function EditRows({ screen, screenName, adding, onAdding, onMakeList, onC
           </h1>
           <p className="mt-1 text-sm leading-normal text-neutral-400">
             <span className="hidden sm:inline">Drag a row by its handle, or move it with the arrows.</span>
-            <span className="sm:hidden">Hold a row’s handle and drag, or move it with the arrows.</span> Hidden rows stay here, greyed, until you show them.
-            <span className="hidden sm:inline"> Your order follows you to every device.</span>
+            <span className="sm:hidden">Hold a row’s handle and drag, or move it with the arrows.</span> Rows of titles can be posters or wide cards. Hidden rows
+            stay here, greyed, until you show them.
+            <span className="hidden sm:inline"> Your rows follow you to every device.</span>
           </p>
+          {admin && (
+            <p className="mt-2 text-sm leading-normal text-neutral-400">
+              These are your own rows. The rows and formats everyone else starts with are in{' '}
+              <Link to="/settings/lists" hash="default-rows" className="text-neutral-200 underline underline-offset-[3px] hover:text-accent">
+                Settings › Server › Lists › Default rows
+              </Link>
+              .
+            </p>
+          )}
         </div>
         <div className="hidden flex-wrap items-center gap-2 sm:flex">
           <button type="button" disabled={busy || !layout.data} onClick={toDefault} className={linkButton}>

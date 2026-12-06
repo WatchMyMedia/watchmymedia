@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '../api/schema'
 import {
-  attribution, drawable, homeRows, isListRow, libraryRows, libraryScreen, posterSubtitle, relatedRows, screenLibraryId, screenTarget, seeAllTarget, seeAllWords, titleParts, webLink,
-  type ScreenRow,
+  attribution, cardTail, drawable, homeRows, isListRow, libraryRows, libraryScreen, posterSubtitle, relatedRows, screenLibraryId, screenTarget, seeAllTarget, seeAllWords, titleParts,
+  webLink, wideCardWords, type ScreenRow,
 } from './screenRows'
 
 type BrowseItem = components['schemas']['BrowseItem']
@@ -99,6 +99,39 @@ describe('headings', () => {
     expect(posterSubtitle({ id: 'recentlyAddedShows' }, item({ kind: 'show', subtitle: 'S01E02' }))).toBe('added just now')
     expect(posterSubtitle({ id: 'recentlyReleased' }, item({ releaseDate: '2026-10-01' }))).toBe('2026-10-01')
     expect(posterSubtitle({ id: 'list:2' }, item())).toBeUndefined()
+  })
+})
+
+describe('what a card says, posters or wide', () => {
+  const film = item({ year: 2026, runtimeMin: 112, releaseDate: '2026-09-26', genres: ['Mystery', 'Crime', 'Drama'] })
+  const series = item({ kind: 'show', id: 4, title: 'Glass Country', year: 2024, subtitle: 'S01E05', episodeCount: 8, lastAirDate: '2026-10-02', genres: ['Drama'] })
+
+  it('heads Home’s built-in rows with what they hold, the category beside it', () => {
+    expect(titleParts({ id: 'recentlyAddedMovies', title: 'Movies · Recently added' })).toEqual(['Movies', 'Recently added'])
+    expect(titleParts({ id: 'followed', title: 'TV Shows · New from shows you follow' })).toEqual(['TV Shows', 'New from shows you follow'])
+  })
+
+  it('ends a card’s line as a poster in the row does', () => {
+    expect(cardTail({ id: 'recentlyAddedMovies' }, film)).toBe('2026 · 1 h 52 min')
+    expect(cardTail({ id: 'recentlyAddedShows' }, series)).toBe('added just now')
+    expect(cardTail({ id: 'list:3' }, film)).toBe('2026 · 1 h 52 min')
+    // A list's show card has its year and episode count, from its links.
+    expect(cardTail({ id: 'list:3' }, series)).toBeUndefined()
+    // A movie with neither year nor running time says when it was added.
+    expect(cardTail({ id: 'recentlyAdded' }, item())).toBe('added just now')
+  })
+
+  it('gives a wide card in any other row than Recently released the poster’s line, with no date on the picture', () => {
+    expect(wideCardWords({ id: 'recentlyAddedMovies' }, film)).toEqual({ kind: 'row', tail: '2026 · 1 h 52 min' })
+    expect(wideCardWords({ id: 'recentlyAddedShows' }, series)).toEqual({ kind: 'row', tail: 'added just now' })
+    expect(wideCardWords({ id: 'list:3' }, series)).toEqual({ kind: 'row', tail: undefined })
+  })
+
+  it('puts the release date on the picture in Recently released only, with two genres under the title', () => {
+    expect(wideCardWords({ id: 'recentlyReleased' }, film)).toEqual({ kind: 'released', date: '2026-09-26', genres: 'Mystery, Crime' })
+    expect(wideCardWords({ id: 'recentlyReleased' }, series)).toEqual({ kind: 'released', date: '2026-10-02', genres: 'Drama' })
+    expect(wideCardWords({ id: 'recentlyReleased' }, item({ kind: 'show', year: 2019 }))).toEqual({ kind: 'released', date: '2019', genres: '' })
+    expect(wideCardWords({ id: 'recentlyReleased' }, item())).toEqual({ kind: 'released', date: undefined, genres: '' })
   })
 })
 
