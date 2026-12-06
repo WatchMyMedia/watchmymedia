@@ -81,7 +81,7 @@ open class WatchApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
     /**
      * PUT /api/watch/{type}/{id}/hidden
      * Take a movie or episode off Continue watching, keeping its place
-     * The position and watched mark stay. Playing the item again brings it back. Nothing happens when the signed-in person has no progress on it. From API level 34.
+     * The position and watched mark stay. Playing the item again brings it back. From API level 40, an episode Continue watching offers as a show&#39;s next one (nextUp&#x3D;true) takes its show off the row until the person plays one of the show&#39;s episodes. Nothing happens for an item that is neither. From API level 34.
      * @param type 
      * @param id 
      * @return void
@@ -113,7 +113,7 @@ open class WatchApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
     /**
      * PUT /api/watch/{type}/{id}/hidden
      * Take a movie or episode off Continue watching, keeping its place
-     * The position and watched mark stay. Playing the item again brings it back. Nothing happens when the signed-in person has no progress on it. From API level 34.
+     * The position and watched mark stay. Playing the item again brings it back. From API level 40, an episode Continue watching offers as a show&#39;s next one (nextUp&#x3D;true) takes its show off the row until the person plays one of the show&#39;s episodes. Nothing happens for an item that is neither. From API level 34.
      * @param type 
      * @param id 
      * @return ApiResponse<Unit?>
@@ -155,7 +155,8 @@ open class WatchApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
     /**
      * GET /api/watch/continue
      * Items the user is partway through, newest first
-     * 
+     * With nextUp&#x3D;true (API level 40), also the next episode of each show the person is watching, one item a show.
+     * @param nextUp Also offer the next episode of each show the person is watching, one item a show (API level 40). Off, the list is only what they are partway through, as before. (optional)
      * @return ContinueList
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -165,8 +166,8 @@ open class WatchApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun listContinueWatching() : ContinueList = withContext(Dispatchers.IO) {
-        val localVarResponse = listContinueWatchingWithHttpInfo()
+    suspend fun listContinueWatching(nextUp: kotlin.Boolean? = null) : ContinueList = withContext(Dispatchers.IO) {
+        val localVarResponse = listContinueWatchingWithHttpInfo(nextUp = nextUp)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as ContinueList
@@ -186,15 +187,16 @@ open class WatchApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
     /**
      * GET /api/watch/continue
      * Items the user is partway through, newest first
-     * 
+     * With nextUp&#x3D;true (API level 40), also the next episode of each show the person is watching, one item a show.
+     * @param nextUp Also offer the next episode of each show the person is watching, one item a show (API level 40). Off, the list is only what they are partway through, as before. (optional)
      * @return ApiResponse<ContinueList?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun listContinueWatchingWithHttpInfo() : ApiResponse<ContinueList?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = listContinueWatchingRequestConfig()
+    suspend fun listContinueWatchingWithHttpInfo(nextUp: kotlin.Boolean?) : ApiResponse<ContinueList?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = listContinueWatchingRequestConfig(nextUp = nextUp)
 
         return@withContext request<Unit, ContinueList>(
             localVariableConfig
@@ -204,11 +206,17 @@ open class WatchApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
     /**
      * To obtain the request config of the operation listContinueWatching
      *
+     * @param nextUp Also offer the next episode of each show the person is watching, one item a show (API level 40). Off, the list is only what they are partway through, as before. (optional)
      * @return RequestConfig
      */
-    fun listContinueWatchingRequestConfig() : RequestConfig<Unit> {
+    fun listContinueWatchingRequestConfig(nextUp: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
-        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (nextUp != null) {
+                    put("nextUp", listOf(nextUp.toString()))
+                }
+            }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
         localVariableHeaders["Accept"] = "application/json, application/problem+json"
 
@@ -794,7 +802,7 @@ open class WatchApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
     /**
      * DELETE /api/watch/{type}/{id}/hidden
      * Put a movie or episode taken off Continue watching back on it
-     * Undoes hideFromContinueWatching. From API level 34.
+     * Undoes hideFromContinueWatching, for a show&#39;s next episode too (API level 40). From API level 34.
      * @param type 
      * @param id 
      * @return void
@@ -826,7 +834,7 @@ open class WatchApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
     /**
      * DELETE /api/watch/{type}/{id}/hidden
      * Put a movie or episode taken off Continue watching back on it
-     * Undoes hideFromContinueWatching. From API level 34.
+     * Undoes hideFromContinueWatching, for a show&#39;s next episode too (API level 40). From API level 34.
      * @param type 
      * @param id 
      * @return ApiResponse<Unit?>

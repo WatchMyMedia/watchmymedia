@@ -85,9 +85,9 @@ class TvWatchNext(
                     }
                 } }
             }
-            override fun sync(continueWatching: List<WatchNextEntry>) {
+            override fun sync(continueWatching: List<WatchNextEntry>, offersNext: Boolean) {
                 scope.launch { lock.withLock {
-                    if (accounts.permits(ticket)) attempt("sync") { keepInStep(ticket.account!!, continueWatching.map { it.copy(account = ticket.account, next = false) }) }
+                    if (accounts.permits(ticket)) attempt("sync") { keepInStep(ticket.account!!, continueWatching.map { it.copy(account = ticket.account) }, offersNext) }
                 } }
             }
             override fun removeMarked(target: WatchTarget) {
@@ -106,8 +106,8 @@ class TvWatchNext(
         bind().remove(fileId)
     }
 
-    override fun sync(continueWatching: List<WatchNextEntry>) {
-        bind().sync(continueWatching)
+    override fun sync(continueWatching: List<WatchNextEntry>, offersNext: Boolean) {
+        bind().sync(continueWatching, offersNext)
     }
 
     override fun removeMarked(target: WatchTarget) {
@@ -115,35 +115,43 @@ class TvWatchNext(
     }
 
     /**
-     * Makes [account]'s partway entries those of [entries]: adds or moves
-     * each, and takes off any the server no longer lists (finished or
-     * marked elsewhere). Next episodes stay unless the server now has them
-     * partway. An entry already where it should be isn't written again.
+     * Makes [account]'s entries those of [entries], the server's Continue
+     * watching: adds or moves each as what it is there (partway, the next
+     * episode, or a new one), and takes off any partway or new entry the
+     * server no longer lists (finished, marked or removed elsewhere). The
+     * player's own next episodes stay unless the server [offersNext], since
+     * an older server doesn't list them. An entry already as it should be
+     * isn't written again.
      */
-    private fun keepInStep(account: String, entries: List<WatchNextEntry>) {
+    private fun keepInStep(account: String, entries: List<WatchNextEntry>, offersNext: Boolean) {
         val listed = entries.associateBy { "$account:${it.fileId}" }
         val rows = mine(account)
-        rows.filter { it.watchNextType != TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT && it.internalProviderId !in listed }.forEach(::delete)
+        rows.filter { (offersNext || it.watchNextType != TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT) && it.internalProviderId !in listed }.forEach(::delete)
         val byId = rows.associateBy { it.internalProviderId }
         for ((id, e) in listed) {
             val row = byId[id]
             // The player's entries have no IDs; the first sync adds them, so a mark can find them.
-            val current = row != null && row.watchNextType == TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE &&
+            val current = row != null && row.watchNextType == e.type &&
                 row.lastPlaybackPositionMillis.toLong() == e.positionMs.coerceIn(0, Int.MAX_VALUE.toLong()) &&
                 (e.itemId == null || row.internalProviderFlag1 == e.itemId)
-            if (!current) upsert(e)
+            if (!current) upsert(e, fromServer = true)
         }
     }
 
-    private fun upsert(e: WatchNextEntry) {
+    /**
+     * Adds or rewrites [e]'s entry. The player's next episode ([fromServer]
+     * false) leaves one already partway as it is; the server's list says
+     * what each is.
+     */
+    private fun upsert(e: WatchNextEntry, fromServer: Boolean = false) {
         val providerId = "${e.account}:${e.fileId}"
         val existing = find(providerId)
         // Removed by the viewer from the row: leave it removed.
         if (existing != null && !existing.isBrowsable) return
         // Started already: it stays a play to finish rather than the next one to start.
-        if (e.next && existing != null && existing.watchNextType == TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE) return
+        if (!fromServer && e.next && existing != null && existing.watchNextType == TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE) return
         val builder = WatchNextProgram.Builder()
-            .setWatchNextType(if (e.next) TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT else TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
+            .setWatchNextType(e.type)
             .setLastEngagementTimeUtcMillis(e.engagedAtMs)
             .setType(if (e.episode) TvContractCompat.PreviewPrograms.TYPE_TV_EPISODE else TvContractCompat.PreviewPrograms.TYPE_MOVIE)
             .setTitle(e.title)
@@ -220,3 +228,11 @@ class TvWatchNext(
         }
     }
 }
+
+/** What the launcher calls [this]: a new episode, the next one to start, or a play to finish. */
+private val WatchNextEntry.type: Int
+    get() = when {
+        next && isNew -> TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEW
+        next -> TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT
+        else -> TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE
+    }

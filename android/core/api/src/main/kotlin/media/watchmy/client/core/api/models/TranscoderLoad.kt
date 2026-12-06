@@ -36,8 +36,8 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param encoder
- * @param max
- * @param sessions ffmpeg sessions running, for plays and downloads: what max limits.
+ * @param max How many video conversions may run at once: the admin's transcode.max_sessions, or one set from this machine's measured encoder speed.
+ * @param sessions Video conversions running or reserved, for plays, downloads and Live TV: what max limits. Remuxes and audio-only conversions don't count.
  * @param cache
  * @param downloads Of the sessions, how many are offline downloads' transcodes (they give way to plays).
  */
@@ -48,10 +48,11 @@ data class TranscoderLoad (
     @SerialName(value = "encoder")
     val encoder: kotlin.String,
 
+    /* How many video conversions may run at once: the admin's transcode.max_sessions, or one set from this machine's measured encoder speed. */
     @SerialName(value = "max")
     val max: kotlin.Long,
 
-    /* ffmpeg sessions running, for plays and downloads: what max limits. */
+    /* Video conversions running or reserved, for plays, downloads and Live TV: what max limits. Remuxes and audio-only conversions don't count. */
     @SerialName(value = "sessions")
     val sessions: kotlin.Long,
 

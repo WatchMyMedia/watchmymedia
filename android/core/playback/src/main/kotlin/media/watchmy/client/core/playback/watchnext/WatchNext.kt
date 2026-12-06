@@ -20,6 +20,8 @@ data class WatchNextEntry(
     val account: String? = null,
     /** The next episode to watch, not one left partway (WATCH_NEXT_TYPE_NEXT). */
     val next: Boolean = false,
+    /** A [next] episode new to a show the person had caught up on (WATCH_NEXT_TYPE_NEW). */
+    val isNew: Boolean = false,
     /** The movie or episode, and the episode's show and season, so a mark can find its entry; null when not known. */
     val itemId: Long? = null,
     val showId: Long? = null,
@@ -39,11 +41,12 @@ interface WatchNext {
     fun remove(fileId: Long)
 
     /**
-     * The server's Continue watching, newest first: the row's partway
-     * entries follow it (added, moved, and taken off when it no longer
-     * lists them). Next episodes stay.
+     * The server's Continue watching, newest first: the row's entries follow
+     * it (added, moved, and taken off when it no longer lists them). Next
+     * episodes the player added stay, unless the server [offersNext]
+     * itself, when its list is the whole row.
      */
-    fun sync(continueWatching: List<WatchNextEntry>) = Unit
+    fun sync(continueWatching: List<WatchNextEntry>, offersNext: Boolean = false) = Unit
 
     /** [target] was marked watched or unwatched by hand: its entries leave the row. */
     fun removeMarked(target: WatchTarget) = Unit

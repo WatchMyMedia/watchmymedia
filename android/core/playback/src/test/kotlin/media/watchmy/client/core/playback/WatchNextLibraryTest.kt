@@ -8,9 +8,11 @@ import media.watchmy.client.model.ContinueItem
 import media.watchmy.client.model.HomeData
 import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.LibraryTotals
+import media.watchmy.client.model.NEXT_UP_API_LEVEL
 import media.watchmy.client.model.RowIds
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
+import media.watchmy.client.model.ServerFeatures
 import media.watchmy.client.model.WatchTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -20,11 +22,13 @@ import org.junit.Test
 class WatchNextLibraryTest {
     private class Row : WatchNext {
         val synced = mutableListOf<List<WatchNextEntry>>()
+        val offered = mutableListOf<Boolean>()
         val marked = mutableListOf<WatchTarget>()
         override fun update(entry: WatchNextEntry) = Unit
         override fun remove(fileId: Long) = Unit
-        override fun sync(continueWatching: List<WatchNextEntry>) {
+        override fun sync(continueWatching: List<WatchNextEntry>, offersNext: Boolean) {
             synced += continueWatching
+            offered += offersNext
         }
         override fun removeMarked(target: WatchTarget) {
             marked += target
@@ -58,6 +62,22 @@ class WatchNextLibraryTest {
         assertEquals(WatchNextEntry(9101, "Harbor Lights", "S03 E07 · The Long Dark", true, 28 * 60_000L, 52 * 60_000L, 1_000_000L, itemId = 100037, showId = 100, season = 3, artPath = "/still.jpg"), first)
         assertEquals(WatchNextEntry(9002, "Dead Reckoning Bay", null, false, 31 * 60_000L, 103 * 60_000L, 999_999L, itemId = 500, artPath = "/b.jpg"), second)
         assertTrue(row.synced.single().none { it.next })
+    }
+
+    @Test
+    fun theNextEpisodeOfAShowGoesToTheRowAsNextOrNewFromAServerThatOffersIt() = runBlocking {
+        library.home()
+        assertEquals("an older server's list is only what is partway", listOf(false), row.offered)
+        val next = episode.copy(fileId = 9102, episodeId = 100038, episode = 8, positionMs = 0, next = true, isNew = true)
+        val newer = object : LibraryRepository by server {
+            override fun features() = ServerFeatures(NEXT_UP_API_LEVEL)
+            override suspend fun home() = server.home().copy(continueWatching = listOf(next, movie))
+        }
+        WatchNextLibrary(newer, row, now = { 1_000_000L }).home()
+        val entry = row.synced.last().first()
+        assertTrue(entry.next && entry.isNew)
+        assertEquals(0L, entry.positionMs)
+        assertEquals("its list is the whole row", true, row.offered.last())
     }
 
     @Test

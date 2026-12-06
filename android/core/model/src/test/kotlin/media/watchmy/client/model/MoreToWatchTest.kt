@@ -80,6 +80,11 @@ class MoreToWatchTest {
         assertEquals("1 h 41 min · On Cabin", movie.line(now, format))
         val partway = ContinueItem(ContinueItem.Kind.Movie, "Film", null, null, null, null, 1, 1, null, null, null, null, positionMs = 600_000, durationMs = 1_200_000, where = cabin)
         assertEquals("Resume plays the Cabin server's copy", "10 min left · ends 8:22 PM · from Cabin", MoreToWatch(ScreenRow(RowIds.CONTINUE, RowStyle.Continue, "Continue watching", continueItems = listOf(partway)), 0).line(now, format))
+        val next = ContinueItem(ContinueItem.Kind.Episode, "Show", null, null, null, null, 2, null, 9, 90, 3, 4, positionMs = 0, durationMs = 42 * 60_000L, next = true)
+        fun line(c: ContinueItem) = MoreToWatch(ScreenRow(RowIds.CONTINUE, RowStyle.Continue, "Continue watching", continueItems = listOf(c)), 0).line(now, format)
+        assertEquals("the next episode says its card's line, with no end", "Next · S03 E04 · 42 min", line(next))
+        assertEquals("no length", "Next · S03 E04", line(next.copy(durationMs = 0)))
+        assertEquals("New · S03 E04 · 42 min · from Cabin", line(next.copy(isNew = true, where = cabin)))
         val aired = EpisodeCard(7, 3, "Show", 4, 1, "Open Late", "", "2026-11-28", null, null, null, true, 70, false, runtimeMin = 48, where = cabin)
         assertEquals("S04 E01 · aired yesterday · 48 min · On Cabin", MoreToWatch(ScreenRow(RowIds.RECENTLY_AIRED, RowStyle.Episode, "Recently aired", episodes = listOf(aired)), 0).line(now, format))
     }
@@ -174,7 +179,7 @@ class MoreToWatchTest {
             if (episode) ContinueItem.Kind.Episode else ContinueItem.Kind.Movie, "Title", null, null, null, null,
             fileId = nextId++, movieId = o.number("movieId"), showId = o.number("showId"), episodeId = if (episode) nextId++ else null,
             season = o.whole("seasonNumber"), episode = o.whole("episodeNumber"), positionMs = o.number("positionMs") ?: 600_000, durationMs = o.number("durationMs") ?: 3_000_000,
-            tmdbId = o.number("tmdbId"), where = where(o.text("server")),
+            tmdbId = o.number("tmdbId"), where = where(o.text("server")), next = o.flag("next"), isNew = o.flag("isNew"),
         )
     }
 

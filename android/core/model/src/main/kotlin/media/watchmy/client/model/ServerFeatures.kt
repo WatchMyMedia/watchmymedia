@@ -31,6 +31,14 @@ const val REDESIGN_API_LEVEL = 34
 const val VIEWING_LIMITS_API_LEVEL = 38
 
 /**
+ * The level that brought the next episode of each show the person is
+ * watching to Continue watching, for an app that asks for it, one card a
+ * show; removing such a card takes the show off the row until one of its
+ * episodes is played.
+ */
+const val NEXT_UP_API_LEVEL = 40
+
+/**
  * What a server at API [level] offers, by name, so a check says what it gates
  * rather than a number. The levels are the
  * server's (`APILevel` in server/internal/api/system.go, whose comment says
@@ -147,4 +155,7 @@ value class ServerFeatures(val level: Int) {
 
     /** 38: the person's highest quality, which the quality pickers offer nothing above. */
     val qualityCap: Boolean get() = level >= VIEWING_LIMITS_API_LEVEL
+
+    /** 40: Continue watching offers the next episode of each show being watched (`nextUp`). */
+    val nextUp: Boolean get() = level >= NEXT_UP_API_LEVEL
 }

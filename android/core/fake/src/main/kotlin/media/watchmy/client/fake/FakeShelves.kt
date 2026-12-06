@@ -33,6 +33,9 @@ internal interface FakeShelf {
     val shows: List<BrowseItem>
     val movies: List<BrowseItem>
     val continueWatching: List<ContinueItem>
+
+    /** The next episodes Continue watching adds from [media.watchmy.client.model.NEXT_UP_API_LEVEL]: none on this shelf unless it says. */
+    val nextUp: List<ContinueItem> get() = emptyList()
     fun home(now: Long): HomeData
     fun recentlyAired(now: Long): List<EpisodeCard>
     fun show(id: Long, arr: FakeArr, user: String?): ShowDetail
@@ -61,6 +64,7 @@ internal object LivingRoomShelf : FakeShelf {
     override val shows get() = FakeData.shows
     override val movies get() = FakeData.movies
     override val continueWatching get() = FakeData.continueWatching
+    override val nextUp get() = FakeData.nextUp
     override fun home(now: Long) = FakeData.home(now)
     override fun recentlyAired(now: Long) = FakeData.recentlyAired(now)
     override fun show(id: Long, arr: FakeArr, user: String?) = FakeData.show(id, arr, user)

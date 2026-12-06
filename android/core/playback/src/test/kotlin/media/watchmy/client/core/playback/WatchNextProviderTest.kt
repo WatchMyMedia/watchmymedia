@@ -84,12 +84,44 @@ class WatchNextProviderTest {
         assertTrue(provider.rows.isEmpty())
     }
 
+    @Test fun `the server's next and new episodes are Next and New, and a server that offers them keeps the whole row`() = runTest {
+        val provider = Rows()
+        ShadowContentResolver.registerProviderInternal(TvContractCompat.AUTHORITY, provider)
+        val row = TvWatchNext(RuntimeEnvironment.getApplication(), "viewer-a", StandardTestDispatcher(testScheduler), poster = { null }).bind()
+        fun next(fileId: Long, e: Int, isNew: Boolean = false) =
+            WatchNextEntry(fileId, "Harbor Lights", "S03 E0$e", true, 0, 52 * 60_000L, 2, next = true, isNew = isNew, itemId = 100030L + e, showId = 100, season = 3)
+        // The player's next episode, as one ends here.
+        row.update(next(12, 8))
+        runCurrent()
+        // The server offers it too, and a caught-up show's new episode.
+        val saltmarsh = WatchNextEntry(21, "Saltmarsh", "S02 E01 · Spring Tide", true, 0, 48 * 60_000L, 3, next = true, isNew = true, itemId = 102021, showId = 102, season = 2)
+        row.sync(listOf(next(12, 8), saltmarsh), offersNext = true)
+        runCurrent()
+        assertEquals("not rewritten as one to finish", TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT, typeOf(provider, 12))
+        assertEquals(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEW, typeOf(provider, 21))
+        val writes = provider.writes
+        row.sync(listOf(next(12, 8), saltmarsh), offersNext = true)
+        runCurrent()
+        assertEquals("an entry already as it should be isn't written again", writes, provider.writes)
+
+        // Watched on another device: the server offers the one after, and the next entry it no longer lists goes.
+        row.sync(listOf(next(13, 9), saltmarsh), offersNext = true)
+        runCurrent()
+        assertEquals(setOf("viewer-a:13", "viewer-a:21"), identities(provider))
+
+        // An older server lists only what is partway: the next episodes stay, a new one it doesn't list goes.
+        row.sync(emptyList())
+        runCurrent()
+        assertEquals(setOf("viewer-a:13"), identities(provider))
+    }
+
     private fun identities(provider: Rows) = provider.rows.values.map { it.getAsString("internal_provider_id") }.toSet()
 
     private fun typeOf(provider: Rows, fileId: Long) = provider.rows.values.single { it.getAsString("internal_provider_id") == "viewer-a:$fileId" }.getAsInteger("watch_next_type")
 
     class Rows : ContentProvider() {
         val rows = linkedMapOf<Long, ContentValues>()
+        var writes = 0
         private var nextId = 10L
         fun seed(id: Long, identity: String) {
             rows[id] = ContentValues().apply { put("_id", id); put("internal_provider_id", identity); put("browsable", 1) }
@@ -102,10 +134,12 @@ class WatchNextProviderTest {
         }
         override fun insert(uri: Uri, values: ContentValues?): Uri {
             val id = nextId++
+            writes++
             rows[id] = ContentValues(values).apply { put("_id", id); put("browsable", 1) }
             return TvContractCompat.buildWatchNextProgramUri(id)
         }
         override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int {
+            writes++
             rows[uri.lastPathSegment!!.toLong()]?.putAll(values)
             return 1
         }

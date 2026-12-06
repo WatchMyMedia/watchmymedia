@@ -5,6 +5,7 @@ import media.watchmy.client.model.DeepLink
 import media.watchmy.client.model.cardLine
 import media.watchmy.client.ui.imageFor
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
@@ -42,6 +45,7 @@ import media.watchmy.client.mobile.components.WideCard
 import media.watchmy.client.mobile.components.watchToggle
 import media.watchmy.client.mobile.components.withWatchlist
 import media.watchmy.client.model.BrowseItem
+import media.watchmy.client.model.ContinueItem
 import media.watchmy.client.model.EpisodeCard
 import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.ItemKind
@@ -55,7 +59,8 @@ import media.watchmy.client.model.codeBadge
 import media.watchmy.client.model.formatDate
 import media.watchmy.client.model.heading
 import media.watchmy.client.model.playRequest
-import media.watchmy.client.model.remainingLine
+import media.watchmy.client.model.REMOVE_FROM_CONTINUE
+import media.watchmy.client.model.cardSubtitle
 import media.watchmy.client.model.watchTarget
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.WmmColors
@@ -68,7 +73,9 @@ import media.watchmy.client.ui.components.WatchedCheck
 
 /**
  * What a row's cards do, for Home and the Movies and TV screens alike: open
- * a show, movie or episode, play, say a file isn't matched, mark watched.
+ * a show, movie or episode, play, say a file isn't matched, mark watched,
+ * and on Home take a card off Continue watching ([onHideContinue], null
+ * where the server can't).
  */
 internal class RowActions(
     val onPlay: (PlayRequest) -> Unit,
@@ -77,7 +84,58 @@ internal class RowActions(
     val onOpenEpisode: (showId: Long, season: Int, episodeId: Long) -> Unit,
     val onNotMatched: () -> Unit,
     val onSetWatched: (WatchTarget, Boolean) -> Unit,
+    val onHideContinue: ((ContinueItem) -> Unit)? = null,
 )
+
+/** A Continue watching card's key in its row; it carries the card's server, as two servers' ids can be the same. */
+private fun continueKey(item: ContinueItem) = "${item.where.serverId}:${item.fileId}"
+
+/** What [KeepStart] last saw first in its row. */
+private class FirstKey(var key: Any?)
+
+/**
+ * Keeps a row at its start when cards arrive in front of the first one while
+ * it is there, as when the show just finished comes back to the front of
+ * Continue watching with its next episode. A keyed lazy row otherwise keeps
+ * the card that was first in view, and the new ones wait off to the left. A
+ * row scrolled along keeps its place.
+ */
+@Composable
+internal fun LazyListState.KeepStart(firstKey: Any?) {
+    val seen = remember { FirstKey(firstKey) }
+    if (seen.key == firstKey) return
+    seen.key = firstKey
+    // Asked before the row measures its new cards, which it then lays out from the start.
+    stayAtStart()
+}
+
+/** Back at the start on the next layout if it is there now; read without observing, so nothing composes again as the row scrolls. */
+private fun LazyListState.stayAtStart() = Snapshot.withoutReadObservation {
+    if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) requestScrollToItem(0)
+}
+
+/**
+ * A Continue watching card's long press, wherever it is drawn: Mark watched
+ * (another server's card is marked on its own page), its movie's or show's
+ * page (another server's opens there, in place), and Remove from Continue
+ * watching where the server can.
+ */
+internal fun ContinueItem.cardActions(actions: RowActions): List<CardAction> {
+    val here = where.serverId == null
+    return listOfNotNull(
+        watchTarget()?.takeIf { here }?.let { t -> CardAction("Mark watched", WmmIcons.Watched) { actions.onSetWatched(t, true) } },
+        movieId?.let { id -> CardAction("Go to movie", WmmIcons.Info) { if (!InPlace.open(where.serverId, DeepLink.Movie(id))) actions.onOpenMovie(id) } },
+        showId?.let { id -> CardAction("Go to show", WmmIcons.Info) { if (!InPlace.open(where.serverId, DeepLink.Show(id))) actions.onOpenShow(id) } },
+        actions.onHideContinue?.let { hide -> CardAction(REMOVE_FROM_CONTINUE, WmmIcons.Close) { hide(this) } },
+    )
+}
+
+/** Over a Continue watching card's picture: the play glyph, and how far in it is, which the next episode of a show (not started) has none of. */
+@Composable
+internal fun BoxScope.ContinueArtOverlay(item: ContinueItem) {
+    PlayGlyph()
+    if (!item.next) ProgressStrip(item.progress, Modifier.align(Alignment.BottomStart))
+}
 
 private val Title = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = WmmColors.Text)
 private val Small = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = WmmColors.TextMuted)
@@ -141,6 +199,7 @@ internal fun ArrangedRow(
         row.style == RowStyle.Wide -> 10.dp
         else -> 12.dp
     }
+    if (row.style == RowStyle.Continue) state.KeepStart(row.continueItems.firstOrNull()?.let(::continueKey))
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ArrangedRowHeading(row, tablet, seeAll, edge, counter)
         LazyRow(state = state, flingBehavior = flingBehavior, contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(spacing)) {
@@ -149,26 +208,17 @@ internal fun ArrangedRow(
                 RowStyle.Poster -> itemsIndexed(row.items, key = { _, it -> "${it.where.serverId}${it.kind}${it.id}" }) { i, item -> PosterRowCard(item, library, tablet, actions, outlined = i == lead) }
                 RowStyle.Wide -> itemsIndexed(row.items, key = { _, it -> "${it.where.serverId}${it.kind}${it.id}" }) { i, item -> WideRowCard(item, library, tablet, actions, outlined = i == lead) }
                 RowStyle.Episode -> itemsIndexed(row.episodes, key = { _, it -> "${it.where.serverId}:${it.episodeId}" }) { i, ep -> EpisodeRowCard(ep, library, actions, outlined = i == lead) }
-                RowStyle.Continue -> itemsIndexed(row.continueItems, key = { _, it -> "${it.where.serverId}:${it.fileId}" }) { i, item ->
-                    val here = item.where.serverId == null
+                RowStyle.Continue -> itemsIndexed(row.continueItems, key = { _, it -> continueKey(it) }) { i, item ->
                     WideCard(
                         title = item.title,
-                        subtitle = listOfNotNull(item.remainingLine, item.where.cardLine(resumes = true)).joinToString(" · "),
+                        subtitle = item.cardSubtitle,
                         imageUrl = library.imageFor(item.where, item.stillPath ?: item.backdropPath, ImageSize.W780),
                         seed = item.title,
                         width = 232.dp,
                         outlined = i == lead,
                         onClick = { actions.onPlay(item.playRequest()) },
-                        // Another server's card opens its page there, in place; it is marked on its own page.
-                        actions = listOfNotNull(
-                            item.watchTarget()?.takeIf { here }?.let { t -> CardAction("Mark watched", WmmIcons.Watched) { actions.onSetWatched(t, true) } },
-                            item.movieId?.let { id -> CardAction("Go to movie", WmmIcons.Info) { if (!InPlace.open(item.where.serverId, DeepLink.Movie(id))) actions.onOpenMovie(id) } },
-                            item.showId?.let { id -> CardAction("Go to show", WmmIcons.Info) { if (!InPlace.open(item.where.serverId, DeepLink.Show(id))) actions.onOpenShow(id) } },
-                        ),
-                    ) {
-                        PlayGlyph()
-                        ProgressStrip(item.progress, Modifier.align(Alignment.BottomStart))
-                    }
+                        actions = item.cardActions(actions),
+                    ) { ContinueArtOverlay(item) }
                 }
                 RowStyle.Live -> Unit
             }

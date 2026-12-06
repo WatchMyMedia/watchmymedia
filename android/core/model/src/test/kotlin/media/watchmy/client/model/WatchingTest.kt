@@ -17,6 +17,23 @@ class WatchingTest {
         assertEquals("1 h 12 min left", movie.copy(season = 1, episode = 2).remainingLine)
     }
 
+    @Test fun `the next episode of a show says Next, its length and Play, and plays from the start`() {
+        val next = episode.copy(next = true, positionMs = 0, durationMs = 42 * 60_000L, season = 3, episode = 4)
+        assertEquals("Next · S03 E04 · 42 min", next.remainingLine)
+        assertEquals("New · S03 E04 · 42 min", next.copy(isNew = true).remainingLine)
+        assertEquals("the server didn't say how long", "Next · S03 E04", next.copy(durationMs = 0).remainingLine)
+        assertEquals("Next · S03 E04 · 42 min · from Cabin", next.copy(where = Where("cabin", "Cabin server")).cardSubtitle)
+        assertEquals("Play", next.playLabel)
+        assertEquals("Resume", episode.playLabel)
+        assertEquals("from the start", 0L, next.playRequest().startMs)
+        assertNull("where it was left", episode.playRequest().startMs)
+        assertEquals("S02 E04 · 23 min left", episode.cardSubtitle)
+        val row = ScreenRow(RowIds.CONTINUE, RowStyle.Continue, "Continue watching", continueItems = listOf(next, next.copy(isNew = true), episode))
+        assertEquals("the tablet's panel", "Continue watching · Next", row.cardPanelAt(0, emptyList(), 0, LiveClockFormat())?.kicker)
+        assertEquals("Continue watching · New", row.cardPanelAt(1, emptyList(), 0, LiveClockFormat())?.kicker)
+        assertEquals("Continue watching · 23 min left", row.cardPanelAt(2, emptyList(), 0, LiveClockFormat())?.kicker)
+    }
+
     @Test fun `a progress strip reads how much is watched, as the Apple apps' does`() {
         assertEquals("45% watched", watchedLabel(0.447f))
         assertEquals("0% watched", watchedLabel(-1f))

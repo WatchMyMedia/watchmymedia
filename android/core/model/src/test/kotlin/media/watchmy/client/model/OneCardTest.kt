@@ -54,6 +54,32 @@ class OneCardTest {
         assertFalse("the server in use has it too", fathoms.where.onlyElsewhere)
     }
 
+    @Test fun `Continue watching is one card a show, the episode played or arrived last on any server`() {
+        fun ep(fileId: Long, episodeId: Long, e: Int, updated: Long, next: Boolean = false) = ContinueItem(
+            ContinueItem.Kind.Episode, "Harbor Lights", null, null, null, null, fileId, null, 100, episodeId, 3, e,
+            if (next) 0 else 10, 100, tmdbId = 777, updatedAtMs = updated, next = next,
+        )
+        val merged = mergeContinue(
+            listOf(
+                home to listOf(ep(11, 1004, 4, updated = 600, next = true), cont(12, "Night Ferry", 800, 2, updated = 300)),
+                cabin to listOf(ep(71, 3103, 3, updated = 400)),
+            ),
+        )
+        assertEquals(listOf("Harbor Lights", "Night Ferry"), merged.map { it.title })
+        val lights = merged.first()
+        assertTrue("the next episode, finished after Cabin's was started", lights.next)
+        assertEquals(11L, lights.fileId)
+        assertEquals("Cabin's episode, which Remove takes off there", listOf(Where.Copy("cabin", "Cabin server", 3103)), lights.where.copies)
+        // A late server's episode played later takes the card, as for a title.
+        val row = ScreenRow(RowIds.CONTINUE, RowStyle.Continue, "Continue watching", continueItems = listOf(ep(11, 1004, 4, updated = 300, next = true)))
+        val mine = HomeData(null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), LibraryTotals(0, 0, 0, 0, 0), null, null, null, rows = listOf(row))
+        val theirs = mine.copy(rows = null, continueWatching = listOf(ep(72, 3104, 4, updated = 500)))
+        val late = mine.mergedWith(listOf(cabin to theirs), inOrder = false).rows!![0].continueItems
+        assertEquals("one card, so the row's keys stay one a card", 1, late.size)
+        assertEquals("cabin", late.single().where.serverId)
+        assertFalse(late.single().next)
+    }
+
     @Test fun `Home's rows fill from every server, newest first, and a late server joins at their end`() {
         val row = ScreenRow(RowIds.RECENTLY_ADDED_MOVIES, RowStyle.Poster, "Recently added", items = listOf(movie(1, "Ninety Fathoms", 603, addedAtMs = 100)))
         val list = ScreenRow("list:4", RowStyle.Poster, "Staff picks", items = listOf(movie(3, "Tin Sky", 5)))

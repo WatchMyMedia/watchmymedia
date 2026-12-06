@@ -307,6 +307,7 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
      * 
      * @param arranged Send rows in the person&#39;s order instead of continueWatching and the four fixed arrays, which come back empty (API level 22). (optional)
      * @param emptyRows With arranged&#x3D;true: also send each built-in row the person shows that this server has nothing for right now, with its id, style, title and seeAll and no items, for an app that fills them from its other servers. Rows the person hid stay out. Off, a row with nothing in it is left out, as before. (optional)
+     * @param nextUp Continue watching (continueWatching, or the continue row with arranged&#x3D;true) also offers the next episode of each show the person is watching, one item a show, marked next (API level 40). Off, it is only what they are partway through, as before. (optional)
      * @return HomeData
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -316,8 +317,8 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun getHome(arranged: kotlin.Boolean? = null, emptyRows: kotlin.Boolean? = null) : HomeData = withContext(Dispatchers.IO) {
-        val localVarResponse = getHomeWithHttpInfo(arranged = arranged, emptyRows = emptyRows)
+    suspend fun getHome(arranged: kotlin.Boolean? = null, emptyRows: kotlin.Boolean? = null, nextUp: kotlin.Boolean? = null) : HomeData = withContext(Dispatchers.IO) {
+        val localVarResponse = getHomeWithHttpInfo(arranged = arranged, emptyRows = emptyRows, nextUp = nextUp)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as HomeData
@@ -340,14 +341,15 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
      * 
      * @param arranged Send rows in the person&#39;s order instead of continueWatching and the four fixed arrays, which come back empty (API level 22). (optional)
      * @param emptyRows With arranged&#x3D;true: also send each built-in row the person shows that this server has nothing for right now, with its id, style, title and seeAll and no items, for an app that fills them from its other servers. Rows the person hid stay out. Off, a row with nothing in it is left out, as before. (optional)
+     * @param nextUp Continue watching (continueWatching, or the continue row with arranged&#x3D;true) also offers the next episode of each show the person is watching, one item a show, marked next (API level 40). Off, it is only what they are partway through, as before. (optional)
      * @return ApiResponse<HomeData?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun getHomeWithHttpInfo(arranged: kotlin.Boolean?, emptyRows: kotlin.Boolean?) : ApiResponse<HomeData?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = getHomeRequestConfig(arranged = arranged, emptyRows = emptyRows)
+    suspend fun getHomeWithHttpInfo(arranged: kotlin.Boolean?, emptyRows: kotlin.Boolean?, nextUp: kotlin.Boolean?) : ApiResponse<HomeData?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getHomeRequestConfig(arranged = arranged, emptyRows = emptyRows, nextUp = nextUp)
 
         return@withContext request<Unit, HomeData>(
             localVariableConfig
@@ -359,9 +361,10 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
      *
      * @param arranged Send rows in the person&#39;s order instead of continueWatching and the four fixed arrays, which come back empty (API level 22). (optional)
      * @param emptyRows With arranged&#x3D;true: also send each built-in row the person shows that this server has nothing for right now, with its id, style, title and seeAll and no items, for an app that fills them from its other servers. Rows the person hid stay out. Off, a row with nothing in it is left out, as before. (optional)
+     * @param nextUp Continue watching (continueWatching, or the continue row with arranged&#x3D;true) also offers the next episode of each show the person is watching, one item a show, marked next (API level 40). Off, it is only what they are partway through, as before. (optional)
      * @return RequestConfig
      */
-    fun getHomeRequestConfig(arranged: kotlin.Boolean?, emptyRows: kotlin.Boolean?) : RequestConfig<Unit> {
+    fun getHomeRequestConfig(arranged: kotlin.Boolean?, emptyRows: kotlin.Boolean?, nextUp: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -370,6 +373,9 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
                 }
                 if (emptyRows != null) {
                     put("emptyRows", listOf(emptyRows.toString()))
+                }
+                if (nextUp != null) {
+                    put("nextUp", listOf(nextUp.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()

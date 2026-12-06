@@ -413,7 +413,13 @@ class FakeLibraryRepository(
         latency()
         unreachable()
         val home = marked(shelf().home(System.currentTimeMillis()))
-        return home.copy(continueWatching = home.continueWatching.filterNot { it.hidden() })
+        return home.copy(continueWatching = continuing(home.continueWatching))
+    }
+
+    /** Continue watching as this server sends it: with its next episodes from [media.watchmy.client.model.ServerFeatures.nextUp], newest first, less what was taken off. */
+    private fun continuing(items: List<ContinueItem>): List<ContinueItem> {
+        val all = if (features().nextUp) (items + shelf().nextUp).sortedByDescending { it.updatedAtMs ?: Long.MIN_VALUE } else items
+        return all.filterNot { it.hidden() }
     }
 
     /** Home's cards with their TMDB ids and watchlist marks, as a server with watchlists sends them. */
@@ -443,7 +449,7 @@ class FakeLibraryRepository(
         return rows.rows(RowScreens.library(libraryId), marked(shelf().home(System.currentTimeMillis())))
     }
 
-    override suspend fun continueWatching(): List<ContinueItem> = shelf().continueWatching.filterNot { it.hidden() }.also { latency(); unreachable() }
+    override suspend fun continueWatching(): List<ContinueItem> = continuing(shelf().continueWatching).also { latency(); unreachable() }
 
     override suspend fun libraries(): List<Library> = listOf(
         Library(FakeData.MOVIE_LIBRARY, "Movies", LibraryType.Movie),

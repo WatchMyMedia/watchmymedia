@@ -212,6 +212,8 @@ internal fun ApiContinueItem.toModel(): ContinueItem? = ContinueItem(
     overview = overview.orNullIfBlank(),
     tmdbId = tmdbId?.takeIf { it > 0 },
     updatedAtMs = epochMs(updatedAt),
+    next = next == true,
+    isNew = isNew == true,
 )
 
 internal fun ApiHomeHero.toModel(): Hero? = Hero(
