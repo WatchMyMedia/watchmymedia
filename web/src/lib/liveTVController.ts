@@ -262,8 +262,9 @@ export class LiveTVController {
   abandon(id: string, reason: string): Promise<void> {
     const left = this.state.leaving
     if (this.state.session?.id !== id || !left?.playing) return this.state.session?.id === id ? this.stop(reason) : this.lane
+    // The selection stays, as after a refused change: picking the channel
+    // left is then staying on it, at the quality picked.
     const generation = ++this.generation
-    this.selection = undefined
     this.publish({ phase: 'ended', error: reason, session: undefined })
     this.lane = this.lane.then(async () => {
       const failed = this.current

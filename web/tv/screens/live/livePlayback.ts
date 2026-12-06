@@ -35,7 +35,7 @@ export function useLivePlayback(): { live: LivePlayback; preview: boolean } | un
     if (!player) return undefined
     const live = new LivePlayback({
       api: session.api, player, mediaUrl: session.playerMediaUrl, clientName: session.client.name ?? platform.words.tv,
-      profile: platform.profiles.live,
+      profile: platform.profiles.live, apiLevel: session.server.apiLevel,
       quality: savedLiveQuality, saveQuality: saveLiveQuality,
     })
     made = { live, preview: !!preview }

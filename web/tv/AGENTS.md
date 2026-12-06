@@ -444,7 +444,13 @@ player or the Live TV guide shows it: each holds it with `useKeepLive`
 go, so the guide opened from the player, or Back to it, never stops it.
 The guide moves the picture into its corner with `LivePlayback.place`
 (AVPlay's display rectangle, the video element's box), and `place()` puts
-it back. A change holds the old picture (`hold`) until the new one plays.
+it back. From API level 42 a change is one request (`replaces`), and the
+channel left keeps playing on the player until the new session is ready;
+then its last frame is held (`hold`) while the new stream opens. Below 42,
+or when the server couldn't keep it, the old picture is held from the
+pick. Neither TV plays two streams at once: AVPlay has one, and webOS
+doesn't support two video elements playing together, so the new stream
+can't load behind the old one as on the web.
 The Last channel is kept on the TV per server and person
 (`screens/live/lastChannel.ts`), and only a channel that played counts. The player route takes a `PlayRequest`; `nav.play(...)`
 opens it.

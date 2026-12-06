@@ -136,8 +136,8 @@ the user asks in this conversation; see Authority in the root file.
   boundary and the player with it. Back and Forward show the channel playing
   and never tune (`arrive` in `src/lib/liveChange.ts`). From API level 42 a
   change is one request that names the session left (`replaces`), and the
-  channel left plays until the new one's first frame; the TV app still makes
-  two calls.
+  channel left plays until the new one's first frame. The TV app does the
+  same, on its one video (`web/tv/AGENTS.md`).
 - **Rows**: Home and each library's Overview draw the
   server's `rows` (`arranged=true`) by `style`, skipping styles they don't
   know and `live`; `src/lib/screenRows.ts`, `src/lib/rowLayout.ts` and `src/lib/mediaLists.ts`

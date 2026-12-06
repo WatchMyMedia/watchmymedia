@@ -731,6 +731,22 @@ describe('LiveTVController changes channel in one request', () => {
     expect(server.sessions.get(first.id)!.state).toBe('playing')
   })
 
+  it('stays on the channel left at once when it is picked after the new one’s picture failed', async () => {
+    const server = changingServer()
+    const { controller, transport } = server
+    const first = await watching(server)
+    await controller.switchTo('two', '1080')
+    const second = controller.getSnapshot().session!
+    server.play(second.id)
+    await controller.poll(false)
+    await controller.abandon(second.id, 'encoder_failed')
+    await controller.switchTo('one', '1080')
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'playing', session: { id: first.id } })
+    expect(controller.getSnapshot().leaving).toBeUndefined()
+    expect(transport.start).toHaveBeenCalledTimes(2)
+    expect(server.sessions.get(first.id)!.state).toBe('playing')
+  })
+
   it('picking the channel being left is staying on it', async () => {
     const server = changingServer()
     const { controller, transport } = server

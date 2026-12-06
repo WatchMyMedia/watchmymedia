@@ -12,12 +12,23 @@ const channel = (id: string, number: string, name: string, available = true): Li
 const channels = [channel('c1', '2.1', 'KTVU'), channel('c2', '4.1', 'KRON'), channel('c3', '5.1', 'Dark', false), channel('c4', '7.1', 'KGO'), channel('c5', '7.10', 'Other')]
 type Sent = { method: string; path: string; body?: Record<string, unknown>; query: string }
 
-function harness(o: { caps?: Partial<LiveCapabilities>; start?: (body: Record<string, unknown>, n: number) => Response | Promise<Response> | undefined; view?: (s: LiveSession) => LiveSession } = {}) {
+/**
+ * A fake server. At `level` 42 a start naming `replaces` keeps that session
+ * playing (its replies name it in `replacing`) until it is stopped, as the
+ * server does while a tuner and a conversion are free; with `keep: false` it
+ * ends it before the new one starts, as when none is.
+ */
+function harness(o: { caps?: Partial<LiveCapabilities>; start?: (body: Record<string, unknown>, n: number) => Response | Promise<Response> | undefined; view?: (s: LiveSession) => LiveSession; level?: number; keep?: boolean } = {}) {
   vi.useFakeTimers({ now: 20 * HOUR })
   const sent: Sent[] = []
   const sessions = new Map<string, LiveSession>()
+  const replacing = new Map<string, string>()
   let starts = 0
-  const view = (s: LiveSession) => o.view?.(s) ?? s
+  const view = (s: LiveSession) => {
+    const old = replacing.get(s.id)
+    const shown = old && sessions.has(old) ? { ...s, replacing: old } : s
+    return o.view?.(shown) ?? shown
+  }
   const fetcher = async (request: Request) => {
     const url = new URL(request.url)
     const path = url.pathname
@@ -32,6 +43,11 @@ function harness(o: { caps?: Partial<LiveCapabilities>; start?: (body: Record<st
       const custom = await o.start?.(body!, n)
       if (custom) return custom
       const id = `live-${n}`
+      const replaces = typeof body!.replaces === 'string' ? body!.replaces : undefined
+      if (replaces && sessions.has(replaces)) {
+        if (o.keep === false) sessions.delete(replaces)
+        else replacing.set(id, replaces)
+      }
       const s: LiveSession = { id, channel: channels.find((c) => c.id === body!.channelId)!, state: 'starting', url: `/api/live-tv/sessions/${id}/live.m3u8`, bufferBytes: 0, bufferSeconds: 60,
         clientName: String(body!.clientName), lastSeenAt: new Date().toISOString(), pauseRemainingSeconds: 300, paused: false, quality: String(body!.quality), startedAt: new Date().toISOString(), userId: 1, userName: 'viewer' }
       sessions.set(id, s)
@@ -54,7 +70,7 @@ function harness(o: { caps?: Partial<LiveCapabilities>; start?: (body: Record<st
   let ids = 0
   const saved: string[] = []
   const live = new LivePlayback({ api, player, clock, clientName: 'Living room TV', profile: samsungLiveProfile, mediaUrl: (path, token) => `https://tv.example${path}?access_token=${token}`,
-    requestId: () => `request-${++ids}`, quality: () => '1080', saveQuality: (q) => saved.push(q) })
+    requestId: () => `request-${++ids}`, quality: () => '1080', saveQuality: (q) => saved.push(q), apiLevel: o.level })
   return {
     live, player, sent, sessions, saved,
     startsSent: () => sent.filter((r) => r.method === 'POST' && r.path === '/api/live-tv/sessions'),
@@ -185,6 +201,138 @@ describe('tuning', () => {
     expect(h.live.snapshot().number?.match).toBeUndefined()
     await h.live.open('c3')
     expect(h.live.snapshot()).toMatchObject({ phase: 'playing', channel: { id: 'c1' }, note: '5.1 isn’t available right now.' })
+  })
+})
+
+describe('changing channel in one request (API level 42)', () => {
+  const failOn = (h: ReturnType<typeof harness>, id: string) => {
+    // That stream fails as it opens, and so never plays; the others do.
+    h.player.openHook = (url) => {
+      h.player.autoPlay = !url.includes(`/${id}/`)
+      if (!h.player.autoPlay) h.player.emit({ state: 'error', failure: { code: 'MEDIA_ERR_DECODE', kind: 'format' } })
+    }
+  }
+
+  it('names the channel left in the start and keeps it playing, holding its last frame only while the new stream opens', async () => {
+    let starting = false
+    const h = harness({ level: 42, view: (s) => starting && s.id === 'live-2' ? { ...s, state: 'starting' } : s })
+    await tuned(h, 'c2')
+    starting = true
+    void h.live.open('c4'); await h.run(2000)
+    expect(h.startsSent()[1].body).toMatchObject({ channelId: 'c4', replaces: 'live-1' })
+    expect(h.deletes()).toEqual([])
+    // The old channel plays on: nothing held or stopped, its picture on screen.
+    expect(h.player.calls).toEqual(['open'])
+    expect(h.player.held).toBe(false)
+    expect(h.live.snapshot()).toMatchObject({ phase: 'tuning', channel: { id: 'c4' }, holding: true, changedFrom: 'c2' })
+    starting = false
+    await h.run(2000)
+    expect(h.player.calls).toEqual(['open', 'hold', 'open'])
+    expect(h.player.lastUrl).toContain('/live-2/')
+    expect(h.live.snapshot()).toMatchObject({ phase: 'playing', channel: { id: 'c4' }, holding: false })
+    expect(h.live.snapshot().changedFrom).toBeUndefined()
+    // The new picture is up: the channel left is let go, if the server hadn't already.
+    expect(h.deletes()).toEqual(['live-1'])
+  })
+
+  it('stops the channel first and holds its last frame below API level 42', async () => {
+    let starting = false
+    const h = harness({ level: 41, view: (s) => starting && s.id === 'live-2' ? { ...s, state: 'starting' } : s })
+    await tuned(h, 'c2')
+    starting = true
+    void h.live.open('c4'); await h.run(2000)
+    expect(h.startsSent()[1].body).not.toHaveProperty('replaces')
+    const order = h.sent.map((r) => `${r.method} ${r.path}`)
+    expect(order.indexOf('DELETE /api/live-tv/sessions/live-1')).toBeLessThan(order.lastIndexOf('POST /api/live-tv/sessions'))
+    expect(h.player.calls).toEqual(['open', 'hold'])
+    expect(h.live.snapshot()).toMatchObject({ phase: 'tuning', holding: true, changedFrom: 'c2' })
+  })
+
+  it('holds the last frame at once when the server ended the channel left (no replacing), and Stay tunes it again', async () => {
+    let starting = false
+    const h = harness({ level: 42, keep: false, view: (s) => starting && s.id === 'live-2' ? { ...s, state: 'starting' } : s })
+    await tuned(h, 'c2')
+    starting = true
+    void h.live.open('c4'); await h.run(2000)
+    expect(h.startsSent()[1].body).toMatchObject({ replaces: 'live-1' })
+    expect(h.player.calls).toEqual(['open', 'hold'])
+    expect(h.live.snapshot()).toMatchObject({ phase: 'tuning', holding: true, changedFrom: 'c2' })
+    void h.live.open('c2'); await h.run(1000)
+    expect(h.startsSent().map((r) => r.body?.channelId)).toEqual(['c2', 'c4', 'c2'])
+  })
+
+  it('stays on the channel left at once while it still plays: its stream never stopped, and the new one is let go', async () => {
+    const h = harness({ level: 42, view: (s) => s.id === 'live-2' ? { ...s, state: 'starting' } : s })
+    await tuned(h, 'c2')
+    void h.live.open('c4'); await h.run(1000)
+    expect(h.live.snapshot()).toMatchObject({ phase: 'tuning', changedFrom: 'c2' })
+    void h.live.open('c2'); await h.run(1000)
+    expect(h.live.snapshot()).toMatchObject({ phase: 'playing', channel: { id: 'c2' }, session: { id: 'live-1' }, holding: false })
+    expect(h.live.snapshot().changedFrom).toBeUndefined()
+    expect(h.player.calls).toEqual(['open'])
+    expect(h.startsSent()).toHaveLength(2)
+    expect(h.deletes()).toEqual(['live-2'])
+    // It is the session again: paused and resumed, and heartbeats go to it.
+    h.live.pause()
+    expect(h.player.calls.at(-1)).toBe('pause')
+    await h.run(10_000)
+    expect(h.beats().at(-1)?.path).toBe('/api/live-tv/sessions/live-1')
+  })
+
+  it('keeps the channel left playing under a refused change, and goes back to it at once', async () => {
+    const h = harness({ level: 42, start: (_body, n) => n === 2 ? Response.json({ detail: 'no_signal' }, { status: 503 }) : undefined })
+    await tuned(h, 'c1')
+    await h.live.open('c2'); await h.run(1000)
+    expect(h.live.snapshot()).toMatchObject({ phase: 'error', channel: { id: 'c2' }, holding: true, changedFrom: 'c1', failure: { reason: 'no_signal' } })
+    expect(h.player.calls).toEqual(['open'])
+    await h.live.open('c1'); await h.run(1000)
+    expect(h.live.snapshot()).toMatchObject({ phase: 'playing', channel: { id: 'c1' }, session: { id: 'live-1' }, holding: false })
+    expect(h.player.calls).toEqual(['open'])
+    expect(h.startsSent()).toHaveLength(2)
+  })
+
+  it('ends only the new channel when its stream fails, and Back to opens the one left again without tuning it', async () => {
+    const h = harness({ level: 42 })
+    await tuned(h, 'c1')
+    failOn(h, 'live-2')
+    await h.live.open('c2'); await h.run(2000)
+    expect(h.live.snapshot()).toMatchObject({ phase: 'ended', changedFrom: 'c1', failure: { reason: 'encoder_failed' } })
+    expect(h.deletes()).toEqual(['live-2'])
+    expect(h.sessions.has('live-1')).toBe(true)
+    await h.live.open('c1'); await h.run(1000)
+    expect(h.live.snapshot()).toMatchObject({ phase: 'playing', channel: { id: 'c1' }, session: { id: 'live-1' } })
+    expect(h.startsSent()).toHaveLength(2)
+    expect(h.player.lastUrl).toContain('/live-1/')
+  })
+
+  it('stops everything when a new stream fails below API level 42, still offering the channel left', async () => {
+    const h = harness({ level: 41 })
+    await tuned(h, 'c1')
+    failOn(h, 'live-2')
+    await h.live.open('c2'); await h.run(2000)
+    expect(h.live.snapshot()).toMatchObject({ phase: 'ended', changedFrom: 'c1', failure: { reason: 'encoder_failed' } })
+    expect(h.deletes()).toEqual(['live-1', 'live-2'])
+  })
+
+  it('holds the last frame when the channel left stops before the new one is ready', async () => {
+    const h = harness({ level: 42, view: (s) => s.id === 'live-2' ? { ...s, state: 'starting' } : s })
+    await tuned(h, 'c2')
+    void h.live.open('c4'); await h.run(1000)
+    h.player.emit({ state: 'error', failure: { code: 'HLS_levelLoadError', kind: 'network', httpStatus: 404 } })
+    expect(h.player.calls).toEqual(['open', 'hold'])
+    expect(h.live.snapshot()).toMatchObject({ phase: 'tuning', holding: true, changedFrom: 'c2' })
+    await h.run(1000)
+    expect(h.player.calls).toEqual(['open', 'hold'])
+  })
+
+  it('lets go of the channel left and the new one on stop', async () => {
+    const h = harness({ level: 42, view: (s) => s.id === 'live-2' ? { ...s, state: 'starting' } : s })
+    await tuned(h, 'c2')
+    void h.live.open('c4'); await h.run(1000)
+    await h.live.stop()
+    expect(h.player.calls).toEqual(['open', 'stop'])
+    expect(h.deletes().sort()).toEqual(['live-1', 'live-2'])
+    expect(h.live.snapshot()).toMatchObject({ phase: 'idle', holding: false })
   })
 })
 
