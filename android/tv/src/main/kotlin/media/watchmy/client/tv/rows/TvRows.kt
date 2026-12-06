@@ -60,6 +60,8 @@ import media.watchmy.client.model.cardCount
 import media.watchmy.client.model.codeBadge
 import media.watchmy.client.model.formatDate
 import media.watchmy.client.model.heading
+import media.watchmy.client.model.lineIn
+import media.watchmy.client.model.ofReleases
 import media.watchmy.client.model.playRequest
 import media.watchmy.client.model.remainingLine
 import media.watchmy.client.model.cardSubtitle
@@ -76,6 +78,7 @@ import media.watchmy.client.tv.components.SectionHeader
 import media.watchmy.client.tv.components.focusMemory
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.BadgeStyle
+import media.watchmy.client.ui.components.PosterOnBlur
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.open
 
@@ -263,7 +266,7 @@ internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, act
             }
             MediaCard(
                 title = item.title,
-                subtitle = if (posterLines) item.subtitle ?: item.year?.toString() else null,
+                subtitle = if (posterLines) item.lineIn(row) else null,
                 imageUrl = library.imageFor(item.where, item.posterPath, ImageSize.W342),
                 artWidth = PosterWidth,
                 artHeight = PosterHeight,
@@ -278,17 +281,31 @@ internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, act
             }
         }
         RowStyle.Wide -> row.items.getOrNull(index)?.let { m ->
+            // Words follow the row, not the shape: a row of releases puts the date on the picture; any other row says
+            // under the card what its poster would (on Home, whose row screen says the rest above the row, nothing).
+            val releases = row.ofReleases
+            val backdrop = library.imageFor(m.where, m.backdropPath, ImageSize.W780)
+            // More to watch draws a title without a backdrop as it always has.
+            val poster = if (backdrop == null && strip == null) library.imageFor(m.where, m.posterPath, ImageSize.W342) else null
             MediaCard(
                 title = m.title,
-                subtitle = strip?.line,
-                imageUrl = library.imageFor(m.where, m.backdropPath, ImageSize.W780),
+                subtitle = strip?.line ?: m.lineIn(row).takeIf { posterLines && !releases },
+                imageUrl = backdrop,
                 artWidth = WideCardWidth,
                 artHeight = WideCardHeight,
                 onClick = { if (m.kind == ItemKind.Movie && m.where.serverId == null) actions.onOpenMovie(m.id) else m.open(actions.onOpenShow, actions.onOpenMovie, actions.onPlay, actions.onNotMatched) },
                 onLongClick = holdFor(m, actions.onToggleWatched),
                 modifier = modifier,
             ) {
-                if (strip != null) StripLabel(strip) else formatDate(m.releaseDate)?.let { ArtBadge(it, Modifier.align(Alignment.BottomStart).padding(10.dp)) }
+                if (poster != null) PosterOnBlur(poster, library.imageFor(m.where, m.posterPath, ImageSize.W92) ?: poster)
+                when {
+                    strip != null -> StripLabel(strip)
+                    releases -> formatDate(m.releaseDate)?.let { ArtBadge(it, Modifier.align(Alignment.BottomStart).padding(10.dp)) }
+                    else -> {
+                        if (m.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(10.dp), BadgeStyle.Gold)
+                        ArtProgress(m.progress)
+                    }
+                }
                 ArtWatched(m.watched)
             }
         }
