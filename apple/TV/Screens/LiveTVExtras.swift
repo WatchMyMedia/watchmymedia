@@ -88,7 +88,9 @@ struct TVLiveReminderStat: View {
     }
 }
 
-/// A hint beside Search's Live TV results: "Show it in the guide".
+/// A hint of what a press does: beside Search's Live TV results ("Show it
+/// in the guide"), and above a show's season tabs while one has focus
+/// ("Hold · Mark Season 1 unwatched").
 struct TVLiveHint: View {
     let systemImage: String
     let text: String
