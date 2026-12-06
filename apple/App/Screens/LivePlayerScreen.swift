@@ -27,7 +27,7 @@ struct LivePlayerScreen: View {
         // Watch on this device, for a channel that was to play on a Cast device.
         .task { watch.startHere(request) }
         #if DEBUG
-        .task(id: watch.model.map(ObjectIdentifier.init)) { if let model = watch.model { await LiveLaunchArguments.apply(to: model) } }
+        .task(id: watch.model.map(ObjectIdentifier.init)) { if let model = watch.model { await LiveLaunchArguments.apply(to: model, watch: watch) } }
         #endif
     }
 }
@@ -38,12 +38,20 @@ struct LivePlayerScreen: View {
 enum LiveLaunchArguments {
     private static weak var applied: LivePlayerModel?
 
-    static func apply(to model: LivePlayerModel) async {
+    static func apply(to model: LivePlayerModel, watch: LiveWatch) async {
         guard applied !== model else { return }
         applied = model
         let args = ProcessInfo.processInfo.arguments
         // The controls stay up, as in the film player.
         if args.contains("-playerKeepControls") { model.controls.hold("kept", true) }
+        // A phone on its side, as Full screen turns it: asked once the player's
+        // cover has finished presenting, since iOS refuses a turn before.
+        if args.contains("-liveLandscape") {
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                OrientationLock.allow(.landscape, in: .phone)
+            }
+        }
         guard let fake = model.controller as? FakeLivePlaybackController else { return }
         if args.contains("-liveStillWatching") { fake.showStillWatching() }
         if args.contains("-livePauseExpired") { fake.showStopped(reason: "pause_expired") }
@@ -51,7 +59,17 @@ enum LiveLaunchArguments {
         if args.contains("-liveTakeover") { fake.showTakeover() }
         if args.contains("-liveTakenOver") { fake.showStopped(reason: "recording") }
         if args.contains("-liveAutoLow") { fake.setAutomaticStep(.p480) }
-        if args.contains("-liveGuide") { model.lowerPanel = .guide; model.guideOpen = true }
+        if args.contains("-liveChannels") { model.channelsOpen = true }
+        // The guide as Guide opens it: the Live TV tab's, with the channel
+        // kept, where the window is wide; the player's own on a phone.
+        if args.contains("-liveGuide") {
+            if watch.keepsPlayingInGuide {
+                for _ in 0..<50 where !model.listings { try? await Task.sleep(for: .milliseconds(100)) }
+                watch.showGuide()
+            } else {
+                model.lowerPanel = .guide; model.guideOpen = true
+            }
+        }
         // A change held while it tunes, and one that fails: to the channel after.
         let changing = args.contains("-liveChanging"), failing = args.contains("-liveFailedChange")
         guard changing || failing else { return }
@@ -204,7 +222,8 @@ private struct LivePlayerContent: View {
         }
         .padding(.trailing, frame.safeArea.trailing)
         .frame(width: min(guideInTab ? 384 : 340, frame.size.width * 0.48) + frame.safeArea.trailing)
-        .background(Palette.ground.opacity(0.97))
+        // Opaque: the bar's Channels, Guide and Quality under it showed through.
+        .background(Palette.ground)
     }
 
     private var guideHint: String {
@@ -400,8 +419,7 @@ private struct LivePlayerContent: View {
                 .transition(.opacity)
             }
             if changing && !small && !folded {
-                changeMarks(top: (portrait ? 12 : insets.top) + (model.showsControls ? metrics.button + 12 : 0),
-                            leading: portrait ? 12 : insets.leading)
+                changeMarks(top: insets.top + (model.showsControls ? metrics.button + 12 : 0), leading: insets.leading, stacked: portrait)
             }
             if let takeover = state.takeover, !stopped, !small, dismissedTakeover != takeover.recordingID {
                 takeoverBanner(takeover)
@@ -421,9 +439,11 @@ private struct LivePlayerContent: View {
 
     /// While a change tunes: what the dimmed picture still is, the channel
     /// tuning and Stay, which goes back to the channel still on screen.
-    private func changeMarks(top: CGFloat, leading: CGFloat) -> some View {
+    /// `stacked` (the short upright picture): the note is above the rest
+    /// rather than in the corner.
+    private func changeMarks(top: CGFloat, leading: CGFloat, stacked: Bool) -> some View {
         ZStack {
-            if let still = state.stillShowing {
+            if let still = state.stillShowing, !stacked {
                 Text(still).font(.caption.weight(.semibold))
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(.black.opacity(0.7), in: Capsule())
@@ -432,7 +452,12 @@ private struct LivePlayerContent: View {
                     .allowsHitTesting(false)
                     .accessibilityIdentifier("live-still-showing")
             }
-            VStack(spacing: 14) {
+            VStack(spacing: stacked ? 10 : 14) {
+                if stacked, let still = state.stillShowing {
+                    Text(still).font(.caption.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(.black.opacity(0.7), in: Capsule())
+                        .accessibilityIdentifier("live-still-showing")
+                }
                 HStack(spacing: 10) {
                     ProgressView().tint(.white)
                     Text("Tuning \(state.channel?.number ?? "")").font(.headline)

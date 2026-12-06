@@ -527,7 +527,7 @@ private struct LiveOptions: View {
         }
         .padding(.horizontal, 40).padding(.vertical, 24)
         .frame(height: Self.height)
-        .background(Color(hex: 0x1E1E22).opacity(0.98), in: RoundedRectangle(cornerRadius: 32))
+        .background(Color(hex: 0x1E1E22), in: RoundedRectangle(cornerRadius: 32))
         .defaultFocus($focus, initialFocus, priority: .userInitiated)
         .onAppear {
             // AVKit and the stand-in host can already have focus when this panel
@@ -632,8 +632,10 @@ private struct LiveOptions: View {
                     }
                     .padding(.vertical, 24)
                 }
-                .contentMargins(.horizontal, 8, for: .scrollContent)
-                .scrollClipDisabled()
+                // Clipped beside the tiles: a card scrolled past the row's start
+                // goes under its edge rather than over the column. The margin
+                // leaves the focused card room to lift.
+                .contentMargins(.horizontal, 24, for: .scrollContent)
                 .scrollIndicators(.hidden)
                 .focusSection()
                 // The channel asked for, or the one being watched, in sight.
