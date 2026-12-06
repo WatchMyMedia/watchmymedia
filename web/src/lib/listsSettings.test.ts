@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mdblistSaveError, missingRowId, rowsSaveError } from './listsSettings'
+import { mdblistKeyState, mdblistSaveError, missingRowId, rowsSaveError } from './listsSettings'
 
 const words = (e: unknown) => (e instanceof Error ? `${e.message}.` : 'Something went wrong.')
 const refusal = (status: number, message: string) => Object.assign(new Error(message), { status })
@@ -25,6 +25,14 @@ describe('default rows', () => {
 })
 
 describe('the MDBList key', () => {
+  it('is refused only when the server says MDBList turned it down', () => {
+    expect(mdblistKeyState({})).toBe('none')
+    expect(mdblistKeyState({ listsMdblistKeyRefused: true })).toBe('none')
+    expect(mdblistKeyState({ listsMdblistConfigured: true })).toBe('saved')
+    expect(mdblistKeyState({ listsMdblistConfigured: true, listsMdblistKeyRefused: false })).toBe('saved')
+    expect(mdblistKeyState({ listsMdblistConfigured: true, listsMdblistKeyRefused: true })).toBe('refused')
+  })
+
   it('words MDBList’s refusals', () => {
     expect(mdblistSaveError(refusal(422, 'MDBList rejected the key'), words).title).toBe('MDBList didn’t accept this key')
     expect(mdblistSaveError(refusal(503, 'timeout'), words).title).toBe('Couldn’t reach MDBList, so the key wasn’t saved')

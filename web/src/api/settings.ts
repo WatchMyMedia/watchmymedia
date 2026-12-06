@@ -64,6 +64,8 @@ export function useUpdateSettings() {
       inv()
       void qc.invalidateQueries({ queryKey: ['activity'] })
       void qc.invalidateQueries({ queryKey: ['trickplay'] })
+      // Which sources Make a list offers follows the TMDB and MDBList keys saved here.
+      void qc.invalidateQueries({ queryKey: ['list-sources'] })
       if (body.remoteAdmin !== undefined) await auth.refresh()
     },
   })

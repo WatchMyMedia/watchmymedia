@@ -27,6 +27,16 @@ export function rowsSaveError(error: unknown, rows: readonly Pick<RowLayoutEntry
   return { title: 'Couldn’t save the default rows', body: `${words(error).replace(/\.$/, '')}. The draft is still here.` }
 }
 
+/**
+ * The MDBList key's state for its pill: none stored, stored, or refused,
+ * which only the server knows: MDBList turned the key down the last time
+ * a list was fetched with it.
+ */
+export function mdblistKeyState(s: { listsMdblistConfigured?: boolean; listsMdblistKeyRefused?: boolean }): 'none' | 'saved' | 'refused' {
+  if (!s.listsMdblistConfigured) return 'none'
+  return s.listsMdblistKeyRefused ? 'refused' : 'saved'
+}
+
 /** The MDBList key's refusal: MDBList said no (422), or couldn't be reached (503). */
 export function mdblistSaveError(error: unknown, words: (e: unknown) => string): { title: string; body: string } {
   const status = error && typeof error === 'object' && 'status' in error ? (error as { status: number }).status : 0
