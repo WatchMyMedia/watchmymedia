@@ -35,6 +35,8 @@ describe('card facts', () => {
       title: 'Harbor Lights',
       line: 'S3 E7 · The Long Dark',
       left: '29 min left',
+      isNew: false,
+      play: 'Resume',
       label: 'Harbor Lights, season 3, episode 7, The Long Dark',
     })
     const untitled = continueWords({ kind: 'episode', title: 'Saltmarsh', subtitle: 'S01E09 ', seasonNumber: 1, episodeNumber: 9, positionMs: 0, durationMs: 0 })
@@ -47,5 +49,26 @@ describe('card facts', () => {
     const movie = continueWords({ kind: 'movie', title: 'Dead Reckoning Bay', subtitle: '2026', positionMs: 0, durationMs: 60_000 })
     expect(movie.eyebrow).toBe('Movie · 2026')
     expect(movie.line).toBe('Movie · 2026')
+  })
+
+  it('words a next episode in Continue watching', () => {
+    const next = { kind: 'episode' as const, title: 'Harbor Lights', subtitle: 'S03E08 Ebb', seasonNumber: 3, episodeNumber: 8, positionMs: 0, durationMs: 51 * 60_000, next: true }
+    expect(continueWords(next)).toEqual({
+      eyebrow: 'Next · Harbor Lights · Season 3 · Episode 8',
+      heading: 'Ebb',
+      title: 'Harbor Lights',
+      line: 'Next · S3 E8 · Ebb',
+      left: '51 min',
+      isNew: false,
+      play: 'Play',
+      label: 'Harbor Lights, next episode, season 3, episode 8, Ebb',
+    })
+    // New stands in for Next: the New mark is drawn before the eyebrow and the line.
+    const fresh = continueWords({ ...next, isNew: true })
+    expect(fresh.eyebrow).toBe('Harbor Lights · Season 3 · Episode 8')
+    expect(fresh.line).toBe('S3 E8 · Ebb')
+    expect(fresh.isNew).toBe(true)
+    expect(fresh.label).toBe('Harbor Lights, new episode, season 3, episode 8, Ebb')
+    expect(continueWords({ ...next, durationMs: 0 }).left).toBeUndefined()
   })
 })
