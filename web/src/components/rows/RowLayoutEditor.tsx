@@ -88,8 +88,8 @@ export function RowLayoutEditor({ rows, view, lineOf, screenName, label, onChang
                   {row.hidden && <span className="ml-1.5 rounded border border-neutral-700 px-1 text-[10px] font-semibold text-neutral-400">Hidden</span>}
                   <span className="mt-px block text-xs font-normal text-neutral-400">{formatLine(row, lineOf(row))}</span>
                 </span>
-                <IconButton data-button="up" disabled={disabled || index === 0} label={`Move ${row.title} up`} onClick={() => move(index, -1, 'up')} className={square} icon="arrow-up" />
-                <IconButton data-button="down" disabled={disabled || index === rows.length - 1} label={`Move ${row.title} down`} onClick={() => move(index, 1, 'down')} className={square} icon="arrow-down" />
+                <IconButton data-button="up" disabled={disabled || index === 0} label={`Move ${row.title} up`} onClick={() => move(index, -1, 'up')} className={square} icon="arrow-up" tip="below-end" />
+                <IconButton data-button="down" disabled={disabled || index === rows.length - 1} label={`Move ${row.title} down`} onClick={() => move(index, 1, 'down')} className={square} icon="arrow-down" tip="below-end" />
                 {format(row)}
                 <button
                   type="button"
@@ -147,7 +147,7 @@ export function RowLayoutEditor({ rows, view, lineOf, screenName, label, onChang
                     </span>
                   )}
                 </span>
-                <IconButton data-button="up" disabled={disabled || index === 0} label={`Move ${row.title} up`} onClick={() => move(index, -1, 'up')} className={square} icon="arrow-up" />
+                <IconButton data-button="up" disabled={disabled || index === 0} label={`Move ${row.title} up`} onClick={() => move(index, -1, 'up')} className={square} icon="arrow-up" tip="below-end" />
                 <IconButton data-button="down" disabled={disabled || index === rows.length - 1} label={`Move ${row.title} down`} onClick={() => move(index, 1, 'down')} className={square} icon="arrow-down" tip="below-end" />
                 {format(row)}
                 <button
