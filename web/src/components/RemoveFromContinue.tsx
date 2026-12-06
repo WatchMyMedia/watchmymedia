@@ -10,7 +10,8 @@ type ContinueItem = components['schemas']['ContinueItem']
 
 /**
  * The × beside a Continue watching item: it leaves the row at once and its
- * place is kept, with Undo in the message at the foot of the window.
+ * place is kept (a next episode's show stays off until one of its episodes
+ * is played), with Undo in the message at the foot of the window.
  * name is what the button and the message call it ("Night Shift Diner").
  */
 export function RemoveFromContinue({ item, name, className = '' }: { item: ContinueItem; name: string; className?: string }) {
@@ -23,7 +24,7 @@ export function RemoveFromContinue({ item, name, className = '' }: { item: Conti
     hideFromContinueWatching(qc, target)
       .then(() =>
         showToast({
-          text: hiddenWords(name),
+          text: hiddenWords(name, item),
           undo: () => void showInContinueWatching(qc, target).catch((e: Error) => showToast({ text: `${name} couldn’t come back: ${e.message}` })),
         }),
       )

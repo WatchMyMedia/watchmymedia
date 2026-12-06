@@ -41,4 +41,16 @@ describe('withoutContinue', () => {
 
 it('hiddenWords says the place is kept', () => {
   expect(hiddenWords('Copper Valley')).toBe('Copper Valley is off Continue watching. Your place is kept.')
+  expect(hiddenWords('Copper Valley', { next: false })).toBe('Copper Valley is off Continue watching. Your place is kept.')
+})
+
+it('hiddenWords says a next episode’s show stays off until one of its episodes is played', () => {
+  expect(hiddenWords('Night Shift Diner', { next: true })).toBe('Night Shift Diner is off Continue watching until you play one of its episodes.')
+})
+
+it('removes a next episode by its episode, as a play under way', () => {
+  const next = { ...episode, episodeId: 5, fileId: 11, positionMs: 0, next: true }
+  expect(continueTarget(next)).toEqual({ type: 'episode', id: 5 })
+  const home = { rows: [{ continue: [episode, next] }] }
+  expect(withoutContinue(home, { type: 'episode', id: 5 }).rows[0].continue).toEqual([episode])
 })

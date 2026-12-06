@@ -1,6 +1,6 @@
 import type { components } from '../api/schema'
 import { formatDate, formatRuntime } from './format'
-import { leftWords } from './endTime'
+import { nextUpWord, playWord, timeWords } from './nextUp'
 import { ownTitle } from './episodeTitle'
 import { episodePath } from './showPage'
 import { scoreFact, type Fact } from './score'
@@ -55,39 +55,48 @@ export function peekFacts(item: Pick<BrowseItem, 'kind' | 'year' | 'runtimeMin' 
 
 /** The words on a Continue watching card, from the server's title and "S03E07 The Long Dark" subtitle. */
 export type ContinueWords = {
-  /** "Harbor Lights · Season 3 · Episode 7" or "Movie · 2019", over the featured card's heading. */
+  /** "Harbor Lights · Season 3 · Episode 7" or "Movie · 2019", over the featured card's heading; "Next · Harbor Lights · …" on a next episode. */
   eyebrow: string
   /** The featured card's heading: the episode's title, or the movie's. */
   heading: string
   /** A listed card's first line: the show or the movie. */
   title: string
-  /** A listed card's second line: "S3 E7 · The Long Dark", "Movie · 2019". */
+  /** A listed card's second line: "S3 E7 · The Long Dark", "Movie · 2019"; "Next · S3 E8 · Ebb" on a next episode. */
   line: string
-  /** "29 min left". */
+  /** "29 min left"; the episode's length ("44 min") on a next episode. */
   left?: string
+  /** New on a next episode that arrived lately, drawn as the New mark, which stands in for "Next" in the eyebrow and the line. */
+  isNew: boolean
+  /** The button: "Resume", or "Play" on a next episode. */
+  play: 'Play' | 'Resume'
   /** How the feature reads aloud. */
   label: string
 }
 
-export function continueWords(item: Pick<ContinueItem, 'kind' | 'title' | 'subtitle' | 'seasonNumber' | 'episodeNumber' | 'positionMs' | 'durationMs'>): ContinueWords {
-  const left = leftWords(item.positionMs, item.durationMs)
+export function continueWords(item: Pick<ContinueItem, 'kind' | 'title' | 'subtitle' | 'seasonNumber' | 'episodeNumber' | 'positionMs' | 'durationMs' | 'next' | 'isNew'>): ContinueWords {
+  const left = timeWords(item)
+  const play = playWord(item)
   if (item.kind !== 'episode') {
     const year = item.subtitle && /^\d{4}$/.test(item.subtitle) ? item.subtitle : ''
     const line = ['Movie', year].filter(Boolean).join(' · ')
-    return { eyebrow: line, heading: item.title, title: item.title, line, left, label: item.title }
+    return { eyebrow: line, heading: item.title, title: item.title, line, left, isNew: false, play, label: item.title }
   }
+  const word = nextUpWord(item)
+  const lead = word === 'Next' ? word : ''
   const s = item.seasonNumber ?? 0
   const e = item.episodeNumber ?? 0
   const episodeTitle = ownTitle((item.subtitle ?? '').replace(/^S\d+E\d+\s*/, ''), e)
   const code = s || e ? `S${s} E${e}` : ''
   const seasonPart = s === 0 ? 'Specials' : `Season ${s}`
   return {
-    eyebrow: [item.title, s || e ? seasonPart : '', e ? `Episode ${e}` : ''].filter(Boolean).join(' · '),
+    eyebrow: [lead, item.title, s || e ? seasonPart : '', e ? `Episode ${e}` : ''].filter(Boolean).join(' · '),
     heading: episodeTitle || item.title,
     title: item.title,
-    line: [code, episodeTitle].filter(Boolean).join(' · '),
+    line: [lead, code, episodeTitle].filter(Boolean).join(' · '),
     left,
-    label: [item.title, s ? `season ${s}` : '', e ? `episode ${e}` : '', episodeTitle].filter(Boolean).join(', '),
+    isNew: word === 'New',
+    play,
+    label: [item.title, word ? `${word.toLowerCase()} episode` : '', s ? `season ${s}` : '', e ? `episode ${e}` : '', episodeTitle].filter(Boolean).join(', '),
   }
 }
 

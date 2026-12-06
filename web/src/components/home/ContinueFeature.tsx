@@ -3,8 +3,10 @@ import { Link } from '@tanstack/react-router'
 import { movieQuery, seasonQuery } from '../../api/queries'
 import type { components } from '../../api/schema'
 import { continueBack, continueWords } from '../../lib/cardFacts'
-import { leftAndEnds, percentWatched } from '../../lib/endTime'
+import { percentWatched } from '../../lib/endTime'
 import { img } from '../../lib/images'
+import { continueCount, isNextUp, playStart, timeAndEnds } from '../../lib/nextUp'
+import { NewMark } from '../Marks'
 import { Poster } from '../Poster'
 import { Icon } from '../Icon'
 import { RemoveFromContinue } from '../RemoveFromContinue'
@@ -12,12 +14,13 @@ import { useNow } from '../useNow'
 
 type ContinueItem = components['schemas']['ContinueItem']
 
-const playSearch = (item: ContinueItem) => ({ title: item.subtitle ? `${item.title} · ${item.subtitle}` : item.title, back: continueBack(item) })
+const playSearch = (item: ContinueItem) => ({ title: item.subtitle ? `${item.title} · ${item.subtitle}` : item.title, back: continueBack(item), start: playStart(item) })
 
 /**
- * Home's lead: what this person is most likely to resume, large, with what is
- * left and when it would end, beside the rest of what they have in progress.
- * Each can be removed from the row, keeping its place.
+ * Home's lead: what this person is most likely to resume or play next, large,
+ * with what is left (or how long it is) and when it would end, beside the rest
+ * of what they have in progress and the next episodes of the shows they are
+ * watching. Each can be removed from the row.
  */
 export function ContinueFeature({ items }: { items: readonly ContinueItem[] }) {
   const [first, ...rest] = items
@@ -26,7 +29,7 @@ export function ContinueFeature({ items }: { items: readonly ContinueItem[] }) {
     <section aria-labelledby="h-continue">
       <div className="rowh">
         <h2 id="h-continue">Continue watching</h2>
-        <span className="note">{items.length} in progress</span>
+        <span className="note">{continueCount(items)}</span>
       </div>
       <div className="mt-3.5 grid grid-cols-[repeat(auto-fit,minmax(min(520px,100%),1fr))] gap-x-7 gap-y-5">
         <Feature item={first} />
@@ -56,9 +59,10 @@ export function ContinueFeature({ items }: { items: readonly ContinueItem[] }) {
 function Feature({ item }: { item: ContinueItem }) {
   const words = continueWords(item)
   const overview = useOverview(item)
+  const next = isNextUp(item)
   const pct = percentWatched(item.positionMs, item.durationMs)
   const now = useNow()
-  const left = leftAndEnds(item.positionMs, item.durationMs, now)
+  const left = timeAndEnds(item, now)
   const picture = img(item.stillPath ?? item.backdropPath, 'w1280')
   const details =
     item.kind === 'movie' && item.movieId != null
@@ -70,21 +74,26 @@ function Feature({ item }: { item: ContinueItem }) {
       <RemoveFromContinue item={item} name={words.title} className="absolute right-3 top-3 border-white/15 bg-ground/70 md:right-4 md:top-4" />
       <span aria-hidden="true" className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(15,15,16,.9)_0%,rgba(15,15,16,.6)_46%,rgba(15,15,16,.05)_80%)] max-md:bg-[linear-gradient(0deg,rgba(15,15,16,.95)_0%,rgba(15,15,16,.6)_55%,rgba(15,15,16,.1)_100%)]" />
       <div className="flex min-h-[300px] max-w-[540px] flex-col justify-end gap-2.5 p-5 md:min-h-[356px] md:p-7">
-        <p className="eyebrow">{words.eyebrow}</p>
+        <p className={`eyebrow ${words.isNew ? 'flex items-center gap-2' : ''}`}>
+          {words.isNew && <NewMark />}
+          {words.eyebrow}
+        </p>
         <h3 className="text-[26px] font-bold leading-[1.1] tracking-[-.02em] md:text-[34px]">{words.heading}</h3>
         {overview && <p className="line-clamp-2 max-w-[46ch] text-sm text-neutral-300">{overview}</p>}
         {left && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span className="meter min-w-[120px] flex-[0_1_200px] bg-white/20" role="img" aria-label={`${pct}% watched`}>
-              <i style={{ width: `${pct}%` }} />
-            </span>
+            {!next && (
+              <span className="meter min-w-[120px] flex-[0_1_200px] bg-white/20" role="img" aria-label={`${pct}% watched`}>
+                <i style={{ width: `${pct}%` }} />
+              </span>
+            )}
             <span className="text-[13.5px] text-neutral-100">{left}</span>
           </div>
         )}
         <div className="mt-1.5 flex flex-wrap gap-2.5">
           <Link to="/play/$fileId" params={{ fileId: String(item.fileId) }} search={playSearch(item)} className="btn btn-primary btn-lg">
             <Icon name="play" />
-            Resume
+            {words.play}
           </Link>
           {details ? (
             <Link to={details.to} params={details.params} className="btn btn-clear btn-lg">
@@ -105,25 +114,30 @@ function Feature({ item }: { item: ContinueItem }) {
 
 function Listed({ item }: { item: ContinueItem }) {
   const words = continueWords(item)
-  const pct = percentWatched(item.positionMs, item.durationMs)
+  const pct = isNextUp(item) ? undefined : percentWatched(item.positionMs, item.durationMs)
   return (
     <div className="flex items-center gap-1.5">
       <Link
         to="/play/$fileId"
         params={{ fileId: String(item.fileId) }}
         search={playSearch(item)}
-        aria-label={`Resume ${words.label}${words.left ? `, ${words.left}` : ''}`}
+        aria-label={`${words.play} ${words.label}${words.left ? `, ${words.left}` : ''}`}
         className="group flex min-h-20 min-w-0 flex-1 items-center gap-3.5 rounded-lg"
       >
         <span className="relative block w-[142px] shrink-0">
           <Poster path={item.stillPath ?? item.backdropPath ?? item.posterPath} size="w300" alt="" ratio="aspect-video" className="rounded-lg ring-1 ring-inset ring-white/[.07] group-hover:ring-2 group-hover:ring-accent" />
-          <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1 overflow-hidden rounded-b-lg bg-black/60">
-            <span className="block h-full bg-accent" style={{ width: `${pct}%` }} />
-          </span>
+          {pct !== undefined && (
+            <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1 overflow-hidden rounded-b-lg bg-black/60">
+              <span className="block h-full bg-accent" style={{ width: `${pct}%` }} />
+            </span>
+          )}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-medium group-hover:text-accent">{words.title}</span>
-          <span className="block truncate text-[12.5px] text-neutral-400">{words.line}</span>
+          <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-neutral-400">
+            {words.isNew && <NewMark />}
+            <span className="truncate">{words.line}</span>
+          </span>
           {words.left && <span className="block truncate text-[12.5px] text-neutral-300">{words.left}</span>}
         </span>
       </Link>

@@ -36,9 +36,11 @@ export function useLibraryByType(type: 'movie' | 'tv', id?: number) {
 }
 
 /** Home in the person's order: the hero, rows and totals. */
+// The web app ships inside its server, so it always asks for the next
+// episodes in Continue watching.
 export const homeQuery = queryOptions({
   queryKey: ['home'],
-  queryFn: async () => unwrap(await api.GET('/api/home', { params: { query: { arranged: true } } })),
+  queryFn: async () => unwrap(await api.GET('/api/home', { params: { query: { arranged: true, nextUp: true } } })),
 })
 
 /**
