@@ -1,7 +1,7 @@
 import type { components } from '../../src/api/schema'
 import { REQUIRED_API_LEVEL } from '../session/session'
 import { WATCHLISTS_API_LEVEL } from '../screens/watchlists/watchlistTv'
-import { LEVEL_34, LEVEL_35, LEVEL_40 } from '../session/features'
+import { LEVEL_34, LEVEL_35, LEVEL_40, LEVEL_41 } from '../session/features'
 import { FakeServer, problem } from './server'
 import { FAKE_USER } from './data'
 import { LAKESIDE, type FakeIdentity } from './others'
@@ -14,6 +14,27 @@ export const FAKE_PASSWORD = 'watching'
 const APPROVE_AFTER_MS = 8000
 
 /**
+ * The API level the fake server answers for `mode`. A server keeps
+ * watchlists from level 33; ?fakes=nowatchlists is one that doesn't yet,
+ * ?fakes=level33 one without level 34's people, counts and copies, and
+ * ?fakes=level34 one without level 35's sound settings, subtitle size and
+ * timing; ?fakes=nextup is one at level 40, whose Continue watching offers
+ * the next episode of a show, and ?fakes=formats one at level 41, which
+ * keeps a format for each row of titles and words Home's titles type first.
+ */
+export function fakeApiLevel(mode: string): number {
+  switch (mode) {
+    case 'old': return REQUIRED_API_LEVEL - 1
+    case 'nowatchlists': return REQUIRED_API_LEVEL
+    case 'level33': return WATCHLISTS_API_LEVEL
+    case 'level34': return LEVEL_34
+    case 'nextup': return LEVEL_40
+    case 'formats': return LEVEL_41
+    default: return LEVEL_35
+  }
+}
+
+/**
  * What every app needs before it is signed in, and the session's own
  * routes: the server's facts, pairing that approves itself after a few
  * seconds, password sign-in, who is signed in, media tokens and the event
@@ -24,10 +45,7 @@ const APPROVE_AFTER_MS = 8000
 export function registerStart(server: FakeServer, mode: string, identity: FakeIdentity = LAKESIDE) {
   const info: ServerInfo = {
     id: identity.id, name: identity.name, version: mode === 'old' ? 'v1.7.0' : 'v1.8.0', platform: 'linux',
-    // A server keeps watchlists from level 33; ?fakes=nowatchlists is one that doesn't yet, ?fakes=level33 one without level 34's people, counts and copies,
-    // and ?fakes=level34 one without level 35's sound settings, subtitle size and timing; ?fakes=nextup is one at level 40,
-    // whose Continue watching offers the next episode of a show.
-    apiLevel: mode === 'old' ? REQUIRED_API_LEVEL - 1 : mode === 'nowatchlists' ? REQUIRED_API_LEVEL : mode === 'level33' ? WATCHLISTS_API_LEVEL : mode === 'level34' ? LEVEL_34 : mode === 'nextup' ? LEVEL_40 : LEVEL_35,
+    apiLevel: fakeApiLevel(mode),
     setupRequired: mode === 'setup', turnstile: false, casting: false,
   }
   server.route('GET', '/api/server', () => info, { open: true })

@@ -1,10 +1,14 @@
 import type { components } from '../../src/api/schema'
 import { FakeServer, problem } from './server'
 import { sound } from './dialogue'
+import { chosenFormats, defaultFormat, homeTitle, titleRow, typeFirst } from './rowFormats'
+import { fakeApiLevel } from './start'
 
 // Settings' routes for the preview: the account's preferences, each screen's
 // rows and the lists they come from, the shows followed and the signed-in
-// devices. `mode` "savefail" refuses every change to the preferences;
+// devices. From API level 41 (`?fakes=formats`) a row of titles carries the
+// formats it can take and its default, and a save can choose one, which
+// Home's rows are then drawn in. `mode` "savefail" refuses every change to the preferences;
 // "nosettings" doesn't answer for them at all (the not-loaded state);
 // "soundfail" refuses a sound setting's change. A sound setting or size
 // takes a moment to save, so Saving… shows.
@@ -23,24 +27,27 @@ const row = (id: string, title: string, o: Partial<RowLayoutEntry> = {}): RowLay
 const list = (listId: number, title: string, owner: 'me' | 'everyone', o: Partial<RowLayoutEntry> = {}): RowLayoutEntry =>
   row(`list:${listId}`, title, { kind: 'list', listId, owner, ...o })
 
-/** The rows each screen starts with; Home's as the design draws them. */
-function defaults(): Record<string, RowLayoutEntry[]> {
+/**
+ * The rows each screen starts with; Home's as the design draws them, Best
+ * of the 1980s being Home's list row (browse.ts), whose format follows.
+ */
+function defaults(level: number): Record<string, RowLayoutEntry[]> {
   return {
     home: [
       row('continue', 'Continue watching', { style: 'continue' }),
       row('live', 'Live TV', { style: 'live' }),
-      list(11, 'Best of the 1980s', 'everyone'),
-      row('recentlyAddedShows', 'Recently added · TV Shows'),
-      row('recentlyAired', 'Recently aired · Episodes', { style: 'episode', hidden: true, shown: false }),
-      row('recentlyAddedMovies', 'Recently added · Movies'),
-      row('recentlyReleased', 'Recently released · Movies', { style: 'wide' }),
+      list(1, 'Best of the 1980s', 'everyone'),
+      row('recentlyAddedShows', homeTitle(level, 'TV Shows', 'Recently added')),
+      row('recentlyAired', homeTitle(level, 'TV Shows', 'Recently aired', 'Recently aired · Episodes'), { style: 'episode', hidden: true, shown: false }),
+      row('recentlyAddedMovies', homeTitle(level, 'Movies', 'Recently added')),
+      row('recentlyReleased', homeTitle(level, 'Movies', 'Recently released'), { style: 'wide' }),
       list(12, 'Sam’s watchlist', 'me'),
       list(13, 'Festival favourites', 'everyone', { shown: false }),
       list(14, 'Trending this week', 'everyone', { hidden: true, shown: false }),
       list(15, 'Unwatched in 4K', 'me', { hidden: true, shown: false }),
     ],
-    'library-1': [row('continue', 'Continue watching', { style: 'continue' }), row('recentlyAddedMovies', 'Recently added'), row('recentlyReleased', 'Recently released', { style: 'wide' }), list(11, 'Best of the 1980s', 'everyone')],
-    'library-2': [row('continue', 'Continue watching', { style: 'continue' }), row('recentlyAddedShows', 'Recently added'), row('recentlyAired', 'Recently aired', { style: 'episode' })],
+    'library-1': [row('continue', 'Continue watching', { style: 'continue' }), row('recentlyAdded', 'Recently added'), row('recentlyReleased', 'Recently released', { style: 'wide' }), list(1, 'Best of the 1980s', 'everyone')],
+    'library-2': [row('continue', 'Continue watching', { style: 'continue' }), row('recentlyAdded', 'Recently added'), row('recentlyAired', 'Recently aired', { style: 'episode' })],
   }
 }
 
@@ -49,7 +56,7 @@ const mediaList = (id: number, name: string, owner: 'me' | 'everyone', kind: str
 })
 
 const LISTS: MediaList[] = [
-  mediaList(11, 'Best of the 1980s', 'everyone', 'tmdb', 18, 50),
+  mediaList(1, 'Best of the 1980s', 'everyone', 'tmdb', 18, 50),
   mediaList(12, 'Sam’s watchlist', 'me', 'import', 9, 24),
   mediaList(13, 'Festival favourites', 'everyone', 'mdblist', 0, 40),
   mediaList(14, 'Trending this week', 'everyone', 'tmdb', 6, 20),
@@ -84,22 +91,39 @@ export function registerSettings(server: FakeServer, mode: string) {
     return prefs
   })
 
-  const layouts = defaults()
+  const level = fakeApiLevel(mode)
+  const layouts = defaults(level)
   const saved = new Set<string>()
-  server.route('GET', '/api/me/rows/:screen', ({ params }) => layouts[params.screen] ? { screen: params.screen, rows: layouts[params.screen], customized: saved.has(params.screen) } : problem(404, 'no such screen'))
+  const formats = chosenFormats(server)
+  // From level 41 a row of titles says the formats it can take, its default, and the one it is drawn in.
+  const reply = (screen: string) => ({
+    screen, customized: saved.has(screen),
+    rows: !typeFirst(level) ? layouts[screen] : layouts[screen].map((r) => !titleRow(r.style) ? r : { ...r, styles: ['poster', 'wide'], defaultStyle: defaultFormat(r.id), style: formats.get(`${screen}/${r.id}`) ?? defaultFormat(r.id) }),
+  })
+  server.route('GET', '/api/me/rows/:screen', ({ params }) => layouts[params.screen] ? reply(params.screen) : problem(404, 'no such screen'))
   server.route('PUT', '/api/me/rows/:screen', ({ params, body }) => {
     const rows = layouts[params.screen]
     if (!rows) return problem(404, 'no such screen')
-    const placed = (body as { rows: { id: string; hidden?: boolean }[] }).rows
+    const placed = (body as { rows: { id: string; hidden?: boolean; style?: string }[] }).rows
+    // A format the row can't take is refused, as is any format below level 41, where the field is unknown.
+    const refused = placed.find((p) => p.style !== undefined && (!typeFirst(level) || !titleRow(rows.find((r) => r.id === p.id)?.style ?? '') || (p.style !== 'poster' && p.style !== 'wide')))
+    if (refused) return problem(422, `${refused.id} has no format ${refused.style}`)
     const next = placed.flatMap((p) => { const r = rows.find((x) => x.id === p.id); return r ? [{ ...r, hidden: !!p.hidden, shown: !p.hidden && (r.kind !== 'list' || (LISTS.find((l) => `list:${l.id}` === r.id)?.inLibrary ?? 0) > 0) }] : [] })
     layouts[params.screen] = [...next, ...rows.filter((r) => !next.some((n) => n.id === r.id))]
+    // A format equal to the default is kept as no choice; one left out keeps what was chosen.
+    for (const p of placed) {
+      if (p.style === undefined) continue
+      if (p.style === defaultFormat(p.id)) formats.delete(`${params.screen}/${p.id}`)
+      else formats.set(`${params.screen}/${p.id}`, p.style)
+    }
     saved.add(params.screen)
-    return { screen: params.screen, rows: layouts[params.screen], customized: true }
+    return reply(params.screen)
   })
   server.route('DELETE', '/api/me/rows/:screen', ({ params }) => {
-    layouts[params.screen] = defaults()[params.screen] ?? []
+    layouts[params.screen] = defaults(level)[params.screen] ?? []
+    for (const key of [...formats.keys()]) if (key.startsWith(`${params.screen}/`)) formats.delete(key)
     saved.delete(params.screen)
-    return { screen: params.screen, rows: layouts[params.screen], customized: false }
+    return reply(params.screen)
   })
   server.route('GET', '/api/lists', () => ({ items: LISTS }))
 

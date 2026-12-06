@@ -19,6 +19,13 @@ export type CardProps = {
   server?: string
   /** A full address from useMediaUrls().imageUrl (w342 for posters, w780 for wide cards). */
   image?: string
+  /**
+   * `poster`: the image is a poster on a wide card (a title with no
+   * backdrop), drawn at the left at full height over a darkened, blurred
+   * copy of itself, never cropped to the card.
+   */
+  fit?: 'poster'
+
   /** How far through, 0–1: the gold bar along the bottom. */
   progress?: number
   badges?: CardBadge[]
@@ -41,13 +48,23 @@ function Picture({ src }: { src: string }) {
   return <img className="tv-card__img" src={src} alt="" decoding="async" loading="lazy" draggable={false} onError={() => setFailed(true)}/>
 }
 
+/** A poster on a wide card: the poster at the left over a darkened, blurred copy of it; the placeholder when it doesn't load. */
+function PosterOnWide({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return null
+  return <>
+    <img className="tv-card__blur" src={src} alt="" decoding="async" loading="lazy" draggable={false} onError={() => setFailed(true)}/>
+    <span className="tv-card__poster"><img src={src} alt="" decoding="async" loading="lazy" draggable={false}/></span>
+  </>
+}
+
 /**
  * The cards rows and grids are made of: poster (2:3), wide (16:9), episode,
  * continue (with a play mark and progress) and live (a channel). Focus
  * draws the gold ring around the picture and grows it; the title and line
  * under it stay put.
  */
-export function Card({ id, variant, title, subtitle, server, image, progress, badges, done, selected, live, label, onPress, onHold }: CardProps) {
+export function Card({ id, variant, title, subtitle, server, image, fit, progress, badges, done, selected, live, label, onPress, onHold }: CardProps) {
   const ref = useRef<HTMLButtonElement>(null)
   useHold(ref, onHold)
   const tone = placeholderTone(title)
@@ -60,7 +77,7 @@ export function Card({ id, variant, title, subtitle, server, image, progress, ba
         <span className="tv-card__station">{live.name}</span>
       </> : <>
         <span className="tv-card__placeholder" aria-hidden="true"/>
-        {image && <Picture key={image} src={image}/>}
+        {image && (fit === 'poster' && variant !== 'poster' ? <PosterOnWide key={image} src={image}/> : <Picture key={image} src={image}/>)}
       </>}
       {done && <span className="tv-card__done" aria-hidden="true"><Icon name="check"/></span>}
       {!!badges?.length && <span className="tv-card__badges">{badges.map((b) => <span key={b.label} className={`tv-badge${b.tone ? ` tv-badge--${b.tone}` : ''}${b.dot ? ' tv-badge--dot' : ''}`}>{b.label}</span>)}</span>}
