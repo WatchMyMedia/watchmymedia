@@ -126,6 +126,9 @@ func (s *Service) Report(ctx context.Context, p Progress) (db.WatchState, error)
 				return err
 			}
 		}
+		if err := bringBack(ctx, q, p.UserID, p.ItemType, p.ItemIDs); err != nil {
+			return err
+		}
 		return claim(ctx, q, rev, p.UserID, p.ItemType, p.ItemIDs)
 	})
 	if err != nil {
@@ -158,6 +161,9 @@ func (s *Service) MarkWatched(ctx context.Context, userID int64, itemType string
 		if _, err := q.UpsertWatchState(ctx, db.UpsertWatchStateParams{UserID: userID, ItemType: itemType, ItemID: id, Completed: 1}); err != nil {
 			return err
 		}
+		if err := bringBack(ctx, q, userID, itemType, []int64{id}); err != nil {
+			return err
+		}
 		return claim(ctx, q, rev, userID, itemType, []int64{id})
 	})
 	if err == nil {
@@ -185,25 +191,49 @@ func (s *Service) MarkUnwatched(ctx context.Context, userID int64, itemType stri
 // Hide takes an item off the user's Continue watching and keeps its place:
 // the position, the watched mark and the guard stay as they are, so it
 // takes no revision. A progress report on the item, here or from offline,
-// brings it back; an import does not. Nothing happens when the item has no
-// state or is off the row already.
+// brings it back; an import does not. For an episode Continue watching
+// offers as its show's next, one not started after one finished, it takes
+// the show off until the user plays or marks one of the show's episodes
+// here. Nothing happens for any other item with no state, or one off the
+// row already.
 func (s *Service) Hide(ctx context.Context, userID int64, itemType string, id int64) error {
+	now := db.FormatTime(time.Now())
 	n, err := s.q.HideFromContinueWatching(ctx, db.HideFromContinueWatchingParams{
-		HiddenAt: new(db.FormatTime(time.Now())), UserID: userID, ItemType: itemType, ItemID: id,
+		HiddenAt: &now, UserID: userID, ItemType: itemType, ItemID: id,
 	})
+	if err == nil && itemType == Episode {
+		var shows int64
+		shows, err = s.q.HideShowFromContinueWatching(ctx, db.HideShowFromContinueWatchingParams{UserID: userID, HiddenAt: now, EpisodeID: id})
+		n += shows
+	}
 	if err == nil && n > 0 {
 		s.publish(userID, itemType, []int64{id})
 	}
 	return err
 }
 
-// Unhide puts an item Hide took off Continue watching back on it.
+// Unhide puts an item Hide took off Continue watching back on it, or the
+// show Hide took off at that episode.
 func (s *Service) Unhide(ctx context.Context, userID int64, itemType string, id int64) error {
 	n, err := s.q.UnhideFromContinueWatching(ctx, db.UnhideFromContinueWatchingParams{UserID: userID, ItemType: itemType, ItemID: id})
+	if err == nil && itemType == Episode {
+		var shows int64
+		shows, err = s.q.UnhideShowFromContinueWatching(ctx, db.UnhideShowFromContinueWatchingParams{UserID: userID, EpisodeID: id})
+		n += shows
+	}
 	if err == nil && n > 0 {
 		s.publish(userID, itemType, []int64{id})
 	}
 	return err
+}
+
+// bringBack puts the shows of episodes the user played or marked watched
+// here back on their Continue watching, if Hide took them off.
+func bringBack(ctx context.Context, q *db.Queries, userID int64, itemType string, ids []int64) error {
+	if itemType != Episode || len(ids) == 0 {
+		return nil
+	}
+	return q.ClearHiddenShowsForEpisodes(ctx, db.ClearHiddenShowsForEpisodesParams{UserID: userID, EpisodeIds: ids})
 }
 
 // today is the date an episode must have aired by to be marked watched with
@@ -237,6 +267,9 @@ func (s *Service) MarkSeason(ctx context.Context, userID, seasonID int64, watche
 		for _, e := range eps {
 			ids = append(ids, e.ID)
 		}
+		if watched {
+			return bringBack(ctx, q, userID, Episode, ids)
+		}
 		return nil
 	})
 	if err == nil {
@@ -266,8 +299,10 @@ func (s *Service) MarkShow(ctx context.Context, userID, showID int64, watched bo
 		if err != nil {
 			return err
 		}
-		ids, err = q.ListShowEpisodeIDs(ctx, showID)
-		return err
+		if ids, err = q.ListShowEpisodeIDs(ctx, showID); err != nil || !watched {
+			return err
+		}
+		return bringBack(ctx, q, userID, Episode, ids)
 	})
 	if err == nil {
 		s.publish(userID, Episode, ids)

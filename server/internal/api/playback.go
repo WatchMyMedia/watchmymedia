@@ -217,8 +217,12 @@ func addMarkers(ctx context.Context, deps Deps, row db.MediaFile, info *probe.Me
 	var storyEnd int64
 	d.CreditsMs, storyEnd = playback.CreditsAndStoryEnd(d.Segments, info.DurationMs)
 	d.WatchedAtMs = playback.WatchedAt(d.Segments, info.DurationMs)
-	if n, err := deps.Queries.NextEpisodeAfterFile(ctx, row.ID); err == nil && nextEpisodeSeen(ctx, deps, n) {
-		d.NextEpisode = &playback.UpNext{FileID: toInt64(n.FileID), EpisodeID: n.EpisodeID, ShowID: n.ShowID, ShowTitle: n.ShowTitle,
+	n, err := deps.Queries.NextEpisodeAfterFile(ctx, db.NextEpisodeAfterFileParams{FileID: row.ID, Viewer: viewerParam(ctx)})
+	if err != nil {
+		return
+	}
+	if fileID := upNextFile(ctx, deps, n); fileID != 0 {
+		d.NextEpisode = &playback.UpNext{FileID: fileID, EpisodeID: n.EpisodeID, ShowID: n.ShowID, ShowTitle: n.ShowTitle,
 			SeasonNumber: n.SeasonNumber, EpisodeNumber: n.EpisodeNumber, Title: n.Title, StillPath: deref(n.StillPath),
 			RuntimeMin: deref(n.RuntimeMin), SeasonFinale: toInt64(n.SeasonFinale) == 1}
 		if ms := toInt64(n.DurationMs); ms > 0 {
@@ -228,12 +232,19 @@ func addMarkers(ctx context.Context, deps Deps, row db.MediaFile, info *probe.Me
 	}
 }
 
-// nextEpisodeSeen reports whether the viewer may be offered the next
-// episode: one they can see, in a file they may play. Otherwise the play
-// offers none, rather than name an episode that isn't there for them.
-func nextEpisodeSeen(ctx context.Context, deps Deps, n db.NextEpisodeAfterFileRow) bool {
+// upNextFile is the file Up next plays for the next episode: its newest,
+// or for a person with limits the newest they may play. The query skipped
+// the episodes they can't see; 0 offers none.
+func upNextFile(ctx context.Context, deps Deps, n db.NextEpisodeAfterFileRow) int64 {
 	v := access.From(ctx)
-	return !v.Limited() || (v.Episode(n.EpisodeID) && fileSeenByID(ctx, deps, toInt64(n.FileID)))
+	if id := toInt64(n.FileID); id == 0 || v.PresentFile(id) {
+		return id
+	}
+	id, err := playableVersion(ctx, deps, v, "episode", n.EpisodeID)
+	if err != nil {
+		deps.Log.WarnContext(ctx, "could not find a version of the next episode", "episode", n.EpisodeID, "err", err)
+	}
+	return id
 }
 
 // timedFilePlayback starts a file play, timing each step: the log names
