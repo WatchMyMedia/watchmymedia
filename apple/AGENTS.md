@@ -680,10 +680,11 @@ didn't start.
   skips 10 s, so AVKit's own scrubbing (and the thumbnails it draws from an
   I-frame playlist) can't be driven from a test; check it by hand.
 - The fakes have backdrops drawn in code (`FakeBackdrops`, six fictional
-  scenes by title) but no posters, and the fixture has no artwork at all, so
-  poster-driven layout bugs don't show in tests. To check them, make the fakes
-  return poster images on a throwaway simulator and revert that before
-  committing.
+  scenes by title) but no posters, except the one card a row that
+  `-fakesMissingBackdrops` gives a poster and no backdrop, and the fixture
+  has no artwork at all, so poster-driven layout bugs don't show in tests.
+  To check them, make the fakes return poster images on a throwaway
+  simulator and revert that before committing.
 - The fixture's titles are made up and unmatched, so it has no movie or
   episode pages, and no Download button. On your own scratch copy of the
   database, give a file a page by hand: insert a `movies` row and set the

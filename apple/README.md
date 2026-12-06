@@ -495,6 +495,20 @@ rows. Add `-fakesMember` for a member, who can't delete or refresh the
 household's lists, and `-fakesTwoMovieLibraries` for a server with two movie
 libraries, whose Home movie rows have no See all.
 
+`-fakes -fakesRows -fakesRowFormats` puts the fakes' server at level 41: each
+row of titles (Recently added, Recently released, lists and watchlists) is
+drawn as posters or wide cards as chosen in Home rows, and Home's headings
+lead with Movies or TV Shows. On iPhone and iPad each such row has a Posters
+or Wide cards menu beside Hide, which waits for Done; on Apple TV it is a
+chip after Move down, Show as wide cards or Show as posters, saved at once.
+Continue watching, Live TV and the episode rows keep their cards. A wide card
+says what a poster in its row says, with the date on the picture only in
+Recently released (`ScreenRow.wideCardLine`, `wideCardDate`), and a title with
+no backdrop shows its poster, whole, at the card's left over a blurred copy
+of itself (`WideArtwork`). `-fakesMissingBackdrops` leaves the third card of
+each row of titles with only a poster, drawn in code, and the fifth with no
+picture (`-fakesMissingBackdrops 1` from the first card).
+
 ## Several servers
 
 A device stays signed in to up to 12 servers, one person on each, and one of
