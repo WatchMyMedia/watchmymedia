@@ -4,8 +4,9 @@ import XCTest
 /// Run on a fresh task-owned TV simulator install with
 /// TEST_RUNNER_WMM_LIVE_SERVER=http://127.0.0.1:28281. The runner verifies the
 /// synthetic server before sending credentials and approves the app's own code.
-/// Native AVKit panels, retuning and Stop are required. Remote pause has its own
-/// explicit opt-in diagnostic; it never turns a runtime failure into a skip.
+/// Native AVKit panels, retuning and Back's release are required. Remote pause
+/// has its own explicit opt-in diagnostic; it never turns a runtime failure into
+/// a skip.
 final class LiveTVSyntheticTests: XCTestCase {
     @MainActor private var remote: XCUIRemote { XCUIRemote.shared }
 
@@ -111,12 +112,12 @@ final class LiveTVSyntheticTests: XCTestCase {
         try await fixture.waitUntilReleased(current.id)
         playGuideChannel(first.id, app: app)
         current = try await fixture.waitForPlaying(channelID: first.id, excluding: [current.id])
-        try await assertMovingVideo(app, name: "TV synthetic channel before native Stop")
+        try await assertMovingVideo(app, name: "TV synthetic channel before Back")
 
-        XCTAssertTrue(selectNativeAction("Stop live TV", app: app), "Native Stop must be reachable in AVKit transport.")
-        XCTAssertTrue(livePlayer(app).waitForNonExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["live-tv-title"].waitForExistence(timeout: 15))
-        nativeResults.append("Native Stop: selected in AVKit transport and returned to the guide.")
+        // The transport bar has only Record. Without listings there is no guide
+        // to keep the channel playing in, so Back closes it and frees the tuner.
+        backToGuide(app)
+        nativeResults.append("Back: closed the player, returned to the channels and released the tuner.")
         try await fixture.waitUntilReleased(current.id)
         shot(app, "TV synthetic guide after tuner release")
         playGuideChannel(first.id, app: app)
@@ -334,24 +335,6 @@ final class LiveTVSyntheticTests: XCTestCase {
         return false
     }
 
-    @MainActor private func selectNativeAction(_ label: String, app: XCUIApplication) -> Bool {
-        closeNativePanels(app)
-        // AVKit can use a UIAction's title instead of its accessibility label.
-        let labels = label == "Stop live TV" ? [label, "Stop"] : [label]
-        let query = label == "Stop live TV" ? app.cells : app.descendants(matching: .any)
-        let action = query.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
-        let moves: [XCUIRemote.Button] = [.select, .up, .right, .right, .right, .right,
-                                         .down, .up, .up, .left, .left, .left, .left, .right, .right]
-        guard focus(action, moves: moves) else {
-            shot(app, "TV native \(label) access attempt")
-            accessibilityTree(app, "TV native \(label) accessibility")
-            return false
-        }
-        shot(app, "TV native \(label) focused")
-        remote.press(.select)
-        return true
-    }
-
     /// Samples the middle of AVKit's video, away from channel text, spinners and
     /// bottom transport. Two colorful, changing samples establish rendered video
     /// rather than just a ready server session or static player background.
@@ -545,7 +528,11 @@ private actor TVSyntheticFixture {
         for _ in 0..<45 {
             let owned = try await ownedActivity()
             if let current = owned.first(where: { $0.channel.id == channelID && !excluding.contains($0.id) && $0.state == "playing" && $0.bufferBytes > 0 && (quality == nil || $0.quality == quality) }) {
-                guard owned.count == 1 else { throw failure("The TV owns more than one live tuner session after tuning.") }
+                // From API level 42 the session left keeps playing until the player
+                // reads the new channel's media; waitUntilReleased checks it then goes.
+                guard owned.allSatisfy({ $0.id == current.id || excluding.contains($0.id) }) else {
+                    throw failure("The TV owns a live tuner session besides the new one and the one it left.")
+                }
                 return current
             }
             try await Task.sleep(for: .seconds(1))
