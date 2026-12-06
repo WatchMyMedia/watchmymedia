@@ -178,8 +178,7 @@ func (m *Sessions) runSharedViewer(s *session) {
 			m.rewarn()
 		}
 	}()
-	if !m.authorized(s.ctx, s) {
-		m.fail(s, "access_revoked")
+	if !m.startAllowed(s) {
 		return
 	}
 	output, err := m.acquireOutput(s)

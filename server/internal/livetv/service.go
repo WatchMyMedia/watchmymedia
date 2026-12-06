@@ -156,20 +156,46 @@ func flag(b bool) int64 {
 	return 0
 }
 
+// Access is the household's Live TV switch: none, admins or everyone. A
+// read that fails counts as none.
 func (s *Service) Access(ctx context.Context) string {
-	access, err := s.store.Get(ctx, AccessKey, "admins")
-	if err != nil || (access != "admins" && access != "everyone") {
+	access, err := s.readAccess(ctx)
+	if err != nil {
 		return "none"
 	}
 	return access
 }
 
+// readAccess is Access with the read's error, for a check that has to tell
+// the switch turned off from a read that failed.
+func (s *Service) readAccess(ctx context.Context) (string, error) {
+	access, err := s.store.Get(ctx, AccessKey, "admins")
+	if err != nil {
+		return "", err
+	}
+	if access != "admins" && access != "everyone" {
+		return "none", nil
+	}
+	return access, nil
+}
+
 // Allowed reports whether the household's switch lets someone watch Live
 // TV, and, on a request, whether the person's own switch does: an admin can
-// turn it off for one person beside the household's.
+// turn it off for one person beside the household's. A read that fails
+// refuses.
 func (s *Service) Allowed(ctx context.Context, admin bool) bool {
-	household := s.Access(ctx)
-	return (household == "everyone" || (household == "admins" && admin)) && access.From(ctx).LiveTV()
+	ok, err := s.allows(ctx, admin)
+	return err == nil && ok
+}
+
+// allows is Allowed with the read's error: false with no error is the
+// switches' answer, and an error says nothing about them.
+func (s *Service) allows(ctx context.Context, admin bool) (bool, error) {
+	household, err := s.readAccess(ctx)
+	if err != nil {
+		return false, err
+	}
+	return (household == "everyone" || (household == "admins" && admin)) && access.From(ctx).LiveTV(), nil
 }
 func (s *Service) SetAccess(ctx context.Context, access string) error {
 	if access != "none" && access != "admins" && access != "everyone" {
