@@ -239,8 +239,12 @@ type HealthOutput struct {
 // updateRowLayout and updateDefaultRowLayout (left out, the saved style
 // stays), RowLayoutEntry.styles and .defaultStyle, and ScreenRow.style
 // following the choice. Home's built-in titles put what the row holds first
-// (Movies · Recently added), for the bold part of the heading.
-const APILevel = 41
+// (Movies · Recently added), for the bold part of the heading. 42: a Live
+// TV channel change is one request: startLiveTV's replaces names the
+// sign-in's session being left. With a tuner and a conversion free, the old
+// session plays on until the player reads the new one, and
+// LiveTVSessionView.replacing names it meanwhile; otherwise it ends first.
+const APILevel = 42
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

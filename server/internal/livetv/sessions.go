@@ -57,6 +57,7 @@ type SessionView struct {
 	TakeoverTitle         string                   `json:"takeoverTitle,omitempty" required:"false"`
 	TakeoverRecordingID   string                   `json:"takeoverRecordingId,omitempty" required:"false"`
 	TakeoverCanCancel     bool                     `json:"takeoverCanCancel,omitempty" required:"false"`
+	Replacing             string                   `json:"replacing,omitempty" required:"false" doc:"API level 42: after a start that named the session being left in replaces, that session's ID while it keeps playing. It ends when the player first reads this session's media, or shortly after the tune timeout if the player never does; if this session fails, it plays on. Absent when the change ended it first, once it has ended, and on older servers."`
 	ID                    string                   `json:"id"`
 	Channel               Channel                  `json:"channel"`
 	State                 string                   `json:"state" doc:"starting, playing, stopping, stopped or failed. Unknown states are not playable."`
@@ -108,6 +109,12 @@ type session struct {
 	outputAt                          atomic.Int64
 	encoderSpeed                      atomic.Uint64
 	encoderProgressAt                 atomic.Int64
+	// replacing is the session a channel change keeps playing while this
+	// one starts; read is closed when the player first reads this one's
+	// media, and changeRead says it was (StartReplacing).
+	replacing  *session
+	read       chan struct{}
+	changeRead bool
 }
 type SessionOptions struct {
 	FFmpeg, FFprobe, Dir string
@@ -144,7 +151,9 @@ type Sessions struct {
 	outputs    map[string]*sharedLiveOutput
 	closed     bool
 	startOrder uint64
-	wg         sync.WaitGroup
+	// turns lets one change at a time run for each sign-in.
+	turns map[string]*changeTurn
+	wg    sync.WaitGroup
 }
 
 func NewSessions(service *Service, manager *playback.Manager, opts SessionOptions) *Sessions {
@@ -290,6 +299,9 @@ func (m *Sessions) viewLocked(s *session, now time.Time) SessionView {
 		if p.family != nil {
 			v.Adaptive = p.family.offer()
 		}
+	}
+	if s.replacing != nil && playingLocked(s.replacing) {
+		v.Replacing = s.replacing.view.ID
 	}
 	v.PauseRemainingSeconds = int(PauseAllowance.Seconds())
 	if !s.pausedAt.IsZero() {
@@ -560,6 +572,11 @@ func (m *Sessions) Media(ctx context.Context, owner Owner, id, name string) (io.
 		return nil, err
 	}
 	s.view.LastSeenAt = time.Now()
+	if s.read != nil && !s.changeRead {
+		// The player has moved to this channel: a change ends the one left.
+		s.changeRead = true
+		close(s.read)
+	}
 	return &segmentReader{File: f, closed: func() {
 		m.mu.Lock()
 		ended := !output.endedAt.IsZero()

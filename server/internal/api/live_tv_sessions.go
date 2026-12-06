@@ -26,6 +26,7 @@ type LiveTVStartInput struct {
 		Adaptive             bool                `json:"adaptive,omitempty" required:"false" doc:"API level 27: accept experimental adaptive live HLS with Automatic; server opt-in required."`
 		AutoRecovery         bool                `json:"autoRecovery,omitempty" required:"false" doc:"API level 26: explicitly opt into live Automatic recovery; requires quality auto, a profile and shared sources."`
 		InitialThroughputBps int64               `json:"initialThroughputBps,omitempty" required:"false" minimum:"0" doc:"A fresh measured link estimate for the first live output; zero starts at the usual 1080p cap."`
+		Replaces             string              `json:"replaces,omitempty" required:"false" maxLength:"64" doc:"API level 42: the ID of this sign-in's session being left, to change channel in one request instead of stopping it first. When a tuner and a conversion are free the old session plays on until the player reads the new one (the reply's replacing names it); otherwise it ends before the new one starts. Someone else's session, or one that has ended, is ignored. Older servers ignore the field: below API level 42, stop the old session before starting."`
 	}
 }
 type LiveTVSessionOutput struct{ Body livetv.SessionView }
@@ -88,16 +89,17 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 		if in.Body.AutoRecovery && in.Body.Quality != "auto" {
 			return nil, liveError(livetv.ErrQuality)
 		}
-		var v livetv.SessionView
-		if in.Body.Quality == "auto" && in.Body.AutoRecovery {
-			start := deps.LiveSessions.StartAutomatic
-			if deps.AdaptiveHLS && in.Body.Adaptive {
-				start = deps.LiveSessions.StartAdaptive
+		startOne := func() (livetv.SessionView, error) {
+			if in.Body.Quality == "auto" && in.Body.AutoRecovery {
+				start := deps.LiveSessions.StartAutomatic
+				if deps.AdaptiveHLS && in.Body.Adaptive {
+					start = deps.LiveSessions.StartAdaptive
+				}
+				return start(ctx, owner, in.Body.ChannelID, in.Body.RequestID, in.Body.ClientName, in.Body.Profile, in.Body.InitialThroughputBps, remoteUpload(ctx))
 			}
-			v, err = start(ctx, owner, in.Body.ChannelID, in.Body.RequestID, in.Body.ClientName, in.Body.Profile, in.Body.InitialThroughputBps, remoteUpload(ctx))
-		} else {
-			v, err = deps.LiveSessions.StartWithProfile(ctx, owner, in.Body.ChannelID, in.Body.Quality, in.Body.RequestID, in.Body.ClientName, in.Body.Profile)
+			return deps.LiveSessions.StartWithProfile(ctx, owner, in.Body.ChannelID, in.Body.Quality, in.Body.RequestID, in.Body.ClientName, in.Body.Profile)
 		}
+		v, err := deps.LiveSessions.StartReplacing(ctx, owner, in.Body.Replaces, in.Body.RequestID, startOne)
 		u, _ := currentUser(ctx)
 		takeoverCanCancel(ctx, deps.Recordings, u, &v)
 		return &LiveTVSessionOutput{Body: v}, liveError(err)

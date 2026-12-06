@@ -7362,6 +7362,8 @@ export interface components {
             renditionBitrate?: number;
             /** Format: int64 */
             renditionHeight?: number;
+            /** @description API level 42: after a start that named the session being left in replaces, that session's ID while it keeps playing. It ends when the player first reads this session's media, or shortly after the tune timeout if the player never does; if this session fails, it plays on. Absent when the change ended it first, once it has ended, and on older servers. */
+            replacing?: string;
             /** Format: date-time */
             startedAt: string;
             /** @description starting, playing, stopping, stopped or failed. Unknown states are not playable. */
@@ -7435,6 +7437,8 @@ export interface components {
              * @enum {string}
              */
             quality?: "auto" | "1080" | "720" | "480" | "360";
+            /** @description API level 42: the ID of this sign-in's session being left, to change channel in one request instead of stopping it first. When a tuner and a conversion are free the old session plays on until the player reads the new one (the reply's replacing names it); otherwise it ends before the new one starts. Someone else's session, or one that has ended, is ignored. Older servers ignore the field: below API level 42, stop the old session before starting. */
+            replaces?: string;
             /** @description Retry with the same ID to retrieve the same session for two minutes after it ends; use a new ID for a deliberate retry or channel change. */
             requestId: string;
         };
