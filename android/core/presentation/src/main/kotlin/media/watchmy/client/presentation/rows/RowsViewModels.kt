@@ -20,6 +20,7 @@ import media.watchmy.client.model.RequestRepository
 import media.watchmy.client.model.RowLayout
 import media.watchmy.client.model.RowLayoutEntry
 import media.watchmy.client.model.RowScreens
+import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.RowsChange
 import media.watchmy.client.model.RowsRepository
 import media.watchmy.client.model.ScreenRow
@@ -36,6 +37,7 @@ import media.watchmy.client.model.movedFrom
 import media.watchmy.client.model.placements
 import media.watchmy.client.model.watchTarget
 import media.watchmy.client.model.withHidden
+import media.watchmy.client.model.withStyle
 import media.watchmy.client.model.withWatched
 import media.watchmy.client.presentation.Freshness
 import media.watchmy.client.presentation.Latest
@@ -137,9 +139,10 @@ class LibraryRowsViewModel(private val library: LibraryRepository, private val r
 /**
  * Edit Home, Settings › Home rows and a library's Edit rows:
  * the screen's rows in
- * order, moved up and down (or dragged), hidden and shown, and Add a row
- * from the hidden ones. [screenName] ("Home", "Movies") is how the notes
- * name the screen.
+ * order, moved up and down (or dragged), hidden and shown, each row of
+ * titles as posters or wide cards (from a server that offers formats), and
+ * Add a row from the hidden ones. [screenName] ("Home", "Movies") is how
+ * the notes name the screen.
  *
  * On phones and tablets the changes wait for Done, which saves them once,
  * and Close leaves without saving. With [autosave] (the TV's Settings ›
@@ -171,12 +174,21 @@ class RowLayoutViewModel(
         /** Add a row's groups. */
         val addGroups: List<AddRowGroup> get() = addRowGroups(entries, lists)
 
+        /** Some row's format can be chosen (the server offers formats): the editor says so, and so does Reset. */
+        val formats: Boolean get() = entries.any { it.formatChoosable }
+
         fun listFor(entry: RowLayoutEntry): MediaList? = entry.listId?.let { id -> lists.firstOrNull { it.id == id } }
     }
 
     sealed interface Event {
         /** Saved (or nothing to save): the editor closes. */
         data object Done : Event
+    }
+
+    companion object {
+        /** What a reset that worked says: "Home is back to the rows and formats everyone starts with.", without formats where none can be chosen. */
+        fun resetDone(screenName: String, formats: Boolean): String =
+            "$screenName is back to the rows ${if (formats) "and formats " else ""}everyone starts with."
     }
 
     private val _state = MutableStateFlow(State())
@@ -208,6 +220,9 @@ class RowLayoutViewModel(
     fun moveDown(id: String) = change { it.moved(id, 1) }
 
     fun hide(id: String) = change { it.withHidden(id, true) }
+
+    /** Posters or Wide cards for a row of titles; a row whose format can't be chosen stays as it is. */
+    fun setStyle(id: String, style: RowStyle) = change { it.withStyle(id, style.wire) }
 
     /** Show, from the row's Show or its menu: back where it was, and said so. */
     fun show(id: String) {
@@ -245,7 +260,12 @@ class RowLayoutViewModel(
         loads.launch {
             _state.update { it.copy(saving = true) }
             attempt { rows.resetLayout(screen) }
-                .onSuccess { layout -> _state.update { it.ready(layout).copy(saving = false, message = "$screenName is back to the rows everyone starts with.") } }
+                .onSuccess { layout ->
+                    _state.update {
+                        val reset = it.ready(layout)
+                        reset.copy(saving = false, message = resetDone(screenName, reset.formats))
+                    }
+                }
                 .onFailure { e -> _state.update { it.copy(saving = false, message = errorMessage(e)) } }
         }
     }

@@ -114,12 +114,14 @@ internal class RealLibraryRepository(
      */
     override suspend fun arrangedHome(): HomeData {
         if (!features().rows) return home()
-        return signed { base, client -> browse(base, client).getHome(arranged = true, emptyRows = true, nextUp = nextUp()) }.toModel(arranged = true)
+        val typeFirst = features().rowFormats
+        return signed { base, client -> browse(base, client).getHome(arranged = true, emptyRows = true, nextUp = nextUp()) }.toModel(arranged = true, typeFirst = typeFirst)
     }
 
     override suspend fun libraryRows(libraryId: Long): List<ScreenRow> {
         if (!features().rows) return emptyList()
-        return signed { base, client -> browse(base, client).getLibraryRows(libraryId, arranged = true) }.rows.toRows()
+        val typeFirst = features().rowFormats
+        return signed { base, client -> browse(base, client).getLibraryRows(libraryId, arranged = true) }.rows.toRows(typeFirst = typeFirst)
     }
 
     override suspend fun continueWatching(): List<ContinueItem> =

@@ -15,6 +15,7 @@ import media.watchmy.client.fake.LivingRoom
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.MediaType
 import media.watchmy.client.model.ROWS_API_LEVEL
+import media.watchmy.client.model.ROW_FORMATS_API_LEVEL
 import media.watchmy.client.model.RequestableState
 import media.watchmy.client.model.RowIds
 import media.watchmy.client.model.RowLayout
@@ -23,7 +24,9 @@ import media.watchmy.client.model.RowScreens
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.RowsChange
 import media.watchmy.client.model.RowsRepository
+import media.watchmy.client.model.category
 import media.watchmy.client.model.continueRow
+import media.watchmy.client.model.editorLine
 import media.watchmy.client.presentation.Load
 import media.watchmy.client.presentation.MainDispatcherRule
 import media.watchmy.client.presentation.home.HomeViewModel
@@ -137,6 +140,61 @@ class RowsViewModelsTest {
         assertFalse(editor.state.value.customized)
         assertEquals("Home is back to the rows everyone starts with.", editor.state.value.message)
         assertEquals(RowIds.CONTINUE, editor.state.value.entries.first().id)
+    }
+
+    @Test
+    fun `from level 41 a row of titles can be turned to wide cards and back, and Home draws it so`() = runTest(main.dispatcher) {
+        at(ROW_FORMATS_API_LEVEL)
+        val saves = mutableListOf<List<RowPlacement>>()
+        val rows = object : RowsRepository by services.rows {
+            override suspend fun saveLayout(screen: String, rows: List<RowPlacement>): RowLayout = services.rows.saveLayout(screen, rows).also { saves += rows }
+        }
+        val editor = RowLayoutViewModel(rows, RowScreens.HOME)
+        advanceUntilIdle()
+        val state = editor.state.value
+        assertTrue(state.formats)
+        val movies = state.entries.first { it.id == RowIds.RECENTLY_ADDED_MOVIES }
+        assertTrue(movies.formatChoosable)
+        assertEquals("Built in · Posters", movies.editorLine())
+        assertEquals("Built in · Wide cards", state.entries.first { it.id == RowIds.RECENTLY_RELEASED }.editorLine())
+        assertFalse(state.entries.first { it.id == RowIds.CONTINUE }.formatChoosable)
+
+        editor.setStyle(RowIds.CONTINUE, RowStyle.Wide)
+        assertFalse("a row that isn't of titles keeps its style", editor.state.value.dirty)
+        editor.setStyle(RowIds.RECENTLY_ADDED_MOVIES, RowStyle.Wide)
+        assertTrue(editor.state.value.dirty)
+        editor.done()
+        advanceUntilIdle()
+        assertEquals("wide", saves.single().first { it.id == RowIds.RECENTLY_ADDED_MOVIES }.style)
+        assertNull(saves.single().first { it.id == RowIds.CONTINUE }.style)
+        assertEquals("wide", editor.state.value.entries.first { it.id == RowIds.RECENTLY_ADDED_MOVIES }.style)
+
+        val home = HomeViewModel(services.library, services.auth, services.rows)
+        advanceUntilIdle()
+        val row = home.state.value.home!!.rows!!.first { it.id == RowIds.RECENTLY_ADDED_MOVIES }
+        assertEquals(RowStyle.Wide, row.style)
+        assertEquals("Movies · Recently added", row.title)
+        assertEquals("Recently added", row.category())
+
+        editor.reset()
+        advanceUntilIdle()
+        assertEquals("Home is back to the rows and formats everyone starts with.", editor.state.value.message)
+        assertEquals("poster", editor.state.value.entries.first { it.id == RowIds.RECENTLY_ADDED_MOVIES }.style)
+    }
+
+    @Test
+    fun `below level 41 no row offers a format`() = runTest(main.dispatcher) {
+        at(ROW_FORMATS_API_LEVEL - 1)
+        val editor = RowLayoutViewModel(services.rows, RowScreens.HOME)
+        advanceUntilIdle()
+        assertFalse(editor.state.value.formats)
+        assertTrue(editor.state.value.entries.none { it.formatChoosable })
+        editor.setStyle(RowIds.RECENTLY_ADDED_MOVIES, RowStyle.Wide)
+        assertFalse(editor.state.value.dirty)
+        assertEquals("Built in", editor.state.value.entries.first { it.id == RowIds.RECENTLY_ADDED_MOVIES }.editorLine())
+        editor.reset()
+        advanceUntilIdle()
+        assertEquals("Home is back to the rows everyone starts with.", editor.state.value.message)
     }
 
     @Test

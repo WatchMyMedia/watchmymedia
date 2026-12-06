@@ -35,9 +35,11 @@ import media.watchmy.client.core.api.models.ScreenRowLink as ApiScreenRowLink
  * know may leave one empty) unless [keepEmpty]. Home keeps its empty rows:
  * one empty on this server is filled from the other servers' Homes, so they
  * are merged first, and the screens draw only rows with something in them
- * (`drawn`). The Live TV row has no items: the app fills it.
+ * (`drawn`). The Live TV row has no items: the app fills it. [typeFirst]:
+ * the server is at [media.watchmy.client.model.ROW_FORMATS_API_LEVEL], whose
+ * built-in titles put what the row holds first.
  */
-internal fun ApiScreenRow.toModel(keepEmpty: Boolean = false): ScreenRow? {
+internal fun ApiScreenRow.toModel(keepEmpty: Boolean = false, typeFirst: Boolean = false): ScreenRow? {
     val style = RowStyle.of(style) ?: return null
     val row = ScreenRow(
         id = id,
@@ -50,12 +52,13 @@ internal fun ApiScreenRow.toModel(keepEmpty: Boolean = false): ScreenRow? {
         seeAll = seeAll?.toModel(),
         source = source?.takeIf { it.name.isNotBlank() }?.let { RowSource(it.kind, it.name, it.url?.takeIf { u -> u.isNotBlank() }) },
         listId = listId?.takeIf { it > 0 } ?: id.removePrefix("list:").takeIf { id.startsWith("list:") }?.toLongOrNull(),
+        typeFirst = typeFirst,
     )
     return row.takeIf { keepEmpty || it.hasContent }
 }
 
 /** The rows this app draws, in the server's order; with [keepEmpty], the empty ones too ([toModel]). */
-internal fun List<ApiScreenRow>?.toRows(keepEmpty: Boolean = false): List<ScreenRow> = orEmpty().mapNotNull { it.toModel(keepEmpty) }
+internal fun List<ApiScreenRow>?.toRows(keepEmpty: Boolean = false, typeFirst: Boolean = false): List<ScreenRow> = orEmpty().mapNotNull { it.toModel(keepEmpty, typeFirst) }
 
 /** See all's target; null for a kind this app doesn't know, or one missing its ID. */
 internal fun ApiScreenRowLink.toModel(): RowLink? = when (kind) {
@@ -94,7 +97,11 @@ private fun ownerOf(value: String?): ListOwner? = when (value) {
     else -> null
 }
 
-internal fun ApiRowLayoutEntry.toModel() = RowLayoutEntry(
+/**
+ * [formats]: the server is at [media.watchmy.client.model.ROW_FORMATS_API_LEVEL],
+ * so the formats it offers for the row can be chosen; below it none are.
+ */
+internal fun ApiRowLayoutEntry.toModel(formats: Boolean = false) = RowLayoutEntry(
     id = id,
     title = title,
     style = style,
@@ -108,9 +115,11 @@ internal fun ApiRowLayoutEntry.toModel() = RowLayoutEntry(
     note = note?.takeIf { it.isNotBlank() },
     listId = listId?.takeIf { it > 0 },
     owner = ownerOf(owner),
+    styles = if (formats) styles.orEmpty().filter { it.isNotBlank() }.distinct() else emptyList(),
+    defaultStyle = defaultStyle?.takeIf { formats && it.isNotBlank() },
 )
 
-internal fun ApiRowLayout.toModel() = RowLayout(screen, rows.map { it.toModel() }, customized)
+internal fun ApiRowLayout.toModel(formats: Boolean = false) = RowLayout(screen, rows.map { it.toModel(formats) }, customized)
 
 internal fun ApiMediaList.toModel() = MediaList(
     id = id,

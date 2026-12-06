@@ -39,6 +39,15 @@ const val VIEWING_LIMITS_API_LEVEL = 38
 const val NEXT_UP_API_LEVEL = 40
 
 /**
+ * The level that brought a format for each row of titles, posters or wide
+ * cards, which each person chooses in Edit rows and an admin chooses for the
+ * household, and Home's built-in titles with what the row holds first
+ * ("Movies · Recently added", where older servers send "Recently added ·
+ * Movies").
+ */
+const val ROW_FORMATS_API_LEVEL = 41
+
+/**
  * What a server at API [level] offers, by name, so a check says what it gates
  * rather than a number. The levels are the
  * server's (`APILevel` in server/internal/api/system.go, whose comment says
@@ -158,4 +167,11 @@ value class ServerFeatures(val level: Int) {
 
     /** 40: Continue watching offers the next episode of each show being watched (`nextUp`). */
     val nextUp: Boolean get() = level >= NEXT_UP_API_LEVEL
+
+    /**
+     * 41: a row of titles is drawn as posters or wide cards, as chosen in Edit
+     * rows (`RowLayoutEntry.styles`, `RowPlacement.style`), and Home's built-in
+     * titles put what the row holds first.
+     */
+    val rowFormats: Boolean get() = level >= ROW_FORMATS_API_LEVEL
 }

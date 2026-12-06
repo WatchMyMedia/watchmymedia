@@ -7,12 +7,18 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import media.watchmy.client.model.AUTO_API_LEVEL
+import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.DELETE_API_LEVEL
 import media.watchmy.client.model.PASSKEYS_API_LEVEL
 import media.watchmy.client.model.PlayRequest
 import media.watchmy.client.model.RELATED_API_LEVEL
 import media.watchmy.client.model.REQUESTS_API_LEVEL
+import media.watchmy.client.model.ROW_FORMATS_API_LEVEL
 import media.watchmy.client.model.RelatedRowIds
+import media.watchmy.client.model.RowIds
+import media.watchmy.client.model.RowPlacement
+import media.watchmy.client.model.RowScreens
+import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.RequestOptions
 import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.model.TRAILERS_API_LEVEL
@@ -157,6 +163,36 @@ class FakeLevelsTest {
         at(RELATED_API_LEVEL)
         assertEquals(listOf(RelatedRowIds.COLLECTION, RelatedRowIds.SIMILAR), services.library.movieRelated(500).map { it.id })
         assertEquals(listOf(RelatedRowIds.SIMILAR), services.library.showRelated(100).map { it.id })
+    }
+
+    @Test
+    fun `from the row formats' level a row of titles is posters or wide cards, saved as the server saves them`() = runBlocking {
+        at(ROW_FORMATS_API_LEVEL - 1)
+        assertTrue(services.rows.layout(RowScreens.HOME).rows.none { it.styles.isNotEmpty() })
+        assertEquals("Recently added · Movies", services.library.arrangedHome().rows!!.first { it.id == RowIds.RECENTLY_ADDED_MOVIES }.title)
+
+        at(ROW_FORMATS_API_LEVEL)
+        val layout = services.rows.layout(RowScreens.HOME).rows
+        val movies = layout.first { it.id == RowIds.RECENTLY_ADDED_MOVIES }
+        assertEquals(listOf("poster", "wide"), movies.styles)
+        assertEquals("poster", movies.defaultStyle)
+        assertEquals("wide", layout.first { it.id == RowIds.RECENTLY_RELEASED }.defaultStyle)
+        assertTrue(layout.first { it.id == RowIds.CONTINUE }.styles.isEmpty())
+
+        val placed = layout.map { RowPlacement(it.id, it.hidden) }
+        val refused = runCatching { services.rows.saveLayout(RowScreens.HOME, placed.map { if (it.id == RowIds.CONTINUE) it.copy(style = "wide") else it }) }
+        assertEquals(422, (refused.exceptionOrNull() as? ApiException)?.status)
+
+        services.rows.saveLayout(RowScreens.HOME, placed.map { if (it.id == RowIds.RECENTLY_ADDED_MOVIES) it.copy(style = "wide") else it })
+        services.rows.saveLayout(RowScreens.HOME, placed)
+        assertEquals("a row sent without a style keeps the saved one", "wide", services.rows.layout(RowScreens.HOME).rows.first { it.id == RowIds.RECENTLY_ADDED_MOVIES }.style)
+        val home = services.library.arrangedHome().rows!!
+        assertEquals(RowStyle.Wide, home.first { it.id == RowIds.RECENTLY_ADDED_MOVIES }.style)
+        assertEquals("Movies · Recently added", home.first { it.id == RowIds.RECENTLY_ADDED_MOVIES }.title)
+        assertTrue(home.all { it.typeFirst })
+
+        services.rows.resetLayout(RowScreens.HOME)
+        assertEquals("poster", services.rows.layout(RowScreens.HOME).rows.first { it.id == RowIds.RECENTLY_ADDED_MOVIES }.style)
     }
 
     @Test
