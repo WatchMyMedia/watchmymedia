@@ -11,8 +11,8 @@ import media.watchmy.client.model.playRequest
 /**
  * [library] as a TV's screens use it, keeping the launcher's Watch Next row
  * in step with the server: each Home load (at start, Try again, and after
- * every watch.changed, which Home reloads on) brings the row's partway
- * entries in line with the server's Continue watching, and a mark takes
+ * every watch.changed, which Home reloads on) brings the row's entries in
+ * line with the server's Continue watching, partway, next and new, and a mark takes
  * the item's entries off at once. [now] dates entries the row didn't have,
  * newest first. Each Home load also fills the app's preview channel
  * ([channel], Recently added) on the launcher.
@@ -50,7 +50,7 @@ class WatchNextLibrary(
 
     private fun WatchNext.syncWith(items: List<ContinueItem>) {
         val at = now()
-        sync(items.mapIndexed { i, item -> item.toEntry(engagedAtMs = at - i) })
+        sync(items.mapIndexed { i, item -> item.toEntry(engagedAtMs = at - i) }, offersNext = library.features().nextUp)
     }
 
     override suspend fun setWatched(kind: ContinueItem.Kind, id: Long, watched: Boolean) {
@@ -94,6 +94,8 @@ internal fun ContinueItem.toEntry(engagedAtMs: Long): WatchNextEntry {
         positionMs = positionMs,
         durationMs = durationMs,
         engagedAtMs = engagedAtMs,
+        next = next,
+        isNew = isNew,
         itemId = if (movie) movieId else episodeId,
         showId = showId,
         season = season,
