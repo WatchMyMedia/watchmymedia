@@ -490,6 +490,19 @@ func TestMDBListKeyAndLists(t *testing.T) {
 	if res := e.asMember(http.MethodPost, "/api/lists", `{"name":"Gone","mediaType":"all","screen":"home","source":{"kind":"mdblist","ref":"critic/gone"}}`, nil); res.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("a list MDBList doesn't have = %d", res.StatusCode)
 	}
+	// MDBList stops taking the key: the next fetch says so on the list and
+	// in Settings, and a key MDBList takes clears it.
+	e.mdb.SetKey("renewed-key")
+	var failed MediaList
+	e.asMember(http.MethodPost, fmt.Sprintf("/api/lists/%d/refresh", l.ID), "", &failed)
+	e.admin(http.MethodGet, "/api/settings", "", &s)
+	if failed.Error != "MDBList refused the key" || failed.Entries != 3 || !s.ListsMDBListKeyRefused {
+		t.Errorf("a refused key: list error %q, %d entries, settings refused %v", failed.Error, failed.Entries, s.ListsMDBListKeyRefused)
+	}
+	e.admin(http.MethodPut, "/api/settings", `{"listsMdblistKey":"renewed-key"}`, &s)
+	if !s.ListsMDBListConfigured || s.ListsMDBListKeyRefused {
+		t.Errorf("a new key: configured %v, refused %v", s.ListsMDBListConfigured, s.ListsMDBListKeyRefused)
+	}
 	e.admin(http.MethodPut, "/api/settings", `{"listsMdblistKey":""}`, &s)
 	if s.ListsMDBListConfigured {
 		t.Error("the key wasn't cleared")

@@ -15027,6 +15027,10 @@
             "description": "Last four characters of the stored MDBList key.",
             "type": "string"
           },
+          "listsMdblistKeyRefused": {
+            "description": "MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers.",
+            "type": "boolean"
+          },
           "remoteAdmin": {
             "$ref": "#/components/schemas/RemoteAdminSettings"
           },

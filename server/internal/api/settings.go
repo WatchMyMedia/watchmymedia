@@ -70,6 +70,7 @@ type Settings struct {
 	// MDBList's key for lists: write-only, like the TMDB key.
 	ListsMDBListConfigured bool   `json:"listsMdblistConfigured" required:"false" doc:"An MDBList key is stored, so lists can come from MDBList (API level 22)."`
 	ListsMDBListKeyHint    string `json:"listsMdblistKeyHint,omitempty" required:"false" doc:"Last four characters of the stored MDBList key."`
+	ListsMDBListKeyRefused bool   `json:"listsMdblistKeyRefused,omitempty" required:"false" doc:"MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers."`
 }
 
 // SubtitlesUpdate changes online subtitles. Username and password go
@@ -756,6 +757,7 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 			if len(key) >= 4 {
 				s.ListsMDBListKeyHint = "…" + key[len(key)-4:]
 			}
+			s.ListsMDBListKeyRefused = deps.Lists.MDBList().Refused()
 		}
 	}
 	s.Cast = CastSettings{Enabled: deps.Cast.Enabled, AppID: deps.Cast.AppID, URL: deps.Cast.URL,
