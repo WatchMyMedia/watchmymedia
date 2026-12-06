@@ -539,3 +539,44 @@ public func liveNoListingsAccessibilityLabel(_ channel: LiveChannel) -> String {
 public func liveTunerReleasesIn(seconds: Int) -> String {
     "Tuner releases in \(seconds / 60):\(String(format: "%02d", seconds % 60))"
 }
+
+// MARK: - Keep watching: Channels, the small picture and the full picture
+
+/// "then Night Ferry at 9:00": what follows, after a channel's time left.
+public func liveThenLine(_ next: LiveProgramme, clock: LiveClock = .device) -> String {
+    "then \(next.title) at \(clock.shortTime(next.start))"
+}
+
+/// A channel's line in Channels: "48 min left · then Night Ferry at 9:00",
+/// or just the time left when nothing follows in the listings.
+public func liveChannelLine(_ channel: LiveChannel, now: Date, clock: LiveClock = .device) -> String? {
+    guard let programme = channel.programme(at: now) else { return nil }
+    let left = liveTimeLeft(programme, now: now)
+    guard let next = channel.programme(after: now) else { return left }
+    return "\(left) · \(liveThenLine(next, clock: clock))"
+}
+
+/// Under Last channel: "7.1 LKSD · Conference Football", or the channel alone.
+public func liveLastChannelLine(_ channel: LiveChannel, now: Date) -> String {
+    let name = "\(channel.number) \(channel.name)"
+    guard let programme = channel.programme(at: now) else { return name }
+    return "\(name) · \(programme.title)"
+}
+
+/// The small picture's label: "4.1 NFLD · Valley Bake-Off · 18 min left".
+public func livePlayingLine(_ channel: LiveChannel, now: Date) -> String {
+    let name = "\(channel.number) \(channel.name)"
+    guard let programme = channel.programme(at: now) else { return name }
+    return "\(name) · \(programme.title) · \(liveTimeLeft(programme, now: now))"
+}
+
+/// What a screen reader says for the small picture, one stop:
+/// "Playing: 4.1 NFLD, Valley Bake-Off. Full screen".
+public func livePlayingAccessibilityLabel(_ channel: LiveChannel, now: Date) -> String {
+    let name = "\(channel.number) \(channel.name)"
+    let what = channel.programme(at: now).map { "\(name), \($0.title)" } ?? name
+    return "Playing: \(what). \(liveFullScreenTitle)"
+}
+
+/// Back to the whole picture from the small one.
+public let liveFullScreenTitle = "Full screen"

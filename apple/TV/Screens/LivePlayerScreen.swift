@@ -8,16 +8,19 @@ import WMMModel
 import WMMUI
 
 /// The live player: the system's transport bar at the live edge with
-/// Record, Channel down and Channel up as its buttons, Channels and Quality
-/// as its tabs, and a banner after every channel change saying it is live,
-/// what is on, how long is left and what is next. Nothing about the stream
-/// is on the picture. Page Up and Page Down change channel with the banner
-/// at once; Back leaves for the guide, on this channel. A channel that
-/// can't play says why in a sheet, the most useful thing to do first.
+/// Record as its button, Channels and Quality as its tabs, and a banner
+/// after every channel change saying it is live, what is on, how long is
+/// left and what is next. Nothing about the stream is on the picture.
+/// Channels leads with Last channel, Go to channel and Guide; the channel
+/// and Page keys open it on the channel after or before, and tune nothing.
+/// The guide opens over the picture, which keeps playing. Back closes one
+/// layer at a time, stays on the old channel while a change tunes, then
+/// leaves: for the Live TV tab's guide, the channel still playing, or for
+/// where the person came from, and the channel stops. A channel that can't
+/// play says why in a sheet, the most useful thing to do first.
 struct LivePlayerScreen: View {
     let request: LivePlayRequest
-    @Environment(AppServices.self) private var services
-    @Environment(Navigator.self) private var navigator
+    @Environment(LiveWatch.self) private var watch
     @Environment(LiveRecordingsStore.self) private var recordings
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: TVLivePlayerModel?
@@ -25,33 +28,25 @@ struct LivePlayerScreen: View {
     var body: some View {
         ZStack {
             Color.black
-            if let model { TVLivePlayerContent(model: model) }
+            if let model, !model.live.isDisposed { TVLivePlayerContent(model: model) }
         }
         .ignoresSafeArea()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("live-player-screen")
-        .onAppear {
-            guard model == nil, let factory = services.livePlayback else { return }
-            let model = TVLivePlayerModel(request: request, repository: services.liveTV, controller: factory.make(),
-                                          recordings: recordings, onExit: { navigator.closePlayer() })
+        // The channel is Live TV's; this full picture of it is the screen's.
+        .onChange(of: watch.model.map(ObjectIdentifier.init), initial: true) { _, _ in
+            guard let live = watch.model, model?.live !== live else { return }
+            model?.dispose()
+            let model = TVLivePlayerModel(live: live, recordings: recordings)
             self.model = model
-            model.start()
-            TVLiveWatching.shared.watched(request.channel)
+            TVLiveWatching.shared.watched(live.state.channel ?? request.channel)
             #if DEBUG
-            if let fake = model.controller as? FakeLivePlaybackController {
-                let args = ProcessInfo.processInfo.arguments
-                if args.contains("-liveStillWatching") { fake.showStillWatching() }
-                if args.contains("-livePauseExpired") { fake.showStopped(reason: "pause_expired") }
-                if args.contains("-liveBusy") { fake.showError(reason: "tuners_busy") }
-                if args.contains("-liveNoSignal") { fake.showError(reason: "no_signal") }
-                if args.contains("-liveTakeover") { fake.showTakeover() }
-                if args.contains("-liveTakenOver") { fake.showStopped(reason: "recording") }
-                if args.contains("-liveAutoLow") { fake.setAutomaticStep(.p480) }
-            }
+            Task { await TVLiveLaunchArguments.apply(to: live) }
             #endif
         }
         .onChange(of: model?.state.channel?.id) { _, _ in TVLiveWatching.shared.watched(model?.state.channel) }
         .onDisappear {
+            // Only the full picture goes: Live TV says whether the channel stops.
             model?.dispose()
             TVLiveWatching.shared.playerClosed()
         }
@@ -61,6 +56,36 @@ struct LivePlayerScreen: View {
         }
     }
 }
+
+#if DEBUG
+/// Screenshots and UI tests: the fakes' states, once for each channel kept.
+@MainActor
+enum TVLiveLaunchArguments {
+    private static weak var applied: LivePlayerModel?
+
+    static func apply(to model: LivePlayerModel) async {
+        guard applied !== model, let fake = model.controller as? FakeLivePlaybackController else { return }
+        applied = model
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-liveStillWatching") { fake.showStillWatching() }
+        if args.contains("-livePauseExpired") { fake.showStopped(reason: "pause_expired") }
+        if args.contains("-liveBusy") { fake.showError(reason: "tuners_busy") }
+        if args.contains("-liveNoSignal") { fake.showError(reason: "no_signal") }
+        if args.contains("-liveTakeover") { fake.showTakeover() }
+        if args.contains("-liveTakenOver") { fake.showStopped(reason: "recording") }
+        if args.contains("-liveAutoLow") { fake.setAutomaticStep(.p480) }
+        if args.contains("-liveGuide") { model.guideOpen = true }
+        // A change held while it tunes, and one that fails: to the channel after.
+        let changing = args.contains("-liveChanging"), failing = args.contains("-liveFailedChange")
+        guard changing || failing else { return }
+        fake.holdsChanges = true
+        for _ in 0..<50 where model.channels.count < 2 { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let next = model.channel(steppedBy: 1) else { return }
+        model.switchChannel(next)
+        if failing { fake.failChange(reason: "no_signal", backPlaying: true) }
+    }
+}
+#endif
 
 private enum LivePanel: String, CaseIterable { case channels, quality
     var title: String { self == .channels ? "Channels" : "Quality" }
@@ -76,6 +101,7 @@ private struct TVLivePlayerContent: View {
     @Environment(LiveExtrasStore.self) private var extras
     @Environment(LiveRecordingsStore.self) private var recordings
     @Environment(Navigator.self) private var navigator
+    @Environment(AppServices.self) private var services
 
     init(model: TVLivePlayerModel) {
         self.model = model
@@ -95,9 +121,16 @@ private struct TVLivePlayerContent: View {
             // AVKit closes its own info panel first; only bubbled commands reach the app.
             .onExitCommand {
                 if previewPanel != nil { previewPanel = nil; return }
+                // A failed change: Back does what its first row does, back to the old channel.
+                if model.state.failedChange != nil { model.live.backFromFailedChange(); return }
                 if problem != nil { backToGuide(); return }
                 if model.back(bannerShowing: banner != nil) == .closeBanner { closedBanner = banner?.id }
             }
+            // A channel or Page key: Channels, on the channel after or before. Nothing tunes.
+            .onChange(of: model.channelsAsked) { _, asked in if asked != nil { previewPanel = .channels } }
+            .onChange(of: previewPanel) { _, panel in if panel == nil { model.channelsAsked = nil } }
+            // Guide, from Channels' tile: the panel gives way to it.
+            .onChange(of: model.guideOpen) { _, open in if open { previewPanel = nil } }
             .onPlayPauseCommand { model.playPause() }
             .tvLiveSheet(item: Binding(get: { model.clash }, set: { model.clash = $0 })) { found in
                 TVLiveRecordingClashView(clash: found) { kept in
@@ -109,7 +142,8 @@ private struct TVLivePlayerContent: View {
 
     /// What the channel can't do, in the viewer's words; nil while it plays.
     private var problem: TVLiveProblem? {
-        TVLiveProblem(state: model.state, recordingNow: recordings.page(.now)?.items ?? [], otherChannels: model.changesChannel)
+        TVLiveProblem(state: model.state, recordingNow: recordings.page(.now)?.items ?? [], otherChannels: model.changesChannel,
+                      channels: model.channels)
     }
 
     private var content: some View {
@@ -122,7 +156,12 @@ private struct TVLivePlayerContent: View {
                     behavior: .live(model, extras: extras, recordings: recordings),
                     overlay: LiveVideoOverlay(model: model, standIn: model.controller.player == nil)
                 )
-                    .disabled(!model.videoTakesInput || previewPanel != nil || model.goTo != nil)
+                    .disabled(!model.videoTakesInput || previewPanel != nil || model.goTo != nil || model.guideOpen || problem != nil)
+            }
+            // The guide over the picture: a layer of the player, the channel still playing.
+            if model.guideOpen && model.videoTakesInput {
+                TVLiveGuideScreen(repository: services.liveTV, extras: extras, overPicture: true)
+                    .transition(.opacity)
             }
             if let problem, previewPanel == nil {
                 problemSheet(problem)
@@ -178,6 +217,7 @@ private struct TVLivePlayerContent: View {
             if model.overlay == nil { LiveChannelKeysLayer(model: model) }
         }
         .animation(.easeOut(duration: 0.3), value: banner)
+        .animation(.easeOut(duration: 0.25), value: model.guideOpen)
         .messagePill(Binding(get: { model.clash == nil ? recordings.message : nil }, set: { recordings.message = $0 }))
         // No tuner free: what is recording now, to offer from its start.
         .task(id: model.state.stopReason) {
@@ -220,6 +260,8 @@ private struct TVLivePlayerContent: View {
         case .tryAgain: "live-retry"
         case .otherChannels: "live-other-channels"
         case .backToGuide: "live-back"
+        case .backToChannel: "live-back-to-channel"
+        case .tryChange: "live-try-change"
         }
     }
 
@@ -235,9 +277,14 @@ private struct TVLivePlayerContent: View {
         case .tryAgain:
             model.retry()
         case .otherChannels:
+            if model.state.failedChange != nil { model.live.channelsFromFailedChange() }
             previewPanel = .channels
         case .backToGuide:
             backToGuide()
+        case .backToChannel:
+            model.live.backFromFailedChange()
+        case .tryChange:
+            model.live.tryFailedChangeAgain()
         }
     }
 
@@ -251,9 +298,10 @@ private struct TVLivePlayerContent: View {
     }
 }
 
-/// Over the picture: the banner for a few seconds after a channel change,
-/// and with the transport bar; a spinner while tuning; Automatic's note when
-/// it changes quality.
+/// Over the picture: the banner for five seconds after a channel change,
+/// and with the transport bar; while a change tunes, the old picture dimmed
+/// with what it still is, the new channel's banner and Back's Stay; a
+/// spinner while tuning; Automatic's note when it changes quality.
 private struct LiveVideoOverlay: View {
     let model: TVLivePlayerModel
     let standIn: Bool
@@ -261,16 +309,27 @@ private struct LiveVideoOverlay: View {
 
     var body: some View {
         let state = model.state
+        let changing = state.changingFrom != nil
         ZStack {
             if standIn {
                 Artwork(url: nil, seed: state.channel?.name ?? "Live TV", maxPixel: 1920)
                     .overlay(.black.opacity(0.45))
             }
-            if banner || model.transportBarVisible || standIn || state.status == .paused {
+            if changing { Color.black.opacity(0.4) }
+            if banner || changing || model.transportBarVisible || standIn || state.status == .paused {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
-                    TVLiveBanner(channel: model.listedChannel ?? state.channel, now: context.date, state: state, barUp: model.transportBarVisible)
+                    TVLiveBanner(channel: model.listedChannel ?? state.channel, now: context.date, state: state, barUp: model.transportBarVisible,
+                                 hint: changing ? state.changingFrom.map { "Back · Stay on \($0.number) \($0.name)" } : model.transportBarVisible ? nil : "Swipe down · Channels and Guide")
                 }
                 .transition(.opacity)
+            }
+            if let still = state.stillShowing {
+                Text(still).font(.tv(.caption1, .semibold))
+                    .padding(.horizontal, 24).padding(.vertical, 12)
+                    .background(Color(hex: 0x18181B).opacity(0.85), in: Capsule())
+                    .padding(.top, TVLayout.safeTop).padding(.leading, TVLayout.gutter)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .accessibilityIdentifier("live-still-showing")
             }
             if state.status == .tuning || state.status == .buffering {
                 TVSpinner()
@@ -288,7 +347,7 @@ private struct LiveVideoOverlay: View {
         .task(id: model.listings) { if model.listings { await model.live.followSchedule() } }
         .task(id: state.channel?.id) {
             banner = true
-            guard (try? await Task.sleep(for: .seconds(6))) != nil else { return }
+            guard (try? await Task.sleep(for: .seconds(5))) != nil else { return }
             banner = false
         }
         .allowsHitTesting(false)
@@ -303,12 +362,14 @@ private struct TVLiveBanner: View {
     let now: Date
     let state: LivePlayerState
     let barUp: Bool
+    /// What the remote does from here: Swipe down for Channels and Guide, or Back's Stay during a change.
+    var hint: String?
 
     var body: some View {
         let programme = channel?.programme(at: now)
         let name = channel.map { "\($0.number) \($0.name)" } ?? "Live TV"
         VStack(alignment: .leading, spacing: 12) {
-            TVKicker(text: "\(status) · \(name)", color: Palette.text, live: state.status != .paused && state.status != .tuning)
+            TVKicker(text: "\(status) · \(name)", color: Palette.text, live: state.status != .paused && state.status != .tuning && state.changingFrom == nil)
             Text(programme?.title ?? channel?.name ?? "Live TV")
                 .font(.tv(.title3)).lineLimit(1)
                 .accessibilityIdentifier("live-player-title")
@@ -325,6 +386,10 @@ private struct TVLiveBanner: View {
                 Text("Paused · \(liveTunerReleasesIn(seconds: state.pauseRemainingSeconds))")
                     .font(.tv(.body, .semibold)).foregroundStyle(Palette.gold)
             }
+            if let hint {
+                Text(hint).font(.tv(.caption2)).foregroundStyle(Palette.muted).padding(.top, 4)
+                    .accessibilityIdentifier("live-banner-hint")
+            }
         }
         .frame(maxWidth: 1200, alignment: .leading)
         .padding(.horizontal, TVLayout.gutter)
@@ -338,7 +403,8 @@ private struct TVLiveBanner: View {
 
     /// "Live", "Behind live", "Paused" or "Tuning".
     private var status: String {
-        switch state.status {
+        if state.changingFrom != nil { return "Tuning" }
+        return switch state.status {
         case .tuning: "Tuning"
         case .paused: "Paused"
         default: state.isAtLiveEdge ? "Live" : "Behind live"
@@ -347,10 +413,10 @@ private struct TVLiveBanner: View {
 }
 
 /// Live TV on the shared ``SystemPlayer``: AVKit keeps its familiar
-/// transport, but seeking and file skips are off; Record, Channel down and
-/// Channel up are its transport bar's buttons and Go live its contextual
-/// action, Page Up, Page Down and the 123 key change channel, Channels and
-/// Quality are its tabs, and picture in picture stays on.
+/// transport, but seeking and file skips are off; Record is its transport
+/// bar's button and Go live its contextual action, Page Up and Page Down
+/// open Channels on the channel after or before, the 123 key opens Go to
+/// channel, Channels and Quality are its tabs, and picture in picture stays on.
 private extension SystemPlayerBehavior where Action == TVLivePlayerAction {
     @MainActor static func live(_ model: TVLivePlayerModel, extras: LiveExtrasStore, recordings: LiveRecordingsStore) -> Self {
         Self(
@@ -379,7 +445,7 @@ private extension SystemPlayerBehavior where Action == TVLivePlayerAction {
         )
     }
 
-    /// Page Up and Page Down change channel; the 123 key (tvOS 18.1) opens Go to channel.
+    /// Page Up and Page Down open Channels (tuning nothing); the 123 key (tvOS 18.1) opens Go to channel.
     @MainActor private static func livePresses(_ model: TVLivePlayerModel) -> [UIPress.PressType: @MainActor () -> Void] {
         var presses: [UIPress.PressType: @MainActor () -> Void] = [
             .pageUp: { [weak model] in model?.pageUp() },
@@ -403,9 +469,12 @@ private final class LiveOptionsController: UIHostingController<LiveOptions> {
     @MainActor required dynamic init?(coder: NSCoder) { fatalError("not used") }
 }
 
-/// The Channels and Quality tabs. Channels opens on the channel being
-/// watched, with Last channel and Go to channel to its left and the others
-/// to its right; Don't record it comes first while a recording is about to
+/// The Channels and Quality tabs. Channels has three tiles in a column at
+/// its left, Last channel, Go to channel and Guide, then a card for each
+/// channel. It opens on Last channel when there is one (so Down then a
+/// click goes back to the channel before), else on the channel being
+/// watched, or on the channel a channel or Page key asked for. Moving focus
+/// tunes nothing. Don't record it comes first while a recording is about to
 /// take the tuner, and a reminder due now comes first among the channels.
 private struct LiveOptions: View {
     let model: TVLivePlayerModel
@@ -434,7 +503,8 @@ private struct LiveOptions: View {
     private var initialFocus: String? {
         guard panel == .channels else { return model.state.quality.rawValue }
         if model.cancellableTakeover != nil { return "takeover" }
-        return due?.channel.id ?? model.state.channel?.id
+        if let asked = model.channelsAsked { return asked.channelID }
+        return due?.channel.id ?? model.channelsInitialFocus()
     }
 
     var body: some View {
@@ -511,63 +581,80 @@ private struct LiveOptions: View {
         .frame(maxWidth: .infinity).focusSection()
     }
 
-    /// Last channel and Go to channel, then the channels from the one being watched.
+    /// The tiles, Last channel, Go to channel and Guide, in a column; then
+    /// the channels, in a row that scrolls.
     private func channelCards(_ due: (reminder: LiveReminder, channel: LiveChannel)?, now: Date) -> some View {
-        ScrollViewReader { reader in
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: TVLayout.cardSpacing) {
-                    ForEach(model.channelsPanelActions(now: now)) { action in
-                        Button { model.perform(action.kind) } label: {
-                            LiveTile(title: action.kind == .lastChannel ? (action.channel ?? action.title) : action.title,
-                                     line: action.kind == .lastChannel ? action.title : action.subtitle ?? "",
-                                     lineFirst: action.kind == .lastChannel)
-                        }
-                        .buttonStyle(TVLiveCardButtonStyle())
-                        .focused($focus, equals: action.kind.rawValue)
-                        .accessibilityLabel(action.accessibilityLabel)
-                        .accessibilityIdentifier("live-\(action.kind.rawValue)")
+        HStack(alignment: .top, spacing: TVLayout.cardSpacing) {
+            VStack(spacing: 14) {
+                ForEach(model.channelsPanelActions(now: now)) { action in
+                    Button { model.perform(action.kind) } label: {
+                        LiveTile(title: action.kind == .lastChannel ? (action.channel ?? action.title) : action.title,
+                                 line: action.kind == .lastChannel ? action.title : action.subtitle ?? "",
+                                 lineFirst: action.kind == .lastChannel)
                     }
-                    ForEach(channels) { channel in
-                        Group {
-                            if model.listings {
-                                Button { model.switchChannel(channel) } label: {
-                                    let reminder = due?.channel.id == channel.id ? due?.reminder : nil
-                                    TVLiveOnNowCard(channel: channel, now: now, watching: channel.id == model.state.channel?.id, width: TVCardWidth.wide,
-                                                    reminder: reminder, reminderProgramme: reminder.flatMap(extras.programme(for:)))
+                    .buttonStyle(TVLiveCardButtonStyle())
+                    .focused($focus, equals: action.kind.rawValue)
+                    .accessibilityLabel(action.accessibilityLabel)
+                    .accessibilityValue(action.subtitle ?? "")
+                    .accessibilityIdentifier("live-\(action.kind.rawValue)")
+                }
+            }
+            .frame(width: LiveTile.width)
+            .padding(.vertical, 12)
+            .focusSection()
+            ScrollViewReader { reader in
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: TVLayout.cardSpacing) {
+                        ForEach(channels) { channel in
+                            Group {
+                                if model.listings {
+                                    Button { model.switchChannel(channel) } label: {
+                                        let reminder = due?.channel.id == channel.id ? due?.reminder : nil
+                                        TVLiveOnNowCard(channel: channel, now: now, watching: channel.id == model.state.channel?.id, width: TVCardWidth.wide,
+                                                        reminder: reminder, reminderProgramme: reminder.flatMap(extras.programme(for:)))
+                                    }
+                                    .buttonStyle(TVLiveCardButtonStyle())
+                                } else {
+                                    Button { model.switchChannel(channel) } label: {
+                                        TVLiveChannelCard(channel: channel)
+                                            .overlay(alignment: .topTrailing) {
+                                                if channel.id == model.state.channel?.id { TVBadge("Watching", style: .gold).padding(12) }
+                                            }
+                                    }
+                                    .buttonStyle(TVLiveCardButtonStyle())
                                 }
-                                .buttonStyle(TVLiveCardButtonStyle())
-                            } else {
-                                Button { model.switchChannel(channel) } label: {
-                                    TVLiveChannelCard(channel: channel)
-                                        .overlay(alignment: .topTrailing) {
-                                            if channel.id == model.state.channel?.id { TVBadge("Watching", style: .gold).padding(12) }
-                                        }
-                                }
-                                .buttonStyle(TVLiveCardButtonStyle())
                             }
+                            .focused($focus, equals: channel.id)
+                            .disabled(!channel.available)
+                            .id(channel.id)
+                            .accessibilityIdentifier("live-channel-option-\(channel.id)")
                         }
-                        .focused($focus, equals: channel.id)
-                        .disabled(!channel.available)
-                        .id(channel.id)
-                        .accessibilityIdentifier("live-channel-option-\(channel.id)")
+                    }
+                    .padding(.vertical, 24)
+                }
+                .contentMargins(.horizontal, 8, for: .scrollContent)
+                .scrollClipDisabled()
+                .scrollIndicators(.hidden)
+                .focusSection()
+                // The channel asked for, or the one being watched, in sight.
+                .onAppear {
+                    if let id = model.channelsAsked?.channelID ?? model.state.channel?.id, (channels.firstIndex { $0.id == id } ?? 0) > 0 {
+                        reader.scrollTo(id, anchor: .center)
                     }
                 }
-                .padding(.vertical, 24)
-            }
-            .contentMargins(.horizontal, 8, for: .scrollContent)
-            .scrollClipDisabled()
-            .scrollIndicators(.hidden)
-            .focusSection()
-            // The channel being watched in sight with Last channel and Go to channel left of it, where the list allows.
-            .onAppear {
-                if let id = model.state.channel?.id, (channels.firstIndex { $0.id == id } ?? 0) > 1 { reader.scrollTo(id, anchor: .center) }
+                .onChange(of: model.channelsAsked) { _, asked in
+                    guard let asked else { return }
+                    reader.scrollTo(asked.channelID, anchor: .center)
+                    focus = asked.channelID
+                }
             }
         }
     }
 }
 
-/// A tile in Channels before the channels: Last channel over the channel it
-/// goes back to, or Go to channel over "By its number".
+/// A tile in Channels' column before the channels: Last channel over the
+/// channel it goes back to, Go to channel over "By its number", or Guide
+/// over "4.1 keeps playing".
 private struct LiveTile: View {
     let title: String
     let line: String
@@ -575,17 +662,19 @@ private struct LiveTile: View {
     var lineFirst = false
     @Environment(\.isFocused) private var focused
 
+    static let width: CGFloat = 420
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if lineFirst { lineText }
-            Text(title).font(.tv(.callout)).foregroundStyle(focused ? Palette.ground : Palette.text).lineLimit(2)
+            Text(title).font(.tv(.callout)).foregroundStyle(focused ? Palette.ground : Palette.text).lineLimit(1)
             if !lineFirst { lineText }
         }
         .padding(.horizontal, 28)
-        .frame(width: TVCardWidth.wide, height: 180, alignment: .leading)
+        .frame(width: Self.width, height: 104, alignment: .leading)
         .background(focused ? Palette.text : Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
         .overlay { if !focused { RoundedRectangle(cornerRadius: 14).strokeBorder(Color(hex: 0x34343A), lineWidth: 2) } }
-        .focusLift(focused, scale: 1.08)
+        .focusLift(focused, scale: 1.04)
     }
 
     private var lineText: some View {

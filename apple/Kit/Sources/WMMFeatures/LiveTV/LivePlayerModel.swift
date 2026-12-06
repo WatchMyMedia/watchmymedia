@@ -2,12 +2,16 @@ import Foundation
 import Observation
 import WMMModel
 
-/// The iPhone and iPad Live TV player's state around a
-/// ``LivePlaybackController``: the channel steps, leaving, the background and
-/// Picture in Picture, and whether the controls show. They hide by
-/// themselves as the film player's do (``ControlsAutoHide``, 3 s after the
-/// last input), while the channel plays or buffers, with Channels and the
-/// Quality menu closed and nothing over the video.
+/// The Live TV player's state around a ``LivePlaybackController``: picking
+/// channels, Last channel, a change and one that fails, leaving, the
+/// background and Picture in Picture, and whether the controls show. They
+/// hide by themselves as the film player's do (``ControlsAutoHide``, 3 s
+/// after the last input), while the channel plays or buffers, with Channels,
+/// the guide and the Quality menu closed and nothing over the video.
+///
+/// Nothing steps to the next channel: a channel changes only when the person
+/// picks one (a list, the guide, Last channel, Go to channel). The keys that
+/// stepped open Channels on the channel before or after instead.
 @MainActor @Observable
 public final class LivePlayerModel {
     public let controller: any LivePlaybackController
@@ -16,15 +20,22 @@ public final class LivePlayerModel {
     /// Whether the controls show, and when they hide by themselves.
     public let controls: ControlsAutoHide
     /// The channel list beside the video (landscape) is open: the controls stay.
-    public var channelsOpen = false { didSet { if channelsOpen != oldValue { controls.refresh() } } }
+    public var channelsOpen = false { didSet { if channelsOpen != oldValue { if !channelsOpen { channelsFocus = nil }; controls.refresh() } } }
+    /// The channel the list opens on, when a key asked for the one before
+    /// or after; nil opens it on Last channel, else the channel watched.
+    public private(set) var channelsFocus: String?
+    /// The guide over the picture (an iPhone on its side, Apple TV): the controls stay.
+    public var guideOpen = false { didSet { if guideOpen != oldValue { controls.refresh() } } }
+    /// Upright on iPhone: what shows under the pinned picture.
+    public var lowerPanel: LiveLowerPanel = .channels
     /// The Quality menu is open: the controls stay, or the menu would lose its button.
     public var qualityMenuOpen = false { didSet { if qualityMenuOpen != oldValue { controls.refresh() } } }
     public private(set) var pictureInPictureActive = false
 
     /// Whether the controls may hide by themselves: while the channel plays
     /// or buffers, with nothing open over it.
-    public static func autoHides(status: LivePlayerStatus, stillWatching: Bool, channelsOpen: Bool, menuOpen: Bool, pictureInPicture: Bool) -> Bool {
-        (status == .playing || status == .buffering) && !stillWatching && !channelsOpen && !menuOpen && !pictureInPicture
+    public static func autoHides(status: LivePlayerStatus, stillWatching: Bool, channelsOpen: Bool, menuOpen: Bool, pictureInPicture: Bool, guideOpen: Bool = false) -> Bool {
+        (status == .playing || status == .buffering) && !stillWatching && !channelsOpen && !menuOpen && !pictureInPicture && !guideOpen
     }
 
     public var showsControls: Bool { controls.visible && !pictureInPictureActive }
@@ -38,6 +49,7 @@ public final class LivePlayerModel {
     }
     public func followSchedule() async { await LiveSchedule.follow(repository) }
     @ObservationIgnored private let repository: any LiveTVRepository
+    @ObservationIgnored private let lastChannels: LastChannelStore
     @ObservationIgnored private var request: LivePlayRequest
     @ObservationIgnored private var started = false
     @ObservationIgnored private var disposed = false
@@ -48,25 +60,30 @@ public final class LivePlayerModel {
     @ObservationIgnored private var lastStillWatching = false
 
     /// `now` is a monotonic clock in ms and `sleep` waits; tests pass their own.
+    /// `lastChannels` keeps Last channel on the device.
     public init(
         request: LivePlayRequest, repository: any LiveTVRepository, controller: any LivePlaybackController,
+        lastChannels: LastChannelStore = .inMemory(),
         onExit: (@MainActor () -> Void)? = nil,
         now: @escaping @MainActor () -> Int = { Int(ProcessInfo.processInfo.systemUptime * 1000) },
         sleep: (@MainActor (Duration) async throws -> Void)? = nil
     ) {
         self.request = request; self.repository = repository; self.controller = controller; self.onExit = onExit
+        self.lastChannels = lastChannels
         let sleep = sleep ?? { try await Task.sleep(for: $0) }
         self.sleep = sleep
         controls = ControlsAutoHide(now: now, sleep: sleep)
         controls.allows = { [weak self] in
             guard let self else { return false }
             let s = self.controller.state
-            return Self.autoHides(status: s.status, stillWatching: s.askStillWatching, channelsOpen: self.channelsOpen, menuOpen: self.qualityMenuOpen, pictureInPicture: self.pictureInPictureActive)
+            return Self.autoHides(status: s.status, stillWatching: s.askStillWatching, channelsOpen: self.channelsOpen, menuOpen: self.qualityMenuOpen,
+                                  pictureInPicture: self.pictureInPictureActive, guideOpen: self.guideOpen)
         }
     }
     public func start() {
         guard !started, !disposed else { return }
         started = true; controller.start(request)
+        lastChannels.watched(request.channel)
         controls.noteInput()
         observeState()
     }
@@ -89,29 +106,44 @@ public final class LivePlayerModel {
     public func goLive() { input(); controller.goLive() }
     public func selectQuality(_ quality: LiveQuality) { input(); controller.selectQuality(quality) }
     public func answerStillWatching(keepWatching: Bool) { input(); controller.answerStillWatching(keepWatching: keepWatching) }
-    public func toggleChannels() { input(); channelsOpen.toggle() }
+    public func toggleChannels() { input(); guideOpen = false; channelsOpen.toggle() }
+    public func toggleGuide() { input(); channelsOpen = false; guideOpen.toggle() }
+
+    /// Opens Channels, on the channel `delta` from the one playing (1 the
+    /// one after, −1 the one before) when a key asked for it.
+    public func openChannels(near delta: Int? = nil) {
+        input()
+        guideOpen = false
+        channelsOpen = true
+        channelsFocus = delta.flatMap { channel(steppedBy: $0)?.id }
+    }
 
     /// A key on a hardware keyboard: space plays or pauses (or answers Still
-    /// watching), up and down change channel as the chevrons do, Escape
-    /// closes Channels or leaves. Live TV has no seeking, so left and right
-    /// do nothing. False for a key it doesn't take now.
+    /// watching), up and down open Channels on the channel before or after
+    /// (they never tune), Escape closes what is open, stays on the old
+    /// channel during a change, or leaves. Live TV has no seeking, so left
+    /// and right do nothing. False for a key it doesn't take now.
     @discardableResult
     public func handle(_ key: PlayerKey) -> Bool {
         let s = state
         let stopped = s.status == .stopped || s.status == .error
         switch key {
         case .escape:
-            if channelsOpen { input(); channelsOpen = false } else { close() }
+            if channelsOpen { input(); channelsOpen = false }
+            else if guideOpen { input(); guideOpen = false }
+            else if s.changingFrom != nil { stay() }
+            else { close() }
         case .space where s.askStillWatching:
             answerStillWatching(keepWatching: true)
-        case .space where !stopped:
+        case .space where !stopped && s.changingFrom == nil:
             togglePlayPause()
             showControls()
+        // The list runs in channel order, the lowest at the top: up is the one before.
         case .up where !stopped:
-            nextChannel()
+            openChannels(near: -1)
             showControls()
         case .down where !stopped:
-            previousChannel()
+            openChannels(near: 1)
             showControls()
         default:
             return false
@@ -144,36 +176,85 @@ public final class LivePlayerModel {
         lastStillWatching = s.askStillWatching
         controls.refresh()
     }
+    /// Changes to `channel`, picked in a list, the guide or Go to channel,
+    /// and closes the list. The channel playing (or still on screen during
+    /// a change) is only closed to.
     public func switchChannel(_ channel: LiveChannel) {
         guard !disposed, channel.available else { return }
-        if channel.id != request.channel.id { lastChannel = request.channel }
         input()
-        request = LivePlayRequest(channel: channel, quality: state.quality)
+        channelsOpen = false; guideOpen = false
+        if state.failedChange != nil { controller.dismissFailedChange() }
+        let s = state
+        let playing = s.status != .stopped && s.status != .error && s.channel?.id == channel.id
+        guard !playing else { return }
+        if s.changingFrom?.id == channel.id { stay(); return }
+        request = LivePlayRequest(channel: channel, quality: s.quality)
+        lastChannels.watched(channel)
         controller.start(request)
     }
-    /// The channel watched before this one, for a remote's Last key:
-    /// set by every switch, from a list, a guide
-    /// or Ch− and Ch+. Nil until the first switch.
-    public private(set) var lastChannel: LiveChannel?
+    /// The channel watched before this one, kept on the device: first in
+    /// Channels and a remote's Last key. Nil when there is none.
+    public var lastChannel: LiveChannel? {
+        lastChannels.last(playing: state.channel?.id ?? request.channel.id, in: channels)
+    }
     /// Back to ``lastChannel``, as the channel list has it now; pressed
     /// again, back to the one before. Nothing when there is none or it
     /// can't be watched now.
     public func switchToLastChannel() {
         guard let last = lastChannel else { return }
-        switchChannel(channels.first { $0.id == last.id } ?? last)
+        switchChannel(last)
     }
-    public func previousChannel() { step(-1) }
-    public func nextChannel() { step(1) }
-    /// Where Ch+ (1) or Ch− (−1) goes from the channel playing (``LiveChannelStep``); nil when nowhere.
+    /// The channel `delta` from the one playing (1 after, −1 before, in
+    /// list order, wrapping) for Channels to open on (``LiveChannelStep``); nil when none.
     public func channel(steppedBy delta: Int) -> LiveChannel? {
         LiveChannelStep.neighbour(of: state.channel?.id ?? request.channel.id, in: channels, by: delta)
     }
-    private func step(_ delta: Int) {
-        guard let target = channel(steppedBy: delta) else { return }
-        switchChannel(target)
+    /// During a change: stays on the channel still on screen.
+    public func stay() {
+        guard !disposed, let from = state.changingFrom else { return }
+        input()
+        // The channel not changed to is Last channel now.
+        if let target = state.channel { lastChannels.watched(target) }
+        request = LivePlayRequest(channel: from, quality: state.quality)
+        controller.stay()
+    }
+    /// A change that didn't play (``LivePlayerState/failedChange``): its
+    /// message offers the channel before first, then Channels, then trying again.
+    public var failedChange: LiveFailedChange? { state.failedChange }
+    /// Back to the channel before: where it played on that only closes the message.
+    public func backFromFailedChange() {
+        guard let failed = state.failedChange else { return }
+        input()
+        if failed.backPlaying {
+            request = LivePlayRequest(channel: failed.back, quality: state.quality)
+            lastChannels.watched(failed.channel)
+            controller.dismissFailedChange()
+        } else {
+            switchChannel(channels.first { $0.id == failed.back.id } ?? failed.back)
+        }
+    }
+    /// Channels, from a failed change's message.
+    public func channelsFromFailedChange() {
+        controller.dismissFailedChange()
+        openChannels()
+    }
+    /// The failed channel again.
+    public func tryFailedChangeAgain() {
+        guard let failed = state.failedChange else { return }
+        switchChannel(channels.first { $0.id == failed.channel.id } ?? failed.channel)
     }
     public func retry() { guard !disposed else { return }; controller.start(LivePlayRequest(channel: request.channel, quality: state.quality)) }
-    public func close() { guard !disposed else { return }; dispose(); onExit?() }
+    /// Set by what keeps the model past the full picture (``LiveWatch``):
+    /// leaving the full picture asks it, and it decides whether the channel stops.
+    public var onLeave: (@MainActor () -> Void)?
+    /// Leaves the full picture: where nothing keeps the channel, it stops.
+    public func close() {
+        guard !disposed else { return }
+        if let onLeave { onLeave(); return }
+        dispose(); onExit?()
+    }
+    /// Stopped for good: the channel's tuner is given back.
+    public var isDisposed: Bool { disposed }
     public func dispose() {
         guard !disposed else { return }
         disposed = true; backgroundTask?.cancel(); backgroundTask = nil
@@ -215,5 +296,16 @@ public final class LivePlayerModel {
             controller.stop()
         }
         controls.refresh()
+    }
+}
+
+/// Upright on iPhone, under the pinned picture: Channels or the guide.
+public enum LiveLowerPanel: String, Hashable, Sendable, CaseIterable {
+    case channels, guide
+    public var title: String {
+        switch self {
+        case .channels: "Channels"
+        case .guide: "Guide"
+        }
     }
 }

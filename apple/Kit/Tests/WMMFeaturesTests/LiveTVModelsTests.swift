@@ -30,17 +30,19 @@ struct LiveTVModelsTests {
         await model.refresh()
         #expect(model.unavailableMessage?.contains("refresh the tuner") == true)
     }
-    @Test func previousAndNextWrapAndSkipUnavailableChannels() async throws {
+    @Test func theNeighbourChannelsListWrapAndSkipUnavailableOnes() async throws {
         FakeLatency.duration = .zero
         let repository = FakeLiveTVRepository()
         repository.availableChannels[1].available = false
         try await repository.refresh()
         let controller = FakeLivePlaybackController()
         let model = LivePlayerModel(request: .init(channel: repository.channels[0]), repository: repository, controller: controller)
-        model.start(); model.nextChannel()
-        #expect(model.state.channel?.id == repository.channels[2].id)
-        model.previousChannel(); model.previousChannel()
-        #expect(model.state.channel?.id == repository.channels.last?.id)
+        model.start()
+        model.openChannels(near: 1)
+        #expect(model.channelsFocus == repository.channels[2].id)
+        model.openChannels(near: -1)
+        #expect(model.channelsFocus == repository.channels.last?.id)
+        #expect(model.state.channel?.id == repository.channels[0].id, "opening Channels tunes nothing")
         model.dispose()
     }
     @Test func switchingPreservesChosenFixedQuality() async throws {
@@ -48,7 +50,7 @@ struct LiveTVModelsTests {
         let repository = FakeLiveTVRepository(); try await repository.refresh()
         let controller = FakeLivePlaybackController()
         let model = LivePlayerModel(request: .init(channel: repository.channels[0]), repository: repository, controller: controller)
-        model.start(); controller.selectQuality(.p480); model.nextChannel()
+        model.start(); controller.selectQuality(.p480); model.switchChannel(repository.channels[1])
         #expect(model.state.quality == .p480)
         model.dispose()
     }

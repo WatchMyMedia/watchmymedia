@@ -4,7 +4,7 @@ import WMMFakes
 import WMMModel
 @testable import WMMFeatures
 
-/// Which channel Ch−, Ch+ and Page Up and Down go to, and Go to channel's
+/// Which channel the channel keys and Page Up and Down open Channels on, and Go to channel's
 /// keypad.
 @MainActor
 @Suite struct LiveChannelKeysTests {

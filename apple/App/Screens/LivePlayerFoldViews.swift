@@ -202,9 +202,9 @@ private struct LiveNowLines: View {
     }
 }
 
-/// Channel down, the button between (Go live, Pause, Play, or Watch live once
-/// stopped: ``LiveFoldMiddle``) and Channel up, as chevrons; on the book's page
-/// Record follows them.
+/// Go live, Pause, Play, or Watch live once stopped (``LiveFoldMiddle``);
+/// on the book's page Record follows it. Channels are picked in the list
+/// beside the picture, so there are no channel buttons.
 private struct LiveFoldButtons: View {
     let model: LivePlayerModel
     let record: Bool
@@ -214,9 +214,6 @@ private struct LiveFoldButtons: View {
         let middle = LiveFoldMiddle.of(status: state.status, atLiveEdge: state.isAtLiveEdge)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: record ? 8 : 10) {
-                Button { model.previousChannel() } label: { Image(symbol: .channelDown) }
-                    .buttonStyle(LiveFoldButtonStyle())
-                    .iconOnly("Channel down", symbol: .channelDown)
                 Button {
                     switch middle {
                     case .goLive: model.goLive()
@@ -228,9 +225,6 @@ private struct LiveFoldButtons: View {
                 }
                 .buttonStyle(LiveFoldButtonStyle(live: middle != .play && middle != .pause))
                 .accessibilityIdentifier("live-play-pause")
-                Button { model.nextChannel() } label: { Image(symbol: .channelUp) }
-                    .buttonStyle(LiveFoldButtonStyle())
-                    .iconOnly("Channel up", symbol: .channelUp)
                 if record {
                     LiveRecordButton(model: model, square: true)
                 }

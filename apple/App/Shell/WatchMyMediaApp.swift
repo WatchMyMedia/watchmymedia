@@ -25,6 +25,9 @@ struct WatchMyMediaApp: App {
     /// Servers, the switcher: one for the app, since Home, Settings, Search,
     /// Downloads and links all switch.
     @State private var servers: ServersModel
+    /// The channel being watched, kept for as long as the person is in Live
+    /// TV: the full picture and the iPad guide's small one draw it.
+    @State private var live: LiveWatch
 
     init() {
         // Launch to Home's first content, and MetricKit's reports for Copy diagnostics.
@@ -49,7 +52,13 @@ struct WatchMyMediaApp: App {
         _watchlists = State(initialValue: WatchlistStore(repository: services.watchlists, sleep: Self.watchlistBannerSleep))
         _newEpisodes = State(initialValue: newEpisodes)
         BackgroundSync.register(services, newEpisodes: newEpisodes)
-        _cast = State(initialValue: CastServicesFactory.make(services: services, arguments: ProcessInfo.processInfo.arguments))
+        let cast = CastServicesFactory.make(services: services, arguments: ProcessInfo.processInfo.arguments)
+        _cast = State(initialValue: cast)
+        // The root sets whether its guide keeps the channel playing, by the window's width.
+        let live = LiveWatch(services: services, navigator: navigator, keepsPlayingInGuide: false)
+        // A channel asked for while casting plays on the TV; the full picture can still start it here.
+        live.playsElsewhere = { cast.connected }
+        _live = State(initialValue: live)
         _extras = State(initialValue: LiveExtrasStore(repository: services.liveTV))
         _recordings = State(initialValue: LiveRecordingsStore(repository: services.liveTV))
     }
@@ -63,6 +72,7 @@ struct WatchMyMediaApp: App {
                 .environment(navigator)
                 .environment(extras)
                 .environment(recordings)
+                .environment(live)
                 .environment(NotificationRouter.shared)
                 .environment(follows)
                 .environment(watchlists)
