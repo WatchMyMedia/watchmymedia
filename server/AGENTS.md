@@ -596,6 +596,18 @@ waits on timers runs in a synctest bubble on an in-memory server
 the user, which closes the channel when the stream falls behind so the
 client reconnects and refetches; the server's own loops use `Bus.Subscribe`.
 
+**Checks that end something.** A request's context ends when the client
+drops the request, which players do all the time (hls.js aborts loads, a
+page is left), and every read on it then fails. A check whose answer stops
+or revokes something tells an answer from a read that failed, and decides
+nothing on the second: Live TV's access check
+(`internal/livetv/sessions.go`, `authorized`) returns false only for an
+answer, and an error wrapping `livetv.ErrAccessCheck` otherwise, which
+leaves the session playing (503 to the player). Before 2026-12-06 it read
+any error as revoked, and a playlist request aborted mid-check ended a
+healthy session as "access changed". A read cut short can also come back
+as no row, so a "no" found after the context ended counts as a failed read.
+
 ## Debugging playback
 
 - Read the log before theorising: `playback session started … mode=` lines

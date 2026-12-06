@@ -31,7 +31,7 @@ func TestSharedOutputViewerIsolation(t *testing.T) {
 	sessions := livetv.NewSessions(f.live, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: dir, ShareSources: true,
 		Validate: func(_ context.Context, id string) (livetv.Owner, error) {
 			if id == "viewer-0" && revoked.Load() {
-				return livetv.Owner{}, livetv.ErrOwner
+				return livetv.Owner{}, livetv.ErrSignedOut
 			}
 			return livetv.Owner{UserID: f.actor.UserID, SignInID: id, Admin: true}, nil
 		},

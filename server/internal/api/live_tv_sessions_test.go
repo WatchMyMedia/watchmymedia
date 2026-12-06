@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -12,7 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"watchmymedia/server/internal/auth"
+	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/db/dbtest"
 	"watchmymedia/server/internal/livetv"
 	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/livetv/hdhomerun/hdhrtest"
@@ -38,11 +43,8 @@ func TestLiveTVAutomaticHTTPOptInAndGenerationContract(t *testing.T) {
 		pm = playback.NewManager("ffmpeg", t.TempDir(), playback.Capabilities{Encoder: "libx264"}, time.Minute, 2, slog.New(slog.DiscardHandler))
 		d.Playback = pm
 		sessions = livetv.NewSessions(d.LiveTV, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", FFprobe: "ffprobe", Dir: t.TempDir(), ShareSources: true,
-			Clock: func() time.Time { return baseTime.Add(time.Duration(offset.Load())) },
-			Validate: func(ctx context.Context, id string) (livetv.Owner, error) {
-				u, err := d.Auth.ValidateSignIn(ctx, id)
-				return liveOwner(u), err
-			}})
+			Clock:    func() time.Time { return baseTime.Add(time.Duration(offset.Load())) },
+			Validate: LiveSignIn(d.Auth)})
 		sessions.SetSharedSourceInput(func(ctx context.Context, _, _ string) (io.ReadCloser, error) {
 			client, err := device("tuner.test")
 			if err != nil {
@@ -159,10 +161,7 @@ func TestLiveTVRouterOwnershipAndMediaTokens(t *testing.T) {
 		d.Playback = pm
 		authSvc = d.Auth
 		d.Cast.Enabled = true
-		manager = livetv.NewSessions(d.LiveTV, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), Validate: func(ctx context.Context, id string) (livetv.Owner, error) {
-			u, err := d.Auth.ValidateSignIn(ctx, id)
-			return liveOwner(u), err
-		}})
+		manager = livetv.NewSessions(d.LiveTV, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), Validate: LiveSignIn(d.Auth)})
 		d.LiveSessions = manager
 		t.Cleanup(manager.Close)
 	})
@@ -329,5 +328,45 @@ func TestLiveTVRouterOwnershipAndMediaTokens(t *testing.T) {
 	// The new sign-in remains valid but cannot revive the old live session.
 	if _, err := authSvc.Authenticate(t.Context(), grant.Token); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// LiveSignIn tells Live TV a sign-in that has ended, which stops its
+// sessions, from one it couldn't read, which leaves them playing; and a
+// check that couldn't be made asks the player to try again.
+func TestLiveSignInTellsEndedFromUnread(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	_, q := dbtest.Open(t)
+	user, err := q.CreateUser(ctx, db.CreateUserParams{Name: "viewer", PasswordHash: adminHash()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authSvc := auth.New(q, time.Hour, false)
+	grant, err := authSvc.CreateSession(ctx, user.ID, auth.Client{Name: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	validate := LiveSignIn(authSvc)
+	if owner, err := validate(ctx, grant.SessionID); err != nil || owner.UserID != user.ID || owner.SignInID != grant.SessionID || owner.Admin {
+		t.Fatalf("signed in: %+v %v", owner, err)
+	}
+	dropped, drop := context.WithCancel(ctx)
+	drop()
+	if _, err := validate(dropped, grant.SessionID); err == nil || errors.Is(err, livetv.ErrSignedOut) {
+		t.Fatalf("unread sign-in: %v, want an error other than %v", err, livetv.ErrSignedOut)
+	}
+	if _, err := validate(ctx, "no-such-sign-in"); !errors.Is(err, livetv.ErrSignedOut) {
+		t.Fatalf("unknown sign-in: %v", err)
+	}
+	if err := authSvc.Revoke(ctx, grant.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := validate(ctx, grant.SessionID); !errors.Is(err, livetv.ErrSignedOut) {
+		t.Fatalf("signed out: %v", err)
+	}
+	var status huma.StatusError
+	if err := liveError(fmt.Errorf("%w: %w", livetv.ErrAccessCheck, context.Canceled)); !errors.As(err, &status) || status.GetStatus() != http.StatusServiceUnavailable || strings.Contains(err.Error(), "canceled") {
+		t.Fatalf("unchecked access: %v", err)
 	}
 }
