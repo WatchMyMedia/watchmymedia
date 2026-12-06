@@ -40,7 +40,7 @@ import media.watchmy.client.model.ProblemKind
 import media.watchmy.client.model.REPLACE_TITLE
 import media.watchmy.client.model.ShowArrival
 import media.watchmy.client.model.ShowDetail
-import media.watchmy.client.model.episodeCode
+import media.watchmy.client.model.episodeCodeTitle
 import media.watchmy.client.model.episodeKicker
 import media.watchmy.client.model.formatBytes
 import media.watchmy.client.model.missingEpisodesLabel
@@ -162,7 +162,7 @@ fun ShowPageScreen(
 
     if (show == null || ep == null) return
     val version = ep.versions.firstOrNull()
-    val context = "${episodeCode(ep.season, ep.number)} · ${ep.title}"
+    val context = episodeCodeTitle(ep.season, ep.number, ep.title)
     fun backToMore(from: String) {
         moreFocus = from
         panel = ShowPanel.More
@@ -368,7 +368,7 @@ private fun PageContent(
                 related()
             }
             ScrolledHeading(scroll, back = show.title) {
-                Text("${episodeCode(ep.season, ep.number)} · ${ep.title} is on top", style = TvType.Second, color = TvPalette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text("${episodeCodeTitle(ep.season, ep.number, ep.title)} is on top", style = TvType.Second, color = TvPalette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
         }
     }

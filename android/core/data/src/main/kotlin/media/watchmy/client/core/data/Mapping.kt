@@ -18,6 +18,7 @@ import media.watchmy.client.model.MediaVersion
 import media.watchmy.client.model.MovieDetail
 import media.watchmy.client.model.Trailer
 import media.watchmy.client.model.TrailerText
+import media.watchmy.client.model.continueSubtitle
 import media.watchmy.client.model.isYouTubeKey
 import media.watchmy.client.model.NextUp
 import media.watchmy.client.model.PendingDevice
@@ -194,7 +195,8 @@ internal fun ApiContinueItem.toModel(): ContinueItem? = ContinueItem(
         ApiContinueItem.Kind.unknown_default_open_api -> return null
     },
     title = title,
-    subtitle = subtitle.orNullIfBlank(),
+    // "S03E03 Episode 3" for an episode TMDB hasn't named yet: the code alone.
+    subtitle = continueSubtitle(subtitle.orNullIfBlank(), episodeNumber?.toInt()),
     posterPath = posterPath.orNullIfBlank(),
     backdropPath = backdropPath.orNullIfBlank(),
     stillPath = stillPath.orNullIfBlank(),

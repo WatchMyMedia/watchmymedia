@@ -372,7 +372,7 @@ fun downloadRowState(d: OfflineDownload): String = when {
 fun downloadTitle(item: OfflineItem): String {
     val s = item.season
     val e = item.episode
-    return if (item.kind == OfflineItem.Kind.Episode && s != null && e != null) "${episodeCode(s, e)} · ${item.title}" else item.title
+    return if (item.kind == OfflineItem.Kind.Episode && s != null && e != null) episodeCodeTitle(s, e, item.title) else item.title
 }
 
 /** The movie page offline: what the download knows of the movie, with the progress made here. */

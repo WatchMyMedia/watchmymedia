@@ -38,6 +38,7 @@ class EpisodesTest {
     @Test fun `the page's wording`() {
         assertEquals("Harbor Lights · S03 E07", episodeKicker("Harbor Lights", 3, 7))
         assertEquals("E06 Slack Water", episodeShortTitle(episode(6).copy(title = "Slack Water")))
+        assertEquals("E06", episodeShortTitle(episode(6).copy(title = "Episode 6")))
         assertEquals("3 seasons · All episodes", showCardLine(3))
         assertEquals("1 season · All episodes", showCardLine(1))
         assertEquals("8 episodes", seasonEpisodesLine(8))

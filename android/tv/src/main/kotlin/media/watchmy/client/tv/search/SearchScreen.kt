@@ -13,6 +13,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import media.watchmy.client.model.ownEpisodeTitle
 import media.watchmy.client.model.plural
 import media.watchmy.client.tv.components.ContentEnd
 import media.watchmy.client.tv.components.FocusGrowth
@@ -478,7 +479,7 @@ private fun Results(
                                     onLongClick = if (server == null) ({ e.playRequest()?.let(onPlay) ?: onOpenShow(e.showId) }) else null,
                                     modifier = Modifier
                                         .focusMemory(memory, "ep:${server.orEmpty()}:${e.episodeId}")
-                                        .onFocusChanged { if (it.isFocused) onFocusLine(ResultLine(e.showTitle, listOf(HomeFact("${e.codeBadge} · ${e.title}")))) }
+                                        .onFocusChanged { if (it.isFocused) onFocusLine(ResultLine(e.showTitle, listOf(HomeFact(listOf(e.codeBadge, ownEpisodeTitle(e.title, e.episode)).filter(String::isNotEmpty).joinToString(" · "))))) }
                                         .onServer(e.showTitle, hit.serverName),
                                     line = serverLine(hit.serverName, state.several),
                                 ) {

@@ -75,6 +75,14 @@ class WatchingTest {
         assertNull(aired.copy(hasFile = false, fileId = null).playRequest())
     }
 
+    @Test fun `an episode TMDB hasn't titled says its number once`() {
+        val today = LocalDate.of(2026, 10, 29)
+        val untitled = aired.copy(title = "Episode 7")
+        assertEquals("S03E07 · yesterday", untitled.airedLine(today))
+        assertEquals("S03 E07", untitled.playRequest()!!.subtitle)
+        assertEquals("S03 E07 · Episode 27", aired.copy(title = "Episode 27").playRequest()!!.subtitle)
+    }
+
     @Test fun `the hero plays its episode, named from Recently aired`() {
         val hero = Hero(Hero.Kind.Episode, "New episode", "Harbor Lights", "S03E07 · Aired yesterday · 52 min", "", "/b.jpg", null, 100, null, 1, 9101)
         // The TV used to name it by the hero's facts line only.
@@ -89,7 +97,9 @@ class WatchingTest {
         val ep = sampleEpisode(1301, 3, 1)
         val play = ep.playRequest(show)!!
         assertEquals("Harbor Lights", play.title)
-        assertEquals("S03 E01 · Episode 1", play.subtitle)
+        // The sample is titled as TMDB names an untitled episode: the number once.
+        assertEquals("S03 E01", play.subtitle)
+        assertEquals("S03 E01 · Low Water", ep.copy(title = "Low Water").playRequest(show)!!.subtitle)
         assertEquals("/backdrop.jpg", play.backdropPath)
         assertNull(play.startMs)
         assertEquals(0L, ep.playRequest(show, startMs = 0)?.startMs)

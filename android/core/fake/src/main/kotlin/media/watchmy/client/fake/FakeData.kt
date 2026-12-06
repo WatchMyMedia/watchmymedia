@@ -33,7 +33,7 @@ import media.watchmy.client.model.SubtitleOption
 import media.watchmy.client.model.Trickplay
 import media.watchmy.client.model.Trailer
 import media.watchmy.client.model.WatchProgress
-import media.watchmy.client.model.episodeCode
+import media.watchmy.client.model.episodeCodeTitle
 
 /**
  * The mockups' sample library (every title and name is fictional). Posters
@@ -453,13 +453,13 @@ object FakeData {
             return PlayRequest(fileId, title = item.title, subtitle = item.subtitle, episodeContext = context)
         }
         recentlyAired(now).firstOrNull { it.fileId == fileId }?.let {
-            return PlayRequest(fileId, title = it.showTitle, subtitle = "${episodeCode(it.season, it.episode)} · ${it.title}", episodeContext = EpisodeContext(it.showId, it.season))
+            return PlayRequest(fileId, title = it.showTitle, subtitle = episodeCodeTitle(it.season, it.episode, it.title), episodeContext = EpisodeContext(it.showId, it.season))
         }
         movies.firstOrNull { fileId == 9400 + it.id || fileId == 9500 + it.id }?.let { return PlayRequest(fileId, title = it.title, subtitle = it.year?.toString()) }
         shows.forEach { show ->
             show(show.id).seasons.forEach { summary ->
                 val episode = season(show.id, summary.number).episodes.firstOrNull { ep -> ep.versions.any { it.fileId == fileId } }
-                if (episode != null) return PlayRequest(fileId, title = show.title, subtitle = "${episodeCode(episode.season, episode.number)} · ${episode.title}", episodeContext = EpisodeContext(show.id, episode.season))
+                if (episode != null) return PlayRequest(fileId, title = show.title, subtitle = episodeCodeTitle(episode.season, episode.number, episode.title), episodeContext = EpisodeContext(show.id, episode.season))
             }
         }
         return PlayRequest(fileId, title = "")

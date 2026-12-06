@@ -30,8 +30,8 @@ fun videoLabel(video: StreamVideo): String {
     return listOfNotNull(video.quality, hdr).joinToString(" ")
 }
 
-/** "S03 E08 · Squall Line", the Next Episode card's heading. */
-val UpNext.cardTitle: String get() = "${episodeCode(season, episode)} · $title"
+/** "S03 E08 · Squall Line", the Next Episode card's heading; "S03 E08" while it has no title of its own. */
+val UpNext.cardTitle: String get() = episodeCodeTitle(season, episode, title)
 
 /** "Harbor Lights · season finale", the Next Episode card's second line. */
 val UpNext.cardMeta: String get() = showTitle + if (seasonFinale) " · season finale" else ""

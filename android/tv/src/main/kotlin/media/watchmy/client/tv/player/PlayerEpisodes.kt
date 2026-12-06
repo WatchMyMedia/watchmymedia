@@ -34,6 +34,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import media.watchmy.client.model.EpisodeDetail
 import media.watchmy.client.model.ImageSize
+import media.watchmy.client.model.numberedEpisodeTitle
+import media.watchmy.client.model.ownEpisodeTitle
 import media.watchmy.client.model.partway
 import media.watchmy.client.model.seasonName
 import media.watchmy.client.model.watched
@@ -166,7 +168,7 @@ private fun EpisodeRow(
     FocusableBox(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-            contentDescription = "Episode ${episode.number}, ${episode.title}" + (if (playing) ", playing now" else "") + (if (line.isNotEmpty()) ", $line" else "")
+            contentDescription = listOf("Episode ${episode.number}", ownEpisodeTitle(episode.title, episode.number)).filter { it.isNotEmpty() }.joinToString(", ") + (if (playing) ", playing now" else "") + (if (line.isNotEmpty()) ", $line" else "")
         },
         cornerRadius = 16.dp,
         focusedScale = FocusGrowth.ROW,
@@ -191,7 +193,7 @@ private fun EpisodeRow(
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("${episode.number}. ${episode.title}", style = TvType.BodyStrong, color = WmmColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(numberedEpisodeTitle(episode.number, episode.title, ". "), style = TvType.BodyStrong, color = WmmColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (playing) TvTag("Playing", gold = true)
                     if (line.isNotEmpty()) Text(line, style = TvType.Caption, color = TvPalette.Muted, maxLines = 1)

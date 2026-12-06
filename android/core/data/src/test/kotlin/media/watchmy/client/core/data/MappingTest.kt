@@ -2,6 +2,7 @@ package media.watchmy.client.core.data
 
 import media.watchmy.client.core.api.models.AudioTrack
 import media.watchmy.client.core.api.models.BrowseItem as ApiBrowseItem
+import media.watchmy.client.core.api.models.ContinueItem as ApiContinueItem
 import media.watchmy.client.core.api.models.MovieTrailer as ApiMovieTrailer
 import media.watchmy.client.core.api.models.OnlineSubtitle
 import media.watchmy.client.core.api.models.ScreenRow as ApiScreenRow
@@ -27,6 +28,18 @@ class MappingTest {
         val rows = listOf(ApiScreenRow("continue", "continue", "Continue watching", `continue` = emptyList()), ApiScreenRow("sparkles", "sparkles", "A style from later"))
         assertEquals("Home's: the empty row stays, a style this app can't draw doesn't", listOf("continue"), rows.toRows(keepEmpty = true).map { it.id })
         assertEquals("a library's or a title's rows: only rows with something in them", emptyList<String>(), rows.toRows().map { it.id })
+    }
+
+    @Test
+    fun `Continue watching names an episode TMDB hasn't titled by its code alone`() {
+        val item = ApiContinueItem(
+            durationMs = 3_000_000, fileId = 1, kind = ApiContinueItem.Kind.episode, positionMs = 600_000, title = "Saltmarsh", updatedAt = "2026-12-05T12:00:00Z",
+            seasonNumber = 3, episodeNumber = 3, subtitle = "S03E03 Episode 3",
+        )
+        assertEquals("S03E03", item.toModel()!!.subtitle)
+        assertEquals("S03E03", item.copy(subtitle = "S03E03 ").toModel()!!.subtitle)
+        assertEquals("S03E03 The Long Dark", item.copy(subtitle = "S03E03 The Long Dark").toModel()!!.subtitle)
+        assertEquals("another number says something", "S03E03 Episode 27", item.copy(subtitle = "S03E03 Episode 27").toModel()!!.subtitle)
     }
 
     @Test

@@ -60,6 +60,7 @@ import media.watchmy.client.model.SeasonMissing
 import media.watchmy.client.model.SeasonSummary
 import media.watchmy.client.model.ShowDetail
 import media.watchmy.client.model.markSeasonLabel
+import media.watchmy.client.model.numberedEpisodeTitle
 import media.watchmy.client.model.partway
 import media.watchmy.client.model.requestSeasonLabel
 import media.watchmy.client.model.seasonCountLine
@@ -374,7 +375,7 @@ private fun SeasonCard(ep: EpisodeDetail, url: String?, seed: String, onTop: Boo
                 else -> CardTitleGap
             }
             Text(
-                "${ep.number} · ${ep.title}",
+                numberedEpisodeTitle(ep.number, ep.title, " · "),
                 style = TvType.Body.copy(fontWeight = FontWeight.SemiBold),
                 color = if (ep.aired) WmmColors.Text else TvPalette.Muted,
                 maxLines = 1,

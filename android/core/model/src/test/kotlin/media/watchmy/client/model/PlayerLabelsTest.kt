@@ -26,6 +26,7 @@ class PlayerLabelsTest {
     @Test fun `the next episode card`() {
         val next = UpNext(9102, 1308, 100, "Harbor Lights", 3, 8, "Squall Line", null)
         assertEquals("S03 E08 · Squall Line", next.cardTitle)
+        assertEquals("TMDB's name for an untitled episode says the number once", "S03 E08", next.copy(title = "Episode 8").cardTitle)
         assertEquals("Harbor Lights", next.cardMeta)
         assertEquals("Harbor Lights · season finale", next.copy(seasonFinale = true).cardMeta)
         assertEquals("Next episode in 10", upNextButton(10_000))

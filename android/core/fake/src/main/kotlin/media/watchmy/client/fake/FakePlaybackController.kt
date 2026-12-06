@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import media.watchmy.client.model.AudioOption
+import media.watchmy.client.model.episodeCodeTitle
 import media.watchmy.client.model.loweredNote
 import media.watchmy.client.model.raisedNote
 import media.watchmy.client.model.skipLabel
@@ -38,7 +39,6 @@ import media.watchmy.client.model.Trickplay
 import media.watchmy.client.model.UpNext
 import media.watchmy.client.model.UpNextPrompt
 import media.watchmy.client.model.UP_NEXT_COUNTDOWN_MS
-import media.watchmy.client.model.episodeCode
 import media.watchmy.client.model.PlayerSound
 import media.watchmy.client.model.PreferencesRepository
 import media.watchmy.client.model.SoundFailure
@@ -186,7 +186,7 @@ class FakePlaybackController(
     override fun playNext() {
         val n = _state.value.nextEpisode ?: return
         _events.tryEmit(PlayerEvent.StartedNext(n.fileId))
-        start(PlayRequest(n.fileId, 0, n.showTitle, "${episodeCode(n.season, n.episode)} · ${n.title}"))
+        start(PlayRequest(n.fileId, 0, n.showTitle, episodeCodeTitle(n.season, n.episode, n.title)))
     }
 
     override fun watchCredits() {

@@ -3,6 +3,7 @@ package media.watchmy.client.tv.home
 import media.watchmy.client.model.BrowseItem
 import media.watchmy.client.model.ContinueItem
 import media.watchmy.client.model.ItemKind
+import media.watchmy.client.model.LiveClockFormat
 import media.watchmy.client.model.moreToWatch
 import media.watchmy.client.model.Hero
 import media.watchmy.client.model.RowStyle
@@ -10,6 +11,8 @@ import media.watchmy.client.model.ScreenRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.ZoneOffset
+import java.util.Locale
 
 /** What Home leads with, the rows that follow it, and More to watch under it. */
 class HomeLeadTest {
@@ -48,6 +51,17 @@ class HomeLeadTest {
         assertEquals("The Long Dark", episodeName("The Long Dark"))
         assertNull(episodeName("S02E01"))
         assertNull(episodeName(null))
+    }
+
+    @Test
+    fun `the card says an untitled episode's number once`() {
+        val format = LiveClockFormat(ZoneOffset.UTC, twentyFourHour = false, locale = Locale.US)
+        val episode = ContinueItem(
+            ContinueItem.Kind.Episode, "Saltmarsh", "S03E03 Episode 3", null, null, null, fileId = 1, movieId = null, showId = 2, episodeId = 3,
+            season = 3, episode = 3, positionMs = 600_000, durationMs = 3_000_000,
+        )
+        assertEquals("S03 E03", continueFocus(episode, 0, format).episode)
+        assertEquals("S03 E03 · Open Late", continueFocus(episode.copy(subtitle = "S03E03 Open Late"), 0, format).episode)
     }
 
     @Test

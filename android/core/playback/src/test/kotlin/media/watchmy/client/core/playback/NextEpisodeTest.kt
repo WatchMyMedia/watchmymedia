@@ -20,6 +20,7 @@ import org.junit.Test
 class NextEpisodeTest {
     private val upNextAt = 48 * MIN
     private var h = Harness()
+    private var following = NEXT
 
     @After
     fun tearDown() = h.release()
@@ -33,7 +34,7 @@ class NextEpisodeTest {
             creditsMs = upNextAt,
             watchedAtMs = upNextAt,
             upNextMs = upNextAt,
-            next = NEXT,
+            next = following,
         )
     }
 
@@ -86,6 +87,17 @@ class NextEpisodeTest {
         assertEquals("/img/b.jpg", h.state.backdropPath)
         assertEquals(PlayerStatus.Playing, h.state.status)
         assertEquals("b1", h.gateway.reports.last().playId)
+    }
+
+    @Test
+    fun anEpisodeTmdbHasNotTitledIsNamedByItsCodeAloneOnTheLauncherRowAndInThePlayer() {
+        following = NEXT.copy(title = "Episode 8")
+        play()
+        h.advance(5_000)
+        assertEquals("S03 E08", h.watchNext.updates.single().subtitle)
+        h.advance(10_000)
+        assertEquals(listOf<PlayerEvent>(PlayerEvent.StartedNext(2)), h.events)
+        assertEquals("S03 E08", h.state.subtitle)
     }
 
     @Test
