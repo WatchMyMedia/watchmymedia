@@ -61,7 +61,7 @@ struct FoldedLiveMarks: View {
 }
 
 /// The half lying flat under the channel: Close, what is on now and next,
-/// Record and Use the whole screen; Channel down, Go live and Channel up; and On now or
+/// Record and Use the whole screen; Pause or Go live; and On now or
 /// Favourites to change channel.
 struct TabletopLiveControls<List: View>: View {
     let model: LivePlayerModel
@@ -105,8 +105,8 @@ struct TabletopLiveControls<List: View>: View {
     }
 }
 
-/// The left page under the channel's card: what is on and next, then Channel
-/// down, Go live, Channel up and Record at its foot.
+/// The left page under the channel's card: what is on and next, then Pause
+/// or Go live and Record at its foot.
 struct BookLiveControls: View {
     let model: LivePlayerModel
 

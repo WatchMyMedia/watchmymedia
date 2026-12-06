@@ -55,7 +55,10 @@ struct WatchMyMediaApp: App {
         let cast = CastServicesFactory.make(services: services, arguments: ProcessInfo.processInfo.arguments)
         _cast = State(initialValue: cast)
         // The root sets whether its guide keeps the channel playing, by the window's width.
-        let live = LiveWatch(services: services, navigator: navigator, keepsPlayingInGuide: false)
+        let arguments = ProcessInfo.processInfo.arguments
+        // On the fakes Last channel lasts the launch, so each UI test starts with none.
+        let live = LiveWatch(services: services, navigator: navigator, keepsPlayingInGuide: false,
+                             lastChannelOnDevice: !arguments.contains("-fakes") || arguments.contains("-fakesKeepLastChannel"))
         // A channel asked for while casting plays on the TV; the full picture can still start it here.
         live.playsElsewhere = { cast.connected }
         _live = State(initialValue: live)

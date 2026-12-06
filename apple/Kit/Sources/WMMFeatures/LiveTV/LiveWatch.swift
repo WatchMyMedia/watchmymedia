@@ -64,12 +64,15 @@ public final class LiveWatch {
     }
 
     /// For the app's services: a model per channel, with Last channel kept
-    /// on the device for the server and person.
-    public convenience init(services: AppServices, navigator: Navigator, keepsPlayingInGuide: Bool, awayDelay: Duration = .zero) {
+    /// on the device for the server and person. With `lastChannelOnDevice`
+    /// false (the fakes, so each UI test starts with none) it lasts the launch.
+    public convenience init(services: AppServices, navigator: Navigator, keepsPlayingInGuide: Bool, awayDelay: Duration = .zero,
+                            lastChannelOnDevice: Bool = true) {
+        let memory = lastChannelOnDevice ? nil : LastChannelStore.inMemory()
         self.init(navigator: navigator, keepsPlayingInGuide: keepsPlayingInGuide, awayDelay: awayDelay) { [weak services] request in
             guard let services, let factory = services.livePlayback else { return nil }
             return LivePlayerModel(request: request, repository: services.liveTV, controller: factory.make(),
-                                   lastChannels: LastChannelStore(services: services))
+                                   lastChannels: memory ?? LastChannelStore(services: services))
         }
     }
 

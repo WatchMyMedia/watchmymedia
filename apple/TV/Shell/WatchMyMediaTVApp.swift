@@ -41,7 +41,10 @@ struct WatchMyMediaTVApp: App {
         _recordings = State(initialValue: LiveRecordingsStore(repository: services.liveTV))
         _follows = State(initialValue: FollowsStore(repository: services.follows))
         _watchlists = State(initialValue: WatchlistStore(repository: services.watchlists, confirms: false))
-        _live = State(initialValue: LiveWatch(services: services, navigator: navigator, keepsPlayingInGuide: true, awayDelay: .seconds(2)))
+        // On the fakes Last channel lasts the launch, so each UI test starts with none.
+        let arguments = ProcessInfo.processInfo.arguments
+        _live = State(initialValue: LiveWatch(services: services, navigator: navigator, keepsPlayingInGuide: true, awayDelay: .seconds(2),
+                                              lastChannelOnDevice: !arguments.contains("-fakes") || arguments.contains("-fakesKeepLastChannel")))
         Self.markSelectedTab()
     }
 

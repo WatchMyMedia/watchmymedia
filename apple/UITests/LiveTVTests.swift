@@ -24,7 +24,8 @@ final class LiveTVTests: XCTestCase {
         waitForPlayer(app)
         XCTAssertTrue(app.staticTexts["5.1 · Northline"].exists)
         assertNoFileControls(app)
-        app.buttons["Channel up"].tap()
+        // A channel is picked from the list under the picture: the player has no channel buttons.
+        app.scrollViews["live-player-channels"].buttons["live-channel-5.2"].tap()
         XCTAssertTrue(app.staticTexts["5.2 · Northline Extra"].waitForExistence(timeout: 5))
         app.buttons["live-play-pause"].tap()
         expect(app.buttons["live-play-pause"], "label == 'Play live TV'")

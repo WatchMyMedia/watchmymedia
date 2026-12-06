@@ -106,8 +106,9 @@ private struct LivePlayerContent: View {
     /// The Live TV tab's guide shows the picture (iPad, the iPhone Duo open):
     /// Guide goes there, and the player has no guide of its own.
     private var guideInTab: Bool { watch.keepsPlayingInGuide }
-    /// Leaving goes back to that guide, the channel still playing.
-    private var leavesForGuide: Bool { watch.keepsPlayingInGuide && watch.origin == .liveTV }
+    /// Leaving goes back to that guide, the channel still playing. Without
+    /// listings there is no guide to keep it in, and leaving stops it.
+    private var leavesForGuide: Bool { watch.keepsPlayingInGuide && watch.origin == .liveTV && model.listings }
 
     var body: some View {
         PlayerShell(model: model, orientations: .allButUpsideDown) { frame in

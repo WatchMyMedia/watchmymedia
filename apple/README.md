@@ -1227,9 +1227,11 @@ Done or Full screen goes back. Closing the player stops the channel there.
 Last channel is kept on the device for each server and person
 (`LastChannelStore`), so it is there the next time Live TV opens: first in
 Channels, in the player's bar on its side ("Last · 4.2"), and as a tile on
-Apple TV. A channel change tunes under the old picture: the new channel's
-banner shows at once with Tuning over the old picture, dimmed, which says what
-it still shows, and Stay on (the old channel) goes back. From API level 42
+Apple TV. On the fakes it lasts the launch, so each UI test starts with none;
+`-fakesKeepLastChannel` keeps it on the device there too. A channel change
+tunes under the old picture: the new channel's banner shows at once with
+Tuning over the old picture, dimmed, which says what it still shows, and Stay
+on (the old channel) goes back. From API level 42
 (`ServerFeatures.liveChange`) a change is one call naming the session left
 (`replaces`); where the server answers `replacing`, the old channel keeps
 moving until the new one's first picture. Below 42 the old session stops
