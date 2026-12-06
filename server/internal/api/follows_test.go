@@ -578,7 +578,7 @@ func TestFollowedHomeRow(t *testing.T) {
 		t.Fatalf("home rows = %v", ids)
 	}
 	row := home.Rows[at]
-	if row.Title != "New from shows you follow" || row.Style != RowStyleEpisode || len(row.Episodes) != followedRowLength || row.SeeAll != nil {
+	if row.Title != "TV Shows · New from shows you follow" || row.Style != RowStyleEpisode || len(row.Episodes) != followedRowLength || row.SeeAll != nil {
 		t.Fatalf("row = %s %s %d episodes, see all %+v", row.Title, row.Style, len(row.Episodes), row.SeeAll)
 	}
 	// Newest first, leaving out the finished and the one over a week ago.

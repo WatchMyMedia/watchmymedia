@@ -1119,11 +1119,13 @@ func saveMDBListKey(ctx context.Context, deps Deps, key string) error {
 // on Home.
 func forgetLibraryRows(ctx context.Context, deps Deps, libraryID int64) {
 	ref := screenRef{Name: libraryScreenName(libraryID), LibraryID: libraryID}
-	if err := deps.Queries.DeleteUserPreferencesByKey(ctx, ref.prefKey()); err != nil {
-		deps.Log.WarnContext(ctx, "could not forget a deleted library's layouts", "library", libraryID, "err", err)
+	for _, key := range []string{ref.prefKey(), ref.stylesKey()} {
+		if err := deps.Queries.DeleteUserPreferencesByKey(ctx, key); err != nil {
+			deps.Log.WarnContext(ctx, "could not forget a deleted library's layouts", "library", libraryID, "err", err)
+		}
 	}
 	if deps.Settings != nil {
-		if err := deps.Settings.Set(ctx, ref.defaultKey(), ""); err != nil {
+		if err := deps.Settings.SetMany(ctx, map[string]string{ref.defaultKey(): "", ref.defaultStylesKey(): ""}); err != nil {
 			deps.Log.WarnContext(ctx, "could not forget a deleted library's default layout", "library", libraryID, "err", err)
 		}
 	}
