@@ -206,6 +206,46 @@ func TestMDBListErrors(t *testing.T) {
 	}
 }
 
+// A list's 401 or 403 counts against the key only once /user refuses it
+// too, and is then remembered until MDBList answers with the key or
+// another key is set. A list refused while /user takes the key is the
+// list's refusal.
+func TestMDBListRefusedKey(t *testing.T) {
+	t.Parallel()
+	mdb := mdblisttest.New(t)
+	mdb.Add(mdblisttest.List{ID: 5, User: "critic", Slug: "best", Name: "Best", Items: []mdblisttest.Item{{Title: "Lantern", Year: 2001, MediaType: "movie", TMDB: 9001}}})
+	mdb.Add(mdblisttest.List{ID: 6, User: "critic", Slug: "hidden", Name: "Hidden", Refuse: http.StatusForbidden})
+	client := mdbClient(mdb)
+	src := newMDBListSource(client, nil)
+	fetch := func(ref string) error {
+		_, err := src.Fetch(t.Context(), Request{Params: Params{Ref: ref}, MediaType: "all", Limit: 10})
+		return err
+	}
+	if err := fetch("critic/hidden"); !errors.Is(err, ErrMDBListDenied) || client.Refused() {
+		t.Errorf("a list MDBList won't share = %v, key refused %v", err, client.Refused())
+	}
+	mdb.SetKey("renewed-key")
+	if err := fetch("critic/best"); !errors.Is(err, ErrMDBListKey) || !client.Refused() {
+		t.Errorf("a refused key = %v, key refused %v", err, client.Refused())
+	}
+	users := mdb.Count("/user")
+	if err := fetch("5"); !errors.Is(err, ErrMDBListKey) || mdb.Count("/user") != users {
+		t.Errorf("a key known to be refused = %v, /user asked %d more times", err, mdb.Count("/user")-users)
+	}
+	mdb.SetKey(mdblisttest.Key)
+	if err := fetch("critic/best"); err != nil || client.Refused() {
+		t.Errorf("the key taken again = %v, key refused %v", err, client.Refused())
+	}
+	mdb.SetKey("renewed-key")
+	if err := fetch("critic/best"); !client.Refused() {
+		t.Fatalf("a refused key again = %v", err)
+	}
+	client.SetKey("renewed-key")
+	if client.Refused() {
+		t.Error("a new key is still refused")
+	}
+}
+
 func TestParseImports(t *testing.T) {
 	t.Parallel()
 	imdb := "Position,Const,Created,Modified,Description,Title,Original Title,URL,Title Type,IMDb Rating,Runtime (mins),Year,Genres,Num Votes,Release Date,Directors,Your Rating,Date Rated\n" +

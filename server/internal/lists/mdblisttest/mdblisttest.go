@@ -36,6 +36,9 @@ type List struct {
 	Slug  string
 	Name  string
 	Items []Item
+	// Refuse, when set, is the status the list is answered with while
+	// the key is accepted, as for a list MDBList won't share.
+	Refuse int
 }
 
 // Server is a fake MDBList.
@@ -120,11 +123,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		reply(status, map[string]string{"error": http.StatusText(status)})
 		return
 	}
+	path := strings.Trim(r.URL.Path, "/")
 	if r.URL.Query().Get("apikey") != key {
-		reply(http.StatusUnauthorized, map[string]string{"error": "Invalid API key"})
+		// MDBList answers an unknown key with 403 on /user and 401 on lists.
+		code := http.StatusUnauthorized
+		if path == "user" {
+			code = http.StatusForbidden
+		}
+		reply(code, map[string]string{"error": "Invalid API key"})
 		return
 	}
-	path := strings.Trim(r.URL.Path, "/")
 	if path == "user" {
 		reply(http.StatusOK, map[string]any{"user_id": 3, "username": "tester", "api_requests": 1000, "api_requests_count": s.Total()})
 		return
@@ -147,6 +155,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if found == nil {
 		reply(http.StatusNotFound, map[string]string{"error": "List not found"})
+		return
+	}
+	if found.Refuse != 0 {
+		reply(found.Refuse, map[string]string{"error": http.StatusText(found.Refuse)})
 		return
 	}
 	if !items {
