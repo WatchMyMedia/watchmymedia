@@ -5,8 +5,9 @@ import WMMUI
 
 /// Settings › Home rows on Apple TV,
 /// and Edit rows on Movies and TV Shows for that screen: every row
-/// numbered, with Move up, Move down and Hide or Show, as the Audio &
-/// subtitles sheet orders languages; hidden rows stay in place, greyed.
+/// numbered, with Move up, Move down, Show as wide cards or Show as posters
+/// (on a row of titles, where the server keeps formats) and Hide or Show, as
+/// the Audio & subtitles sheet orders languages; hidden rows stay in place, greyed.
 /// Beside the list: Add a row (the hidden rows by kind, in a menu) and Reset
 /// to default. Each change saves at once.
 struct TVRowEditor: View {
@@ -73,7 +74,9 @@ private struct TVRowEditorView: View {
         }
     }
 
-    /// A row: its number, title, line and why it isn't shown; then Move up, Move down and Hide or Show.
+    /// A row: its number, title, line and why it isn't shown; then Move up,
+    /// Move down, the format chip and Hide or Show. Where any row has a
+    /// format, the others keep its place empty, so the chips stay in columns.
     private func rowCard(_ index: Int, _ entry: RowLayoutEntry) -> some View {
         HStack(spacing: 20) {
             Text("\(index + 1)")
@@ -81,8 +84,8 @@ private struct TVRowEditorView: View {
                 .foregroundStyle(Palette.faint)
                 .frame(width: 36, alignment: .leading)
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.title).font(.system(size: 24, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(1)
-                Text(model.line(entry)).font(.system(size: 18)).foregroundStyle(Palette.muted).lineLimit(1)
+                Text(entry.title).font(.system(size: 24, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(2)
+                line(entry).font(.system(size: 18)).foregroundStyle(Palette.muted).lineLimit(1)
                 if let note = entry.notShownLine {
                     Text("\(Image(symbol: .info)) \(note)").font(.system(size: 17)).foregroundStyle(Palette.textSecondary)
                 }
@@ -99,6 +102,12 @@ private struct TVRowEditorView: View {
                     .disabled(!model.canMoveDown(entry.id))
                     .opacity(model.canMoveDown(entry.id) ? 1 : 0.4)
                     .accessibilityLabel("Move \(entry.title) down")
+                if model.offersFormat(entry), let style = entry.style {
+                    formatChip(entry, style)
+                } else if model.offersFormats {
+                    // The chip's place, as wide, kept empty.
+                    Button {} label: { formatLabels(showing: nil) }.hidden()
+                }
                 Button(entry.hidden ? "Show" : "Hide") { model.setHidden(entry.id, !entry.hidden) }
                     .buttonStyle(TVChipStyle(selected: entry.hidden, height: 50, fontSize: 19))
                     .frame(minWidth: 96)
@@ -106,6 +115,8 @@ private struct TVRowEditorView: View {
                     .accessibilityIdentifier("\(entry.hidden ? "show" : "hide")-\(entry.id)")
             }
             .buttonStyle(TVChipStyle(selected: false, height: 50, fontSize: 19))
+            // The chips keep their words whole; a long title wraps instead.
+            .fixedSize()
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
@@ -116,9 +127,43 @@ private struct TVRowEditorView: View {
         .accessibilityIdentifier("editor-\(entry.id)")
     }
 
+    /// Show as wide cards while the row is posters, Show as posters while it
+    /// is wide, with the shape it turns to. It saves at once and keeps focus,
+    /// now reading the other way.
+    private func formatChip(_ entry: RowLayoutEntry, _ style: RowStyle) -> some View {
+        Button { model.setStyle(entry.id, RowFormatWords.other(style)) } label: { formatLabels(showing: style) }
+            .accessibilityLabel(RowFormatWords.tvActionLabel(entry.title, from: style))
+            .accessibilityIdentifier("format-\(entry.id)")
+    }
+
+    /// Both of the chip's labels, one on top of the other, with only the one
+    /// for `style` shown: the chip is as wide as the longer, whichever it
+    /// says, so the chips stay in columns.
+    private func formatLabels(showing style: RowStyle?) -> some View {
+        ZStack {
+            ForEach([RowStyle.poster, .wide], id: \.self) { from in
+                let other = RowFormatWords.other(from)
+                // The icon inside the text: a focused borderless button enlarges an Image of its own (apple/AGENTS.md).
+                Text("\(Image(systemName: other == .wide ? "rectangle" : "rectangle.portrait")) \(RowFormatWords.tvAction(from: from))")
+                    .opacity(from == style ? 1 : 0)
+            }
+        }
+    }
+
+    /// The row's line, its format's name drawn brighter: "Built in · **Wide cards**".
+    private func line(_ entry: RowLayoutEntry) -> Text {
+        let parts = model.lineParts(entry)
+        guard let format = parts.format else { return Text(parts.line) }
+        let word = Text(format).fontWeight(.semibold).foregroundStyle(Palette.textSecondary)
+        return parts.line.isEmpty ? word : Text("\(parts.line) · \(word)")
+    }
+
     private var aside: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text(model.tvIntro).font(.system(size: 23)).lineSpacing(5).foregroundStyle(Palette.textSecondary)
+            if let kept = model.tvKeptCards {
+                Text(kept).font(.system(size: 23)).lineSpacing(5).foregroundStyle(Palette.textSecondary)
+            }
             Text("Your rows are the same on all your devices.").font(.system(size: 23)).foregroundStyle(Palette.textSecondary)
             VStack(alignment: .leading, spacing: 12) {
                 addMenu

@@ -481,12 +481,14 @@ extension AppServices {
     /// pages, a card's counts, the library's totals and rating filter, and
     /// Remove from Continue watching. `dialogue` puts it at API level 35:
     /// Boost dialogue, Reduce loud sounds, Subtitle size and subtitle timing.
-    public static func fake(signedIn: Bool = true, chosen: Bool = true, client: ClientInfo = .fakePhone, admin: Bool = true, seerr: Bool = false, seerrLinked: Bool = true, liveTV: Bool = false, liveGuide: FakeLiveGuide? = nil, downloads: Bool = false, apiLevel: Int? = nil, recordings: Bool = false, liveAutomatic: Bool = false, rows: Bool = false, follows: Bool = false, related: Bool = false, watchlists: Bool = false, several: Bool = false, redesign: Bool = false, dialogue: Bool = false, nextUp: Bool = false) -> AppServices {
+    /// `rowFormats` puts it at API level 41: each row of titles as posters or
+    /// wide cards, and Home's titles led by what the row holds.
+    public static func fake(signedIn: Bool = true, chosen: Bool = true, client: ClientInfo = .fakePhone, admin: Bool = true, seerr: Bool = false, seerrLinked: Bool = true, liveTV: Bool = false, liveGuide: FakeLiveGuide? = nil, downloads: Bool = false, apiLevel: Int? = nil, recordings: Bool = false, liveAutomatic: Bool = false, rows: Bool = false, follows: Bool = false, related: Bool = false, watchlists: Bool = false, several: Bool = false, redesign: Bool = false, dialogue: Bool = false, nextUp: Bool = false, rowFormats: Bool = false) -> AppServices {
         let liveTV = liveTV || liveGuide != nil || liveAutomatic
-        let level = nextUp ? ServerFeatures.Level.nextUp : dialogue ? ServerFeatures.Level.dialogueAndSubtitles : redesign ? ServerFeatures.Level.redesign : watchlists ? ServerFeatures.Level.watchlists : related ? ServerFeatures.Level.related : follows ? ServerFeatures.Level.follows : rows ? ServerFeatures.Level.rows : nil
+        let level = rowFormats ? ServerFeatures.Level.rowFormats : nextUp ? ServerFeatures.Level.nextUp : dialogue ? ServerFeatures.Level.dialogueAndSubtitles : redesign ? ServerFeatures.Level.redesign : watchlists ? ServerFeatures.Level.watchlists : related ? ServerFeatures.Level.related : follows ? ServerFeatures.Level.follows : rows ? ServerFeatures.Level.rows : nil
         let servers = FakeServerRepository(signedIn: signedIn, chosen: chosen, admin: admin, liveTV: liveTV, liveGuide: liveGuide != nil,
                                            liveExtras: liveGuide?.extras ?? false,
-                                           apiLevel: nextUp ? ServerFeatures.Level.nextUp : dialogue ? ServerFeatures.Level.dialogueAndSubtitles : redesign ? ServerFeatures.Level.redesign : apiLevel ?? level, several: several)
+                                           apiLevel: rowFormats ? ServerFeatures.Level.rowFormats : nextUp ? ServerFeatures.Level.nextUp : dialogue ? ServerFeatures.Level.dialogueAndSubtitles : redesign ? ServerFeatures.Level.redesign : apiLevel ?? level, several: several)
         let library = FakeLibraryRepository()
         library.servers = servers
         // Read here rather than passed, so both apps' fakes take it with no change to their factories.

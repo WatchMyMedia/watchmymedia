@@ -96,7 +96,7 @@ struct TVArrangedRow: View {
             ShelfRow(title: heading.title, detail: detail, items: shelfCards(seeAll) + ends(servers), counter: counter, focusedItem: cardKey) { card in
                 switch card {
                 case .item(let item):
-                    if row.style == .poster { cards.posterCard(item) } else { cards.wideCard(item) }
+                    if row.style == .poster { cards.posterCard(item) } else { cards.wideCard(item, line: row.wideCardLine(item), date: row.wideCardDate(item)) }
                 case .episode(let episode):
                     cards.episodeCard(episode)
                 case .seeAll:
@@ -172,14 +172,24 @@ struct TVRowCards {
         .contextMenu { watchMenu(item) }
     }
 
-    func wideCard(_ item: BrowseItem, tag: CardTag? = nil, line: String? = nil) -> some View {
+    /// A title's 16:9 card. In a row, `date` is on the picture in Recently
+    /// released and `line` is what a poster in the row says
+    /// (``ScreenRow/wideCardDate(_:)``, ``ScreenRow/wideCardLine(_:)``); in
+    /// More to watch, `tag` names its row and `line` says what it is.
+    func wideCard(_ item: BrowseItem, tag: CardTag? = nil, line: String? = nil, date: String? = nil) -> some View {
         Button { actions.open(item) } label: {
-            WideCard(title: item.title, line: line, imageURL: url(item.backdropPath, .w780, on: item.server), seed: item.title) {
+            WideCard(title: item.title, line: line, imageURL: url(item.backdropPath, .w780, on: item.server),
+                     posterURL: url(item.posterPath, .w500, on: item.server), seed: item.title) {
                 if let tag {
                     tag.badge
                 } else {
-                    if let date = formatDate(item.releaseDate) { TVBadge(date).pinned(.bottomLeading) }
-                    if item.watched { WatchedCheck(size: 40).pinned(.topTrailing) }
+                    if item.isNew { TVBadge("New", style: .gold).pinned(.topLeading) }
+                    if let date { TVBadge(date).pinned(.bottomLeading) }
+                    if item.watched {
+                        WatchedCheck(size: 40).pinned(.topTrailing)
+                    } else if let progress = item.progress, progress > 0 {
+                        TVProgressBar(progress: progress).pinned(.bottom, padding: 14)
+                    }
                 }
             }
         }

@@ -368,6 +368,7 @@ import WMMModel
 private final class RefusingRows: RowsRepository {
     let fake = FakeRowsRepository()
     var available: Bool { true }
+    var formats: Bool { false }
     func libraryRows(libraryID: Int) async throws -> [ScreenRow] { [] }
     func layout(_ screen: RowScreen) async throws -> RowLayout { try await fake.layout(screen) }
     func saveLayout(_ rows: [RowPlacement], for screen: RowScreen) async throws -> RowLayout {

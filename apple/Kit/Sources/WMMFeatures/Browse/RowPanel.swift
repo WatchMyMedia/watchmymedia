@@ -4,8 +4,9 @@ import WMMModel
 // Home one row a screen on Apple TV and iPad: every row
 // after the first fills a screen, and the row's current card (the focused
 // one on TV, the leading one on iPad) fills the top with its picture and a
-// panel. The panel's words are decided here, by row style, so both apps say
-// the same and the wording is tested.
+// panel. The panel's words are decided here, by the row and its style, so
+// both apps say the same and the wording is tested. A card's words follow its
+// row, not its shape: a row of titles says the same as posters or wide cards.
 
 /// What the panel above a row says about the row's current card, and what it does.
 public struct RowPanel: Hashable, Sendable {
@@ -45,7 +46,7 @@ public struct RowPanel: Hashable, Sendable {
         }
     }
 
-    /// "Recently added · S03 E07 · added today", "New episode · aired yesterday", "#1 on the list".
+    /// "Recently added · S03 E07 · added today", "New episode · aired yesterday", "#1 on the list", "Released Oct 17, 2026".
     public var kicker: String
     public var title: String
     /// "2022", "27 episodes", "Drama": drawn with dots between them.
@@ -104,19 +105,22 @@ public struct RowPanel: Hashable, Sendable {
 
 extension RowPanel {
     /// A show or movie card in a `poster` or `wide` row. `position` is the
-    /// card's place in the row (0 first), for a list's "#1 on the list".
+    /// card's place in the row (0 first), for a list's "#1 on the list". The
+    /// kicker follows the row in either format: "#1 on the list", "Released
+    /// Oct 17, 2026" in Recently released, else the row's category and the
+    /// card's line, "Recently added · S03 E07 · added today".
     public init(row: ScreenRow, item: BrowseItem, position: Int, today: Date = .now) {
-        let heading = row.heading.title
+        let category = row.category
         let kicker: String
         if row.isList {
             kicker = "#\(position + 1) on the list"
-        } else if row.style == .wide, let released = formatDate(item.releaseDate) {
+        } else if row.isRecentlyReleased, let released = formatDate(item.releaseDate) {
             kicker = "Released \(released)"
         } else if let line = item.subtitle, !line.isEmpty {
             // "Recently added · S03 E07 · added today"; a movie's "added today" reads "Recently added · today".
-            kicker = "\(heading) · \(item.kind == .movie && line.hasPrefix("added ") ? String(line.dropFirst(6)) : line)"
+            kicker = "\(category) · \(item.kind == .movie && line.hasPrefix("added ") ? String(line.dropFirst(6)) : line)"
         } else {
-            kicker = heading
+            kicker = category
         }
         var facts: [String] = []
         switch item.kind {
@@ -184,7 +188,7 @@ extension RowPanel {
         if item.pageRoute != nil { buttons.append(Button(item.pageLabel, .openPage(item))) }
         let how = item.nextWord.map { [$0, item.lengthLine].compactMap { $0 }.joined(separator: " · ") } ?? formatRemaining(ms: item.remainingMs)
         self.init(
-            kicker: "\(row.heading.title) · \(how)",
+            kicker: "\(row.category) · \(how)",
             title: item.title,
             facts: item.subtitle.map { $0.components(separatedBy: " · ") } ?? [],
             picturePath: item.stillPath ?? item.backdropPath, seed: item.title,
@@ -266,7 +270,7 @@ extension ContinueItem {
 
 extension ScreenRow {
     /// The row's name along the bottom of the screen before it, and in Row N
-    /// of M's neighbour: "Recently added · TV Shows", a list's "Top rated this
+    /// of M's neighbour: "TV Shows · Recently added", a list's "Top rated this
     /// year · 18 of 50", "Live TV".
     public var screenName: String {
         guard isList, let subtitle else { return title }

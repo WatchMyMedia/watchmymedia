@@ -106,7 +106,8 @@ struct ArrangedRow: View {
         case .wide:
             CardRow(heading.title, detail: heading.detail, subtitle: row.subtitle, spacing: wide ? 18 : 12, seeAll: seeAll?.open, seeAllLabel: seeAll?.words.accessibilityLabel, counter: counter, leading: leadingCard, margin: margin) {
                 ForEach(row.items, id: \.cardID) { item in
-                    WideItemCard(item: item, actions: actions, width: wideCardWidth, leading: isLeading(item.cardID, first: row.items.first?.cardID))
+                    WideItemCard(item: item, actions: actions, width: wideCardWidth, date: row.wideCardDate(item), line: row.wideCardLine(item),
+                                 leading: isLeading(item.cardID, first: row.items.first?.cardID))
                 }
                 ServerEndCards(servers: actions.otherServers(row), size: wideSize)
                 seeAllCard(seeAll, size: wideSize)
@@ -235,15 +236,34 @@ struct WideItemCard: View {
     let item: BrowseItem
     let actions: RowActions
     let width: CGFloat
+    /// On the picture: the release date in Recently released, none elsewhere.
+    var date: String?
+    /// Under the title: what a poster in the same row says (``ScreenRow/wideCardLine(_:)``).
+    var line: String?
     var leading = false
     @Environment(AppServices.self) private var services
 
     var body: some View {
         Button { actions.open(item) } label: {
-            WideCard(title: item.title, subtitle: actions.serverLine(nil, item.server), imageURL: services.library.imageURL(item.backdropPath, size: .w780, on: item.server), seed: item.title, width: width, leading: leading) {
-                if let date = formatDate(item.releaseDate) { Badge(date).pinned(.bottomLeading) }
-                if item.watched { WatchedCheck().pinned(.bottomTrailing) }
+            let server = actions.serverLine(nil, item.server)
+            let words = [server, line].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            WideCard(title: item.title, subtitle: words.isEmpty ? nil : words,
+                     imageURL: services.library.imageURL(item.backdropPath, size: .w780, on: item.server),
+                     posterURL: services.library.imageURL(item.posterPath, size: .w342, on: item.server),
+                     seed: item.title, width: width, leading: leading) {
+                if item.isNew { Badge("New", style: .gold).pinned(.topLeading) }
+                if let date { Badge(date).pinned(.bottomLeading) }
+                if item.watched {
+                    WatchedCheck().pinned(.bottomTrailing)
+                } else if let progress = item.progress, progress > 0 {
+                    ProgressStrip(progress: progress).pinned(.bottom, padding: 0)
+                }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([
+                item.title, server, line, date.map { "released \($0)" }, item.isNew ? "New" : nil,
+                item.watched ? "Watched" : item.progress.flatMap { $0 > 0 ? "\(Int(($0 * 100).rounded()))% watched" : nil },
+            ].compactMap { $0 }.joined(separator: ", "))
         }
         .buttonStyle(CardButtonStyle())
         .contextMenu { WatchMenu(item: item, actions: actions) }

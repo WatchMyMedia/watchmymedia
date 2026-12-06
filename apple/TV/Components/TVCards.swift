@@ -62,12 +62,15 @@ struct PosterCard: View {
     }
 }
 
-/// A 16:9 card (Continue watching, Recently aired, Recently released, the
-/// episodes in Search): artwork with `overlay` on it, then the caption.
+/// A 16:9 card (Continue watching, Recently aired, a row of titles shown as
+/// wide cards, the episodes in Search): artwork with `overlay` on it, then
+/// the caption. A title with no backdrop shows its poster (`posterURL`) over
+/// a blurred copy of itself.
 struct WideCard<Overlay: View>: View {
     let title: String
     var line: String?
     let imageURL: URL?
+    var posterURL: URL?
     let seed: String
     var width: CGFloat = TVCardWidth.wide
     /// An episode not in the library: a dashed box instead of artwork.
@@ -86,7 +89,7 @@ struct WideCard<Overlay: View>: View {
                         .fill(Palette.surface)
                         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Palette.outlineStrong, style: StrokeStyle(lineWidth: 2, dash: [8, 6])))
                 } else {
-                    Artwork(url: imageURL, seed: seed, maxPixel: cardPixels(width: width, height: width * 9 / 16, scale: scale))
+                    WideArtwork(backdrop: imageURL, poster: posterURL, seed: seed, maxPixel: cardPixels(width: width, height: width * 9 / 16, scale: scale))
                 }
             }
             .frame(width: width, height: (width * 9 / 16).rounded())

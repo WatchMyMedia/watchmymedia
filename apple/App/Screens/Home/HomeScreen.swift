@@ -433,7 +433,7 @@ private struct HomeView: View {
             }
             if !home.recentlyReleased.isEmpty {
                 CardRow(recentlyReleasedTitle, detail: moviesDetail, spacing: wide ? 18 : 12, seeAll: seeAll(.movies)) {
-                    ForEach(home.recentlyReleased) { item in WideItemCard(item: item, actions: rowActions, width: wideCardWidth) }
+                    ForEach(home.recentlyReleased) { item in WideItemCard(item: item, actions: rowActions, width: wideCardWidth, date: formatDate(item.releaseDate)) }
                 }
             }
             VStack(alignment: .leading, spacing: 12) {

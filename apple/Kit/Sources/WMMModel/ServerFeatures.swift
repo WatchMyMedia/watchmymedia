@@ -78,6 +78,9 @@ public struct ServerFeatures: Hashable, Sendable {
         public static let viewingLimits = 38
         /// Continue watching offers the next episode of each show (`nextUp=true`), one card a show.
         public static let nextUp = 40
+        /// Each row of titles drawn as posters or wide cards, as each person
+        /// chooses; Home's built-in titles lead with what the row holds.
+        public static let rowFormats = 41
     }
 
     /// The server's API level; 0 when it isn't known.
@@ -169,6 +172,12 @@ public struct ServerFeatures: Hashable, Sendable {
     /// card a show; Remove from Continue watching on one takes its show off
     /// the row until one of its episodes is played.
     public var nextUp: Bool { apiLevel >= Level.nextUp }
+    /// 41: each row of titles (Recently added, Recently released, lists and
+    /// watchlists) is drawn as posters or wide cards as the person, else the
+    /// household, chose, and the editor can change it (``RowPlacement/style``,
+    /// ``RowLayoutEntry/styles``). Home's built-in titles lead with what the
+    /// row holds: "Movies · Recently added" (``ScreenRow/typeFirst``).
+    public var rowFormats: Bool { apiLevel >= Level.rowFormats }
 }
 
 extension Server {
