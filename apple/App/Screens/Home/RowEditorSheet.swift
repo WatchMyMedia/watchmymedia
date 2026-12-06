@@ -152,7 +152,8 @@ private struct GroupHeader: View {
     }
 }
 
-/// A row in the list: its title, its line, why it isn't shown, then Hide or Show.
+/// A row in the list: its title, its line, why it isn't shown, then the
+/// format menu on a row of titles, then Hide or Show.
 private struct EditorRow: View {
     let model: RowEditorModel
     let entry: RowLayoutEntry
@@ -164,11 +165,11 @@ private struct EditorRow: View {
                 Text(entry.title)
                     .scaledFont(16, weight: .medium)
                     .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                Text(model.line(entry))
+                    .lineLimit(2)
+                line
                     .scaledFont(12)
                     .foregroundStyle(Palette.muted)
-                    .lineLimit(1)
+                    .lineLimit(2)
                 if besideHero {
                     Text("\(Image(systemName: "rectangle.lefthalf.inset.filled")) Beside the featured title")
                         .scaledFont(12, weight: .medium)
@@ -186,6 +187,12 @@ private struct EditorRow: View {
             .opacity(entry.hidden ? 0.45 : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            if model.offersFormat(entry), let style = entry.style {
+                FormatMenu(model: model, entry: entry, style: style)
+            } else if model.offersFormats {
+                // Hide stays in line with the rows that have a menu.
+                Color.clear.frame(width: FormatMenu.width, height: 1).accessibilityHidden(true)
+            }
             Button(entry.hidden ? "Show" : "Hide") { model.setHidden(entry.id, !entry.hidden) }
                 .buttonStyle(HideButtonStyle(show: entry.hidden))
                 .accessibilityLabel("\(entry.hidden ? "Show" : "Hide") \(entry.title)")
@@ -196,6 +203,62 @@ private struct EditorRow: View {
         .accessibilityAction(named: "Move down") { model.moveDown(entry.id) }
         .accessibilityIdentifier("editor-\(entry.id)")
     }
+}
+
+extension EditorRow {
+    /// The row's line, its format's name drawn brighter: "Built in · **Wide cards**".
+    private var line: Text {
+        let parts = model.lineParts(entry)
+        guard let format = parts.format else { return Text(parts.line) }
+        let word = Text(format).fontWeight(.semibold).foregroundStyle(Palette.textSecondary)
+        return parts.line.isEmpty ? word : Text("\(parts.line) · \(word)")
+    }
+}
+
+/// Posters or Wide cards for a row of titles: a small button showing the
+/// row's shape, whose menu ticks the format it is shown in. The change waits
+/// for Done, with the rest.
+private struct FormatMenu: View {
+    static let width: CGFloat = 46
+    let model: RowEditorModel
+    let entry: RowLayoutEntry
+    let style: RowStyle
+
+    var body: some View {
+        Menu {
+            Section(RowFormatWords.menuTitle(entry.title)) {
+                ForEach([RowStyle.poster, .wide], id: \.self) { choice in
+                    // A toggle per choice: the menu ticks the chosen one, and
+                    // a second Text in its label is the line under it.
+                    Toggle(isOn: Binding(get: { style == choice }, set: { if $0 { model.setStyle(entry.id, choice) } })) {
+                        // In a menu a Label keeps only its first Text: the title, line and shape go in as they are.
+                        Text(RowFormatWords.name(choice))
+                        Text(RowFormatWords.detail(choice))
+                        Image(systemName: Self.symbol(choice))
+                    }
+                    .accessibilityIdentifier("format-\(entry.id)-\(choice.rawValue)")
+                }
+            }
+        } label: {
+            HStack(spacing: 2) {
+                Image(systemName: Self.symbol(style)).font(.system(size: 15, weight: .medium))
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+            .foregroundStyle(Palette.textSecondary)
+            .frame(width: Self.width, height: 32)
+            .background(Color.white.opacity(0.08), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        // In edit mode a row's plain button doesn't take taps.
+        .buttonStyle(.borderless)
+        .accessibilityLabel(RowFormatWords.menuTitle(entry.title))
+        .accessibilityValue(RowFormatWords.name(style))
+        .accessibilityIdentifier("format-\(entry.id)")
+    }
+
+    /// The format's shape: a tall rectangle for posters, a wide one for wide cards.
+    static func symbol(_ style: RowStyle) -> String { style == .wide ? "rectangle" : "rectangle.portrait" }
 }
 
 /// Hide in gold text; Show on a faint gold ground.
