@@ -48,6 +48,13 @@ const val NEXT_UP_API_LEVEL = 40
 const val ROW_FORMATS_API_LEVEL = 41
 
 /**
+ * The level that made a Live TV channel change one request: the start names
+ * the session being left (`replaces`), and with a tuner and a conversion free
+ * the old channel plays on until the player reads the new one (`replacing`).
+ */
+const val LIVE_CHANGE_API_LEVEL = 42
+
+/**
  * What a server at API [level] offers, by name, so a check says what it gates
  * rather than a number. The levels are the
  * server's (`APILevel` in server/internal/api/system.go, whose comment says
@@ -174,4 +181,10 @@ value class ServerFeatures(val level: Int) {
      * titles put what the row holds first.
      */
     val rowFormats: Boolean get() = level >= ROW_FORMATS_API_LEVEL
+
+    /**
+     * 42: a Live TV channel change is one start that names the session being
+     * left, which plays on while the new channel tunes when the server has room.
+     */
+    val liveChange: Boolean get() = level >= LIVE_CHANGE_API_LEVEL
 }

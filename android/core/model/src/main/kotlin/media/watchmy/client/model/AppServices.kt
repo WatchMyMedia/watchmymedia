@@ -16,6 +16,9 @@ interface AppServices {
     val live: LiveRepository get() = LiveRepository.Unavailable
     val livePlayback: LivePlaybackControllerFactory get() = LivePlaybackControllerFactory.Unavailable
 
+    /** Each server's Last channel for the person signed in, kept on this device. */
+    val lastChannels: LastChannels get() = LastChannels.None
+
     /** Arranging rows and reading lists; [RowsRepository.Unavailable] where there are none. */
     val rows: RowsRepository get() = RowsRepository.Unavailable
 
