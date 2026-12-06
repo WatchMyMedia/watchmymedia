@@ -85,4 +85,6 @@ export type StorageNames = {
   copies: string
   recentSearches: string
   remindersSeen: string
+  /** Live TV's Last channel, for each server and account. */
+  lastChannels: string
 }

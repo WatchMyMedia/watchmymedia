@@ -83,26 +83,74 @@ describe('tuning', () => {
     expect(h.live.snapshot()).toMatchObject({ phase: 'playing', channel: { id: 'c1' }, paused: false, quality: '1080', qualities: ['1080', '720', '480', '360'] })
   })
 
-  it('goes up and down the list in its order, past unavailable channels, giving the tuner back before the next', async () => {
-    const h = harness()
+  it('changes channel only when asked, giving the tuner back first and holding the last picture until the new one plays', async () => {
+    let starting = false
+    const h = harness({ view: (s) => starting && s.id === 'live-2' ? { ...s, state: 'starting' } : s })
     await tuned(h, 'c2')
-    h.live.channelUp(); await h.run(1000)
-    expect(h.live.snapshot().channel?.id).toBe('c4')
+    starting = true
+    void h.live.open('c4'); await h.run(2000)
     expect(h.deletes()).toEqual(['live-1'])
     expect(h.startsSent().map((r) => r.body?.channelId)).toEqual(['c2', 'c4'])
-    h.live.channelDown(); await h.run(1000)
-    expect(h.live.snapshot().channel?.id).toBe('c2')
-    expect(h.startsSent().map((r) => r.body?.requestId)).toEqual(['request-1', 'request-2', 'request-3'])
+    expect(h.player.calls).toEqual(['open', 'hold'])
+    expect(h.player.held).toBe(true)
+    expect(h.live.snapshot()).toMatchObject({ phase: 'tuning', channel: { id: 'c4' }, holding: true, changedFrom: 'c2' })
+    starting = false
+    await h.run(2000)
+    expect(h.player.calls).toEqual(['open', 'hold', 'open'])
+    expect(h.live.snapshot()).toMatchObject({ phase: 'playing', channel: { id: 'c4' }, holding: false })
+    expect(h.live.snapshot().changedFrom).toBeUndefined()
   })
 
-  it('goes back to the previous channel, and back again', async () => {
+  it('leaves the channel already on as it is: Full screen from the guide doesn’t tune it again', async () => {
     const h = harness()
+    await tuned(h, 'c2')
+    await h.live.open('c2'); await h.run(1000)
+    expect(h.startsSent()).toHaveLength(1)
+    expect(h.player.calls).toEqual(['open'])
+  })
+
+  it('keeps the channel that played through quick changes, and forgets it on going back', async () => {
+    let starting = false
+    const h = harness({ view: (s) => starting && s.id !== 'live-1' ? { ...s, state: 'starting' } : s })
     await tuned(h, 'c1')
-    expect(h.live.snapshot().previousChannelId).toBeUndefined()
-    h.live.channelUp(); await h.run(1000)
-    expect(h.live.snapshot().previousChannelId).toBe('c1')
-    h.live.previousChannel(); await h.run(1000)
-    expect(h.live.snapshot()).toMatchObject({ channel: { id: 'c1' }, previousChannelId: 'c2' })
+    starting = true
+    void h.live.open('c2'); await h.run(1000)
+    void h.live.open('c4'); await h.run(1000)
+    expect(h.live.snapshot()).toMatchObject({ channel: { id: 'c4' }, changedFrom: 'c1', holding: true })
+    void h.live.open('c1'); await h.run(1000)
+    expect(h.live.snapshot()).toMatchObject({ channel: { id: 'c1' }, holding: true })
+    expect(h.live.snapshot().changedFrom).toBeUndefined()
+  })
+
+  it('keeps the held picture and the channel left under a change that fails, and lets go of both on stop', async () => {
+    const h = harness({ start: (_body, n) => n === 2 ? Response.json({ detail: 'no_signal' }, { status: 503 }) : undefined })
+    await tuned(h, 'c1')
+    await h.live.open('c2'); await h.run(1000)
+    expect(h.live.snapshot()).toMatchObject({ phase: 'error', channel: { id: 'c2' }, holding: true, changedFrom: 'c1', failure: { reason: 'no_signal' } })
+    expect(h.player.calls).toEqual(['open', 'hold'])
+    await h.live.stop()
+    expect(h.player.calls.at(-1)).toBe('stop')
+    expect(h.live.snapshot()).toMatchObject({ phase: 'idle', holding: false })
+    expect(h.live.snapshot().changedFrom).toBeUndefined()
+  })
+
+  it('goes back to the channel left after a failed change, on a picture that never went black', async () => {
+    const h = harness({ start: (_body, n) => n === 2 ? Response.json({ detail: 'no_signal' }, { status: 503 }) : undefined })
+    await tuned(h, 'c1')
+    await h.live.open('c2'); await h.run(1000)
+    await h.live.open('c1'); await h.run(1000)
+    expect(h.live.snapshot()).toMatchObject({ phase: 'playing', channel: { id: 'c1' }, holding: false })
+    expect(h.live.snapshot().changedFrom).toBeUndefined()
+    expect(h.player.calls).not.toContain('stop')
+  })
+
+  it('draws the picture where the guide asks, and across the screen again', () => {
+    const h = harness()
+    h.live.place({ left: 0.6, top: 0.05, width: 0.35, height: 0.3 })
+    expect(h.player.area).toEqual({ left: 0.6, top: 0.05, width: 0.35, height: 0.3 })
+    h.live.place()
+    expect(h.player.calls).toEqual(['place:area', 'place:full'])
+    expect(h.player.area).toBeUndefined()
   })
 
   it('collects a typed number and tunes it only on OK, never a partial one', async () => {
@@ -117,6 +165,17 @@ describe('tuning', () => {
     expect(h.live.commitNumber()).toBe(true)
     await h.run(1000)
     expect(h.live.snapshot()).toMatchObject({ channel: { id: 'c4' }, number: undefined })
+  })
+
+  it('leaves the channel on as it is when its own number is typed', async () => {
+    const h = harness()
+    await tuned(h, 'c4')
+    h.live.typeDigit('7'); h.live.typeDigit('.'); h.live.typeDigit('1')
+    expect(h.live.commitNumber()).toBe(true)
+    await h.run(1000)
+    expect(h.startsSent()).toHaveLength(1)
+    expect(h.player.calls).toEqual(['open'])
+    expect(h.live.snapshot()).toMatchObject({ phase: 'playing', channel: { id: 'c4' }, number: undefined })
   })
 
   it('keeps playing when the channel asked for is unavailable, and says so', async () => {

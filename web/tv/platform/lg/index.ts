@@ -33,6 +33,7 @@ export const platform: TvPlatform = {
     copies: 'watchmymedia.webos.copies.v1',
     recentSearches: 'watchmymedia.webos.recentSearches.v1',
     remindersSeen: 'wmm.webos.reminders.seen',
+    lastChannels: 'watchmymedia.webos.lastChannels.v1',
   },
   keyCodes: LG_KEY_CODES,
   typing: { done: [], cancel: [BACK_KEY] },

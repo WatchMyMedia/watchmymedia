@@ -224,8 +224,8 @@ pointer that moved counts, so a row sliding under a still pointer focuses
 nothing. While it shows, `<html>` has `tv-pointer`: rows and grids hold
 still while the focused card is in view (`rowWindow`'s and `gridWindow`'s
 `keep`), and what only a pointer needs draws (`.tv-pointer-only`): a row's
-arrows, a card's More (its Hold OK), the player's Back and the live
-player's CH ▲▼. None of them takes focus, and nothing needs the pointer.
+arrows, a card's More (its Hold OK), the player's Back and the Back of
+the guide over the live picture. None of them takes focus, and nothing needs the pointer.
 `usePointerMove` lets a player bring up its controls when it moves.
 
 Keys are named actions from one table (`app/keys.ts`): `up`, `down`,
@@ -438,7 +438,15 @@ make the engine's `FilePlayback` and `LivePlayback` for the session (one
 each, released when the session ends) with `session.api`,
 `session.playerMediaUrl`, `session.client` and the platform's `profiles`,
 and draw their snapshots; `platform.holdScreenSaver()` keeps the
-screensaver away while something plays. The player route takes a `PlayRequest`; `nav.play(...)`
+screensaver away while something plays. A live channel is kept while the
+player or the Live TV guide shows it: each holds it with `useKeepLive`
+(`screens/live/liveKeeper.ts`), and it stops a moment after the last lets
+go, so the guide opened from the player, or Back to it, never stops it.
+The guide moves the picture into its corner with `LivePlayback.place`
+(AVPlay's display rectangle, the video element's box), and `place()` puts
+it back. A change holds the old picture (`hold`) until the new one plays.
+The Last channel is kept on the TV per server and person
+(`screens/live/lastChannel.ts`), and only a channel that played counts. The player route takes a `PlayRequest`; `nav.play(...)`
 opens it.
 
 ### Fakes

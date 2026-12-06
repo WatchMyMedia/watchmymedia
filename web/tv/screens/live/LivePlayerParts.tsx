@@ -15,7 +15,7 @@ import { useNow } from './clock'
 import type { LiveProblem, ProblemAction } from './liveProblems'
 import { stillWatchingWords } from './liveProblems'
 import { PROMPT_GRACE_S } from './liveRemote'
-import { AT_LIVE_NOTE, CONTROLS_NOTE, favouritesFirst, liveBadge, nextWords, onNowLine, takeoverLine } from './livePlayerModel'
+import { AT_LIVE_NOTE, favouritesFirst, liveBadge, nextWords, onNowLine, takeoverLine } from './livePlayerModel'
 import { channelLabel, clockWords, leftWords, onNowCards, qualityOptions } from './liveWords'
 import { OnNowCardButton } from './OnNowRow'
 
@@ -31,10 +31,12 @@ export function ChannelChip({ number }: { number: string }) {
   return <span className="lp-chan">{number}</span>
 }
 
-/** Live in red, or where the picture is when it isn't (Paused, Behind live, Tuning) in grey. */
+/** Live in red, or where the picture is when it isn't (Paused, Behind live, Tuning with its spinner) in grey. */
 function Badge({ state, tuning }: { state: Pick<LivePlaybackState, 'paused' | 'behind'>; tuning: boolean }) {
   const b = liveBadge({ tuning, paused: state.paused, behind: state.behind })
-  return <span className={`lp-badge${b.live ? '' : ' lp-badge--grey'}`}><span className="lp-badge__dot"/>{b.words}</span>
+  return <span className={`lp-badge${b.live ? '' : ' lp-badge--grey'}`} role={tuning ? 'status' : undefined}>
+    {tuning ? <span className="tv-spinner lp-badge__spin" aria-hidden="true"/> : <span className="lp-badge__dot"/>}{b.words}
+  </span>
 }
 
 /** The clock, top right inside the safe area. */
@@ -45,9 +47,10 @@ export function TopClock({ now }: { now: number }) {
 /**
  * The banner at the foot, on its own: the programme's picture, the channel,
  * the title (and New), how long is left with the programme's bar and its
- * times, what is next, and at the right the keys that work now.
+ * times, what is next, and at the right the keys that work now. While a
+ * change tunes over the old picture, Return stays on `stayOn`.
  */
-export function ChannelBanner({ channel, state, now, listings, tuning }: { channel: LiveChannel; state: LivePlaybackState; now: number; listings: boolean; tuning: boolean }) {
+export function ChannelBanner({ channel, state, now, listings, tuning, stayOn }: { channel: LiveChannel; state: LivePlaybackState; now: number; listings: boolean; tuning: boolean; stayOn?: string }) {
   const { now: on, next } = nowAndNext(channel, now)
   const named = listings && on ? on.title : channel.name
   const tone = placeholderTone(named)
@@ -71,7 +74,9 @@ export function ChannelBanner({ channel, state, now, listings, tuning }: { chann
       </> : <p className="lp-banner__next">No listings for this channel</p>}
     </div>
     <p className="lp-hints lp-banner__hints" aria-hidden="true">
-      <span><Key k="up-down"/>Channel</span><span><Key k="left"/>On now</span><span><Key k="ok"/>More</span>
+      {stayOn ? <span><Key k="back"/>Stay on {stayOn}</span> : <>
+        <span><Key k="left-up-down"/>On now</span>{listings && <span><Key k="right"/>Guide</span>}<span><Key k="ok"/>More</span>
+      </>}
     </p>
   </section>
 }
@@ -93,8 +98,13 @@ export type ControlsProps = {
   onGoTo?(): void
   onCancelTakeover(): void
   onOnNow(): void
-  onGuide(): void
+  /** The guide over the picture; none without listings. */
+  onGuide?(): void
   onQuality(): void
+  /** Back, for the pointer (LG): where the player was opened from. */
+  onBack(): void
+  /** What the keys do with the controls hidden. */
+  note: string
 }
 
 /**
@@ -110,6 +120,7 @@ export function Controls(p: ControlsProps) {
   const line = [channel.name, listings && on ? timeRange(ms(on.start), ms(on.end), ' – ') : undefined].filter(Boolean).join(' · ')
   return <>
     <header className="lp-head">
+      <button type="button" className="lp-btn lp-btn--round lp-head__back tv-pointer-only" aria-label="Back" tabIndex={-1} onClick={p.onBack}><Icon name="chev-left"/><Tip place="below">Back</Tip></button>
       <ChannelChip number={channel.number}/>
       <div className="lp-head__text"><h1 className="lp-head__title">{listings && on ? on.title : channel.name}</h1>{line && <p className="lp-head__line">{line}</p>}</div>
     </header>
@@ -132,35 +143,44 @@ export function Controls(p: ControlsProps) {
         <span className="lp-row__fill"/>
         {p.onGoTo && <button type="button" className="lp-btn" data-focus="live/goto" onClick={p.onGoTo}><Icon name="keypad"/>Go to channel</button>}
         <button type="button" className="lp-btn" data-focus="live/onnow" onClick={p.onOnNow}><Icon name="list"/>On now</button>
-        <button type="button" className="lp-btn" data-focus="live/guide" onClick={p.onGuide}><Icon name="guide"/>Guide</button>
+        {p.onGuide && <button type="button" className="lp-btn" data-focus="live/guide" onClick={p.onGuide}><Icon name="guide"/>Guide</button>}
         <button type="button" className="lp-btn" data-focus="live/quality" onClick={p.onQuality}><Icon name="sliders"/>Quality<small>{p.quality}</small></button>
       </div>
-      <p className="lp-note">{CONTROLS_NOTE}</p>
+      <p className="lp-note">{p.note}</p>
     </section>
   </>
 }
 
-/** Channel up and down for the pointer, at the right edge while the controls show: a remote that points sends no channel keys. */
-export function ChannelArrows({ onUp, onDown }: { onUp(): void; onDown(): void }) {
-  return <div className="lp-chan-arrows tv-pointer-only">
-    <button type="button" className="lp-btn lp-btn--round" aria-label="Channel up" tabIndex={-1} onClick={onUp}><Icon name="chev-up"/><Tip place="before">Channel up</Tip></button>
-    <button type="button" className="lp-btn lp-btn--round" aria-label="Channel down" tabIndex={-1} onClick={onDown}><Icon name="chev-down"/><Tip place="before">Channel down</Tip></button>
-  </div>
-}
-
-/** On now, from the left: every channel with what is on, favourites first; OK watches, Right or Back closes. */
-export function OnNowPanel({ channels, current, listings, now, onWatch }: { channels: readonly LiveChannel[]; current?: string; listings: boolean; now: number; onWatch(c: LiveChannel): void }) {
+/**
+ * On now, from the left: Last channel first, then every channel with what
+ * is on, favourites first. Moving tunes nothing; OK changes channel (on the
+ * one being watched it only closes), and Right or Back closes.
+ */
+export function OnNowPanel({ channels, current, last, listings, now, onWatch, onClose }: {
+  channels: readonly LiveChannel[]; current?: string; last?: LiveChannel; listings: boolean; now: number; onWatch(c: LiveChannel): void; onClose(): void
+}) {
   const { cards, favourites } = favouritesFirst(onNowCards(channels, now))
-  return <aside className="tv-panel tv-panel--left lp-onnow" aria-label="On now">
-    <h2 className="tv-panel__title">{listings ? 'On now' : 'Channels'}</h2>
-    {favourites && <p className="tv-panel__sub">Favourites first</p>}
+  const [focused, setFocused] = useState<string>()
+  const focusedChannel = focused === 'onnow/last' ? last : cards.find((c) => `onnow/${c.channel.id}` === focused)?.channel
+  // On the channel being watched, OK closes the panel as ▶ and Back do.
+  const closes = !focusedChannel || focusedChannel.id === current
+  const lastOn = last && listings ? nowAndNext(last, now).now : undefined
+  return <aside className="tv-panel tv-panel--left lp-onnow" aria-label={listings ? 'On now' : 'Channels'} onFocus={(e) => setFocused((e.target as HTMLElement).dataset?.focus)}>
+    <div className="lp-onnow__head"><h2 className="tv-panel__title">{listings ? 'On now' : 'Channels'}</h2>{favourites && <p className="tv-panel__sub">Favourites first</p>}</div>
     <div className="tv-panel__body">
       <VScroll className="lp-onnow__list" pad={24}>
+        {last && <button type="button" className="tv-option lp-crow lp-crow--last" data-focus="onnow/last" aria-label={`Last channel, ${channelLabel(last)}${lastOn ? `, ${lastOn.title}` : ''}`} onClick={() => onWatch(last)}>
+          <span className="lp-crow__icon" aria-hidden="true"><Icon name="last-channel"/></span>
+          <span className="lp-crow__text">
+            <span className="lp-crow__title">Last channel</span>
+            <span className="lp-crow__sub">{[channelLabel(last), lastOn?.title].filter(Boolean).join(' · ')}</span>
+          </span>
+        </button>}
         {cards.map((c) => {
           const on = c.channel.id === current
           const next = listings ? nowAndNext(c.channel, now).next : undefined
           return <button key={c.channel.id} type="button" className="tv-option lp-crow" data-focus={`onnow/${c.channel.id}`} data-autofocus={on || undefined} aria-current={on || undefined}
-            aria-label={on ? `Watching ${channelLabel(c.channel)}` : c.label} onClick={() => { if (!on) onWatch(c.channel) }}>
+            aria-label={on ? `Watching ${channelLabel(c.channel)}` : c.label} onClick={() => { if (on) onClose(); else onWatch(c.channel) }}>
             <ChannelChip number={c.channel.number}/>
             <span className="lp-crow__text">
               <span className="lp-crow__title">{listings && c.programme ? c.title : c.channel.name}</span>
@@ -172,7 +192,8 @@ export function OnNowPanel({ channels, current, listings, now, onWatch }: { chan
         })}
       </VScroll>
     </div>
-    <p className="lp-hints tv-panel__foot" aria-hidden="true"><span><Key k="ok"/>Watch</span><span><Key k="back"/>Close</span></p>
+    <p className="lp-hints tv-panel__foot" aria-hidden="true">{closes ? <span><Key k="ok"/><Key k="right"/><Key k="back"/>Close</span>
+      : <><span><Key k="ok"/>Watch {focusedChannel.number}</span><span><Key k="right"/><Key k="back"/>Close</span></>}</p>
   </aside>
 }
 
@@ -222,6 +243,24 @@ export function ProblemDialog({ problem, onAction }: { problem: LiveProblem; onA
 }
 
 /**
+ * A change that failed, over the last picture of the channel before: the
+ * problem in its usual words, then the way back first (focused, and what
+ * Return does), On now, and trying the new channel again.
+ */
+export function ChangeFailedDialog({ problem, back, number, onBack, onOnNow, onRetry }: { problem: LiveProblem; back: string; number?: string; onBack(): void; onOnNow(): void; onRetry(): void }) {
+  return <LiveDialog title={problem.title} why={problem.body} what={problem.adminNote}>
+    <Button id="problem/back-to" variant="primary" autoFocus onPress={onBack}>{`Back to ${back}`}</Button>
+    <Button id="problem/onnow" onPress={onOnNow}>On now</Button>
+    <Button id="problem/retry" onPress={onRetry}>{number ? `Try ${number} again` : 'Try again'}</Button>
+  </LiveDialog>
+}
+
+/** "Still showing 4.1 NFLD": what the dimmed picture is while the new channel tunes. */
+export function StillShowing({ label }: { label: string }) {
+  return <p className="lp-still" aria-hidden="true">Still showing {label}</p>
+}
+
+/**
  * Every tuner is recording: what is recording and until when, when one is
  * free, and what can be watched meanwhile, from its start.
  */
@@ -258,13 +297,13 @@ export function ProblemPage({ problem, channel, channels, current, admin, now, o
  * when, and that OK has choices (the controls hold Don't record it, for
  * whoever set it and admins); Return dismisses it.
  */
-export function TakeoverBanner({ at, now, onDismiss }: { at?: string; now: number; onDismiss(): void }) {
+export function TakeoverBanner({ at, now, low, onDismiss }: { at?: string; now: number; low?: boolean; onDismiss(): void }) {
   useKeys((i) => {
     if (i.action === 'back') { onDismiss(); return true }
     return false
   }, true, 'overlay')
   const line = takeoverLine(at, now)
-  return <div className="lp-takeover" role="status">
+  return <div className={`lp-takeover${low ? ' lp-takeover--low' : ''}`} role="status">
     <span className="lp-dot" aria-hidden="true"/>
     <span><b>{line.strong}</b> {line.soft}</span>
     <span className="lp-hints"><span><Key k="ok"/>Choices</span></span>

@@ -6,7 +6,7 @@ import { Icon, type IconName } from './Icon'
  * (the arrows, the Back key as the remote prints it, Play/Pause) or the word
  * OK, then what it does. A screen reader hears the key's name.
  */
-export type RemoteKey = 'ok' | 'hold-ok' | 'back' | 'play-pause' | 'up' | 'down' | 'left' | 'right' | 'up-down' | 'left-right'
+export type RemoteKey = 'ok' | 'hold-ok' | 'back' | 'play-pause' | 'up' | 'down' | 'left' | 'right' | 'up-down' | 'left-right' | 'left-up-down'
 
 const PICTURES: Record<Exclude<RemoteKey, 'ok' | 'hold-ok' | 'back'>, IconName[]> = {
   'play-pause': ['key-playpause'],
@@ -16,6 +16,7 @@ const PICTURES: Record<Exclude<RemoteKey, 'ok' | 'hold-ok' | 'back'>, IconName[]
   right: ['tri-right'],
   'up-down': ['tri-up', 'tri-down'],
   'left-right': ['tri-left', 'tri-right'],
+  'left-up-down': ['tri-left', 'tri-up', 'tri-down'],
 }
 
 /** A key's name, as a screen reader says its cap. */
@@ -31,6 +32,7 @@ function keyName(k: RemoteKey): string {
     case 'right': return 'Right'
     case 'up-down': return 'Up and Down'
     case 'left-right': return 'Left and Right'
+    case 'left-up-down': return 'Left, Up and Down'
   }
 }
 

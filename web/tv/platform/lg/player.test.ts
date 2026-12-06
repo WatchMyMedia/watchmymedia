@@ -32,11 +32,13 @@ class FakeHls implements HlsLike {
   source?: string
   attached?: HTMLMediaElement
   destroyed = false
+  stopped = false
   private onError?: (event: string, data: HlsError) => void
   constructor(readonly config: Record<string, unknown>) {}
   loadSource(url: string) { this.source = url }
   attachMedia(media: HTMLMediaElement) { this.attached = media }
   destroy() { this.destroyed = true }
+  stopLoad() { this.stopped = true }
   on(_event: string, listener: (event: string, data: HlsError) => void) { this.onError = listener }
   error(data: HlsError) { this.onError?.('hlsError', data) }
 }
@@ -147,6 +149,40 @@ describe('the LG player', () => {
     expect(videoFailure(2)).toEqual({ code: 'MEDIA_ERR_NETWORK', kind: 'network' })
     expect(hlsFailure({ type: 'networkError', details: 'fragLoadError', response: { code: 503 } })).toEqual({ code: 'HLS_fragLoadError', kind: 'network', httpStatus: 503 })
     expect(hlsFailure({ type: 'otherError', details: 'https://leak.example/?access_token=x' })).toEqual({ code: 'HLS_unknown', kind: 'other' })
+  })
+
+  it('moves the video into the guide’s corner and back over the screen', () => {
+    const f = fixture()
+    const style = (f.video as unknown as { style: Record<string, string> }).style = {}
+    f.player.place({ left: 0.6, top: 0.05, width: 0.35, height: 0.3 })
+    expect(style).toMatchObject({ left: '60.000%', top: '5.000%', width: '35.000%', height: '30.000%', right: 'auto', bottom: 'auto' })
+    f.player.place()
+    expect(style).toMatchObject({ left: '', top: '', width: '', height: '', right: '', bottom: '' })
+  })
+
+  it('holds the last frame on the paused video, stops fetching, and says nothing more of the held stream', async () => {
+    const f = fixture()
+    const opened = f.player.open('https://tv.example/api/live-tv/sessions/s/main.m3u8', { live: true })
+    await f.tick()
+    f.video.ready(Infinity)
+    await opened
+    const before = f.updates.length
+    const loads = f.video.loads
+    await f.player.hold()
+    expect(f.made[0].stopped).toBe(true)
+    expect(f.made[0].destroyed).toBe(false)
+    expect(f.video.paused).toBe(true)
+    expect(f.video.loads).toBe(loads)
+    f.made[0].error({ type: 'networkError', details: 'fragLoadError', fatal: true, response: { code: 404 } })
+    f.video.fail(2)
+    expect(f.updates).toHaveLength(before)
+    const next = f.player.open('https://tv.example/api/live-tv/sessions/t/main.m3u8', { live: true })
+    await f.tick()
+    expect(f.made[0].destroyed).toBe(true)
+    f.video.error = null
+    f.video.ready(Infinity)
+    await next
+    expect(f.updates.at(-1)).toEqual({ state: 'playing' })
   })
 
   it('leaves track changes to the server', async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { LiveChannel, LiveProgramme } from '../../../src/api/liveTV'
 import { FAVOURITES, HALF_HOUR, HOUR } from '../../../src/lib/liveGuide'
-import { cellAt, cellLine, dayHeading, firstRow, guideBounds, guideStep, laterWords, nowFraction, openingFilter, pageStep, parseTarget, programmePanel, slotLabels, stripFor, targetId, type GuideRowData, type GuideTarget } from './guideModel'
+import { cellAt, cellLine, dayHeading, firstRow, guideBounds, guideStep, laterKicker, laterWords, nowFraction, openingFilter, pageStep, parseTarget, pictureHero, pictureLine, programmePanel, slotGivesWay, slotLabels, startsIn, stripFor, targetId, type GuideRowData, type GuideTarget } from './guideModel'
 
 // Monday 8:12 PM local, as on the boards.
 const at = (h: number, m = 0, day = 0) => new Date(2026, 10, 16 + day, h, m).getTime()
@@ -117,6 +117,53 @@ describe('the strip above the grid', () => {
     expect(dayHeading(START, NOW)).toBe('Tonight')
     expect(dayHeading(at(9, 0, 1), NOW)).toBe('Tomorrow')
     expect(laterWords(at(21), at(22), NOW)).toBe('Tonight, 9:00–10:00 PM')
+  })
+})
+
+describe('the focused programme beside the picture', () => {
+  const ctx = { now: NOW, favourite: false, lead: 5, canRecord: true }
+  const bake = prog('Bake', at(19, 30), 60, { title: 'Valley Bake-Off', season: 9, episode: 5, episodeTitle: 'Bread Week', new: true, description: 'Eight bakers.' })
+
+  it('marks the programme being watched, and OK goes full screen', () => {
+    expect(pictureHero(channel, bake, { ...ctx, watching: true })).toEqual({
+      kicker: 'Watching', watching: true, title: 'Valley Bake-Off', isNew: true, when: '7:30 – 8:30 PM · 18 min left', ep: 'Season 9 · Episode 5 · Bread Week', about: 'Eight bakers.', ok: 'Full screen',
+    })
+  })
+
+  it('says what is on now on another channel, and OK watches it', () => {
+    expect(pictureHero(channel, bake, { ...ctx, watching: false })).toMatchObject({ kicker: 'On now', watching: false, ok: 'Watch 4.1' })
+  })
+
+  it('says when a later programme starts, and what OK opens', () => {
+    const later = prog('Meridian', at(21), 60, { title: 'The Quiet Meridian' })
+    expect(pictureHero(channel, later, { ...ctx, watching: true })).toMatchObject({ kicker: 'Tonight at 9:00', watching: false, when: '9:00 – 10:00 PM · starts in 48 min', ok: 'Record or remind' })
+    expect(laterKicker(at(6, 30, 1), NOW, 'en-US')).toBe('Tomorrow at 6:30 AM')
+    expect(startsIn(at(22, 17), NOW)).toBe('starts in 2 hr 5 min')
+    expect(startsIn(at(23, 30), NOW)).toBeUndefined()
+  })
+
+  it('says only the times of a programme that has ended', () => {
+    const ended = prog('Sleuth', at(18), 60, { title: 'The Sleuth Files' })
+    expect(pictureHero(channel, ended, { ...ctx, watching: true })).toMatchObject({ watching: false, when: '6:00 – 7:00 PM' })
+  })
+
+  it('without listings, watches the channel or goes full screen', () => {
+    expect(pictureHero(channel, undefined, { ...ctx, watching: true })).toMatchObject({ kicker: 'Watching', title: 'NFLD-HD', ok: 'Full screen' })
+    expect(pictureHero(channel, undefined, { ...ctx, watching: false })).toMatchObject({ kicker: undefined, ok: 'Watch 4.1' })
+  })
+
+  it('labels the small picture with the programme and the time left', () => {
+    expect(pictureLine(bake, NOW)).toBe('Valley Bake-Off · 18 min left')
+    expect(pictureLine(undefined, NOW)).toBeUndefined()
+  })
+
+  it('moves a half hour’s label out of the way of Now and the clock', () => {
+    // Four half hours across two hours: 9:00 at 0, 9:30 at 0.25.
+    expect(slotGivesWay(0, 2 / 120)).toBe(true) // 9:02: Now · 9:02 sits on 9:00
+    expect(slotGivesWay(0, 9 / 120)).toBe(false) // 9:09: past it
+    expect(slotGivesWay(0.25, 20 / 120)).toBe(true) // 9:20: running into 9:30
+    expect(slotGivesWay(0.25, 15 / 120)).toBe(false)
+    expect(slotGivesWay(0.25, undefined)).toBe(false)
   })
 })
 

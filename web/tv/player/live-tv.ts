@@ -1,11 +1,11 @@
 import type { LiveProfile, LiveQuality } from '../../src/api/liveTV'
-import { LIVE_QUALITIES, liveFailure, nextLiveChannel, liveViewingPrompt, pauseExpired } from '../../src/lib/liveTV'
+import { LIVE_QUALITIES, liveFailure, liveViewingPrompt, pauseExpired } from '../../src/lib/liveTV'
 import { takeoverWords } from '../../src/lib/liveRecordings'
 import { LiveTVController, type LiveState, type LiveTransport } from '../../src/lib/liveTVController'
 import { StallMeter } from '../../src/lib/play/rules'
 import { withRequestTimeout } from '../../src/lib/requestTimeout'
 import { call, reasonOf, type LiveCapabilities, type LiveChannel, type LiveSession, type PlayerApi } from './api'
-import type { Player, PlayerFailure, PlayerUpdate } from './player'
+import type { Player, PlayerFailure, PlayerUpdate, VideoArea } from './player'
 import { randomId, systemClock, type Clock } from './clock'
 import { MediaTokenClock } from './tokens'
 
@@ -101,7 +101,7 @@ export type LivePhase = 'idle' | 'loading' | 'tuning' | 'playing' | 'ended' | 'e
 export type LivePlaybackState = {
   phase: LivePhase
   channel?: LiveChannel
-  /** In the server's order, which channel up and down follow. */
+  /** In the server's order. */
   channels: readonly LiveChannel[]
   session?: LiveSession
   paused: boolean
@@ -111,7 +111,18 @@ export type LivePlaybackState = {
   pauseLeftSeconds?: number
   /** Digits typed and not yet tuned; OK tunes the match. */
   number?: { digits: string; match?: LiveChannel; hint: string }
-  previousChannelId?: string
+  /**
+   * The last picture of the channel being left, held still on screen while
+   * the next one tunes (and under the message when it fails), until the
+   * new picture plays.
+   */
+  holding: boolean
+  /**
+   * The channel a change left, which had been playing: what Stay goes back
+   * to while the new one tunes, and Back to when it fails. Gone once the new
+   * one plays, or when the change goes back to it.
+   */
+  changedFrom?: string
   quality: LiveQuality
   qualities: readonly LiveQuality[]
   /** Automatic's current step: "720p", "Original", "Starting". */
@@ -132,14 +143,16 @@ const CHANNELS_FRESH_MS = 60_000
 const TOKEN_RETRY_MS = 30_000
 const MAX_RETRIES = 2
 
-const IDLE: LivePlaybackState = { phase: 'idle', channels: [], paused: false, behind: false, quality: '1080', qualities: LIVE_QUALITIES.filter((q) => q !== 'auto'), askStillWatching: false }
+const IDLE: LivePlaybackState = { phase: 'idle', channels: [], paused: false, behind: false, holding: false, quality: '1080', qualities: LIVE_QUALITIES.filter((q) => q !== 'auto'), askStillWatching: false }
 
 /**
  * A Live TV player for the TV: the shared LiveTVController
  * owns the tuner (one start/stop lane, idempotent starts, heartbeats), and
- * this puts its session on the Player, follows the channel list's order,
- * keeps the previous channel and a typed number, pauses within the server's
- * buffer, asks Still watching after 4 hours and gives the tuner back on stop.
+ * this puts its session on the Player, keeps the channel being left on
+ * screen while another tunes, keeps a typed number, pauses within the
+ * server's buffer, asks Still watching after 4 hours and gives the tuner
+ * back on stop. A channel changes only when one is asked for: nothing here
+ * steps to the next one.
  */
 export class LivePlayback {
   private state: LivePlaybackState = IDLE
@@ -171,6 +184,9 @@ export class LivePlayback {
   private opening = false
   private retries = 0
   private ownFailure?: LivePlaybackState['failure']
+  private holding = false
+  private changedFrom?: string
+  private switching = false
 
   readonly subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
   readonly snapshot = (): LivePlaybackState => this.state
@@ -185,9 +201,15 @@ export class LivePlayback {
 
   // ------------------------------------------------------------ commands
 
-  /** Tunes a channel: the first call reads what the server allows and its channels. */
+  /**
+   * Tunes a channel: the first call reads what the server allows and its
+   * channels. The channel already on (Full screen from the guide) is left
+   * playing as it is.
+   */
   async open(channelId: string): Promise<void> {
     if (this.released) return
+    const phase = this.controller.getSnapshot().phase
+    if (channelId === this.channelId && !this.ownFailure && (phase === 'playing' || phase === 'tuning')) { this.refresh(); return }
     this.listen()
     this.ownFailure = undefined
     this.opening = true
@@ -197,14 +219,8 @@ export class LivePlayback {
     await this.tune(channelId)
   }
 
-  channelUp() { this.step(1) }
-  channelDown() { this.step(-1) }
-
-  /** Back to the channel watched before this one. */
-  previousChannel() {
-    const previous = this.state.previousChannelId
-    if (previous) void this.tune(previous)
-  }
+  /** Where the picture is drawn: the guide's corner, or the whole screen with none. */
+  place(area?: VideoArea) { this.ctx.player.place(area) }
 
   /** A digit or the dot of a channel number; nothing tunes until OK. */
   typeDigit(key: string) {
@@ -317,6 +333,7 @@ export class LivePlayback {
   stop(): Promise<void> {
     this.channelId = undefined
     this.ownFailure = undefined
+    this.changedFrom = undefined
     this.detach()
     this.stopTicker()
     this.unlisten?.(); this.unlisten = undefined
@@ -363,13 +380,6 @@ export class LivePlayback {
     try { await this.loading } catch { /* The last list stays; open says when there is none. */ }
   }
 
-  private step(direction: 1 | -1) {
-    this.noteInput()
-    const from = this.channelId ?? this.state.channel?.id
-    const next = from ? nextLiveChannel([...this.state.channels], from, direction) : undefined
-    if (next) void this.tune(next.id)
-  }
-
   private async tune(channelId: string) {
     this.noteInput()
     const caps = this.capabilities
@@ -386,11 +396,15 @@ export class LivePlayback {
       this.fail({ title: 'This channel isn’t available', detail: 'Choose another channel from the list.' }, channel)
       return
     }
-    // The channel left behind is the previous one, once it had played.
+    // The channel already on plays on as it is.
+    const phase = this.controller.getSnapshot().phase
+    if (channelId === this.channelId && !this.ownFailure && (phase === 'playing' || phase === 'tuning')) { this.refresh(); return }
+    // A change from a channel that played can go back to it; quick picks in a row keep the one that played.
     const leaving = this.channelId
-    const previous = leaving && leaving !== channelId && this.everPlayed ? leaving : this.state.previousChannelId
-    this.publish({ ...this.state, channel, previousChannelId: previous === channelId ? leaving : previous, number: undefined, failure: undefined })
-    await this.switch(channelId)
+    const played = !!leaving && leaving !== channelId && this.everPlayed
+    this.changedFrom = channelId === this.changedFrom ? undefined : played ? leaving : this.changedFrom
+    this.publish({ ...this.state, channel, changedFrom: this.changedFrom, number: undefined, failure: undefined })
+    await this.switch(channelId, true)
   }
 
   private fail(failure: NonNullable<LivePlaybackState['failure']>, channel?: LiveChannel) {
@@ -399,23 +413,39 @@ export class LivePlayback {
     this.refresh()
   }
 
-  private switch(channelId: string): Promise<void> {
+  /** Tunes again: a change, a retry or another quality keeps the picture on screen until the new one plays. */
+  private switch(channelId: string, keepPicture = true): Promise<void> {
     this.ownFailure = undefined
     this.channelId = channelId
     this.listen()
     this.startTicker()
-    this.detach()
+    this.detach(keepPicture)
     const selected: LiveQuality = this.quality === 'auto' && !this.capabilities?.automatic ? '1080' : this.quality
-    return this.controller.switchTo(channelId, selected)
+    // switchTo first tells of the key press with the old session still on: that isn't put back on the player.
+    this.switching = true
+    let done: Promise<void>
+    try { done = this.controller.switchTo(channelId, selected) } finally { this.switching = false }
+    this.sync()
+    return done
   }
 
   private listen() {
     this.unlisten ??= this.ctx.player.listen((update) => this.onUpdate(update))
   }
 
-  /** The player lets go of the stream; the tuner is the controller's. */
-  private detach() {
-    if (this.loaded || this.pendingSwitch) void this.ctx.player.stop().catch(() => undefined)
+  /**
+   * The player lets go of the stream; the tuner is the controller's. With
+   * `keepPicture` its last frame stays on screen, still, until the next
+   * stream opens over it or the player stops.
+   */
+  private detach(keepPicture = false) {
+    if (keepPicture && (this.loaded || this.holding)) {
+      if (this.loaded) void this.ctx.player.hold().catch(() => undefined)
+      this.holding = true
+    } else if (this.loaded || this.pendingSwitch || this.holding) {
+      void this.ctx.player.stop().catch(() => undefined)
+      this.holding = false
+    }
     this.loaded = undefined
     this.pendingSwitch = undefined
     this.playerPaused = false
@@ -426,12 +456,14 @@ export class LivePlayback {
 
   /** The controller's state changed: put its session on the player, or take it off. */
   private sync() {
+    if (this.switching) return
     const live = this.controller.getSnapshot()
     const session = live.session
     if (live.phase === 'playing' && session) {
       const url = session.automatic && session.directive?.url ? session.directive.url : session.url
       if (this.loaded?.session !== session.id) {
-        this.detach()
+        // The new stream opens over a held picture.
+        this.detach(true)
         this.retries = 0
         this.load_(session, url)
       } else if (this.loaded.url !== url && !this.pendingSwitch && session.directive) {
@@ -439,7 +471,10 @@ export class LivePlayback {
         this.pendingSwitch = { session: session.id, generation: session.directive.generation, previousUrl: this.loaded.url }
         this.load_(session, url)
       }
-    } else if (live.phase !== 'tuning') this.detach()
+    } else if (live.phase !== 'tuning' && (this.loaded || this.pendingSwitch)) {
+      // A stream that ended or failed is let go; a picture held for a change stays under the message.
+      this.detach()
+    }
     this.refresh()
   }
 
@@ -465,6 +500,9 @@ export class LivePlayback {
     if (!session || this.loaded?.session !== session.id) return
     if (u.state === 'playing') {
       this.everPlayed = true
+      // The new picture is up: the change is over.
+      this.holding = false
+      this.changedFrom = undefined
       this.stalls.playing(this.clock.now())
       this.playerPaused = false
       const pending = this.pendingSwitch
@@ -591,6 +629,8 @@ export class LivePlayback {
     this.publish({
       ...this.state,
       phase, channel, session, behind, pauseLeftSeconds, autoStep, takeover, failure,
+      holding: this.holding,
+      changedFrom: this.changedFrom,
       paused: this.playerPaused,
       quality: this.quality,
       askStillWatching: live.phase === 'playing' && liveViewingPrompt(live.lastInput, wall) === 'ask',

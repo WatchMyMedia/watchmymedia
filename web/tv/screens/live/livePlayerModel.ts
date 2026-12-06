@@ -36,10 +36,38 @@ export function liveBadge(o: { tuning: boolean; paused: boolean; behind: boolean
   return { words: 'Live', live: true }
 }
 
-/** The line under the controls: what the keys do with the controls hidden. */
-export const CONTROLS_NOTE = platform.numberKeys
-  ? 'With these hidden, Up and Down or the channel keys change channel, and the number keys open Go to channel.'
-  : `With these hidden, Up and Down change channel.${platform.pointer ? ' The arrows at the right are for the pointer.' : ''}`
+/**
+ * The line under the controls: what the keys do with them hidden. A remote
+ * with number keys (Samsung's) has PRE-CH, which goes back to `last`; one
+ * without (LG's) has ◀, which opens On now on it.
+ */
+export function controlsNote(o: { numberKeys: boolean; listings: boolean; last?: string }): string {
+  const guide = o.listings ? ', and Right opens the guide' : ''
+  if (!o.numberKeys) return `With these hidden, Up and Down open On now on the channel before or after, Left opens it on the last channel${guide}.`
+  const back = `PRE-CH goes back to ${o.last ?? 'the last channel'}`
+  return `With these hidden, Up and Down or the channel keys open On now on the channel before or after, ${back}${o.listings ? ', Right opens the guide' : ''}, and the number keys open Go to channel.`
+}
+
+/** The note for this TV's remote. */
+export const controlsNoteHere = (listings: boolean, last?: string) => controlsNote({ numberKeys: platform.numberKeys, listings, last })
+
+/** On now's entry for Last channel, ahead of the channels. */
+export const LAST_ENTRY = 'last'
+
+/**
+ * Where On now opens: on Last channel for ◀ (on the channel being watched
+ * when there is none yet), or on the channel before or after the one being
+ * watched for ▲ ▼ and the channel keys, which stop at the ends of the list.
+ * `ids` are the channels in On now's order; `last` whether Last channel leads.
+ */
+export function onNowOpening(ids: readonly string[], current: string | undefined, last: boolean, where: 'last' | 'before' | 'after'): string | undefined {
+  if (where === 'last' && last) return LAST_ENTRY
+  const at = current === undefined ? -1 : ids.indexOf(current)
+  if (at < 0) return ids[0]
+  if (where === 'before') return ids[Math.max(0, at - 1)]
+  if (where === 'after') return ids[Math.min(ids.length - 1, at + 1)]
+  return current
+}
 
 /** What a press on Go live says while the picture is already live. */
 export const AT_LIVE_NOTE = 'You’re watching live already.'

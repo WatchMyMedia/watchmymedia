@@ -64,7 +64,12 @@
 
 /* On now, from the left; Quality, from the right */
 .tv-panel.lp-onnow { width: 50rem; }
+.lp-onnow__head { display: flex; align-items: baseline; gap: 1.25rem; }
+.lp-onnow__head .tv-panel__title { flex: 1; }
 .lp-onnow .tv-panel__body { margin-top: 1.625rem; }
+.tv-option.lp-crow--last { min-height: 5.75rem; margin-bottom: .5rem; }
+.lp-crow__icon { display: flex; justify-content: center; width: 5.375rem; flex: none; }
+.lp-crow__icon svg { width: 2.375rem; height: 2.375rem; }
 .lp-onnow__list { height: 100%; }
 .tv-option.lp-crow { min-height: 6.75rem; gap: 1.5rem; }
 .lp-crow__text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
@@ -95,7 +100,16 @@
 .lp-problem__actions { margin-top: 1.375rem; }
 .lp-problem__others { position: absolute; left: var(--page-left); right: 0; bottom: var(--safe-y); }
 
-/* CH ▲▼ for the pointer, at the right edge while the controls show (LG): its remote sends apps no channel keys. */
-.tv-pointer .lp-chan-arrows { display: flex; }
-.lp-chan-arrows { position: absolute; right: var(--safe-x); top: 23.75rem; z-index: 2; flex-direction: column; gap: 2.75rem; }
+/* Back for the pointer (LG), in the controls' header and the guide over the picture's. */
 .lp-btn--round { position: relative; width: 4.75rem; height: 4.75rem; padding: 0; border-radius: 50%; }
+.lp-btn.tv-pointer-only { display: none; }
+.tv-pointer .lp-btn.tv-pointer-only { display: inline-flex; }
+
+/* A change: the old picture held still and dimmed, what it is, and the new banner with Tuning. */
+.lp-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, .58); pointer-events: none; }
+.lp-still { position: absolute; left: var(--safe-x); top: var(--safe-y); z-index: 2; font-size: var(--t-label); color: var(--text-2); pointer-events: none; }
+.lp-badge__spin { width: 1.375rem; height: 1.375rem; border-width: .25rem; }
+
+/* The guide over the picture fills the screen; its own frame lets the picture through. */
+.lp-guide { position: absolute; inset: 0; }
+.lp-takeover--low { top: auto; bottom: var(--safe-y); z-index: 9; }

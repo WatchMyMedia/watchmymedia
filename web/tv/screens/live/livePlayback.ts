@@ -63,9 +63,3 @@ export function tuneOpenPlayer(channelId: string): boolean {
   tuner(channelId)
   return true
 }
-
-let watched: string | undefined
-
-/** The channel watched last on this TV, where the guide starts. */
-export function lastChannel(): string | undefined { return watched }
-export function rememberChannel(channelId: string) { watched = channelId }

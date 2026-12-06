@@ -1,7 +1,7 @@
 import Hls from 'hls.js'
 import { bufferedAhead } from '../../src/lib/play/rules'
 import { PlayerError } from './api'
-import type { OpenOptions, Player, PlayerListener, PlayerUpdate } from './player'
+import { placeVideo, type OpenOptions, type Player, type PlayerListener, type PlayerUpdate, type VideoArea } from './player'
 
 /**
  * Development preview only: an HTML video with hls.js, behind the same
@@ -84,4 +84,12 @@ export class BrowserPlayer implements Player {
   tracks() { return [] }
   async selectTrack() { return false }
   async stop() { ++this.generation; this.reset(); for (const listener of this.listeners) listener({ state: 'idle' }) }
+  place(area?: VideoArea) { placeVideo(this.video, area) }
+  async hold() {
+    ++this.generation
+    this.cancelLoad?.(); this.cancelLoad = undefined
+    this.hls?.stopLoad()
+    this.active = false
+    this.video.pause()
+  }
 }

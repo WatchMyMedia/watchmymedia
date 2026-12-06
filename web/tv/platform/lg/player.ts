@@ -1,11 +1,12 @@
 import Hls, { type HlsConfig } from 'hls.js'
 import { bufferedAhead } from '../../../src/lib/play/rules'
-import { PlaybackFailure, type OpenOptions, type Player, type PlayerFailure, type PlayerListener, type PlayerTrack, type PlayerUpdate } from '../../player'
+import { PlaybackFailure, placeVideo, type OpenOptions, type Player, type PlayerFailure, type PlayerListener, type PlayerTrack, type PlayerUpdate, type VideoArea } from '../../player'
 
 /** The parts of hls.js used here, so tests can stand in for it. */
 export type HlsLike = {
   loadSource(url: string): void
   attachMedia(media: HTMLMediaElement): void
+  stopLoad(): void
   destroy(): void
   on(event: typeof Hls.Events.ERROR, listener: (event: string, data: HlsError) => void): void
 }
@@ -199,5 +200,17 @@ export class WebOSPlayer implements Player {
     ++this.generation
     this.reset()
     for (const listener of this.listeners) listener({ state: 'idle' })
+  }
+
+  /** The video element itself moves: webOS draws it where the page puts it. */
+  place(area?: VideoArea) { placeVideo(this.video, area) }
+
+  /** The last frame stays on the paused video; hls.js stops fetching, and what it says next is not reported. */
+  async hold() {
+    ++this.generation
+    this.cancelLoad?.(); this.cancelLoad = undefined
+    try { this.hls?.stopLoad() } catch { /* Already gone. */ }
+    this.active = false
+    this.video.pause()
   }
 }

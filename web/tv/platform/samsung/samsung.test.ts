@@ -25,6 +25,7 @@ describe('the Samsung TV', () => {
       copies: 'watchmymedia.tizen.copies.v1',
       recentSearches: 'watchmymedia.tizen.recentSearches.v1',
       remindersSeen: 'wmm.tizen.reminders.seen',
+      lastChannels: 'watchmymedia.tizen.lastChannels.v1',
     })
   })
 
