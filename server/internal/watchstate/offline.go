@@ -34,10 +34,13 @@ func (s *Service) ReportAt(ctx context.Context, p Progress, at time.Time) ([]Out
 	}
 	fileID := p.FileID
 	return s.offline(ctx, p.UserID, p.ItemType, p.ItemIDs, at, p.Completed, func(q *db.Queries, id int64, stamp string) error {
-		return q.UpsertWatchStateAt(ctx, db.UpsertWatchStateAtParams{
+		if err := q.UpsertWatchStateAt(ctx, db.UpsertWatchStateAtParams{
 			UserID: p.UserID, ItemType: p.ItemType, ItemID: id, MediaFileID: &fileID, PositionMs: p.PositionMs, DurationMs: p.DurationMs,
 			Completed: db.BoolInt(p.Completed), UpdatedAt: stamp,
-		})
+		}); err != nil {
+			return err
+		}
+		return bringBack(ctx, q, p.UserID, p.ItemType, []int64{id})
 	})
 }
 
@@ -50,7 +53,10 @@ func (s *Service) MarkAt(ctx context.Context, userID int64, itemType string, ids
 		if !watched {
 			return q.DeleteWatchState(ctx, db.DeleteWatchStateParams{UserID: userID, ItemType: itemType, ItemID: id})
 		}
-		return q.UpsertWatchStateAt(ctx, db.UpsertWatchStateAtParams{UserID: userID, ItemType: itemType, ItemID: id, Completed: 1, UpdatedAt: stamp})
+		if err := q.UpsertWatchStateAt(ctx, db.UpsertWatchStateAtParams{UserID: userID, ItemType: itemType, ItemID: id, Completed: 1, UpdatedAt: stamp}); err != nil {
+			return err
+		}
+		return bringBack(ctx, q, userID, itemType, []int64{id})
 	})
 }
 

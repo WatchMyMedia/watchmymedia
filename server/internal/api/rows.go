@@ -374,7 +374,9 @@ func registerRows(h huma.API, deps Deps) {
 			return nil, err
 		}
 		if !in.Arranged {
-			out, err := homeData(ctx, deps, marks, allRows)
+			want := allRows
+			want.nextUp = in.NextUp
+			out, err := homeData(ctx, deps, marks, want)
 			if err != nil {
 				return nil, err
 			}
@@ -392,6 +394,7 @@ func registerRows(h huma.API, deps Deps) {
 			return nil, err
 		}
 		want := wantsOf(layout.Rows)
+		want.nextUp = in.NextUp
 		out, err := homeData(ctx, deps, marks, want)
 		if err != nil {
 			return nil, err
@@ -421,7 +424,7 @@ func homeData(ctx context.Context, deps Deps, marks *watchMarks, want rowWants) 
 	}
 	out := HomeData{ContinueWatching: []ContinueItem{}, RecentlyAddedShows: []BrowseItem{}, RecentlyAired: []EpisodeCard{}, RecentlyAddedMovies: []BrowseItem{}, RecentlyReleased: []BrowseItem{}}
 	if user, ok := auth.UserFrom(ctx); ok && want.continueWatching && personal(ctx) {
-		if out.ContinueWatching, err = continueWatching(ctx, deps, user, 20); err != nil {
+		if out.ContinueWatching, err = continueWatching(ctx, deps, user, homeRowLength, want.nextUp); err != nil {
 			return out, err
 		}
 	}
@@ -491,9 +494,24 @@ func homeData(ctx context.Context, deps Deps, marks *watchMarks, want rowWants) 
 		c := v.Visible()
 		out.Totals.Movies, out.Totals.Shows, out.Totals.Episodes = int64(c.Movies), int64(c.Shows), int64(c.Episodes)
 	}
-	out.Hero = pickHero(out, newEpisodes)
+	out.Hero = pickHero(out, withoutNextShows(newEpisodes, out.ContinueWatching))
 	episodeHeroDetails(ctx, deps, out.Hero)
 	return out, nil
+}
+
+// withoutNextShows leaves out of the banner's new episodes the shows whose
+// next episode Continue watching offers: the banner offers a show's first
+// new episode, and with that show's next on the row already it would offer
+// a later one.
+func withoutNextShows(rows []db.ListNewEpisodeFilesRow, continuing []ContinueItem) []db.ListNewEpisodeFilesRow {
+	next := nextEpisodeIDs(continuing)
+	if len(next) == 0 {
+		return rows
+	}
+	return slices.DeleteFunc(slices.Clone(rows), func(r db.ListNewEpisodeFilesRow) bool {
+		_, ok := next[r.ShowID]
+		return ok
+	})
 }
 
 // homeRowLength is how many items each of Home's fixed rows holds.
