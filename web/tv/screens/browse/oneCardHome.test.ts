@@ -36,6 +36,26 @@ describe('Continue watching from every server', () => {
     expect(merged[0].oneCard).toBeUndefined()
   })
 
+  it('takes a next episode as it is, never another copy’s place on it', () => {
+    const next = (fileId: number, episodeId: number, h: number, episodeNumber = 3): ContinueItem => ({ ...episode(fileId, episodeId, 600, h), episodeNumber, positionMs: 0, durationMs: 2_700_000, next: true })
+    const going = (fileId: number, episodeId: number, h: number): ContinueItem => ({ ...episode(fileId, episodeId, 600, h), episodeNumber: 3, positionMs: 600_000, durationMs: 2_700_000 })
+    // The latest is a next episode on Cabin; the copy chosen here is an older place in another episode.
+    const chosenHere = () => ({ server: 'home', file: 2 })
+    const latestNext = mergeContinue([{ ...going(2, 20, 1), episodeNumber: 2 }], 'home', [{ server: cabin, items: [next(51, 510, 5)] }], chosenHere)
+    expect(latestNext).toHaveLength(1)
+    expect(latestNext[0]).toMatchObject({ fileId: 51, positionMs: 0, next: true, oneCard: { server: cabin, where: 'from' } })
+    // The latest is a place in the episode Cabin offers next: the place wins, on its own file.
+    const latestPlace = mergeContinue([going(2, 20, 6)], 'home', [{ server: cabin, items: [next(51, 510, 5)] }], () => ({ server: 'cabin', file: 51 }))
+    expect(latestPlace[0]).toMatchObject({ fileId: 2, positionMs: 600_000 })
+    expect(latestPlace[0].next).toBeUndefined()
+    // Both offer that episode next: the chosen copy plays, from the start.
+    const both = mergeContinue([next(2, 20, 4)], 'home', [{ server: cabin, items: [next(51, 510, 5)] }], chosenHere)
+    expect(both[0]).toMatchObject({ fileId: 2, positionMs: 0, next: true, updatedAt: at(5) })
+    expect(both[0].oneCard).toBeUndefined()
+    // Remove takes the show off both.
+    expect(both[0].copies).toEqual([{ server: 'home', target: { type: 'episode', id: 20 } }, { server: 'cabin', target: { type: 'episode', id: 510 } }])
+  })
+
   it('never merges a title without a TMDB id', () => {
     const merged = mergeContinue([{ ...movie(1, 10, 0, 3), tmdbId: undefined }], 'home', [{ server: cabin, items: [{ ...movie(51, 510, 0, 5), tmdbId: undefined }] }])
     expect(merged).toHaveLength(2)

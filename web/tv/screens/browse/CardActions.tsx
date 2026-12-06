@@ -67,7 +67,7 @@ export function CardActions({ children, onGrid, onRetry }: { children: ReactNode
       return peer.api.PUT('/api/watch/{type}/{id}/hidden', { params: { path: { type: t.type, id: t.id } } }).then(unwrap)
     }
     void Promise.all(copies.map((c) => hide(c.server, c.target))).then(
-      () => showNote(continueMenuWords({ kind: target.type }).removed, 'check'),
+      () => showNote(continueMenuWords(item).removed, 'check'),
       (error: unknown) => showNote(`Couldn’t remove it. ${problemWords(error).title}.`, 'warning'),
     ).finally(() => {
       void qc.invalidateQueries({ queryKey: ['home'] })

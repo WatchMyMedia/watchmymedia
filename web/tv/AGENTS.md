@@ -109,6 +109,13 @@ checks and tests see Samsung's.
   capabilities and the request options, which a rating limit turns off. A movie or show
   page answered 404 says it isn't here any more, with Back only
   (`titleGoneWords`); the cache doesn't ask again after a 404 (`retryOnce`).
+  Level 40's (`from40()`, `useNextUp()`): Home asks with `nextUp`
+  (`tvHomeQuery(nextUp)` and `tvHomeAsk` in `../src/api/queries.ts`, each
+  other server by its own level), and Continue watching offers the next
+  episode of each show, played from the start. Every surface words a next
+  card through the web's `../src/lib/nextUp.ts` ("Next · S02 E05 · 44 min",
+  Play, no bar, no From the start), and the one-card merge never puts
+  another copy's place on one (`mergeContinue`).
 - **Samsung's store identity** in `platform/samsung/public/config.xml` is permanent: the widget id,
   package id `cPFf0iV3Li` and application id `cPFf0iV3Li.WatchMyMedia` never
   change, and every update is signed with the same Samsung author certificate.

@@ -1,5 +1,6 @@
 import type { components } from '../api/schema'
 import { formatRuntime, plural, seCode } from './format'
+import { cardLine, isNextUp } from './nextUp'
 import { drawable, type ScreenRow } from './screenRows'
 
 // More to watch: under the title a TV's Home leads with, one card from each
@@ -249,9 +250,14 @@ const additions = (row: ScreenRow) => ADDED_ROWS.has(row.id) || row.seeAll?.sort
 /** A row of releases: Recently released, or a row whose See all sorts by release. */
 const releases = (row: ScreenRow) => row.id === 'recentlyReleased' || row.seeAll?.sort === 'released'
 
-/** "S02 E04 · 12 min left · ends 8:24 PM", "1 h 5 min left · ends 9:17 PM": where you are, what is left and when it would end. */
+/**
+ * "S02 E04 · 12 min left · ends 8:24 PM", "1 h 5 min left · ends 9:17 PM":
+ * where you are, what is left and when it would end. A next episode says
+ * its card's line, "Next · S02 E05 · 44 min".
+ */
 function continueLine(c: ContinueItem, clock: LineClock): string[] {
   const code = c.kind === 'episode' && c.seasonNumber && c.episodeNumber ? episodeCode(c.seasonNumber, c.episodeNumber) : ''
+  if (isNextUp(c)) return [cardLine(c, code)]
   if (!(c.durationMs > 0)) return [code || c.subtitle || '']
   const left = Math.max(0, c.durationMs - c.positionMs)
   return [code, `${formatRuntime(Math.max(1, Math.ceil(left / 60_000)))} left`, `ends ${timeOfDay(clock.now + left, clock)}`]

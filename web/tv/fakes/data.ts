@@ -46,12 +46,24 @@ export const CONTINUE: ContinueItem[] = [
   { kind: 'episode', title: 'Northfield Precinct', subtitle: 'S01E02 Old Roads', fileId: 3302, showId: 203, episodeId: 2_030_102, seasonNumber: 1, episodeNumber: 2, positionMs: 3 * 60_000, durationMs: 53 * 60_000, updatedAt: at(5), tmdbId: 60_203 },
 ]
 
+/**
+ * The next episode of two shows, as a server at API level 40 offers them in
+ * Continue watching when Home asks with nextUp: played from the start, the
+ * second New. Removing one takes its show off the row.
+ */
+export const NEXT_UP: ContinueItem[] = [
+  { kind: 'episode', title: 'Harbor Lights', subtitle: 'S03E08 Ebb', fileId: 3108, showId: 201, episodeId: 2_010_308, seasonNumber: 3, episodeNumber: 8, positionMs: 0, durationMs: 51 * 60_000, updatedAt: new Date(Date.parse(at(0)) + 3_600_000).toISOString(), tmdbId: 60_201, next: true,
+    overview: 'The storm has passed, the channel is open again, and the harbour master wants to know why one boat never came back in.' },
+  { kind: 'episode', title: 'Kestrel House', subtitle: 'S01E06 Perigee', fileId: 3606, showId: 206, episodeId: 2_060_106, seasonNumber: 1, episodeNumber: 6, positionMs: 0, durationMs: 44 * 60_000, updatedAt: at(1.5), tmdbId: 60_206, next: true, isNew: true },
+]
+
 /** What Remove from Continue watching took off the row, by "movie:<id>" or "episode:<id>", for the visit. */
 export const HIDDEN = new Set<string>()
 
 /** Continue watching as Home shows it: without what was removed. */
-export function continueWatching(): ContinueItem[] {
-  return CONTINUE.filter((c) => !HIDDEN.has(c.kind === 'movie' ? `movie:${c.movieId}` : `episode:${c.episodeId}`))
+export function continueWatching(nextUp = false): ContinueItem[] {
+  const all = nextUp ? [...CONTINUE, ...NEXT_UP].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : CONTINUE
+  return all.filter((c) => !HIDDEN.has(c.kind === 'movie' ? `movie:${c.movieId}` : `episode:${c.episodeId}`))
 }
 
 export const AIRED: EpisodeCard[] = SHOWS.slice(0, 6).map((showTitle, i) => ({

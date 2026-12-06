@@ -39,3 +39,15 @@ export const LEVEL_38 = 38
 export function from38(apiLevel: number | undefined): boolean {
   return (apiLevel ?? 0) >= LEVEL_38
 }
+
+/**
+ * API level 40: Continue watching offers the next episode of each show it
+ * has, asked for with `nextUp`, played from the start. Removing one takes
+ * the show off the row until one of its episodes is played. Below it the
+ * app asks without `nextUp` and the row is what it was.
+ */
+export const LEVEL_40 = 40
+
+export function from40(apiLevel: number | undefined): boolean {
+  return (apiLevel ?? 0) >= LEVEL_40
+}

@@ -1,6 +1,7 @@
 import type { components } from '../../../src/api/schema'
 import { homeRows, type ScreenRow } from '../../../src/lib/screenRows'
 import { continueTarget, type ContinueTarget } from '../../../src/lib/continueWatching'
+import { isNextUp } from '../../../src/lib/nextUp'
 import type { ChosenCopy } from '../../session/chosenCopies'
 
 // Home across servers (one card across servers, API level 34): Continue
@@ -50,10 +51,12 @@ export function oneCardKey(row: Pick<ScreenRow, 'style'>, card: TaggedContinue |
 
 /**
  * Continue watching from every server: one card a title (a show's is its
- * latest episode), the latest place on any server, newest first. A title
- * the current server hasn't in its row says where it is ("On Cabin"); one
- * whose latest place is another server's plays from there ("from Cabin"),
- * unless the person chose another copy and that server has a place in it too.
+ * latest episode, or its next one), the latest place on any server, newest
+ * first. A title the current server hasn't in its row says where it is ("On
+ * Cabin"); one whose latest place is another server's plays from there
+ * ("from Cabin"), unless the person chose another copy and that server has
+ * a place in it too. A next episode plays from the start: it is taken as it
+ * is, and no other copy's place goes on it, nor its on another's.
  */
 export function mergeContinue(current: readonly ContinueItem[], currentId: string, others: readonly { server: { id: string; name: string }; items: readonly ContinueItem[] }[], chosen?: (c: ContinueItem) => ChosenCopy | undefined): TaggedContinue[] {
   type Entry = { server: { id: string; name: string } | undefined; item: ContinueItem }
@@ -70,13 +73,21 @@ export function mergeContinue(current: readonly ContinueItem[], currentId: strin
     const here = entries.some((e) => !e.server)
     const pick = chosen?.(latest.item)
     const preferred = pick && entries.find((e) => (e.server?.id ?? currentId) === pick.server)
-    const plays = preferred ?? latest
+    // With a next episode on either side, the chosen copy plays only when it is that same next episode.
+    const plays = preferred && ((!isNextUp(latest.item) && !isNextUp(preferred.item)) || sameNext(preferred.item, latest.item)) ? preferred : latest
     const copies = entries.flatMap((e) => { const t = continueTarget(e.item); return t ? [{ server: e.server?.id ?? currentId, target: t }] : [] })
-    const base: TaggedContinue = plays === latest ? { ...latest.item } : { ...plays.item, positionMs: latest.item.positionMs, durationMs: latest.item.durationMs, updatedAt: latest.item.updatedAt }
+    const base: TaggedContinue = plays === latest ? { ...latest.item }
+      : isNextUp(plays.item) ? { ...plays.item, updatedAt: latest.item.updatedAt }
+        : { ...plays.item, positionMs: latest.item.positionMs, durationMs: latest.item.durationMs, updatedAt: latest.item.updatedAt }
     const tag: OneCardTag | undefined = plays.server ? { server: plays.server, where: here ? 'from' : 'only' } : undefined
     out.push({ ...base, ...(tag ? { oneCard: tag } : {}), ...(entries.length > 1 ? { copies } : {}) })
   }
   return out.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+}
+
+/** Two next-episode cards for the same episode, on two servers. */
+function sameNext(a: ContinueItem, b: ContinueItem): boolean {
+  return isNextUp(a) && isNextUp(b) && a.seasonNumber === b.seasonNumber && a.episodeNumber === b.episodeNumber
 }
 
 /** Newest first: by when it was added, or released, or aired. */
