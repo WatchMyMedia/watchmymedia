@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { liveTVCapabilitiesQuery, liveTVChannelsQuery, serverQuery } from '../api/queries'
 import { useAuth } from '../authContext'
 import { filterLiveChannels, guideTimes } from '../lib/liveTV'
 import { LiveTabs } from '../components/liveTV/LiveTabs'
-import { ListingsGuide } from '../components/liveTV/LiveGuide'
+import { ListingsGuide, WatchLink } from '../components/liveTV/LiveGuide'
+import { useLiveGuide } from '../components/liveTV/liveChrome'
+import { PictureSlot } from '../components/liveTV/PictureSlot'
 import { showListings } from '../lib/liveGuide'
 import { serverRecords } from '../lib/liveRecordings'
 import type { GuideSearch } from '../lib/routeSearch'
@@ -23,6 +25,9 @@ export function LiveTV({ open }: { open?: GuideSearch } = {}) {
   const [selectedId, setSelectedId] = useState('')
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer) }, [])
+  // The channel playing, when the guide opens over it.
+  const link = useLiveGuide()
+  useLayoutEffect(() => { link?.moved() })
   const filtered = filterLiveChannels(channels.data?.items ?? [], query)
   const selected = filtered.find((channel) => channel.id === selectedId) ?? filtered[0]
   const times = guideTimes(now)
@@ -39,14 +44,23 @@ export function LiveTV({ open }: { open?: GuideSearch } = {}) {
   // Without listings (an older server, listings off, or none yet) the guide stays as 0.5.0 drew it.
   if (listings) return <ListingsGuide key={open?.programme ?? ''} admin={admin} playback={!!caps.data.playback} open={open} />
   return <div className="space-y-5">
-    <div><LiveTabs active="guide" right={<p className="text-[13.5px] tabular-nums text-neutral-400">{channels.data?.items.length ?? 0} channels · {timeLabel(new Date(now))}</p>} /></div>
+    {!link?.pinned && <div><LiveTabs active="guide" right={<p className="text-[13.5px] tabular-nums text-neutral-400">{channels.data?.items.length ?? 0} channels · {timeLabel(new Date(now))}</p>} /></div>}
     {channels.isError && <p role="alert" className="rounded-lg border border-warn/50 p-4 text-warn">{channels.error.message}</p>}
     {channels.isPending && <p className="py-10 text-neutral-400">Loading channels…</p>}
-    {selected && <section aria-label="Selected channel" className="panel flex flex-wrap items-center gap-5 p-5 sm:gap-8 sm:p-6">
+    <div className="flex flex-wrap items-start gap-5">
+    {selected && <section aria-label="Selected channel" className="panel flex min-w-0 flex-[999_1_480px] flex-wrap items-center gap-5 p-5 sm:gap-8 sm:p-6">
       <div className="grid h-24 w-28 shrink-0 place-items-center rounded-lg border border-line-2 bg-ground text-4xl font-bold tabular-nums tracking-tight text-accent">{selected.number}</div>
       <div className="min-w-0 flex-1 space-y-2"><LiveMark /><h2 className="break-words text-xl font-semibold sm:text-2xl">{selected.name}</h2><p className="text-sm text-neutral-400">{selected.available ? 'No programme listings. Watch the current broadcast.' : 'This channel is no longer in the tuner’s latest lineup.'}</p></div>
-      {selected.available && caps.data.playback ? <Link to="/live-tv/watch/$channelId" params={{ channelId: selected.id }} className="btn btn-primary min-h-11 w-full sm:w-auto"><Icon name="play" size={15} />Watch live</Link> : <span className="text-sm text-warn">{selected.available ? 'Playback unavailable' : 'Unavailable'}</span>}
+      {selected.available && caps.data.playback ? <WatchLink channelId={selected.id} className="btn btn-primary min-h-11 w-full sm:w-auto">{selected.id === link?.watching?.id ? <><Icon name="full" size={15} />Full picture</> : <><Icon name="play" size={15} />Watch live</>}</WatchLink> : <span className="text-sm text-warn">{selected.available ? 'Playback unavailable' : 'Unavailable'}</span>}
     </section>}
+    {/* With a channel playing, its picture sits beside the selected channel. */}
+    {link?.watching && <aside aria-label="The picture" className="min-w-0 flex-[1_1_340px] self-stretch">
+      <div className="panel relative overflow-hidden">
+        <PictureSlot shown={link.docked} />
+        {link.docked && <p className="flex flex-col gap-0.5 px-4 pb-2.5 pt-[9px]"><span className="flex items-center gap-2 text-[13.5px]"><Icon name="playing" size={14} className="shrink-0 text-accent" /><b className="font-bold">{link.watching.number} {link.watching.name}</b><span className="text-neutral-300">· Live</span></span><span className="text-[12.5px] text-neutral-400">Plays until you leave Live TV.</span></p>}
+      </div>
+    </aside>}
+    </div>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-semibold">Channels <span className="ml-2 text-sm font-normal text-neutral-400">Today</span></h2>
       <label className="w-full sm:w-72"><span className="sr-only">Go to channel by number or name</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Go to channel: 7.1 or name" className="min-h-10 w-full rounded-[10px] border border-line-2 bg-surface px-3 text-sm placeholder:text-neutral-400" /></label>

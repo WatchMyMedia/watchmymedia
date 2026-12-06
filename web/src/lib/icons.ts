@@ -232,6 +232,10 @@ export const ICONS = {
   power: [{ d: 'M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0' }],
   /** How well the stream is coming in. */
   signal: [{ d: 'M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01' }],
+  /** Last channel: back to the channel watched before this one. */
+  'last-channel': [{ d: 'M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5' }],
+  /** The channel playing now, in a guide or a list beside other channels. */
+  playing: [{ d: 'M4 10h4v10H4zM10 4h4v16h-4zM16 8h4v12h-4z', fill: true, line: false }],
   /** A title that couldn't be found. */
   'not-found': [{ d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6M12 17h.01' }],
 } as const satisfies Record<string, readonly IconPart[]>

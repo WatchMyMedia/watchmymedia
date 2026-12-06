@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { liveTVChannelsQuery, liveTVGuideQuery, liveTVGuideSettingsQuery, liveTVSearchQuery, useLiveFavourite, useLiveReminder } from '../../api/queries'
@@ -18,6 +18,8 @@ import { markLook, recordingMarkLabel, recordingMarkWords } from '../../lib/live
 import { useServerRecords } from './useRecordings'
 import { useGuideExtras, useReminders } from './useGuideExtras'
 import { LiveTabs } from './LiveTabs'
+import { fromGuide, useLiveGuide } from './liveChrome'
+import { PictureSlot } from './PictureSlot'
 import { Icon, IconButton, PageChevron, Tip } from '../Icon'
 import { LiveMark, NewMark } from '../Marks'
 
@@ -80,6 +82,10 @@ export function ListingsGuide({ admin, playback, open }: { admin: boolean; playb
   const aside = useRef<HTMLElement>(null)
   const extras = useGuideExtras()
   const records = useServerRecords()
+  // The channel playing, when the guide opens over it.
+  const link = useLiveGuide()
+  const watchingId = link?.watching?.id
+  useLayoutEffect(() => { link?.moved() })
   const { items: reminders, lead, byProgramme } = useReminders(extras)
 
   // Before the first reply the window follows now; after it, the latest
@@ -191,10 +197,18 @@ export function ListingsGuide({ admin, playback, open }: { admin: boolean; playb
   const evening = primeTime(dayStart(days[today] ?? days[0], now))
   const nowLeft = (now - start) / (end - start) * 100
   const panel = gone ? <GoneReminder reminder={gone} channel={all.find((c) => c.id === gone.channelId)} onRemoved={() => setGone(null)} />
-    : selectedChannel && <ProgrammePanel channel={selectedChannel} programme={selectedProgramme} now={now} playback={playback} loading={placeholder} extras={extras} admin={admin} reminder={selectedProgramme && reminderOf(selectedProgramme)} reminderOf={reminderOf} lead={lead} />
+    : selectedChannel && <ProgrammePanel channel={selectedChannel} programme={selectedProgramme} now={now} playback={playback} loading={placeholder} extras={extras} admin={admin} reminder={selectedProgramme && reminderOf(selectedProgramme)} reminderOf={reminderOf} lead={lead} bare={!!watchingId} />
+  // With a channel playing, the side panel leads with its picture; its inner part sticks under the bar and the picture follows it.
+  const side = watchingId && link ? <aside ref={aside} aria-label="The picture, and the selected programme" className="min-w-0 flex-[1_1_372px] scroll-mt-20 self-stretch">
+    <div className="panel relative overflow-hidden md:sticky md:top-[76px]">
+      <PictureSlot shown={link.docked} />
+      {link.docked && <PlayingCaption link={link} now={now} />}
+      {panel}
+    </div>
+  </aside> : panel && <aside ref={aside} aria-label="The selected programme" className="min-w-0 flex-[1_1_340px] scroll-mt-20 md:sticky md:top-[76px]">{panel}</aside>
 
   return <div className="flex flex-col">
-    <LiveTabs active="guide" right={<p className="text-[13.5px] tabular-nums text-neutral-400">{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(now)} · {timeOfDay(now)}</p>} />
+    {!link?.pinned && <LiveTabs active="guide" right={<p className="text-[13.5px] tabular-nums text-neutral-400">{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(now)} · {timeOfDay(now)}</p>} />}
     <div className="mt-3 space-y-2 empty:hidden">
       {stale && <p role="note" className="text-sm text-neutral-400">Listings last updated {guide.data?.state.updatedAt ? shortDayTime(ms(guide.data.state.updatedAt), now) : 'over 36 hours ago'} and may be out of date. Every channel still plays.</p>}
       {flagged.length > 0 && <p role="note" className="text-sm text-neutral-400">The listings for {flagged.map((channel) => channel.number).join(', ')} name {flagged.length === 1 ? 'a different channel' : 'different channels'}. <Link to="/settings/live-tv" className="text-neutral-200 underline">Check them in Settings › Live TV</Link></p>}
@@ -234,7 +248,7 @@ export function ListingsGuide({ admin, playback, open }: { admin: boolean; playb
 
     {guide.isPending && <p className="py-10 text-neutral-400">Loading the guide…</p>}
 
-    {searching ? <div className="mt-4"><ListingsSearch term={term} wide={wide} now={now} playback={playback} lead={lead} reminderOf={reminderOf} onOpen={openAt} onBack={() => setBoxText('')} listedThrough={listedThrough} /></div> : <div className="mt-[18px] flex flex-wrap items-start gap-5">
+    {searching ? <div className="mt-4 flex flex-wrap items-start gap-5"><div className="min-w-0 flex-[999_1_720px]"><ListingsSearch term={term} wide={wide} now={now} playback={playback} lead={lead} reminderOf={reminderOf} onOpen={openAt} onBack={() => setBoxText('')} listedThrough={listedThrough} /></div>{watchingId && side}</div> : <div className="mt-[18px] flex flex-wrap items-start gap-5">
       <section aria-label={view === 'grid' ? `Guide, ${days[today]?.label ?? 'Today'}, ${timeRange(start, end, ' to ')}` : 'On now'} className="min-w-0 flex-[999_1_720px]">
         {rows.length > 0 ? view === 'grid' ? <>
           <div onKeyDown={onKey} className="panel overflow-x-auto max-md:-mx-4 max-md:rounded-none max-md:border-x-0">
@@ -245,15 +259,15 @@ export function ListingsGuide({ admin, playback, open }: { admin: boolean; playb
               </div>
               <ul>{shown.map(({ row, cells: track }) => <li key={row.id} className="flex min-h-[72px] border-t border-line">
                 <div className={`sticky left-0 z-20 flex w-19 shrink-0 items-stretch border-r border-line bg-surface md:w-[184px] ${row.available ? '' : 'opacity-60'}`}>
-                  {row.available && playback ? <Link to="/live-tv/watch/$channelId" params={{ channelId: row.id }} aria-label={`Watch ${row.number} ${row.name}${extras && row.favourite ? ', favourite' : ''}`} className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 px-2 hover:bg-surface-2 md:flex-row md:items-center md:justify-start md:gap-2.5 md:pl-3 md:pr-1"><ChannelName channel={row} star={extras && !wide && !!row.favourite} /></Link>
+                  {row.available && playback ? <WatchLink channelId={row.id} aria-label={`${row.id === watchingId ? 'Full picture of' : 'Watch'} ${row.number} ${row.name}${row.id === watchingId ? ', playing now' : ''}${extras && row.favourite ? ', favourite' : ''}`} className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 px-2 hover:bg-surface-2 md:flex-row md:items-center md:justify-start md:gap-2.5 md:pl-3 md:pr-1"><ChannelName channel={row} star={extras && !wide && !!row.favourite} playing={row.id === watchingId} /></WatchLink>
                     : <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 px-2 md:flex-row md:items-center md:justify-start md:gap-2.5 md:px-3"><ChannelName channel={row} /></div>}
                   {extras && wide && row.available && <FavouriteStar channel={row} />}
                 </div>
                 <div className="relative min-w-0 flex-1">
                   {!row.available ? <span className="absolute inset-1.5 flex flex-col justify-center rounded-lg border border-dashed border-line-3 px-3 text-sm text-neutral-400">Unavailable<span className="text-xs">Not in the tuner’s latest lineup</span></span>
-                    : !row.listings ? <GuideButton cellRefs={cells} selection={{ channelId: row.id }} selected={selection} tabKey={tabKey} onSelect={(s) => { setGone(null); setChosen(s) }} onPick={pick} label={`${row.number} ${row.name}, no listings. It still plays.`} className="inset-1.5 flex-row items-center justify-start gap-2.5 border-dashed border-line-3 bg-[repeating-linear-gradient(135deg,var(--color-surface)_0_10px,var(--color-surface-2)_10px_20px)]"><span className="text-[13px] text-neutral-400">No listings for this channel. It still plays.</span></GuideButton>
+                    : !row.listings ? <GuideButton cellRefs={cells} selection={{ channelId: row.id }} selected={selection} tabKey={tabKey} onSelect={(s) => { setGone(null); setChosen(s) }} onPick={pick} label={`${row.number} ${row.name}, no listings. It still plays.${row.id === watchingId ? ' Watching.' : ''}`} className="inset-1.5 flex-row items-center justify-start gap-2.5 border-dashed border-line-3 bg-[repeating-linear-gradient(135deg,var(--color-surface)_0_10px,var(--color-surface-2)_10px_20px)]">{row.id === watchingId && <Mark tone="here">Watching</Mark>}<span className="text-[13px] text-neutral-400">No listings for this channel. It still plays.</span></GuideButton>
                       : track.map((cell) => cell.kind === 'programme'
-                        ? <ProgrammeCell key={cell.programme.id} cell={cell} channel={row} now={now} cellRefs={cells} selected={selection} tabKey={tabKey} onSelect={(s) => { setGone(null); setChosen(s) }} onPick={pick} bell={extras && (!!reminderOf(cell.programme) || !!cell.programme.reminder)} />
+                        ? <ProgrammeCell key={cell.programme.id} cell={cell} channel={row} now={now} cellRefs={cells} selected={selection} tabKey={tabKey} onSelect={(s) => { setGone(null); setChosen(s) }} onPick={pick} bell={extras && (!!reminderOf(cell.programme) || !!cell.programme.reminder)} watching={row.id === watchingId} />
                         : cell.listingsEnd !== undefined && !placeholder ? <span key={`gap-${cell.start}`} style={{ left: `calc(${cell.left}% + 3px)`, width: `calc(${cell.width}% - 6px)` }} className="absolute inset-y-1.5 flex items-center overflow-hidden rounded-lg border border-dashed border-line-3 bg-[repeating-linear-gradient(135deg,var(--color-surface)_0_10px,var(--color-surface-2)_10px_20px)] px-3 text-[13px] text-neutral-400">No listings after {shortDayTime(cell.listingsEnd, now)}</span>
                           : null)}
                 </div>
@@ -270,23 +284,23 @@ export function ListingsGuide({ admin, playback, open }: { admin: boolean; playb
             {listedThrough && <span>Listings run to {new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(listedThrough)}</span>}
             {filter && <button type="button" onClick={() => chooseFilter('')} className="text-neutral-300 hover:text-accent md:ml-auto">Show all {all.length} channels<PageChevron /></button>}
           </p>
-        </> : <OnNowList rows={rows} now={now} playback={playback} selected={selection?.channelId} onPick={(channelId, programmeId) => pick({ channelId, programmeId })} />
+        </> : <OnNowList rows={rows} now={now} playback={playback} selected={selection?.channelId} watching={watchingId} onPick={(channelId, programmeId) => pick({ channelId, programmeId })} />
           : !guide.isPending && <div className="rounded-xl border border-dashed border-line-2 p-10 text-center"><h2 className="text-lg font-semibold">{filter === FAVOURITES && !query ? 'No favourites yet' : query || filter ? 'No matching channels' : 'No channels yet'}</h2><p className="mt-2 text-sm text-neutral-400">{filter === FAVOURITES && !query ? 'Press the star beside a channel to add it.' : query ? 'Try a channel number or another name.' : filter ? 'Nothing in this category in these hours.' : 'Run a channel scan in the HDHomeRun app, then refresh the lineup in Live TV settings.'}</p>{filter && <button type="button" onClick={() => chooseFilter('')} className={`${secondaryAction} mt-4`}>Show all channels</button>}{admin && !query && !filter && <Link to="/settings/live-tv" className="mt-4 inline-flex min-h-11 items-center underline">Open Live TV settings</Link>}</div>}
       </section>
-      {panel && <aside ref={aside} aria-label="The selected programme" className="min-w-0 flex-[1_1_340px] scroll-mt-20 md:sticky md:top-[76px]">{panel}</aside>}
+      {side}
     </div>}
     <p className="mt-6 text-xs leading-relaxed text-neutral-400">Live broadcasts use a tuner while you watch.{records && ' Scheduled recordings have priority and may release a tuner someone is watching on.'}</p>
   </div>
 }
 
 /** On now: each channel's programme with its progress and time left, what is next, and Watch. */
-function OnNowList({ rows, now, playback, selected, onPick }: { rows: LiveGuideChannel[]; now: number; playback: boolean; selected?: string; onPick: (channelId: string, programmeId?: string) => void }) {
+function OnNowList({ rows, now, playback, selected, watching, onPick }: { rows: LiveGuideChannel[]; now: number; playback: boolean; selected?: string; watching?: string; onPick: (channelId: string, programmeId?: string) => void }) {
   return <ul className="panel px-4">{rows.map((row) => {
     const on = row.listings ? row.programmes.find((p) => isOn(p, now)) ?? nowAndNext(row, now).now : undefined
     const next = row.listings ? row.programmes.find((p) => ms(p.start) >= (on ? ms(on.end) : now)) ?? nowAndNext(row, now).next : undefined
     const canWatch = row.available && playback
     return <li key={row.id} className="flex flex-wrap items-center gap-x-[18px] gap-y-2.5 border-b border-line py-3 last:border-b-0">
-      <span className={`flex min-w-0 flex-[0_0_150px] items-center gap-2.5 md:flex-[0_0_170px] ${row.available ? '' : 'opacity-60'}`}><ChannelName channel={row} /></span>
+      <span className={`flex min-w-0 flex-[0_0_150px] items-center gap-2.5 md:flex-[0_0_170px] ${row.available ? '' : 'opacity-60'}`}><ChannelName channel={row} playing={row.id === watching} /></span>
       <button type="button" aria-pressed={selected === row.id} onClick={() => onPick(row.id, on?.id)} className="flex min-w-0 flex-[1_1_200px] flex-col items-start rounded-md text-left hover:text-accent">
         <span className="max-w-full truncate text-[15px] font-semibold">{on ? on.title : row.available ? 'No listings' : 'Unavailable'}</span>
         <span className="max-w-full truncate text-[12.5px] text-neutral-400">{on ? (episodeLine(on) || timeRange(ms(on.start), ms(on.end))) : row.available ? 'It still plays' : 'Not in the tuner’s latest lineup'}</span>
@@ -296,7 +310,8 @@ function OnNowList({ rows, now, playback, selected, onPick }: { rows: LiveGuideC
         <span className="whitespace-nowrap text-[13px] text-neutral-300">{duration(ms(on.end) - now)} left</span>
       </span>}
       {next && <span className="hidden min-w-0 flex-[1_1_180px] truncate text-[13px] text-neutral-400 md:block">Next {timeOfDay(ms(next.start))} · {next.title}</span>}
-      {canWatch && <Link to="/live-tv/watch/$channelId" params={{ channelId: row.id }} aria-label={`Watch ${on ? `${on.title} on ` : ''}${row.number} ${row.name}`} className="btn btn-sm ml-auto"><Icon name="play" size={13} />Watch</Link>}
+      {canWatch && (row.id === watching ? <WatchLink channelId={row.id} aria-label={`Full picture of ${row.number} ${row.name}`} className="btn btn-sm ml-auto"><Icon name="full" size={13} />Full picture</WatchLink>
+        : <WatchLink channelId={row.id} aria-label={`Watch ${on ? `${on.title} on ` : ''}${row.number} ${row.name}`} className="btn btn-sm ml-auto"><Icon name="play" size={13} />Watch</WatchLink>)}
     </li>
   })}</ul>
 }
@@ -311,16 +326,18 @@ function GuideButton({ cellRefs, selection, selected, tabKey, onSelect, onPick, 
     className={`absolute flex flex-col justify-center gap-[3px] overflow-hidden rounded-lg border px-2.5 text-left hover:border-line-3 focus-visible:outline-none ${on ? 'z-10 !border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]' : ''} ${className}`}>{children}</button>
 }
 
-function ProgrammeCell({ cell, channel, now, cellRefs, selected, tabKey, onSelect, onPick, bell }: { cell: Extract<ReturnType<typeof layoutCells>[number], { kind: 'programme' }>; channel: LiveGuideChannel; now: number; cellRefs: CellRefs; selected?: GuideSelection; tabKey?: string; onSelect: (s: GuideSelection) => void; onPick: (s: GuideSelection) => void; bell?: boolean }) {
+function ProgrammeCell({ cell, channel, now, cellRefs, selected, tabKey, onSelect, onPick, bell, watching }: { cell: Extract<ReturnType<typeof layoutCells>[number], { kind: 'programme' }>; channel: LiveGuideChannel; now: number; cellRefs: CellRefs; selected?: GuideSelection; tabKey?: string; onSelect: (s: GuideSelection) => void; onPick: (s: GuideSelection) => void; bell?: boolean; watching?: boolean }) {
   const p = cell.programme
   const on = isOn(p, now)
   const sub = episodeLine(p) || timeRange(ms(p.start), ms(p.end)).replace(/\s?[AP]M$/i, '')
   const look = markLook(p.recording)
   const clash = look === 'hollow'
-  return <GuideButton cellRefs={cellRefs} selection={{ channelId: channel.id, programmeId: p.id }} selected={selected} tabKey={tabKey} onSelect={onSelect} onPick={onPick} label={`${programmeLabel(p)} on ${channel.number}${p.rating ? `, rated ${p.rating}` : ''}${bell ? ', reminder set' : ''}${recordingMarkLabel(p.recording)}`}
+  const here = !!watching && on
+  return <GuideButton cellRefs={cellRefs} selection={{ channelId: channel.id, programmeId: p.id }} selected={selected} tabKey={tabKey} onSelect={onSelect} onPick={onPick} label={`${programmeLabel(p)} on ${channel.number}${here ? ', watching now' : ''}${p.rating ? `, rated ${p.rating}` : ''}${bell ? ', reminder set' : ''}${recordingMarkLabel(p.recording)}`}
     style={{ left: `calc(${cell.left}% + 3px)`, width: `calc(${cell.width}% - 6px)` }} className={`inset-y-1.5 ${clash ? 'border-warn' : 'border-line'} ${on ? 'bg-raise' : 'bg-surface-2'}`}>
     <span className="truncate text-[13.5px] font-semibold">{cell.before && <Icon name="chev-left" size={12} strokeWidth={2.6} className="mr-0.5 inline-block align-[-0.1em]" />}{p.title}{cell.after && <Icon name="chev" size={12} strokeWidth={2.6} className="ml-0.5 inline-block align-[-0.1em]" />}</span>
     <span className="flex min-w-0 items-center gap-1.5">
+      {here && <Mark tone="here">Watching</Mark>}
       {p.live && <Mark tone="live">Live</Mark>}
       {p.new && <Mark tone="new">New</Mark>}
       {look && !clash ? <span aria-hidden="true" title={recordingMarkWords(p.recording)} className={`size-2 shrink-0 rounded-full bg-red-500 ${look === 'ring' ? 'ring-1 ring-red-300 ring-offset-2 ring-offset-surface-2' : ''}`} /> : null}
@@ -336,8 +353,8 @@ function ProgrammeCell({ cell, channel, now, cellRefs, selected, tabKey, onSelec
  * A small mark on a guide cell: Live, New or a clash, each drawn as the
  * marks are everywhere, at a cell's size. Recording is the red dot alone here.
  */
-function Mark({ tone, children }: { tone: 'live' | 'new' | 'warn'; children: ReactNode }) {
-  const tones = { live: 'bg-red-700 text-white', new: 'bg-accent text-ground', warn: 'bg-warn/15 text-warn' }
+function Mark({ tone, children }: { tone: 'live' | 'new' | 'warn' | 'here'; children: ReactNode }) {
+  const tones = { live: 'bg-red-700 text-white', new: 'bg-accent text-ground', warn: 'bg-warn/15 text-warn', here: 'bg-accent/15 text-accent' }
   return <span aria-hidden="true" className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-[5px] text-[10.5px] font-bold leading-4 ${tones[tone]}`}>{tone === 'live' && <span className="size-[5px] rounded-full bg-white" />}{children}</span>
 }
 
@@ -350,18 +367,42 @@ export function Tags({ programme: p, small }: { programme: LiveProgramme; small?
   </>
 }
 
+/**
+ * Watch a channel from the guide: a link to its picture that the picture's
+ * Guide button can go Back from. On the channel already playing it opens
+ * the full picture of it.
+ */
+export function WatchLink({ channelId, className, children, ...rest }: { channelId: string; className: string; children: ReactNode; 'aria-label'?: string }) {
+  const link = useLiveGuide()
+  if (link?.watching?.id === channelId) return <button type="button" onClick={link.fullPicture} className={className} {...rest}>{children}</button>
+  return <Link to="/live-tv/watch/$channelId" params={{ channelId }} state={fromGuide} className={className} {...rest}>{children}</Link>
+}
+
+/** Under the picture in the side panel: what plays, and that it plays on until Live TV is left. */
+function PlayingCaption({ link, now }: { link: NonNullable<ReturnType<typeof useLiveGuide>>; now: number }) {
+  const channel = link.watching
+  const p = link.programme
+  if (!channel) return null
+  return <div className="flex flex-col gap-0.5 border-b border-line bg-surface-2 px-4 pb-2.5 pt-[9px]">
+    <span className="flex min-w-0 items-center gap-2 whitespace-nowrap text-[13.5px]"><Icon name="playing" size={14} className="shrink-0 text-accent" /><b className="font-bold">{channel.number} {channel.name}</b><span className="min-w-0 truncate text-neutral-300">{p && ms(p.end) > now ? `· ${p.title} · ${duration(ms(p.end) - now)} left` : '· Live'}</span></span>
+    <span className="text-[12.5px] text-neutral-400">Plays until you leave Live TV.</span>
+  </div>
+}
+
 /** A channel's logo beside its number; without a logo, the number and name as text. */
-export function ChannelName({ channel, star }: { channel: Pick<LiveGuideChannel, 'number' | 'name' | 'logoUrl'>; star?: boolean }) {
+export function ChannelName({ channel, star, playing }: { channel: Pick<LiveGuideChannel, 'number' | 'name' | 'logoUrl'>; star?: boolean; playing?: boolean }) {
   const [broken, setBroken] = useState(false)
   const logo = channel.logoUrl && !broken
   return <>
     {logo && <img src={channel.logoUrl} alt="" loading="lazy" onError={() => setBroken(true)} className="h-6 w-8 shrink-0 rounded-[5px] object-contain sm:h-[26px] sm:w-[42px]" />}
-    <span className="flex min-w-0 flex-col leading-tight"><strong className={`${logo ? 'text-sm' : 'text-[15px]'} inline-flex items-center gap-1 font-bold tabular-nums`}>{channel.number}{star && <Icon name="star-on" size={11} className="text-accent" />}</strong><span className={`truncate text-[11px] text-neutral-400 sm:text-xs ${logo ? 'hidden sm:block' : ''}`}>{channel.name}</span></span>
+    <span className="flex min-w-0 flex-col leading-tight"><strong className={`${logo ? 'text-sm' : 'text-[15px]'} inline-flex items-center gap-1 font-bold tabular-nums`}>{channel.number}{star && <Icon name="star-on" size={11} className="text-accent" />}{playing && <Icon name="playing" size={14} label="Playing now" className="ml-0.5 text-accent" />}</strong><span className={`truncate text-[11px] text-neutral-400 sm:text-xs ${logo ? 'hidden sm:block' : ''}`}>{channel.name}</span></span>
   </>
 }
 
 /** The selected programme beside the grid: its picture, channel, title, times, marks, description, Watch, Record and what is on later. */
-function ProgrammePanel({ channel, programme: p, now, playback, loading, extras, admin, reminder, reminderOf, lead }: { channel: LiveGuideChannel; programme?: LiveProgramme; now: number; playback: boolean; loading: boolean; extras: boolean; admin: boolean; reminder?: LiveReminder; reminderOf: (p: LiveProgramme) => LiveReminder | undefined; lead: number }) {
+function ProgrammePanel({ channel, programme: p, now, playback, loading, extras, admin, reminder, reminderOf, lead, bare = false }: { channel: LiveGuideChannel; programme?: LiveProgramme; now: number; playback: boolean; loading: boolean; extras: boolean; admin: boolean; reminder?: LiveReminder; reminderOf: (p: LiveProgramme) => LiveReminder | undefined; lead: number; bare?: boolean }) {
+  const link = useLiveGuide()
+  const here = link?.watching?.id === channel.id
   const picture = p ? panelPicture(p) : undefined
   const [brokenPicture, setBrokenPicture] = useState('')
   const [brokenLogo, setBrokenLogo] = useState(false)
@@ -375,15 +416,15 @@ function ProgrammePanel({ channel, programme: p, now, playback, loading, extras,
   const weekday = p ? new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(ms(p.start)) : ''
   const timing = p ? `${sameDay ? '' : `${weekday} `}${timeRange(ms(p.start), ms(p.end))}${on ? ` · ${duration(ms(p.end) - now)} left` : later && sameDay ? ` · starts in ${duration(ms(p.start) - now)}` : ''}` : ''
   const laterOn = channel.programmes.filter((q) => ms(q.start) >= (p ? ms(p.end) : now)).slice(0, 2)
-  return <section className="panel overflow-hidden">
-    <div className="relative aspect-video bg-surface-2">
+  return <section className={bare ? '' : 'panel overflow-hidden'}>
+    {!bare && <div className="relative aspect-video bg-surface-2">
       {/* Keyed by URL: a picture still loading never leaves the last programme's under this one's title. */}
       {showPicture ? <img key={picture.url} src={picture.url} alt="" onError={() => setBrokenPicture(picture.url)} className="size-full object-cover" />
         : logo ? <img src={logo} alt="" onError={() => setBrokenLogo(true)} className="absolute inset-0 m-auto h-1/2 w-1/2 object-contain" />
           : <span aria-hidden="true" className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-neutral-300"><strong className="text-4xl tabular-nums text-neutral-100">{channel.number}</strong><span className="text-sm">{channel.name}</span></span>}
       <span className={`absolute left-2 top-2 rounded-[5px] px-[7px] py-0.5 text-[11px] font-bold ${on || !p ? 'bg-red-700 text-white' : 'bg-ground/80 text-neutral-100 ring-1 ring-inset ring-white/15'}`}>{when}</span>
       {showPicture && picture.tmdb && <span className="absolute bottom-2 right-2 rounded bg-ground/70 px-1.5 text-[11px] text-neutral-300">Picture: TMDB</span>}
-    </div>
+    </div>}
     <div className="flex flex-col gap-3 p-4">
       <p className="flex items-center gap-2.5">
         <ChannelName channel={channel} />
@@ -415,8 +456,9 @@ function ProgrammePanel({ channel, programme: p, now, playback, loading, extras,
           <span className="basis-full text-sm font-semibold">{extras ? onAt(channel.number, ms(p.start), now) : `On ${channel.number} at ${timeOfDay(ms(p.start))}`}</span>
           {/* A later programme's first action is Remind me; Watch now stays beside it. */}
           {extras && <RemindControls programme={p} reminder={reminder} lead={lead} now={now} />}
-          <Link to="/live-tv/watch/$channelId" params={{ channelId: channel.id }} className={secondaryAction}><Icon name="play" size={14} />Watch {channel.number} now</Link>
-        </> : <Link to="/live-tv/watch/$channelId" params={{ channelId: channel.id }} className={`${primaryAction} flex-[1_1_130px]`}><Icon name="play" size={15} />Watch {channel.number}</Link>)}
+          {here ? <WatchLink channelId={channel.id} className={secondaryAction}><Icon name="full" size={14} />Full picture</WatchLink> : <WatchLink channelId={channel.id} className={secondaryAction}><Icon name="play" size={14} />Watch {channel.number} now</WatchLink>}
+        </> : here ? <WatchLink channelId={channel.id} className={`${primaryAction} flex-[1_1_130px]`}><Icon name="full" size={15} />Full picture</WatchLink>
+          : <WatchLink channelId={channel.id} className={`${primaryAction} flex-[1_1_130px]`}><Icon name="play" size={15} />Watch {channel.number}</WatchLink>)}
         {p && channel.available && <RecordControls programme={p} now={now} />}
         {channel.available && !playback && <span className="text-sm text-warn">Playback unavailable</span>}
       </div>
@@ -508,7 +550,7 @@ function ListingsSearch({ term, wide, now, playback, lead, reminderOf, onOpen, o
           </span>
         </button>
         <div className="flex flex-wrap items-center gap-2">
-          {canWatch && <Link to="/live-tv/watch/$channelId" params={{ channelId: channel.id }} className={primaryAction}><Icon name="play" size={14} />Watch {channel.number}</Link>}
+          {canWatch && <WatchLink channelId={channel.id} className={primaryAction}><Icon name="play" size={14} />Watch {channel.number}</WatchLink>}
           {!on && <RemindControls programme={p} reminder={reminderOf(p)} lead={lead} now={now} primary={false} compact={!wide} />}
           <RecordControls programme={p} now={now} />
         </div>
