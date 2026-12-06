@@ -150,6 +150,10 @@ export const ICONS = {
   grid: [{ d: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z' }],
   /** List view, a list. */
   list: [{ d: 'M8.5 6H20M8.5 12H20M8.5 18H20M4.5 6h.01M4.5 12h.01M4.5 18h.01' }],
+  /** A row of titles drawn as posters: a tall card. */
+  posters: [{ d: 'M7.5 3h9A1.5 1.5 0 0 1 18 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19.5v-15A1.5 1.5 0 0 1 7.5 3z' }],
+  /** A row of titles drawn as wide cards: a 16:9 card. */
+  'wide-cards': [{ d: 'M3.5 6.5h17A1.5 1.5 0 0 1 22 8v8a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 16V8a1.5 1.5 0 0 1 1.5-1.5z' }],
   /** Drag to reorder. */
   grip: [{ d: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', width: 2.8 }],
   /** Move up; up to the folder above. */

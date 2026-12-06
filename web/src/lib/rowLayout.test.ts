@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  addRow, addable, countWords, dragShift, dragStride, dropIndex, editTitle, layoutView, mergeDraft, moveRow, moveRowTo, movedWords, overWords, ownerLabel, placements,
-  samePlacement, setHidden, type RowLayoutEntry,
+  addRow, addable, canChooseFormat, countWords, dragShift, dragStride, dropIndex, editTitle, formatLine, formatName, formatWords, layoutView, mergeDraft, moveRow, moveRowTo,
+  movedWords, overWords, ownerLabel, placements, samePlacement, setHidden, setStyle, type RowLayoutEntry,
 } from './rowLayout'
 
 const row = (id: string, over: Partial<RowLayoutEntry> = {}): RowLayoutEntry => ({ id, title: id, style: 'poster', kind: 'builtin', hidden: false, shown: true, ...over })
@@ -108,6 +108,88 @@ describe('hiding and adding rows', () => {
     expect(samePlacement(rows, moveRow(rows, 0, 1))).toBe(false)
     expect(samePlacement(rows, setHidden(rows, 'continue', true))).toBe(false)
     expect(samePlacement(rows, rows.slice(1))).toBe(false)
+  })
+})
+
+describe('posters or wide cards', () => {
+  const both = ['poster', 'wide']
+  const rows = [
+    row('continue', { style: 'continue' }),
+    row('recentlyAddedMovies', { title: 'Movies · Recently added', styles: both, defaultStyle: 'poster' }),
+    row('recentlyAired', { title: 'TV Shows · Recently aired', style: 'episode' }),
+    row('recentlyReleased', { title: 'Movies · Recently released', style: 'wide', styles: both, defaultStyle: 'wide' }),
+    row('list:4', { kind: 'list', hidden: true, styles: both, defaultStyle: 'poster' }),
+  ]
+
+  it('offers the choice only on rows the server gives both formats', () => {
+    expect(rows.filter(canChooseFormat).map((r) => r.id)).toEqual(['recentlyAddedMovies', 'recentlyReleased', 'list:4'])
+    // A format the web doesn't know, or one format alone, is no choice.
+    expect(canChooseFormat({ styles: ['poster'] })).toBe(false)
+    expect(canChooseFormat({ styles: ['poster', 'spotlight'] })).toBe(false)
+    expect(canChooseFormat({})).toBe(false)
+  })
+
+  it('turns a row of titles wide and back, in place', () => {
+    const wide = setStyle(rows, 'recentlyAddedMovies', 'wide')
+    expect(wide.map((r) => r.style)).toEqual(['continue', 'wide', 'episode', 'wide', 'poster'])
+    expect(ids(wide)).toEqual(ids(rows))
+    expect(setStyle(wide, 'recentlyAddedMovies', 'poster')[1].style).toBe('poster')
+    // A hidden row keeps its format choice.
+    expect(setStyle(rows, 'list:4', 'wide')[4]).toMatchObject({ style: 'wide', hidden: true })
+  })
+
+  it('leaves rows that keep their cards as they are', () => {
+    expect(setStyle(rows, 'recentlyAired', 'wide')[2].style).toBe('episode')
+    expect(setStyle(rows, 'continue', 'poster')[0].style).toBe('continue')
+    expect(setStyle(rows, 'nope', 'wide')).toEqual(rows)
+  })
+
+  it('names the format under the row, and only where it can change', () => {
+    expect(formatName('poster')).toBe('Posters')
+    expect(formatName('wide')).toBe('Wide cards')
+    expect(formatLine(rows[1], 'Built-in')).toBe('Built-in · Posters')
+    expect(formatLine(setStyle(rows, 'recentlyAddedMovies', 'wide')[1], 'Built-in')).toBe('Built-in · Wide cards')
+    expect(formatLine(rows[4], 'For everyone · 18 of 50 · From TMDB')).toBe('For everyone · 18 of 50 · From TMDB · Posters')
+    expect(formatLine(rows[2], 'Built-in')).toBe('Built-in')
+    expect(formatLine(rows[1], '')).toBe('Posters')
+  })
+
+  it('says the new format aloud with the row’s name', () => {
+    expect(formatWords('Movies · Recently added', 'wide')).toBe('Movies · Recently added, wide cards')
+    expect(formatWords('Top rated this year', 'poster')).toBe('Top rated this year, posters')
+  })
+
+  it('saves each row of titles’ format, and none for the others', () => {
+    expect(placements(setStyle(rows, 'recentlyAddedMovies', 'wide'), { styles: true })).toEqual([
+      { id: 'continue', hidden: false },
+      { id: 'recentlyAddedMovies', hidden: false, style: 'wide' },
+      { id: 'recentlyAired', hidden: false },
+      { id: 'recentlyReleased', hidden: false, style: 'wide' },
+      { id: 'list:4', hidden: true, style: 'poster' },
+    ])
+  })
+
+  it('sends no format unless asked, so a server older than the formats takes the save', () => {
+    expect(placements(setStyle(rows, 'recentlyAddedMovies', 'wide')).every((p) => !('style' in p))).toBe(true)
+  })
+
+  it('counts a format changed as a change to save', () => {
+    expect(samePlacement(rows, setStyle(rows, 'recentlyAddedMovies', 'wide'))).toBe(false)
+    expect(samePlacement(rows, setStyle(setStyle(rows, 'recentlyAddedMovies', 'wide'), 'recentlyAddedMovies', 'poster'))).toBe(true)
+  })
+
+  it('keeps the draft’s formats when the latest layout comes in', () => {
+    const draft = setStyle(rows, 'recentlyAddedMovies', 'wide')
+    const latest = rows.map((r) => ({ ...r, title: r.title.toUpperCase() }))
+    const merged = mergeDraft(draft, latest)
+    expect(merged.map((r) => r.style)).toEqual(['continue', 'wide', 'episode', 'wide', 'poster'])
+    expect(merged[1].title).toBe('MOVIES · RECENTLY ADDED')
+  })
+
+  it('takes the latest format where the row can no longer take the draft’s', () => {
+    const draft = setStyle(rows, 'list:4', 'wide')
+    const latest = rows.map((r) => (r.id === 'list:4' ? { ...r, styles: undefined, style: 'poster' } : r))
+    expect(mergeDraft(draft, latest)[4].style).toBe('poster')
   })
 })
 

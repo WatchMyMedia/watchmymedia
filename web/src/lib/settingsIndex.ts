@@ -75,7 +75,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
 
   { tab: 'lists', id: 'mdblist', name: 'MDBList', heading: 'Sources', words: ['API key'] },
   { tab: 'lists', id: 'household-lists', name: 'The household’s lists', words: ['make a list'] },
-  { tab: 'lists', id: 'default-rows', name: 'Default rows', words: ['home rows'] },
+  { tab: 'lists', id: 'default-rows', name: 'Default rows', words: ['home rows', 'row format', 'posters', 'wide cards'] },
 
   { tab: 'live-tv', id: 'tuners', name: 'Tuners', words: ['HDHomeRun', 'antenna', 'add a tuner'] },
   { tab: 'live-tv', id: 'who-can-watch', name: 'Who can watch' },

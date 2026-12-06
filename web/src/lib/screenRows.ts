@@ -1,4 +1,5 @@
 import type { components } from '../api/schema'
+import { movieLine } from './cardFacts'
 import { relativeTime } from './format'
 import { itemFilter, itemSort, sortOptions } from './browseOptions'
 import type { BrowseSearch } from './routeSearch'
@@ -111,6 +112,34 @@ export function posterSubtitle(row: Pick<ScreenRow, 'id'>, item: BrowseItem): st
   if (added) return `added ${relativeTime(item.addedAt)}`
   if (row.id === 'recentlyReleased') return item.releaseDate ?? ''
   return undefined
+}
+
+/**
+ * The plain end of the line under a card in a row of titles, whichever
+ * format the row is in: a movie's year and running time, else what
+ * posterSubtitle says (when it was added, or released). Without one, a list's
+ * show card has its year and episode count.
+ */
+export function cardTail(row: Pick<ScreenRow, 'id'>, item: BrowseItem): string | undefined {
+  return (item.kind === 'movie' && movieLine(item)) || posterSubtitle(row, item)
+}
+
+export type WideCardWords =
+  /** Recently released: the release date on the picture, and under the title the first two genres, as that row has always had. */
+  | { kind: 'released'; date?: string; genres: string }
+  /** Any other row: the end of the line a poster in the row has (cardTail). */
+  | { kind: 'row'; tail?: string }
+
+/**
+ * What a 16:9 card in a wide row says besides its title. A card's words
+ * follow its row, not its shape: in Recently released, the point of the row,
+ * the release date goes on the picture; in any other row the card says what a
+ * poster there says.
+ */
+export function wideCardWords(row: Pick<ScreenRow, 'id'>, item: BrowseItem): WideCardWords {
+  if (row.id !== 'recentlyReleased') return { kind: 'row', tail: cardTail(row, item) }
+  const date = item.kind === 'show' ? (item.lastAirDate ?? (item.year ? String(item.year) : '')) : item.releaseDate
+  return { kind: 'released', date: date || undefined, genres: item.genres.slice(0, 2).join(', ') }
 }
 
 /** Only web links leave the app: a source's URL that is anything else is not drawn. */

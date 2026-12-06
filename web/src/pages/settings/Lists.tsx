@@ -152,7 +152,7 @@ function DefaultRows() {
       <Card>
         <ItemRow
           title="Screen"
-          detail={dirty ? 'Save or discard the changes to this screen first.' : 'Applies to people who haven’t arranged this screen themselves. A row new to them goes where this puts it.'}
+          detail={dirty ? 'Save or discard the changes to this screen first.' : 'The order is for people who haven’t arranged this screen themselves; a row new to them goes where this puts it. A row’s format is for everyone who hasn’t chosen one for it.'}
           control={
             <select aria-label="Screen" value={screen} disabled={dirty} onChange={(e) => setScreen(e.target.value)} className={`${fieldInput} min-w-[8rem]`}>
               {screens.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
@@ -165,7 +165,7 @@ function DefaultRows() {
   )
 }
 
-/** The household's order for one screen: a draft held by the save bar; Back to built-in asks first. */
+/** The household's order and formats for one screen: a draft held by the save bar; Back to built-in asks first. */
 function DefaultRowsEditor({ screen, name, onDirty }: { screen: string; name: string; onDirty: (dirty: boolean) => void }) {
   const layout = useQuery(rowLayoutQuery('default', screen))
   const lists = useQuery(mediaListsQuery)
@@ -190,8 +190,8 @@ function DefaultRowsEditor({ screen, name, onDirty }: { screen: string; name: st
   }
   const doSave = () => {
     setRefused(null)
-    save.mutate(placements(rows), {
-      onSuccess: () => { setDraft(null); setNote('Saved. Everyone who follows the defaults sees this order now.') },
+    save.mutate(placements(rows, { styles: true }), {
+      onSuccess: () => { setDraft(null); setNote('Saved. People who follow the default rows see this order now, and each format is used by everyone who hasn’t chosen their own for that row.') },
       onError: (error) => {
         const e = rowsSaveError(error, rows, errorText)
         setRefused(e)
@@ -217,19 +217,19 @@ function DefaultRowsEditor({ screen, name, onDirty }: { screen: string; name: st
         {note && !dirty && <p role="status" className="settings-fade mt-3 text-sm text-emerald-300"><DoneTick />{note}</p>}
       </div>
       <ItemRow
-        title={<span className="font-normal text-neutral-300">{layout.data.customized ? 'Go back to the order the app ships with.' : `${name} uses the order the app ships with.`}</span>}
+        title={<span className="font-normal text-neutral-300">{layout.data.customized ? 'Go back to the order and formats the app ships with.' : `${name} uses the order and formats the app ships with.`}</span>}
         control={layout.data.customized ? <Button small disabled={busy} onClick={() => { reset.reset(); setResetting(true) }}>Back to built-in…</Button> : undefined}
       />
       {resetting && (
         <ConfirmDialog
           title={`Go back to the built-in rows for ${name}?`}
-          lede={`Your default order for ${name} is discarded. People who arranged ${name} themselves keep their own.`}
+          lede={`Your default order and formats for ${name} are discarded. People who arranged ${name} themselves keep their own.`}
           confirmLabel="Use built-in rows"
           danger={false}
           busy={reset.isPending}
           error={reset.isError ? errorText(reset.error) : undefined}
           onClose={() => setResetting(false)}
-          onConfirm={() => reset.mutate(undefined, { onSuccess: () => { setResetting(false); setDraft(null); setNote('Back to the built-in order, with the household’s lists after it.') } })}
+          onConfirm={() => reset.mutate(undefined, { onSuccess: () => { setResetting(false); setDraft(null); setNote('Back to the built-in order and formats, with the household’s lists after it.') } })}
         />
       )}
     </>
