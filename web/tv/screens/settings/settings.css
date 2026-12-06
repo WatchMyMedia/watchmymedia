@@ -65,8 +65,9 @@
 .settings-panel__list { flex: 0 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: .375rem; }
 .settings-panel__list > .tv-option { flex: none; }
 .settings-panel__body { padding: 0 1.125rem; margin-bottom: .75rem; font-size: var(--t-small); line-height: 1.5; color: var(--text-2); }
-.settings-preview { position: relative; height: 15.625rem; margin: 0 1.125rem; border-radius: var(--radius-m); overflow: hidden; background: radial-gradient(70% 90% at 70% 30%, rgba(255, 190, 120, .28), transparent 65%), linear-gradient(160deg, var(--surface-3) 0%, var(--ground) 100%); }
-.settings-preview p { position: absolute; left: 1rem; right: 1rem; bottom: 1.125rem; text-align: center; }
+.settings-preview { position: relative; display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box; min-height: 15.625rem; padding: 1rem 1rem 1.125rem; margin: 0 1.125rem; border-radius: var(--radius-m); overflow: hidden; background: radial-gradient(70% 90% at 70% 30%, rgba(255, 190, 120, .28), transparent 65%), linear-gradient(160deg, var(--surface-3) 0%, var(--ground) 100%); }
+/* Grows past its height when Largest wraps, rather than cutting the line off. */
+.settings-preview p { text-align: center; }
 .settings-preview span { display: inline-block; padding: .1875rem .625rem; border-radius: var(--radius-s); background: rgba(0, 0, 0, .6); font-weight: 600; line-height: 1.35; }
 
 /* A QR code and its address (Server settings, Change password, the privacy policy). */

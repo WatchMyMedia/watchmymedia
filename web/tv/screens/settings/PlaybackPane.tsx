@@ -9,6 +9,7 @@ import { useSession } from '../../app/hooks'
 import { from35 } from '../../session/features'
 import { qualitiesWithin, SUBTITLE_PX } from '../../player'
 import { setDefaultQuality, useDefaultQuality, useQualityCap } from './defaultQuality'
+import { TV_PREVIEW_LINE } from './SoundAndSize'
 import { AccountNotLoaded, ChoicePanel } from './Panels'
 import { usePreferenceSaves } from './saves'
 import type { PaneProps } from './SettingsScreen'
@@ -72,7 +73,7 @@ export function PlaybackPane({ first }: PaneProps) {
     {panel?.kind === 'size' && <ChoicePanel idPrefix="choice/size" title="Subtitle size" context="Playback · on this TV" onClose={close} keepOpen
       choices={SUBTITLE_SIZES.map((s) => ({ value: s.id, label: s.label }))} value={subtitleSize} onChoose={(v) => setLocalSettings({ subtitleSize: v })}>
       <p className="settings-heading settings-heading--pane">Preview</p>
-      <div className="settings-preview" aria-hidden="true"><p><span style={{ fontSize: `${SUBTITLE_PX[subtitleSize] / 16}rem` }}>Who moved the markers, Maren?</span></p></div>
+      <div className="settings-preview" aria-hidden="true"><p><span style={{ fontSize: `${SUBTITLE_PX[subtitleSize] / 16}rem` }}>{TV_PREVIEW_LINE}</span></p></div>
     </ChoicePanel>}
     {panel?.kind === 'skip' && p && (() => {
       const row = SKIP_ROWS.find((r) => r.kind === panel.part)!
