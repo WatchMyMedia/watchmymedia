@@ -84,6 +84,15 @@ WHERE movies.id = sqlc.arg(to_id) AND movies.sort_title = '';
 UPDATE shows SET sort_title = (SELECT f.sort_title FROM shows AS f WHERE f.id = sqlc.arg(from_id))
 WHERE shows.id = sqlc.arg(to_id) AND shows.sort_title = '';
 
+-- name: FoldContinueHiddenShows :exec
+-- A show someone took off Continue watching stays off once folded into the
+-- show kept; where they took both off, the later removal stays. The moving
+-- show's rows go with it when it is deleted.
+INSERT INTO continue_hidden_shows (user_id, show_id, hidden_at)
+SELECT h.user_id, sqlc.arg(to_id), h.hidden_at FROM continue_hidden_shows h WHERE h.show_id = sqlc.arg(from_id)
+ON CONFLICT (user_id, show_id) DO UPDATE SET hidden_at = excluded.hidden_at
+WHERE excluded.hidden_at > continue_hidden_shows.hidden_at;
+
 -- name: FoldShowHistory :exec
 -- Episodes that moved keep their history under the show they are now in.
 UPDATE history_items SET show_id = sqlc.arg(to_id) WHERE show_id = sqlc.arg(from_id);

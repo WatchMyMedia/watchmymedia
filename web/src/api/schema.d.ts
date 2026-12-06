@@ -4265,7 +4265,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Items the user is partway through, newest first */
+        /**
+         * Items the user is partway through, newest first
+         * @description With nextUp=true (API level 40), also the next episode of each show the person is watching, one item a show.
+         */
         get: operations["listContinueWatching"];
         put?: never;
         post?: never;
@@ -4285,13 +4288,13 @@ export interface paths {
         get?: never;
         /**
          * Take a movie or episode off Continue watching, keeping its place
-         * @description The position and watched mark stay. Playing the item again brings it back. Nothing happens when the signed-in person has no progress on it. From API level 34.
+         * @description The position and watched mark stay. Playing the item again brings it back. From API level 40, an episode Continue watching offers as a show's next one (nextUp=true) takes its show off the row until the person plays one of the show's episodes. Nothing happens for an item that is neither. From API level 34.
          */
         put: operations["hideFromContinueWatching"];
         post?: never;
         /**
          * Put a movie or episode taken off Continue watching back on it
-         * @description Undoes hideFromContinueWatching. From API level 34.
+         * @description Undoes hideFromContinueWatching, for a show's next episode too (API level 40). From API level 34.
          */
         delete: operations["showInContinueWatching"];
         options?: never;
@@ -5345,10 +5348,14 @@ export interface components {
             episodeNumber?: number;
             /** Format: int64 */
             fileId: number;
+            /** @description On a next episode: a present file arrived within the last 7 days and the person hasn't watched it, as EpisodeCard.isNew. From API level 40. */
+            isNew?: boolean;
             /** @enum {string} */
             kind: "movie" | "episode";
             /** Format: int64 */
             movieId?: number;
+            /** @description The next episode of a show the person is watching, to play from the start: positionMs is 0 and durationMs its length. Absent on an item they are partway through. From API level 40, with nextUp=true. */
+            next?: boolean;
             /** @description The episode's summary, or the movie's; absent when TMDB has none. */
             overview?: string;
             /** Format: int64 */
@@ -13352,6 +13359,8 @@ export interface operations {
                 arranged?: boolean;
                 /** @description With arranged=true: also send each built-in row the person shows that this server has nothing for right now, with its id, style, title and seeAll and no items, for an app that fills them from its other servers. Rows the person hid stay out. Off, a row with nothing in it is left out, as before. */
                 emptyRows?: boolean;
+                /** @description Continue watching (continueWatching, or the continue row with arranged=true) also offers the next episode of each show the person is watching, one item a show, marked next (API level 40). Off, it is only what they are partway through, as before. */
+                nextUp?: boolean;
             };
             header?: never;
             path?: never;
@@ -20734,7 +20743,10 @@ export interface operations {
     };
     listContinueWatching: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Also offer the next episode of each show the person is watching, one item a show (API level 40). Off, the list is only what they are partway through, as before. */
+                nextUp?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;

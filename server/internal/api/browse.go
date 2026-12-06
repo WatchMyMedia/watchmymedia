@@ -485,13 +485,14 @@ func registerBrowse(h huma.API, deps Deps) {
 			if out.Body.Tracks, err = showTracks(ctx, deps, user.ID, row.TmdbID); err != nil {
 				return nil, err
 			}
-			n, err := deps.Queries.NextUnwatchedEpisode(ctx, db.NextUnwatchedEpisodeParams{UserID: user.ID, ShowID: row.ID})
+			n, err := deps.Queries.NextUnwatchedEpisode(ctx, db.NextUnwatchedEpisodeParams{UserID: user.ID, ShowID: row.ID, Viewer: viewerParam(ctx)})
 			switch {
 			case err == nil:
 				out.Body.NextEpisode = &NextEpisode{EpisodeID: n.EpisodeID, SeasonNumber: n.SeasonNumber, EpisodeNumber: n.EpisodeNumber, Title: n.Title, FileID: toInt64(n.FileID)}
 				if seen != nil {
-					// Its newest file they can play; an episode they can't
-					// see offers no Play next.
+					// Its newest file they can play. The query skipped the
+					// episodes they can't see; one whose files all left
+					// their view since offers no Play next.
 					if id, ok := seen.bestFile[n.EpisodeID]; ok {
 						out.Body.NextEpisode.FileID = id
 					} else {

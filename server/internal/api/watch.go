@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 
@@ -97,6 +98,15 @@ type ContinueItem struct {
 	Overview      string `json:"overview,omitempty" required:"false" doc:"The episode's summary, or the movie's; absent when TMDB has none."`
 	// TMDBID is from API level 34.
 	TMDBID int64 `json:"tmdbId,omitempty" required:"false" doc:"The movie's TMDB id, or for an episode its show's, so an app signed in to several servers shows one card for a title on more than one."`
+	// Next and IsNew are from API level 40, and only for a request that
+	// asks with nextUp=true.
+	Next  bool `json:"next,omitempty" required:"false" doc:"The next episode of a show the person is watching, to play from the start: positionMs is 0 and durationMs its length. Absent on an item they are partway through. From API level 40, with nextUp=true."`
+	IsNew bool `json:"isNew,omitempty" required:"false" doc:"On a next episode: a present file arrived within the last 7 days and the person hasn't watched it, as EpisodeCard.isNew. From API level 40."`
+}
+
+// ContinueInput is listContinueWatching's query.
+type ContinueInput struct {
+	NextUp bool `query:"nextUp" required:"false" doc:"Also offer the next episode of each show the person is watching, one item a show (API level 40). Off, the list is only what they are partway through, as before."`
 }
 
 type ContinueList struct {
@@ -391,7 +401,7 @@ func registerWatch(h huma.API, deps Deps) {
 		Method:        http.MethodPut,
 		Path:          Prefix + "/watch/{type}/{id}/hidden",
 		Summary:       "Take a movie or episode off Continue watching, keeping its place",
-		Description:   "The position and watched mark stay. Playing the item again brings it back. Nothing happens when the signed-in person has no progress on it. From API level 34.",
+		Description:   "The position and watched mark stay. Playing the item again brings it back. From API level 40, an episode Continue watching offers as a show's next one (nextUp=true) takes its show off the row until the person plays one of the show's episodes. Nothing happens for an item that is neither. From API level 34.",
 		Tags:          []string{"watch"},
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *WatchItemInput) (*struct{}, error) {
@@ -412,7 +422,7 @@ func registerWatch(h huma.API, deps Deps) {
 		Method:        http.MethodDelete,
 		Path:          Prefix + "/watch/{type}/{id}/hidden",
 		Summary:       "Put a movie or episode taken off Continue watching back on it",
-		Description:   "Undoes hideFromContinueWatching. From API level 34.",
+		Description:   "Undoes hideFromContinueWatching, for a show's next episode too (API level 40). From API level 34.",
 		Tags:          []string{"watch"},
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *WatchItemInput) (*struct{}, error) {
@@ -431,8 +441,9 @@ func registerWatch(h huma.API, deps Deps) {
 		Method:      http.MethodGet,
 		Path:        Prefix + "/watch/continue",
 		Summary:     "Items the user is partway through, newest first",
+		Description: "With nextUp=true (API level 40), also the next episode of each show the person is watching, one item a show.",
 		Tags:        []string{"watch"},
-	}, func(ctx context.Context, _ *struct{}) (*ContinueOutput, error) {
+	}, func(ctx context.Context, in *ContinueInput) (*ContinueOutput, error) {
 		user, err := currentUser(ctx)
 		if err != nil {
 			return nil, err
@@ -441,7 +452,7 @@ func registerWatch(h huma.API, deps Deps) {
 		if !personal(ctx) {
 			return &ContinueOutput{Body: ContinueList{Items: []ContinueItem{}}}, nil
 		}
-		items, err := continueWatching(ctx, deps, user, 20)
+		items, err := continueWatching(ctx, deps, user, homeRowLength, in.NextUp)
 		if err != nil {
 			return nil, err
 		}
@@ -532,13 +543,23 @@ func hiddenPlayStop(ctx context.Context, deps Deps, userID, fileID int64, playID
 
 // continueWatching lists the user's unfinished movies and episodes whose
 // file is still present, newest first, leaving out what is outside their
-// limits: its place is kept, and comes back if their limits widen.
-func continueWatching(ctx context.Context, deps Deps, user auth.User, limit int) ([]ContinueItem, error) {
-	rows, err := deps.Queries.ListContinueWatchingItems(ctx, db.ListContinueWatchingItemsParams{UserID: user.ID, Viewer: viewerParam(ctx), Limit: int64(limit)})
+// limits: its place is kept, and comes back if their limits widen. With
+// nextUp, each show has one card: the episode of it they played last, or
+// else its next episode (nextEpisodes), placed among the rest by when it
+// came due.
+func continueWatching(ctx context.Context, deps Deps, user auth.User, limit int, nextUp bool) ([]ContinueItem, error) {
+	fetch := limit
+	if nextUp {
+		// A show's older episodes give way to its latest, so read past the
+		// row's length to fill it.
+		fetch = limit * continueShowsSlack
+	}
+	rows, err := deps.Queries.ListContinueWatchingItems(ctx, db.ListContinueWatchingItemsParams{UserID: user.ID, Viewer: viewerParam(ctx), Limit: int64(fetch)})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]ContinueItem, 0, len(rows))
+	items := make([]ContinueItem, 0, len(rows))
+	resuming := map[int64]bool{} // shows with a card already
 	for _, w := range rows {
 		item := ContinueItem{FileID: deref(w.MediaFileID), PositionMs: w.PositionMs, DurationMs: w.DurationMs, UpdatedAt: db.ParseTime(w.UpdatedAt)}
 		switch w.ItemType {
@@ -552,19 +573,96 @@ func continueWatching(ctx context.Context, deps Deps, user auth.User, limit int)
 				item.Subtitle = strconv.FormatInt(*w.MovieYear, 10)
 			}
 		case "episode":
+			if nextUp && w.ShowID != nil {
+				if resuming[*w.ShowID] {
+					continue
+				}
+				resuming[*w.ShowID] = true
+			}
 			epID := w.ItemID
 			item.Kind, item.Title, item.ShowID, item.EpisodeID = "episode", deref(w.ShowTitle), w.ShowID, &epID
 			item.TMDBID = deref(w.ShowTmdbID)
 			item.SeasonNumber, item.EpisodeNumber = deref(w.SeasonNumber), deref(w.EpisodeNumber)
-			item.Subtitle = seCode(item.SeasonNumber, item.EpisodeNumber) + " " + deref(w.EpisodeTitle)
+			item.Subtitle = episodeSubtitle(item.SeasonNumber, item.EpisodeNumber, deref(w.EpisodeTitle))
 			item.PosterPath, item.BackdropPath, item.StillPath = deref(w.ShowPosterPath), deref(w.ShowBackdropPath), deref(w.EpisodeStillPath)
 			item.ContentRating, item.Overview = deref(w.ShowContentRating), deref(w.EpisodeOverview)
 		}
-		// The version last played may be one the person can no longer
-		// play, above their quality or in a folder kept back from them:
-		// resume in one they can, at the same place.
-		if v := access.From(ctx); !v.PresentFile(item.FileID) {
-			id, err := playableVersion(ctx, deps, v, w.ItemType, w.ItemID)
+		items = append(items, item)
+	}
+	if nextUp {
+		next, err := nextEpisodes(ctx, deps, user.ID, time.Now(), resuming)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, next...)
+		sort.SliceStable(items, func(i, j int) bool { return items[i].UpdatedAt.After(items[j].UpdatedAt) })
+	}
+	return inPlayableVersions(ctx, deps, items, limit)
+}
+
+// continueShowsSlack is how many of the person's unfinished items
+// Continue watching reads for each card it shows, when a show has one card.
+const continueShowsSlack = 3
+
+// nextUpWindow is how long after the person last finished one of a show's
+// episodes, or after a new season's first episode arrived, Continue
+// watching offers the show's next episode: Plex's default.
+const nextUpWindow = 16 * 7 * 24 * time.Hour
+
+// nextEpisodes is Continue watching's card for the next episode of each
+// show the person is watching (ListNextEpisodes), other than the shows in
+// skip, which have a card already. Each is placed by the later of their
+// last finish of one of the show's episodes and the episode's arrival, so
+// an episode that comes after they caught up comes to the front.
+func nextEpisodes(ctx context.Context, deps Deps, userID int64, now time.Time, skip map[int64]bool) ([]ContinueItem, error) {
+	rows, err := deps.Queries.ListNextEpisodes(ctx, db.ListNextEpisodesParams{UserID: userID, Since: db.FormatTime(now.Add(-nextUpWindow)), Viewer: viewerParam(ctx)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ContinueItem, 0, len(rows))
+	for _, r := range rows {
+		if skip[r.ShowID] {
+			continue
+		}
+		at := db.ParseTime(r.FinishedAt)
+		if arrived := db.ParseTime(r.ArrivedAt); arrived.After(at) {
+			at = arrived
+		}
+		duration := deref(r.FileDurationMs)
+		if duration == 0 {
+			duration = deref(r.EpisodeRuntimeMin) * 60_000
+		}
+		showID, epID := r.ShowID, r.EpisodeID
+		out = append(out, ContinueItem{
+			Kind: "episode", Title: r.ShowTitle, ShowID: &showID, EpisodeID: &epID, TMDBID: r.ShowTmdbID,
+			SeasonNumber: r.SeasonNumber, EpisodeNumber: r.EpisodeNumber, Subtitle: episodeSubtitle(r.SeasonNumber, r.EpisodeNumber, r.EpisodeTitle),
+			PosterPath: deref(r.ShowPosterPath), BackdropPath: deref(r.ShowBackdropPath), StillPath: deref(r.EpisodeStillPath),
+			ContentRating: deref(r.ShowContentRating), Overview: r.EpisodeOverview,
+			FileID: r.FileID, DurationMs: duration, UpdatedAt: at,
+			Next: true, IsNew: now.Sub(db.ParseTime(r.FileAddedAt)) < newWindow,
+		})
+	}
+	return out, nil
+}
+
+// inPlayableVersions is the first limit of items, in order, each in a file
+// the person may play. The version last played, or the newest, may be one
+// they can no longer play, above their quality or in a folder kept back
+// from them: the card plays one they can, at the same place, and an item
+// with none is left out.
+func inPlayableVersions(ctx context.Context, deps Deps, items []ContinueItem, limit int) ([]ContinueItem, error) {
+	v := access.From(ctx)
+	out := items[:0]
+	for _, item := range items {
+		if len(out) == limit {
+			break
+		}
+		if !v.PresentFile(item.FileID) {
+			itemType, itemID := "movie", deref(item.MovieID)
+			if item.EpisodeID != nil {
+				itemType, itemID = "episode", *item.EpisodeID
+			}
+			id, err := playableVersion(ctx, deps, v, itemType, itemID)
 			if err != nil {
 				return nil, err
 			}
@@ -576,6 +674,18 @@ func continueWatching(ctx context.Context, deps Deps, user auth.User, limit int)
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// nextEpisodeIDs are the episodes Continue watching offers as their show's
+// next, by show.
+func nextEpisodeIDs(items []ContinueItem) map[int64]int64 {
+	out := map[int64]int64{}
+	for _, it := range items {
+		if it.Next && it.ShowID != nil && it.EpisodeID != nil {
+			out[*it.ShowID] = *it.EpisodeID
+		}
+	}
+	return out
 }
 
 // playableVersion is a present file of a movie or episode that v can play,
@@ -603,4 +713,10 @@ func playableVersion(ctx context.Context, deps Deps, v *access.Viewer, itemType 
 // seCode names an episode the way every list does: S01E02.
 func seCode(season, episode int64) string {
 	return fmt.Sprintf("S%02dE%02d", season, episode)
+}
+
+// episodeSubtitle is a Continue watching card's line for an episode:
+// "S01E02 Title".
+func episodeSubtitle(season, episode int64, title string) string {
+	return seCode(season, episode) + " " + title
 }
