@@ -139,7 +139,7 @@ func TestArrangedRowsMatchTheFixedRows(t *testing.T) {
 	sameJSON(t, "aired", r[2].Episodes, fixed.RecentlyAired)
 	sameJSON(t, "movies", r[3].Items, fixed.RecentlyAddedMovies)
 	sameJSON(t, "released", r[4].Items, fixed.RecentlyReleased)
-	if r[0].Style != RowStyleContinue || r[2].Style != RowStyleEpisode || r[4].Style != RowStyleWide || r[3].Title != "Recently added · Movies" {
+	if r[0].Style != RowStyleContinue || r[2].Style != RowStyleEpisode || r[4].Style != RowStyleWide || r[3].Title != "Movies · Recently added" || r[2].Title != "TV Shows · Recently aired" {
 		t.Errorf("styles and titles = %+v", r)
 	}
 	if r[0].SeeAll != nil || r[3].SeeAll == nil || r[3].SeeAll.LibraryID != 1 || r[3].SeeAll.Sort != "added" || r[2].SeeAll.LibraryID != e.tv || r[2].SeeAll.Sort != "aired" {

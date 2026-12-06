@@ -21,10 +21,11 @@ const (
 )
 
 // Row styles. A style is a plain string in the API, not an enum, so a style
-// added later reaches older apps as a value they skip.
+// added later reaches older apps as a value they skip. Rows of titles can be
+// drawn either way, poster or wide, as the person or the household chooses.
 const (
 	RowStylePoster   = "poster"   // items, 2:3 posters
-	RowStyleWide     = "wide"     // items, 16:9 cards (Recently released)
+	RowStyleWide     = "wide"     // items, 16:9 cards
 	RowStyleEpisode  = "episode"  // episodes
 	RowStyleContinue = "continue" // continue
 	RowStyleLive     = "live"     // no items: the app draws its Live TV row here
@@ -35,8 +36,8 @@ const (
 // app fills.
 type ScreenRow struct {
 	ID       string           `json:"id" doc:"On Home: continue, followed (from API level 29), live, recentlyAddedShows, recentlyAired, recentlyAddedMovies, recentlyReleased. On a library: recentlyAdded, recentlyAired (TV), recentlyReleased (movies). A list: list:<id>."`
-	Style    string           `json:"style" doc:"How to draw it: poster (items), wide (items as 16:9 cards), episode (episodes), continue (continue) or live (no items: draw the app's Live TV row in this place). A plain string: skip a row whose style you don't know."`
-	Title    string           `json:"title" example:"Recently added · Movies"`
+	Style    string           `json:"style" doc:"How to draw it: poster (items), wide (items as 16:9 cards), episode (episodes), continue (continue) or live (no items: draw the app's Live TV row in this place). A plain string: skip a row whose style you don't know. A row of titles is poster or wide as the person, or else the household, chose (from API level 41); wide says nothing about which row it is, so word its cards by the row."`
+	Title    string           `json:"title" example:"Movies · Recently added" doc:"A built-in row on Home has two parts: what it holds, then what it is (Movies · Recently added, TV Shows · Recently aired). Draw the part before ' · ' in bold and the rest smaller. Before API level 41 the parts were the other way round (Recently added · Movies)."`
 	Subtitle string           `json:"subtitle,omitempty" required:"false" example:"18 of 50 · From TMDB" doc:"Lists: how many of the list's titles the library has, and where it is from."`
 	Items    []BrowseItem     `json:"items,omitempty" required:"false" nullable:"false" doc:"Styles poster and wide."`
 	Episodes []EpisodeCard    `json:"episodes,omitempty" required:"false" nullable:"false" doc:"Style episode."`
@@ -66,15 +67,17 @@ type ScreenRowSource struct {
 
 // RowLayoutEntry is one row a person can place on a screen.
 type RowLayoutEntry struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Style  string `json:"style" doc:"As ScreenRow.style."`
-	Kind   string `json:"kind" doc:"builtin or list. A plain string."`
-	Hidden bool   `json:"hidden" doc:"The person hid it, or it is a list made for another screen and not placed here yet. Add a row offers the hidden rows."`
-	Shown  bool   `json:"shown" doc:"It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something, unless getHome is asked for emptyRows."`
-	Note   string `json:"note,omitempty" required:"false" example:"Nothing from this list is in your library yet" doc:"Why a row that is not hidden is not shown."`
-	ListID int64  `json:"listId,omitempty" required:"false"`
-	Owner  string `json:"owner,omitempty" required:"false" doc:"Lists: me (the person's own) or everyone (the household's)."`
+	ID           string   `json:"id"`
+	Title        string   `json:"title"`
+	Style        string   `json:"style" doc:"As ScreenRow.style: the style the row is drawn in."`
+	Styles       []string `json:"styles,omitempty" required:"false" nullable:"false" doc:"The styles the person can choose for this row, from API level 41: poster and wide for a row of titles, none for the others. Offer a choice only when two or more are styles you draw."`
+	DefaultStyle string   `json:"defaultStyle,omitempty" required:"false" doc:"The style the row has when the person hasn't chosen one (the household's choice, else the built-in one), from API level 41. Sent with styles."`
+	Kind         string   `json:"kind" doc:"builtin or list. A plain string."`
+	Hidden       bool     `json:"hidden" doc:"The person hid it, or it is a list made for another screen and not placed here yet. Add a row offers the hidden rows."`
+	Shown        bool     `json:"shown" doc:"It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something, unless getHome is asked for emptyRows."`
+	Note         string   `json:"note,omitempty" required:"false" example:"Nothing from this list is in your library yet" doc:"Why a row that is not hidden is not shown."`
+	ListID       int64    `json:"listId,omitempty" required:"false"`
+	Owner        string   `json:"owner,omitempty" required:"false" doc:"Lists: me (the person's own) or everyone (the household's)."`
 }
 
 // RowLayout is a screen's rows in order, for the editor.
@@ -94,12 +97,13 @@ type ScreenInput struct {
 type RowPlacement struct {
 	ID     string `json:"id" minLength:"1" maxLength:"64"`
 	Hidden bool   `json:"hidden,omitempty" required:"false"`
+	Style  string `json:"style,omitempty" required:"false" maxLength:"16" doc:"From API level 41: the style chosen for a row of titles, poster or wide (one of RowLayoutEntry.styles). Left out, the row keeps the style already saved for it, so an older app's save changes no style. A style the row can't take is refused. One equal to the row's default is saved as no choice, so the row follows later changes to the default."`
 }
 
 type UpdateRowLayoutInput struct {
 	Screen string `path:"screen" pattern:"^(home|library-[0-9]+)$"`
 	Body   struct {
-		Rows []RowPlacement `json:"rows" maxItems:"100" nullable:"false" doc:"Rows in order. Rows left out keep their default place, shown. Unknown IDs are refused."`
+		Rows []RowPlacement `json:"rows" maxItems:"100" nullable:"false" doc:"Rows in order. Rows left out keep their default place, shown, and the style saved for them. Unknown IDs are refused."`
 	}
 }
 
@@ -123,6 +127,15 @@ func publishRowsChanged(deps Deps, screen string, userID *int64) {
 		e.To = &events.Audience{UserID: *userID, Private: true}
 	}
 	deps.Bus.Publish(e)
+}
+
+// savePersonStyles keeps the styles a person chose for a screen's rows,
+// deleting them when there are none.
+func savePersonStyles(ctx context.Context, deps Deps, userID int64, ref screenRef, styles rowStyles) error {
+	if v := styles.encode(); v != "" {
+		return deps.Queries.UpsertUserPreference(ctx, db.UpsertUserPreferenceParams{UserID: userID, Key: ref.stylesKey(), Value: v})
+	}
+	return deps.Queries.DeleteUserPreference(ctx, db.DeleteUserPreferenceParams{UserID: userID, Key: ref.stylesKey()})
 }
 
 func registerScreenRows(h huma.API, deps Deps) {
@@ -184,7 +197,19 @@ func registerScreenRows(h huma.API, deps Deps) {
 		if err := checkPlacements(c, in.Body.Rows); err != nil {
 			return nil, err
 		}
+		household, err := householdStyles(ctx, deps, c.ref)
+		if err != nil {
+			return nil, err
+		}
+		saved, err := personStyles(ctx, deps, u.ID, c.ref)
+		if err != nil {
+			return nil, err
+		}
+		styles := chooseStyles(c, saved, in.Body.Rows, func(d rowDef) string { _, def := styleOf(d, household, nil); return def })
 		if err := deps.Queries.UpsertUserPreference(ctx, db.UpsertUserPreferenceParams{UserID: u.ID, Key: c.ref.prefKey(), Value: encodeRows(in.Body.Rows)}); err != nil {
+			return nil, err
+		}
+		if err := savePersonStyles(ctx, deps, u.ID, c.ref, styles); err != nil {
 			return nil, err
 		}
 		publishRowsChanged(deps, c.ref.Name, &u.ID)
@@ -202,8 +227,10 @@ func registerScreenRows(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		if err := deps.Queries.DeleteUserPreference(ctx, db.DeleteUserPreferenceParams{UserID: u.ID, Key: c.ref.prefKey()}); err != nil {
-			return nil, err
+		for _, key := range []string{c.ref.prefKey(), c.ref.stylesKey()} {
+			if err := deps.Queries.DeleteUserPreference(ctx, db.DeleteUserPreferenceParams{UserID: u.ID, Key: key}); err != nil {
+				return nil, err
+			}
 		}
 		publishRowsChanged(deps, c.ref.Name, &u.ID)
 		return layout(ctx, c)
@@ -238,7 +265,12 @@ func registerScreenRows(h huma.API, deps Deps) {
 		if err := checkPlacements(c, in.Body.Rows); err != nil {
 			return nil, err
 		}
-		if err := deps.Settings.Set(ctx, c.ref.defaultKey(), encodeRows(in.Body.Rows)); err != nil {
+		saved, err := householdStyles(ctx, deps, c.ref)
+		if err != nil {
+			return nil, err
+		}
+		styles := chooseStyles(c, saved, in.Body.Rows, func(d rowDef) string { return d.Style })
+		if err := deps.Settings.SetMany(ctx, map[string]string{c.ref.defaultKey(): encodeRows(in.Body.Rows), c.ref.defaultStylesKey(): styles.encode()}); err != nil {
 			return nil, err
 		}
 		publishRowsChanged(deps, c.ref.Name, nil)
@@ -256,7 +288,7 @@ func registerScreenRows(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		if err := deps.Settings.Set(ctx, c.ref.defaultKey(), ""); err != nil {
+		if err := deps.Settings.SetMany(ctx, map[string]string{c.ref.defaultKey(): "", c.ref.defaultStylesKey(): ""}); err != nil {
 			return nil, err
 		}
 		publishRowsChanged(deps, c.ref.Name, nil)
