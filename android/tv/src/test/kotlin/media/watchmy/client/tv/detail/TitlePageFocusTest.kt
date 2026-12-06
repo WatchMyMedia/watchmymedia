@@ -152,6 +152,35 @@ class TitlePageFocusTest {
         assertEquals(button, focused())
     }
 
+    @Test fun `Hold OK on an earlier season's tab marks that season, not the last`() {
+        // The Quiet Meridian: two seasons, the first watched, the second under way and on top.
+        show(101)
+        press(Key.DirectionDown)
+        assertTrue("${focused()} is the season on top", focused().startsWith("Season 2"))
+        // The button at the tabs' end marks the season on screen, and says which.
+        assertTrue(exists("Mark Season 2 watched"))
+        press(Key.DirectionLeft)
+        assertTrue(focused().startsWith("Season 1"))
+        assertTrue("the button follows the season on screen", exists("Mark Season 1 unwatched"))
+        assertTrue("the hint says what holding OK does", exists("Hold OK"))
+        hold()
+        assertTrue("Season 1's choices are open", inDialog())
+        assertEquals("Mark Season 1 unwatched", focused())
+        press(Key.DirectionCenter)
+        assertTrue("choosing closes them", !inDialog())
+        assertTrue("and focus is still on the tab: ${focused()}", focused().startsWith("Season 1"))
+    }
+
+    @Test fun `on the episodes the hint is OK's, not Hold OK's`() {
+        show(101)
+        press(Key.DirectionDown)
+        assertTrue(exists("Hold OK"))
+        press(Key.DirectionDown)
+        assertTrue("${focused()} is an episode", focused().first().isDigit())
+        assertTrue(exists("Up to Play"))
+        assertTrue(!exists("Hold OK"))
+    }
+
     private fun exists(text: String): Boolean = compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun inDialog(): Boolean = compose.onAllNodes(isFocused() and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty()
@@ -169,6 +198,16 @@ class TitlePageFocusTest {
     private fun press(key: Key) {
         val target = if (inDialog()) compose.onNode(isFocused() and hasAnyAncestor(isDialog())) else compose.onAllNodes(isRoot()).onFirst()
         target.performKeyInput { pressKey(key) }
+        compose.waitForIdle()
+    }
+
+    /** Hold OK: the key held past a long press. */
+    private fun hold() {
+        compose.onAllNodes(isRoot()).onFirst().performKeyInput {
+            keyDown(Key.DirectionCenter)
+            advanceEventTime(1_500)
+            keyUp(Key.DirectionCenter)
+        }
         compose.waitForIdle()
     }
 

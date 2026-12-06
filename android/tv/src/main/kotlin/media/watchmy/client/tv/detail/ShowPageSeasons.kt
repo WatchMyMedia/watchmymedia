@@ -59,7 +59,7 @@ import media.watchmy.client.model.MissingEpisode
 import media.watchmy.client.model.SeasonMissing
 import media.watchmy.client.model.SeasonSummary
 import media.watchmy.client.model.ShowDetail
-import media.watchmy.client.model.markSeasonButtonLabel
+import media.watchmy.client.model.markSeasonLabel
 import media.watchmy.client.model.partway
 import media.watchmy.client.model.requestSeasonLabel
 import media.watchmy.client.model.seasonCountLine
@@ -98,6 +98,7 @@ import media.watchmy.client.ui.components.WmmIcons
 /** What the season tabs draw: the same while focus moves along the episode row. */
 @Immutable
 internal data class SeasonBar(
+    /** The chosen tab: the season on screen, or the one coming in. */
     val number: Int,
     val seasons: List<SeasonSummary>,
     val oneSeason: Boolean,
@@ -107,22 +108,73 @@ internal data class SeasonBar(
     val watched: Boolean,
     val acting: Boolean,
     val actions: SeasonMissing?,
+    /** The season on screen, which the season's buttons act on; until a newly chosen one is in, the one before. */
+    val shown: Int = number,
+    /** No other season is on its way in, so [shown] is the chosen tab. */
+    val settled: Boolean = true,
 )
 
 internal fun ShowPageViewModel.State.seasonBar(): SeasonBar? {
     val number = seasonNumber ?: return null
     // With missing episodes shown, the season's count says what is missing; the tabs say what is left to watch.
     val summary = seasonSummary?.takeIf { showMissing }?.let { seasonCountLine(it.episodeCount, it.availableCount) }
-    return SeasonBar(number, seasons, oneSeason, showMissing, summary, canMarkSeason, seasonWatched, acting, seasonActions)
+    return SeasonBar(
+        number, seasons, oneSeason, showMissing, summary, canMarkSeason, seasonWatched, acting, seasonActions,
+        shown = season?.season?.number ?: number,
+        settled = pendingSeason == null,
+    )
+}
+
+/** What Hold OK on a season tab offers, in this order. */
+internal enum class SeasonChoice { Mark, Request, Search, Monitor }
+
+/**
+ * Hold OK on [tab]: Mark Season N watched (or unwatched), then while missing
+ * episodes show Request, Search now and Monitor, as the buttons at the end
+ * of the tabs offer them. A tab shows its season as focus reaches it, so
+ * reaching those buttons from an earlier tab passes the later ones and
+ * shows the last season; Hold OK is how an earlier season is marked.
+ * Nothing until that tab's season is on screen, since the buttons act on
+ * the season on screen.
+ */
+internal fun SeasonBar.choices(tab: Int): List<SeasonChoice> {
+    if (tab != shown || !settled) return emptyList()
+    return buildList {
+        if (canMark) add(SeasonChoice.Mark)
+        actions?.let { a ->
+            if (a.request) add(SeasonChoice.Request)
+            if (a.search) add(SeasonChoice.Search)
+            if (a.monitor) add(SeasonChoice.Monitor)
+        }
+    }
+}
+
+/** A choice's words, the same as its button's: "Mark Season 1 unwatched", "Request season 4". */
+internal fun SeasonBar.label(choice: SeasonChoice): String = when (choice) {
+    SeasonChoice.Mark -> markSeasonLabel(shown, watched)
+    SeasonChoice.Request -> requestSeasonLabel(shown)
+    SeasonChoice.Search -> "Search now"
+    SeasonChoice.Monitor -> "Monitor"
+}
+
+/** What the hint says Hold OK does on [tab]: its one choice ("Mark Season 1 unwatched"), "More for Season 4" for several, else null. */
+internal fun SeasonBar.holdHint(tab: Int): String? {
+    val choices = choices(tab)
+    return when (choices.size) {
+        0 -> null
+        1 -> label(choices.single())
+        else -> "More for ${seasonName(shown)}"
+    }
 }
 
 /**
  * The season tabs (Specials last): the season showing is underlined in gold,
  * a season watched to the end has a gold tick, and one under way says how
  * many are left ("Season 3 · 4 left"). Focus on a tab shows its season at
- * once; OK goes down to its episodes. Mark season watched sits at the row's
- * end, with Request, Search now and Monitor while missing episodes show.
- * ▲ goes back to the button last focused above; ▼ to the episode on top.
+ * once; OK goes down to its episodes, and Hold OK opens its choices
+ * ([onHold], [choices]). Mark Season N watched sits at the row's end, with
+ * Request, Search now and Monitor while missing episodes show. ▲ goes back
+ * to the button last focused above; ▼ to the episode on top.
  */
 @Composable
 internal fun SeasonTabs(
@@ -132,6 +184,8 @@ internal fun SeasonTabs(
     lastButton: () -> String,
     episodeFocus: () -> FocusRequester,
     onAsk: (Int) -> Unit,
+    onHold: (Int) -> Unit,
+    onTabsFocused: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val number = bar.number
@@ -146,7 +200,7 @@ internal fun SeasonTabs(
             val index = bar.seasons.indexOfFirst { it.number == number }
             val tabs = rememberLazyListState(initialFirstVisibleItemIndex = (index - 3).coerceAtLeast(0))
             LazyRow(
-                Modifier.weight(1f, fill = false).focusRestorer(memory.requester("tab:$number")),
+                Modifier.weight(1f, fill = false).onFocusChanged { onTabsFocused(it.hasFocus) }.focusRestorer(memory.requester("tab:$number")),
                 state = tabs,
                 contentPadding = PaddingValues(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -157,6 +211,7 @@ internal fun SeasonTabs(
                         on = s.number == number,
                         missing = bar.showMissing,
                         modifier = nav.focusMemory(memory, "tab:${s.number}").onFocusChanged { if (it.isFocused) vm.selectSeason(s.number) },
+                        onLongClick = if (bar.choices(s.number).isEmpty()) null else ({ onHold(s.number) }),
                     ) { runCatching { episodeFocus().requestFocus() } }
                 }
             }
@@ -164,7 +219,7 @@ internal fun SeasonTabs(
         if (bar.summary != null) Text(bar.summary, style = TvType.Second, color = TvPalette.Muted, maxLines = 1, modifier = Modifier.padding(horizontal = 12.dp))
         }
         if (bar.canMark) {
-            TvButton(markSeasonButtonLabel(bar.watched), { vm.setSeasonWatched(!bar.watched) }, nav.focusMemory(memory, "mark-season"), size = TvButtonSize.Small, enabled = !bar.acting)
+            TvButton(markSeasonLabel(bar.shown, bar.watched), { vm.setSeasonWatched(!bar.watched) }, nav.focusMemory(memory, "mark-season"), size = TvButtonSize.Small, enabled = !bar.acting)
         }
         bar.actions?.takeIf { it.any }?.let { a ->
             if (a.request) TvButton(requestSeasonLabel(number), { onAsk(number) }, nav.focusMemory(memory, "season-request"), size = TvButtonSize.Small, icon = WmmIcons.Add)
@@ -188,10 +243,11 @@ internal fun seasonLeft(s: SeasonSummary, on: Boolean): String? {
 internal fun SeasonSummary.finished(): Boolean = availableCount > 0 && watchedCount >= availableCount
 
 @Composable
-private fun SeasonTab(s: SeasonSummary, on: Boolean, missing: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun SeasonTab(s: SeasonSummary, on: Boolean, missing: Boolean, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     FocusableBox(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier.semantics {
             selected = on
             role = Role.Tab

@@ -46,6 +46,7 @@ import media.watchmy.client.model.formatBytes
 import media.watchmy.client.model.missingEpisodesLabel
 import media.watchmy.client.model.playRequest
 import media.watchmy.client.model.replaceBody
+import media.watchmy.client.model.seasonName
 import media.watchmy.client.presentation.Load
 import media.watchmy.client.presentation.detail.ShowPageActions
 import media.watchmy.client.presentation.detail.ShowPageViewModel
@@ -67,7 +68,7 @@ import media.watchmy.client.ui.ReportShown
 import media.watchmy.client.ui.components.WmmIcons
 
 /** Which of the show page's panels is open. */
-private enum class ShowPanel { None, More, Details, Tracks, Report, Replace, About, Copies }
+private enum class ShowPanel { None, More, Details, Tracks, Report, Replace, About, Copies, Season }
 
 /**
  * One page for a show, its seasons and its episodes on TV.
@@ -76,7 +77,8 @@ private enum class ShowPanel { None, More, Details, Tracks, Report, Replace, Abo
  * would end, with Resume or Play focused first, then From the start, Mark
  * watched and More (Audio & subtitles, File details, Report a problem,
  * Replace file, Delete episode…). ▼ reaches the season tabs, where ◀ ▶
- * changes the season at once and OK goes down to its episodes; ▼ again the
+ * changes the season at once, OK goes down to its episodes and Hold OK
+ * opens the season's choices (Mark Season 1 watched…); ▼ again the
  * episode row, where the episode on top follows focus and OK moves focus
  * back up to its Play (it never plays). ▼ past the row scrolls to About the
  * show (Notify me, Watchlist, Mark show watched, and a More with Show
@@ -116,6 +118,8 @@ fun ShowPageScreen(
     var moreFocus by rememberSaveable { mutableStateOf<String?>(null) }
     // The request dialog: for one season, or every missing one (ALL_SEASONS); null when closed.
     var asking by rememberSaveable { mutableStateOf<Int?>(null) }
+    // The season whose tab Hold OK was pressed on, for its choices.
+    var holding by rememberSaveable { mutableStateOf<Int?>(null) }
     val show = state.show
     val ep = state.episode
     // Audio & subtitles chosen for the episode on top; another episode starts again from its own defaults.
@@ -138,6 +142,10 @@ fun ShowPageScreen(
                     onAboutMore = if (state.aboutFlags().hasMore) ({ panel = ShowPanel.About }) else null,
                     onOpenPerson = { p -> onOpenPerson(p, show.title) },
                     onChooser = { panel = ShowPanel.Copies },
+                    onHoldSeason = {
+                        holding = it
+                        panel = ShowPanel.Season
+                    },
                 ) {
                     RelatedRows(state.related, library, memory, onOpenMovie, onOpenShow, Modifier.padding(top = 40.dp))
                 }
@@ -233,6 +241,32 @@ fun ShowPageScreen(
         ) {
             Body(replaceBody(show.managedBy ?: "Sonarr"))
         }
+        ShowPanel.Season -> {
+            val bar = state.seasonBar()
+            val number = holding
+            val choices = if (bar != null && number != null) bar.choices(number) else emptyList()
+            // Its season went (another came in, or it has nothing left to offer): the panel goes with it.
+            if (bar == null || number == null || choices.isEmpty()) {
+                LaunchedEffect(Unit) { panel = ShowPanel.None }
+            } else {
+                TitleMorePanel(
+                    context = show.title,
+                    title = seasonName(number),
+                    rows = choices.map { choice ->
+                        MoreRow(choice.name, bar.label(choice), {
+                            panel = ShowPanel.None
+                            when (choice) {
+                                SeasonChoice.Mark -> vm.setSeasonWatched(!bar.watched)
+                                SeasonChoice.Request -> asking = number
+                                SeasonChoice.Search -> vm.searchSeason()
+                                SeasonChoice.Monitor -> vm.monitorSeason()
+                            }
+                        })
+                    },
+                    onDismiss = { panel = ShowPanel.None },
+                )
+            }
+        }
         ShowPanel.About -> {
             val flags = state.aboutFlags()
             TitleMorePanel(
@@ -288,6 +322,7 @@ private fun PageContent(
     onAboutMore: (() -> Unit)?,
     onOpenPerson: (media.watchmy.client.model.Person) -> Unit,
     onChooser: () -> Unit,
+    onHoldSeason: (Int) -> Unit,
     related: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -316,16 +351,18 @@ private fun PageContent(
     val episodeNow by rememberUpdatedState(state.episodeId)
     val episodeFocus: () -> FocusRequester = remember(memory) { { memory.requester("ep:$episodeNow") } }
     var rowFocused by remember { mutableStateOf(false) }
+    var tabsFocused by remember { mutableStateOf(false) }
+    val bar = state.seasonBar()
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 64.dp)) {
                 Top(show, ep, state, vm, library, memory, { topButton.value = it }, play, onMore, onAsk, onChooser)
-                state.seasonBar()?.let { bar -> SeasonTabs(bar, vm, memory, { topButton.value }, episodeFocus, onAsk, Modifier.onFocusChanged { if (it.hasFocus) toTop() }) }
+                bar?.let { SeasonTabs(it, vm, memory, { topButton.value }, episodeFocus, onAsk, onHoldSeason, { f -> tabsFocused = f }, Modifier.onFocusChanged { f -> if (f.hasFocus) toTop() }) }
                 EpisodeRow(show, state, vm, library, memory, onOpen = backToPlay, Modifier.onFocusChanged {
                     rowFocused = it.hasFocus
                     if (it.hasFocus) toTop()
                 })
-                AboutPeek(show, rowFocused, Modifier.padding(top = 30.dp))
+                AboutPeek(show, rowFocused, bar?.takeIf { tabsFocused }?.holdHint(bar.number), Modifier.padding(top = 30.dp))
                 About(show, state.aboutFlags(), vm, library, memory, { aboutButton.value = it }, episodeFocus, onAboutMore, Modifier.padding(top = 140.dp))
                 CastRow(show.cast, library, memory, Modifier.padding(top = 40.dp).upTo(memory) { listOf(aboutButton.value) + AboutButtons }, onOpenPerson = onOpenPerson)
                 related()
