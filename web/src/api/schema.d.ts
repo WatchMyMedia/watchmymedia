@@ -9708,6 +9708,8 @@ export interface components {
             screen: string;
         };
         RowLayoutEntry: {
+            /** @description The style the row has when the person hasn't chosen one (the household's choice, else the built-in one), from API level 41. Sent with styles. */
+            defaultStyle?: string;
             /** @description The person hid it, or it is a list made for another screen and not placed here yet. Add a row offers the hidden rows. */
             hidden: boolean;
             id: string;
@@ -9724,13 +9726,17 @@ export interface components {
             owner?: string;
             /** @description It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something, unless getHome is asked for emptyRows. */
             shown: boolean;
-            /** @description As ScreenRow.style. */
+            /** @description As ScreenRow.style: the style the row is drawn in. */
             style: string;
+            /** @description The styles the person can choose for this row, from API level 41: poster and wide for a row of titles, none for the others. Offer a choice only when two or more are styles you draw. */
+            styles?: string[];
             title: string;
         };
         RowPlacement: {
             hidden?: boolean;
             id: string;
+            /** @description From API level 41: the style chosen for a row of titles, poster or wide (one of RowLayoutEntry.styles). Left out, the row keeps the style already saved for it, so an older app's save changes no style. A style the row can't take is refused. One equal to the row's default is saved as no choice, so the row follows later changes to the default. */
+            style?: string;
         };
         RowsChanged: {
             /** @description The screen whose layout changed: home or library-<id>. home also when a watchlist was made, renamed or deleted, which changes every screen. */
@@ -9822,14 +9828,17 @@ export interface components {
             seeAll?: components["schemas"]["ScreenRowLink"];
             /** @description Lists: where the list comes from, for the attribution line. */
             source?: components["schemas"]["ScreenRowSource"];
-            /** @description How to draw it: poster (items), wide (items as 16:9 cards), episode (episodes), continue (continue) or live (no items: draw the app's Live TV row in this place). A plain string: skip a row whose style you don't know. */
+            /** @description How to draw it: poster (items), wide (items as 16:9 cards), episode (episodes), continue (continue) or live (no items: draw the app's Live TV row in this place). A plain string: skip a row whose style you don't know. A row of titles is poster or wide as the person, or else the household, chose (from API level 41); wide says nothing about which row it is, so word its cards by the row. */
             style: string;
             /**
              * @description Lists: how many of the list's titles the library has, and where it is from.
              * @example 18 of 50 · From TMDB
              */
             subtitle?: string;
-            /** @example Recently added · Movies */
+            /**
+             * @description A built-in row on Home has two parts: what it holds, then what it is (Movies · Recently added, TV Shows · Recently aired). Draw the part before ' · ' in bold and the rest smaller. Before API level 41 the parts were the other way round (Recently added · Movies).
+             * @example Movies · Recently added
+             */
             title: string;
         };
         ScreenRowLink: {
@@ -10925,7 +10934,7 @@ export interface components {
             subtitles?: components["schemas"]["UpdateSubtitlePreferences"];
         };
         UpdateRowLayoutInputBody: {
-            /** @description Rows in order. Rows left out keep their default place, shown. Unknown IDs are refused. */
+            /** @description Rows in order. Rows left out keep their default place, shown, and the style saved for them. Unknown IDs are refused. */
             rows: components["schemas"]["RowPlacement"][];
         };
         UpdateSettingsInputBody: {

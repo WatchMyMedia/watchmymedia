@@ -233,8 +233,14 @@ type HealthOutput struct {
 // show, the next episode marked ContinueItem.next (positionMs 0), and
 // ContinueItem.isNew. hideFromContinueWatching on such an episode takes the
 // show off the row until one of its episodes is played, and
-// showInContinueWatching puts it back.
-const APILevel = 40
+// showInContinueWatching puts it back. 41: each row of titles on Home and
+// on a library's screen can be drawn as posters or wide cards, chosen per
+// person and by admins for the household: RowPlacement.style on
+// updateRowLayout and updateDefaultRowLayout (left out, the saved style
+// stays), RowLayoutEntry.styles and .defaultStyle, and ScreenRow.style
+// following the choice. Home's built-in titles put what the row holds first
+// (Movies · Recently added), for the bold part of the heading.
+const APILevel = 41
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {
