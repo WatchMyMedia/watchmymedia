@@ -63,7 +63,8 @@ internal enum class LiveTab(val label: String, val route: Any) {
 
 /**
  * The top of a Live TV screen, 64 high: the tabs, then [trailing] (the
- * guide's buttons) and the time at the right. OK on another tab opens it
+ * guide's buttons) and the time at the right ([clock]; the guide leaves it
+ * out where the picture playing takes the corner). OK on another tab opens it
  * as a section, so Back from it goes Home; OK on the tab showing calls
  * [onShowing], which moves focus into its content. [first] is the tab
  * showing's requester, for focus to come back to it.
@@ -76,6 +77,7 @@ internal fun LiveTabsHeader(
     modifier: Modifier = Modifier,
     first: FocusRequester? = null,
     onShowing: () -> Unit = {},
+    clock: Boolean = true,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     Row(modifier.fillMaxWidth().heightIn(min = 64.dp).padding(end = TvSafeEnd), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -90,7 +92,7 @@ internal fun LiveTabsHeader(
         }
         Spacer(Modifier.weight(1f))
         trailing()
-        LiveClockText(Modifier.padding(start = 24.dp))
+        if (clock) LiveClockText(Modifier.padding(start = 24.dp))
     }
 }
 

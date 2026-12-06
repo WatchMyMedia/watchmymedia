@@ -272,8 +272,6 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                     PipAction.Replay -> act { seekBy(-DoubleTapSeek.STEP_MS) }
                     PipAction.PlayPause -> act { togglePlayPause() }
                     PipAction.Forward -> act { seekBy(DoubleTapSeek.STEP_MS) }
-                    // Live TV's; the file player's window doesn't show them.
-                    PipAction.ChannelDown, PipAction.ChannelUp -> Unit
                 }
             },
         )

@@ -61,6 +61,23 @@ type LiveTVActivityOutput struct {
 func liveOwner(u auth.User) livetv.Owner {
 	return livetv.Owner{UserID: u.ID, SignInID: u.SignInID, Name: u.Name, Admin: u.IsAdmin}
 }
+
+// LiveSignIn reads a sign-in for Live TV sessions, which check it again
+// while they play (livetv.SessionOptions.Validate). A sign-in that has ended
+// or expired is livetv.ErrSignedOut and stops its sessions; any other error
+// is a read that failed, which leaves them playing.
+func LiveSignIn(authSvc *auth.Service) func(context.Context, string) (livetv.Owner, error) {
+	return func(ctx context.Context, id string) (livetv.Owner, error) {
+		u, err := authSvc.ValidateSignIn(ctx, id)
+		if errors.Is(err, auth.ErrUnauthenticated) {
+			return livetv.Owner{}, livetv.ErrSignedOut
+		}
+		if err != nil {
+			return livetv.Owner{}, err
+		}
+		return liveOwner(u), nil
+	}
+}
 func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 	op := func(id, method, path, summary string) huma.Operation {
 		return huma.Operation{OperationID: id, Method: method, Path: Prefix + path, Summary: summary, Tags: []string{"live-tv"}}
@@ -200,8 +217,13 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 		file, err := deps.LiveSessions.Media(r.Context(), owner, chi.URLParam(r, "id"), name)
 		if err != nil {
 			status := http.StatusNotFound
-			if errors.Is(err, livetv.ErrDisabled) {
+			switch {
+			case errors.Is(err, livetv.ErrDisabled):
 				status = http.StatusForbidden
+			case errors.Is(err, livetv.ErrAccessCheck):
+				// Nothing was decided and the session plays on: players
+				// try again after a 503, and give up after a 404.
+				status = http.StatusServiceUnavailable
 			}
 			http.Error(w, "live media unavailable", status)
 			return

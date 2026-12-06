@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"net/http/httptest"
@@ -27,10 +26,7 @@ func TestLiveTVSessionStatusWaits(t *testing.T) {
 		d.LiveTV = livetv.New(d.Queries, d.Settings, func(a string) (*hdhomerun.Client, error) { return hdhomerun.New(a, hdhrtest.Transport(tuner.URL)) })
 		pm = playback.NewManager("ffmpeg", t.TempDir(), playback.Capabilities{Encoder: "libx264"}, time.Minute, 1, slog.New(slog.DiscardHandler))
 		d.Playback = pm
-		sessions := livetv.NewSessions(d.LiveTV, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), Validate: func(ctx context.Context, id string) (livetv.Owner, error) {
-			u, err := d.Auth.ValidateSignIn(ctx, id)
-			return liveOwner(u), err
-		}})
+		sessions := livetv.NewSessions(d.LiveTV, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), Validate: LiveSignIn(d.Auth)})
 		d.LiveSessions = sessions
 		t.Cleanup(sessions.Close)
 	})

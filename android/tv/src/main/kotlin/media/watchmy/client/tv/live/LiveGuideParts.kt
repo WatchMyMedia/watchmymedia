@@ -165,16 +165,21 @@ internal fun TvGuideHero(
     modifier: Modifier = Modifier,
     state: LiveGuideViewModel.State? = null,
     canRecord: Boolean = false,
+    looks: GuideHeroLooks = GuideHeroLooks.Plain,
 ) {
     val programme = selection?.programme.takeIf { channelOnly == null }
     val channel = channelOnly ?: selection?.channel ?: return
+    // What is on the channel being watched: OK goes back to the full picture.
+    val watched = channel.id == looks.watchingId && (programme == null || programme.airingAt(now))
     Box(modifier) {
-        ProgrammePicture(programme, channel, Modifier.align(Alignment.TopEnd).padding(top = 8.dp).width(420.dp).clip(RoundedCornerShape(14.dp)), preferStill = true, caption = false)
-        Column(Modifier.width(1050.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // The channel playing takes this corner when there is one.
+        if (looks.ownPicture) ProgrammePicture(programme, channel, Modifier.align(Alignment.TopEnd).padding(top = 8.dp).width(420.dp).clip(RoundedCornerShape(14.dp)), preferStill = true, caption = false)
+        Column(if (looks.ownPicture) Modifier.width(1050.dp) else Modifier.widthIn(max = 1050.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val airing = programme == null || programme.airingAt(now)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (airing && channel.available) RecDot()
                 val day = when {
+                    watched -> "Watching"
                     programme == null -> "Live"
                     airing -> "On now"
                     else -> programmeDay(programme.startMs, now, format)
@@ -184,7 +189,7 @@ internal fun TvGuideHero(
             if (programme == null) {
                 HeroTitle(channel.name)
                 Text(if (channel.available) "No listings · Plays live" else "Unavailable", style = TvType.Body, color = WmmColors.TextSoft)
-                if (channel.available) HintBar(listOf(KeyHint(RemoteKey.Ok, "Watch ${channel.number}")), Modifier.padding(top = 6.dp))
+                if (channel.available) HintBar(listOfNotNull(KeyHint(RemoteKey.Ok, if (watched) "Full screen" else "Watch ${channel.number}"), looks.backHint?.let { KeyHint(RemoteKey.Back, it) }), Modifier.padding(top = 6.dp))
                 return@Column
             }
             HeroTitle(programme.title)
@@ -218,8 +223,11 @@ internal fun TvGuideHero(
                 programmeChoices(channel, programme, now, format, canRecord, state.personal, reminder, state.leadMinutes, state.isFavourite(channel), row?.programmes?.firstOrNull { it.airingAt(now) })
             } else listOf(ProgrammeChoice(ChoiceKind.Watch, "Watch", null))
             val hints = buildList {
-                add(KeyHint(RemoteKey.Ok, guideOkHint(choices, airing, channel.number)))
-                if (choices.size > 1 || !airing) add(KeyHint(RemoteKey.HoldOk, "The same choices from any programme"))
+                add(KeyHint(RemoteKey.Ok, if (watched) "Full screen" else guideOkHint(choices, airing, channel.number)))
+                // Back says where it goes when that is not the usual (the picture, or out of Live TV with the channel stopping).
+                looks.backHint?.let { add(KeyHint(RemoteKey.Back, it)) } ?: run {
+                    if (choices.size > 1 || !airing) add(KeyHint(RemoteKey.HoldOk, "The same choices from any programme"))
+                }
             }
             HintBar(hints, Modifier.padding(top = 6.dp))
         }
@@ -379,3 +387,16 @@ private fun rememberClock(): LiveClockFormat = media.watchmy.client.ui.component
 
 /** The height of a guide's hero above the grid. */
 internal val GuideHeroHeight = 296.dp
+
+/**
+ * How the guide's details look with a channel playing: [ownPicture] false
+ * where the picture playing takes the programme's picture's place, the
+ * channel being watched ([watchingId]) marked Watching with OK for Full
+ * screen, and what Back does ([backHint]) where it says.
+ */
+@androidx.compose.runtime.Immutable
+internal data class GuideHeroLooks(val ownPicture: Boolean = true, val watchingId: String? = null, val backHint: String? = null) {
+    companion object {
+        val Plain = GuideHeroLooks()
+    }
+}

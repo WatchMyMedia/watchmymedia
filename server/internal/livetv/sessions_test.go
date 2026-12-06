@@ -64,7 +64,7 @@ func newLiveTestWith(t *testing.T, paced bool, limit int, configure func(*hdhrte
 	env := &liveTest{service: service, tuner: fake, owner: Owner{UserID: 1, SignInID: "signin-1", Name: "Viewer", Admin: true}, channels: channels, playback: pm}
 	env.manager = NewSessions(service, pm, SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), Validate: func(_ context.Context, id string) (Owner, error) {
 		if env.revoked.Load() || id != env.owner.SignInID {
-			return Owner{}, ErrOwner
+			return Owner{}, ErrSignedOut
 		}
 		return env.owner, nil
 	}})

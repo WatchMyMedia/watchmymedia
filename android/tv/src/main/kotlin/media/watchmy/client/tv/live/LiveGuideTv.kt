@@ -74,7 +74,10 @@ internal class TvGuideMoves(
  * hour; ▲ ▼ go to the programme on at the same time on the channel above
  * or below, and ▲ from the first channel goes to the Guide tab
  * ([guideTab]). OK on what is on now watches the channel; OK on a later
- * programme, and Hold OK on any, opens its choices ([onChoices]).
+ * programme, and Hold OK on any, opens its choices ([onChoices]). With a
+ * channel playing ([looks]) the details leave the picture's corner free and
+ * the channel's row is marked. [reveal] brings a programme into view and
+ * focuses it, then calls [onRevealed].
  */
 @Composable
 internal fun LiveTvGuide(
@@ -90,6 +93,9 @@ internal fun LiveTvGuide(
     modifier: Modifier = Modifier,
     personal: Boolean = false,
     canRecord: Boolean = false,
+    looks: GuideHeroLooks = GuideHeroLooks.Plain,
+    reveal: LiveGuideViewModel.Selection? = null,
+    onRevealed: () -> Unit = {},
 ) {
     var heroChannel by remember { mutableStateOf<LiveChannel?>(null) }
     var pending by remember { mutableStateOf<Pair<String, Long>?>(null) }
@@ -149,6 +155,19 @@ internal fun LiveTvGuide(
             programmeMenu = { channel, programme -> currentChoices(channel, programme) },
         )
     }
+    val revealed by rememberUpdatedState(onRevealed)
+    LaunchedEffect(reveal) {
+        val selection = reveal ?: return@LaunchedEffect
+        val index = currentRows.indexOfFirst { it.channel.id == selection.channel.id }
+        if (index >= 0) {
+            if (list.layoutInfo.visibleItemsInfo.isEmpty()) withFrameNanos { }
+            // The last row showing only peeks: a row not wholly in view comes to the top.
+            if (index !in list.layoutInfo.visibleItemsInfo.map { it.index }.dropLast(1)) list.scrollToItem(index)
+        }
+        withFrameNanos { }
+        memory.requester(cellKey(selection.channel.id, selection.programme.id)).tryFocus()
+        revealed()
+    }
     LaunchedEffect(state.windowStartMs, rows, state.loading) {
         val (channelId, time) = pending ?: return@LaunchedEffect
         val programme = rows.firstOrNull { it.channel.id == channelId }?.programmes?.at(time)
@@ -164,9 +183,10 @@ internal fun LiveTvGuide(
     Column(modifier.fillMaxSize()) {
         TvGuideHero(
             state.selection.takeIf { heroChannel == null }, heroChannel, now, format,
-            Modifier.fillMaxWidth().padding(top = 22.dp, end = TvSafeEnd).height(GuideHeroHeight),
+            Modifier.fillMaxWidth().padding(top = 22.dp, end = if (looks.ownPicture) TvSafeEnd else TvSafeEnd + GuidePictureRoom).height(GuideHeroHeight),
             state = state,
             canRecord = canRecord,
+            looks = looks,
         )
         if (state.stale) Text(
             state.updatedAtMs?.let { "Listings last updated ${format.dayTime(it)} and may be out of date" } ?: "Listings may be out of date",
@@ -203,7 +223,7 @@ internal fun LiveTvGuide(
                     val reminded = remember(row.programmes, state.reminders, state.personal, personal) {
                         if (!personal) emptySet() else row.programmes.filter { state.reminderFor(it) != null }.mapTo(HashSet()) { it.id }
                     }
-                    TvGuideRow(row, index, window, now, format, memory, actions, favourite = row.channel.id in favourites, reminded = reminded)
+                    TvGuideRow(row, index, window, now, format, memory, actions, favourite = row.channel.id in favourites, reminded = reminded, watching = row.channel.id == looks.watchingId)
                 }
                 if (rows.isEmpty()) item("none") {
                     Text(

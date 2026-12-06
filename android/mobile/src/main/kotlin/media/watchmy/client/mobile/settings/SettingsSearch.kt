@@ -305,7 +305,7 @@ private const val SETTLE_NS = 1_500_000_000L
 
 /** Whether the person has turned animations off (Remove animations, or an animator scale of 0). */
 @Composable
-private fun rememberReducedMotion(): Boolean {
+internal fun rememberReducedMotion(): Boolean {
     val context = LocalContext.current
     return remember(context) { runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
 }

@@ -37,14 +37,11 @@ import media.watchmy.client.model.onAt
 import media.watchmy.client.ui.WmmColors
 
 /**
- * The picture-in-picture window's buttons while live TV plays (the LivePiP
- * board): the previous channel, play or pause, and the next channel, each
- * channel button named with the channel it goes to.
+ * The picture-in-picture window's button while live TV plays: play or pause.
+ * The window changes no channel; channels are picked in On now and the guide.
  */
-internal fun livePipButtons(previous: String?, next: String?, playing: Boolean) = listOf(
-    PipButton(PipAction.ChannelDown, previous?.let { "Previous channel, $it" } ?: "Previous channel"),
+internal fun livePipButtons(playing: Boolean) = listOf(
     PipButton(PipAction.PlayPause, if (playing) "Pause" else "Play"),
-    PipButton(PipAction.ChannelUp, next?.let { "Next channel, $it" } ?: "Next channel"),
 )
 
 /** How long the channel's tag shows in the window after the channel changes. */

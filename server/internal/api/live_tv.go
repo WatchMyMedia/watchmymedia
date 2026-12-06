@@ -73,6 +73,9 @@ func liveError(err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, livetv.ErrAccessCheck):
+		// The words only: what failed underneath is the server's.
+		return huma.Error503ServiceUnavailable(livetv.ErrAccessCheck.Error())
 	case errors.Is(err, livetv.ErrOwner):
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, livetv.ErrRequest):

@@ -37,6 +37,7 @@ internal enum class RemoteKey(val word: String?, val pictures: List<ImageVector>
     PlayPause(null, listOf(WmmIcons.KeyPlayPause), "Play/Pause"),
     LeftRight(null, listOf(WmmIcons.KeyLeft, WmmIcons.KeyRight), "Left and Right"),
     UpDown(null, listOf(WmmIcons.KeyUp, WmmIcons.KeyDown), "Up and Down"),
+    LeftUpDown(null, listOf(WmmIcons.KeyLeft, WmmIcons.KeyUp, WmmIcons.KeyDown), "Left, Up and Down"),
     Left(null, listOf(WmmIcons.KeyLeft), "Left"),
     Right(null, listOf(WmmIcons.KeyRight), "Right"),
 
