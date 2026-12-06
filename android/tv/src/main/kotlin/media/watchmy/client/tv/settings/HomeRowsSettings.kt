@@ -217,10 +217,9 @@ internal fun ColumnScope.HomeRowsSettings(initialScreen: String?, focus: FocusRe
                     options = null
                     refocus = id
                 },
-                footer = {
-                    Box(Modifier.weight(1f))
-                    BackClosesHint(Modifier.padding(horizontal = 24.dp))
-                },
+                // No spacer above the hint: one would take half the free height from the list, and up to five
+                // actions, one with a second line, then ran past it and Cancel was cut in half.
+                footer = { BackClosesHint(Modifier.padding(horizontal = 24.dp)) },
             )
         }
     }
