@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -532,7 +533,17 @@ internal fun LivePlayerProblem(problem: LiveProblem, channel: LiveChannel, onAct
     }
 }
 
-/** Reuse the TV's display preference without adding file playback fields to live state. */
+/**
+ * The channel's picture, with the TV's display preference (Match frame rate)
+ * and no file playback fields in live state.
+ *
+ * The surface keeps the last frame it showed when the player loads another
+ * stream: a channel change, a new quality or Automatic's new output. Media3's
+ * frame otherwise covers the surface in black from that load until the new
+ * stream's first frame, which on a TV was half a second of black between the
+ * old channel's picture and the new one's. A player that hasn't shown a frame
+ * yet starts covered, as before.
+ */
 @OptIn(UnstableApi::class)
 @Composable
 internal fun LiveVideo(player: Player, modifier: Modifier = Modifier) {
@@ -551,5 +562,12 @@ internal fun LiveVideo(player: Player, modifier: Modifier = Modifier) {
         onDispose { player.removeListener(listener) }
     }
     MatchFrameRate(frameRate, enabled = device.matchFrameRate)
-    ContentFrame(player, modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+    ContentFrame(
+        player, modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+        keepContentOnReset = true,
+        shutter = { Box(Modifier.fillMaxSize().background(Color.Black).testTag(LIVE_VIDEO_COVER)) },
+    )
 }
+
+/** What covers [LiveVideo]'s surface before the player's first frame. */
+internal const val LIVE_VIDEO_COVER = "live-video-cover"
