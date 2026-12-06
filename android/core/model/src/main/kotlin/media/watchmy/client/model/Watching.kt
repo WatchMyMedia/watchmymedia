@@ -81,9 +81,10 @@ fun ContinueItem.watchTarget(): WatchTarget? = when (kind) {
     ContinueItem.Kind.Episode -> episodeId?.let { WatchTarget.Episode(it) }
 }
 
-/** Resumes where the viewer left off. */
+/** Resumes where the viewer left off; a [ContinueItem.next] episode plays from the start. */
 fun ContinueItem.playRequest(): PlayRequest = PlayRequest(
     fileId = fileId,
+    startMs = 0L.takeIf { next },
     title = title,
     subtitle = subtitle ?: season?.let { s -> episode?.let { e -> episodeCode(s, e) } },
     backdropPath = backdropPath ?: stillPath,
@@ -133,14 +134,30 @@ fun ShowDetail.nextUpRequest(): PlayRequest? =
 /** "ends 8:41 PM": when something [remainingMs] long ends if it plays from [nowMs], in [format]'s zone. */
 fun endsAt(remainingMs: Long, nowMs: Long, format: LiveClockFormat): String = "ends ${format.time(nowMs + remainingMs.coerceAtLeast(0L))}"
 
-/** "S02 E04 · 23 min left", or "1 h 12 min left" for a movie. */
+/**
+ * A Continue watching card's line: "S02 E04 · 23 min left", or
+ * "1 h 12 min left" for a movie; for the next episode of a show
+ * ([ContinueItem.next]) "Next · S03 E04 · 42 min", or "New · S03 E04 · 42 min"
+ * when it is new, with no length when the server has none.
+ */
 val ContinueItem.remainingLine: String
     get() {
-        val left = formatRemaining(remainingMs)
         val s = season
         val e = episode
-        return if (kind == ContinueItem.Kind.Episode && s != null && e != null) "${episodeCode(s, e)} · $left" else left
+        val code = if (kind == ContinueItem.Kind.Episode && s != null && e != null) episodeCode(s, e) else null
+        if (next) return listOfNotNull(nextWord, code, formatDuration(durationMs).takeIf { durationMs > 0 }).joinToString(" · ")
+        val left = formatRemaining(remainingMs)
+        return if (code != null) "$code · $left" else left
     }
+
+/** Under a Continue watching card's title: its [remainingLine], then "from Cabin" where it plays another server's copy. */
+val ContinueItem.cardSubtitle: String get() = listOfNotNull(remainingLine, where.cardLine(resumes = true)).joinToString(" · ")
+
+/** "Next", or "New" for a next episode that is new: what a next card says first. */
+val ContinueItem.nextWord: String get() = if (isNew) "New" else "Next"
+
+/** A Continue watching card's main button: "Play" for the next episode of a show, which starts from the beginning, else "Resume". */
+val ContinueItem.playLabel: String get() = if (next) "Play" else "Resume"
 
 /** "S03 · E07", the badge on a Recently aired card. */
 val EpisodeCard.codeBadge: String get() = String.format(Locale.ROOT, "S%02d · E%02d", season, episode)
@@ -176,5 +193,11 @@ val HomeData.heroBadges: List<String>
 /** What a card's menu says to take it off Continue watching, keeping its place. */
 const val REMOVE_FROM_CONTINUE = "Remove from Continue watching"
 
-/** Said once it is off the row. */
-const val REMOVED_FROM_CONTINUE = "Removed from Continue watching"
+/** Said once a title under way is off the row. */
+const val REMOVED_FROM_CONTINUE = "Removed from Continue watching. Your place is kept."
+
+/** Said once a next episode is off the row: its show stays off until one of its episodes is played. */
+const val REMOVED_NEXT_FROM_CONTINUE = "Removed from Continue watching. Playing an episode brings it back."
+
+/** What Remove from Continue watching says once this card is off the row. */
+val ContinueItem.removedNote: String get() = if (next) REMOVED_NEXT_FROM_CONTINUE else REMOVED_FROM_CONTINUE

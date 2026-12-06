@@ -170,7 +170,7 @@ private fun episodePanel(e: EpisodeCard, headingTitle: String): CardPanel = Card
 )
 
 private fun continuePanel(c: ContinueItem): CardPanel = CardPanel(
-    kicker = "Continue watching · ${formatRemaining(c.remainingMs)}",
+    kicker = "Continue watching · ${if (c.next) c.nextWord else formatRemaining(c.remainingMs)}",
     title = c.title,
     facts = listOfNotNull(c.subtitle, formatDuration(c.durationMs).takeIf { c.durationMs > 0 }),
     target = CardTarget.Resume,

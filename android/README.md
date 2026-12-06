@@ -177,6 +177,10 @@ The row follows the server's Continue watching each time Home loads (at
 start and after every `watch.changed`), loses what is marked watched, and
 offers the next episode after one finishes (`WatchNextLibrary`, `TvWatchNext`);
 its cards show the app's banner, as the launcher can't sign in to fetch artwork.
+From a server at API level 40 the row's next episodes come from the server
+too, as `WATCH_NEXT_TYPE_NEXT`, a caught-up show's new one as
+`WATCH_NEXT_TYPE_NEW`, and the server's list is the whole row: a next
+episode it no longer lists leaves it.
 
 Casting needs the receiver's Cast App ID, from the Google Cast SDK Developer
 Console: `-PcastAppId=ABCD1234`. Without it the phone shows no Cast button
@@ -419,7 +423,8 @@ nothing ties two servers together, and the server has no part in this.
   server's sign-in, which goes to no other address.
 - **One card a title.** A movie or show on several signed-in servers is one
   card (the same kind and TMDB id; an episode, its show's TMDB id, season
-  and number; `cardKey` in core:model), and a card says where its title
+  and number, but on Continue watching one card a show, its episode played
+  or arrived last; `cardKey` in core:model), and a card says where its title
   is only when it matters (`Where`: "On Cabin", "from Cabin"). Home's
   Continue watching and its recent rows (`MERGED_HOME_ROWS`), Movies and
   TV Shows (`MergedPages`, a page at a time, the counts "about" until
@@ -504,10 +509,21 @@ Rows are drawn by their style (`poster`, `wide`, `episode`, `continue`,
 own Live TV row in that place. The tablet keeps Continue beside the hero only
 while it is the first row drawn. The TV leads Home with a screen of its own
 (`HomeLead`): a large card to resume Continue watching's first title, which
-then leaves that row, with Resume, Go to episode and Remove from Continue
-watching; the server's pick when nothing is in progress. Focus starts on
+then leaves that row, with Resume (Play for the next episode of a show),
+Go to episode and Remove from Continue watching; the server's pick when
+nothing is in progress. Focus starts on
 Resume (or Play), and the rows follow a screen each; with neither, Home
 opens on its first row. Movies and TV get their rows above the grid.
+
+From a server at API level 40 Continue watching also offers the next
+episode of each show the person is watching (`nextUp` on `getHome` and
+`listContinueWatching`, `ContinueItem.next`): its card reads "Next · S03 E04
+· 42 min", or "New · …" for a caught-up show's new episode (`remainingLine`),
+has no bar, and plays from the start (`playLabel`: Play, not Resume). On the
+phone and tablet a Continue watching card's long press has Remove from
+Continue watching where the server can (level 34), and its note offers Undo
+(`HomeViewModel.undoHide`); on a next episode, Remove takes the show off the
+row until one of its episodes is played.
 
 - **Edit Home** (end of Home, and Settings › Home rows) and a
   library's **Edit rows**: a page on the phone, a dialog on the tablet.

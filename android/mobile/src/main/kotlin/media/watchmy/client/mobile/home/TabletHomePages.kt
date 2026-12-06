@@ -88,6 +88,7 @@ import media.watchmy.client.model.episodeCards
 import media.watchmy.client.model.headingLine
 import media.watchmy.client.model.heroBadges
 import media.watchmy.client.model.pictureUrl
+import media.watchmy.client.model.playLabel
 import media.watchmy.client.model.playRequest
 import media.watchmy.client.model.totalsLine
 import media.watchmy.client.ui.Inter
@@ -212,7 +213,7 @@ private fun StartPage(
         if (sideContinue) {
             Row(Modifier.fillMaxSize().padding(horizontal = 24.dp).padding(end = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 heroCard(Modifier.weight(1f).fillMaxHeight(), null)
-                ContinuePanel(row!!.continueItems, library, actions.onSetWatched, actions.onPlay, actions.onOpenShow, actions.onOpenMovie, modifier = Modifier.width(364.dp).fillMaxHeight(), count = 6, counter = counter)
+                ContinuePanel(row!!.continueItems, library, actions, modifier = Modifier.width(364.dp).fillMaxHeight(), count = 6, counter = counter)
             }
         } else {
             val heroHeight = if (row == null) maxHeight - 8.dp else minOf(520.dp, maxHeight * 0.55f)
@@ -307,7 +308,7 @@ private fun CardPanel.primaryAction(row: ScreenRow, index: Int, channels: List<L
             PanelAction("Open episode") { actions.onOpenEpisode(s.id, s.episodeSeason ?: 1, episodeId) }
         }
     }
-    CardTarget.Resume -> row.continueItems.getOrNull(index)?.let { c -> PanelAction("Resume") { actions.onPlay(c.playRequest()) } }
+    CardTarget.Resume -> row.continueItems.getOrNull(index)?.let { c -> PanelAction(c.playLabel) { actions.onPlay(c.playRequest()) } }
     CardTarget.Channel -> channels.getOrNull(index)?.let { ch -> PanelAction("Watch ${ch.number}") { onWatchLive(ch) } }
     CardTarget.Guide -> PanelAction("Full guide") { onNavigate(MobileRoutes.LiveTV) }
     CardTarget.List -> row.listId?.let { id -> PanelAction("See all") { onNavigate(MobileRoutes.MediaList(id)) } }

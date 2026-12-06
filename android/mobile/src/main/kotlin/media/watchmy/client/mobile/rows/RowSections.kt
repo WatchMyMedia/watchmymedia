@@ -5,6 +5,7 @@ import media.watchmy.client.model.DeepLink
 import media.watchmy.client.model.cardLine
 import media.watchmy.client.ui.imageFor
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,7 @@ import media.watchmy.client.mobile.components.WideCard
 import media.watchmy.client.mobile.components.watchToggle
 import media.watchmy.client.mobile.components.withWatchlist
 import media.watchmy.client.model.BrowseItem
+import media.watchmy.client.model.ContinueItem
 import media.watchmy.client.model.EpisodeCard
 import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.ItemKind
@@ -55,7 +57,8 @@ import media.watchmy.client.model.codeBadge
 import media.watchmy.client.model.formatDate
 import media.watchmy.client.model.heading
 import media.watchmy.client.model.playRequest
-import media.watchmy.client.model.remainingLine
+import media.watchmy.client.model.REMOVE_FROM_CONTINUE
+import media.watchmy.client.model.cardSubtitle
 import media.watchmy.client.model.watchTarget
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.WmmColors
@@ -68,7 +71,9 @@ import media.watchmy.client.ui.components.WatchedCheck
 
 /**
  * What a row's cards do, for Home and the Movies and TV screens alike: open
- * a show, movie or episode, play, say a file isn't matched, mark watched.
+ * a show, movie or episode, play, say a file isn't matched, mark watched,
+ * and on Home take a card off Continue watching ([onHideContinue], null
+ * where the server can't).
  */
 internal class RowActions(
     val onPlay: (PlayRequest) -> Unit,
@@ -77,7 +82,31 @@ internal class RowActions(
     val onOpenEpisode: (showId: Long, season: Int, episodeId: Long) -> Unit,
     val onNotMatched: () -> Unit,
     val onSetWatched: (WatchTarget, Boolean) -> Unit,
+    val onHideContinue: ((ContinueItem) -> Unit)? = null,
 )
+
+/**
+ * A Continue watching card's long press, wherever it is drawn: Mark watched
+ * (another server's card is marked on its own page), its movie's or show's
+ * page (another server's opens there, in place), and Remove from Continue
+ * watching where the server can.
+ */
+internal fun ContinueItem.cardActions(actions: RowActions): List<CardAction> {
+    val here = where.serverId == null
+    return listOfNotNull(
+        watchTarget()?.takeIf { here }?.let { t -> CardAction("Mark watched", WmmIcons.Watched) { actions.onSetWatched(t, true) } },
+        movieId?.let { id -> CardAction("Go to movie", WmmIcons.Info) { if (!InPlace.open(where.serverId, DeepLink.Movie(id))) actions.onOpenMovie(id) } },
+        showId?.let { id -> CardAction("Go to show", WmmIcons.Info) { if (!InPlace.open(where.serverId, DeepLink.Show(id))) actions.onOpenShow(id) } },
+        actions.onHideContinue?.let { hide -> CardAction(REMOVE_FROM_CONTINUE, WmmIcons.Close) { hide(this) } },
+    )
+}
+
+/** Over a Continue watching card's picture: the play glyph, and how far in it is, which the next episode of a show (not started) has none of. */
+@Composable
+internal fun BoxScope.ContinueArtOverlay(item: ContinueItem) {
+    PlayGlyph()
+    if (!item.next) ProgressStrip(item.progress, Modifier.align(Alignment.BottomStart))
+}
 
 private val Title = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = WmmColors.Text)
 private val Small = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = WmmColors.TextMuted)
@@ -150,25 +179,16 @@ internal fun ArrangedRow(
                 RowStyle.Wide -> itemsIndexed(row.items, key = { _, it -> "${it.where.serverId}${it.kind}${it.id}" }) { i, item -> WideRowCard(item, library, tablet, actions, outlined = i == lead) }
                 RowStyle.Episode -> itemsIndexed(row.episodes, key = { _, it -> "${it.where.serverId}:${it.episodeId}" }) { i, ep -> EpisodeRowCard(ep, library, actions, outlined = i == lead) }
                 RowStyle.Continue -> itemsIndexed(row.continueItems, key = { _, it -> "${it.where.serverId}:${it.fileId}" }) { i, item ->
-                    val here = item.where.serverId == null
                     WideCard(
                         title = item.title,
-                        subtitle = listOfNotNull(item.remainingLine, item.where.cardLine(resumes = true)).joinToString(" · "),
+                        subtitle = item.cardSubtitle,
                         imageUrl = library.imageFor(item.where, item.stillPath ?: item.backdropPath, ImageSize.W780),
                         seed = item.title,
                         width = 232.dp,
                         outlined = i == lead,
                         onClick = { actions.onPlay(item.playRequest()) },
-                        // Another server's card opens its page there, in place; it is marked on its own page.
-                        actions = listOfNotNull(
-                            item.watchTarget()?.takeIf { here }?.let { t -> CardAction("Mark watched", WmmIcons.Watched) { actions.onSetWatched(t, true) } },
-                            item.movieId?.let { id -> CardAction("Go to movie", WmmIcons.Info) { if (!InPlace.open(item.where.serverId, DeepLink.Movie(id))) actions.onOpenMovie(id) } },
-                            item.showId?.let { id -> CardAction("Go to show", WmmIcons.Info) { if (!InPlace.open(item.where.serverId, DeepLink.Show(id))) actions.onOpenShow(id) } },
-                        ),
-                    ) {
-                        PlayGlyph()
-                        ProgressStrip(item.progress, Modifier.align(Alignment.BottomStart))
-                    }
+                        actions = item.cardActions(actions),
+                    ) { ContinueArtOverlay(item) }
                 }
                 RowStyle.Live -> Unit
             }

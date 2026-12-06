@@ -11,7 +11,8 @@ import kotlinx.coroutines.launch
 import media.watchmy.client.model.AuthRepository
 import media.watchmy.client.model.BrowseItem
 import media.watchmy.client.model.ContinueItem
-import media.watchmy.client.model.REMOVED_FROM_CONTINUE
+import media.watchmy.client.model.removedNote
+import media.watchmy.client.model.titleId
 import media.watchmy.client.model.withoutContinue
 import media.watchmy.client.model.mergedWith
 import media.watchmy.client.presentation.servers.OtherServers
@@ -67,6 +68,8 @@ class HomeViewModel(
         val emptyState: HomeEmptyState? = null,
         /** Cards can be taken off Continue watching, keeping their place ([ServerFeatures.hideFromContinue]). */
         val canHideContinue: Boolean = false,
+        /** The card just taken off Continue watching, while its note is up: its Undo ([undoHide]) puts it back. */
+        val undoHide: ContinueItem? = null,
         /** Other servers still out after Home was drawn, by name: the merged rows end with "Still asking Den server…". */
         val stillAsking: List<String> = emptyList(),
         /** Other servers that didn't answer, by name: the merged rows end with that and Try again. */
@@ -117,11 +120,11 @@ class HomeViewModel(
         viewModelScope.launch {
             attempt { library.markWatched(target, watched) }
                 .onSuccess {
-                    _state.update { it.copy(message = markedMessage(watched)) }
+                    _state.update { it.copy(undoHide = null, message = markedMessage(watched)) }
                     load(quiet = true)
                 }
                 .onFailure { e ->
-                    _state.update { it.copy(home = before ?: it.home, message = errorMessage(e)) }
+                    _state.update { it.copy(home = before ?: it.home, undoHide = null, message = errorMessage(e)) }
                     load(quiet = true)
                 }
         }
@@ -140,7 +143,7 @@ class HomeViewModel(
             val marks = copies.map { (server, id) ->
                 attempt { library.at(server)?.markWatched(if (item.kind == media.watchmy.client.model.ItemKind.Movie) WatchTarget.Movie(id) else WatchTarget.Show(id), watched) }
             }
-            _state.update { it.copy(message = marks.firstOrNull { m -> m.isFailure }?.exceptionOrNull()?.let(::errorMessage) ?: markedMessage(watched)) }
+            _state.update { it.copy(undoHide = null, message = marks.firstOrNull { m -> m.isFailure }?.exceptionOrNull()?.let(::errorMessage) ?: markedMessage(watched)) }
             load(quiet = true)
         }
     }
@@ -154,25 +157,40 @@ class HomeViewModel(
      */
     fun hideFromContinue(item: ContinueItem) {
         val before = _state.value.home
-        _state.update { it.copy(home = it.home?.withoutContinue(item)) }
+        _state.update { it.copy(home = it.home?.withoutContinue(item), undoHide = null) }
         viewModelScope.launch {
-            attempt { hideEverywhere(item) }
-                .onSuccess { _state.update { it.copy(message = REMOVED_FROM_CONTINUE) } }
-                .onFailure { e -> _state.update { it.copy(home = before ?: it.home, message = errorMessage(e)) } }
+            attempt { everywhere(item) { kind, id -> hideFromContinue(kind, id) } }
+                .onSuccess { _state.update { it.copy(message = item.removedNote, undoHide = item) } }
+                .onFailure { e -> _state.update { it.copy(home = before ?: it.home, undoHide = null, message = errorMessage(e)) } }
         }
     }
 
-    /** The card's own server first; another server's copy is taken off where it can be, and its failure isn't the card's. */
-    private suspend fun hideEverywhere(item: ContinueItem) {
-        val id = (if (item.kind == ContinueItem.Kind.Movie) item.movieId else item.episodeId) ?: return
-        val own = library.at(item.where.serverId) ?: throw media.watchmy.client.model.SignedOutException()
-        own.hideFromContinue(item.kind, id)
-        item.where.copies.forEach { copy -> attempt { library.at(copy.serverId)?.hideFromContinue(item.kind, copy.id) } }
+    /**
+     * Undo for [hideFromContinue]: puts the card back on every server it was
+     * taken off, then reads Home again, which places it where the servers
+     * order it.
+     */
+    fun undoHide() {
+        val item = _state.value.undoHide ?: return
+        _state.update { it.copy(undoHide = null, message = null) }
+        viewModelScope.launch {
+            attempt { everywhere(item) { kind, id -> showInContinue(kind, id) } }
+                .onSuccess { load(quiet = true) }
+                .onFailure { e -> _state.update { it.copy(undoHide = null, message = errorMessage(e)) } }
+        }
     }
 
-    fun say(message: String) = _state.update { it.copy(message = message) }
+    /** [call] on the card's own server first; another server's copy where it can be, its failure not the card's. */
+    private suspend fun everywhere(item: ContinueItem, call: suspend LibraryRepository.(ContinueItem.Kind, Long) -> Unit) {
+        val id = item.titleId ?: return
+        val own = library.at(item.where.serverId) ?: throw media.watchmy.client.model.SignedOutException()
+        own.call(item.kind, id)
+        item.where.copies.forEach { copy -> attempt { library.at(copy.serverId)?.call(item.kind, copy.id) } }
+    }
 
-    fun messageShown() = _state.update { it.copy(message = null) }
+    fun say(message: String) = _state.update { it.copy(message = message, undoHide = null) }
+
+    fun messageShown() = _state.update { it.copy(message = null, undoHide = null) }
 
     /** Asks the servers that didn't answer again, joining their cards to the rows on screen. */
     fun retryElsewhere() {
@@ -250,7 +268,7 @@ class HomeViewModel(
                 .onFailure { e ->
                     _state.update {
                         // With something on screen, a failed refresh is a snackbar, not an error page.
-                        if (it.home != null) it.copy(loading = false, refreshing = false, message = errorMessage(e))
+                        if (it.home != null) it.copy(loading = false, refreshing = false, undoHide = null, message = errorMessage(e))
                         else it.copy(loading = false, refreshing = false, error = errorMessage(e), offline = e.isUnreachable(), tryingAgain = false)
                     }
                 }

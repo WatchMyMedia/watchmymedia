@@ -45,6 +45,7 @@ import media.watchmy.client.model.episodeCodeTitle
 import media.watchmy.client.model.formatDate
 import media.watchmy.client.model.formatDay
 import media.watchmy.client.model.formatDuration
+import media.watchmy.client.model.nextWord
 import media.watchmy.client.model.heading
 import media.watchmy.client.model.nextAt
 import media.watchmy.client.model.onAt
@@ -126,23 +127,29 @@ internal fun episodeName(subtitle: String?): String? = subtitle?.replace(LEADING
 
 private val LEADING_CODE = Regex("""^\s*S\d+\s*E\d+\s*[·:–-]?\s*""", RegexOption.IGNORE_CASE)
 
+/**
+ * A Continue watching card's top, and the TV lead's: what is left and when it
+ * would end; the next episode of a show says "Continue watching · Next", its
+ * length and when it would end, with no progress.
+ */
 internal fun continueFocus(c: ContinueItem, now: Long, format: LiveClockFormat): HomeFocus {
     val code = if (c.season != null && c.episode != null) episodeCode(c.season!!, c.episode!!) else null
     val watchedMin = (c.positionMs / 60_000L).toInt()
     val totalMin = (c.durationMs / 60_000L).toInt()
+    val timed = c.durationMs > 0
     return HomeFocus(
-        kicker = "Continue watching",
+        kicker = if (c.next) "Continue watching · ${c.nextWord}" else "Continue watching",
         title = c.title,
         episode = if (code != null) listOfNotNull(code, ownEpisodeTitle(episodeName(c.subtitle), c.episode).ifEmpty { null }).joinToString(" · ") else null,
         facts = listOfNotNull(
-            HomeFact(timeLeft(c.remainingMs), HomeFact.Kind.Strong),
-            HomeFact(endsAt(c.remainingMs, now, format)),
+            if (c.next) formatDuration(c.durationMs).takeIf { timed }?.let { HomeFact(it, HomeFact.Kind.Strong) } else HomeFact(timeLeft(c.remainingMs), HomeFact.Kind.Strong),
+            HomeFact(endsAt(c.remainingMs, now, format)).takeIf { timed || !c.next },
             c.contentRating?.let { HomeFact(it, HomeFact.Kind.Tag) },
             // Resume plays another server's copy: the card says so.
             c.where.cardLine(resumes = true)?.let { HomeFact(it) },
         ),
-        progress = c.progress.takeIf { c.durationMs > 0 },
-        progressLabel = if (totalMin > 0) "$watchedMin of $totalMin minutes watched" else null,
+        progress = c.progress.takeIf { timed && !c.next },
+        progressLabel = if (totalMin > 0 && !c.next) "$watchedMin of $totalMin minutes watched" else null,
         overview = c.overview.orEmpty(),
         picturePath = c.stillPath ?: c.backdropPath,
         where = c.where,

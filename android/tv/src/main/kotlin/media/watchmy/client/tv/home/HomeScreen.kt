@@ -290,7 +290,7 @@ private fun HomeContent(
                                     onLongClick = { c.open(onOpenShow, onOpenMovie) },
                                     modifier = Modifier.focusMemory(memory, "cw:${c.fileId}"),
                                 ) {
-                                    ArtProgress(c.progress)
+                                    if (!c.next) ArtProgress(c.progress)
                                 }
                             }
                         }

@@ -6,7 +6,9 @@ import java.net.URI
  * One card for a title on several of the servers this device is signed in
  * to. The same title is the same kind with the same TMDB id: a movie with a
  * movie, a show with a show; an episode is its show's TMDB id with its
- * season and number. A title TMDB didn't match is never merged.
+ * season and number. Continue watching keeps one card a show, so there an
+ * episode is its show's TMDB id alone. A title TMDB didn't match is never
+ * merged.
  */
 
 /** What matches this card on other servers; null for one that never merges. */
@@ -14,9 +16,13 @@ fun BrowseItem.cardKey(): String? = tmdbId?.takeIf { it > 0 && kind != ItemKind.
 
 fun EpisodeCard.cardKey(): String? = showTmdbId?.takeIf { it > 0 }?.let { "Episode:$it:$season:$episode" }
 
+/**
+ * One card a show for episodes: a show next on one server and partway on
+ * another is one card, whichever was played or arrived last.
+ */
 fun ContinueItem.cardKey(): String? {
     val id = tmdbId?.takeIf { it > 0 } ?: return null
-    return if (kind == ContinueItem.Kind.Movie) "Movie:$id" else season?.let { s -> episode?.let { e -> "Episode:$id:$s:$e" } }
+    return if (kind == ContinueItem.Kind.Movie) "Movie:$id" else "Show:$id"
 }
 
 /** The movie's or episode's id a Continue watching card is for, which is what a copy of it carries. */

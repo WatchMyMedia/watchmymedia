@@ -11,10 +11,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
@@ -24,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.WmmColors
+import media.watchmy.client.model.WatchlistWords
 
 /** A gold spinner in the middle of the space it has. */
 @Composable
@@ -69,17 +73,22 @@ fun InlineError(message: String, onRetry: () -> Unit, modifier: Modifier = Modif
     }
 }
 
-/** Shows [message] as a snackbar once, then calls [onShown]. */
+/**
+ * Shows [message] as a snackbar once, then calls [onShown]; with [undo], the
+ * snackbar offers Undo, which calls it in place of [onShown].
+ */
 @Composable
-fun MessageHost(message: String?, onShown: () -> Unit, modifier: Modifier = Modifier) {
+fun MessageHost(message: String?, onShown: () -> Unit, modifier: Modifier = Modifier, undo: (() -> Unit)? = null) {
     val host = remember { SnackbarHostState() }
+    val currentUndo by rememberUpdatedState(undo)
     LaunchedEffect(message) {
         if (message != null) {
-            host.showSnackbar(message)
-            onShown()
+            val result = host.showSnackbar(message, actionLabel = WatchlistWords.UNDO.takeIf { currentUndo != null })
+            val act = currentUndo
+            if (result == SnackbarResult.ActionPerformed && act != null) act() else onShown()
         }
     }
     SnackbarHost(host, modifier) {
-        Snackbar(it, containerColor = WmmColors.Surface3, contentColor = WmmColors.Text)
+        Snackbar(it, containerColor = WmmColors.Surface3, contentColor = WmmColors.Text, actionColor = WmmColors.Accent)
     }
 }

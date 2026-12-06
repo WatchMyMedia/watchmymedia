@@ -62,7 +62,6 @@ import media.watchmy.client.mobile.components.FilledButton
 import media.watchmy.client.mobile.components.HomeSkeleton
 import media.watchmy.client.mobile.components.MainTopBar
 import media.watchmy.client.mobile.components.MessageHost
-import media.watchmy.client.mobile.components.PlayGlyph
 import media.watchmy.client.mobile.components.PosterCard
 import media.watchmy.client.mobile.components.RowHeading
 import media.watchmy.client.mobile.components.TonalButton
@@ -75,7 +74,9 @@ import media.watchmy.client.mobile.navigation.MobileRoutes
 import media.watchmy.client.mobile.live.LiveHomeRow
 import media.watchmy.client.mobile.rows.ArrangedRow
 import media.watchmy.client.mobile.rows.EditRowsButton
+import media.watchmy.client.mobile.rows.ContinueArtOverlay
 import media.watchmy.client.mobile.rows.RowActions
+import media.watchmy.client.mobile.rows.cardActions
 import media.watchmy.client.mobile.rows.homeSeeAll
 import media.watchmy.client.mobile.rows.rowEditorRoute
 import media.watchmy.client.model.BrowseRequests
@@ -97,7 +98,6 @@ import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.PlayRequest
 import media.watchmy.client.model.WatchTarget
 import media.watchmy.client.model.airedLine
-import media.watchmy.client.model.cardLine
 import media.watchmy.client.model.codeBadge
 import media.watchmy.client.model.formatDate
 import media.watchmy.client.model.HomeEmptyState
@@ -106,7 +106,7 @@ import androidx.compose.ui.platform.UriHandler
 import media.watchmy.client.model.SavedServer
 import media.watchmy.client.model.heroBadges
 import media.watchmy.client.model.playRequest
-import media.watchmy.client.model.remainingLine
+import media.watchmy.client.model.cardSubtitle
 import media.watchmy.client.model.totalsLine
 import media.watchmy.client.model.watchTarget
 import media.watchmy.client.presentation.downloads.DownloadsViewModel
@@ -123,7 +123,6 @@ import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.Artwork
 import media.watchmy.client.ui.components.Badge
 import media.watchmy.client.ui.components.BadgeStyle
-import media.watchmy.client.ui.components.ProgressStrip
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.ReportShown
 import media.watchmy.client.ui.components.WatchedCheck
@@ -217,13 +216,14 @@ fun HomeScreen(
                         // LiveHome puts On now after Continue watching; the channel row, or On now on an empty library, stays first.
                         // Arranged rows put it where the person placed it.
                         val arranged = home.arranged
+                        val actions = RowActions(onPlay, onOpenShow, onOpenMovie, onOpenEpisode, notMatched, vm::setWatched, vm::hideFromContinue.takeIf { state.canHideContinue })
                         val liveFirst = !arranged && (!liveListings || state.isEmpty)
                         // A tablet shows arranged Home one row a screen; phones keep the scrolling page.
                         if (arranged && layout.isTablet && !state.isEmpty) {
                             TabletPagedHome(
                                 home = home,
                                 library = services.library,
-                                actions = RowActions(onPlay, onOpenShow, onOpenMovie, onOpenEpisode, notMatched, vm::setWatched),
+                                actions = actions,
                                 twoPane = layout.twoPane,
                                 onNavigate = onNavigate,
                                 liveChannels = liveChannels,
@@ -234,19 +234,18 @@ fun HomeScreen(
                         } else LazyColumn(Modifier.fillMaxSize(), state = list, horizontalAlignment = Alignment.CenterHorizontally, contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                             if (liveFirst || (arranged && state.isEmpty)) liveRow()
                             if (arranged) {
-                                val actions = RowActions(onPlay, onOpenShow, onOpenMovie, onOpenEpisode, notMatched, vm::setWatched)
                                 arrangedRows(
                                     home, services.library, services.browseRequests, actions, layout.isTablet, layout.twoPane, onNavigate, live = liveRow.takeIf { liveChannels.isNotEmpty() && !state.isEmpty },
                                     elsewhere = ElsewhereLine(state.stillAsking, state.notAnswered, vm::retryElsewhere).takeIf { state.stillAsking.isNotEmpty() || state.notAnswered.isNotEmpty() },
                                 )
                             } else {
-                                homeRows(home, services.library, vm, onPlay, onOpenShow, onOpenMovie, onOpenEpisode, notMatched, layout.isTablet, layout.twoPane, onNavigate, onNow = liveRow.takeIf { !liveFirst })
+                                homeRows(home, services.library, vm, actions, onPlay, onOpenShow, onOpenMovie, onOpenEpisode, notMatched, layout.isTablet, layout.twoPane, onNavigate, onNow = liveRow.takeIf { !liveFirst })
                             }
                         }
                     }
                 }
             }
-            MessageHost(state.message, vm::messageShown, Modifier.align(Alignment.BottomCenter))
+            MessageHost(state.message, vm::messageShown, Modifier.align(Alignment.BottomCenter), undo = vm::undoHide.takeIf { state.undoHide != null })
         }
     }
 }
@@ -283,6 +282,7 @@ private fun LazyListScope.homeRows(
     home: HomeData,
     library: LibraryRepository,
     vm: HomeViewModel,
+    actions: RowActions,
     onPlay: (PlayRequest) -> Unit,
     onOpenShow: (Long) -> Unit,
     onOpenMovie: (Long) -> Unit,
@@ -300,7 +300,7 @@ private fun LazyListScope.homeRows(
         item(key = "hero", contentType = "hero") {
             Row(Modifier.widthIn(max = if (tablet && !twoPane) TabletLayout.singleColumnMax else Dp.Infinity).fillMaxWidth().padding(horizontal = if (tablet) 24.dp else 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 HomeHero(hero, home.recentlyAired, home.heroBadges, library, onPlay, onOpenShow, onOpenMovie, onOpenEpisode, Modifier.weight(1f), height = if (twoPane) 340.dp else 400.dp)
-                if (sideContinue) ContinuePanel(home.continueWatching, library, vm::setWatched, onPlay, onOpenShow, onOpenMovie, Modifier.width(340.dp).height(340.dp))
+                if (sideContinue) ContinuePanel(home.continueWatching, library, actions, Modifier.width(340.dp).height(340.dp))
             }
         }
     }
@@ -309,20 +309,13 @@ private fun LazyListScope.homeRows(
             items(home.continueWatching, key = { "c${it.where.serverId}:${it.fileId}" }) { item ->
                 WideCard(
                     title = item.title,
-                    subtitle = listOfNotNull(item.remainingLine, item.where.cardLine(resumes = true)).joinToString(" · "),
+                    subtitle = item.cardSubtitle,
                     imageUrl = library.imageFor(item.where, item.stillPath ?: item.backdropPath, ImageSize.W780),
                     seed = item.title,
                     width = 232.dp,
                     onClick = { onPlay(item.playRequest()) },
-                    actions = listOfNotNull(
-                        item.watchTarget()?.let { t -> CardAction("Mark watched", WmmIcons.Watched) { vm.setWatched(t, true) } },
-                        item.movieId?.let { id -> CardAction("Go to movie", WmmIcons.Info) { onOpenMovie(id) } },
-                        item.showId?.let { id -> CardAction("Go to show", WmmIcons.Info) { onOpenShow(id) } },
-                    ),
-                ) {
-                    PlayGlyph()
-                    ProgressStrip(item.progress, Modifier.align(Alignment.BottomStart))
-                }
+                    actions = item.cardActions(actions),
+                ) { ContinueArtOverlay(item) }
             }
         }
     }
@@ -406,7 +399,7 @@ private fun LazyListScope.arrangedRows(
         item(key = "hero", contentType = "hero") {
             Row(Modifier.widthIn(max = if (tablet && !twoPane) TabletLayout.singleColumnMax else Dp.Infinity).fillMaxWidth().padding(horizontal = if (tablet) 24.dp else 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 HomeHero(hero, home.episodeCards, home.heroBadges, library, actions.onPlay, actions.onOpenShow, actions.onOpenMovie, actions.onOpenEpisode, Modifier.weight(1f), height = if (twoPane) 340.dp else 400.dp)
-                if (sideContinue) ContinuePanel(rows.first().continueItems, library, actions.onSetWatched, actions.onPlay, actions.onOpenShow, actions.onOpenMovie, Modifier.width(340.dp).height(340.dp))
+                if (sideContinue) ContinuePanel(rows.first().continueItems, library, actions, Modifier.width(340.dp).height(340.dp))
             }
         }
     }
@@ -468,10 +461,7 @@ private fun LazyListScope.section(
 internal fun ContinuePanel(
     items: List<ContinueItem>,
     library: LibraryRepository,
-    onSetWatched: (WatchTarget, Boolean) -> Unit,
-    onPlay: (PlayRequest) -> Unit,
-    onOpenShow: (Long) -> Unit,
-    onOpenMovie: (Long) -> Unit,
+    actions: RowActions,
     modifier: Modifier = Modifier,
     count: Int = 3,
     counter: String? = null,
@@ -484,7 +474,7 @@ internal fun ContinuePanel(
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { all = true }, contentPadding = PaddingValues(4.dp)) { Text("See all", color = WmmColors.Accent) }
         }
-        items.take(count).forEach { ContinueRow(it, library, onSetWatched, onPlay, onOpenShow, onOpenMovie) }
+        items.take(count).forEach { ContinueRow(it, library, actions) }
     }
     if (all) Dialog(onDismissRequest = { all = false }) {
         Surface(shape = RoundedCornerShape(24.dp), color = WmmColors.Surface2) {
@@ -495,26 +485,22 @@ internal fun ContinuePanel(
                         TextButton(onClick = { all = false }) { Text("Close", color = WmmColors.Accent) }
                     }
                 }
-                items(items, key = { "${it.where.serverId}:${it.fileId}" }) { ContinueRow(it, library, onSetWatched, onPlay, onOpenShow, onOpenMovie) }
+                items(items, key = { "${it.where.serverId}:${it.fileId}" }) { ContinueRow(it, library, actions) }
             }
         }
     }
 }
 
 @Composable
-private fun ContinueRow(item: ContinueItem, library: LibraryRepository, onSetWatched: (WatchTarget, Boolean) -> Unit, onPlay: (PlayRequest) -> Unit, onOpenShow: (Long) -> Unit, onOpenMovie: (Long) -> Unit) {
-    PressableCard({ onPlay(item.playRequest()) }, listOfNotNull(
-        item.watchTarget()?.let { t -> CardAction("Mark watched", WmmIcons.Watched) { onSetWatched(t, true) } },
-        item.movieId?.let { id -> CardAction("Go to movie", WmmIcons.Info) { onOpenMovie(id) } },
-        item.showId?.let { id -> CardAction("Go to show", WmmIcons.Info) { onOpenShow(id) } },
-    )) {
+private fun ContinueRow(item: ContinueItem, library: LibraryRepository, actions: RowActions) {
+    PressableCard({ actions.onPlay(item.playRequest()) }, item.cardActions(actions)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Artwork(library.imageFor(item.where, item.stillPath ?: item.backdropPath, ImageSize.W300), seed = item.title, contentDescription = null, modifier = Modifier.size(112.dp, 63.dp), shape = RoundedCornerShape(8.dp)) {
-                Box(Modifier.fillMaxSize()) { PlayGlyph(); ProgressStrip(item.progress, Modifier.align(Alignment.BottomStart)) }
+                Box(Modifier.fillMaxSize()) { ContinueArtOverlay(item) }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(item.title, color = WmmColors.Text, fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(item.remainingLine, item.where.cardLine(resumes = true)).joinToString(" · "), color = WmmColors.TextMuted, fontFamily = Inter, fontSize = 12.sp, maxLines = 2)
+                Text(item.cardSubtitle, color = WmmColors.TextMuted, fontFamily = Inter, fontSize = 12.sp, maxLines = 2)
             }
         }
     }

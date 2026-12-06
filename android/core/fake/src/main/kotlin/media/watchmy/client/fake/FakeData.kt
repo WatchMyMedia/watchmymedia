@@ -199,6 +199,25 @@ object FakeData {
         )
     }
 
+    /**
+     * What a server at [media.watchmy.client.model.NEXT_UP_API_LEVEL] adds to
+     * Continue watching: Northfield Precinct's next episode, and Hollow Pines'
+     * new season, whose show was caught up; each plays from the start. Their
+     * episodes and files are [season]'s.
+     */
+    val nextUp = listOf(
+        ContinueItem(ContinueItem.Kind.Episode, "Northfield Precinct", "S01 E04 · Undertow", null, backdrop("precinct"), null, 19614, null, 103, 103014, 1, 4, 0, 52 * 60_000L, next = true),
+        ContinueItem(ContinueItem.Kind.Episode, "Hollow Pines", "S02 E01 · Low Water", null, null, null, 20321, null, 110, 110021, 2, 1, 0, 49 * 60_000L, next = true, isNew = true),
+    ).mapIndexed { i, c ->
+        c.copy(
+            contentRating = showRows[(c.showId!! - 100).toInt()].cert,
+            overview = "The harbour is closed, and the ferry is two hours out.",
+            tmdbId = tmdbId(c.showId!!),
+            // Between the cards partway, so the row mixes the two.
+            updatedAtMs = System.currentTimeMillis() - (i * 5 + 2) * 3_600_000L,
+        )
+    }
+
     /** Episode IDs follow [season]'s (show × 1000 + season × 10 + episode), so a card opens its episode. */
     fun recentlyAired(now: Long) = listOf(
         EpisodeCard(100037, 100, "Harbor Lights", 3, 7, "The Long Dark", "A storm closes the harbour for the first time in forty years, and Maren has one night to find out who moved the channel markers before the ferry comes in.", day(now, -1), null, null, backdrop("harbour"), true, 9101, true),

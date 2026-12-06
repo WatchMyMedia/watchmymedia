@@ -162,6 +162,14 @@ data class ContinueItem(
     val updatedAtMs: Long? = null,
     /** Which servers the title is on ([Where]): the card is the copy played last, and a copy's id is its movie's or episode's there. */
     val where: Where = Where.Here,
+    /**
+     * The next episode of a show the person is watching, to play from the
+     * start ([positionMs] 0, [durationMs] its length), rather than one they
+     * are partway through. Only from servers at [NEXT_UP_API_LEVEL].
+     */
+    val next: Boolean = false,
+    /** On a [next] episode: it arrived in the last week and the person hasn't watched it. */
+    val isNew: Boolean = false,
 ) {
     enum class Kind { Movie, Episode }
 

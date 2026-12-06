@@ -189,9 +189,17 @@ fun MoreToWatch.line(nowMs: Long, format: LiveClockFormat): String? = when (row.
     RowStyle.Live -> null
 }
 
-/** "S02 E04 · 12 min left · ends 8:24 PM", or "1 h 5 min left · ends 9:17 PM" for a movie, and "· from Cabin" where Resume plays another server's copy. */
-fun ContinueItem.moreToWatchLine(nowMs: Long, format: LiveClockFormat): String =
-    listOfNotNull(remainingLine, endsAt(remainingMs, nowMs, format), where.cardLine(resumes = true)).joinToString(" · ")
+/**
+ * "S02 E04 · 12 min left · ends 8:24 PM", or "1 h 5 min left · ends 9:17 PM"
+ * for a movie, the card's own "Next · S03 E04 · 42 min" for the next episode
+ * of a show (with no end, as every app says it), and "· from Cabin" where
+ * Resume plays another server's copy.
+ */
+fun ContinueItem.moreToWatchLine(nowMs: Long, format: LiveClockFormat): String = listOfNotNull(
+    remainingLine,
+    endsAt(remainingMs, nowMs, format).takeUnless { next },
+    where.cardLine(resumes = true),
+).joinToString(" · ")
 
 /**
  * What a movie's or show's card says under its title in More to watch: in a

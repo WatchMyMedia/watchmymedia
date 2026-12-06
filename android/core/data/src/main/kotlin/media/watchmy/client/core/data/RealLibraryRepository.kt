@@ -98,7 +98,13 @@ internal class RealLibraryRepository(
 
     private fun browse(base: String, client: okhttp3.Call.Factory) = BrowseApi(base, client)
 
-    override suspend fun home(): HomeData = signed { base, client -> browse(base, client).getHome() }.toModel()
+    /**
+     * Continue watching's next episodes are asked for from [ServerFeatures.nextUp];
+     * null leaves the parameter out, so an older server sends its row as before.
+     */
+    private fun nextUp(): Boolean? = true.takeIf { features().nextUp }
+
+    override suspend fun home(): HomeData = signed { base, client -> browse(base, client).getHome(nextUp = nextUp()) }.toModel()
 
     /**
      * arranged=true only from [ROWS_API_LEVEL]: an older server sends its fixed rows.
@@ -108,7 +114,7 @@ internal class RealLibraryRepository(
      */
     override suspend fun arrangedHome(): HomeData {
         if (!features().rows) return home()
-        return signed { base, client -> browse(base, client).getHome(arranged = true, emptyRows = true) }.toModel(arranged = true)
+        return signed { base, client -> browse(base, client).getHome(arranged = true, emptyRows = true, nextUp = nextUp()) }.toModel(arranged = true)
     }
 
     override suspend fun libraryRows(libraryId: Long): List<ScreenRow> {
@@ -117,7 +123,7 @@ internal class RealLibraryRepository(
     }
 
     override suspend fun continueWatching(): List<ContinueItem> =
-        signed { base, client -> WatchApi(base, client).listContinueWatching() }.items.mapNotNull { it.toModel() }
+        signed { base, client -> WatchApi(base, client).listContinueWatching(nextUp = nextUp()) }.items.mapNotNull { it.toModel() }
 
     override suspend fun libraries(): List<Library> = if (target == null) libraryList.get() else listLibraries()
 

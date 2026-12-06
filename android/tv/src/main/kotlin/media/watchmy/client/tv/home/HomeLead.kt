@@ -42,6 +42,7 @@ import media.watchmy.client.model.episodeCards
 import media.watchmy.client.model.homeTitle
 import media.watchmy.client.model.line
 import media.watchmy.client.model.playRequest
+import media.watchmy.client.model.playLabel
 import media.watchmy.client.tv.components.CardRow
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.FocusMemory
@@ -243,7 +244,7 @@ private fun ResumeLead(item: ContinueItem, memory: FocusMemory, actions: TvRowAc
     var removeFocused by remember { mutableStateOf(false) }
     HomeFocusPanel(focus, short = short)
     Row(modifier.padding(top = if (short) 30.dp else 36.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        TvButton("Resume", { actions.onPlay(item.playRequest()) }, Modifier.focusMemory(memory, LEAD_RESUME), style = TvButtonStyle.Primary, icon = WmmIcons.Play, growFrom = TransformOrigin(0f, 0.5f))
+        TvButton(item.playLabel, { actions.onPlay(item.playRequest()) }, Modifier.focusMemory(memory, LEAD_RESUME), style = TvButtonStyle.Primary, icon = WmmIcons.Play, growFrom = TransformOrigin(0f, 0.5f))
         TvButton(if (item.movieId != null && item.showId == null) "Go to movie" else "Go to episode", { item.openLeadPage(actions) }, Modifier.focusMemory(memory, LEAD_OPEN))
         actions.onHideContinue?.let { hide ->
             TvButton(
@@ -256,13 +257,17 @@ private fun ResumeLead(item: ContinueItem, memory: FocusMemory, actions: TvRowAc
             )
         }
     }
-    // What Remove does, while it has the focus: the place is kept, and the next title takes the card.
+    // What Remove does, while it has the focus: the place is kept (or, for the next episode of a show,
+    // the show stays off the row until one of its episodes is played), and the next title takes the card.
     // Nothing is below it, so nothing moves as it comes and goes.
-    if (removeFocused) Text(LEAD_REMOVE_NOTE, style = TvType.Second, color = TvPalette.Muted, maxLines = 1, modifier = Modifier.padding(top = if (short) 14.dp else 18.dp))
+    if (removeFocused) Text(if (item.next) LEAD_REMOVE_NEXT_NOTE else LEAD_REMOVE_NOTE, style = TvType.Second, color = TvPalette.Muted, maxLines = 1, modifier = Modifier.padding(top = if (short) 14.dp else 18.dp))
 }
 
 /** What Remove from Continue watching does, under the buttons while it has the focus. */
 internal const val LEAD_REMOVE_NOTE = "Your place in it is kept. The next title you were watching takes this card."
+
+/** The same for the next episode of a show, whose show stays off Continue watching until one of its episodes is played. */
+internal const val LEAD_REMOVE_NEXT_NOTE = "Playing an episode brings it back. The next title takes this card."
 
 /** [modifier] is the buttons' row's, as [ResumeLead]'s. */
 @Composable

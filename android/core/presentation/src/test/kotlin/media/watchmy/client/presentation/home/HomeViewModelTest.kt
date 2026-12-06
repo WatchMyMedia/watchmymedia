@@ -52,6 +52,40 @@ class HomeViewModelTest {
         assertTrue(library.continueWatching().none { it.fileId == first.fileId })
     }
 
+    @Test fun `Undo puts a removed next episode back, and another note takes Undo away`() = runTest(main.dispatcher) {
+        val library = FakeLibraryRepository(level = { NEXT_UP_API_LEVEL })
+        val vm = HomeViewModel(library)
+        advanceUntilIdle()
+        val next = vm.state.value.home!!.continueWatching.first { it.next }
+        assertEquals("one card a show", 1, vm.state.value.home!!.continueWatching.count { it.showId == next.showId })
+        vm.hideFromContinue(next)
+        advanceUntilIdle()
+        assertEquals(REMOVED_NEXT_FROM_CONTINUE, vm.state.value.message)
+        assertEquals(next, vm.state.value.undoHide)
+        assertTrue(library.continueWatching().none { it.fileId == next.fileId })
+        vm.undoHide()
+        assertNull("the note goes as Undo is pressed", vm.state.value.message)
+        advanceUntilIdle()
+        assertTrue("back on the server", library.continueWatching().any { it.fileId == next.fileId })
+        assertTrue("and on Home, read again", vm.state.value.home!!.continueWatching.any { it.fileId == next.fileId })
+        assertNull(vm.state.value.undoHide)
+
+        vm.hideFromContinue(next)
+        advanceUntilIdle()
+        vm.setWatched(WatchTarget.Movie(500), true)
+        advanceUntilIdle()
+        assertEquals(markedMessage(true), vm.state.value.message)
+        assertNull("Undo belonged to the note it replaced", vm.state.value.undoHide)
+        vm.messageShown()
+        assertNull(vm.state.value.undoHide)
+    }
+
+    @Test fun `below the next episode's level Continue watching is only what is partway`() = runTest(main.dispatcher) {
+        val vm = HomeViewModel(FakeLibraryRepository())
+        advanceUntilIdle()
+        assertTrue(vm.state.value.home!!.continueWatching.none { it.next })
+    }
+
     @Test fun `a refused removal puts the card back and says why`() = runTest(main.dispatcher) {
         val repository = object : LibraryRepository by FakeLibraryRepository() {
             override suspend fun hideFromContinue(kind: ContinueItem.Kind, id: Long) = throw ApiException(500, "The server had a problem.")

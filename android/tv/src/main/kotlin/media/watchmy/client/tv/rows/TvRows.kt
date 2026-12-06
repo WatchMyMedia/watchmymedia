@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Immutable
-import media.watchmy.client.model.cardLine
 import media.watchmy.client.ui.imageFor
 import androidx.compose.foundation.layout.size
 import media.watchmy.client.tv.components.PosterHeight
@@ -63,6 +62,7 @@ import media.watchmy.client.model.formatDate
 import media.watchmy.client.model.heading
 import media.watchmy.client.model.playRequest
 import media.watchmy.client.model.remainingLine
+import media.watchmy.client.model.cardSubtitle
 import media.watchmy.client.model.seeAllType
 import media.watchmy.client.model.seeAllWords
 import media.watchmy.client.tv.components.ArtBadge
@@ -207,7 +207,7 @@ internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, act
         RowStyle.Continue -> row.continueItems.getOrNull(index)?.let { c ->
             MediaCard(
                 title = c.title,
-                subtitle = strip?.line ?: listOfNotNull(c.remainingLine, c.where.cardLine(resumes = true)).joinToString(" · "),
+                subtitle = strip?.line ?: c.cardSubtitle,
                 imageUrl = library.imageFor(c.where, c.stillPath ?: c.backdropPath, ImageSize.W780),
                 artWidth = WideCardWidth,
                 artHeight = WideCardHeight,
@@ -216,7 +216,8 @@ internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, act
                 modifier = modifier,
             ) {
                 strip?.let { StripLabel(it) }
-                ArtProgress(c.progress)
+                // The next episode of a show starts from the beginning: no bar.
+                if (!c.next) ArtProgress(c.progress)
             }
         }
         RowStyle.Episode -> row.episodes.getOrNull(index)?.let { e ->

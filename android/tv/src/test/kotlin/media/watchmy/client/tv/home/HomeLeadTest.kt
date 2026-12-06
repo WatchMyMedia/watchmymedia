@@ -65,6 +65,26 @@ class HomeLeadTest {
     }
 
     @Test
+    fun `the next episode of a show says Next, its length and when it would end, with no progress`() {
+        val format = LiveClockFormat(ZoneOffset.UTC, twentyFourHour = false, locale = Locale.US)
+        val next = ContinueItem(
+            ContinueItem.Kind.Episode, "Harbor Lights", "S03E04 The Breakwater", null, null, null, fileId = 1, movieId = null, showId = 2, episodeId = 3,
+            season = 3, episode = 4, positionMs = 0, durationMs = 42 * 60_000L, next = true,
+        )
+        val focus = continueFocus(next, 0, format)
+        assertEquals("Continue watching · Next", focus.kicker)
+        assertEquals("S03 E04 · The Breakwater", focus.episode)
+        assertEquals(listOf("42 min", "ends 12:42 AM"), focus.facts.map { it.text })
+        assertNull("not started: no bar", focus.progress)
+        assertNull(focus.progressLabel)
+        assertEquals("Continue watching · New", continueFocus(next.copy(isNew = true), 0, format).kicker)
+        assertEquals("no length, no end", emptyList<String>(), continueFocus(next.copy(durationMs = 0), 0, format).facts.map { it.text })
+        val partway = continueFocus(next.copy(next = false, positionMs = 21 * 60_000L), 0, format)
+        assertEquals("Continue watching", partway.kicker)
+        assertEquals(0.5f, partway.progress)
+    }
+
+    @Test
     fun `More to watch under the lead starts with Continue watching's next title, and leaves the lead out`() {
         val cw = ScreenRow("cw", RowStyle.Continue, "Continue watching", continueItems = listOf(item(1), item(2)))
         val again = ScreenRow("again", RowStyle.Continue, "Watch again", continueItems = listOf(item(1), item(3)))

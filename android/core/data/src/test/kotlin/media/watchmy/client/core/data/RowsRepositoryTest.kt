@@ -22,7 +22,9 @@ import media.watchmy.client.model.RowLink
 import media.watchmy.client.model.RowPlacement
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.drawn
+import media.watchmy.client.model.NEXT_UP_API_LEVEL
 import media.watchmy.client.model.RowsChange
+import media.watchmy.client.model.remainingLine
 import media.watchmy.client.model.fromLine
 import okhttp3.mockwebserver.MockResponse
 import org.junit.After
@@ -62,6 +64,30 @@ class RowsRepositoryTest {
         assertEquals(emptyList<Any>(), h.services.rows.lists())
         assertThrows(ApiException::class.java) { runBlocking { h.services.rows.layout("home") } }
         assertTrue(h.server.requests.none { it.requestUrl!!.encodedPath.let { p -> p.startsWith("/api/me/rows") || p.startsWith("/api/lists") || p.endsWith("/rows") } })
+    }
+
+    @Test
+    fun `Continue watching's next episodes are asked for from level 40, and an older server isn't sent the question`() = runBlocking {
+        signInAt(NEXT_UP_API_LEVEL - 1)
+        h.server.always("GET /api/home", json(TestServer.fixture("home.json")))
+        h.server.always("GET /api/watch/continue", json(NEXT_UP_LIST))
+        h.services.library.home()
+        h.services.library.arrangedHome()
+        h.services.library.continueWatching()
+        assertTrue(h.server.requests.none { it.requestUrl!!.queryParameter("nextUp") != null })
+
+        signInAt(NEXT_UP_API_LEVEL)
+        h.services.library.home()
+        assertEquals("true", h.server.last("GET /api/home").requestUrl!!.queryParameter("nextUp"))
+        h.services.library.arrangedHome()
+        assertEquals("true", h.server.last("GET /api/home").requestUrl!!.queryParameter("nextUp"))
+        assertEquals("true", h.server.last("GET /api/home").requestUrl!!.queryParameter("arranged"))
+        val (next, partway) = h.services.library.continueWatching()
+        assertEquals("true", h.server.last("GET /api/watch/continue").requestUrl!!.queryParameter("nextUp"))
+        assertTrue(next.next)
+        assertTrue(next.isNew)
+        assertEquals("New · S03 E04 · 42 min", next.remainingLine)
+        assertFalse("absent is partway, as from an older server", partway.next || partway.isNew)
     }
 
     @Test
@@ -179,6 +205,10 @@ class RowsRepositoryTest {
     private fun stream(body: String) = MockResponse().setHeader("Content-Type", "text/event-stream").setBody(body)
 
     private companion object {
+        const val NEXT_UP_LIST = """{"items":[
+            {"kind":"episode","title":"Harbor Lights","subtitle":"S03E04 · The Breakwater","fileId":71,"showId":11,"episodeId":404,"seasonNumber":3,"episodeNumber":4,"positionMs":0,"durationMs":2520000,"updatedAt":"2026-12-05T20:15:00Z","next":true,"isNew":true},
+            {"kind":"episode","title":"Saltmarsh","subtitle":"S01E09 · Undertow","fileId":72,"showId":12,"episodeId":509,"seasonNumber":1,"episodeNumber":9,"positionMs":600000,"durationMs":2400000,"updatedAt":"2026-12-04T20:15:00Z"}
+        ]}"""
         const val SERVER = """{"id":"srv-test","name":"Test server","version":"1.3.0","apiLevel":%d,"setupRequired":false,"turnstile":false}"""
         const val MOVIE = """{"kind": "movie", "id": 21, "libraryId": 1, "title": "Paper Moons", "year": 2021, "overview": "Two cartographers.", "genres": ["Romance"], "posterPath": "/pm-poster.jpg", "quality": "1080p", "hdr": false, "addedAt": "2026-10-28T10:00:00Z", "isNew": false, "totalSize": 2000, "watched": false, "runtimeMin": 104, "releaseDate": "2021-03-04"}"""
         const val CONTINUE = """{"kind": "episode", "title": "Harbor Lights", "subtitle": "S01E03 · Undertow", "fileId": 70, "showId": 11, "episodeId": 403, "seasonNumber": 1, "episodeNumber": 3, "positionMs": 600000, "durationMs": 2400000, "updatedAt": "2026-10-28T20:15:00Z"}"""
