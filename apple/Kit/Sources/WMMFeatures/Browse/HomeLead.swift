@@ -8,7 +8,8 @@ import WMMModel
 /// takes the card. The rows follow, Continue watching without the title on
 /// the card.
 public enum HomeLead: Hashable, Sendable {
-    /// Something in progress: Select resumes it.
+    /// Continue watching's first card: Select resumes it, or plays the next
+    /// episode from the start (``ContinueItem/next``).
     case resume(ContinueItem)
     /// Nothing in progress: the server's pick. Select opens its page.
     case pick(Hero)
@@ -50,9 +51,9 @@ public enum HomeLead: Hashable, Sendable {
         }
     }
 
-    /// How far along, for the bar on the card; nil for the server's pick.
+    /// How far along, for the bar on the card; nil for the server's pick and the next episode.
     public var progress: Double? {
-        if case .resume(let item) = self { return item.progress }
+        if case .resume(let item) = self { return item.shownProgress }
         return nil
     }
 
@@ -67,7 +68,8 @@ public enum HomeLead: Hashable, Sendable {
 
 extension TVFocusWords {
     /// The words beside Home's large card: what it is, the episode, how long
-    /// is left in gold and when it would end, the rating and the overview.
+    /// is left in gold (the next episode's "Next episode") and when it would
+    /// end, the rating and the overview.
     /// The server's pick says why it was picked ("New episode · aired
     /// yesterday") and its length. No file or stream detail.
     public init(lead: HomeLead, now: Date = .now, clock: LiveClock = .device) {
@@ -77,8 +79,8 @@ extension TVFocusWords {
                 kicker: continueWatchingTitle,
                 title: item.title,
                 subtitle: item.kind == .movie ? nil : item.subtitle,
-                lead: formatRemaining(ms: item.remainingMs),
-                facts: [endsAtLine(remainingMs: item.remainingMs, now: now, clock: clock)],
+                lead: item.leadLine,
+                facts: item.focusFacts(now: now, clock: clock),
                 rating: item.contentRating,
                 overview: item.overview ?? ""
             )

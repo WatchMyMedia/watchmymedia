@@ -81,7 +81,6 @@ import WMMModel
         #expect(show.facts == "2022– · 3 seasons · 21 episodes · Drama, Crime · TV-14")
         #expect(show.score?.text == "7.0")
         #expect(show.statusPill == StatusPill(text: "Continuing · next Nov 5", active: true))
-        #expect(show.nextUpLabel == "Play next · S03 E05")
         #expect(!show.allWatched)
         show.contentRating = nil
         #expect(show.facts == "2022– · 3 seasons · 21 episodes · Drama, Crime", "the episodes on disk")

@@ -55,12 +55,39 @@ public struct DetailRow: Hashable, Sendable {
 }
 
 extension ContinueItem {
-    /// "S02 E04 · 23 min left", or "1 h 12 min left" for a movie.
+    /// The card's line: "S02 E04 · 23 min left", or "1 h 12 min left" for a
+    /// movie; on the next episode "Next · S02 E05 · 51 min" ("New · …" when
+    /// it is new), with no length when the server has none. Every surface
+    /// draws a Continue watching card's line from here.
     public var remainingLine: String {
-        let left = formatRemaining(ms: remainingMs)
-        if kind == .episode, let season, let episode { return "\(episodeCode(season: season, episode: episode)) · \(left)" }
-        return left
+        let code = kind == .episode ? season.flatMap { s in episode.map { episodeCode(season: s, episode: $0) } } : nil
+        guard let nextWord else { return [code, formatRemaining(ms: remainingMs)].compactMap { $0 }.joined(separator: " · ") }
+        return [nextWord, code, lengthLine].compactMap { $0 }.joined(separator: " · ")
     }
+
+    /// "Next" on the next episode's card, "New" when it is new; nil on a card partway through.
+    public var nextWord: String? { next ? (isNew ? "New" : "Next") : nil }
+
+    /// What plays the card, on its button and the TV's menu: "Play" for the
+    /// next episode, which starts from the beginning, else "Resume".
+    public var playLabel: String { next ? "Play" : "Resume" }
+
+    /// What the TV's words lead with in gold: "Next episode" or "New
+    /// episode", else how long is left ("23 min left").
+    public var leadLine: String { nextWord.map { "\($0) episode" } ?? formatRemaining(ms: remainingMs) }
+
+    /// What is still to watch: the whole episode for the next one.
+    public var toWatchMs: Int { next ? durationMs : remainingMs }
+
+    /// The next episode's length, "51 min"; nil when the server has none.
+    var lengthLine: String? { durationMs > 0 ? formatDuration(ms: durationMs) : nil }
+
+    /// VoiceOver's hint for the card: "Plays from the start" or "Resumes playing".
+    public var playHint: String { next ? playsFromStartHint : resumesPlayingHint }
+
+    /// What Remove from Continue watching says after: the place is kept, or
+    /// for the next episode, what brings its show back.
+    public var removedNote: String { next ? nextRemovedNote : continueRemovedNote }
 
     /// The show or movie it belongs to, in place on its server.
     public var pageRoute: Route? {
@@ -79,6 +106,20 @@ extension ContinueItem {
 /// note after it. The place is kept, so playing it again brings it back.
 public let removeFromContinueLabel = "Remove from Continue watching"
 public let continueRemovedNote = "Removed from Continue watching. Your place is kept."
+/// After removing a show's next episode: the show is off the row until one of its episodes is played.
+public let nextRemovedNote = "Removed from Continue watching. Playing an episode brings it back."
+
+/// What Remove from Continue watching did, shown with Undo on the phones and tablets.
+public struct ContinueRemoval: Hashable, Sendable, Identifiable {
+    public let id: Int
+    /// ``ContinueItem/removedNote``.
+    public let text: String
+
+    public init(id: Int, text: String) {
+        self.id = id
+        self.text = text
+    }
+}
 
 extension Hero {
     /// The episode's page, or the show or movie it belongs to.
@@ -319,11 +360,6 @@ extension ShowDetail {
         return !onDisk.isEmpty && onDisk.allSatisfy(\.allWatched)
     }
 
-    /// "Play next · S03 E05".
-    public var nextUpLabel: String? {
-        nextUp.map { "Play next · \(episodeCode(season: $0.season, episode: $0.episode))" }
-    }
-
     /// Cast & details on Apple TV: the status, genres, rating and what is on disk.
     public var details: [DetailRow] {
         [
@@ -479,6 +515,8 @@ public let episodesDetail = "Episodes"
 /// An episode card whose file isn't in the library.
 public let notInLibraryBadge = "Not in library"
 public let resumesPlayingHint = "Resumes playing"
+/// The next episode's card: it starts from the beginning.
+public let playsFromStartHint = "Plays from the start"
 public let opensEpisodeHint = "Opens the episode"
 /// An empty Home's button to look again.
 public let checkAgainTitle = "Check again"

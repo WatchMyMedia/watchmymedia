@@ -74,10 +74,10 @@ extension ContinueItem {
         return target.map { t in server.map { .onServer($0, t) } ?? t }
     }
 
-    /// Resumes where the viewer left off.
+    /// Resumes where the viewer left off; the next episode starts from the beginning.
     public var playRequest: PlayRequest {
         let code: String? = season.flatMap { s in episode.map { episodeCode(season: s, episode: $0) } }
-        return PlayRequest(fileID: fileID, title: title, subtitle: subtitle ?? code, backdropPath: backdropPath ?? stillPath, stillPath: stillPath, posterPath: posterPath, showID: showID, seasonNumber: season,
+        return PlayRequest(fileID: fileID, startMs: next ? 0 : nil, title: title, subtitle: subtitle ?? code, backdropPath: backdropPath ?? stillPath, stillPath: stillPath, posterPath: posterPath, showID: showID, seasonNumber: season,
                            overview: overview, contentRating: contentRating, serverID: server)
     }
 }

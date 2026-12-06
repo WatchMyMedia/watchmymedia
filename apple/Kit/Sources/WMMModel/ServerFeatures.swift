@@ -76,6 +76,8 @@ public struct ServerFeatures: Hashable, Sendable {
         /// person's highest quality comes with their account
         /// (``User/maxQuality``), so the quality pickers stop there.
         public static let viewingLimits = 38
+        /// Continue watching offers the next episode of each show (`nextUp=true`), one card a show.
+        public static let nextUp = 40
     }
 
     /// The server's API level; 0 when it isn't known.
@@ -162,6 +164,11 @@ public struct ServerFeatures: Hashable, Sendable {
     /// 38: the person's highest quality (``User/maxQuality``), which the
     /// quality pickers offer nothing above.
     public var qualityCap: Bool { apiLevel >= Level.viewingLimits }
+    /// 40: Continue watching offers the next episode of each show the person
+    /// is watching, asked for with `nextUp=true` (``ContinueItem/next``), one
+    /// card a show; Remove from Continue watching on one takes its show off
+    /// the row until one of its episodes is played.
+    public var nextUp: Bool { apiLevel >= Level.nextUp }
 }
 
 extension Server {

@@ -204,23 +204,44 @@ struct WatchlistBannerView: View {
     @Environment(WatchlistStore.self) private var watchlists
 
     var body: some View {
+        UndoBanner(shown: watchlists.banner.map { UndoBanner.Shown(id: $0.id, text: $0.text, systemImage: $0.saved ? "bookmark.fill" : "bookmark") },
+                   identifier: "watchlist") { await watchlists.undoBanner() }
+            .messageToast(Binding(get: { watchlists.message }, set: { watchlists.message = $0 }))
+    }
+}
+
+/// A note with Undo over the bottom of the page while `shown` is set:
+/// "Saved to Watchlist", "Removed from Continue watching". `identifier`
+/// names it and its button for the UI tests ("watchlist-banner", "watchlist-undo").
+struct UndoBanner: View {
+    struct Shown: Hashable {
+        let id: Int
+        let text: String
+        let systemImage: String
+    }
+
+    let shown: Shown?
+    let identifier: String
+    let undo: () async -> Void
+
+    var body: some View {
         VStack {
             Spacer(minLength: 0)
-            if let banner = watchlists.banner {
+            if let shown {
                 HStack(spacing: 10) {
-                    Image(systemName: banner.saved ? "bookmark.fill" : "bookmark")
+                    Image(systemName: shown.systemImage)
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Palette.gold)
                         .accessibilityHidden(true)
-                    Text(banner.text)
+                    Text(shown.text)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Palette.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button(WatchlistWords.undo) { Task { await watchlists.undoBanner() } }
+                    Button(WatchlistWords.undo) { Task { await undo() } }
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Palette.gold)
                         .frame(minWidth: 64, minHeight: 44)
-                        .accessibilityIdentifier("watchlist-undo")
+                        .accessibilityIdentifier("\(identifier)-undo")
                 }
                 .padding(.leading, 14)
                 .padding(.trailing, 4)
@@ -232,12 +253,11 @@ struct WatchlistBannerView: View {
                 .padding(.bottom, 10)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("watchlist-banner")
-                .task(id: banner.id) { AccessibilityNotification.Announcement(banner.text).post() }
+                .accessibilityIdentifier("\(identifier)-banner")
+                .task(id: shown.id) { AccessibilityNotification.Announcement(shown.text).post() }
             }
         }
         .frame(maxWidth: .infinity)
-        .animation(.easeOut(duration: 0.25), value: watchlists.banner)
-        .messageToast(Binding(get: { watchlists.message }, set: { watchlists.message = $0 }))
+        .animation(.easeOut(duration: 0.25), value: shown)
     }
 }

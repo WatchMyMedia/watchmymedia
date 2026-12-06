@@ -181,14 +181,16 @@ public enum HomeMerge {
         return home
     }
 
-    /// Continue watching from every server: one card a title, the most
-    /// recently played copy's, ordered by when each was last played.
+    /// Continue watching from every server: one card a movie, and one a
+    /// show whichever episode each server has (one partway through, or the
+    /// next one), the most recently played copy's, ordered by when each was
+    /// last played (a next episode by when it became next).
     static func mergeContinue(_ mine: [ContinueItem], _ theirs: [(String, [ContinueItem])]) -> [ContinueItem] {
         var all = mine
         for (server, items) in theirs {
             for var item in items {
                 item.server = server
-                if let key = TitleKey(item), let index = all.firstIndex(where: { TitleKey($0) == key }) {
+                if let key = TitleKey(continueCard: item), let index = all.firstIndex(where: { TitleKey(continueCard: $0) == key }) {
                     if (item.updatedAt ?? .distantPast) > (all[index].updatedAt ?? .distantPast) { all[index] = item }
                 } else {
                     all.append(item)

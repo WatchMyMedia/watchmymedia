@@ -30,6 +30,8 @@ import WMMPlayback
 /// `-fakesManyNewEpisodes` makes it seven shows.
 /// `-fakesDialogue` puts it at API level 35: Boost dialogue and Reduce loud
 /// sounds, Subtitle size, and subtitle timing in the player.
+/// `-fakesNextUp` puts it at API level 40: Continue watching offers the
+/// next episode of two shows, one of them new.
 /// `-fakesPasskeys` puts it at API level 36, reached at
 /// https://media.example.com where someone has a passkey: sign-in offers
 /// Sign in with a passkey, and Account & devices has its Passkeys row;
@@ -112,7 +114,8 @@ enum ServicesFactory {
             watchlists: arguments.contains("-fakesWatchlists"),
             several: arguments.contains("-fakesServers"),
             redesign: arguments.contains("-fakesRedesign") || arguments.contains("-fakesServers"),
-            dialogue: arguments.contains("-fakesDialogue")
+            dialogue: arguments.contains("-fakesDialogue"),
+            nextUp: arguments.contains("-fakesNextUp")
         )
         if arguments.contains("-fakesSlowServer") {
             (services.library as? FakeLibraryRepository)?.otherServerDelay = .milliseconds(2500)

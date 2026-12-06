@@ -108,6 +108,19 @@ import WMMModel
         #expect(try item("2019", kind: "movie").subtitle == "2019")
     }
 
+    @Test func aNextEpisodeIsMarkedOnlyWhenItIsAnEpisode() throws {
+        func item(kind: String = "episode", extra: String) throws -> ContinueItem {
+            let json = #"{"kind":"\#(kind)","title":"Harbor Lights","fileId":1,"positionMs":0,"durationMs":60000,"updatedAt":0\#(extra)}"#
+            return try #require(try JSONDecoder().decode(Components.Schemas.ContinueItem.self, from: Data(json.utf8)).model)
+        }
+        #expect(try item(extra: #","next":true"#).next)
+        #expect(try !item(extra: #","next":true"#).isNew)
+        #expect(try item(extra: #","next":true,"isNew":true"#).isNew)
+        #expect(try !item(extra: "").next, "an older server sends neither field")
+        #expect(try !item(extra: "").isNew)
+        #expect(try !item(kind: "movie", extra: #","next":true"#).next, "only an episode is a show's next")
+    }
+
     @Test func aRecentlyAddedCardForOneEpisodeNamesIt() throws {
         let one = try #require(Components.Schemas.BrowseItem(
             addedAt: .now, episodeId: 9031, genres: [], hdr: false, id: 9, isNew: true, kind: .show, libraryId: 2, overview: "",

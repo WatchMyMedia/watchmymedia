@@ -26,7 +26,7 @@ public enum CardPlayPause: Hashable, Sendable {
         }
     }
 
-    /// A Continue watching card: resumes, as Select does.
+    /// A Continue watching card: resumes (the next episode from the start), as Select does.
     public static func card(_ item: ContinueItem) -> Self {
         .play(item.playRequest)
     }

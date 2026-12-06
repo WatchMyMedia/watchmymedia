@@ -85,13 +85,15 @@ final class RealLibraryRepository: LibraryRepository {
     /// order (`rows`), the fixed arrays empty. `rows` is left out when there
     /// are none (every row hidden, or nothing scanned): that is still an
     /// arranged Home. A reply with fixed rows and no `rows` keeps them, as
-    /// older servers' do.
+    /// older servers' do. From ``ServerFeatures/nextUp`` Continue watching
+    /// also offers each show's next episode, in the same reply.
     func home() async throws -> HomeData {
         let arranged = features.rows
         // emptyRows: also the built-in rows this server has nothing for right
         // now, which Home fills from the other servers' titles; a server
         // before it ignores the ask and leaves them out, as before.
-        var home = try await call { try await $0.getHome(query: .init(arranged: arranged ? true : nil, emptyRows: arranged ? true : nil)).ok.body.json }.model
+        let query = Operations.GetHome.Input.Query(arranged: arranged ? true : nil, emptyRows: arranged ? true : nil, nextUp: features.nextUp ? true : nil)
+        var home = try await call { try await $0.getHome(query: query).ok.body.json }.model
         if !arranged {
             home.rows = nil
         } else if home.rows == nil && home.continueWatching.isEmpty && home.recentlyAddedShows.isEmpty && home.recentlyAired.isEmpty

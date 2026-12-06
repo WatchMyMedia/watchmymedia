@@ -113,14 +113,11 @@ extension TVFocusWords {
         )
     }
 
-    /// A Continue watching card: where the viewer was, how long is left and when it would end.
+    /// A Continue watching card: where the viewer was, how long is left and
+    /// when it would end; the next episode leads with "Next episode" (or
+    /// "New episode"), then its length and when it would end.
     public init(continuing item: ContinueItem, now: Date = .now, clock: LiveClock = .device) {
-        self.init(
-            title: item.title,
-            subtitle: item.kind == .movie ? nil : item.subtitle,
-            lead: formatRemaining(ms: item.remainingMs),
-            facts: [endsAtLine(remainingMs: item.remainingMs, now: now, clock: clock)]
-        )
+        self.init(title: item.title, subtitle: item.kind == .movie ? nil : item.subtitle, lead: item.leadLine, facts: item.focusFacts(now: now, clock: clock))
     }
 
     /// A channel in the On now row: the programme, how long is left, its
@@ -144,6 +141,14 @@ extension TVFocusWords {
 
     /// The On now row's Guide card: the guide's one name.
     public static let fullGuide = TVFocusWords(kicker: "Live TV", title: "Guide", facts: ["Every channel, today and later"])
+}
+
+extension ContinueItem {
+    /// The facts after the TV's gold lead: when it would end, after the next
+    /// episode's length ("51 min", "Ends at 9:41 PM").
+    func focusFacts(now: Date, clock: LiveClock) -> [String] {
+        [next ? lengthLine : nil, endsAtLine(remainingMs: toWatchMs, now: now, clock: clock)].compactMap { $0 }
+    }
 }
 
 /// "1 of 7", beside the row's heading on Apple TV's Home: `index` counts the drawn rows from 0.

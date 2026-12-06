@@ -22,6 +22,27 @@ struct TVRowActions {
     var seeAll: (ScreenRow) -> TVRowSeeAll? = { _ in nil }
 }
 
+/// Continue watching's long press, on a row's card and Home's large card
+/// alike: Resume (Play for the next episode), Mark watched, the title's
+/// page, and Remove from Continue watching where the server offers it.
+struct TVContinueMenu: View {
+    let item: ContinueItem
+    let actions: TVRowActions
+
+    var body: some View {
+        Button { actions.resume(item) } label: { Label(item.playLabel, systemImage: Symbol.play.name) }
+        if let target = item.watchTarget {
+            WatchToggleButton(watched: false) { await actions.setWatched(target, $0) }
+        }
+        if item.pageRoute != nil {
+            Button { actions.openPage(item) } label: { Label(item.pageLabel, systemImage: Symbol.info.name) }
+        }
+        if let remove = actions.removeFromContinue {
+            Button { Task { await remove(item) } } label: { Label(removeFromContinueLabel, systemImage: "minus.circle") }
+        }
+    }
+}
+
 /// The end of a row filled from every server.
 struct TVRowServers {
     /// "Still asking Den server…", a placeholder that takes no focus.
@@ -167,28 +188,18 @@ struct TVRowCards {
         .contextMenu { watchMenu(item) }
     }
 
+    /// A Continue watching card: the next episode's has no bar and plays from the start.
     func continueCard(_ item: ContinueItem, tag: CardTag? = nil, line: String? = nil) -> some View {
         Button { actions.resume(item) } label: {
             WideCard(title: item.title, line: line ?? item.remainingLine, imageURL: url(item.stillPath ?? item.backdropPath, .w780, on: item.server), seed: item.title) {
                 tag?.badge
-                TVProgressBar(progress: item.progress).pinned(.bottom, padding: 14)
+                if let progress = item.shownProgress { TVProgressBar(progress: progress).pinned(.bottom, padding: 14) }
             }
         }
         .buttonStyle(.borderless)
-        .accessibilityHint(resumesPlayingHint)
+        .accessibilityHint(item.playHint)
         .playPauseCard(.card(item)) { actions.resume(item) }
-        .contextMenu {
-            Button { actions.resume(item) } label: { Label("Resume", systemImage: Symbol.play.name) }
-            if let target = item.watchTarget {
-                WatchToggleButton(watched: false) { await actions.setWatched(target, $0) }
-            }
-            if item.pageRoute != nil {
-                Button { actions.openPage(item) } label: { Label(item.pageLabel, systemImage: Symbol.info.name) }
-            }
-            if let remove = actions.removeFromContinue {
-                Button { Task { await remove(item) } } label: { Label(removeFromContinueLabel, systemImage: "minus.circle") }
-            }
-        }
+        .contextMenu { TVContinueMenu(item: item, actions: actions) }
     }
 
     func episodeCard(_ episode: EpisodeCard, tag: CardTag? = nil, line: String? = nil) -> some View {

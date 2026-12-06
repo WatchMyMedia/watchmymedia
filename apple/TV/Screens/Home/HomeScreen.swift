@@ -506,21 +506,11 @@ private struct HomeLeadScreen: View {
             Button { model.resume(item) } label: { label }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(words.accessibilityLabel)
-                .accessibilityHint(resumesPlayingHint)
+                .accessibilityHint(item.playHint)
                 .accessibilityIdentifier("homeLeadCard")
                 .playPauseCard(.card(item)) { model.resume(item) }
-                .contextMenu {
-                    Button { model.resume(item) } label: { Label("Resume", systemImage: Symbol.play.name) }
-                    if let target = item.watchTarget {
-                        WatchToggleButton(watched: false) { await model.setWatched(target, $0) }
-                    }
-                    if item.pageRoute != nil {
-                        Button { model.openPage(of: item) } label: { Label(item.pageLabel, systemImage: Symbol.info.name) }
-                    }
-                    if model.canRemoveFromContinueWatching {
-                        Button { Task { await model.removeFromContinueWatching(item) } } label: { Label(removeFromContinueLabel, systemImage: "minus.circle") }
-                    }
-                }
+                // Play first for the next episode, Resume for one partway through.
+                .contextMenu { TVContinueMenu(item: item, actions: TVRowActions(model)) }
         case .pick(let hero):
             let play = hero.playRequest(episodes: model.state.value?.allEpisodes ?? [])
             Button { model.openHero() } label: { label }

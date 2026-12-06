@@ -10,6 +10,8 @@ struct RowActions {
     var playEpisode: (EpisodeCard) -> Void = { _ in }
     var resume: (ContinueItem) -> Void = { _ in }
     var openPage: (ContinueItem) -> Void = { _ in }
+    /// Remove from Continue watching, where the server offers it.
+    var removeFromContinue: ((ContinueItem) async -> Void)?
     var setWatched: (WatchTarget, Bool) async -> Void
     /// A row's See all, or nil when it has none here.
     var seeAll: (ScreenRow) -> RowSeeAll?
@@ -184,7 +186,9 @@ struct SeeAllCard: View {
 
 // MARK: Home's cards, wherever a row draws them
 
-/// A Continue watching card: resumes on a tap; Mark watched and the page on a long press.
+/// A Continue watching card: resumes on a tap, or plays the next episode
+/// from the start (no bar on that one); Mark watched, the page and Remove
+/// from Continue watching on a long press.
 struct ContinueCard: View {
     let item: ContinueItem
     let actions: RowActions
@@ -196,17 +200,18 @@ struct ContinueCard: View {
         Button { actions.resume(item) } label: {
             WideCard(title: item.title, subtitle: [item.remainingLine, actions.serverLine(item, item.server)].compactMap { $0 }.joined(separator: " · "),
                      imageURL: services.library.imageURL(item.stillPath ?? item.backdropPath, size: .w780, on: item.server), seed: item.title, width: width, leading: leading) {
-                ProgressStrip(progress: item.progress).pinned(.bottom, padding: 0)
+                if let progress = item.shownProgress { ProgressStrip(progress: progress).pinned(.bottom, padding: 0) }
             }
         }
         .buttonStyle(CardButtonStyle())
-        .accessibilityHint(resumesPlayingHint)
+        .accessibilityHint(item.playHint)
         .contextMenu { ContinueWatchingMenu(item: item, actions: actions) }
     }
 }
 
 /// Continue watching's long press, the one menu for every card of it: Mark
-/// watched, and the title's page.
+/// watched, the title's page, and Remove from Continue watching where the
+/// server offers it.
 struct ContinueWatchingMenu: View {
     let item: ContinueItem
     let actions: RowActions
@@ -217,6 +222,10 @@ struct ContinueWatchingMenu: View {
         }
         if item.pageRoute != nil {
             Button { actions.openPage(item) } label: { Label(item.pageLabel, symbol: .info) }
+        }
+        if let remove = actions.removeFromContinue, item.watchID != nil {
+            Button(role: .destructive) { Task { await remove(item) } } label: { Label(removeFromContinueLabel, systemImage: "minus.circle") }
+                .accessibilityIdentifier("continue-remove")
         }
     }
 }

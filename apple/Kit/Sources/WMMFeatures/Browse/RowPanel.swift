@@ -176,16 +176,19 @@ extension RowPanel {
         server = episode.server
     }
 
-    /// A Continue watching item, when its row is not the first.
+    /// A Continue watching item, when its row is not the first: "Continue
+    /// watching · 23 min left" and Resume, or for the next episode "Continue
+    /// watching · Next · 51 min" and Play.
     public init(row: ScreenRow, continuing item: ContinueItem) {
-        var buttons = [Button("Resume", .resume(item))]
+        var buttons = [Button(item.playLabel, .resume(item))]
         if item.pageRoute != nil { buttons.append(Button(item.pageLabel, .openPage(item))) }
+        let how = item.nextWord.map { [$0, item.lengthLine].compactMap { $0 }.joined(separator: " · ") } ?? formatRemaining(ms: item.remainingMs)
         self.init(
-            kicker: "\(row.heading.title) · \(formatRemaining(ms: item.remainingMs))",
+            kicker: "\(row.heading.title) · \(how)",
             title: item.title,
             facts: item.subtitle.map { $0.components(separatedBy: " · ") } ?? [],
             picturePath: item.stillPath ?? item.backdropPath, seed: item.title,
-            opens: "resumes", buttons: buttons
+            opens: item.next ? "plays from the start" : "resumes", buttons: buttons
         )
         server = item.server
     }

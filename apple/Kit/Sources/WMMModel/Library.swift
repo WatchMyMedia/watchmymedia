@@ -210,9 +210,15 @@ public struct ContinueItem: Hashable, Sendable, Identifiable {
     public var overview: String?
     /// The server the card is on when it isn't the one in use: Resume plays from there.
     public var server: String?
+    /// The next episode of a show the person is watching, never started:
+    /// it plays from the start, `positionMs` is 0 and `durationMs` its
+    /// length. From servers at ``ServerFeatures/nextUp``, asked with nextUp=true.
+    public var next: Bool
+    /// The next episode arrived in the last week and isn't watched (Home's New).
+    public var isNew: Bool
 
     public init(kind: WatchKind, title: String, subtitle: String? = nil, posterPath: String? = nil, backdropPath: String? = nil, stillPath: String? = nil, fileID: Int, movieID: Int? = nil, showID: Int? = nil, episodeID: Int? = nil, season: Int? = nil, episode: Int? = nil, positionMs: Int, durationMs: Int,
-                tmdbID: Int? = nil, updatedAt: Date? = nil, contentRating: String? = nil, overview: String? = nil) {
+                tmdbID: Int? = nil, updatedAt: Date? = nil, contentRating: String? = nil, overview: String? = nil, next: Bool = false, isNew: Bool = false) {
         self.kind = kind
         self.title = title
         self.subtitle = subtitle
@@ -231,11 +237,15 @@ public struct ContinueItem: Hashable, Sendable, Identifiable {
         self.updatedAt = updatedAt
         self.contentRating = contentRating
         self.overview = overview
+        self.next = next
+        self.isNew = isNew
     }
 
     /// Its file and, for another server's, that server: two servers' file ids can be equal.
     public var id: String { server.map { "\($0)/\(fileID)" } ?? String(fileID) }
     public var progress: Double { durationMs > 0 ? min(max(Double(positionMs) / Double(durationMs), 0), 1) : 0 }
+    /// The bar a card draws: nil on the next episode, which has none.
+    public var shownProgress: Double? { next ? nil : progress }
     public var remainingMs: Int { max(durationMs - positionMs, 0) }
 }
 

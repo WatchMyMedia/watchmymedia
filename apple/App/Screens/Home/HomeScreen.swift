@@ -17,7 +17,7 @@ struct HomeScreen: View {
 
     var body: some View {
         HomeView(model: HomeModel(library: services.library, auth: services.auth, navigator: navigator, rows: services.rows, servers: services.servers,
-                                  oneCard: OneCardContext(services: services, choices: CopyChoices())))
+                                  oneCard: OneCardContext(services: services, choices: CopyChoices()), undoesRemoval: true))
     }
 }
 
@@ -86,6 +86,11 @@ private struct HomeView: View {
         .navigationBarTitleDisplayMode(screensShown ? .inline : .large)
         .toolbar { avatar }
         .task { await model.run() }
+        // "Removed from Continue watching" with Undo.
+        .overlay {
+            UndoBanner(shown: model.removal.map { UndoBanner.Shown(id: $0.id, text: $0.text, systemImage: "minus.circle") },
+                       identifier: "continue") { await model.undoRemoval() }
+        }
         .messageToast($model.message)
         .noticeAlert($model.notice)
         .inAppSafari(url: $setupPage)
@@ -488,6 +493,7 @@ private struct HomeView: View {
             playEpisode: { model.play($0) },
             resume: { model.resume($0) },
             openPage: { model.openPage(of: $0) },
+            removeFromContinue: model.canRemoveFromContinueWatching ? { await model.removeFromContinueWatching($0) } : nil,
             setWatched: { await model.setWatched($0, $1) },
             seeAll: { row in
                 guard let link = row.seeAll, let words = model.seeAll(row) else { return nil }
@@ -534,7 +540,7 @@ private struct HomeView: View {
                     HStack(spacing: narrow ? 12 : 14) {
                         Artwork(url: services.library.imageURL(item.stillPath ?? item.backdropPath, size: .w300, on: item.server), seed: item.title)
                             .frame(width: narrow ? 112 : 128, height: narrow ? 63 : 72)
-                            .overlay(alignment: .bottom) { ProgressStrip(progress: item.progress) }
+                            .overlay(alignment: .bottom) { if let progress = item.shownProgress { ProgressStrip(progress: progress) } }
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.title).scaledFont(15, weight: .semibold).foregroundStyle(Palette.text).lineLimit(1)
@@ -544,7 +550,7 @@ private struct HomeView: View {
                     }
                 }
                 .buttonStyle(CardButtonStyle())
-                .accessibilityHint(resumesPlayingHint)
+                .accessibilityHint(item.playHint)
                 .contextMenu { ContinueWatchingMenu(item: item, actions: rowActions) }
             }
             Spacer(minLength: 0)
