@@ -93,11 +93,14 @@ class LiveWatching(
 
     /**
      * Last channel from [channels], as On now's first entry and the Last key
-     * offer it: none while it is the channel playing, or no longer listed.
+     * offer it: none while it is the channel on screen or tuning, or once it
+     * is no longer listed. During a change, and after one failed, it is the
+     * channel being left: the way back, which picking stays on.
      */
     fun lastChannel(channels: List<LiveChannel>): LiveChannel? {
         val id = last.value ?: return null
-        if (id == watching()?.id) return null
+        val state = held.value?.state?.value
+        if (state != null && id == state.target?.channel?.id && state.status in ON) return null
         return channels.firstOrNull { it.id == id }
     }
 

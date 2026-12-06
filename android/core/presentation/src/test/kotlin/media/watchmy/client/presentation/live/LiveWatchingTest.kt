@@ -117,6 +117,7 @@ class LiveWatchingTest {
         m.watching.watch(bake)
         runCurrent()
         assertEquals("while it tunes, the channel left is Last channel", news.id, m.watching.lastChannelId.value)
+        assertEquals("and On now offers it, as the way back", news, m.watching.lastChannel(channels))
         assertEquals(news, m.watching.watching())
         m.watching.stay()
         runCurrent()
@@ -169,7 +170,8 @@ class LiveWatchingTest {
         val failed = m.watching.controller().state.value
         assertEquals(PlayerStatus.Error, failed.status)
         assertEquals(news, failed.change?.from)
-        m.watching.watch(news)
+        assertEquals(news, m.watching.lastChannel(channels))
+        assertTrue(m.watching.watchLast(channels))
         runCurrent()
         assertEquals(news, m.watching.controller().state.value.target?.channel)
         assertEquals(PlayerStatus.Playing, m.watching.controller().state.value.status)
