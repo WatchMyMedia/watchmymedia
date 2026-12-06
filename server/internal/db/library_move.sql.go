@@ -186,6 +186,26 @@ func (q *Queries) DeleteHistoryItem(ctx context.Context, id int64) error {
 	return err
 }
 
+const foldContinueHiddenShows = `-- name: FoldContinueHiddenShows :exec
+INSERT INTO continue_hidden_shows (user_id, show_id, hidden_at)
+SELECT h.user_id, ?1, h.hidden_at FROM continue_hidden_shows h WHERE h.show_id = ?2
+ON CONFLICT (user_id, show_id) DO UPDATE SET hidden_at = excluded.hidden_at
+WHERE excluded.hidden_at > continue_hidden_shows.hidden_at
+`
+
+type FoldContinueHiddenShowsParams struct {
+	ToID   int64 `json:"to_id"`
+	FromID int64 `json:"from_id"`
+}
+
+// A show someone took off Continue watching stays off once folded into the
+// show kept; where they took both off, the later removal stays. The moving
+// show's rows go with it when it is deleted.
+func (q *Queries) FoldContinueHiddenShows(ctx context.Context, arg FoldContinueHiddenShowsParams) error {
+	_, err := q.db.ExecContext(ctx, foldContinueHiddenShows, arg.ToID, arg.FromID)
+	return err
+}
+
 const foldEpisodeArrivals = `-- name: FoldEpisodeArrivals :exec
 UPDATE episode_arrivals SET episode_id = ?1 WHERE episode_id = ?2
 `

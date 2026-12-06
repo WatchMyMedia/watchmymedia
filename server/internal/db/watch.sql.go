@@ -165,6 +165,35 @@ func (q *Queries) ClaimWatchGuardAt(ctx context.Context, arg ClaimWatchGuardAtPa
 	return err
 }
 
+const clearHiddenShowsForEpisodes = `-- name: ClearHiddenShowsForEpisodes :exec
+DELETE FROM continue_hidden_shows
+WHERE user_id = ?1
+  AND show_id IN (SELECT e.show_id FROM episodes e WHERE e.id IN (/*SLICE:episode_ids*/?))
+`
+
+type ClearHiddenShowsForEpisodesParams struct {
+	UserID     int64   `json:"user_id"`
+	EpisodeIds []int64 `json:"episode_ids"`
+}
+
+// A play here of one of a show's episodes, or a watched mark on one, its
+// season or the show, puts the show back on Continue watching.
+func (q *Queries) ClearHiddenShowsForEpisodes(ctx context.Context, arg ClearHiddenShowsForEpisodesParams) error {
+	query := clearHiddenShowsForEpisodes
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.UserID)
+	if len(arg.EpisodeIds) > 0 {
+		for _, v := range arg.EpisodeIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:episode_ids*/?", strings.Repeat(",?", len(arg.EpisodeIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:episode_ids*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
 const deleteWatchGuardsForItem = `-- name: DeleteWatchGuardsForItem :exec
 DELETE FROM watch_guards WHERE item_type = ? AND item_id = ?
 `
@@ -297,6 +326,40 @@ func (q *Queries) HideFromContinueWatching(ctx context.Context, arg HideFromCont
 		arg.ItemType,
 		arg.ItemID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const hideShowFromContinueWatching = `-- name: HideShowFromContinueWatching :execrows
+INSERT INTO continue_hidden_shows (user_id, show_id, hidden_at)
+SELECT ?1, e.show_id, ?2
+FROM episodes e
+CROSS JOIN seasons se ON se.id = e.season_id
+WHERE e.id = ?3 AND se.number > 0
+  AND NOT EXISTS (SELECT 1 FROM watch_state w
+      WHERE w.user_id = ?1 AND w.item_type = 'episode' AND w.item_id = e.id
+        AND (w.position_ms > 0 OR w.completed = 1))
+  AND EXISTS (SELECT 1 FROM seasons ps
+      CROSS JOIN episodes pe ON pe.season_id = ps.id
+      CROSS JOIN watch_state pw ON pw.user_id = ?1 AND pw.item_type = 'episode' AND pw.item_id = pe.id
+      WHERE ps.show_id = e.show_id AND ps.number > 0 AND pw.completed = 1
+        AND (ps.number < se.number OR (ps.number = se.number AND pe.number < e.number)))
+ON CONFLICT (user_id, show_id) DO NOTHING
+`
+
+type HideShowFromContinueWatchingParams struct {
+	UserID    int64  `json:"user_id"`
+	HiddenAt  string `json:"hidden_at"`
+	EpisodeID int64  `json:"episode_id"`
+}
+
+// Takes a show off the person's Continue watching while it offers its next
+// episode, one they haven't started, outside Specials, after an episode of
+// the show they have finished. Nothing changes for any other episode.
+func (q *Queries) HideShowFromContinueWatching(ctx context.Context, arg HideShowFromContinueWatchingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, hideShowFromContinueWatching, arg.UserID, arg.HiddenAt, arg.EpisodeID)
 	if err != nil {
 		return 0, err
 	}
@@ -523,6 +586,161 @@ func (q *Queries) ListItemWatchUsers(ctx context.Context, arg ListItemWatchUsers
 			return nil, err
 		}
 		items = append(items, user_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNextEpisodes = `-- name: ListNextEpisodes :many
+WITH watched AS (
+    SELECT e.show_id, MAX(w.updated_at) AS finished_at
+    FROM watch_state w INDEXED BY watch_state_user_updated_idx
+    CROSS JOIN episodes e ON e.id = w.item_id
+    CROSS JOIN seasons se ON se.id = e.season_id
+    WHERE w.user_id = ?1 AND w.updated_at >= ?2
+      AND w.item_type = 'episode' AND w.completed = 1 AND se.number > 0
+      AND NOT EXISTS (SELECT 1 FROM watch_guards g
+          WHERE g.user_id = w.user_id AND g.item_type = 'episode' AND g.item_id = w.item_id AND g.owner = 'import')
+    GROUP BY e.show_id
+    UNION ALL
+    SELECT s.id, ''
+    FROM episode_arrivals a INDEXED BY episode_arrivals_premiere_idx
+    CROSS JOIN shows s ON s.tmdb_id = a.tmdb_id
+    WHERE a.arrived_at >= ?2 AND a.quiet = 0 AND a.number = 1 AND a.season > 1
+),
+furthest AS (
+    SELECT watched.show_id, MAX(watched.finished_at) AS finished_at,
+        (SELECT se.number * 100000 + e.number
+         FROM seasons se
+         CROSS JOIN episodes e ON e.season_id = se.id
+         CROSS JOIN watch_state w ON w.user_id = ?1 AND w.item_type = 'episode' AND w.item_id = e.id
+         WHERE se.show_id = watched.show_id AND se.number > 0 AND w.completed = 1
+         ORDER BY se.number DESC, e.number DESC
+         LIMIT 1) AS position
+    FROM watched
+    GROUP BY watched.show_id
+),
+nexts AS (
+    SELECT f.show_id, f.finished_at,
+        (SELECT e.id
+         FROM seasons se
+         CROSS JOIN episodes e ON e.season_id = se.id
+         WHERE se.show_id = f.show_id AND se.number >= f.position / 100000
+           AND se.number * 100000 + e.number > f.position
+           AND EXISTS (SELECT 1 FROM episode_files ef CROSS JOIN media_files mf ON mf.id = ef.media_file_id
+               WHERE ef.episode_id = e.id AND mf.status = 'present')
+           AND (CAST(?3 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+               WHERE v.user_id = CAST(?3 AS INTEGER) AND v.kind = 'episode' AND v.item_id = e.id))
+         ORDER BY se.number, e.number
+         LIMIT 1) AS episode_id
+    FROM furthest f
+)
+SELECT CAST(n.show_id AS INTEGER) AS show_id, CAST(n.finished_at AS TEXT) AS finished_at,
+    e.id AS episode_id, e.number AS episode_number, e.title AS episode_title, e.still_path AS episode_still_path,
+    e.overview AS episode_overview, e.runtime_min AS episode_runtime_min, se.number AS season_number,
+    s.title AS show_title, s.poster_path AS show_poster_path, s.backdrop_path AS show_backdrop_path,
+    s.content_rating AS show_content_rating, s.tmdb_id AS show_tmdb_id,
+    f.id AS file_id, f.duration_ms AS file_duration_ms, f.added_at AS file_added_at,
+    CAST(COALESCE(a.arrived_at, '') AS TEXT) AS arrived_at
+FROM nexts n
+CROSS JOIN episodes e ON e.id = n.episode_id
+CROSS JOIN seasons se ON se.id = e.season_id
+CROSS JOIN shows s ON s.id = n.show_id
+CROSS JOIN media_files f ON f.id = (SELECT MAX(ef.media_file_id) FROM episode_files ef
+    CROSS JOIN media_files mf ON mf.id = ef.media_file_id
+    WHERE ef.episode_id = e.id AND mf.status = 'present')
+LEFT JOIN episode_arrivals a ON a.tmdb_id = s.tmdb_id AND a.season = se.number AND a.number = e.number AND a.quiet = 0
+WHERE NOT EXISTS (SELECT 1 FROM continue_hidden_shows h WHERE h.user_id = ?1 AND h.show_id = n.show_id)
+  AND NOT EXISTS (SELECT 1 FROM watch_state w
+      WHERE w.user_id = ?1 AND w.item_type = 'episode' AND w.item_id = e.id AND w.position_ms > 0)
+  AND (n.finished_at >= CAST(?2 AS TEXT) OR (e.number = 1 AND a.arrived_at >= ?2))
+`
+
+type ListNextEpisodesParams struct {
+	UserID int64  `json:"user_id"`
+	Since  string `json:"since"`
+	Viewer int64  `json:"viewer"`
+}
+
+type ListNextEpisodesRow struct {
+	ShowID            int64   `json:"show_id"`
+	FinishedAt        string  `json:"finished_at"`
+	EpisodeID         int64   `json:"episode_id"`
+	EpisodeNumber     int64   `json:"episode_number"`
+	EpisodeTitle      string  `json:"episode_title"`
+	EpisodeStillPath  *string `json:"episode_still_path"`
+	EpisodeOverview   string  `json:"episode_overview"`
+	EpisodeRuntimeMin *int64  `json:"episode_runtime_min"`
+	SeasonNumber      int64   `json:"season_number"`
+	ShowTitle         string  `json:"show_title"`
+	ShowPosterPath    *string `json:"show_poster_path"`
+	ShowBackdropPath  *string `json:"show_backdrop_path"`
+	ShowContentRating *string `json:"show_content_rating"`
+	ShowTmdbID        int64   `json:"show_tmdb_id"`
+	FileID            int64   `json:"file_id"`
+	FileDurationMs    *int64  `json:"file_duration_ms"`
+	FileAddedAt       string  `json:"file_added_at"`
+	ArrivedAt         string  `json:"arrived_at"`
+}
+
+// Continue watching's next episodes, for an app that asks for them: for
+// each show the person is watching, the first episode after the furthest
+// one they have finished (the highest season, then episode, outside
+// Specials) that has a present file they can see, the episode the show
+// page's Play next names (NextUnwatchedEpisode). A show is being watched
+// while their last finish of one of its episodes here, a play or a mark
+// (an import says what was watched, not when), is since the window's
+// start; and a new season's first episode is offered from its announced
+// arrival since then, however long ago they finished the season before.
+// Left out: a show they took off the row, and an episode they have
+// started, which is a Resume card or one they took off. The window bounds
+// the work: the recent finishes are read newest first by
+// watch_state_user_updated_idx and the premieres by their own index, and
+// each show's seasons and episodes are walked in order, back from its end
+// to the furthest finish and on from there to the next episode, rather
+// than every episode read. viewer is a person with limits, whose episodes
+// are probed so one they can't see is skipped as a missing one is, or 0.
+// Unordered: the caller places each by finished_at and arrived_at.
+// Grouped, so each show's furthest finish is worked out once, not again
+// for every episode the next one's walk reads. A show with no finish (a
+// premiere of one never watched) has none, and so no next episode.
+func (q *Queries) ListNextEpisodes(ctx context.Context, arg ListNextEpisodesParams) ([]ListNextEpisodesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNextEpisodes, arg.UserID, arg.Since, arg.Viewer)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNextEpisodesRow{}
+	for rows.Next() {
+		var i ListNextEpisodesRow
+		if err := rows.Scan(
+			&i.ShowID,
+			&i.FinishedAt,
+			&i.EpisodeID,
+			&i.EpisodeNumber,
+			&i.EpisodeTitle,
+			&i.EpisodeStillPath,
+			&i.EpisodeOverview,
+			&i.EpisodeRuntimeMin,
+			&i.SeasonNumber,
+			&i.ShowTitle,
+			&i.ShowPosterPath,
+			&i.ShowBackdropPath,
+			&i.ShowContentRating,
+			&i.ShowTmdbID,
+			&i.FileID,
+			&i.FileDurationMs,
+			&i.FileAddedAt,
+			&i.ArrivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -929,10 +1147,17 @@ JOIN (
 ) cur ON cur.show_id = e.show_id
 WHERE (se.number > cur.season_number OR (se.number = cur.season_number AND e.number > cur.episode_number))
   AND (cur.season_number > 0 OR se.number = 0)
+  AND (CAST(?2 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+      WHERE v.user_id = CAST(?2 AS INTEGER) AND v.kind = 'episode' AND v.item_id = e.id))
 GROUP BY e.id
 ORDER BY se.number, e.number
 LIMIT 1
 `
+
+type NextEpisodeAfterFileParams struct {
+	FileID int64 `json:"file_id"`
+	Viewer int64 `json:"viewer"`
+}
 
 type NextEpisodeAfterFileRow struct {
 	EpisodeID     int64       `json:"episode_id"`
@@ -950,9 +1175,11 @@ type NextEpisodeAfterFileRow struct {
 
 // The episode after a file's last episode in season order that has a file on
 // disk. Specials (season 0) lead only to the next special, and regular
-// episodes never lead to specials.
-func (q *Queries) NextEpisodeAfterFile(ctx context.Context, fileID int64) (NextEpisodeAfterFileRow, error) {
-	row := q.db.QueryRowContext(ctx, nextEpisodeAfterFile, fileID)
+// episodes never lead to specials. viewer is a person with limits, whose
+// episodes are probed so one they can't see is skipped as a missing one
+// is, or 0.
+func (q *Queries) NextEpisodeAfterFile(ctx context.Context, arg NextEpisodeAfterFileParams) (NextEpisodeAfterFileRow, error) {
+	row := q.db.QueryRowContext(ctx, nextEpisodeAfterFile, arg.FileID, arg.Viewer)
 	var i NextEpisodeAfterFileRow
 	err := row.Scan(
 		&i.EpisodeID,
@@ -983,6 +1210,8 @@ WITH eps AS (
     JOIN media_files f ON f.id = ef.media_file_id AND f.status = 'present'
     LEFT JOIN watch_state w ON w.item_type = 'episode' AND w.item_id = e.id AND w.user_id = ?1
     WHERE e.show_id = ?2 AND se.number > 0
+      AND (CAST(?3 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
+          WHERE v.user_id = CAST(?3 AS INTEGER) AND v.kind = 'episode' AND v.item_id = e.id))
     GROUP BY e.id
 ),
 last_done AS (
@@ -992,7 +1221,7 @@ last_done AS (
     CROSS JOIN watch_state w ON w.user_id = ?1 AND w.item_type = 'episode' AND w.item_id = e.id
     JOIN seasons se ON se.id = e.season_id
     WHERE e.show_id = ?2 AND w.completed = 1 AND se.number > 0
-    ORDER BY w.updated_at DESC, se.number DESC, e.number DESC
+    ORDER BY se.number DESC, e.number DESC
     LIMIT 1
 )
 SELECT eps.episode_id, eps.episode_number, eps.title, eps.season_number, eps.file_id
@@ -1013,6 +1242,7 @@ LIMIT 1
 type NextUnwatchedEpisodeParams struct {
 	UserID int64 `json:"user_id"`
 	ShowID int64 `json:"show_id"`
+	Viewer int64 `json:"viewer"`
 }
 
 type NextUnwatchedEpisodeRow struct {
@@ -1023,12 +1253,16 @@ type NextUnwatchedEpisodeRow struct {
 	FileID        interface{} `json:"file_id"`
 }
 
-// A show's up-next episode for one person, among episodes
-// with a present file outside Specials: the one in progress that was played most recently;
-// else the first unfinished one after the most recently finished episode (ties, as when a
-// whole season is marked at once, go to the latest in order); else the first unfinished one.
+// A show's up-next episode for one person, among episodes with a present
+// file outside Specials that they can see: the one in progress that was
+// played most recently; else the first one after the furthest they have
+// finished (the highest season, then episode), the episode Continue
+// watching offers (ListNextEpisodes), so an episode they skipped is not
+// offered and a rewatch doesn't pull it back; else the first unfinished
+// one. viewer is a person with limits, whose episodes are probed so one
+// they can't see is skipped as a missing one is, or 0.
 func (q *Queries) NextUnwatchedEpisode(ctx context.Context, arg NextUnwatchedEpisodeParams) (NextUnwatchedEpisodeRow, error) {
-	row := q.db.QueryRowContext(ctx, nextUnwatchedEpisode, arg.UserID, arg.ShowID)
+	row := q.db.QueryRowContext(ctx, nextUnwatchedEpisode, arg.UserID, arg.ShowID, arg.Viewer)
 	var i NextUnwatchedEpisodeRow
 	err := row.Scan(
 		&i.EpisodeID,
@@ -1109,6 +1343,26 @@ type UnhideFromContinueWatchingParams struct {
 // Puts an item the person took off Continue watching back on it.
 func (q *Queries) UnhideFromContinueWatching(ctx context.Context, arg UnhideFromContinueWatchingParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, unhideFromContinueWatching, arg.UserID, arg.ItemType, arg.ItemID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const unhideShowFromContinueWatching = `-- name: UnhideShowFromContinueWatching :execrows
+DELETE FROM continue_hidden_shows
+WHERE user_id = ?1 AND show_id = (SELECT e.show_id FROM episodes e WHERE e.id = ?2)
+`
+
+type UnhideShowFromContinueWatchingParams struct {
+	UserID    int64 `json:"user_id"`
+	EpisodeID int64 `json:"episode_id"`
+}
+
+// Puts back a show the person took off Continue watching at one of its
+// episodes.
+func (q *Queries) UnhideShowFromContinueWatching(ctx context.Context, arg UnhideShowFromContinueWatchingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unhideShowFromContinueWatching, arg.UserID, arg.EpisodeID)
 	if err != nil {
 		return 0, err
 	}

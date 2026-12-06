@@ -520,6 +520,7 @@ func TestMoveFoldsSortTitles(t *testing.T) {
 func TestMoveKnowsEveryColumnThatNamesATitle(t *testing.T) {
 	w := newWorld(t)
 	handled := map[string]string{
+		"continue_hidden_shows.show_id": "FoldContinueHiddenShows",
 		"episode_arrivals.episode_id":   "FoldEpisodeArrivals",
 		"episode_files.episode_id":      "FoldEpisodeFiles; the rest go with the episode",
 		"episodes.season_id":            "MoveEpisodeToSeason",
