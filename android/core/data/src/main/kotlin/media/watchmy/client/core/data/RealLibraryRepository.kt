@@ -37,6 +37,8 @@ import media.watchmy.client.model.SeasonDetail
 import media.watchmy.client.model.ShowDetail
 import media.watchmy.client.model.SignedOutException
 import media.watchmy.client.model.episodeCode
+import media.watchmy.client.model.episodeCodeTitle
+import media.watchmy.client.model.ownEpisodeTitle
 
 internal class RealLibraryRepository(
     private val store: LocalStore,
@@ -316,7 +318,7 @@ internal class RealLibraryRepository(
                 return PlayRequest(
                     fileId,
                     title = detail.showTitle,
-                    subtitle = "${episodeCode(episode.season, episode.number)} · ${episode.title}",
+                    subtitle = episodeCodeTitle(episode.season, episode.number, episode.title),
                     backdropPath = detail.showBackdropPath ?: episode.stillPath,
                     episodeContext = media.watchmy.client.model.EpisodeContext(showId, episode.season),
                 )
@@ -327,8 +329,9 @@ internal class RealLibraryRepository(
         val season = guess.season?.toInt()
         if (guess.kind != Guess.Kind.episode || season == null) return PlayRequest(fileId, title = title)
         findEpisode(fileId, guess.title, season)?.let { return it }
-        val code = guess.episodes?.firstOrNull()?.let { episodeCode(season, it.toInt()) }
-        val subtitle = listOfNotNull(code, guess.episodeTitle?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null }
+        val number = guess.episodes?.firstOrNull()?.toInt()
+        val code = number?.let { episodeCode(season, it) }
+        val subtitle = listOfNotNull(code, ownEpisodeTitle(guess.episodeTitle, number).ifEmpty { null }).joinToString(" · ").ifEmpty { null }
         return PlayRequest(fileId, title = title, subtitle = subtitle)
     }
 
@@ -361,7 +364,7 @@ internal class RealLibraryRepository(
             return PlayRequest(
                 fileId,
                 title = detail.showTitle,
-                subtitle = "${episodeCode(episode.season, episode.number)} · ${episode.title}",
+                subtitle = episodeCodeTitle(episode.season, episode.number, episode.title),
                 backdropPath = show.backdropPath ?: episode.stillPath,
                 episodeContext = media.watchmy.client.model.EpisodeContext(show.id, episode.season),
             )

@@ -22,7 +22,7 @@ import media.watchmy.client.model.SeasonDetail
 import media.watchmy.client.model.SeasonSummary
 import media.watchmy.client.model.ShowDetail
 import media.watchmy.client.model.WatchProgress
-import media.watchmy.client.model.episodeCode
+import media.watchmy.client.model.episodeCodeTitle
 
 /**
  * One fake server's library. Each fake server has its own, with its own
@@ -261,7 +261,7 @@ object FakeCabin {
         override fun playRequest(fileId: Long): PlayRequest {
             FakeCabin.movies.firstOrNull { fileId == 7000 + it.id }?.let { return PlayRequest(fileId, title = it.title, subtitle = it.year?.toString()) }
             episodeOf(fileId)?.let { (show, season, ep) ->
-                return PlayRequest(fileId, title = show.title, subtitle = "${episodeCode(season, ep.number)} · ${ep.title}", episodeContext = EpisodeContext(show.id, season))
+                return PlayRequest(fileId, title = show.title, subtitle = episodeCodeTitle(season, ep.number, ep.title), episodeContext = EpisodeContext(show.id, season))
             }
             return PlayRequest(fileId, title = "")
         }

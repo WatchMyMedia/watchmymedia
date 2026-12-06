@@ -14,6 +14,7 @@ import media.watchmy.client.model.SeasonDetail
 import media.watchmy.client.model.SeasonSummary
 import media.watchmy.client.model.attempt
 import media.watchmy.client.model.episodeCode
+import media.watchmy.client.model.episodeCodeTitle
 import media.watchmy.client.model.errorMessage
 import media.watchmy.client.model.inTabOrder
 import media.watchmy.client.presentation.Latest
@@ -114,7 +115,7 @@ class PlayerEpisodesViewModel(private val library: LibraryRepository) : ViewMode
         return PlayRequest(
             fileId = version.fileId,
             title = s.showTitle,
-            subtitle = "${episodeCode(episode.season, episode.number)} · ${episode.title}",
+            subtitle = episodeCodeTitle(episode.season, episode.number, episode.title),
             backdropPath = season?.showBackdropPath ?: episode.stillPath ?: request?.backdropPath,
             episodeContext = EpisodeContext(context.showId, episode.season),
         )

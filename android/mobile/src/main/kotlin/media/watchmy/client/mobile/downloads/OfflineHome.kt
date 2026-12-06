@@ -51,6 +51,7 @@ import media.watchmy.client.model.OfflineItem
 import media.watchmy.client.model.PlayRequest
 import media.watchmy.client.model.episodeCode
 import media.watchmy.client.model.formatRemaining
+import media.watchmy.client.model.ownEpisodeTitle
 import media.watchmy.client.model.plural
 import media.watchmy.client.presentation.downloads.DownloadsViewModel
 import media.watchmy.client.ui.Inter
@@ -196,7 +197,7 @@ private fun ResumeCard(d: OfflineDownload, width: Dp, tablet: Boolean, onClick: 
     val item = d.item
     val left = formatRemaining(watch.durationMs - watch.positionMs)
     val subtitle = if (item.kind == OfflineItem.Kind.Episode && item.season != null && item.episode != null) {
-        listOfNotNull(episodeCode(item.season!!, item.episode!!), item.title.takeIf { tablet }, left).joinToString(" · ")
+        listOfNotNull(episodeCode(item.season!!, item.episode!!), ownEpisodeTitle(item.title, item.episode).takeIf { tablet && it.isNotEmpty() }, left).joinToString(" · ")
     } else {
         left
     }

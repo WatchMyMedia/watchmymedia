@@ -21,4 +21,12 @@ class DownloadWordingTest {
         assertEquals("512.0 of about 900 KB", progressBytes(512 * 1024, download(900 * 1024, true, 0)))
         assertEquals("An unknown size shows what has come", "12.6 MB", progressBytes((12.6 * mb).toLong(), download(0, true, 0)))
     }
+
+    @Test
+    fun `an episode is named by its code and title, the number once`() {
+        val keel = OfflineItem(OfflineItem.Kind.Episode, "Keel", season = 3, episode = 5)
+        assertEquals("S03 E05 · Keel", downloadTitle(keel))
+        assertEquals("S03 E05", downloadTitle(keel.copy(title = "Episode 5")))
+        assertEquals("Paper Moons", downloadTitle(OfflineItem(OfflineItem.Kind.Movie, "Paper Moons")))
+    }
 }

@@ -68,6 +68,7 @@ import media.watchmy.client.model.TrackTiming
 import media.watchmy.client.model.StreamProtocol
 import media.watchmy.client.model.SubtitleRequestMode
 import media.watchmy.client.model.SubtitleMode
+import media.watchmy.client.model.episodeCodeTitle
 import media.watchmy.client.model.requiresBurnIn
 import media.watchmy.client.model.SLOW_CONNECTION_NOTE
 import media.watchmy.client.model.automaticStepNote
@@ -81,7 +82,6 @@ import media.watchmy.client.model.SubtitleOption
 import media.watchmy.client.model.SubtitleSource
 import media.watchmy.client.model.UpNext
 import media.watchmy.client.model.UpNextPrompt
-import media.watchmy.client.model.episodeCode
 import kotlin.math.abs
 
 /**
@@ -1146,7 +1146,7 @@ class RealPlaybackController(
         }
         endViewing(PlayState.Stopped)
         _events.tryEmit(PlayerEvent.StartedNext(next.fileId))
-        begin(PlayRequest(next.fileId, null, next.showTitle, "${episodeCode(next.season, next.episode)} · ${next.title}", v.request.backdropPath))
+        begin(PlayRequest(next.fileId, null, next.showTitle, episodeCodeTitle(next.season, next.episode, next.title), v.request.backdropPath))
     }
 
     private fun autoAdvance(v: Viewing) {
@@ -1767,7 +1767,7 @@ class RealPlaybackController(
                 WatchNextEntry(
                     fileId = n.fileId,
                     title = n.showTitle,
-                    subtitle = "${episodeCode(n.season, n.episode)} · ${n.title}",
+                    subtitle = episodeCodeTitle(n.season, n.episode, n.title),
                     episode = true,
                     positionMs = 0,
                     durationMs = n.runtimeMs ?: 0,

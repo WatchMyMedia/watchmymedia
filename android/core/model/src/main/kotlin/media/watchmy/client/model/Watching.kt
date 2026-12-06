@@ -93,7 +93,7 @@ fun ContinueItem.playRequest(): PlayRequest = PlayRequest(
 
 /** Null when the episode is not on disk. */
 fun EpisodeCard.playRequest(): PlayRequest? = fileId?.let {
-    PlayRequest(fileId = it, title = showTitle, subtitle = "${episodeCode(season, episode)} · $title", backdropPath = showBackdropPath ?: stillPath, serverId = where.serverId)
+    PlayRequest(fileId = it, title = showTitle, subtitle = episodeCodeTitle(season, episode, title), backdropPath = showBackdropPath ?: stillPath, serverId = where.serverId)
 }
 
 /** Null when the hero has nothing to play. [episodes] names the episode when the hero is one. */
@@ -102,7 +102,7 @@ fun Hero.playRequest(episodes: List<EpisodeCard> = emptyList()): PlayRequest? = 
     PlayRequest(
         fileId = id,
         title = title,
-        subtitle = episode?.let { "${episodeCode(it.season, it.episode)} · ${it.title}" } ?: facts.takeIf { kind == Hero.Kind.Episode },
+        subtitle = episode?.let { episodeCodeTitle(it.season, it.episode, it.title) } ?: facts.takeIf { kind == Hero.Kind.Episode },
         backdropPath = backdropPath,
     )
 }
@@ -120,7 +120,7 @@ fun versionToPlay(versions: List<MediaVersion>, chosen: Long? = null, watch: Wat
 
 /** Plays this episode of [show]: its first version, or the file [fileId]; [startMs] null resumes. Null when it has no file. */
 fun EpisodeDetail.playRequest(show: ShowDetail, startMs: Long? = null, fileId: Long? = versions.firstOrNull()?.fileId): PlayRequest? =
-    fileId?.let { PlayRequest(it, startMs, show.title, "${episodeCode(season, number)} · $title", show.backdropPath ?: stillPath) }
+    fileId?.let { PlayRequest(it, startMs, show.title, episodeCodeTitle(season, number, title), show.backdropPath ?: stillPath) }
 
 /** Plays [version] (the first by default); [startMs] null resumes. Null when the movie has no file. */
 fun MovieDetail.playRequest(startMs: Long? = null, version: MediaVersion? = versions.firstOrNull()): PlayRequest? =
@@ -128,7 +128,7 @@ fun MovieDetail.playRequest(startMs: Long? = null, version: MediaVersion? = vers
 
 /** "Play next": the show's first unwatched episode on disk, resuming it. */
 fun ShowDetail.nextUpRequest(): PlayRequest? =
-    nextUp?.let { PlayRequest(it.fileId, title = title, subtitle = "${episodeCode(it.season, it.episode)} · ${it.title}", backdropPath = backdropPath) }
+    nextUp?.let { PlayRequest(it.fileId, title = title, subtitle = episodeCodeTitle(it.season, it.episode, it.title), backdropPath = backdropPath) }
 
 /** "ends 8:41 PM": when something [remainingMs] long ends if it plays from [nowMs], in [format]'s zone. */
 fun endsAt(remainingMs: Long, nowMs: Long, format: LiveClockFormat): String = "ends ${format.time(nowMs + remainingMs.coerceAtLeast(0L))}"
@@ -147,7 +147,7 @@ val EpisodeCard.codeBadge: String get() = String.format(Locale.ROOT, "S%02d · E
 
 /** "S03E07 The Long Dark · yesterday", under a Recently aired card. */
 fun EpisodeCard.airedLine(today: LocalDate = LocalDate.now()): String =
-    listOfNotNull("${episodeCode(season, episode).replace(" ", "")} $title", formatDay(airDate, today)).joinToString(" · ")
+    listOfNotNull(listOf(episodeCode(season, episode).replace(" ", ""), ownEpisodeTitle(title, episode)).filter { it.isNotEmpty() }.joinToString(" "), formatDay(airDate, today)).joinToString(" · ")
 
 /** "214 movies · 142 shows · 3,418 episodes · 18.4 TB · last scan 12 min ago". */
 fun HomeData.totalsLine(now: Long = System.currentTimeMillis()): String = listOfNotNull(

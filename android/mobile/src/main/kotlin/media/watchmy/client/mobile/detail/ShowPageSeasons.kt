@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.Dp
 import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.markSeasonButtonLabel
+import media.watchmy.client.model.numberedEpisodeTitle
 import media.watchmy.client.model.seasonCountLine
 import media.watchmy.client.model.nextToAir
 import media.watchmy.client.model.seasonWatchLine
@@ -227,7 +228,7 @@ private fun SeasonCard(ep: EpisodeDetail, url: String?, seed: String, current: B
             }
         }
         Text(
-            "${ep.number}. ${ep.title}",
+            numberedEpisodeTitle(ep.number, ep.title, ". "),
             style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = WmmColors.Text),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -58,8 +58,9 @@ fun missingEpisodesLabel(shown: Boolean): String = if (shown) "Hide missing epis
 /** "Harbor Lights · S03 E07", over the delete confirmation and the TV's More panel. */
 fun episodeKicker(showTitle: String, season: Int, episode: Int): String = "$showTitle · ${episodeCode(season, episode)}"
 
-/** "E06 Slack Water", for the previous and next links. */
-fun episodeShortTitle(ep: EpisodeDetail): String = String.format(Locale.ROOT, "E%02d", ep.number) + " " + ep.title
+/** "E06 Slack Water", for the previous and next links; "E06" while it has no title of its own. */
+fun episodeShortTitle(ep: EpisodeDetail): String =
+    listOf(String.format(Locale.ROOT, "E%02d", ep.number), ownEpisodeTitle(ep.title, ep.number)).filter { it.isNotEmpty() }.joinToString(" ")
 
 /** "3 seasons · All episodes", under the show card. */
 fun showCardLine(seasons: Int): String = "$seasons season${if (seasons == 1) "" else "s"} · All episodes"

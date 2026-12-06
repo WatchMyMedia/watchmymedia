@@ -1,6 +1,7 @@
 package media.watchmy.client.mobile.player
 
 import media.watchmy.client.model.EpisodeDetail
+import media.watchmy.client.model.episodeCodeTitle
 import media.watchmy.client.presentation.Load
 import media.watchmy.client.presentation.player.PlayerEpisodesViewModel
 import androidx.compose.foundation.background
@@ -29,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.PlayRequest
 import media.watchmy.client.model.PlayerUiState
-import media.watchmy.client.model.episodeCode
 import media.watchmy.client.model.tracks
 import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.WmmColors
@@ -122,7 +122,7 @@ private fun LazyListScope.episodeItems(
                         modifier = Modifier.size(if (small) 112.dp else 192.dp, if (small) 63.dp else 108.dp).clip(RoundedCornerShape(8.dp)),
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${episodeCode(episode.season, episode.number)} · ${episode.title}", style = PlayerType.Button, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(episodeCodeTitle(episode.season, episode.number, episode.title), style = PlayerType.Button, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(when {
                             playing -> "Now playing"
                             request == null -> if (!episode.aired) "Not yet aired" else "Not in library"

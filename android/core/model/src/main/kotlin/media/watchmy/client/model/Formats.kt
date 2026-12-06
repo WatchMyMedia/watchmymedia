@@ -10,6 +10,42 @@ import kotlin.math.roundToLong
 /** "S03 E07". */
 fun episodeCode(season: Int, episode: Int): String = String.format(Locale.ROOT, "S%02d E%02d", season, episode)
 
+// TMDB names an episode "Episode 3" until it has a title of its own. A line
+// that already gives the number would then say it twice ("S03 E03 ·
+// Episode 3"), so lines that put a title beside its number take it from here.
+private val NUMBERED = Regex("""episode\s+0*(\d+)""", RegexOption.IGNORE_CASE)
+
+/**
+ * The episode's own title: "" when it has none, or when it only says
+ * "Episode N" for its own [number]. "Episode 27" on S02 E03 stays, as it
+ * says something the number doesn't.
+ */
+fun ownEpisodeTitle(title: String?, number: Int?): String {
+    val t = title?.trim().orEmpty()
+    val n = NUMBERED.matchEntire(t)?.groupValues?.get(1)?.toIntOrNull()
+    return if (n != null && n == number) "" else t
+}
+
+/** "S03 E07 · The Long Dark"; "S03 E07" while the episode has no title of its own. */
+fun episodeCodeTitle(season: Int, episode: Int, title: String?): String =
+    listOf(episodeCode(season, episode), ownEpisodeTitle(title, episode)).filter { it.isNotEmpty() }.joinToString(" · ")
+
+/** "7. The Long Dark" with ". " as the [separator]; "Episode 7" while the episode has no title of its own. */
+fun numberedEpisodeTitle(number: Int, title: String?, separator: String): String =
+    ownEpisodeTitle(title, number).ifEmpty { null }?.let { "$number$separator$it" } ?: "Episode $number"
+
+/**
+ * A Continue watching subtitle, "S03E07 The Long Dark" as the server sends
+ * it, without the title when it only says "Episode N" for its own [episode]:
+ * "S03E03" for the server's "S03E03 Episode 3".
+ */
+fun continueSubtitle(subtitle: String?, episode: Int?): String? {
+    val code = subtitle?.let { LEADING_CODE.find(it) } ?: return subtitle
+    return if (ownEpisodeTitle(subtitle.substring(code.range.last + 1), episode).isEmpty()) code.groupValues[1] else subtitle
+}
+
+private val LEADING_CODE = Regex("""^\s*(S\d+\s*E\d+)\s*[·:–-]?\s*""", RegexOption.IGNORE_CASE)
+
 /** "1:02:03" or "52:10" for a player clock. */
 fun formatClock(ms: Long): String {
     val total = (ms.coerceAtLeast(0) / 1000)

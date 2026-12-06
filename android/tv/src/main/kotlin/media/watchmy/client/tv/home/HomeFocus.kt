@@ -41,12 +41,14 @@ import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
 import media.watchmy.client.model.BrowseItem
 import media.watchmy.client.model.episodeCode
+import media.watchmy.client.model.episodeCodeTitle
 import media.watchmy.client.model.formatDate
 import media.watchmy.client.model.formatDay
 import media.watchmy.client.model.formatDuration
 import media.watchmy.client.model.heading
 import media.watchmy.client.model.nextAt
 import media.watchmy.client.model.onAt
+import media.watchmy.client.model.ownEpisodeTitle
 import media.watchmy.client.model.plural
 import media.watchmy.client.model.episodesLeftLine
 import media.watchmy.client.model.nextEpisodeLine
@@ -131,7 +133,7 @@ internal fun continueFocus(c: ContinueItem, now: Long, format: LiveClockFormat):
     return HomeFocus(
         kicker = "Continue watching",
         title = c.title,
-        episode = if (code != null) listOfNotNull(code, episodeName(c.subtitle)).joinToString(" · ") else null,
+        episode = if (code != null) listOfNotNull(code, ownEpisodeTitle(episodeName(c.subtitle), c.episode).ifEmpty { null }).joinToString(" · ") else null,
         facts = listOfNotNull(
             HomeFact(timeLeft(c.remainingMs), HomeFact.Kind.Strong),
             HomeFact(endsAt(c.remainingMs, now, format)),
@@ -209,7 +211,7 @@ private fun ScreenRow.itemFocus(item: BrowseItem, index: Int, headingTitle: Stri
 private fun episodeFocus(e: EpisodeCard, headingTitle: String): HomeFocus = HomeFocus(
     kicker = listOfNotNull(if (e.isNew) "New episode" else headingTitle, formatDay(e.airDate)?.let { "aired $it" }).joinToString(" · "),
     title = e.showTitle,
-    episode = "${episodeCode(e.season, e.episode)} · ${e.title}",
+    episode = episodeCodeTitle(e.season, e.episode, e.title),
     facts = listOfNotNull(HomeFact("Not in your library").takeIf { !e.hasFile }),
     overview = e.overview,
     picturePath = e.stillPath ?: e.showBackdropPath,

@@ -66,6 +66,7 @@ import media.watchmy.client.mobile.components.PosterCard
 import media.watchmy.client.mobile.components.PressableCard
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.mobile.components.watchToggle
+import media.watchmy.client.model.episodeCodeTitle
 import media.watchmy.client.presentation.library.gridSubtitle
 import media.watchmy.client.mobile.requests.RequestSheet
 import media.watchmy.client.mobile.requests.RequestableRow
@@ -91,7 +92,6 @@ import media.watchmy.client.model.PlayRequest
 import media.watchmy.client.model.Requestable
 import media.watchmy.client.model.RequestableState
 import media.watchmy.client.model.besides
-import media.watchmy.client.model.episodeCode
 import media.watchmy.client.model.formatDay
 import media.watchmy.client.model.playRequest
 import media.watchmy.client.ui.Inter
@@ -427,7 +427,7 @@ private fun EpisodeRow(ep: EpisodeCard, imageUrl: String?, onClick: () -> Unit, 
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(ep.showTitle, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = WmmColors.Text), maxLines = 1)
-                Text("${episodeCode(ep.season, ep.episode)} · ${ep.title}", style = TextStyle(fontFamily = Inter, fontSize = 12.sp, color = WmmColors.TextSoft), maxLines = 1)
+                Text(episodeCodeTitle(ep.season, ep.episode, ep.title), style = TextStyle(fontFamily = Inter, fontSize = 12.sp, color = WmmColors.TextSoft), maxLines = 1)
                 val line = listOfNotNull(formatDay(ep.airDate)?.let { "Aired $it" }, "Not in library".takeIf { !ep.hasFile }).joinToString(" · ")
                 if (line.isNotEmpty()) {
                     Text(line, style = TextStyle(fontFamily = Inter, fontSize = 11.sp, color = if (ep.hasFile) WmmColors.TextMuted else WmmColors.Warn), maxLines = 1)

@@ -1,5 +1,6 @@
 package media.watchmy.client.tv.detail
 
+import media.watchmy.client.model.episodeCodeTitle
 import media.watchmy.client.model.watchedLine
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +33,6 @@ import media.watchmy.client.model.OnTopReason
 import media.watchmy.client.model.ShowDetail
 import media.watchmy.client.model.WATCHED_IT_ALL_NOTE
 import media.watchmy.client.model.airedLabel
-import media.watchmy.client.model.episodeCode
 import media.watchmy.client.model.episodePlayLabel
 import media.watchmy.client.model.formatDuration
 import media.watchmy.client.model.parseDate
@@ -108,7 +108,7 @@ internal fun Top(
                 showLine(show)?.let { Text(it, style = TvType.Second, color = TvPalette.Muted, maxLines = 1, modifier = Modifier.alignByBaseline()) }
             }
             Text(
-                "${episodeCode(ep.season, ep.number)} · ${ep.title.ifBlank { "Episode ${ep.number}" }}",
+                episodeCodeTitle(ep.season, ep.number, ep.title),
                 style = TvType.Title,
                 color = WmmColors.Text,
                 maxLines = 1,
