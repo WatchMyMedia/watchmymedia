@@ -204,6 +204,84 @@ struct RowsRepositoryTests {
         #expect(await eventually { changes.count == 1 }, "screens here refetch at once")
     }
 
+    // MARK: Formats (API level 41)
+
+    @Test func fromLevel41TheLayoutSaysWhichFormatsEachRowTakes() async throws {
+        try await signIn(apiLevel: ServerFeatures.Level.rowFormats)
+        h.router.on("GET /api/me/rows/home", .json("""
+            { "screen": "home", "customized": true, "rows": [
+              { "id": "continue", "title": "Continue watching", "style": "continue", "kind": "builtin", "hidden": false, "shown": true },
+              { "id": "recentlyAddedMovies", "title": "Movies · Recently added", "style": "wide", "styles": ["poster", "wide"],
+                "defaultStyle": "poster", "kind": "builtin", "hidden": false, "shown": true },
+              { "id": "list:3", "title": "Trending this week", "style": "poster", "styles": ["poster", "wide", "carousel"],
+                "defaultStyle": "poster", "kind": "list", "hidden": false, "shown": true, "listId": 3, "owner": "everyone" },
+              { "id": "spotlight", "title": "Spotlight", "style": "carousel", "styles": ["carousel", "poster"], "defaultStyle": "carousel",
+                "kind": "featured", "hidden": false, "shown": true }
+            ] }
+            """))
+        let layout = try await rows.layout(.home)
+        #expect(rows.formats)
+        #expect(layout.rows[0].styles.isEmpty, "Continue watching keeps its cards")
+        #expect(layout.rows[0].defaultStyle == nil)
+        #expect(!layout.rows[0].takesEitherFormat)
+        #expect(layout.rows[1].style == .wide, "drawn as the person chose")
+        #expect(layout.rows[1].styles == [.poster, .wide])
+        #expect(layout.rows[1].defaultStyle == .poster)
+        #expect(layout.rows[1].takesEitherFormat)
+        #expect(layout.rows[2].styles == [.poster, .wide], "a format this app doesn't draw is never offered")
+        #expect(layout.rows[3].styles == [.poster], "one format this app draws is no choice")
+        #expect(layout.rows[3].defaultStyle == nil)
+        #expect(!layout.rows[3].takesEitherFormat)
+    }
+
+    @Test func fromLevel41ASaveSendsEachRowsFormat() async throws {
+        try await signIn(apiLevel: ServerFeatures.Level.rowFormats)
+        h.router.on("PUT /api/me/rows/home", .json(#"{"screen":"home","customized":true,"rows":[]}"#))
+        _ = try await rows.saveLayout([RowPlacement(id: "continue"), RowPlacement(id: "recentlyAddedMovies", style: .wide),
+                                       RowPlacement(id: "list:3", hidden: true, style: .poster)], for: .home)
+        let sent = try #require(try h.body(try h.router.last("PUT /api/me/rows/home"))["rows"] as? [[String: Any]])
+        #expect(sent[0]["style"] == nil, "a row with no format to choose sends none, and keeps what is saved")
+        #expect(sent[1]["style"] as? String == "wide")
+        #expect(sent[2]["style"] as? String == "poster")
+        #expect(sent[2]["hidden"] as? Bool == true)
+    }
+
+    @Test func belowLevel41NoFormatIsOfferedOrSent() async throws {
+        try await signIn(apiLevel: ServerFeatures.Level.nextUp)
+        #expect(rows.available)
+        #expect(!rows.formats)
+        h.router.on("PUT /api/me/rows/home", .json(#"{"screen":"home","customized":true,"rows":[]}"#))
+        _ = try await rows.saveLayout([RowPlacement(id: "recentlyAddedMovies", style: .wide)], for: .home)
+        let sent = try #require(try h.body(try h.router.last("PUT /api/me/rows/home"))["rows"] as? [[String: Any]])
+        #expect(sent[0]["style"] == nil, "an older server refuses what it doesn't know")
+        #expect(sent[0]["id"] as? String == "recentlyAddedMovies")
+    }
+
+    @Test func fromLevel41HomesTitlesLeadWithWhatTheRowHolds() async throws {
+        let typeFirst = Self.arrangedHome
+            .replacingOccurrences(of: "Recently released · Movies", with: "Movies · Recently released")
+            .replacingOccurrences(of: "Recently added · Movies", with: "Movies · Recently added")
+            .replacingOccurrences(of: "Recently aired · Episodes", with: "TV Shows · Recently aired")
+        try await signIn(apiLevel: ServerFeatures.Level.rowFormats)
+        h.router.on("GET /api/home", .json(typeFirst))
+        let home = try await library.home()
+        let added = try #require(home.rows?.first { $0.id == "recentlyAddedMovies" })
+        #expect(added.typeFirst)
+        #expect(added.heading.title == "Movies")
+        #expect(added.heading.detail == "Recently added")
+        #expect(added.category == "Recently added")
+        #expect(home.rows?.first { $0.id == "list:7" }?.category == "Top rated science fiction", "a list is its name")
+        #expect(home.rows?.first { $0.id == "continue" }?.category == "Continue watching")
+
+        // Below 41 the category leads, and is the first part.
+        try await signIn(apiLevel: ServerFeatures.Level.nextUp)
+        h.router.on("GET /api/home", .json(Self.arrangedHome))
+        let older = try #require(try await library.home().rows?.first { $0.id == "recentlyAddedMovies" })
+        #expect(!older.typeFirst)
+        #expect(older.heading.title == "Recently added")
+        #expect(older.category == "Recently added")
+    }
+
     @Test func resettingAsksForTheHouseholdsOrder() async throws {
         try await signIn(apiLevel: rowsAPILevel)
         h.router.on("DELETE /api/me/rows/home", .json(#"{"screen":"home","customized":false,"rows":[{"id":"continue","title":"Continue watching","style":"continue","kind":"builtin","hidden":false,"shown":true}]}"#))

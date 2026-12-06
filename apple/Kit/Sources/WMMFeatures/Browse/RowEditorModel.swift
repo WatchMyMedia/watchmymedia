@@ -6,8 +6,9 @@ import WMMModel
 /// can place on the screen, in order, to move, hide and show again. Hidden
 /// rows stay in place, greyed, with Show; Add a row lists the same hidden
 /// rows by kind (built-in rows, the household's lists, the person's own) and
-/// shows one in its place. Reset goes back to the household's order. Lists
-/// are made on the web.
+/// shows one in its place. From ``ServerFeatures/rowFormats`` each row of
+/// titles is shown as posters or wide cards (``setStyle(_:_:)``). Reset goes
+/// back to the household's order and formats. Lists are made on the web.
 ///
 /// On iPhone and iPad the changes wait for Done (``save()``); on Apple TV
 /// (`autosave`) each change is saved as it is made, one save at a time.
@@ -67,14 +68,22 @@ public final class RowEditorModel {
         case .home: "The featured title stays above these rows."
         case .library: "\(allTitle) stays below these rows."
         }
-        return "Drag a row by its handle to move it. \(stays) Your rows are the same on all your devices."
+        let formats = offersFormats ? " A row of titles shows posters or wide cards: choose with the button beside Hide." : ""
+        return "Drag a row by its handle to move it.\(formats) \(stays) Your rows are the same on all your devices."
     }
 
     /// Apple TV's words beside its list.
     public var tvIntro: String {
-        screen == .home
-            ? "Move rows up and down, and hide the ones you don’t want. The featured title stays above them."
-            : "Move rows up and down, and hide the ones you don’t want. \(allTitle) stays below them."
+        let formats = offersFormats ? " Show a row of titles as posters or wide cards." : ""
+        return screen == .home
+            ? "Move rows up and down, and hide the ones you don’t want.\(formats) The featured title stays above them."
+            : "Move rows up and down, and hide the ones you don’t want.\(formats) \(allTitle) stays below them."
+    }
+
+    /// Apple TV's words under ``tvIntro`` on Home, where some rows have no
+    /// choice of format; nil where every row could have one.
+    public var tvKeptCards: String? {
+        screen == .home && offersFormats ? "Continue watching, Live TV and the episode rows keep their cards." : nil
     }
 
     /// "All movies", "All shows": the grid below a library's rows.
@@ -86,12 +95,15 @@ public final class RowEditorModel {
     }
 
     /// Under Reset to default.
-    public var resetNote: String { "Puts \(screenName) back to the household’s default rows and order." }
+    public var resetNote: String { "Puts \(screenName) back to the household’s default \(resetWhat)." }
 
     /// The Reset confirmation: "Reset Home rows?"
     public var resetTitle: String { "Reset \(title)?" }
 
-    public var resetMessage: String { "\(screenName) goes back to the household’s default rows and order. Lists stay as they are." }
+    public var resetMessage: String { "\(screenName) goes back to the household’s default \(resetWhat). Lists stay as they are." }
+
+    /// What Reset to default puts back: "rows and order", and the formats where rows have one.
+    private var resetWhat: String { offersFormats ? "rows, order and formats" : "rows and order" }
 
     /// Settings › Home rows' value: "7 shown · 4 hidden".
     public var summary: String? {
@@ -101,8 +113,21 @@ public final class RowEditorModel {
     }
 
     /// Under a row in the list: "Built in", "For everyone · 18 of 50 · From TMDB",
-    /// "Hidden · Your list · From an import", "Watchlist · 9 of 12".
+    /// "Hidden · Your list · From an import", "Watchlist · 9 of 12"; a row of
+    /// titles ends with its format, "Built in · Wide cards".
     public func line(_ entry: RowLayoutEntry) -> String {
+        let parts = lineParts(entry)
+        guard let format = parts.format else { return parts.line }
+        return parts.line.isEmpty ? format : "\(parts.line) · \(format)"
+    }
+
+    /// ``line(_:)`` in its two parts, for the views that draw the format
+    /// brighter: the line, and the format's name where the row can change it.
+    public func lineParts(_ entry: RowLayoutEntry) -> (line: String, format: String?) {
+        (baseLine(entry), offersFormat(entry) ? entry.style.map(RowFormatWords.name) : nil)
+    }
+
+    private func baseLine(_ entry: RowLayoutEntry) -> String {
         let base: String
         switch entry.kind {
         case .builtin, .other:
@@ -122,6 +147,17 @@ public final class RowEditorModel {
         if list?.isWatchlist == true { return [WatchlistWords.kicker, list?.shortCount].compactMap { $0 }.joined(separator: " · ") }
         return [list?.shortCount, list?.sourceLine, list.flatMap { listMediaTypeLine($0.mediaType) }].compactMap { $0 }.joined(separator: " · ")
     }
+
+    /// The row can be shown as posters or wide cards here: the server keeps
+    /// formats (``RowsRepository/formats``) and offers both for the row.
+    /// Continue watching, Live TV and the episode rows can't.
+    public func offersFormat(_ entry: RowLayoutEntry) -> Bool {
+        repository.formats && entry.takesEitherFormat && (entry.style == .poster || entry.style == .wide)
+    }
+
+    /// Some row offers a format, so the editor says so, and Apple TV keeps
+    /// a place for the button in every row.
+    public var offersFormats: Bool { rows.contains(where: offersFormat) }
 
     /// On iPad, Continue watching while it is the first row shown: "Beside the featured title".
     public func isBesideHero(_ entry: RowLayoutEntry) -> Bool {
@@ -184,6 +220,14 @@ public final class RowEditorModel {
         edited()
     }
 
+    /// Posters or Wide cards: the row keeps its place, and the change waits
+    /// for Done (on Apple TV it saves at once). Nothing for a row that can't.
+    public func setStyle(_ id: String, _ style: RowStyle) {
+        guard let i = index(of: id), offersFormat(rows[i]), rows[i].styles.contains(style), rows[i].style != style else { return }
+        rows[i].style = style
+        edited()
+    }
+
     /// Add a row: the hidden row shows in its place, to move from there.
     public func add(_ id: String) { setHidden(id, false) }
 
@@ -202,11 +246,13 @@ public final class RowEditorModel {
     }
 
     /// The order to save, every row with whether it is hidden (a row left out
-    /// would come back shown), the rows not listed back in their places.
+    /// would come back shown), the rows not listed back in their places. A
+    /// row of titles carries the format it is shown in: the server saves one
+    /// equal to the row's default as no choice, so the row follows the household's.
     public var placements: [RowPlacement] {
         var all = rows
         for held in heldBack { all.insert(held.entry, at: min(held.index, all.count)) }
-        return all.map { RowPlacement(id: $0.id, hidden: $0.hidden) }
+        return all.map { RowPlacement(id: $0.id, hidden: $0.hidden, style: offersFormat($0) ? $0.style : nil) }
     }
 
     private func edited() {

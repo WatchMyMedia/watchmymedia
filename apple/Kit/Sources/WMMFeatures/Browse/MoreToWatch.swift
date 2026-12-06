@@ -42,7 +42,7 @@ public enum MoreToWatch {
             guard cards.count < most else { break }
             guard let title = firstTitle(in: row, live: live, keeping: kept, notIn: shown) else { continue }
             shown.formUnion(title.keys)
-            cards.append(MoreToWatchCard(row: row, label: row.style == .live ? liveTitle : row.heading.title, title: title))
+            cards.append(MoreToWatchCard(row: row, label: row.style == .live ? liveTitle : row.category, title: title))
         }
         return cards
     }

@@ -32,6 +32,12 @@ import WMMPlayback
 /// sounds, Subtitle size, and subtitle timing in the player.
 /// `-fakesNextUp` puts it at API level 40: Continue watching offers the
 /// next episode of two shows, one of them new.
+/// `-fakesRowFormats` puts it at API level 41: each row of titles shows
+/// posters or wide cards as chosen in Edit rows, and Home's titles lead with
+/// what the row holds ("Movies · Recently added").
+/// `-fakesMissingBackdrops <n>` takes the backdrop from the nth card (3 by
+/// default) of each row of titles, leaving a poster drawn in code, and every
+/// picture from the card two after it.
 /// `-fakesPasskeys` puts it at API level 36, reached at
 /// https://media.example.com where someone has a passkey: sign-in offers
 /// Sign in with a passkey, and Account & devices has its Passkeys row;
@@ -115,8 +121,13 @@ enum ServicesFactory {
             several: arguments.contains("-fakesServers"),
             redesign: arguments.contains("-fakesRedesign") || arguments.contains("-fakesServers"),
             dialogue: arguments.contains("-fakesDialogue"),
-            nextUp: arguments.contains("-fakesNextUp")
+            nextUp: arguments.contains("-fakesNextUp"),
+            rowFormats: arguments.contains("-fakesRowFormats")
         )
+        if let i = arguments.firstIndex(of: "-fakesMissingBackdrops") {
+            let place = arguments.indices.contains(i + 1) ? Int(arguments[i + 1]) : nil
+            (services.rows as? FakeRowsRepository)?.missingBackdrop = place ?? 3
+        }
         if arguments.contains("-fakesSlowServer") {
             (services.library as? FakeLibraryRepository)?.otherServerDelay = .milliseconds(2500)
             // Den server doesn't answer within the time a server is given: screens say they are still asking, then that it didn't.

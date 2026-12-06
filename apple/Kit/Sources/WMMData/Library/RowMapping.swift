@@ -67,7 +67,10 @@ extension Components.Schemas.RowLayoutEntry {
         default: .other(self.kind)
         }
         return RowLayoutEntry(
-            id: id, title: title, style: RowStyle(rawValue: style), kind: entryKind,
+            id: id, title: title, style: RowStyle(rawValue: style),
+            // Only the formats this app draws; one it doesn't know is never offered.
+            styles: (styles ?? []).compactMap { RowStyle(rawValue: $0) }.filter { $0 == .poster || $0 == .wide },
+            defaultStyle: defaultStyle.flatMap(RowStyle.init(rawValue:)), kind: entryKind,
             hidden: hidden, shown: shown, note: Mapping.nonBlank(note), listID: Mapping.positive(listId),
             owner: owner.flatMap(RowLayoutEntry.Owner.init(api:))
         )

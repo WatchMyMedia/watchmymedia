@@ -20,6 +20,8 @@ final class RealRowsRepository: RowsRepository {
 
     var available: Bool { store.features.rows && store.currentCredential != nil }
 
+    var formats: Bool { available && store.features.rowFormats }
+
     func libraryRows(libraryID: Int) async throws -> [ScreenRow] {
         guard available else { return [] }
         let reply = try await store.call {
@@ -35,7 +37,11 @@ final class RealRowsRepository: RowsRepository {
 
     func saveLayout(_ rows: [RowPlacement], for screen: RowScreen) async throws -> RowLayout {
         let key = screen.key
-        let body = Components.Schemas.UpdateRowLayoutInputBody(rows: rows.map { .init(hidden: $0.hidden ? true : nil, id: $0.id) })
+        // An older server refuses what it doesn't know, so a style goes only to one that keeps formats.
+        let formats = formats
+        let body = Components.Schemas.UpdateRowLayoutInputBody(rows: rows.map {
+            .init(hidden: $0.hidden ? true : nil, id: $0.id, style: formats ? $0.style?.rawValue : nil)
+        })
         let saved = try await store.call { try await $0.updateRowLayout(path: .init(screen: key), body: .json(body)).ok.body.json }.model(screen)
         events.notify(.rows)
         return saved

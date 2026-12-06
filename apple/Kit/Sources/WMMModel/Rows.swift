@@ -32,7 +32,8 @@ public enum RowScreen: Hashable, Sendable {
 public enum RowStyle: String, Hashable, Sendable {
     /// 2:3 posters (`items`).
     case poster
-    /// 16:9 cards (`items`), as Recently released.
+    /// 16:9 cards (`items`): Recently released by default, and any row of
+    /// titles a person turns to wide cards. Says nothing of which row it is.
     case wide
     /// Episode cards (`episodes`), as Recently aired.
     case episode
@@ -70,7 +71,8 @@ public struct ScreenRow: Hashable, Sendable, Identifiable {
     /// `continue`, `live`, `recentlyAddedShows`… or `list:<id>`.
     public var id: String
     public var style: RowStyle
-    /// "Recently added · Movies", or a list's name.
+    /// "Movies · Recently added" (``typeFirst``), "Recently added · Movies"
+    /// from older servers, or a list's name.
     public var title: String
     /// Lists: "18 of 50 · From TMDB".
     public var subtitle: String?
@@ -80,8 +82,13 @@ public struct ScreenRow: Hashable, Sendable, Identifiable {
     public var seeAll: RowLink?
     public var source: RowSource?
     public var listID: Int?
+    /// The title leads with what the row holds, then what the row is
+    /// ("Movies · Recently added"), as Home's built-in rows do on servers at
+    /// ``ServerFeatures/rowFormats``. Before that the category led
+    /// ("Recently added · Movies"). It decides ``category``.
+    public var typeFirst: Bool
 
-    public init(id: String, style: RowStyle, title: String, subtitle: String? = nil, items: [BrowseItem] = [], episodes: [EpisodeCard] = [], continueItems: [ContinueItem] = [], seeAll: RowLink? = nil, source: RowSource? = nil, listID: Int? = nil) {
+    public init(id: String, style: RowStyle, title: String, subtitle: String? = nil, items: [BrowseItem] = [], episodes: [EpisodeCard] = [], continueItems: [ContinueItem] = [], seeAll: RowLink? = nil, source: RowSource? = nil, listID: Int? = nil, typeFirst: Bool = false) {
         self.id = id
         self.style = style
         self.title = title
@@ -92,6 +99,7 @@ public struct ScreenRow: Hashable, Sendable, Identifiable {
         self.seeAll = seeAll
         self.source = source
         self.listID = listID
+        self.typeFirst = typeFirst
     }
 
     /// A row made from a list.
@@ -108,13 +116,28 @@ public struct ScreenRow: Hashable, Sendable, Identifiable {
     }
 
     /// The heading as the apps draw it: a built-in row's title split at its
-    /// last " · " ("Recently added", "Movies"), as Home's rows always read;
-    /// a list's name whole, with its line under it.
+    /// last " · " ("Movies" in bold, "Recently added" beside it, or from older
+    /// servers "Recently added", "Movies"), as Home's rows always read; a
+    /// list's name whole, with its line under it.
     public var heading: (title: String, detail: String?) {
         guard !isList, let range = title.range(of: " · ", options: .backwards) else { return (title, nil) }
         let detail = String(title[range.upperBound...])
         return detail.isEmpty ? (title, nil) : (String(title[..<range.lowerBound]), detail)
     }
+
+    /// What the row is, where the apps name it alone (the panels' kicker,
+    /// More to watch's tag): "Recently added", "New from shows you follow",
+    /// "Continue watching", a list's name. From a title that leads with what
+    /// the row holds it is the part after the dot; from an older server's,
+    /// the part before.
+    public var category: String {
+        let heading = heading
+        return typeFirst ? heading.detail ?? heading.title : heading.title
+    }
+
+    /// Recently released, on Home or a library's screen: the row whose cards
+    /// carry their release date, in either format.
+    public var isRecentlyReleased: Bool { id == "recentlyReleased" }
 }
 
 /// One row a person can place on a screen, as the editor lists it.
@@ -134,8 +157,16 @@ public struct RowLayoutEntry: Hashable, Sendable, Identifiable {
 
     public var id: String
     public var title: String
-    /// As ``ScreenRow/style``; nil for a style this app doesn't draw.
+    /// As ``ScreenRow/style``: the format the row is drawn in; nil for a
+    /// style this app doesn't draw.
     public var style: RowStyle?
+    /// The formats the person can choose for the row, those this app
+    /// draws: poster and wide for a row of titles, none for the others and
+    /// from servers before ``ServerFeatures/rowFormats``.
+    public var styles: [RowStyle]
+    /// The format the row has when the person hasn't chosen one: the
+    /// household's choice, else the built-in one. Nil from older servers.
+    public var defaultStyle: RowStyle?
     public var kind: Kind
     /// Hidden by the person, or a list made for another screen not placed here yet.
     public var hidden: Bool
@@ -146,10 +177,12 @@ public struct RowLayoutEntry: Hashable, Sendable, Identifiable {
     public var listID: Int?
     public var owner: Owner?
 
-    public init(id: String, title: String, style: RowStyle?, kind: Kind, hidden: Bool, shown: Bool, note: String? = nil, listID: Int? = nil, owner: Owner? = nil) {
+    public init(id: String, title: String, style: RowStyle?, styles: [RowStyle] = [], defaultStyle: RowStyle? = nil, kind: Kind, hidden: Bool, shown: Bool, note: String? = nil, listID: Int? = nil, owner: Owner? = nil) {
         self.id = id
         self.title = title
         self.style = style
+        self.styles = styles
+        self.defaultStyle = defaultStyle
         self.kind = kind
         self.hidden = hidden
         self.shown = shown
@@ -157,6 +190,11 @@ public struct RowLayoutEntry: Hashable, Sendable, Identifiable {
         self.listID = listID
         self.owner = owner
     }
+
+    /// The row can be drawn as posters or as wide cards, as the server says
+    /// (it offers both); the editor also needs a server at
+    /// ``ServerFeatures/rowFormats`` (``RowsRepository/formats``).
+    public var takesEitherFormat: Bool { styles.contains(.poster) && styles.contains(.wide) }
 }
 
 /// A screen's rows in order, for the editor.
@@ -177,10 +215,16 @@ public struct RowLayout: Hashable, Sendable {
 public struct RowPlacement: Hashable, Sendable {
     public var id: String
     public var hidden: Bool
+    /// The format chosen for a row of titles, poster or wide, sent to
+    /// servers at ``ServerFeatures/rowFormats``. Nil keeps the format saved
+    /// for the row; one equal to its default is saved as no choice, so the
+    /// row follows later changes to the household's default.
+    public var style: RowStyle?
 
-    public init(id: String, hidden: Bool = false) {
+    public init(id: String, hidden: Bool = false, style: RowStyle? = nil) {
         self.id = id
         self.hidden = hidden
+        self.style = style
     }
 }
 
@@ -326,16 +370,22 @@ public protocol RowsRepository: AnyObject {
     /// keeps its fixed rows and nothing here is called.
     var available: Bool { get }
 
+    /// The server keeps a format for each row of titles
+    /// (``ServerFeatures/rowFormats``): the editor offers Posters or Wide
+    /// cards, and a save sends each such row's ``RowPlacement/style``.
+    var formats: Bool { get }
+
     /// A library screen's rows in the person's order; empty below ``rowsAPILevel``.
     func libraryRows(libraryID: Int) async throws -> [ScreenRow]
 
     /// Every row the person can place on `screen`, hidden ones too.
     func layout(_ screen: RowScreen) async throws -> RowLayout
 
-    /// Saves the order and what is hidden; rows left out keep their default place, shown.
+    /// Saves the order, what is hidden and, where ``formats``, each row's
+    /// format; rows left out keep their default place, shown, and their format.
     func saveLayout(_ rows: [RowPlacement], for screen: RowScreen) async throws -> RowLayout
 
-    /// Back to the household's default.
+    /// Back to the household's default rows, order and formats.
     func resetLayout(_ screen: RowScreen) async throws -> RowLayout
 
     /// The person's own lists, then the household's.
@@ -378,6 +428,7 @@ public final class UnavailableRows: RowsRepository {
 
     public init() {}
     public var available: Bool { false }
+    public var formats: Bool { false }
     public func libraryRows(libraryID: Int) async throws -> [ScreenRow] { [] }
     public func layout(_ screen: RowScreen) async throws -> RowLayout { throw UnavailableRows.tooOld }
     public func saveLayout(_ rows: [RowPlacement], for screen: RowScreen) async throws -> RowLayout { throw UnavailableRows.tooOld }

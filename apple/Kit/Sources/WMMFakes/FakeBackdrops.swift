@@ -8,26 +8,40 @@ import WMMModel
 /// real title or art, no words. Home's row screens are mostly picture, so
 /// the fakes carry one for every show, movie, episode and Continue watching
 /// item, chosen from these six scenes by title. Posters stay the seeded
-/// gradients. ``FakeLibraryRepository/imageURL(_:size:)`` turns a
-/// `fake-backdrop:` path into a URL ``FakeImageLoader`` answers.
+/// gradients, but for a title shown without a backdrop
+/// (`-fakesMissingBackdrops`), whose poster is its scene drawn upright
+/// (``posterPath(for:)``). ``FakeLibraryRepository/imageURL(_:size:)`` turns
+/// a `fake-backdrop:` or `fake-poster:` path into a URL ``FakeImageLoader`` answers.
 public enum FakeBackdrops {
     static let scheme = "fake-backdrop"
+    static let posterPrefix = "fake-poster"
     /// The scenes: a harbour at dusk, ridges, a skyline, dunes, a night sky and a forest.
     public static let scenes = ["harbour", "ridges", "skyline", "dunes", "night", "forest"]
 
     /// The image path for a title, as the server would send one: `/fake-backdrop/harbour`.
     public static func path(for title: String) -> String {
-        let seed = title.unicodeScalars.reduce(UInt32(11)) { ($0 &* 31) &+ $1.value }
-        return "/\(scheme)/\(scenes[Int(seed % UInt32(scenes.count))])"
+        "/\(scheme)/\(scene(for: title))"
     }
 
-    /// The URL for a fake backdrop path at `size`; nil for any other path.
+    /// A 2:3 poster for a title, its scene upright: `/fake-poster/harbour`.
+    public static func posterPath(for title: String) -> String {
+        "/\(posterPrefix)/\(scene(for: title))"
+    }
+
+    private static func scene(for title: String) -> String {
+        let seed = title.unicodeScalars.reduce(UInt32(11)) { ($0 &* 31) &+ $1.value }
+        return scenes[Int(seed % UInt32(scenes.count))]
+    }
+
+    /// The URL for a fake backdrop or poster path at `size`; nil for any other path.
     public static func url(_ path: String?, size: ImageSize) -> URL? {
-        guard let path, path.hasPrefix("/\(scheme)/") else { return nil }
+        guard let path else { return nil }
+        let poster = path.hasPrefix("/\(posterPrefix)/")
+        guard poster || path.hasPrefix("/\(scheme)/") else { return nil }
         var c = URLComponents()
         c.scheme = scheme
-        c.host = String(path.dropFirst(scheme.count + 2))
-        c.queryItems = [URLQueryItem(name: "size", value: size.rawValue)]
+        c.host = String(path.dropFirst((poster ? posterPrefix : scheme).count + 2))
+        c.queryItems = [URLQueryItem(name: "size", value: size.rawValue)] + (poster ? [URLQueryItem(name: "shape", value: "poster")] : [])
         return c.url
     }
 
@@ -35,12 +49,12 @@ public enum FakeBackdrops {
     static func image(_ url: URL) -> Data? {
         guard url.scheme == scheme, let c = URLComponents(url: url, resolvingAgainstBaseURL: false), let scene = c.host else { return nil }
         let size = c.queryItems?.first { $0.name == "size" }?.value ?? ImageSize.w780.rawValue
-        let width = Int(size.dropFirst()) ?? 1280
-        return draw(scene, width: min(max(width, 160), 1920))
+        let width = min(max(Int(size.dropFirst()) ?? 1280, 160), 1920)
+        let poster = c.queryItems?.contains { $0.name == "shape" && $0.value == "poster" } == true
+        return draw(scene, width: width, height: poster ? width * 3 / 2 : width * 9 / 16)
     }
 
-    private static func draw(_ scene: String, width w: Int) -> Data? {
-        let h = w * 9 / 16
+    private static func draw(_ scene: String, width w: Int, height h: Int) -> Data? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { return nil }

@@ -6,7 +6,9 @@ import WMMModel
 /// the Movies screen with a list whose last fetch failed, and list pages
 /// with titles the library has, missing ones to request, and an imported
 /// title TMDB couldn't find. Only at ``rowsAPILevel`` (`-fakesRows`); below
-/// it Home keeps its fixed rows.
+/// it Home keeps its fixed rows. From ``ServerFeatures/rowFormats``
+/// (`-fakesRowFormats`) each row of titles keeps the format chosen for it, as
+/// the server does, and Home's titles lead with what the row holds.
 @MainActor
 public final class FakeRowsRepository: RowsRepository {
     /// Layouts saved here, by screen, in the order saved.
@@ -22,6 +24,11 @@ public final class FakeRowsRepository: RowsRepository {
     /// Home's movie rows mix two movie libraries (`-fakesTwoMovieLibraries`), so,
     /// as the server does, they carry no See all link.
     public var twoMovieLibraries = false
+    /// The card at this place (1 the first) in each row of titles has no
+    /// backdrop, only a poster drawn in code, and the card two after it no
+    /// picture at all (`-fakesMissingBackdrops <n>`, 3 by default): the wide
+    /// card's poster over its blurred copy, and the placeholder.
+    public var missingBackdrop: Int?
     /// From API level 29, Home's New from shows you follow is filled from these follows.
     public var follows: FakeFollowsRepository?
     /// From API level 33, each watchlist is a row: on Home after Continue
@@ -40,7 +47,15 @@ public final class FakeRowsRepository: RowsRepository {
 
     public var available: Bool {
         guard let servers else { return true }
-        return ServerFeatures(apiLevel: servers.current?.server.apiLevel).rows && servers.currentUser != nil
+        return features.rows && servers.currentUser != nil
+    }
+
+    public var formats: Bool { available && features.rowFormats }
+
+    /// What the server in use offers; without servers, arranged rows and no more.
+    private var features: ServerFeatures {
+        guard let servers else { return ServerFeatures(apiLevel: ServerFeatures.Level.rows) }
+        return ServerFeatures(apiLevel: servers.current?.server.apiLevel)
     }
 
     // MARK: The lists
@@ -143,27 +158,41 @@ public final class FakeRowsRepository: RowsRepository {
     // MARK: The screens
 
     /// A screen's rows in their default order, and whether each starts hidden.
+    /// From ``ServerFeatures/rowFormats`` a row of titles offers both formats
+    /// and Home's titles lead with what the row holds.
     private func defaults(_ screen: RowScreen) -> [(entry: RowLayoutEntry, hidden: Bool)] {
-        func builtin(_ id: String, _ title: String, _ style: RowStyle) -> (RowLayoutEntry, Bool) {
-            (RowLayoutEntry(id: id, title: title, style: style, kind: .builtin, hidden: false, shown: true), false)
+        let formats = features.rowFormats
+        func titles(_ style: RowStyle) -> (styles: [RowStyle], defaultStyle: RowStyle?) {
+            formats && (style == .poster || style == .wide) ? ([.poster, .wide], style) : ([], nil)
         }
+        func builtin(_ id: String, _ title: String, _ style: RowStyle) -> (RowLayoutEntry, Bool) {
+            let offered = titles(style)
+            return (RowLayoutEntry(id: id, title: title, style: style, styles: offered.styles, defaultStyle: offered.defaultStyle,
+                                   kind: .builtin, hidden: false, shown: true), false)
+        }
+        /// "Movies · Recently added" from the formats' level; "Recently added · Movies" before.
+        func home(_ type: String, _ category: String, old: String) -> String { formats ? "\(type) · \(category)" : old }
         func listRow(_ id: Int, hidden: Bool = false) -> (RowLayoutEntry, Bool)? {
             guard let list = list(id) else { return nil }
-            let entry = RowLayoutEntry(id: "list:\(id)", title: list.name, style: .poster, kind: .list, hidden: hidden, shown: !hidden, listID: id, owner: list.owner)
+            let offered = titles(.poster)
+            let entry = RowLayoutEntry(id: "list:\(id)", title: list.name, style: .poster, styles: offered.styles, defaultStyle: offered.defaultStyle,
+                                       kind: .list, hidden: hidden, shown: !hidden, listID: id, owner: list.owner)
             return (entry, hidden)
         }
         let watchlistRows = watchlistIDs.compactMap { listRow($0) }
         switch screen {
         case .home:
-            let followed = follows.map { ServerFeatures(apiLevel: servers?.current?.server.apiLevel).follows && $0.available } ?? false
+            let followed = follows.map { features.follows && $0.available } ?? false
             return [
                 builtin("continue", "Continue watching", .continue),
-                followed ? builtin("followed", "New from shows you follow", .episode) : nil,
+                followed ? builtin("followed", home("TV Shows", "New from shows you follow", old: "New from shows you follow"), .episode) : nil,
             ].compactMap { $0 } + watchlistRows + [
                 builtin("live", "Live TV", .live),
-                builtin("recentlyAddedShows", "Recently added · TV Shows", .poster), listRow(Self.sciFi),
-                builtin("recentlyAired", "Recently aired · Episodes", .episode), builtin("recentlyAddedMovies", "Recently added · Movies", .poster),
-                listRow(Self.rainySunday), builtin("recentlyReleased", "Recently released · Movies", .wide), listRow(Self.trending, hidden: true),
+                builtin("recentlyAddedShows", home("TV Shows", "Recently added", old: "Recently added · TV Shows"), .poster), listRow(Self.sciFi),
+                builtin("recentlyAired", home("TV Shows", "Recently aired", old: "Recently aired · Episodes"), .episode),
+                builtin("recentlyAddedMovies", home("Movies", "Recently added", old: "Recently added · Movies"), .poster),
+                listRow(Self.rainySunday), builtin("recentlyReleased", home("Movies", "Recently released", old: "Recently released · Movies"), .wide),
+                listRow(Self.trending, hidden: true),
             ].compactMap { $0 }
         case .library(FakeData.movieLibrary):
             return watchlistRows + [
@@ -185,6 +214,7 @@ public final class FakeRowsRepository: RowsRepository {
             guard var entry = all.first(where: { $0.entry.id == placement.id })?.entry else { return nil }
             entry.hidden = placement.hidden
             entry.shown = !placement.hidden
+            if let style = placement.style { entry.style = style }
             return entry
         }
         for (index, row) in all.enumerated() where !result.contains(where: { $0.id == row.entry.id }) {
@@ -204,6 +234,7 @@ public final class FakeRowsRepository: RowsRepository {
             return .library(id: library, sort: sort, filter: nil, genre: nil, decade: nil)
         }
         let screenLibrary: Int? = if case .library(let id) = screen { id } else { nil }
+        let typeFirst = screen == .home && features.rowFormats
         return merged(screen).filter { !$0.hidden }.compactMap { entry in
             let row: ScreenRow? = switch (screen, entry.id) {
             case (.home, "continue"): ScreenRow(id: entry.id, style: .continue, title: entry.title, continueItems: home.continueWatching)
@@ -225,8 +256,29 @@ public final class FakeRowsRepository: RowsRepository {
                           seeAll: link(id, .added))
             default: entry.listID.flatMap { listRow($0, screen: screen, home: home) }
             }
-            return row.flatMap { $0.isEmpty ? nil : $0 }
+            guard var row, !row.isEmpty else { return nil }
+            // A row of titles is drawn in the format chosen for it.
+            if let style = entry.style, entry.takesEitherFormat { row.style = style }
+            row.typeFirst = typeFirst
+            if let missingBackdrop, row.style == .poster || row.style == .wide { row.items = Self.withoutBackdrops(row.items, from: missingBackdrop) }
+            return row
         }
+    }
+
+    /// The card at `place` (1 the first) with a poster and no backdrop, and
+    /// the card two after it with no picture at all.
+    private static func withoutBackdrops(_ items: [BrowseItem], from place: Int) -> [BrowseItem] {
+        var items = items
+        let posterOnly = place - 1, none = place + 1
+        if items.indices.contains(posterOnly) {
+            items[posterOnly].backdropPath = nil
+            items[posterOnly].posterPath = FakeBackdrops.posterPath(for: items[posterOnly].title)
+        }
+        if items.indices.contains(none) {
+            items[none].backdropPath = nil
+            items[none].posterPath = nil
+        }
+        return items
     }
 
     private func listRow(_ id: Int, screen: RowScreen, home: HomeData) -> ScreenRow? {
@@ -261,11 +313,24 @@ public final class FakeRowsRepository: RowsRepository {
 
     public func saveLayout(_ rows: [RowPlacement], for screen: RowScreen) async throws -> RowLayout {
         await FakeLatency.wait()
-        let known = Set(defaults(screen).map(\.entry.id))
+        let all = defaults(screen).map(\.entry)
+        let known = Set(all.map(\.id))
         if let unknown = rows.first(where: { !known.contains($0.id) }) {
             throw APIError(status: 422, message: "This screen has no row \(unknown.id).")
         }
-        saved[screen] = rows
+        if let refused = rows.first(where: { placement in placement.style.map { style in all.first { $0.id == placement.id }?.styles.contains(style) != true } ?? false }) {
+            let title = all.first { $0.id == refused.id }?.title ?? refused.id
+            throw APIError(status: 422, message: "\(title) has no other format.")
+        }
+        // As the server: no style keeps the one saved, and one equal to the default is no choice.
+        let before = saved[screen] ?? []
+        saved[screen] = rows.map { placement in
+            var placement = placement
+            let entry = all.first { $0.id == placement.id }
+            if placement.style == nil { placement.style = before.first { $0.id == placement.id }?.style }
+            if placement.style == entry?.defaultStyle { placement.style = nil }
+            return placement
+        }
         changed()
         return RowLayout(screen: screen, rows: merged(screen), customized: true)
     }
