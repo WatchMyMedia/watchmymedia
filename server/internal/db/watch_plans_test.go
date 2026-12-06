@@ -49,6 +49,32 @@ func TestWatchQueriesUseIndexes(t *testing.T) {
 	}
 }
 
+// Continue watching's next episodes read only the window: the person's
+// recent finishes by their index and the recent premieres by theirs, then
+// each show's seasons and episodes in order, stopping at the furthest
+// finish and the next episode rather than sorting the show. Removing a
+// show from the row and bringing it back look up one row.
+func TestNextEpisodeQueriesReadTheWindow(t *testing.T) {
+	t.Parallel()
+	conn, _ := openTest(t)
+	cte := map[string]bool{"SCAN watched": true, "SCAN f": true}
+	for name, q := range map[string]string{
+		"ListNextEpisodes":               listNextEpisodes,
+		"HideShowFromContinueWatching":   hideShowFromContinueWatching,
+		"UnhideShowFromContinueWatching": unhideShowFromContinueWatching,
+		"ClearHiddenShowsForEpisodes":    strings.Replace(clearHiddenShowsForEpisodes, "/*SLICE:episode_ids*/?", "1", 1),
+		"FoldContinueHiddenShows":        foldContinueHiddenShows,
+	} {
+		plan := queryPlan(t, conn, name, q)
+		for _, step := range plan {
+			if strings.HasPrefix(step, "SCAN ") && !cte[step] || strings.Contains(step, "FOR ORDER BY") {
+				t.Errorf("%s reads past what it needs:\n  %s", name, strings.Join(plan, "\n  "))
+				break
+			}
+		}
+	}
+}
+
 // queryPlan is EXPLAIN QUERY PLAN's steps for q, with 1 for every
 // parameter, on a database that has never been analyzed.
 func queryPlan(t *testing.T, conn *sql.DB, name, q string) []string {

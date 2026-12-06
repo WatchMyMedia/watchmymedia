@@ -538,6 +538,9 @@ func builtinLink(c screenCat, id string) *ScreenRowLink {
 // are filled.
 type rowWants struct {
 	continueWatching, released, aired, followed bool
+	// nextUp fills Continue watching with each show's next episode too
+	// (HomeInput.NextUp).
+	nextUp bool
 }
 
 var allRows = rowWants{continueWatching: true, released: true, aired: true}
@@ -627,7 +630,8 @@ func screenUser(ctx context.Context) *auth.User {
 
 // homeRows is Home's arranged rows from the fixed rows in h, which were
 // filled for wants, and the person's followed episodes. While Continue
-// watching is drawn, the watchlists' rows leave out what it shows. A
+// watching is drawn, the watchlists' rows leave out what it shows, and New
+// from shows you follow the episodes it offers as a show's next. A
 // built-in row with nothing in it is left out, unless empty asks for it
 // (HomeInput.EmptyRows), for an app that fills it from other servers.
 func homeRows(ctx context.Context, deps Deps, c screenCat, rows []placedRow, entries []RowLayoutEntry, h HomeData, followed []EpisodeCard, data listData, empty bool) ([]ScreenRow, error) {
@@ -640,6 +644,7 @@ func homeRows(ctx context.Context, deps Deps, c screenCat, rows []placedRow, ent
 				}
 			}
 			data = data.without(ls, h.ContinueWatching)
+			followed = withoutNextEpisodes(followed, h.ContinueWatching)
 			break
 		}
 	}
@@ -662,6 +667,16 @@ func homeRows(ctx context.Context, deps Deps, c screenCat, rows []placedRow, ent
 		}
 		return ScreenRow{}, false
 	})
+}
+
+// withoutNextEpisodes is episodes without those Continue watching offers as
+// their show's next.
+func withoutNextEpisodes(episodes []EpisodeCard, continuing []ContinueItem) []EpisodeCard {
+	next := nextEpisodeIDs(continuing)
+	if len(next) == 0 {
+		return episodes
+	}
+	return slices.DeleteFunc(slices.Clone(episodes), func(c EpisodeCard) bool { return next[c.ShowID] == c.EpisodeID })
 }
 
 // libraryScreenRows is a library screen's arranged rows from its fixed rows.

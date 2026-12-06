@@ -331,6 +331,9 @@ func foldShows(ctx context.Context, q *db.Queries, arg db.ListShowPairsParams) (
 		if err := q.FoldShowSortTitle(ctx, db.FoldShowSortTitleParams(p)); err != nil {
 			return 0, err
 		}
+		if err := q.FoldContinueHiddenShows(ctx, db.FoldContinueHiddenShowsParams{FromID: p.FromID, ToID: p.ToID}); err != nil {
+			return 0, err
+		}
 	}
 	if err := followFolds(ctx, q); err != nil {
 		return 0, err

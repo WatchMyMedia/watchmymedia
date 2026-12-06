@@ -199,6 +199,53 @@ func TestHomeSpeed(t *testing.T) {
 	if lists != 13+len(watchlists) {
 		t.Errorf("Home drew %d full list rows of %d", lists, 13+len(watchlists))
 	}
+
+	// Continue watching with each show's next episode: the admin finished
+	// an episode of 500 shows within the window, and 200 shows' next
+	// seasons arrived in it.
+	seedNextUp(t, conn, tv, time.Now())
+	for _, c := range []struct {
+		name, path string
+		budget     time.Duration
+	}{
+		{"home next up", "/api/home?nextUp=true", 150 * time.Millisecond},
+		{"home arranged next up", "/api/home?arranged=true&nextUp=true", 150 * time.Millisecond},
+		{"continue next up", "/api/watch/continue?nextUp=true", 50 * time.Millisecond},
+	} {
+		median := medianOf(t, func() { getOK(t, srv.client, srv.URL+c.path) })
+		report(t, strict, c.name, median, c.budget)
+	}
+	var cw ContinueList
+	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/watch/continue?nextUp=true", "", &cw)
+	next := 0
+	for _, it := range cw.Items {
+		if it.Next {
+			next++
+		}
+	}
+	if len(cw.Items) != homeRowLength || next == 0 {
+		t.Errorf("Continue watching with next episodes: %d cards, %d of them next", len(cw.Items), next)
+	}
+}
+
+// seedNextUp moves one finished episode of each of 500 shows into the last
+// 16 weeks, and gives 200 shows an announced arrival of a next season's
+// first episode within them, so Continue watching weighs 600-odd shows.
+func seedNextUp(tb testing.TB, conn *sql.DB, tv int64, now time.Time) {
+	tb.Helper()
+	ctx := tb.Context()
+	if _, err := conn.ExecContext(ctx, `UPDATE watch_state SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', ?, '-' || (item_id % 100) || ' days')
+		WHERE user_id = 1 AND item_type = 'episode' AND completed = 1 AND item_id IN (
+			SELECT MIN(w.item_id) FROM watch_state w JOIN episodes e ON e.id = w.item_id
+			WHERE w.user_id = 1 AND w.completed = 1 GROUP BY e.show_id ORDER BY e.show_id LIMIT 500)`, db.FormatTime(now)); err != nil {
+		tb.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO episode_arrivals (tmdb_id, season, number, episode_id, arrived_at, quiet)
+		SELECT s.tmdb_id, se.number, e.number, e.id, strftime('%Y-%m-%dT%H:%M:%fZ', ?, '-' || (s.id % 60) || ' days'), 0
+		FROM shows s JOIN seasons se ON se.show_id = s.id AND se.number = 2 JOIN episodes e ON e.season_id = se.id AND e.number = 1
+		WHERE s.library_id = ? ORDER BY s.id DESC LIMIT 200`, db.FormatTime(now), tv); err != nil {
+		tb.Fatal(err)
+	}
 }
 
 // seedHomeWatchlists gives the admin five watchlists of 500 titles: half
