@@ -10,9 +10,9 @@ import (
 )
 
 // TestShowNextEpisodeOrder checks the show's up-next pick:
-// the episode in progress played last, else the first unfinished
-// one after the episode finished last, else the first unfinished one; never
-// Specials.
+// the episode in progress played last, else the first one after the
+// furthest finished (the highest season, then episode), else the first
+// unfinished one; never Specials.
 func TestShowNextEpisodeOrder(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t)
@@ -70,6 +70,7 @@ func TestShowNextEpisodeOrder(t *testing.T) {
 		{"in progress beats an earlier unwatched episode", []mark{{"S1E3", false, 1}}, "S1E3"},
 		{"the one in progress played last", []mark{{"S1E2", false, 1}, {"S2E1", false, 2}}, "S2E1"},
 		{"after the last finished, not a skipped one", []mark{{"S1E1", true, 1}, {"S1E3", true, 2}}, "S1E4"},
+		{"after the furthest finished, not one rewatched since", []mark{{"S1E3", true, 1}, {"S1E1", true, 2}}, "S1E4"},
 		{"into the next season", []mark{{"S1E4", true, 1}}, "S2E1"},
 		{"back to the first unfinished after the last episode", []mark{{"S1E1", true, 1}, {"S2E2", true, 2}}, "S1E2"},
 		{"a season marked at once counts from its end", []mark{{"S1E1", true, 1}, {"S1E2", true, 1}, {"S1E3", true, 1}, {"S1E4", true, 1}}, "S2E1"},

@@ -42,6 +42,12 @@ type AudioFingerprint struct {
 	CreatedAt   string `json:"created_at"`
 }
 
+type ContinueHiddenShow struct {
+	UserID   int64  `json:"user_id"`
+	ShowID   int64  `json:"show_id"`
+	HiddenAt string `json:"hidden_at"`
+}
+
 type Device struct {
 	ID          int64  `json:"id"`
 	UserID      int64  `json:"user_id"`
