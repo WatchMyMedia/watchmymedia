@@ -1,6 +1,7 @@
 import { clock } from '../../../src/lib/clock'
 import { resolutionLabel } from '../../../src/lib/format'
 import { timeOfDay, timeRange } from '../../../src/lib/liveGuide'
+import { ownTitle } from '../../../src/lib/episodeTitle'
 import { AUTO, stepName } from '../../../src/lib/quality'
 import type { AudioOption, FilePlaybackState, SubtitleOption, UpNext } from '../../player'
 import { endsAtWords, leftWords } from '../../ui/timeWords'
@@ -19,8 +20,8 @@ const two = (n: number) => String(n).padStart(2, '0')
 /** "S03 E07", the Episodes and Next episode buttons' detail. */
 export const episodeCode = (season: number, episode: number) => `S${two(season)} E${two(episode)}`
 
-/** "Season 3 · Episode 7 · The Long Dark", under the title. */
-export const episodeLine = (season: number, episode: number, title: string) => `Season ${season}${SEP}Episode ${episode}${title ? `${SEP}${title}` : ''}`
+/** "Season 3 · Episode 7 · The Long Dark", under the title; "Season 3 · Episode 7" while it has no title of its own. */
+export const episodeLine = (season: number, episode: number, title: string) => [`Season ${season}`, `Episode ${episode}`, ownTitle(title, episode)].filter(Boolean).join(SEP)
 
 /** "S3 E7", short, where a line names the episode beside the show (Up next's foot). */
 export const shortCode = (season: number, episode: number) => `S${season} E${episode}`
@@ -165,7 +166,7 @@ export function nextKicker(next: Pick<NonNullable<FilePlaybackState['next']>, 's
 
 /** Up next's title: "Episode 8 · Ebb"; a season finale says so. */
 export const nextTitle = (episode: Pick<UpNext, 'episodeNumber' | 'title' | 'seasonFinale'>) =>
-  [`Episode ${episode.episodeNumber}`, episode.title].filter(Boolean).join(SEP) + (episode.seasonFinale ? `${SEP}season finale` : '')
+  [`Episode ${episode.episodeNumber}`, ownTitle(episode.title, episode.episodeNumber)].filter(Boolean).join(SEP) + (episode.seasonFinale ? `${SEP}season finale` : '')
 
 /** Up next's line: "50 min · ends at 9:36 PM", from now; nothing when the length isn't known. */
 export function nextLine(episode: Pick<UpNext, 'runtimeMin'>, now: number, locale?: string): string | undefined {

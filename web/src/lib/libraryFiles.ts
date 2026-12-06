@@ -1,4 +1,5 @@
 import type { components } from '../api/schema'
+import { ownTitle } from './episodeTitle'
 import { relativeTime } from './format'
 
 type Library = components['schemas']['Library']
@@ -68,6 +69,6 @@ type MediaFile = components['schemas']['MediaFile']
  */
 export function fileTitle(f: Pick<MediaFile, 'title' | 'year' | 'episode'>): { title: string; episode?: string } | undefined {
   if (!f.title) return undefined
-  if (f.episode) return { title: `${f.title} · S${f.episode.seasonNumber} E${f.episode.episodeNumber}`, episode: f.episode.title || undefined }
+  if (f.episode) return { title: `${f.title} · S${f.episode.seasonNumber} E${f.episode.episodeNumber}`, episode: ownTitle(f.episode.title, f.episode.episodeNumber) || undefined }
   return { title: f.year ? `${f.title} (${f.year})` : f.title }
 }

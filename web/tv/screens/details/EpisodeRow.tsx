@@ -1,5 +1,6 @@
 import { memo, type CSSProperties } from 'react'
 import type { components } from '../../../src/api/schema'
+import { ownTitle } from '../../../src/lib/episodeTitle'
 import { rowWindow } from '../../app/focusRules'
 import { useMediaUrls } from '../../app/hooks'
 import { Icon } from '../../ui/Icon'
@@ -55,7 +56,8 @@ const EpisodeCard = memo(function EpisodeCard({ e, show, season, onTop, options,
   const line = elsewhere ? { text: elsewhere, tone: undefined, dot: false } : cardLine(e, missing, today)
   const progress = e.hasFile ? episodeProgress(e) : missing?.progress
   const watched = e.hasFile && !!e.watch?.completed
-  const label = [`${seasonName(season)}, episode ${e.number}: ${e.title}`, line.text, onTop ? 'on top' : ''].filter(Boolean).join(', ')
+  const own = ownTitle(e.title, e.number)
+  const label = [`${seasonName(season)}, episode ${e.number}${own ? `: ${own}` : ''}`, line.text, onTop ? 'on top' : ''].filter(Boolean).join(', ')
   return <button type="button" data-focus={`ep/${e.id}`} className={`tv-card tv-card--episode${onTop ? ' tv-card--selected' : ''}`} aria-label={label}
     aria-current={onTop || undefined} onFocus={() => onPick(e.id)} onClick={onOk}>
     <span className={`tv-card__art${e.hasFile ? '' : ' dt-ep__art--off'}`} style={e.hasFile ? toneStyle(`${show}${e.number}`) as CSSProperties : undefined}>

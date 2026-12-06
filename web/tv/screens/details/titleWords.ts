@@ -1,5 +1,6 @@
 import type { components } from '../../../src/api/schema'
 import { episodeMinutes, isPartlyWatched, minutesLeft } from '../../../src/lib/episode'
+import { ownTitle } from '../../../src/lib/episodeTitle'
 import { formatRuntime, plural } from '../../../src/lib/format'
 import { endsAtWords, leftWords } from '../../ui/timeWords'
 import { partway } from './movieLabels'
@@ -134,5 +135,8 @@ export function nextEpisodeLine(episodes: Pick<Episode, 'number' | 'aired' | 'ai
   return `Next episode ${near === 'today' || near === 'tomorrow' ? near : d.toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' })}`
 }
 
-/** An episode card's title: "7 · The Long Dark". */
-export const cardTitle = (e: Pick<Episode, 'number' | 'title'>) => `${e.number}${SEP}${e.title || `Episode ${e.number}`}`
+/** An episode card's title: "7 · The Long Dark"; "Episode 7" while it has no title of its own. */
+export function cardTitle(e: Pick<Episode, 'number' | 'title'>): string {
+  const own = ownTitle(e.title, e.number)
+  return own ? `${e.number}${SEP}${own}` : `Episode ${e.number}`
+}

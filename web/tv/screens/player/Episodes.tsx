@@ -9,6 +9,7 @@ import type { FilePlayback, FilePlaybackState } from '../../player'
 import { Button } from '../../ui/Button'
 import { problemWords } from '../../ui/problemWords'
 import { episodeProgress, episodeRowLine, playableEpisodes, playingEpisode, seasonTabList, type EpisodeContext } from './episodeList'
+import { ownTitle } from '../../../src/lib/episodeTitle'
 import { episodesOkHint } from './labels'
 import { PlayerPanel } from './Pickers'
 import { useSelect } from './select'
@@ -63,7 +64,7 @@ function EpisodeRow({ episode, playing, autoFocus, playback, onFocus, onPress }:
   const watched = !!episode.watch?.completed && !playing
   const line = playing ? <PlayingLine episode={episode} playback={playback}/> : episodeRowLine(episode, false, 0)
   return <button type="button" className="pl-ep" data-focus={`episode/${episode.id}`} data-autofocus={autoFocus || undefined}
-    aria-label={`Episode ${episode.number}, ${episode.title}`} onFocus={onFocus} onClick={onPress}>
+    aria-label={[`Episode ${episode.number}`, ownTitle(episode.title, episode.number)].filter(Boolean).join(', ')} onFocus={onFocus} onClick={onPress}>
     <span className="pl-ep__still">
       {still && <img src={still} alt="" decoding="async" loading="lazy"/>}
       {watched && <span className="pl-ep__check"><Icon name="check"/></span>}

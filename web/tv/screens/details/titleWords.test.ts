@@ -62,7 +62,9 @@ describe('an episode’s first lines', () => {
 
   it('titles a card with its number', () => {
     expect(cardTitle({ number: 8, title: 'Ebb' })).toBe('8 · Ebb')
-    expect(cardTitle({ number: 9, title: '' })).toBe('9 · Episode 9')
+    expect(cardTitle({ number: 9, title: '' })).toBe('Episode 9')
+    // TMDB's name for an episode that has none yet.
+    expect(cardTitle({ number: 3, title: 'Episode 3' })).toBe('Episode 3')
   })
 })
 

@@ -1,6 +1,7 @@
 import type { components } from '../../api/schema'
 import { clock } from '../clock'
 import { endsAt } from '../endTime'
+import { ownTitle } from '../episodeTitle'
 import { languageName, knownLanguage } from '../format'
 import { stepName } from '../quality'
 
@@ -27,7 +28,7 @@ export function playerTitle(title: string | undefined): { kicker?: string; headi
   if (!rest || /^\d{4}$/.test(rest)) return { heading: left }
   const code = /^S(\d+)E(\d+)(?:-E?\d+)?\s*(.*)$/.exec(rest)
   if (code) {
-    const name = code[3].trim()
+    const name = ownTitle(code[3], Number(code[2]))
     return { kicker: left, heading: [`S${Number(code[1])} E${Number(code[2])}`, name].filter(Boolean).join(' · ') }
   }
   return { kicker: left, heading: rest }
@@ -318,7 +319,7 @@ export function previousSeason(seasons: readonly { number: number }[], season: n
 
 /** "S3 E6, Slack Water": an episode named for a button. */
 export function episodeName(season: number, episode: number, title?: string): string {
-  return [`S${season} E${episode}`, title].filter(Boolean).join(', ')
+  return [`S${season} E${episode}`, ownTitle(title, episode)].filter(Boolean).join(', ')
 }
 
 /**

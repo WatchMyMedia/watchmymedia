@@ -5,6 +5,7 @@ import { candidatesQuery, healthQuery, lineUpQuery, seasonQuery, seasonSuggestQu
 import { Chips } from './Controls'
 import { Poster } from './Poster'
 import { SeasonRows } from './SeasonLineUps'
+import { ownTitle } from '../lib/episodeTitle'
 import { episodeCode, formatBytes, formatDate } from '../lib/format'
 import { ID_SEARCH_HINT } from '../lib/searchHint'
 import { settingsHref } from '../lib/settingsRoutes'
@@ -656,7 +657,7 @@ function EpisodeRow({
           <option value="">{!seasons.some((s) => s.number === pick.season) ? 'Pick a season first' : season.isFetching ? 'Loading…' : 'Choose…'}</option>
           {eps.map((e) => (
             <option key={e.id} value={e.number}>
-              {`E${String(e.number).padStart(2, '0')} · ${e.title}${e.airDate ? ` · ${formatDate(e.airDate)}` : ''}${e.hasFile ? ' · has a file' : ''}`}
+              {[`E${String(e.number).padStart(2, '0')}`, ownTitle(e.title, e.number), e.airDate ? formatDate(e.airDate) : '', e.hasFile ? 'has a file' : ''].filter(Boolean).join(' · ')}
             </option>
           ))}
         </select>

@@ -1,4 +1,5 @@
 import type { components } from '../../../src/api/schema'
+import { ownTitle } from '../../../src/lib/episodeTitle'
 import { plural } from '../../../src/lib/format'
 import { homeDrawable, moreToWatch, type MoreToWatchCard, type MoreToWatchLead, type MoreToWatchOptions, type MoreToWatchStrip } from '../../../src/lib/moreToWatch'
 import { titleParts, type ScreenRow } from '../../../src/lib/screenRows'
@@ -40,7 +41,7 @@ export function episodeTitleOf(subtitle: string | undefined): string | undefined
 /** The line under a resume hero's title: "Season 3 · Episode 7 · The Long Dark"; a movie's year. */
 export function resumeLine(item: Pick<ContinueItem, 'kind' | 'seasonNumber' | 'episodeNumber' | 'subtitle'>): string {
   if (item.kind !== 'episode') return /^\d{4}$/.test(item.subtitle ?? '') ? item.subtitle! : ''
-  return [item.seasonNumber ? `Season ${item.seasonNumber}` : '', item.episodeNumber ? `Episode ${item.episodeNumber}` : '', episodeTitleOf(item.subtitle) ?? ''].filter(Boolean).join(' · ')
+  return [item.seasonNumber ? `Season ${item.seasonNumber}` : '', item.episodeNumber ? `Episode ${item.episodeNumber}` : '', ownTitle(episodeTitleOf(item.subtitle), item.episodeNumber)].filter(Boolean).join(' · ')
 }
 
 /** Longer than this, a lead's title wouldn't fit on one line at the display size. */

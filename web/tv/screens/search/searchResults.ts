@@ -1,4 +1,5 @@
 import type { components } from '../../../src/api/schema'
+import { ownTitle } from '../../../src/lib/episodeTitle'
 import { formatRuntime, plural } from '../../../src/lib/format'
 import { duration, episodeLine, isOn } from '../../../src/lib/liveGuide'
 import { searchWhen } from '../../../src/lib/liveReminders'
@@ -108,7 +109,7 @@ export function showSub(s: Pick<Show, 'year' | 'status' | 'episodeCount'>): stri
 
 /** An episode's line: "S3 E7 · The Long Dark". */
 export function episodeSub(e: Pick<SearchEpisode, 'seasonNumber' | 'number' | 'title'>): string {
-  return [`S${e.seasonNumber} E${e.number}`, e.title].filter(Boolean).join(' · ')
+  return [`S${e.seasonNumber} E${e.number}`, ownTitle(e.title, e.number)].filter(Boolean).join(' · ')
 }
 
 /** Not in your library: what search found on TMDB (or Seerr) that isn't among the library's results. */

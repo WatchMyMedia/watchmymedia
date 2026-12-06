@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Poster } from './Poster'
+import { ownTitle } from '../lib/episodeTitle'
 import { formatRuntime } from '../lib/format'
 import { Icon } from './Icon'
 import type { components } from '../api/schema'
@@ -43,6 +44,7 @@ export function NextEpisodeCard({
     if (seconds > 0 && remaining === 0) onPlay()
   }, [seconds, remaining, onPlay])
   const filled = seconds > 0 ? Math.min(100, ((seconds - remaining) / seconds) * 100) : 0
+  const title = ownTitle(next.title, next.episodeNumber)
   const facts = [next.runtimeMin ? formatRuntime(next.runtimeMin) : '', next.seasonFinale ? 'season finale' : ''].filter(Boolean).join(' · ')
   return (
     <section
@@ -58,7 +60,7 @@ export function NextEpisodeCard({
         <p className="eyebrow">{seconds > 0 && remaining > 0 ? `Next episode in ${remaining}` : 'Next episode'}</p>
         <p className="truncate text-base font-[650]">
           S{next.seasonNumber} E{next.episodeNumber}
-          {next.title ? ` · ${next.title}` : ''}
+          {title ? ` · ${title}` : ''}
         </p>
         <p className="truncate text-[13px] text-neutral-400">{facts || next.showTitle}</p>
         <div className="mt-2 flex flex-wrap gap-2">

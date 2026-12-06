@@ -11,7 +11,7 @@ import { useSubtitleTiming } from '../components/usePlayerCues'
 import { useSoundChange } from '../components/useSoundChange'
 import { Icon, IconButton } from '../components/Icon'
 import { formatDuration } from '../lib/format'
-import { SKIP_LABELS } from '../lib/play/rules'
+import { SKIP_LABELS, episodeLine } from '../lib/play/rules'
 import { audioWords, subtitleWords } from '../lib/play/words'
 import { soundAndSubtitlesOn } from '../lib/sound'
 import { subtitleSizeOf } from '../lib/subtitleSize'
@@ -164,7 +164,7 @@ export function RemotePlayer({ fileId, start, title, back, onLocal }: Props) {
           <p className="text-xs text-white/60">Up next{state.upNext.secondsLeft !== null ? ` · in ${state.upNext.secondsLeft} s` : ''}</p>
           <p className="mt-1 truncate font-semibold">{state.upNext.showTitle}</p>
           <p className="truncate text-sm text-white/70">
-            S{state.upNext.seasonNumber} · E{state.upNext.episodeNumber} · {state.upNext.title}
+            {episodeLine(state.upNext.seasonNumber, state.upNext.episodeNumber, state.upNext.title)}
           </p>
           <div className="mt-3 flex gap-2">
             <button type="button" onClick={() => void send({ type: 'playNext' })} className="btn-primary min-h-[40px] flex-1 rounded-md px-3 text-sm font-semibold">

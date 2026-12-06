@@ -28,6 +28,7 @@ import { useEpisodesView } from '../components/useEpisodesView'
 import { useNow } from '../components/useNow'
 import { episodeActions, episodeFacts, episodeLine, episodeMinutes, isPartlyWatched, pageEpisodes, rowCode, showYears } from '../lib/episode'
 import { endsAt, leftAndEnds } from '../lib/endTime'
+import { ownTitle } from '../lib/episodeTitle'
 import { formatDate, plural, seCode } from '../lib/format'
 import { canRequestSeason, missingStatus, toneDot, toneText } from '../lib/requests'
 import { scoreFact } from '../lib/cardFacts'
@@ -677,7 +678,8 @@ function EpisodeStrip({ show: s, se, episodes, current, hide }: { show: ShowDeta
         const pct = watchedPct(x)
         const min = episodeMinutes(x)
         const st = x.hasFile ? null : missingStatus(x)
-        const label = `${seasonName(se.number)}, episode ${x.number}: ${x.title || `Episode ${x.number}`}${x.watch?.completed ? ', watched' : ''}${st ? `, ${st.label}` : ''}`
+        const own = ownTitle(x.title, x.number)
+        const label = `${seasonName(se.number)}, episode ${x.number}${own ? `: ${own}` : ''}${x.watch?.completed ? ', watched' : ''}${st ? `, ${st.label}` : ''}`
         return (
           <li key={x.id} className="flex w-[11rem] shrink-0 md:w-[232px]">
             <Link
@@ -708,7 +710,7 @@ function EpisodeStrip({ show: s, se, episodes, current, hide }: { show: ShowDeta
                 </span>
               )}
               <span className="mt-2 truncate text-sm font-medium group-hover:text-accent">
-                E{x.number} · {x.title || `Episode ${x.number}`}
+                {own ? `E${x.number} · ${own}` : `Episode ${x.number}`}
               </span>
               <span className="truncate text-[12.5px] text-neutral-400">{st ? rowCode(x) : episodeRowFacts(x)}</span>
             </Link>

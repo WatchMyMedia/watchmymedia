@@ -1,4 +1,5 @@
 import type { components } from '../api/schema'
+import { ownTitle } from './episodeTitle'
 import { formatDate, plural } from './format'
 import { movieLine, showStatusWords } from './cardFacts'
 import { matchRank } from './searchSuggestions'
@@ -72,10 +73,11 @@ export function searchShowLine(s: Pick<Show, 'year' | 'episodeCount' | 'status' 
 /** An episode row's first line, "Saltmarsh · S1 E3 · Safe Harbor", and its second, "Aired Sep 12, 2025". */
 export function episodeRowWords(e: Pick<SearchEpisode, 'showTitle' | 'seasonNumber' | 'number' | 'title' | 'airDate' | 'watched'>): { title: string; line: string; label: string } {
   const code = `S${e.seasonNumber} E${e.number}`
+  const own = ownTitle(e.title, e.number)
   return {
-    title: [e.showTitle, code, e.title].filter(Boolean).join(' · '),
+    title: [e.showTitle, code, own].filter(Boolean).join(' · '),
     line: [e.airDate ? `Aired ${formatDate(e.airDate)}` : '', e.watched ? 'Watched' : ''].filter(Boolean).join(' · '),
-    label: [e.showTitle, `season ${e.seasonNumber} episode ${e.number}`, e.title].filter(Boolean).join(', '),
+    label: [e.showTitle, `season ${e.seasonNumber} episode ${e.number}`, own].filter(Boolean).join(', '),
   }
 }
 
