@@ -284,8 +284,10 @@ private fun LocalLivePlayer(
             null -> Unit
         }
     }
-    // Live playback keeps a tuner: leaving the app releases it instead of silently keeping a lease.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { controller.stop() }
+    // Live playback keeps a tuner: leaving the app releases it instead of silently keeping a lease. The nav
+    // host stops its channel; a player drawn on its own stops here (its entry also stops when Back closes it).
+    val shared = LocalLiveWatching.current != null
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (!shared) controller.stop() }
     val activity = LocalActivity.current
     val originalOrientation = remember(activity) { activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     DisposableEffect(activity, originalOrientation) {

@@ -129,6 +129,14 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   showing (the pager composes the screens beside it too), and More to
   watch's Live TV card doesn't: the list is asked again when a programme
   ends, which is when that card changes.
+- **Lifecycle inside a nav destination.** A `LifecycleEventEffect` in a
+  NavHost destination follows its back stack entry, not the activity: its
+  `ON_STOP` comes when another route covers the entry or Back pops it, as
+  well as when the app goes to the background. The tablet's Live TV guide
+  and full picture each stopped the channel that way when Back went from
+  one to the other. Work that must happen only when the app leaves the
+  screen (Live TV's stop) goes in the nav host, outside its destinations,
+  as `MobileNavHost` and `TvNavHost` do.
 - **Work that outlives its screen.** A change can close the screen that
   made it: Sign out clears the sign-in and Settings gives way to sign-in at
   once, which cancels its ViewModel's scope. What must finish once started

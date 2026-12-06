@@ -34,8 +34,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.state.rememberPresentationState
@@ -58,8 +56,9 @@ import media.watchmy.client.ui.components.rememberLiveNow
  * The channel on in Live TV, leading the tablet guide's panel: the picture
  * with Pause, Full screen and the Live mark, and its label ("4.1 NFLD ·
  * Valley Bake-Off · 18 min left"). It has no channel buttons; a channel is
- * picked in the guide beside it. Leaving the app stops the channel, as the
- * player does, and the takeover warning and Still watching show here too.
+ * picked in the guide beside it. The nav host stops the channel when the
+ * app goes to the background. The takeover warning and Still watching show
+ * here too.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -67,8 +66,6 @@ internal fun GuidePicture(controller: LivePlaybackController, channels: List<Liv
     val state by controller.state.collectAsStateWithLifecycle()
     val player by controller.player.collectAsStateWithLifecycle()
     val presentation = player?.let { rememberPresentationState(it) }
-    // Live playback keeps a tuner: leaving the app releases it, from the guide as from the player.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { controller.stop() }
     val now = rememberLiveNow()
     val format = rememberLiveClockFormat()
     var dismissedTakeover by rememberSaveable { mutableStateOf<String?>(null) }

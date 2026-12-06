@@ -59,6 +59,8 @@ import media.watchmy.client.ui.LocalWatchlistControls
 import media.watchmy.client.ui.rememberWatchlistControls
 import media.watchmy.client.ui.TestTags
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination
@@ -282,6 +284,9 @@ fun MobileNavHost(
     // The channel Live TV keeps on: one controller while its guide or player is on top, which both draw.
     val liveWatching = remember(services) { LiveWatching.forSignIn(services) }
     DisposableEffect(liveWatching) { onDispose { liveWatching.release() } }
+    // Live playback keeps a tuner: leaving the app stops the channel. Here, not on the guide or the player,
+    // whose back stack entries stop as well when one opens over the other or Back closes the player.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { liveWatching.stop() }
     val liveModel = viewModel { LiveChannelsViewModel(services.live, services.servers, services.auth) }
     val live by liveModel.state.collectAsStateWithLifecycle()
     // The channel list is polled only while a screen showing channels is on screen.
