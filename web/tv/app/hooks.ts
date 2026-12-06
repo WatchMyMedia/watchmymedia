@@ -9,7 +9,7 @@ import type { ActiveSession } from '../session/active'
 import type { MediaUrls } from '../session/media'
 import type { AppSession, StartState } from '../session/session'
 import type { Player } from '../player'
-import { from34, from40 } from '../session/features'
+import { from34, from40, from41 } from '../session/features'
 import { currentSource, peerSource, peersOf, type Source } from '../session/peerRegistry'
 import type { PeerServer } from '../session/peers'
 
@@ -75,6 +75,9 @@ export function useLevel34(): boolean { return from34(useSession().server.apiLev
 
 /** Whether the current server offers the next episode of each show in Continue watching (API level 40), asked for with `nextUp`. */
 export function useNextUp(): boolean { return from40(useSession().server.apiLevel) }
+
+/** Whether the current server keeps a format for each row of titles and sends Home's titles type first (API level 41). */
+export function useRowFormats(): boolean { return from41(useSession().server.apiLevel) }
 
 /**
  * The other servers this TV is signed in to and can use, in Servers' order,

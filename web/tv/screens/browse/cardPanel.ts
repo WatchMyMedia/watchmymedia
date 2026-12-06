@@ -2,9 +2,9 @@ import type { components } from '../../../src/api/schema'
 import type { LiveChannel } from '../../../src/api/liveTV'
 import { formatDate, formatRuntime, plural } from '../../../src/lib/format'
 import { duration, nowAndNext, timeRange } from '../../../src/lib/liveGuide'
-import { isListRow, titleParts, type ScreenRow } from '../../../src/lib/screenRows'
+import { isListRow, type ScreenRow } from '../../../src/lib/screenRows'
 import { episodeCode, holdWords, isWatchlistRow, timeLeft, type RowCard } from './rowCards'
-import { resumeLine } from './homePages'
+import { resumeLine, rowCategory } from './homePages'
 import { nextUpWord } from '../../../src/lib/nextUp'
 import { bareName } from '../search/crossSearch'
 import { oneCardWords, type OneCardTag } from './oneCardHome'
@@ -36,13 +36,14 @@ export type CardPanel = {
   seed: string
 }
 
-function itemPanel(row: ScreenRow, item: BrowseItem, index: number, card: RowCard): CardPanel {
-  const [heading] = titleParts(row)
+function itemPanel(row: ScreenRow, item: BrowseItem, index: number, card: RowCard, typeFirst: boolean | undefined): CardPanel {
+  const heading = rowCategory(row, typeFirst)
   const released = formatDate(item.releaseDate)
-  // A watchlist's row is in the order titles were saved, so it says which watchlist and what the title is, not a place.
+  // The kicker follows the row, posters or wide cards alike. A watchlist's row is in the order titles were saved,
+  // so it says which watchlist and what the title is, not a place.
   const kicker = isWatchlistRow(row) ? `${row.title} · ${item.kind === 'show' ? 'TV show' : 'Movie'}`
     : isListRow(row) ? `#${index + 1} on the list`
-    : row.style === 'wide' ? (released ? `Released ${released}` : heading)
+    : row.id === 'recentlyReleased' ? (released ? `Released ${released}` : heading)
       : [heading, card.subtitle].filter(Boolean).join(' · ')
   const genres = item.genres.slice(0, 2).join(', ')
   const year = item.year ? String(item.year) : ''
@@ -79,8 +80,8 @@ export function airedDay(airDate: string, now = Date.now()): string {
   return formatDate(`${m[1]}-${m[2]}-${m[3]}`)
 }
 
-function episodePanel(row: ScreenRow, e: EpisodeCard): CardPanel {
-  const [heading] = titleParts(row)
+function episodePanel(row: ScreenRow, e: EpisodeCard, typeFirst: boolean | undefined): CardPanel {
+  const heading = rowCategory(row, typeFirst)
   return {
     kicker: [e.isNew ? 'New episode' : heading, e.airDate ? `aired ${airedDay(e.airDate)}` : ''].filter(Boolean).join(' · '),
     title: e.title || e.showTitle,
@@ -127,24 +128,25 @@ function channelPanel(channel: LiveChannel, listings: boolean, now: number): Car
 /**
  * The panel for the card at `index` of a row's `cards` (rowCards): the card
  * itself, or its last card, a See all (a list's page or a library's grid) or
- * Live TV's Full guide, over no picture of its own.
+ * Live TV's Full guide, over no picture of its own. With `typeFirst` (API
+ * level 41) a kicker names the row by the part of its title after the dot.
  */
-export function cardPanel(row: ScreenRow, cards: readonly RowCard[], index: number, ctx: { channels: readonly LiveChannel[]; listings: boolean; now: number }): CardPanel | undefined {
+export function cardPanel(row: ScreenRow, cards: readonly RowCard[], index: number, ctx: { channels: readonly LiveChannel[]; listings: boolean; now: number; typeFirst?: boolean }): CardPanel | undefined {
   const card = cards[index]
   if (!card) return undefined
   // A server still being asked, or Try again: the row's own name above it, and its words.
-  if (card.tile) return { kicker: titleParts(row)[0], title: card.tile.kind === 'retry' ? 'Try again' : 'Still asking', facts: [card.tile.text], overview: '', target: 'library', seed: row.title }
+  if (card.tile) return { kicker: rowCategory(row, ctx.typeFirst), title: card.tile.kind === 'retry' ? 'Try again' : 'Still asking', facts: [card.tile.text], overview: '', target: 'library', seed: row.title }
   if (card.more) {
     const target: PanelTarget = card.more.glyph === 'guide' ? 'guide' : card.more.glyph === 'list' ? 'list' : 'library'
-    const kicker = row.style === 'live' ? 'Live TV' : titleParts(row)[0]
+    const kicker = row.style === 'live' ? 'Live TV' : rowCategory(row, ctx.typeFirst)
     const detail = target === 'list' && row.subtitle ? row.subtitle : card.more.detail
     return { kicker, title: card.more.title, facts: detail ? [detail] : [], overview: '', target, seed: kicker }
   }
   switch (row.style) {
     case 'continue': { const c = row.continue?.[index]; return c && continuePanel(c) }
-    case 'episode': { const e = row.episodes?.[index]; return e && episodePanel(row, e) }
+    case 'episode': { const e = row.episodes?.[index]; return e && episodePanel(row, e, ctx.typeFirst) }
     case 'live': { const c = ctx.channels[index]; return c && channelPanel(c, ctx.listings, ctx.now) }
-    default: { const i = row.items?.[index]; return i && itemPanel(row, i, index, card) }
+    default: { const i = row.items?.[index]; return i && itemPanel(row, i, index, card, ctx.typeFirst) }
   }
 }
 

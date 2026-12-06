@@ -18,7 +18,7 @@ import { showListings } from '../../../src/lib/liveGuide'
 import type { MoreToWatchCard, MoreToWatchStrip } from '../../../src/lib/moreToWatch'
 import { homeRows, type ScreenRow } from '../../../src/lib/screenRows'
 import { scopeName } from '../../app/focus'
-import { useBack, useEntry, useFocus, useKeys, useLevel34, useMediaFor, useMediaUrls, useNav, useNextUp, usePeers, useSession } from '../../app/hooks'
+import { useBack, useEntry, useFocus, useKeys, useLevel34, useMediaFor, useMediaUrls, useNav, useNextUp, usePeers, useRowFormats, useSession } from '../../app/hooks'
 import { from40 } from '../../session/features'
 import { Button } from '../../ui/Button'
 import { Icon, Tip } from '../../ui/Icon'
@@ -181,7 +181,7 @@ function RowPage({ row, rows, base, autoFocus }: { row: ScreenRow; rows: readonl
   const remembered = useEntry()?.memory.groups[rowGroup(row)]
   const [focused, setFocused] = useState(() => Math.max(0, cards.findIndex((c) => `${rowGroup(row)}/${c.key}` === remembered)))
   const at = Math.min(focused, cards.length - 1)
-  const panel = cardPanel(row, cards, at, { channels: base.channels, listings: base.listings, now })
+  const panel = cardPanel(row, cards, at, { channels: base.channels, listings: base.listings, now, typeFirst: base.typeFirst })
   // The pictures either side, so moving along the row doesn't show the tone first.
   useEffect(() => {
     for (const i of [at - 1, at + 1]) {
@@ -478,13 +478,14 @@ export function HomeScreen() {
   const libs = libraries.data?.items
   const menu = useWatchlistsOn()
   const continueMenu = useLevel34()
+  const typeFirst = useRowFormats()
   const others = usePeerHomes(continueMenu)
   const { slow, failed } = others
   const base = useMemo<Omit<RowContext, 'now'>>(() => {
     const refs = libs ?? []
     return {
-      libraries: refs, channels: live.channels, listings: live.listings, menu, continueMenu,
-      seeAll: (target, row) => { const route = seeAllRoute(target, row, refs); return route && { kind: 'open', route } },
+      libraries: refs, channels: live.channels, listings: live.listings, menu, continueMenu, typeFirst,
+      seeAll: (target, row) => { const route = seeAllRoute(target, row, refs, typeFirst); return route && { kind: 'open', route } },
       // Every row filled from every server ends with who is still being asked, or who didn't answer.
       tail: (row) => !MERGED_ROWS.has(row.id) ? [] : [
         ...(slow.length ? [{ key: 'wait', variant: row.style === 'poster' ? 'poster' as const : 'wide' as const, title: '', tile: { kind: 'wait' as const, text: stillAskingHome(slow) } }] : []),
@@ -492,7 +493,7 @@ export function HomeScreen() {
           tile: { kind: 'retry' as const, text: notOnHome(f.name) }, press: { kind: 'retryServer' as const, id: f.id } })),
       ],
     }
-  }, [libs, live.channels, live.listings, menu, continueMenu, slow, failed])
+  }, [libs, live.channels, live.listings, menu, continueMenu, typeFirst, slow, failed])
   // Every row the server sent, the empty ones too: a row empty here can be filled from the other servers. The rows
   // this TV draws are picked after the merge (homePages).
   const own = useMemo(() => (home.data ? homeRows(home.data) : []), [home.data])

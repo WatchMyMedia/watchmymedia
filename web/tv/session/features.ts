@@ -51,3 +51,16 @@ export const LEVEL_40 = 40
 export function from40(apiLevel: number | undefined): boolean {
   return (apiLevel ?? 0) >= LEVEL_40
 }
+
+/**
+ * API level 41: each row of titles can be drawn as posters or wide cards,
+ * chosen in Settings › Home rows (a layout entry's `styles` lists the
+ * choices), and Home's built-in titles lead with what the row holds
+ * ("Movies · Recently added"). Below it a row's panel offers no format and
+ * the part before the dot is still the row's category.
+ */
+export const LEVEL_41 = 41
+
+export function from41(apiLevel: number | undefined): boolean {
+  return (apiLevel ?? 0) >= LEVEL_41
+}

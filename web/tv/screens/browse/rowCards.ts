@@ -7,7 +7,7 @@ import type { ImageSize } from '../../../src/lib/images'
 import { nowAndNext, progress, timeRange } from '../../../src/lib/liveGuide'
 import { moreToWatchLine, spacedCode, type MoreToWatchCard } from '../../../src/lib/moreToWatch'
 import { cardLine, isNextUp, nextUpWord, playStart } from '../../../src/lib/nextUp'
-import { resumeLine } from './homePages'
+import { resumeLine, rowCategory } from './homePages'
 import { attribution, isListRow, posterSubtitle, seeAllTarget, seeAllWords, titleParts, type ScreenRow, type SeeAllTarget } from '../../../src/lib/screenRows'
 import { watchlistTitle } from '../../../src/lib/watchlists'
 import { bareName } from '../search/crossSearch'
@@ -43,8 +43,11 @@ export type RowCard = {
   variant: CardVariant
   title: string
   subtitle?: string
-  /** A TMDB path and the size to fetch it at, for useMediaUrls().imageUrl. */
-  image?: { path: string; size: ImageSize }
+  /**
+   * A TMDB path and the size to fetch it at, for useMediaUrls().imageUrl;
+   * `fit` poster is a poster on a wide card, for a title with no backdrop.
+   */
+  image?: { path: string; size: ImageSize; fit?: 'poster' }
   progress?: number
   badges?: CardBadge[]
   /** Watched all the way: the white tick. */
@@ -81,6 +84,8 @@ export type RowContext = {
   screenType?: 'movie' | 'tv'
   /** The tiles that end a row filled from every server: a server still being asked, or Try again. */
   tail?: (row: ScreenRow) => RowCard[]
+  /** Home's built-in titles lead with what the row holds (API level 41): a row's own name is the part after the dot. */
+  typeFirst?: boolean
 }
 
 /** One of the person's watchlists, as a row: a list row with no source, since nothing fetches it. */
@@ -118,9 +123,12 @@ export function routeOf(t: CardTarget): Route {
   }
 }
 
-/** The line under a poster: what arrived and when ("S03 E07 · added today"), a release date on a wide card, else the year. */
-export function posterLine(row: Pick<ScreenRow, 'id' | 'style'>, item: BrowseItem): string | undefined {
-  if (row.style === 'wide') return formatDate(item.releaseDate) || (item.year ? String(item.year) : undefined)
+/**
+ * The line under a title's card, poster or wide: it follows the row, not
+ * the card's shape. What arrived and when ("S03 E07 · added today"), the
+ * release date in Recently released, else the year.
+ */
+export function posterLine(row: Pick<ScreenRow, 'id'>, item: BrowseItem): string | undefined {
   const lead = item.kind === 'show' ? spacedCode(item.subtitle) : undefined
   const tail = row.id === 'recentlyReleased' ? formatDate(item.releaseDate) : posterSubtitle(row, item)
   if (lead || tail) return [lead, tail].filter(Boolean).join(' · ')
@@ -158,10 +166,20 @@ function onServer(route: Route, tag: OneCardTag | undefined): Route {
   return tag?.where === 'only' && (route.name === 'movie' || route.name === 'show') ? { ...route, server: tag.server.id } : route
 }
 
+/**
+ * A title's picture on its card: a poster's poster, a wide card's backdrop,
+ * or on a wide card without a backdrop its poster (`fit` poster: drawn at
+ * the left at full height, never cropped). None draws the placeholder.
+ */
+export function itemImage(wide: boolean, item: Pick<BrowseItem, 'posterPath' | 'backdropPath'>): RowCard['image'] {
+  if (!wide) return item.posterPath ? { path: item.posterPath, size: 'w342' } : undefined
+  if (item.backdropPath) return { path: item.backdropPath, size: 'w780' }
+  return item.posterPath ? { path: item.posterPath, size: 'w342', fit: 'poster' } : undefined
+}
+
 export function itemCard(row: Pick<ScreenRow, 'id' | 'style'>, item: TaggedItem, menu = false): RowCard {
   const wide = row.style === 'wide'
   const subtitle = posterLine(row, item)
-  const path = wide ? item.backdropPath : item.posterPath
   const tag = item.oneCard
   // A title only another server has opens in place from it; its actions panel (watchlists, marks) is the current server's, so Hold OK opens it too.
   const actions = tag ? (() => { const a = itemActions(item, false); const open = a.press?.kind === 'open' ? { kind: 'open' as const, route: onServer(a.press.route, tag) } : a.press; return { press: open, hold: open } })() : itemActions(item, menu)
@@ -171,7 +189,7 @@ export function itemCard(row: Pick<ScreenRow, 'id' | 'style'>, item: TaggedItem,
     variant: wide ? 'wide' : 'poster',
     title: item.title,
     subtitle,
-    image: path ? { path, size: wide ? 'w780' : 'w342' } : undefined,
+    image: itemImage(wide, item),
     progress: item.progress,
     badges: badges(item.isNew),
     done: !!item.watched && !item.progress,
@@ -297,7 +315,7 @@ export function rowCards(row: ScreenRow, ctx: RowContext): RowCard[] {
  * picture here. None for Live TV without a channel.
  */
 export function stripCard(pick: MoreToWatchCard, ctx: RowContext): RowCard | undefined {
-  const [name] = rowHeading(pick.row, ctx.listings)
+  const name = pick.row.style === 'live' ? rowHeading(pick.row, ctx.listings)[0] : rowCategory(pick.row, ctx.typeFirst)
   let card: RowCard
   switch (pick.kind) {
     case 'continue': card = continueCard(pick.item, ctx.continueMenu); break
@@ -324,7 +342,11 @@ export function stripCard(pick: MoreToWatchCard, ctx: RowContext): RowCard | und
   return { ...card, key: pick.key, variant: 'wide', badges: [{ label: name, dot: pick.kind === 'live' }], label: spoken(name, card.label) }
 }
 
-/** A row's heading and the muted words beside it: a list's "18 of 50 · From TMDB", Live TV's "Watch a channel". */
+/**
+ * A row's heading and the muted words beside it, as the server sends them:
+ * "Movies" and "Recently added" (the other way round below API level 41),
+ * a list's name and "18 of 50 · From TMDB", Live TV's "Watch a channel".
+ */
 export function rowHeading(row: ScreenRow, listings: boolean, clock?: string): [string, string | undefined] {
   if (row.style === 'live') return listings ? ['On now', clock ? `Live TV · ${clock}` : 'Live TV'] : ['Live TV', 'Watch a channel']
   const [title, small] = titleParts(row)
@@ -332,13 +354,13 @@ export function rowHeading(row: ScreenRow, listings: boolean, clock?: string): [
   return [title, small]
 }
 
-/** The route of a Home row's See all: a list's page, or its library sorted the row's way. */
-export function seeAllRoute(target: SeeAllTarget, row: Pick<ScreenRow, 'id' | 'title'>, libraries: readonly LibraryRef[]): Route | undefined {
+/** The route of a Home row's See all: a list's page, or its library sorted the row's way, titled with what the row is. */
+export function seeAllRoute(target: SeeAllTarget, row: Pick<ScreenRow, 'id' | 'title'>, libraries: readonly LibraryRef[], typeFirst?: boolean): Route | undefined {
   if (target.kind === 'list') return { name: 'list', id: target.listId, type: target.type }
   const libraryId = target.search.library ?? libraries.find((l) => l.type === target.type)?.id
   if (libraryId === undefined) return undefined
   const { sort, filter, genre, decade } = target.search
-  return { name: 'seeAll', libraryId, title: titleParts(row)[0], sort, filter, genre, decade }
+  return { name: 'seeAll', libraryId, title: rowCategory(row, typeFirst), sort, filter, genre, decade }
 }
 
 /** What Hold OK does, for the hint: "marks it watched", "plays it". */

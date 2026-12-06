@@ -116,6 +116,20 @@ checks and tests see Samsung's.
   card through the web's `../src/lib/nextUp.ts` ("Next · S02 E05 · 44 min",
   Play, no bar, no From the start), and the one-card merge never puts
   another copy's place on one (`mergeContinue`).
+  Level 41's (`from41()`, `useRowFormats()`): a row of titles can be
+  drawn as posters or wide cards. Settings › Home rows offers Show as wide
+  cards or Show as posters in a shown row's panel when the layout entry's
+  `styles` holds both, and names the format at the end of the row's line;
+  a save sends `style` for that row alone (`savedPlacements` in
+  `screens/settings/homeRows.ts`), so every other row keeps its saved
+  format and a server below 41, which refuses fields it doesn't know, is
+  sent none. Home's built-in titles lead with what the row holds ("Movies ·
+  Recently added"): headings draw the parts as sent, and the places that
+  name a row alone (the panel's kicker, More to watch's label, See all's
+  title) take the part after the dot, the part before it below 41
+  (`rowCategory` in `screens/browse/homePages.ts`). A card's line and the
+  kicker follow the row, not the card's shape: the release date only in
+  Recently released (`posterLine`).
 - **Samsung's store identity** in `platform/samsung/public/config.xml` is permanent: the widget id,
   package id `cPFf0iV3Li` and application id `cPFf0iV3Li.WatchMyMedia` never
   change, and every update is signed with the same Samsung author certificate.
@@ -356,7 +370,9 @@ together but this list, which stays on the TV.
   score) fails `typedIcons.test.ts`, held to the web's cases.
 - `Card` in `poster`, `wide`, `episode`, `continue` and `live`, with
   `progress`, `badges` (New, in words), `done` (the white watched tick),
-  `selected` (a gold bar above it), `image`, `onPress`, `onHold`, and
+  `selected` (a gold bar above it), `image` (with `fit` poster, a poster
+  on a wide card for a title with no backdrop: at the left, over a
+  darkened, blurred copy of itself, never cropped), `onPress`, `onHold`, and
   `server` for a title on another server (a line under the title). The
   `.tv-person` styles draw a cast member's round card.
 - `Row` (title, counter, `items`, `itemKey`, `variant`, `renderItem(item,

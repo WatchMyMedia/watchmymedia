@@ -155,6 +155,11 @@ button { border: 0; background: none; padding: 0; text-align: inherit; cursor: p
 .tv-card__art { position: relative; display: block; width: var(--card-w); height: var(--card-h); border-radius: var(--radius); overflow: hidden; background: var(--surface-2); }
 .tv-card__img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .tv-card__placeholder { position: absolute; inset: 0; display: flex; align-items: flex-end; padding: 1rem; font-size: var(--t-small); font-weight: 700; line-height: 1.2; color: rgba(255, 255, 255, .78); background: radial-gradient(120% 80% at 20% 0%, rgba(255, 255, 255, .10), transparent 55%), linear-gradient(165deg, var(--ph-a, #2b2f4a) 0%, var(--ph-b, #0f111c) 100%); }
+/* A poster on a wide card (a title with no backdrop): at the left, at full height, over a darkened, blurred copy of itself; never cropped. */
+.tv-card__blur { position: absolute; left: -2.5rem; top: -2.5rem; width: calc(100% + 5rem); height: calc(100% + 5rem); object-fit: cover; filter: blur(1.5rem) brightness(.42) saturate(1.2); }
+.tv-card__poster { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--card-h) * 2 / 3); box-shadow: .75rem 0 1.75rem rgba(0, 0, 0, .6); }
+.tv-card__poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tv-card__poster::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
 .tv-card__play { position: absolute; inset: 0; display: grid; place-items: center; }
 .tv-card__play span { display: grid; place-items: center; width: 4rem; height: 4rem; border-radius: 50%; background: rgba(0, 0, 0, .45); border: 2px solid rgba(255, 255, 255, .7); }
 .tv-card__play svg { width: 1.75rem; height: 1.75rem; }
