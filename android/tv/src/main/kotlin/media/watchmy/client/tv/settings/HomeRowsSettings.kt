@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import media.watchmy.client.model.LibraryType
 import media.watchmy.client.model.RowScreens
+import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.attempt
 import media.watchmy.client.model.editorLine
 import media.watchmy.client.model.notShown
@@ -50,8 +51,10 @@ private const val TV_LISTS_NOTE = "Lists are made in WatchMyMedia on the web. Li
  * Settings › Home rows on the TV, as
  * the language lists are done: the Screen it arranges (Home, Movies, TV
  * Shows), then its rows numbered in order with their lines, Options (or
- * Hidden) on each, which opens Move up, Move down, Hide or Show and Cancel
- * in the side panel. Every change is saved as it is made. Hidden rows stay
+ * Hidden) on each, which opens Move up, Move down, Show as wide cards or
+ * Show as posters (a row of titles, from a server that offers formats),
+ * Hide or Show and Cancel in the side panel. Every change is saved as it is
+ * made. Hidden rows stay
  * in the list; there is no Add a row on the TV. [initialScreen] is the
  * screen a library's Edit rows opened it on; [focus] then takes focus to
  * its Screen row, which is also the pane's [first].
@@ -148,12 +151,13 @@ internal fun ColumnScope.HomeRowsSettings(initialScreen: String?, focus: FocusRe
                     // The view model says how a reset ended only in its message: the sentence it gives on success, else why it failed.
                     vm.state.first { it.saving }
                     val end = vm.state.first { !it.saving }
-                    if (resetting == ResetStep.Working) resetting = if (end.message?.endsWith(RESET_DONE) == true) null else ResetStep.Failed
+                    val done = listOf(true, false).map { RowLayoutViewModel.resetDone(current.name, it) }
+                    if (resetting == ResetStep.Working) resetting = if (end.message in done) null else ResetStep.Failed
                 }
             },
         ) {
             ConfirmPart(null, "${current.name} goes back to the rows everyone on ${serverName ?: "this server"} starts with, on every device you sign in on.")
-            ConfirmPart("Deleted", "Your order, and which rows you hid.")
+            ConfirmPart("Deleted", if (state.formats) "Your order, which rows you hid, and the formats you chose." else "Your order, and which rows you hid.")
             ConfirmPart("Stays", "Your lists.")
         }
     }
@@ -184,6 +188,8 @@ internal fun ColumnScope.HomeRowsSettings(initialScreen: String?, focus: FocusRe
             val actions = buildList {
                 if (index > 0) add(RowAction.Up)
                 if (index < state.entries.lastIndex) add(RowAction.Down)
+                // A hidden row's format waits until it is shown again.
+                if (entry.formatChoosable && !entry.hidden) add(if (entry.style == RowStyle.Wide.wire) RowAction.Posters else RowAction.Wide)
                 add(if (entry.hidden) RowAction.Show else RowAction.Hide)
                 add(RowAction.Cancel)
             }
@@ -193,10 +199,13 @@ internal fun ColumnScope.HomeRowsSettings(initialScreen: String?, focus: FocusRe
                 options = actions,
                 selected = null,
                 label = { it.label(current.name) },
+                description = { it.description },
                 onSelect = {
                     when (it) {
                         RowAction.Up -> vm.moveUp(id)
                         RowAction.Down -> vm.moveDown(id)
+                        RowAction.Wide -> vm.setStyle(id, RowStyle.Wide)
+                        RowAction.Posters -> vm.setStyle(id, RowStyle.Poster)
                         RowAction.Hide -> vm.hide(id)
                         RowAction.Show -> vm.show(id)
                         RowAction.Cancel -> Unit
@@ -208,10 +217,9 @@ internal fun ColumnScope.HomeRowsSettings(initialScreen: String?, focus: FocusRe
                     options = null
                     refocus = id
                 },
-                footer = {
-                    Box(Modifier.weight(1f))
-                    BackClosesHint(Modifier.padding(horizontal = 24.dp))
-                },
+                // No spacer above the hint: one would take half the free height from the list, and up to five
+                // actions, one with a second line, then ran past it and Cancel was cut in half.
+                footer = { BackClosesHint(Modifier.padding(horizontal = 24.dp)) },
             )
         }
     }
@@ -220,18 +228,25 @@ internal fun ColumnScope.HomeRowsSettings(initialScreen: String?, focus: FocusRe
 /** Where Reset's confirmation is: asking, resetting, or failed. */
 private enum class ResetStep { Asking, Working, Failed }
 
-/** The end of RowLayoutViewModel's sentence for a reset that worked: "Home is back to the rows everyone starts with." */
-private const val RESET_DONE = "is back to the rows everyone starts with."
-
 /** What the side panel offers for a row. */
 private enum class RowAction {
-    Up, Down, Hide, Show, Cancel;
+    Up, Down, Wide, Posters, Hide, Show, Cancel;
 
     fun label(screen: String): String = when (this) {
         Up -> "Move up"
         Down -> "Move down"
+        Wide -> "Show as wide cards"
+        Posters -> "Show as posters"
         Hide -> "Hide from $screen"
         Show -> "Show on $screen"
         Cancel -> "Cancel"
     }
+
+    /** The second line under a format, saying what it means on this screen. */
+    val description: String?
+        get() = when (this) {
+            Wide -> "Each title’s backdrop, about four across"
+            Posters -> "Each title’s poster, about seven across"
+            else -> null
+        }
 }

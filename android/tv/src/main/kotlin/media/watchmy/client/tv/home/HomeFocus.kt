@@ -46,7 +46,8 @@ import media.watchmy.client.model.formatDate
 import media.watchmy.client.model.formatDay
 import media.watchmy.client.model.formatDuration
 import media.watchmy.client.model.nextWord
-import media.watchmy.client.model.heading
+import media.watchmy.client.model.category
+import media.watchmy.client.model.ofReleases
 import media.watchmy.client.model.nextAt
 import media.watchmy.client.model.onAt
 import media.watchmy.client.model.ownEpisodeTitle
@@ -105,11 +106,12 @@ internal data class HomeFact(val text: String, val kind: Kind = Kind.Plain) {
  * (those available, in the row's order), and the Full guide card after them.
  */
 internal fun ScreenRow.homeFocusAt(index: Int, channels: List<LiveChannel>, now: Long, format: LiveClockFormat, libraryType: LibraryType? = null): HomeFocus? {
-    val (headingTitle, _) = heading()
+    // The kicker names what the row is ("Recently added"), not what it holds ("Movies"), which the heading line says.
+    val category = category()
     return when (style) {
         RowStyle.Continue -> continueItems.getOrNull(index)?.let { continueFocus(it, now, format) }
-        RowStyle.Poster, RowStyle.Wide -> items.getOrNull(index)?.let { itemFocus(it, index, headingTitle, now, format) } ?: seeAllFocus(headingTitle, libraryType)
-        RowStyle.Episode -> episodes.getOrNull(index)?.let { episodeFocus(it, headingTitle) } ?: seeAllFocus(headingTitle, libraryType)
+        RowStyle.Poster, RowStyle.Wide -> items.getOrNull(index)?.let { itemFocus(it, index, category, now, format) } ?: seeAllFocus(category, libraryType)
+        RowStyle.Episode -> episodes.getOrNull(index)?.let { episodeFocus(it, category) } ?: seeAllFocus(category, libraryType)
         RowStyle.Live -> channels.getOrNull(index)?.let { liveFocus(it, now, format) } ?: HomeFocus(
             kicker = "Live TV",
             title = "Full guide",
@@ -156,15 +158,21 @@ internal fun continueFocus(c: ContinueItem, now: Long, format: LiveClockFormat):
     )
 }
 
-private fun ScreenRowItemKicker(item: BrowseItem, index: Int, headingTitle: String, listId: Long?, style: RowStyle): String = when {
+/**
+ * A title's kicker, which follows its row whichever format it is drawn in
+ * (the cards carry their titles alone): its place on a list, New, a row of
+ * releases' date ("Released 2026-10-17"), else what the row is with the
+ * card's line ("Recently added · S03 E07 · added today").
+ */
+private fun ScreenRow.itemKicker(item: BrowseItem, index: Int, category: String): String = when {
     // The server sends a list row's items in the list's order without their ranks; the row's place stands in.
     listId != null -> "#${index + 1} on the list"
-    item.isNew -> "New · " + (item.subtitle?.takeIf { it.startsWith("added") } ?: headingTitle)
-    style == RowStyle.Wide -> formatDate(item.releaseDate)?.let { "Released $it" } ?: headingTitle
-    else -> headingTitle
+    item.isNew -> "New · " + (item.subtitle?.takeIf { it.startsWith("added") } ?: category)
+    ofReleases -> formatDate(item.releaseDate)?.let { "Released $it" } ?: category
+    else -> listOfNotNull(category, item.subtitle).joinToString(" · ")
 }
 
-private fun ScreenRow.itemFocus(item: BrowseItem, index: Int, headingTitle: String, now: Long, format: LiveClockFormat): HomeFocus {
+private fun ScreenRow.itemFocus(item: BrowseItem, index: Int, category: String, now: Long, format: LiveClockFormat): HomeFocus {
     val genre = item.genres.firstOrNull()
     val runtimeMs = item.runtimeMin?.let { it * 60_000L }
     // Only a movie's progress is a place in it; a show's is how much of it was watched, which the episode says better.
@@ -204,7 +212,7 @@ private fun ScreenRow.itemFocus(item: BrowseItem, index: Int, headingTitle: Stri
     // A title only another server has names it; one the server in use has too names nothing.
     item.where.cardLine()?.let { facts += HomeFact(it) }
     return HomeFocus(
-        kicker = ScreenRowItemKicker(item, index, headingTitle, listId, style),
+        kicker = itemKicker(item, index, category),
         title = item.title,
         facts = facts,
         progress = partway,
@@ -215,8 +223,8 @@ private fun ScreenRow.itemFocus(item: BrowseItem, index: Int, headingTitle: Stri
     )
 }
 
-private fun episodeFocus(e: EpisodeCard, headingTitle: String): HomeFocus = HomeFocus(
-    kicker = listOfNotNull(if (e.isNew) "New episode" else headingTitle, formatDay(e.airDate)?.let { "aired $it" }).joinToString(" · "),
+private fun episodeFocus(e: EpisodeCard, category: String): HomeFocus = HomeFocus(
+    kicker = listOfNotNull(if (e.isNew) "New episode" else category, formatDay(e.airDate)?.let { "aired $it" }).joinToString(" · "),
     title = e.showTitle,
     episode = episodeCodeTitle(e.season, e.episode, e.title),
     facts = listOfNotNull(HomeFact("Not in your library").takeIf { !e.hasFile }),
@@ -257,11 +265,11 @@ private fun liveFocus(channel: LiveChannel, now: Long, format: LiveClockFormat):
     )
 }
 
-private fun ScreenRow.seeAllFocus(headingTitle: String, libraryType: LibraryType?): HomeFocus? {
-    if (listId != null) return HomeFocus(kicker = headingTitle, title = "See all", facts = listOf(HomeFact(subtitle ?: "With the ones you don’t have")))
+private fun ScreenRow.seeAllFocus(category: String, libraryType: LibraryType?): HomeFocus? {
+    if (listId != null) return HomeFocus(kicker = category, title = "See all", facts = listOf(HomeFact(subtitle ?: "With the ones you don’t have")))
     val link = seeAll as? RowLink.Library ?: return null
-    val words = seeAllWords(link, libraryType, headingTitle) ?: return null
-    return HomeFocus(kicker = headingTitle, title = words.title, facts = listOfNotNull(words.detail?.let(::HomeFact)))
+    val words = seeAllWords(link, libraryType, category) ?: return null
+    return HomeFocus(kicker = category, title = words.title, facts = listOfNotNull(words.detail?.let(::HomeFact)))
 }
 
 /**

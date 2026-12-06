@@ -35,13 +35,13 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * @param rows Rows in order. Rows left out keep their default place, shown. Unknown IDs are refused.
+ * @param rows Rows in order. Rows left out keep their default place, shown, and the style saved for them. Unknown IDs are refused.
  */
 @Serializable
 
 data class UpdateRowLayoutInputBody (
 
-    /* Rows in order. Rows left out keep their default place, shown. Unknown IDs are refused. */
+    /* Rows in order. Rows left out keep their default place, shown, and the style saved for them. Unknown IDs are refused. */
     @SerialName(value = "rows")
     val rows: kotlin.collections.List<RowPlacement>
 

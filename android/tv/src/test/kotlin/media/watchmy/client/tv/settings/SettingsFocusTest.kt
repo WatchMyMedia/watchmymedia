@@ -19,10 +19,13 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import kotlinx.coroutines.runBlocking
+import media.watchmy.client.fake.LivingRoom
 import media.watchmy.client.fake.fakeLatencyMs
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.AppServices
 import media.watchmy.client.model.PreferencesRepository
+import media.watchmy.client.model.ROW_FORMATS_API_LEVEL
 import media.watchmy.client.model.SegmentKind
 import media.watchmy.client.model.SkipMode
 import media.watchmy.client.tv.TvApp
@@ -251,6 +254,41 @@ class SettingsFocusTest {
         assertEquals("Keep my rows", focused())
         press(Key.DirectionCenter)
         compose.onNodeWithText("Reset Home’s rows?").assertDoesNotExist()
+        assertEquals("Reset Home rows", focused())
+    }
+
+    @Test
+    fun `on a server with formats a row of titles turns to wide cards from its panel, and focus comes back to it`() {
+        fakeLatencyMs = 0
+        val fakes = quietTvFakes()
+        runBlocking { fakes.servers.select(LivingRoom.copy(apiLevel = ROW_FORMATS_API_LEVEL)) }
+        start(fakes)
+        goToGroup("Home rows")
+        press(Key.DirectionRight)
+        repeat(30) { if (!focused().endsWith("Movies · Recently added")) press(Key.DirectionDown) }
+        val row = focused()
+        assertTrue(row, row.endsWith(". Movies · Recently added"))
+        val wide = compose.onAllNodes(hasText("Built in · Wide cards")).fetchSemanticsNodes().size
+
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Each title’s backdrop, about four across").assertExists()
+        repeat(5) { if (focused() != "Show as wide cards") press(Key.DirectionDown) }
+        assertEquals("Show as wide cards", focused())
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Each title’s backdrop, about four across").assertDoesNotExist()
+        assertEquals("focus is back on the row", row, focused())
+        assertEquals(wide + 1, compose.onAllNodes(hasText("Built in · Wide cards")).fetchSemanticsNodes().size)
+
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Show as posters").assertExists()
+        compose.onNodeWithText("Show as wide cards").assertDoesNotExist()
+        backInDialog()
+        assertEquals(row, focused())
+
+        goTo("Reset Home rows")
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Your order, which rows you hid, and the formats you chose.").assertExists()
+        press(Key.DirectionCenter)
         assertEquals("Reset Home rows", focused())
     }
 

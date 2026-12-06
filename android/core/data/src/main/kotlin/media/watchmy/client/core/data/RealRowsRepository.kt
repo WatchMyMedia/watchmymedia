@@ -39,12 +39,20 @@ internal class RealRowsRepository(
         return http.signedIn { base, client -> block(ListsApi(base, client)) }
     }
 
-    override suspend fun layout(screen: String): RowLayout = browse { it.getRowLayout(screen) }.toModel()
+    /** Formats are chosen from [media.watchmy.client.model.ServerFeatures.rowFormats]: below it no row offers one, and none is sent. */
+    private val formats: Boolean get() = http.features().rowFormats
 
-    override suspend fun saveLayout(screen: String, rows: List<RowPlacement>): RowLayout =
-        browse { it.updateRowLayout(screen, UpdateRowLayoutInputBody(rows.map { r -> ApiRowPlacement(r.id, hidden = r.hidden.takeIf { h -> h }) })) }.toModel()
+    override suspend fun layout(screen: String): RowLayout = browse { it.getRowLayout(screen) }.toModel(formats)
 
-    override suspend fun resetLayout(screen: String): RowLayout = browse { it.resetRowLayout(screen) }.toModel()
+    override suspend fun saveLayout(screen: String, rows: List<RowPlacement>): RowLayout {
+        // An older server refuses a field it doesn't know, so a style goes only to one that offers formats.
+        val styles = formats
+        return browse { api ->
+            api.updateRowLayout(screen, UpdateRowLayoutInputBody(rows.map { r -> ApiRowPlacement(r.id, hidden = r.hidden.takeIf { h -> h }, style = r.style?.takeIf { styles }) }))
+        }.toModel(styles)
+    }
+
+    override suspend fun resetLayout(screen: String): RowLayout = browse { it.resetRowLayout(screen) }.toModel(formats)
 
     override suspend fun lists(): List<MediaList> {
         if (!supported) return emptyList()

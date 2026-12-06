@@ -40,8 +40,8 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param id On Home: continue, followed (from API level 29), live, recentlyAddedShows, recentlyAired, recentlyAddedMovies, recentlyReleased. On a library: recentlyAdded, recentlyAired (TV), recentlyReleased (movies). A list: list:<id>.
- * @param style How to draw it: poster (items), wide (items as 16:9 cards), episode (episodes), continue (continue) or live (no items: draw the app's Live TV row in this place). A plain string: skip a row whose style you don't know.
- * @param title
+ * @param style How to draw it: poster (items), wide (items as 16:9 cards), episode (episodes), continue (continue) or live (no items: draw the app's Live TV row in this place). A plain string: skip a row whose style you don't know. A row of titles is poster or wide as the person, or else the household, chose (from API level 41); wide says nothing about which row it is, so word its cards by the row.
+ * @param title A built-in row on Home has two parts: what it holds, then what it is (Movies · Recently added, TV Shows · Recently aired). Draw the part before ' · ' in bold and the rest smaller. Before API level 41 the parts were the other way round (Recently added · Movies).
  * @param `continue` Style continue.
  * @param episodes Style episode.
  * @param items Styles poster and wide.
@@ -58,10 +58,11 @@ data class ScreenRow (
     @SerialName(value = "id")
     val id: kotlin.String,
 
-    /* How to draw it: poster (items), wide (items as 16:9 cards), episode (episodes), continue (continue) or live (no items: draw the app's Live TV row in this place). A plain string: skip a row whose style you don't know. */
+    /* How to draw it: poster (items), wide (items as 16:9 cards), episode (episodes), continue (continue) or live (no items: draw the app's Live TV row in this place). A plain string: skip a row whose style you don't know. A row of titles is poster or wide as the person, or else the household, chose (from API level 41); wide says nothing about which row it is, so word its cards by the row. */
     @SerialName(value = "style")
     val style: kotlin.String,
 
+    /* A built-in row on Home has two parts: what it holds, then what it is (Movies · Recently added, TV Shows · Recently aired). Draw the part before ' · ' in bold and the rest smaller. Before API level 41 the parts were the other way round (Recently added · Movies). */
     @SerialName(value = "title")
     val title: kotlin.String,
 

@@ -36,6 +36,7 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param id
  * @param hidden
+ * @param style From API level 41: the style chosen for a row of titles, poster or wide (one of RowLayoutEntry.styles). Left out, the row keeps the style already saved for it, so an older app's save changes no style. A style the row can't take is refused. One equal to the row's default is saved as no choice, so the row follows later changes to the default.
  */
 @Serializable
 
@@ -45,7 +46,11 @@ data class RowPlacement (
     val id: kotlin.String,
 
     @SerialName(value = "hidden")
-    val hidden: kotlin.Boolean? = null
+    val hidden: kotlin.Boolean? = null,
+
+    /* From API level 41: the style chosen for a row of titles, poster or wide (one of RowLayoutEntry.styles). Left out, the row keeps the style already saved for it, so an older app's save changes no style. A style the row can't take is refused. One equal to the row's default is saved as no choice, so the row follows later changes to the default. */
+    @SerialName(value = "style")
+    val style: kotlin.String? = null
 
 ) {
 

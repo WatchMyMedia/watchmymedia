@@ -46,7 +46,7 @@ enum class RowStyle(val wire: String) {
     /** 2:3 posters ([ScreenRow.items]). */
     Poster("poster"),
 
-    /** 16:9 cards ([ScreenRow.items]), as Recently released. */
+    /** 16:9 cards ([ScreenRow.items]): Recently released by default, and any row of titles someone turns wide. */
     Wide("wide"),
 
     /** Episode cards ([ScreenRow.episodes]), as Recently aired. */
@@ -89,6 +89,12 @@ data class ScreenRow(
     val seeAll: RowLink? = null,
     val source: RowSource? = null,
     val listId: Long? = null,
+    /**
+     * The title puts what the row holds first ("Movies · Recently added"), as
+     * Home's built-in titles do from [ROW_FORMATS_API_LEVEL]; older servers
+     * send "Recently added · Movies". [category] reads it.
+     */
+    val typeFirst: Boolean = false,
 ) {
     /** It has something to draw. A Live TV row is the app's to fill, so it always has. */
     val hasContent: Boolean
@@ -103,8 +109,9 @@ data class ScreenRow(
 /**
  * The row's heading as the screens draw it: the title, and the smaller words
  * beside it. A list's line ("18 of 50 · From TMDB") goes beside its name; a
- * built-in title such as "Recently added · Movies" splits at its dot, as
- * Home's headings read before rows could be arranged.
+ * built-in title splits at its dot, the bold part first: "Movies" beside
+ * "Recently added" from [ROW_FORMATS_API_LEVEL], "Recently added" beside
+ * "Movies" from older servers.
  */
 fun ScreenRow.heading(): Pair<String, String?> {
     if (subtitle != null) return title to subtitle
@@ -112,6 +119,33 @@ fun ScreenRow.heading(): Pair<String, String?> {
     if (dot <= 0) return title to null
     return title.substring(0, dot) to title.substring(dot + 3).ifBlank { null }
 }
+
+/**
+ * What the row is, where it is named in a few words (the TV's and tablet's
+ * panel kicker, More to watch): "Recently added" from Home's "Movies ·
+ * Recently added" ([ScreenRow.typeFirst]), and from an older server's
+ * "Recently added · Movies"; a list's name, or a one-part title, as it is.
+ */
+fun ScreenRow.category(): String {
+    val (first, second) = heading()
+    return if (typeFirst && subtitle == null && second != null) second else first
+}
+
+/**
+ * A row of releases, whose cards say when each came out: Recently released,
+ * or a row whose See all sorts by release date. Only these put a release
+ * date on a wide card, or "Released …" in the panel: a wide row says nothing
+ * about which row it is.
+ */
+val ScreenRow.ofReleases: Boolean get() = id == RowIds.RECENTLY_RELEASED || (seeAll as? RowLink.Library)?.sort == ItemSort.Released
+
+/**
+ * The line under a title's card in [row], whichever format the row is drawn
+ * in: the release date in a row of releases ([ofReleases]), else what the
+ * server says of it (a show's newest episode, "Season 1") or its year.
+ */
+fun BrowseItem.lineIn(row: ScreenRow): String? =
+    (if (row.ofReleases) formatDate(releaseDate) else null) ?: subtitle ?: year?.toString()
 
 /** Home in the person's order: [HomeData.rows] is set, and the fixed arrays are empty. */
 val HomeData.arranged: Boolean get() = rows != null
@@ -182,7 +216,7 @@ enum class ListOwner { Me, Everyone }
 data class RowLayoutEntry(
     val id: String,
     val title: String,
-    /** As [ScreenRow.style], a plain string: [drawable] is false for one this app can't draw. */
+    /** As [ScreenRow.style], the style it is drawn in, a plain string: [drawable] is false for one this app can't draw. */
     val style: String,
     val kind: Kind,
     /** Hidden by the person, or a list made for another screen and not placed here yet: Add a row offers it. */
@@ -193,21 +227,49 @@ data class RowLayoutEntry(
     val note: String? = null,
     val listId: Long? = null,
     val owner: ListOwner? = null,
+    /**
+     * The styles the person can choose for it, from [ROW_FORMATS_API_LEVEL]:
+     * poster and wide for a row of titles, none for the others (and none from
+     * an older server).
+     */
+    val styles: List<String> = emptyList(),
+    /** The style it has when the person hasn't chosen one: the household's choice, else the built-in one. */
+    val defaultStyle: String? = null,
 ) {
     enum class Kind { Builtin, List, Other }
 
     /** This app draws its style; a row from a newer server is still placed, for the apps that draw it. */
     val drawable: Boolean get() = RowStyle.of(style) != null
+
+    /** Posters or Wide cards can be chosen for it: its [styles] hold both, and it is drawn as one of them. */
+    val formatChoosable: Boolean
+        get() = RowStyle.Poster.wire in styles && RowStyle.Wide.wire in styles && (style == RowStyle.Poster.wire || style == RowStyle.Wide.wire)
+}
+
+/** The two formats a row of titles can take, as every editor names them. */
+object RowFormats {
+    const val POSTERS = "Posters"
+    const val WIDE = "Wide cards"
+
+    /** "Posters" or "Wide cards" for a style; null for any other. */
+    fun name(style: String): String? = when (style) {
+        RowStyle.Poster.wire -> POSTERS
+        RowStyle.Wide.wire -> WIDE
+        else -> null
+    }
 }
 
 /** A screen's rows in order, for the editor. [customized] false: it follows the household's default. */
 data class RowLayout(val screen: String, val rows: List<RowLayoutEntry>, val customized: Boolean)
 
-/** One row in a saved order. */
-data class RowPlacement(val id: String, val hidden: Boolean)
+/**
+ * One row in a saved order. [style] is its format, for a row whose format can
+ * be chosen; null leaves the format saved for it as it is.
+ */
+data class RowPlacement(val id: String, val hidden: Boolean, val style: String? = null)
 
-/** The order to save: every row, hidden ones too, so each keeps its place. */
-fun List<RowLayoutEntry>.placements(): List<RowPlacement> = map { RowPlacement(it.id, it.hidden) }
+/** The order to save: every row, hidden ones too, so each keeps its place, and each row of titles its format. */
+fun List<RowLayoutEntry>.placements(): List<RowPlacement> = map { RowPlacement(it.id, it.hidden, it.style.takeIf { _ -> it.formatChoosable }) }
 
 /** [id] moved [by] places (−1 up, +1 down), stopping at the ends. */
 fun List<RowLayoutEntry>.moved(id: String, by: Int): List<RowLayoutEntry> {
@@ -226,13 +288,17 @@ fun List<RowLayoutEntry>.movedFrom(from: Int, to: Int): List<RowLayoutEntry> {
 fun List<RowLayoutEntry>.withHidden(id: String, hidden: Boolean): List<RowLayoutEntry> =
     map { if (it.id == id) it.copy(hidden = hidden, shown = !hidden && it.shown) else it }
 
+/** [id] drawn in [style] (poster or wide), where it can be: a style its [RowLayoutEntry.styles] don't hold changes nothing. */
+fun List<RowLayoutEntry>.withStyle(id: String, style: String): List<RowLayoutEntry> =
+    map { if (it.id == id && it.formatChoosable && style in it.styles) it.copy(style = style) else it }
+
 /** Add a row: [id] shown again where it was. */
 fun List<RowLayoutEntry>.added(id: String): List<RowLayoutEntry> = withHidden(id, false)
 
 /** What Add a row offers: the hidden rows. */
 val List<RowLayoutEntry>.addable: List<RowLayoutEntry> get() = filter { it.hidden }
 
-/** The same rows in the same order, hidden alike: nothing to save. */
+/** The same rows in the same order, hidden alike and in the same formats: nothing to save. */
 fun List<RowLayoutEntry>.sameOrderAs(other: List<RowLayoutEntry>): Boolean = placements() == other.placements()
 
 /** A screen draws at most this many rows; the editor says so past it. */
@@ -253,7 +319,8 @@ fun ListOwner.label(): String = when (this) {
 /**
  * The line under a row in the editor: "Built in",
  * "For everyone · 18 of 50 · From TMDB", "Your list · 9 of 24 · Imported",
- * with "Hidden · " before it when hidden. [list] is the row's list, when the
+ * with "Hidden · " before it when hidden, and the format of a row of titles
+ * after it ("Built in · Wide cards"). [list] is the row's list, when the
  * lists could be read.
  */
 fun RowLayoutEntry.editorLine(list: MediaList? = null): String {
@@ -263,7 +330,9 @@ fun RowLayoutEntry.editorLine(list: MediaList? = null): String {
         style == RowStyle.Live.wire -> "Built in · On now, or Watch a channel"
         else -> "Built in"
     }
-    return if (hidden) "Hidden · $line" else line
+    val format = RowFormats.name(style)?.takeIf { formatChoosable }
+    val withFormat = if (format != null) "$line · $format" else line
+    return if (hidden) "Hidden · $withFormat" else withFormat
 }
 
 /** Why a row that isn't hidden isn't drawn ("Not shown: too many rows"), under its line. */

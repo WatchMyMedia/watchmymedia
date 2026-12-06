@@ -49,6 +49,13 @@ class FakeRowsData(
     private val follows: FakeFollowsRepository? = null,
     /** The server has watchlists ([media.watchmy.client.model.WATCHLISTS_API_LEVEL]): without them the person's three aren't there. */
     private val watchlistsOn: () -> Boolean = { false },
+    /**
+     * The server has row formats ([media.watchmy.client.model.ROW_FORMATS_API_LEVEL]):
+     * each row of titles can be posters or wide cards, and Home's built-in
+     * titles put what the row holds first. Without them every row is drawn as
+     * it always was.
+     */
+    private val formatsOn: () -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private class Entry(val type: MediaType, val title: String, val year: Int, val tmdbId: Long? = null, val found: Boolean = true, val addedAtMs: Long? = null) {
@@ -134,6 +141,18 @@ class FakeRowsData(
         RowIds.RECENTLY_ADDED to (RowStyle.Poster to "Recently added"),
     )
 
+    /** Home's built-in titles as a server with row formats sends them: what the row holds first. */
+    private val typeFirstTitles = mapOf(
+        RowIds.FOLLOWED to "TV Shows · New from shows you follow",
+        RowIds.RECENTLY_ADDED_SHOWS to "TV Shows · Recently added",
+        RowIds.RECENTLY_AIRED to "TV Shows · Recently aired",
+        RowIds.RECENTLY_ADDED_MOVIES to "Movies · Recently added",
+        RowIds.RECENTLY_RELEASED to "Movies · Recently released",
+    )
+
+    /** The formats each screen's rows were saved with, by screen and row; a row without one is drawn in its default. */
+    private val savedStyles = mutableMapOf<String, Map<String, String>>()
+
     /** Each screen's default order; lists made on a screen are placed on it, the others hidden. */
     private fun defaults(screen: String): List<Pair<String, Boolean>> = when (screen) {
         // The server puts New from shows you follow after Continue watching; the fakes put it after the
@@ -172,9 +191,17 @@ class FakeRowsData(
         return placed
     }
 
-    private fun title(id: String) = builtinTitles[id]?.second ?: listFor(id)?.list?.name ?: id
+    private fun title(id: String) = typeFirstTitles[id]?.takeIf { formatsOn() } ?: builtinTitles[id]?.second ?: listFor(id)?.list?.name ?: id
 
-    private fun style(id: String) = builtinTitles[id]?.first ?: RowStyle.Poster
+    /** The style the row has until someone chooses: Recently released wide, every other row of titles posters. */
+    private fun defaultStyle(id: String) = builtinTitles[id]?.first ?: RowStyle.Poster
+
+    /** A row of titles, whose format can be chosen where the server offers formats. */
+    private fun ofTitles(id: String) = defaultStyle(id).let { it == RowStyle.Poster || it == RowStyle.Wide }
+
+    /** The style the row is drawn in on [screen]: the one saved for it, else its default. */
+    private fun style(screen: String, id: String): RowStyle =
+        savedStyles[screen]?.get(id)?.takeIf { formatsOn() && ofTitles(id) }?.let(RowStyle::of) ?: defaultStyle(id)
 
     private fun listFor(id: String) = id.removePrefix("list:").toLongOrNull()?.let { n -> lists.firstOrNull { it.list.id == n } }
 
@@ -205,13 +232,14 @@ class FakeRowsData(
     fun rows(screen: String, home: HomeData): List<ScreenRow> = order(screen).filterNot { it.second }.mapNotNull { (id, _) ->
         val libraryId = RowScreens.libraryId(screen)
         val movies = libraryId == FakeData.MOVIE_LIBRARY
-        val row = ScreenRow(id, style(id), title(id))
+        val row = ScreenRow(id, style(screen, id), title(id), typeFirst = formatsOn())
         when (id) {
             RowIds.CONTINUE -> row.copy(continueItems = home.continueWatching)
             RowIds.FOLLOWED -> row.copy(episodes = follows?.row(FakeData.recentlyAired(System.currentTimeMillis())).orEmpty())
             RowIds.LIVE -> row
             RowIds.RECENTLY_ADDED_SHOWS -> row.copy(items = home.recentlyAddedShows, seeAll = RowLink.Library(FakeData.TV_LIBRARY, sort = ItemSort.Added))
-            RowIds.RECENTLY_AIRED -> row.copy(episodes = home.recentlyAired, seeAll = RowLink.Library(FakeData.TV_LIBRARY, sort = ItemSort.Aired))
+            // A library screen's rows are one part, under the page's own heading, once titles put the type first.
+            RowIds.RECENTLY_AIRED -> row.copy(episodes = home.recentlyAired, seeAll = RowLink.Library(FakeData.TV_LIBRARY, sort = ItemSort.Aired), title = if (libraryId != null && formatsOn()) "Recently aired" else row.title)
             RowIds.RECENTLY_ADDED_MOVIES -> row.copy(items = home.recentlyAddedMovies, seeAll = RowLink.Library(FakeData.MOVIE_LIBRARY, sort = ItemSort.Added))
             RowIds.RECENTLY_RELEASED -> row.copy(items = home.recentlyReleased, seeAll = RowLink.Library(FakeData.MOVIE_LIBRARY, sort = ItemSort.Released), title = if (libraryId != null) "Recently released" else row.title)
             RowIds.RECENTLY_ADDED -> row.copy(items = if (movies) home.recentlyAddedMovies else home.recentlyAddedShows, seeAll = libraryId?.let { RowLink.Library(it, sort = ItemSort.Added) })
@@ -252,28 +280,49 @@ class FakeRowsData(
             screen,
             order(screen).map { (id, hidden) ->
                 val list = listFor(id)?.current()
+                val formats = formatsOn() && ofTitles(id)
                 RowLayoutEntry(
-                    id = id, title = title(id), style = style(id).wire,
+                    id = id, title = title(id), style = style(screen, id).wire,
                     kind = if (list != null) RowLayoutEntry.Kind.List else RowLayoutEntry.Kind.Builtin,
                     hidden = hidden, shown = !hidden && id in drawn,
                     note = (if (list?.isWatchlist == true) "None of these are in your library yet" else "Nothing from this list is in your library yet").takeIf { list != null && !hidden && id !in drawn },
                     listId = list?.id, owner = list?.owner,
+                    styles = if (formats) listOf(RowStyle.Poster.wire, RowStyle.Wide.wire) else emptyList(),
+                    defaultStyle = defaultStyle(id).wire.takeIf { formats },
                 )
             },
             customized = screen in saved,
         )
     }
 
+    /**
+     * As the server saves: the order and what is hidden, and each row's style
+     * where one is sent (one the row can't take is refused); a row sent
+     * without a style keeps the one saved, and one equal to its default is
+     * saved as no choice. Without formats a style is ignored.
+     */
     fun save(screen: String, rows: List<RowPlacement>): RowLayout {
         val known = defaults(screen).map { it.first }.toSet()
         rows.firstOrNull { it.id !in known }?.let { throw ApiException(422, "No row called ${it.id} on this screen.") }
-        saved[screen] = rows
+        if (formatsOn()) {
+            rows.firstOrNull { p -> p.style?.let { st -> !ofTitles(p.id) || RowStyle.of(st) !in listOf(RowStyle.Poster, RowStyle.Wide) } == true }?.let {
+                throw ApiException(422, "${title(it.id)} has no other format.")
+            }
+            val styles = savedStyles[screen].orEmpty().toMutableMap()
+            rows.forEach { p ->
+                val style = p.style ?: return@forEach
+                if (style == defaultStyle(p.id).wire) styles.remove(p.id) else styles[p.id] = style
+            }
+            savedStyles[screen] = styles
+        }
+        saved[screen] = rows.map { it.copy(style = null) }
         changes.tryEmit(RowsChange.Layout(screen))
         return layout(screen)
     }
 
     fun reset(screen: String): RowLayout {
         saved.remove(screen)
+        savedStyles.remove(screen)
         changes.tryEmit(RowsChange.Layout(screen))
         return layout(screen)
     }

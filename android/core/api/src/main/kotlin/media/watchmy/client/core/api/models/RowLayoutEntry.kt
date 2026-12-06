@@ -38,11 +38,13 @@ import kotlinx.serialization.encoding.Encoder
  * @param id
  * @param kind builtin or list. A plain string.
  * @param shown It is drawn when it has something: not hidden and within the screen's 30 rows, and for a list, some of its titles are in the library. A built-in row with nothing in it right now (no Continue watching yet) still counts as shown; the screen leaves it out until it has something, unless getHome is asked for emptyRows.
- * @param style As ScreenRow.style.
+ * @param style As ScreenRow.style: the style the row is drawn in.
  * @param title
+ * @param defaultStyle The style the row has when the person hasn't chosen one (the household's choice, else the built-in one), from API level 41. Sent with styles.
  * @param listId
  * @param note Why a row that is not hidden is not shown.
  * @param owner Lists: me (the person's own) or everyone (the household's).
+ * @param styles The styles the person can choose for this row, from API level 41: poster and wide for a row of titles, none for the others. Offer a choice only when two or more are styles you draw.
  */
 @Serializable
 
@@ -63,12 +65,16 @@ data class RowLayoutEntry (
     @SerialName(value = "shown")
     val shown: kotlin.Boolean,
 
-    /* As ScreenRow.style. */
+    /* As ScreenRow.style: the style the row is drawn in. */
     @SerialName(value = "style")
     val style: kotlin.String,
 
     @SerialName(value = "title")
     val title: kotlin.String,
+
+    /* The style the row has when the person hasn't chosen one (the household's choice, else the built-in one), from API level 41. Sent with styles. */
+    @SerialName(value = "defaultStyle")
+    val defaultStyle: kotlin.String? = null,
 
     @SerialName(value = "listId")
     val listId: kotlin.Long? = null,
@@ -79,7 +85,11 @@ data class RowLayoutEntry (
 
     /* Lists: me (the person's own) or everyone (the household's). */
     @SerialName(value = "owner")
-    val owner: kotlin.String? = null
+    val owner: kotlin.String? = null,
+
+    /* The styles the person can choose for this row, from API level 41: poster and wide for a row of titles, none for the others. Offer a choice only when two or more are styles you draw. */
+    @SerialName(value = "styles")
+    val styles: kotlin.collections.List<kotlin.String>? = null
 
 ) {
 

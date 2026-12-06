@@ -16,6 +16,7 @@ import media.watchmy.client.model.ItemSort
 import media.watchmy.client.model.ListOwner
 import media.watchmy.client.model.MediaType
 import media.watchmy.client.model.ROWS_API_LEVEL
+import media.watchmy.client.model.ROW_FORMATS_API_LEVEL
 import media.watchmy.client.model.RequestableState
 import media.watchmy.client.model.RowLayoutEntry
 import media.watchmy.client.model.RowLink
@@ -157,6 +158,47 @@ class RowsRepositoryTest {
     }
 
     @Test
+    fun `below level 41 formats aren't offered or sent, and titles keep their older order`() = runBlocking {
+        signInAt(ROW_FORMATS_API_LEVEL - 1)
+        h.server.on("GET /api/me/rows/home", json(FORMATS_LAYOUT))
+        val row = h.services.rows.layout("home").rows.first()
+        assertEquals(emptyList<String>(), row.styles)
+        assertNull(row.defaultStyle)
+        assertFalse(row.formatChoosable)
+
+        h.server.on("PUT /api/me/rows/home", json(FORMATS_LAYOUT))
+        h.services.rows.saveLayout("home", listOf(RowPlacement("recentlyAddedMovies", hidden = false, style = "wide")))
+        val sent = h.body(h.server.last("PUT /api/me/rows/home"))["rows"]!!.jsonArray.single().jsonObject
+        assertNull("an older server refuses a field it doesn't know", sent["style"])
+
+        h.server.on("GET /api/home", json(ARRANGED_HOME))
+        assertTrue(h.services.library.arrangedHome().rows!!.none { it.typeFirst })
+    }
+
+    @Test
+    fun `from level 41 a row of titles offers posters and wide cards, and the choice is saved`() = runBlocking {
+        signInAt(ROW_FORMATS_API_LEVEL)
+        h.server.on("GET /api/me/rows/home", json(FORMATS_LAYOUT))
+        val rows = h.services.rows.layout("home").rows
+        assertEquals(listOf("poster", "wide"), rows[0].styles)
+        assertEquals("poster", rows[0].defaultStyle)
+        assertTrue(rows[0].formatChoosable)
+        assertFalse(rows[1].formatChoosable)
+        assertNull("a blank default is none", rows[1].defaultStyle)
+
+        h.server.on("PUT /api/me/rows/home", json(FORMATS_LAYOUT))
+        h.services.rows.saveLayout("home", listOf(RowPlacement("recentlyAddedMovies", hidden = false, style = "wide"), RowPlacement("continue", hidden = false)))
+        val sent = h.body(h.server.last("PUT /api/me/rows/home"))["rows"]!!.jsonArray.map { it.jsonObject }
+        assertEquals("wide", sent[0]["style"]!!.jsonPrimitive.content)
+        assertNull("no format: the saved one stays", sent[1]["style"])
+
+        h.server.on("GET /api/home", json(ARRANGED_HOME))
+        assertTrue(h.services.library.arrangedHome().rows!!.all { it.typeFirst })
+        h.server.on("GET /api/libraries/1/rows", json(LIBRARY_ROWS))
+        assertTrue(h.services.library.libraryRows(1).single().typeFirst)
+    }
+
+    @Test
     fun `a list's entries carry the library's items, what Request would do, and imports' unmatched titles`() = runBlocking {
         signInAt(ROWS_API_LEVEL)
         h.server.on("GET /api/lists/7", json(LIST))
@@ -234,6 +276,10 @@ class RowsRepositoryTest {
             {"id": "continue", "title": "Continue watching", "style": "continue", "kind": "builtin", "hidden": false, "shown": true},
             {"id": "list:7", "title": "Science fiction", "style": "poster", "kind": "list", "hidden": true, "shown": false, "listId": 7, "owner": "everyone"},
             {"id": "mystery", "title": "Something new", "style": "carousel", "kind": "shelf", "hidden": false, "shown": true}
+        ]}"""
+        const val FORMATS_LAYOUT = """{"screen": "home", "customized": true, "rows": [
+            {"id": "recentlyAddedMovies", "title": "Movies · Recently added", "style": "wide", "kind": "builtin", "hidden": false, "shown": true, "styles": ["poster", "wide", ""], "defaultStyle": "poster"},
+            {"id": "continue", "title": "Continue watching", "style": "continue", "kind": "builtin", "hidden": false, "shown": true, "styles": [], "defaultStyle": ""}
         ]}"""
         const val LIST = """{"id": 7, "name": "Science fiction", "mediaType": "all", "source": {"kind": "tmdb", "chart": "discover"}, "owner": "everyone",
             "canEdit": false, "screen": "home", "limit": 50, "entries": 50, "inLibrary": 18, "fetching": false, "fetchedAt": "2026-11-06T10:00:00Z",

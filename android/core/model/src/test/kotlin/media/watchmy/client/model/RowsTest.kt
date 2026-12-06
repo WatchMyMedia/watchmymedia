@@ -85,6 +85,44 @@ class RowsTest {
         assertTrue(List(31) { entry("r$it") }.overLimit)
     }
 
+    private val titles = listOf("poster", "wide")
+
+    @Test
+    fun `a row of titles offers both formats, and only from a server that lists them`() {
+        val row = entry("recentlyAddedMovies").copy(styles = titles, defaultStyle = "poster")
+        assertTrue(row.formatChoosable)
+        assertFalse("an older server lists no styles", entry("recentlyAddedMovies").formatChoosable)
+        assertFalse("one style is no choice", row.copy(styles = listOf("poster")).formatChoosable)
+        assertFalse("drawn as neither", row.copy(style = "carousel").formatChoosable)
+        assertFalse(entry("continue", style = "continue").copy(styles = emptyList()).formatChoosable)
+
+        assertEquals("Built in · Posters", row.editorLine())
+        assertEquals("Built in · Wide cards", row.copy(style = "wide").editorLine())
+        assertEquals("Hidden · Built in · Wide cards", row.copy(style = "wide", hidden = true).editorLine())
+        val list = MediaList(1, "Best of the 1980s", "all", "tmdb", ListOwner.Everyone, false, "home", 50, entries = 50, inLibrary = 18)
+        val listRow = entry("list:1", kind = RowLayoutEntry.Kind.List, style = "wide").copy(owner = ListOwner.Everyone, styles = titles)
+        assertEquals("For everyone · 18 of 50 · From TMDB · Wide cards", listRow.editorLine(list))
+        assertEquals("Built in", entry("recentlyAddedMovies").editorLine())
+        assertEquals("Posters", RowFormats.name("poster"))
+        assertNull(RowFormats.name("continue"))
+    }
+
+    @Test
+    fun `a format change is saved with the order, and only where it can be chosen`() {
+        val rows = listOf(entry("continue", style = "continue"), entry("recentlyAddedMovies").copy(styles = titles), entry("list:3", kind = RowLayoutEntry.Kind.List))
+        val wide = rows.withStyle("recentlyAddedMovies", "wide")
+        assertEquals("wide", wide[1].style)
+        assertFalse("a format is a change to save", wide.sameOrderAs(rows))
+        assertTrue(wide.withStyle("recentlyAddedMovies", "poster").sameOrderAs(rows))
+        assertEquals(
+            listOf(RowPlacement("continue", false), RowPlacement("recentlyAddedMovies", false, "wide"), RowPlacement("list:3", false)),
+            wide.placements(),
+        )
+        assertEquals("a style the row can't take changes nothing", rows, rows.withStyle("recentlyAddedMovies", "carousel"))
+        assertEquals("a row from an older server can't be changed", rows, rows.withStyle("list:3", "wide"))
+        assertEquals(rows, rows.withStyle("continue", "wide"))
+    }
+
     private val movie = BrowseItem(ItemKind.Movie, 5, 1, "Paper Moons", 2021, "", emptyList(), null, null, null, null, false, false, null, false, 0.3f, null, null, null)
     private val cont = ContinueItem(ContinueItem.Kind.Movie, "Paper Moons", null, null, null, null, 70, 5, null, null, null, null, 10, 100)
     private fun home(rows: List<ScreenRow>?) = HomeData(null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), LibraryTotals(0, 0, 0, 0, 0), null, null, null, rows = rows)
@@ -125,6 +163,33 @@ class RowsTest {
         assertEquals("Recently added" to "Movies", ScreenRow("recentlyAddedMovies", RowStyle.Poster, "Recently added · Movies").heading())
         assertEquals("Continue watching" to null, ScreenRow("continue", RowStyle.Continue, "Continue watching").heading())
         assertEquals("Top 50 · 2026" to "18 of 50 · From TMDB", ScreenRow("list:1", RowStyle.Poster, "Top 50 · 2026", subtitle = "18 of 50 · From TMDB").heading())
+    }
+
+    @Test
+    fun `a row is named by what it is, type first from a newer server`() {
+        val typeFirst = ScreenRow("recentlyAddedMovies", RowStyle.Wide, "Movies · Recently added", typeFirst = true)
+        assertEquals("Movies" to "Recently added", typeFirst.heading())
+        assertEquals("Recently added", typeFirst.category())
+        assertEquals("an older server's title", "Recently added", ScreenRow("recentlyAddedMovies", RowStyle.Poster, "Recently added · Movies").category())
+        assertEquals("a one-part title", "Recently aired", ScreenRow("recentlyAired", RowStyle.Episode, "Recently aired", typeFirst = true).category())
+        assertEquals("a list's name, dot and all", "Top 50 · 2026", ScreenRow("list:1", RowStyle.Poster, "Top 50 · 2026", subtitle = "18 of 50", typeFirst = true).category())
+    }
+
+    @Test
+    fun `a card's line follows the row, not the format it is drawn in`() {
+        val film = movie.copy(releaseDate = "2026-10-17")
+        val released = ScreenRow(RowIds.RECENTLY_RELEASED, RowStyle.Wide, "Movies · Recently released")
+        val sortedByRelease = ScreenRow("newFilms", RowStyle.Poster, "New films", seeAll = RowLink.Library(1, ItemSort.Released))
+        val added = ScreenRow("recentlyAddedMovies", RowStyle.Wide, "Movies · Recently added")
+        assertTrue(released.ofReleases)
+        assertTrue(sortedByRelease.ofReleases)
+        assertFalse(added.ofReleases)
+        assertEquals("Oct 17, 2026", film.lineIn(released))
+        assertEquals("Oct 17, 2026", film.lineIn(sortedByRelease))
+        assertEquals("a wide card says what a poster would", "2021", film.lineIn(added))
+        assertEquals("Season 2", film.copy(subtitle = "Season 2").lineIn(added))
+        assertEquals("no date: the card's own line", "2021", movie.lineIn(released))
+        assertNull(movie.copy(year = null).lineIn(added))
     }
 
     @Test

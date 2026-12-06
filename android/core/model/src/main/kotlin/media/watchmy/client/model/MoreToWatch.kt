@@ -40,8 +40,8 @@ data class MoreToWatch(val row: ScreenRow, val index: Int) {
     /** Tells this card from its row's others, whichever server it is on ([cardKey]): what keeps a card in its place. */
     val key: String get() = row.cardKey(index) ?: LIVE_CARD
 
-    /** The name on its picture: its row's, and Live TV's as its row is named ([liveRowName]). */
-    fun label(liveListings: Boolean): String = if (row.style == RowStyle.Live) liveRowName(liveListings) else row.heading().first
+    /** The name on its picture: what its row is ([category]), and Live TV's as its row is named ([liveRowName]). */
+    fun label(liveListings: Boolean): String = if (row.style == RowStyle.Live) liveRowName(liveListings) else row.category()
 
     /** What it is of, which no card after it shows again; null for Live TV's. */
     val title: HomeTitle? get() = row.titleAt(index)
@@ -226,9 +226,6 @@ fun BrowseItem.moreToWatchLine(row: ScreenRow, nowMs: Long, format: LiveClockFor
 /** A row of additions, whose cards say when they were added: Recently added, or a row whose See all sorts by when added. */
 private val ScreenRow.ofAdditions: Boolean
     get() = id == RowIds.RECENTLY_ADDED_SHOWS || id == RowIds.RECENTLY_ADDED_MOVIES || id == RowIds.RECENTLY_ADDED || sortsBy(ItemSort.Added)
-
-/** A row of releases: Recently released, or a row whose See all sorts by release date. */
-private val ScreenRow.ofReleases: Boolean get() = id == RowIds.RECENTLY_RELEASED || sortsBy(ItemSort.Released)
 
 private fun ScreenRow.sortsBy(sort: ItemSort): Boolean = (seeAll as? RowLink.Library)?.sort == sort
 

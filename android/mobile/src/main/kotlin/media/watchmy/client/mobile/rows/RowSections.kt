@@ -58,6 +58,8 @@ import media.watchmy.client.model.airedLine
 import media.watchmy.client.model.codeBadge
 import media.watchmy.client.model.formatDate
 import media.watchmy.client.model.heading
+import media.watchmy.client.model.lineIn
+import media.watchmy.client.model.ofReleases
 import media.watchmy.client.model.playRequest
 import media.watchmy.client.model.REMOVE_FROM_CONTINUE
 import media.watchmy.client.model.cardSubtitle
@@ -66,6 +68,7 @@ import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.Badge
 import media.watchmy.client.ui.components.BadgeStyle
+import media.watchmy.client.ui.components.PosterOnBlur
 import media.watchmy.client.ui.components.ProgressStrip
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.open
@@ -205,8 +208,8 @@ internal fun ArrangedRow(
         LazyRow(state = state, flingBehavior = flingBehavior, contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(spacing)) {
             when (row.style) {
                 // Keys carry the card's server: two servers' ids can be the same.
-                RowStyle.Poster -> itemsIndexed(row.items, key = { _, it -> "${it.where.serverId}${it.kind}${it.id}" }) { i, item -> PosterRowCard(item, library, tablet, actions, outlined = i == lead) }
-                RowStyle.Wide -> itemsIndexed(row.items, key = { _, it -> "${it.where.serverId}${it.kind}${it.id}" }) { i, item -> WideRowCard(item, library, tablet, actions, outlined = i == lead) }
+                RowStyle.Poster -> itemsIndexed(row.items, key = { _, it -> "${it.where.serverId}${it.kind}${it.id}" }) { i, item -> PosterRowCard(row, item, library, tablet, actions, outlined = i == lead) }
+                RowStyle.Wide -> itemsIndexed(row.items, key = { _, it -> "${it.where.serverId}${it.kind}${it.id}" }) { i, item -> WideRowCard(row, item, library, tablet, actions, outlined = i == lead) }
                 RowStyle.Episode -> itemsIndexed(row.episodes, key = { _, it -> "${it.where.serverId}:${it.episodeId}" }) { i, ep -> EpisodeRowCard(ep, library, actions, outlined = i == lead) }
                 RowStyle.Continue -> itemsIndexed(row.continueItems, key = { _, it -> continueKey(it) }) { i, item ->
                     WideCard(
@@ -233,12 +236,15 @@ internal fun ArrangedRow(
 /** The See all card's key in its row. */
 internal const val SEE_ALL_KEY = "see-all"
 
+/** The line under a title's card in [row], poster or wide: [lineIn], and the server a title only another server has is on. */
+private fun BrowseItem.cardLineIn(row: ScreenRow): String? = listOfNotNull(lineIn(row), where.cardLine()).joinToString(" · ").ifEmpty { null }
+
 @Composable
-private fun PosterRowCard(item: BrowseItem, library: LibraryRepository, tablet: Boolean, actions: RowActions, outlined: Boolean = false) {
+private fun PosterRowCard(row: ScreenRow, item: BrowseItem, library: LibraryRepository, tablet: Boolean, actions: RowActions, outlined: Boolean = false) {
     PosterCard(
         item,
         library.imageFor(item.where, item.posterPath, ImageSize.W342),
-        listOfNotNull(item.subtitle ?: item.year?.toString(), item.where.cardLine()).joinToString(" · ").ifEmpty { null },
+        item.cardLineIn(row),
         { item.open(actions.onOpenShow, actions.onOpenMovie, actions.onPlay, actions.onNotMatched, actions.onOpenEpisode) },
         item.watchTarget()?.takeIf { item.where.serverId == null }?.let { t -> { w: Boolean -> actions.onSetWatched(t, w) } },
         width = if (tablet) 150.dp else 116.dp,
@@ -246,20 +252,38 @@ private fun PosterRowCard(item: BrowseItem, library: LibraryRepository, tablet: 
     )
 }
 
+/**
+ * A title in a wide row: its backdrop, its title and the line its poster has
+ * in the same row ([cardLineIn]), New and the watched tick as on a poster. In
+ * a row of releases the date is on the picture instead of under it. A title
+ * with no backdrop shows its poster at the left over a blurred copy of it
+ * ([PosterOnBlur]); one with no picture at all, the placeholder.
+ */
 @Composable
-private fun WideRowCard(item: BrowseItem, library: LibraryRepository, tablet: Boolean, actions: RowActions, outlined: Boolean = false) {
+private fun WideRowCard(row: ScreenRow, item: BrowseItem, library: LibraryRepository, tablet: Boolean, actions: RowActions, outlined: Boolean = false) {
+    val releases = row.ofReleases
+    val backdrop = library.imageFor(item.where, item.backdropPath, ImageSize.W780)
+    val poster = if (backdrop == null) library.imageFor(item.where, item.posterPath, ImageSize.W342) else null
     WideCard(
         title = item.title,
-        subtitle = null,
-        imageUrl = library.imageFor(item.where, item.backdropPath, ImageSize.W780),
+        subtitle = if (releases) null else item.cardLineIn(row),
+        imageUrl = backdrop,
         seed = item.title,
         width = if (tablet) 240.dp else 160.dp,
         outlined = outlined,
         onClick = { if (item.kind == ItemKind.Movie && item.where.serverId == null) actions.onOpenMovie(item.id) else item.open(actions.onOpenShow, actions.onOpenMovie, actions.onPlay, actions.onNotMatched) },
         actions = listOfNotNull(item.watchTarget()?.takeIf { item.where.serverId == null }?.let { t -> watchToggle(item.watched) { actions.onSetWatched(t, it) } }).withWatchlist(item),
     ) {
-        formatDate(item.releaseDate)?.let { Badge(it, Modifier.align(Alignment.BottomStart).padding(6.dp)) }
-        if (item.watched) WatchedCheck(Modifier.align(Alignment.TopEnd).padding(6.dp))
+        if (poster != null) PosterOnBlur(poster, library.imageFor(item.where, item.posterPath, ImageSize.W92) ?: poster)
+        // On a phone a poster at the left would sit under New, so New goes to the other corner, and the tick under it.
+        val newAtEnd = poster != null && !tablet
+        if (releases) {
+            formatDate(item.releaseDate)?.let { Badge(it, Modifier.align(Alignment.BottomStart).padding(6.dp)) }
+        } else {
+            if (item.isNew) Badge("New", Modifier.align(if (newAtEnd) Alignment.TopEnd else Alignment.TopStart).padding(6.dp), style = BadgeStyle.Gold)
+            item.progress?.takeIf { it > 0f && !item.watched }?.let { ProgressStrip(it, Modifier.align(Alignment.BottomStart)) }
+        }
+        if (item.watched) WatchedCheck(Modifier.align(if (newAtEnd && item.isNew) Alignment.BottomEnd else Alignment.TopEnd).padding(6.dp))
     }
 }
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -35,6 +36,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,7 +83,9 @@ import media.watchmy.client.mobile.components.LoadingState
 import media.watchmy.client.mobile.components.MessageHost
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.model.LISTS_ON_THE_WEB
+import media.watchmy.client.model.RowFormats
 import media.watchmy.client.model.RowLayoutEntry
+import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.addLine
 import media.watchmy.client.model.editorLine
 import media.watchmy.client.model.notShown
@@ -115,8 +121,10 @@ private val morePicture = mapOf(
  * Edit Home, or a library's Edit rows
  * (a dialog on the tablet): the screen's rows with
  * a drag handle, More for Move up, Move down, Hide or Show and a list's Open
- * list, Show on a hidden row, Add a row and Reset. Done saves the changes;
- * Close leaves without saving. [name] names the screen: "Home", "Movies".
+ * list, Show on a hidden row, Posters or Wide cards under each row of titles
+ * (from a server that offers formats), Add a row and Reset. Done saves the
+ * changes; Close leaves without saving. [name] names the screen: "Home",
+ * "Movies".
  */
 @Composable
 fun RowEditorScreen(
@@ -158,7 +166,9 @@ fun RowEditorScreen(
             buildAnnotatedString {
                 append("Drag a row by its handle, or use ")
                 appendInlineContent(MORE_PICTURE, "More")
-                append(" to move it. Your rows are the same on every device you sign in on.")
+                append(" to move it.")
+                if (state.formats) append(" Show a row of titles as posters or wide cards.")
+                append(" Your rows are the same on every device you sign in on.")
             },
             inlineContent = morePicture,
             style = Intro,
@@ -176,7 +186,7 @@ fun RowEditorScreen(
         if (tablet) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TonalButton("Add a row", { adding = true }, icon = WmmIcons.Add, enabled = state.layout is Load.Ready)
-                Text(RESET_NOTE, style = Foot, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Text(resetNote(state.formats), style = Foot, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
                 TextButton(onClick = vm::reset, enabled = state.layout is Load.Ready && !state.saving) { Text("Reset", color = WmmColors.Accent, fontWeight = FontWeight.SemiBold) }
             }
         } else {
@@ -186,7 +196,7 @@ fun RowEditorScreen(
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = vm::reset, enabled = state.layout is Load.Ready && !state.saving) { Text("Reset", color = WmmColors.Accent, fontWeight = FontWeight.SemiBold) }
                 }
-                Text(RESET_NOTE, style = Foot)
+                Text(resetNote(state.formats), style = Foot)
             }
         }
     }
@@ -202,7 +212,8 @@ fun RowEditorScreen(
     if (adding) AddRow(state, name, tablet, onAdd = { vm.add(it); adding = false }, onDismiss = { adding = false })
 }
 
-private const val RESET_NOTE = "Reset goes back to the rows everyone on this server starts with."
+/** Under Reset: what it goes back to, formats too where they can be chosen. */
+private fun resetNote(formats: Boolean) = "Reset goes back to the rows ${if (formats) "and formats " else ""}everyone on this server starts with."
 
 /** The rows, each with its handle, line and ⋮; the one being dragged lifted above the others. */
 @Composable
@@ -279,6 +290,7 @@ private fun EditorList(state: RowLayoutViewModel.State, vm: RowLayoutViewModel, 
                 dragHandle = handle,
                 onShow = { vm.show(entry.id) },
                 onHide = { vm.hide(entry.id) },
+                onStyle = { vm.setStyle(entry.id, it) },
                 onMoveUp = { vm.moveUp(entry.id) },
                 onMoveDown = { vm.moveDown(entry.id) },
                 onOpenList = entry.listId?.let { id -> { onOpenList(id) } },
@@ -290,7 +302,8 @@ private fun EditorList(state: RowLayoutViewModel.State, vm: RowLayoutViewModel, 
 
 /**
  * A row in the editor (`.er`): the handle, the title and its line (and why
- * it isn't shown), Show when hidden, and ⋮. A hidden row is greyed.
+ * it isn't shown), Posters or Wide cards under a row of titles that isn't
+ * hidden, Show when hidden, and ⋮. A hidden row is greyed.
  */
 @Composable
 private fun EditorRow(
@@ -302,6 +315,7 @@ private fun EditorRow(
     dragHandle: Modifier.() -> Modifier,
     onShow: () -> Unit,
     onHide: () -> Unit,
+    onStyle: (RowStyle) -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onOpenList: (() -> Unit)?,
@@ -337,6 +351,8 @@ private fun EditorRow(
                     Text(note, style = RowLine.copy(fontWeight = FontWeight.Medium), color = WmmColors.TextSoft)
                 }
             }
+            // Hide is in ⋮, so the format sits in the row beside it; a hidden row shows its format again once shown.
+            if (entry.formatChoosable && !off) FormatSwitch(entry, onStyle, Modifier.padding(top = 6.dp))
         }
         if (lifted) {
             Text("Row ${index + 1} of $count", style = RowLine.copy(fontWeight = FontWeight.SemiBold), color = WmmColors.Accent, modifier = Modifier.padding(end = 16.dp))
@@ -364,6 +380,45 @@ private fun EditorRow(
             }
         }
     }
+}
+
+/**
+ * Posters | Wide cards for a row of titles (`.seg`): each with its small
+ * shape, the row's format chosen, read aloud as "Show Movies · Recently
+ * added as wide cards".
+ */
+@Composable
+private fun FormatSwitch(entry: RowLayoutEntry, onStyle: (RowStyle) -> Unit, modifier: Modifier = Modifier) {
+    val formats = listOf(RowStyle.Poster to RowFormats.POSTERS, RowStyle.Wide to RowFormats.WIDE)
+    SingleChoiceSegmentedButtonRow(modifier.semantics { contentDescription = "Show ${entry.title} as" }) {
+        formats.forEachIndexed { i, (style, word) ->
+            val chosen = entry.style == style.wire
+            SegmentedButton(
+                selected = chosen,
+                onClick = { onStyle(style) },
+                shape = SegmentedButtonDefaults.itemShape(i, formats.size),
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = WmmColors.Accent.copy(alpha = 0.18f),
+                    activeContentColor = WmmColors.Text,
+                    activeBorderColor = WmmColors.TextFaint,
+                    inactiveContainerColor = Color.Transparent,
+                    inactiveContentColor = WmmColors.TextSoft,
+                    inactiveBorderColor = WmmColors.TextFaint,
+                ),
+                icon = { FormatShape(style, if (chosen) WmmColors.Accent else WmmColors.TextMuted) },
+                modifier = Modifier.height(40.dp).semantics { contentDescription = "Show ${entry.title} as ${word.lowercase()}" },
+                contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+                label = { Text(word, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 13.sp), maxLines = 1, softWrap = false) },
+            )
+        }
+    }
+}
+
+/** A format's small shape: a tall outline for posters, a wide one for wide cards. */
+@Composable
+private fun FormatShape(style: RowStyle, color: Color) {
+    val size = if (style == RowStyle.Wide) Modifier.size(18.dp, 11.dp) else Modifier.size(11.dp, 15.dp)
+    Box(size.border(1.6.dp, color, RoundedCornerShape(2.dp)))
 }
 
 @Composable
