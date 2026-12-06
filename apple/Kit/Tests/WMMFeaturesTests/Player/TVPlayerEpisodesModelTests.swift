@@ -90,6 +90,14 @@ private final class CountingLibrary: LibraryRepository {
         #expect(model.focusLine(earlier).hasPrefix("S03 E02 · The Ferryman"))
         #expect(model.accessibilityLabel(playing) == "Episode 7, The Long Dark, now playing")
         #expect(model.accessibilityLabel(earlier) == "Episode 2, The Ferryman, watched")
+        // TMDB's name for an episode that has none yet says the number once.
+        var numbered = earlier
+        numbered.title = "Episode 2"
+        #expect(model.cardTitle(earlier) == "The Ferryman")
+        #expect(model.cardTitle(numbered) == "")
+        #expect(model.accessibilityLabel(numbered) == "Episode 2, watched")
+        #expect(model.focusLine(numbered).hasPrefix("S03 E02 · "))
+        #expect(!model.focusLine(numbered).contains("Episode"))
         #expect(model.showsWatched(earlier))
         #expect(model.panelLine == "Season 3 · 8 episodes · you are on episode 7")
         #expect(model.progress(playing, playingPositionMs: 750_000, playingDurationMs: 3_000_000) == 0.25)

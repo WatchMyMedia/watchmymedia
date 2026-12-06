@@ -179,7 +179,7 @@ struct PlayerEpisodeRows: View {
                         if episode.watched { Image(symbol: .watched).foregroundStyle(Palette.gold).padding(dense ? 4 : 6) }
                     }
                 VStack(alignment: .leading, spacing: dense ? 3 : 5) {
-                    Text("\(episode.number). \(episode.title)")
+                    Text(episode.rowTitle)
                         .font(dense ? .system(size: 15, weight: .bold) : .body.weight(.semibold))
                         .foregroundStyle(Palette.text)
                         .lineLimit(dense ? 1 : nil)
@@ -198,7 +198,7 @@ struct PlayerEpisodeRows: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Episode \(episode.number), \(episode.title)\(playing ? ", playing" : "")")
+        .accessibilityLabel(["Episode \(episode.number)", ownTitle(episode.title, number: episode.number), playing ? "playing" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(playing ? .isSelected : [])
     }
 }

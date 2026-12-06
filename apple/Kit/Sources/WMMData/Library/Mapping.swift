@@ -229,7 +229,9 @@ extension Components.Schemas.ContinueItem {
         return ContinueItem(
             kind: kind == .movie ? .movie : .episode,
             title: title,
-            subtitle: Mapping.nonBlank(subtitle),
+            // An episode's "S03E07 The Long Dark", without TMDB's "Episode 7"
+            // for one that has no title yet, which would say the number twice.
+            subtitle: Mapping.nonBlank(subtitle).map(ownTitleLine),
             posterPath: Mapping.nonBlank(posterPath),
             backdropPath: Mapping.nonBlank(backdropPath),
             stillPath: Mapping.nonBlank(stillPath),

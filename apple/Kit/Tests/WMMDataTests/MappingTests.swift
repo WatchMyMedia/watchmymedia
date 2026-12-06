@@ -96,6 +96,18 @@ import WMMModel
         #expect(folder.unmatchedPlayRequest == nil, "a folder needs matching first")
     }
 
+    @Test func continueWatchingSaysAnUntitledEpisodesNumberOnce() throws {
+        func item(_ subtitle: String, kind: String = "episode") throws -> ContinueItem {
+            let json = #"{"kind":"\#(kind)","title":"Harbor Lights","subtitle":"\#(subtitle)","seasonNumber":3,"episodeNumber":3,"fileId":1,"positionMs":0,"durationMs":1,"updatedAt":0}"#
+            return try #require(try JSONDecoder().decode(Components.Schemas.ContinueItem.self, from: Data(json.utf8)).model)
+        }
+        // The server joins the code and TMDB's "Episode 3" for an episode with no title yet.
+        #expect(try item("S03E03 Episode 3").subtitle == "S03E03")
+        #expect(try item("S03E03 Episode 3").playRequest.subtitle == "S03E03")
+        #expect(try item("S03E03 The Long Dark").subtitle == "S03E03 The Long Dark")
+        #expect(try item("2019", kind: "movie").subtitle == "2019")
+    }
+
     @Test func aRecentlyAddedCardForOneEpisodeNamesIt() throws {
         let one = try #require(Components.Schemas.BrowseItem(
             addedAt: .now, episodeId: 9031, genres: [], hdr: false, id: 9, isNew: true, kind: .show, libraryId: 2, overview: "",

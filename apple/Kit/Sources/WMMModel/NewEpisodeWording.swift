@@ -84,7 +84,8 @@ public enum NewEpisodeWords {
         guard let first = episodes.first else { return "" }
         if count > episodes.count { return "From \(episodeCode(season: first.season, number: first.number))" }
         guard let last = episodes.last, episodes.count > 1 else {
-            return [episodeCode(season: first.season, number: first.number), first.title].compactMap { $0 }.joined(separator: " · ")
+            return [episodeCode(season: first.season, number: first.number), first.title.map { ownTitle($0, number: first.number) }]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         }
         let end = last.season == first.season ? "E\(last.number)" : episodeCode(season: last.season, number: last.number)
         return "\(episodeCode(season: first.season, number: first.number)) to \(end)"

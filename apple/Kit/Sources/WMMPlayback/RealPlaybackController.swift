@@ -777,7 +777,7 @@ public final class RealPlaybackController: PlaybackController {
         begin(PlayRequest(
             fileID: next.fileID,
             title: next.showTitle,
-            subtitle: "\(episodeCode(season: next.season, episode: next.episode)) · \(next.title)",
+            subtitle: episodeCodeAndTitle(season: next.season, episode: next.episode, title: next.title),
             backdropPath: v.request.backdropPath,
             stillPath: next.stillPath,
             posterPath: v.request.posterPath,

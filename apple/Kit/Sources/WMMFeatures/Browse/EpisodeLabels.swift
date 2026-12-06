@@ -18,8 +18,20 @@ extension EpisodeDetail {
     /// "The Long Dark", or "Episode 7" for one without a title.
     public var displayTitle: String { title.isEmpty ? "Episode \(number)" : title }
 
-    /// Previous and next: "E06 Slack Water".
-    public var shortTitle: String { String(format: "E%02d ", number) + displayTitle }
+    /// What VoiceOver calls it in a list: "Season 3, episode 7: The Long
+    /// Dark", or "Season 3, episode 7" while it has no title of its own.
+    public var spokenName: String {
+        let own = ownTitle(title, number: number)
+        let place = "\(seasonName(season)), episode \(number)"
+        return own.isEmpty ? place : "\(place): \(own)"
+    }
+
+    /// Previous and next: "E06 Slack Water", or "Episode 6" while it has no
+    /// title of its own.
+    public var shortTitle: String {
+        let own = ownTitle(title, number: number)
+        return own.isEmpty ? "Episode \(number)" : String(format: "E%02d ", number) + own
+    }
 
     /// After the file's tags: "Subtitles: English, Spanish · 4.2 GB".
     public var pageFileLine: String? { pageFileLine(of: nil) }

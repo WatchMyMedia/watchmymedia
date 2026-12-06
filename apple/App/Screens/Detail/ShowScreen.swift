@@ -337,7 +337,7 @@ private struct ShowPageView: View {
         }
         .buttonStyle(CardButtonStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(seasonName(episode.season)), episode \(episode.number): \(episode.displayTitle), \(line)")
+        .accessibilityLabel("\(episode.spokenName), \(line)")
         .accessibilityAddTraits(current ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("episode-card-\(episode.id)")
     }
@@ -782,7 +782,7 @@ private struct ShowPageView: View {
         }
         .buttonStyle(CardButtonStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(seasonName(episode.season)), episode \(episode.number): \(episode.displayTitle), \(line)")
+        .accessibilityLabel("\(episode.spokenName), \(line)")
         // Collapsing the label drops the button role, so it is added back.
         .accessibilityAddTraits(current ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("episode-card-\(episode.id)")

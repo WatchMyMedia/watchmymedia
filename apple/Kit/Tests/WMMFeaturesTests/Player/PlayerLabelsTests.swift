@@ -100,10 +100,15 @@ import WMMModel
         #expect(playerTitleLine(title: "Dead Reckoning Bay", subtitle: "2019") == "Dead Reckoning Bay · 2019")
         #expect(playerTitleLine(title: "Dead Reckoning Bay", subtitle: nil) == "Dead Reckoning Bay")
         #expect(playerTitleLine(title: "Copperline", subtitle: "S04 E01") == "Copperline · S04 E01")
+        let untitled = PlayRequest(fileID: 1, title: "Harbor Lights", subtitle: episodeCodeAndTitle(season: 3, episode: 3, title: "Episode 3"))
+        #expect(playerTitleLine(title: untitled.title, subtitle: untitled.subtitle) == "Harbor Lights · S03 E03")
     }
 
     @Test func theNextEpisodeCardNamesTheEpisodeAndASeasonFinale() {
         #expect(next.cardTitle == "S03 E08 · Ebb")
+        var numbered = next
+        numbered.title = "Episode 8"
+        #expect(numbered.cardTitle == "S03 E08", "TMDB's name for an untitled episode says the number once")
         #expect(next.cardMeta == "Harbor Lights")
         var finale = next
         finale.seasonFinale = true
@@ -120,6 +125,9 @@ import WMMModel
     @Test func stillWatchingSaysWhatIsUpNext() {
         #expect(stillWatchingMessage(next: next) == "S03 E08 Ebb is up next. Nothing plays until you answer, so the server does not keep streaming to an empty room.")
         #expect(stillWatchingMessage(next: nil).hasPrefix("Nothing plays until you answer"))
+        var numbered = next
+        numbered.title = "Episode 8"
+        #expect(stillWatchingMessage(next: numbered).hasPrefix("S03 E08 is up next."))
     }
 
     @Test func theStopAndFailureSmallPrint() {

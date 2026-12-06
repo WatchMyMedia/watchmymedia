@@ -87,7 +87,7 @@ extension EpisodeCard {
     public var playRequest: PlayRequest? {
         fileID.map {
             PlayRequest(
-                fileID: $0, title: showTitle, subtitle: "\(episodeCode(season: season, episode: episode)) · \(title)",
+                fileID: $0, title: showTitle, subtitle: episodeCodeAndTitle(season: season, episode: episode, title: title),
                 backdropPath: showBackdropPath ?? stillPath, stillPath: stillPath, posterPath: showPosterPath, showID: showID, seasonNumber: season,
                 overview: overview.isEmpty ? nil : overview, serverID: server
             )
@@ -100,7 +100,7 @@ extension Hero {
     public func playRequest(episodes: [EpisodeCard] = []) -> PlayRequest? {
         guard let fileID else { return nil }
         let episode = episodeID.flatMap { e in episodes.first { $0.episodeID == e } }
-        let subtitle = episode.map { "\(episodeCode(season: $0.season, episode: $0.episode)) · \($0.title)" } ?? (kind == .episode ? facts : nil)
+        let subtitle = episode.map { episodeCodeAndTitle(season: $0.season, episode: $0.episode, title: $0.title) } ?? (kind == .episode ? facts : nil)
         return PlayRequest(fileID: fileID, title: title, subtitle: subtitle, backdropPath: backdropPath, posterPath: posterPath, showID: episode?.showID, seasonNumber: episode?.season,
                            overview: (episode?.overview ?? overview).nonEmpty, contentRating: contentRating)
     }
@@ -115,7 +115,7 @@ extension EpisodeDetail {
             fileID: fileID,
             startMs: fromStart ? 0 : nil,
             title: showTitle,
-            subtitle: "\(episodeCode(season: season, episode: number)) · \(title)",
+            subtitle: episodeCodeAndTitle(season: season, episode: number, title: title),
             backdropPath: backdropPath ?? stillPath,
             stillPath: stillPath,
             posterPath: posterPath, showID: showID, seasonNumber: season,

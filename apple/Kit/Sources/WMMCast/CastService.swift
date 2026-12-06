@@ -207,7 +207,7 @@ public final class CastService {
                 let replaced = next.fileId != previous.fileId || (next.playId != nil && ownedPlayID != nil && next.playId != ownedPlayID)
                 if replaced && !advanced { owner = nil; request = nil; ownedPlayID = nil }
                 else if advanced, let n = previous.nextEpisode {
-                    request = PlayRequest(fileID: n.fileId, title: n.showTitle, subtitle: "\(episodeCode(season: n.seasonNumber, episode: n.episodeNumber)) · \(n.title)")
+                    request = PlayRequest(fileID: n.fileId, title: n.showTitle, subtitle: episodeCodeAndTitle(season: n.seasonNumber, episode: n.episodeNumber, title: n.title))
                     ownedPlayID = next.playId
                 }
             }

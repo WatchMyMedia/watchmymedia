@@ -95,6 +95,9 @@ import WMMModel
         model.reportProblem()
         let report = try #require(model.report)
         #expect(report.target.kicker == "Harbor Lights · S03 E05 The Long Dark")
+        var numbered = try #require(model.episode)
+        numbered.title = "Episode \(numbered.number)"
+        #expect(ReportProblemModel.Target.episode(numbered, showTitle: "Harbor Lights").kicker == "Harbor Lights · S03 E05", "TMDB's name for an untitled episode says the number once")
         #expect(report.fileLine == "Harbor Lights - S03E05.mkv · HEVC · EAC3 5.1 · 4K")
         #expect(!report.canSend, "a kind first")
         report.pick(.audio)

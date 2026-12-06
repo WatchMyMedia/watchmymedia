@@ -31,6 +31,15 @@ import WMMModel
         var untitled = episode(6)
         untitled.title = ""
         #expect(untitled.displayTitle == "Episode 6")
+        #expect(untitled.shortTitle == "Episode 6")
+        // TMDB's name for an episode that has none yet says the number once.
+        var numbered = episode(6)
+        numbered.title = "Episode 6"
+        #expect(numbered.displayTitle == "Episode 6", "a title standing alone keeps it")
+        #expect(numbered.shortTitle == "Episode 6")
+        #expect(numbered.rowTitle == "Episode 6")
+        #expect(numbered.spokenName == "Season 3, episode 6")
+        #expect(episode(6).spokenName == "Season 3, episode 6: Squall Line")
         #expect(seasonName(3) == "Season 3")
     }
 

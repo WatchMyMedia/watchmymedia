@@ -14,6 +14,41 @@ import Testing
         #expect(episodeCode(season: 3, episode: 7) == "S03 E07")
     }
 
+    @Test func anEpisodesOwnTitle() {
+        // A real title stays.
+        #expect(ownTitle("The Long Dark", number: 7) == "The Long Dark")
+        #expect(ownTitle("  Squall Line ", number: 8) == "Squall Line")
+        // The "Episode N" TMDB gives an episode before it has a title goes.
+        #expect(ownTitle("Episode 3", number: 3) == "")
+        #expect(ownTitle("episode 03", number: 3) == "")
+        #expect(ownTitle(" Episode  3 ", number: 3) == "")
+        // "Episode N" for another number says something the number doesn't.
+        #expect(ownTitle("Episode 27", number: 3) == "Episode 27")
+        #expect(ownTitle("Episode 3", number: nil) == "Episode 3")
+        // Titles that only start or end with it stay.
+        #expect(ownTitle("Episode 3: The Return", number: 3) == "Episode 3: The Return")
+        #expect(ownTitle("The Last Episode 3", number: 3) == "The Last Episode 3")
+        // No title gives nothing.
+        #expect(ownTitle(nil, number: 3) == "")
+        #expect(ownTitle("", number: 3) == "")
+    }
+
+    @Test func anEpisodeBesideItsNumber() {
+        #expect(episodeCodeAndTitle(season: 3, episode: 7, title: "The Long Dark") == "S03 E07 · The Long Dark")
+        #expect(episodeCodeAndTitle(season: 3, episode: 3, title: "Episode 3") == "S03 E03")
+        #expect(episodeCodeAndTitle(season: 3, episode: 3, title: "") == "S03 E03")
+        #expect(episodeCodeAndTitle(season: 3, episode: 3, title: "Episode 27") == "S03 E03 · Episode 27")
+        // The server's Continue watching line, and the apps' own.
+        #expect(ownTitleLine("S03E03 Episode 3") == "S03E03")
+        #expect(ownTitleLine("S03E03 ") == "S03E03")
+        #expect(ownTitleLine("S03E07 The Long Dark") == "S03E07 The Long Dark")
+        #expect(ownTitleLine("S03E03 Episode 27") == "S03E03 Episode 27")
+        #expect(ownTitleLine("S03 E03 · episode 03") == "S03 E03")
+        #expect(ownTitleLine("S03 E07 · The Long Dark") == "S03 E07 · The Long Dark")
+        #expect(ownTitleLine("S03E07") == "S03E07")
+        #expect(ownTitleLine("2019") == "2019")
+    }
+
     @Test func bytes() {
         #expect(formatBytes(512) == "512 B")
         #expect(formatBytes(18_400_000_000_000) == "16.7 TB")
@@ -270,6 +305,7 @@ import Testing
 
     @Test func titlesAndQualities() {
         #expect(downloadTitle(OfflineItem(kind: .episode, title: "Keel", season: 3, episode: 5)) == "S03 E05 · Keel")
+        #expect(downloadTitle(OfflineItem(kind: .episode, title: "Episode 5", season: 3, episode: 5)) == "S03 E05")
         #expect(downloadTitle(OfflineItem(kind: .movie, title: "Harbor of Glass")) == "Harbor of Glass")
         #expect(DownloadQuality(id: "720") == .p720)
         #expect(DownloadQuality(id: "2160") == .original)

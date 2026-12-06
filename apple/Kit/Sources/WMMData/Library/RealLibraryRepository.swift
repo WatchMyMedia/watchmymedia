@@ -337,7 +337,7 @@ final class RealLibraryRepository: LibraryRepository {
     private static func episodeRequest(fileID: Int, _ episode: EpisodeDetail, showTitle: String, backdropPath: String?, posterPath: String?, showID: Int) -> PlayRequest {
         PlayRequest(
             fileID: fileID, title: showTitle,
-            subtitle: "\(episodeCode(season: episode.season, episode: episode.number)) · \(episode.title)",
+            subtitle: episodeCodeAndTitle(season: episode.season, episode: episode.number, title: episode.title),
             backdropPath: backdropPath ?? episode.stillPath, stillPath: episode.stillPath, posterPath: posterPath, showID: showID, seasonNumber: episode.season,
             overview: Mapping.nonBlank(episode.overview)
         )
