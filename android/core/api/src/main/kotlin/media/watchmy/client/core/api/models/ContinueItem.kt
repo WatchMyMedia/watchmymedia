@@ -44,7 +44,9 @@ import kotlinx.serialization.encoding.Encoder
  * @param contentRating The movie's or the show's US certification from TMDB; absent when it has none.
  * @param episodeId
  * @param episodeNumber
+ * @param isNew On a next episode: a present file arrived within the last 7 days and the person hasn't watched it, as EpisodeCard.isNew. From API level 40.
  * @param movieId
+ * @param next The next episode of a show the person is watching, to play from the start: positionMs is 0 and durationMs its length. Absent on an item they are partway through. From API level 40, with nextUp=true.
  * @param overview The episode's summary, or the movie's; absent when TMDB has none.
  * @param posterPath
  * @param seasonNumber
@@ -88,8 +90,16 @@ data class ContinueItem (
     @SerialName(value = "episodeNumber")
     val episodeNumber: kotlin.Long? = null,
 
+    /* On a next episode: a present file arrived within the last 7 days and the person hasn't watched it, as EpisodeCard.isNew. From API level 40. */
+    @SerialName(value = "isNew")
+    val isNew: kotlin.Boolean? = null,
+
     @SerialName(value = "movieId")
     val movieId: kotlin.Long? = null,
+
+    /* The next episode of a show the person is watching, to play from the start: positionMs is 0 and durationMs its length. Absent on an item they are partway through. From API level 40, with nextUp=true. */
+    @SerialName(value = "next")
+    val next: kotlin.Boolean? = null,
 
     /* The episode's summary, or the movie's; absent when TMDB has none. */
     @SerialName(value = "overview")
