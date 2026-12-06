@@ -184,6 +184,17 @@ describe('More to watch’s lines, as all three TV apps say them', () => {
     expect(moreToWatchLine(pickOne(aired.row, aired.item), clock, 'On Cabin')).toBe(`${aired.line} · On Cabin`)
   })
 
+  it('words a next episode as its card does, with no end', () => {
+    const row = screenRow({ id: 'continue', style: 'continue', items: [{ type: 'episode', showId: 2, seasonNumber: 2, episodeNumber: 5, durationMs: 2_640_000, positionMs: 0 }] })
+    const next = (more: Partial<ContinueItem>) => {
+      const { cards } = moreToWatch(undefined, [{ ...row, continue: row.continue!.map((c) => ({ ...c, next: true, ...more })) }])
+      return moreToWatchLine(cards[0] as MoreToWatchTitle, clock)
+    }
+    expect(next({})).toBe('Next · S02 E05 · 44 min')
+    expect(next({ isNew: true })).toBe('New · S02 E05 · 44 min')
+    expect(next({ durationMs: 0 })).toBe('Next · S02 E05')
+  })
+
   it('knows a row of additions or releases by how its See all sorts, whatever its id', () => {
     const added = { id: 'library:2:latest', style: 'poster', sort: 'added' }
     expect(moreToWatchLine(pickOne(added, { type: 'movie', id: 12, runtimeMin: 95, addedAt: '2026-11-28T23:30:00Z' }), clock)).toBe('1 h 35 min · added yesterday')

@@ -45,7 +45,14 @@ describe('Search’s results', () => {
     expect(placeIn({ kind: 'show', item: { id: 2 } }, items)?.line).toBe('You are on S3 E7 · 29 min left')
     expect(placeIn({ kind: 'movie', item: { id: 3 } }, items)?.line).toBe('You are partway through · 1 h 12 min left')
     expect(placeIn({ kind: 'movie', item: { id: 2 } }, items)).toBeUndefined()
+    expect(placeIn({ kind: 'show', item: { id: 2 } }, items)).toMatchObject({ play: 'Resume', startMs: 18 * 60_000 })
     expect(continueItems(undefined)).toEqual([])
+  })
+
+  it('offers a show’s next episode from the start', () => {
+    const next = { kind: 'episode' as const, showId: 4, seasonNumber: 3, episodeNumber: 8, fileId: 7, positionMs: 0, durationMs: 51 * 60_000, title: 'Saltmarsh', updatedAt: '', next: true }
+    expect(placeIn({ kind: 'show', item: { id: 4 } }, [next])).toEqual({ item: next, line: 'Next · S3 E8 · 51 min', play: 'Play', startMs: 0 })
+    expect(placeIn({ kind: 'show', item: { id: 4 } }, [{ ...next, isNew: true }])?.line).toBe('New · S3 E8 · 51 min')
   })
 
   it('words the cards and the empty and nothing-found states', () => {

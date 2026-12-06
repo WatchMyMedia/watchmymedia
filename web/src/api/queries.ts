@@ -46,14 +46,21 @@ export const homeQuery = queryOptions({
 })
 
 /**
- * Home as the TV app asks for it: also the built-in rows this server has
- * nothing for right now, which the TV fills from its other servers' Homes
- * (a server before this ignores the ask and leaves them out, as before).
+ * Home as the TV app asks a server for it (`tvHomeAsk`): also the built-in
+ * rows this server has nothing for right now, which the TV fills from its
+ * other servers' Homes (a server before this ignores the ask and leaves
+ * them out, as before), and with `nextUp` (a server at API level 40) the
+ * next episode of each show in Continue watching.
  */
-export const tvHomeQuery = queryOptions({
-  queryKey: ['home', 'emptyRows'],
-  queryFn: async () => unwrap(await api.GET('/api/home', { params: { query: { arranged: true, emptyRows: true } } })),
-})
+export function tvHomeAsk(nextUp: boolean) {
+  return { arranged: true, emptyRows: true, ...(nextUp ? { nextUp: true } : {}) }
+}
+
+export const tvHomeQuery = (nextUp: boolean) =>
+  queryOptions({
+    queryKey: ['home', 'emptyRows', nextUp],
+    queryFn: async () => unwrap(await api.GET('/api/home', { params: { query: tvHomeAsk(nextUp) } })),
+  })
 
 /** A library's Overview rows, in the person's order. */
 export const rowsQuery = (id: number) =>

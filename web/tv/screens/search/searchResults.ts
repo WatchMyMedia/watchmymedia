@@ -5,6 +5,7 @@ import { duration, episodeLine, isOn } from '../../../src/lib/liveGuide'
 import { searchWhen } from '../../../src/lib/liveReminders'
 import { homeRows } from '../../../src/lib/screenRows'
 import { leftWords } from '../../ui/timeWords'
+import { cardLine, isNextUp, playStart, playWord } from '../../../src/lib/nextUp'
 import type { IconName } from '../../ui/Icon'
 
 // Search's results on the TV: the best match with your place in it, each
@@ -64,14 +65,21 @@ export function continueItems(home: HomeData | undefined): ContinueItem[] {
   return homeRows(home).find((r) => r.style === 'continue')?.continue ?? []
 }
 
-/** Where you are in the best match, from Continue watching: its item and the line under the title ("You are on S3 E7 · 29 min left"). */
-export function placeIn(match: { kind: 'show' | 'movie'; item: { id: number } } | undefined, items: readonly ContinueItem[]): { item: ContinueItem; line: string } | undefined {
+/**
+ * Where you are in the best match, from Continue watching: its item, the
+ * line under the title ("You are on S3 E7 · 29 min left") and its button
+ * (Resume). A show's next episode says its card's line ("Next · S3 E8 ·
+ * 51 min") and Play, and plays from the start.
+ */
+export function placeIn(match: { kind: 'show' | 'movie'; item: { id: number } } | undefined, items: readonly ContinueItem[]): { item: ContinueItem; line: string; play: 'Play' | 'Resume'; startMs: number } | undefined {
   if (!match) return undefined
   const item = items.find((c) => match.kind === 'movie' ? c.kind === 'movie' && c.movieId === match.item.id : c.kind === 'episode' && c.showId === match.item.id)
   if (!item) return undefined
-  const left = leftWords(Math.max(0, item.durationMs - item.positionMs))
   const at = item.kind === 'episode' && item.seasonNumber !== undefined && item.episodeNumber !== undefined ? `S${item.seasonNumber} E${item.episodeNumber}` : undefined
-  return { item, line: at ? `You are on ${at} · ${left}` : `You are partway through · ${left}` }
+  const play = { play: playWord(item), startMs: playStart(item) ?? item.positionMs }
+  if (isNextUp(item)) return { item, line: cardLine(item, at ?? ''), ...play }
+  const left = leftWords(Math.max(0, item.durationMs - item.positionMs))
+  return { item, line: at ? `You are on ${at} · ${left}` : `You are partway through · ${left}`, ...play }
 }
 
 /** A title's kind and a fact, under its name: "Movie · 2018", "TV show · 24 episodes". */

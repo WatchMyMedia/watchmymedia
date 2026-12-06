@@ -6,6 +6,7 @@ import { formatDate, formatRuntime, seCode } from '../../../src/lib/format'
 import type { ImageSize } from '../../../src/lib/images'
 import { nowAndNext, progress, timeRange } from '../../../src/lib/liveGuide'
 import { moreToWatchLine, spacedCode, type MoreToWatchCard } from '../../../src/lib/moreToWatch'
+import { cardLine, isNextUp, nextUpWord, playStart } from '../../../src/lib/nextUp'
 import { resumeLine } from './homePages'
 import { attribution, isListRow, posterSubtitle, seeAllTarget, seeAllWords, titleParts, type ScreenRow, type SeeAllTarget } from '../../../src/lib/screenRows'
 import { watchlistTitle } from '../../../src/lib/watchlists'
@@ -181,10 +182,12 @@ export function itemCard(row: Pick<ScreenRow, 'id' | 'style'>, item: TaggedItem,
 
 export function continueCard(c: TaggedContinue, menu = false): RowCard {
   // "S02 E04 · 23 min left", "1 h 12 min left": where you are and what is left, whatever the server's own line says;
-  // "· On Cabin" for a title only another server has, "· from Cabin" when Resume plays another server's copy.
+  // a next episode's "Next · S02 E05 · 44 min", played from the start, with no bar. "· On Cabin" for a title only
+  // another server has, "· from Cabin" when Resume plays another server's copy.
   const tag = c.oneCard
+  const next = isNextUp(c)
   const code = c.kind === 'episode' && c.seasonNumber && c.episodeNumber ? episodeCode(c.seasonNumber, c.episodeNumber) : ''
-  const left = c.durationMs ? [code, timeLeft(c.durationMs - c.positionMs)].filter(Boolean).join(' · ') : c.subtitle || code
+  const left = c.durationMs > 0 || next ? cardLine(c, code) : c.subtitle || code
   const subtitle = [left, oneCardWords(tag, bareName)].filter(Boolean).join(' · ')
   const path = c.stillPath ?? c.backdropPath
   const own: Route | undefined = tag?.here?.showId ? { name: 'show', id: tag.here.showId } : tag?.here?.movieId ? { name: 'movie', id: tag.here.movieId }
@@ -198,9 +201,10 @@ export function continueCard(c: TaggedContinue, menu = false): RowCard {
     title: c.title,
     subtitle,
     image: path ? { path, size: 'w780' } : undefined,
-    progress: c.durationMs ? c.positionMs / c.durationMs : 0,
+    badges: badges(nextUpWord(c) === 'New'),
+    progress: next ? undefined : c.durationMs ? c.positionMs / c.durationMs : 0,
     label: spoken(c.title, subtitle),
-    press: { kind: 'play', request: { kind: 'file', fileId: c.fileId, startMs: c.positionMs, title: c.title, subtitle: resumeLine(c) || undefined, backdropPath: c.backdropPath ?? c.stillPath, ...from } },
+    press: { kind: 'play', request: { kind: 'file', fileId: c.fileId, startMs: playStart(c) ?? c.positionMs, title: c.title, subtitle: resumeLine(c) || undefined, backdropPath: c.backdropPath ?? c.stillPath, ...from } },
     hold: menu ? { kind: 'continueMenu', item: c } : page ? { kind: 'open', route: page } : undefined,
   }
 }

@@ -150,6 +150,9 @@ describe('the panel over a row screen', () => {
     expect(cardPanel(aired, rowCards(aired, ctx()), 0, ctx())).toMatchObject({ kicker: 'New episode · aired yesterday', title: 'The Long Dark', facts: ['Harbor Lights', 'S03 E07'] })
     const cw = row({ id: 'continue', style: 'continue', continue: [resume()] })
     expect(cardPanel(cw, rowCards(cw, ctx()), 0, ctx())).toMatchObject({ kicker: 'Continue watching · 8 min left', target: 'resume', facts: ['Season 1 · Episode 9 · Low Water', '48 min'] })
+    const next = row({ id: 'continue', style: 'continue', continue: [resume({ subtitle: 'S02E05 Undertow', seasonNumber: 2, episodeNumber: 5, positionMs: 0, durationMs: 44 * 60_000, next: true })] })
+    expect(cardPanel(next, rowCards(next, ctx()), 0, ctx())).toMatchObject({ kicker: 'Continue watching · Next', target: 'next', facts: ['Season 2 · Episode 5 · Undertow', '44 min'] })
+    expect(panelHint('next', undefined, false)).toBe('plays it from the start · Left or Right: more in this row · Down: the next row')
   })
 
   it('says when an episode aired by the calendar, never by the hour', () => {
@@ -189,6 +192,21 @@ describe('a Continue watching card', () => {
   it('opens its actions on Hold OK from level 34, Remove from Continue watching among them', () => {
     expect(continueCard(movie, true).hold).toEqual({ kind: 'continueMenu', item: movie })
     expect(holdHint(continueCard(movie, true).hold)).toBe('Its menu')
+  })
+
+  it('says where you are and what is left', () => {
+    expect(continueCard(resume())).toMatchObject({ subtitle: 'S01 E09 · 8 min left', progress: 40 / 48, badges: undefined })
+    expect(continueCard(movie).subtitle).toBe('1 h left')
+  })
+
+  it('plays a show’s next episode from the start, with its length and no bar', () => {
+    const next = resume({ seasonNumber: 2, episodeNumber: 5, subtitle: 'S02E05 Undertow', positionMs: 0, durationMs: 44 * 60_000, next: true })
+    const card = continueCard(next)
+    expect(card).toMatchObject({ subtitle: 'Next · S02 E05 · 44 min', progress: undefined, badges: undefined, label: 'Saltmarsh, Next · S02 E05 · 44 min' })
+    expect(card.press).toMatchObject({ kind: 'play', request: { fileId: 9, startMs: 0 } })
+    // New in place of Next, and the New badge on its picture.
+    expect(continueCard({ ...next, isNew: true })).toMatchObject({ subtitle: 'New · S02 E05 · 44 min', badges: [{ label: 'New', tone: 'gold' }] })
+    expect(continueCard({ ...next, durationMs: 0 }).subtitle).toBe('Next · S02 E05')
   })
 })
 

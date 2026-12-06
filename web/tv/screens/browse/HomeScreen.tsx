@@ -12,13 +12,14 @@ import { MERGED_ROWS, mergeHomeRows, notOnHome, oneCardWords, rowOrder, stillAsk
 import { movieCopiesQuery, showCopiesQuery } from '../../../src/api/copies'
 import { bareName } from '../search/crossSearch'
 import type { components } from '../../../src/api/schema'
-import { librariesQuery, liveTVCapabilitiesQuery, liveTVChannelsQuery, tvHomeQuery } from '../../../src/api/queries'
+import { librariesQuery, liveTVCapabilitiesQuery, liveTVChannelsQuery, tvHomeAsk, tvHomeQuery } from '../../../src/api/queries'
 import type { LiveChannel } from '../../../src/api/liveTV'
 import { showListings } from '../../../src/lib/liveGuide'
 import type { MoreToWatchCard, MoreToWatchStrip } from '../../../src/lib/moreToWatch'
 import { homeRows, type ScreenRow } from '../../../src/lib/screenRows'
 import { scopeName } from '../../app/focus'
-import { useBack, useEntry, useFocus, useKeys, useLevel34, useMediaFor, useMediaUrls, useNav, usePeers, useSession } from '../../app/hooks'
+import { useBack, useEntry, useFocus, useKeys, useLevel34, useMediaFor, useMediaUrls, useNav, useNextUp, usePeers, useSession } from '../../app/hooks'
+import { from40 } from '../../session/features'
 import { Button } from '../../ui/Button'
 import { Icon, Tip } from '../../ui/Icon'
 import { ProblemScreen, Skeleton, SkeletonRow, SkeletonText } from '../../ui/States'
@@ -39,6 +40,7 @@ import { useWatchlistsOn } from '../watchlists/useWatchlistsOn'
 import { useApp } from '../../app/hooks'
 import { Clock } from '../../ui/Clock'
 import { endsAtWords, leftWords } from '../../ui/timeWords'
+import { isNextUp, nextUpWord, playStart, playWord, remainingMs, timeWords } from '../../../src/lib/nextUp'
 import { useNow } from '../live/clock'
 import './browse.css'
 
@@ -121,7 +123,9 @@ function LeadTitle({ title }: { title: string }) {
 /**
  * What you were watching, when something is in progress: where you are,
  * how much is left and when it would end, with Resume focused, From the start,
- * and the show's episodes or the movie's page.
+ * and the show's episodes or the movie's page. The next episode of a show
+ * says how long it is, with Play focused and no From the start: it plays
+ * from the start.
  */
 function ResumeHero({ item }: { item: TaggedContinue }) {
   const nav = useNav()
@@ -132,7 +136,8 @@ function ResumeHero({ item }: { item: TaggedContinue }) {
   const now = useNow()
   // "2026 · from Cabin": the hero says when Resume plays another server's copy, or a title only it has.
   const line = [resumeLine(item), oneCardWords(item.oneCard, bareName) ?? ''].filter(Boolean).join(' · ')
-  const left = Math.max(0, item.durationMs - item.positionMs)
+  const next = isNextUp(item)
+  const left = remainingMs(item)
   const fraction = item.durationMs ? Math.min(1, item.positionMs / item.durationMs) : 0
   const picture = item.backdropPath ?? item.stillPath
   // From another server: Resume plays from there, and a title only it has opens in place.
@@ -147,16 +152,16 @@ function ResumeHero({ item }: { item: TaggedContinue }) {
   return <>
     <Backdrop url={media.imageUrl(picture, 'w1280')} seed={item.title} first/>
     <section className="home-hero" aria-label="Pick up where you left off">
-      <p className="tv-kicker">Continue watching</p>
+      <p className="tv-kicker">{['Continue watching', nextUpWord(item)].filter(Boolean).join(' · ')}</p>
       <LeadTitle title={item.title}/>
       {line && <p className="home-hero__line">{line}</p>}
       {item.durationMs > 0 && <div className="home-hero__progress">
-        <span className="tv-bar home-hero__bar" role="img" aria-label={`${Math.round(item.positionMs / 60_000)} of ${Math.round(item.durationMs / 60_000)} minutes watched`}><i style={{ width: `${Math.round(fraction * 100)}%` }}/></span>
-        <b>{leftWords(left)}</b><span className="tv-muted">{endsAtWords(now, left)}</span>
+        {!next && <span className="tv-bar home-hero__bar" role="img" aria-label={`${Math.round(item.positionMs / 60_000)} of ${Math.round(item.durationMs / 60_000)} minutes watched`}><i style={{ width: `${Math.round(fraction * 100)}%` }}/></span>}
+        <b>{next ? timeWords(item) : leftWords(left)}</b><span className="tv-muted">{endsAtWords(now, left)}</span>
       </div>}
       <div className="tv-actions home-hero__actions" data-group="home/hero">
-        <Button id={HERO_PLAY} variant="primary" icon="play" autoFocus onPress={() => nav.play({ ...request, startMs: item.positionMs })} onHold={menu}>Resume</Button>
-        <Button id={HERO_RESTART} variant="glass" icon="restart" onPress={() => nav.play({ ...request, startMs: 0 })}>From the start</Button>
+        <Button id={HERO_PLAY} variant="primary" icon="play" autoFocus onPress={() => nav.play({ ...request, startMs: playStart(item) ?? item.positionMs })} onHold={menu}>{playWord(item)}</Button>
+        {!next && <Button id={HERO_RESTART} variant="glass" icon="restart" onPress={() => nav.play({ ...request, startMs: 0 })}>From the start</Button>}
         {open && <Button id={HERO_OPEN} variant="glass" onPress={() => nav.push(open.route)}>{open.label}</Button>}
       </div>
     </section>
@@ -432,7 +437,8 @@ const peerHomeKey = (id: string) => ['peer', id, 'home', 'arranged']
  * Every other signed-in server's Home, for one card across servers (API
  * level 34): asked at once, each through its own client after the identity
  * check, with search's 4 s; a server below level 34 is left out without a
- * word. Its states end the merged rows: still asking, or Try again.
+ * word, and one at level 40 is asked for its next episodes too. Its states
+ * end the merged rows: still asking, or Try again.
  */
 function usePeerHomes(on: boolean) {
   const peers = usePeers()
@@ -444,7 +450,7 @@ function usePeerHomes(on: boolean) {
     queries: asked.map((peer) => ({
       queryKey: peerHomeKey(peer.id),
       queryFn: async ({ signal }: { signal: AbortSignal }) =>
-        (await within(COPY_MS, signal, (s) => askAt34(peer, s, async (api, s2) => unwrap(await api.GET('/api/home', { params: { query: { arranged: true, emptyRows: true } }, signal: s2 }))))) ?? null,
+        (await within(COPY_MS, signal, (s) => askAt34(peer, s, async (api, s2) => unwrap(await api.GET('/api/home', { params: { query: tvHomeAsk(from40(peer.apiLevel)) }, signal: s2 }))))) ?? null,
       retry: false,
       staleTime: 30_000,
     })),
@@ -465,7 +471,7 @@ function usePeerHomes(on: boolean) {
 }
 
 export function HomeScreen() {
-  const home = useQuery(tvHomeQuery)
+  const home = useQuery(tvHomeQuery(useNextUp()))
   const libraries = useQuery(librariesQuery)
   const live = useLive()
   const session = useSession()

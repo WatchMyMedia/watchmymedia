@@ -3,6 +3,7 @@ import type { TaggedContinue } from './oneCardHome'
 import { useNav } from '../../app/hooks'
 import { MorePanel, type MenuItem } from '../details/DetailParts'
 import { continueMenuWords } from './continueWords'
+import { isNextUp } from '../../../src/lib/nextUp'
 import { resumeLine } from './homePages'
 
 
@@ -10,7 +11,9 @@ import { resumeLine } from './homePages'
  * A Continue watching card's actions, from Hold OK on it or on the resume
  * hero's Resume (API level 34): its page, From the start, and Remove from
  * Continue watching. Removing keeps the place, and the card comes back when
- * the title plays again; the panel says so. The panel closes at once;
+ * the title plays again; the panel says so. A next episode has no From the
+ * start (it plays from the start), and removing it takes its show off the
+ * row until one of its episodes is played. The panel closes at once;
  * `onRemove` (whoever opened it, which stays) sends the removal and says how
  * it went.
  */
@@ -27,8 +30,8 @@ export function ContinueMenu({ item, onRemove, onClose }: { item: TaggedContinue
     : item.showId ? { name: 'show' as const, id: item.showId, episodeId: item.episodeId, ...only } : item.movieId ? { name: 'movie' as const, id: item.movieId, ...only } : undefined
   const items: MenuItem[] = [
     ...(page ? [{ id: 'cw/open', label: words.open, icon: 'chev' as const, onPress: () => { onClose(); nav.push(page) } }] : []),
-    { id: 'cw/restart', label: 'From the start', icon: 'restart', onPress: () => { onClose(); nav.play({ ...request, startMs: 0 }) } },
+    ...(isNextUp(item) ? [] : [{ id: 'cw/restart', label: 'From the start', icon: 'restart' as const, onPress: () => { onClose(); nav.play({ ...request, startMs: 0 }) } }]),
     ...(target ? [{ id: 'cw/remove', label: 'Remove from Continue watching', icon: 'trash' as const, onPress: () => { onClose(); onRemove(target) } }] : []),
   ]
-  return <MorePanel kicker="Continue watching" title={item.title} items={items} note={words.note} onClose={onClose}/>
+  return <MorePanel kicker={words.kicker} title={item.title} items={items} note={words.note} onClose={onClose}/>
 }

@@ -5,6 +5,7 @@ import { duration, nowAndNext, timeRange } from '../../../src/lib/liveGuide'
 import { isListRow, titleParts, type ScreenRow } from '../../../src/lib/screenRows'
 import { episodeCode, holdWords, isWatchlistRow, timeLeft, type RowCard } from './rowCards'
 import { resumeLine } from './homePages'
+import { nextUpWord } from '../../../src/lib/nextUp'
 import { bareName } from '../search/crossSearch'
 import { oneCardWords, type OneCardTag } from './oneCardHome'
 
@@ -18,7 +19,7 @@ type ContinueItem = components['schemas']['ContinueItem']
 type EpisodeCard = components['schemas']['EpisodeCard']
 
 /** What OK on the panel's card does. */
-export type PanelTarget = 'movie' | 'show' | 'episode' | 'resume' | 'channel' | 'guide' | 'list' | 'library' | 'file'
+export type PanelTarget = 'movie' | 'show' | 'episode' | 'resume' | 'next' | 'channel' | 'guide' | 'list' | 'library' | 'file'
 
 export type CardPanel = {
   kicker: string
@@ -93,13 +94,15 @@ function episodePanel(row: ScreenRow, e: EpisodeCard): CardPanel {
 }
 
 function continuePanel(c: ContinueItem): CardPanel {
+  // A next episode is played from the start: "Continue watching · Next" (or New), its length among the facts.
+  const word = nextUpWord(c)
   return {
-    kicker: `Continue watching · ${timeLeft(c.durationMs - c.positionMs)}`,
+    kicker: `Continue watching · ${word || timeLeft(c.durationMs - c.positionMs)}`,
     title: c.title,
     facts: [resumeLine(c), c.durationMs > 0 ? formatRuntime(Math.round(c.durationMs / 60_000)) : ''].filter(Boolean),
     
     overview: '',
-    target: 'resume',
+    target: word ? 'next' : 'resume',
     picture: c.stillPath ?? c.backdropPath,
     seed: c.title,
   }
@@ -146,7 +149,7 @@ export function cardPanel(row: ScreenRow, cards: readonly RowCard[], index: numb
 }
 
 const OK_WORDS: Record<PanelTarget, string> = {
-  movie: 'opens the movie', show: 'opens the show', episode: 'opens the episode', resume: 'resumes',
+  movie: 'opens the movie', show: 'opens the show', episode: 'opens the episode', resume: 'resumes', next: 'plays it from the start',
   channel: 'watches the channel', guide: 'opens the guide', list: 'opens the list', library: 'opens the library', file: 'says it isn’t matched yet',
 }
 

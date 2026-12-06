@@ -7,7 +7,7 @@ import { searchTerm } from '../../../src/lib/liveReminders'
 import { isOn, progress } from '../../../src/lib/liveGuide'
 import { SUGGEST_DELAY_MS, SUGGEST_MIN_CHARS } from '../../../src/lib/searchSuggestions'
 import { nearest } from '../../app/geometry'
-import { useApp, useAppState, useBack, useEntry, useFocus, useHold, useKeys, useLevel34, useMediaUrls, useNav, usePeers, useSession } from '../../app/hooks'
+import { useApp, useAppState, useBack, useEntry, useFocus, useHold, useKeys, useLevel34, useMediaUrls, useNav, useNextUp, usePeers, useSession } from '../../app/hooks'
 import { leftOutReason, serversLeftOut, type LeftOut, type PeerServer } from '../../session/peers'
 import { Button } from '../../ui/Button'
 import { Card } from '../../ui/Card'
@@ -112,9 +112,12 @@ function NotInLibraryCard({ item, focusId, onPress }: { item: Requestable; focus
   </button>
 }
 
-/** The library's best match: its picture with your place in it, what it is, and Resume (when you are partway) and Open. */
-function BestMatch({ title, line, servers, place, progressOf, image, onResume, onOpen }: {
-  title: string; line: string; servers?: string; place?: string; progressOf?: number; image?: string; onResume?: () => void; onOpen(): void
+/**
+ * The library's best match: its picture with your place in it, what it is,
+ * and Resume (when you are partway; Play for a show's next episode) and Open.
+ */
+function BestMatch({ title, line, servers, place, progressOf, image, play = 'Resume', onResume, onOpen }: {
+  title: string; line: string; servers?: string; place?: string; progressOf?: number; image?: string; play?: string; onResume?: () => void; onOpen(): void
 }) {
   return <section className="search-best" data-vitem aria-label="Best match">
     <h2 className="search-label">Best match</h2>
@@ -130,7 +133,7 @@ function BestMatch({ title, line, servers, place, progressOf, image, onResume, o
         <p className="search-best__line">{line}</p>
         {place && <p className="search-best__place">{place}</p>}
         <div className="tv-actions search-best__actions" data-edge>
-          {onResume && <Button id="search/best/resume" variant="primary" icon="play" onPress={onResume}>Resume</Button>}
+          {onResume && <Button id="search/best/resume" variant="primary" icon="play" onPress={onResume}>{play}</Button>}
           <Button id="search/best/open" variant={onResume ? 'ghost' : 'primary'} onPress={onOpen}>Open</Button>
         </div>
       </div>
@@ -211,7 +214,7 @@ export function SearchScreen() {
 
   const capabilities = useQuery(liveTVCapabilitiesQuery)
   const options = useQuery(requestOptionsQuery)
-  const home = useQuery(tvHomeQuery)
+  const home = useQuery(tvHomeQuery(useNextUp()))
   const liveTV = !!capabilities.data?.enabled && !!capabilities.data.allowed && !!capabilities.data.guide
   const canRequest = !!options.data && (options.data.movies || options.data.shows)
   const library = useQuery({ ...searchQuery(q), enabled: searching, placeholderData: keepPreviousData })
@@ -393,9 +396,9 @@ export function SearchScreen() {
 
         {best && bestItem && <BestMatch title={bestItem.title} servers={best.also ? serversLine({ also: best.also }, session.server.name) : undefined}
           line={kindLine(best.kind, best.kind === 'show' ? { year: bestItem.year, episodeCount: (bestItem as Show).episodeCount } : { year: bestItem.year })}
-          place={place?.line} progressOf={place && place.item.durationMs ? place.item.positionMs / place.item.durationMs : undefined}
+          place={place?.line} progressOf={place && place.play === 'Resume' && place.item.durationMs ? place.item.positionMs / place.item.durationMs : undefined} play={place?.play}
           image={media.imageUrl(place?.item.stillPath ?? bestItem.backdropPath, 'w780')}
-          onResume={place ? () => { used(); nav.play({ kind: 'file', fileId: place.item.fileId, startMs: place.item.positionMs, title: place.item.title, subtitle: place.item.subtitle, backdropPath: place.item.backdropPath ?? place.item.stillPath }) } : undefined}
+          onResume={place ? () => { used(); nav.play({ kind: 'file', fileId: place.item.fileId, startMs: place.startMs, title: place.item.title, subtitle: place.item.subtitle, backdropPath: place.item.backdropPath ?? place.item.stillPath }) } : undefined}
           onOpen={() => openTitle(best.kind === 'show' ? { kind: 'show', tagged: { item: best.item as Show } } : { kind: 'movie', tagged: { item: best.item as Movie } })}/>}
 
         {titles.length > 0 && <ResultsRow id="search/library" title="In your library" items={titles} itemKey={(t) => `${t.kind}-${resultKey(t.tagged)}`} cell="var(--poster-w)" visible={4}

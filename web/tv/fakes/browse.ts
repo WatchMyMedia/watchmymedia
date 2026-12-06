@@ -231,19 +231,20 @@ const FOLLOWED: EpisodeCard[] = AIRED.slice(0, 3).map((e, i) => ({ ...e, episode
 
 /**
  * Continue watching as Home's first screen leads with it: none with
- * ?fakes=pick (nothing in progress, so the server's pick leads), and a
- * first title too long for one line with ?fakes=longtitle.
+ * ?fakes=pick (nothing in progress, so the server's pick leads), a first
+ * title too long for one line with ?fakes=longtitle, and the next episodes
+ * of shows when asked with nextUp (?fakes=nextup, at API level 40).
  */
-function homeContinue(mode: string) {
+function homeContinue(mode: string, nextUp: boolean) {
   if (mode === 'pick') return []
-  const items = continueWatching()
+  const items = continueWatching(nextUp)
   if (mode !== 'longtitle' || !items.length) return items
   return [{ ...items[0], title: 'The Lighthouse Keepers of the Northern Strait', subtitle: 'S01E07 What the Water Remembers About Us', seasonNumber: 1, episodeNumber: 7 }, ...items.slice(1)]
 }
 
-function fakeHome(mode: string): HomeData {
+function fakeHome(mode: string, nextUp = false): HomeData {
   const rows: ScreenRow[] = [
-    { id: 'continue', style: 'continue', title: 'Continue watching', continue: homeContinue(mode) },
+    { id: 'continue', style: 'continue', title: 'Continue watching', continue: homeContinue(mode, nextUp) },
     { id: 'followed', style: 'episode', title: 'New from shows you follow', episodes: FOLLOWED },
     ...watchlistRows(),
     { id: 'live', style: 'live', title: 'Live TV' },
@@ -315,7 +316,7 @@ export function registerBrowse(server: FakeServer, mode = '') {
   server.route('GET', '/api/libraries', () => ({ items: libraries(mode) }))
   server.route('GET', '/api/libraries/:id', ({ params }) => libraries(mode).find((l) => l.id === Number(params.id)) ?? problem(404, 'no such library'))
   // ?fakes=homeloading: Home never answers, so it shows how it looks while it loads.
-  server.route('GET', '/api/home', () => (mode === 'homeloading' ? new Promise<never>(() => {}) : emptyHome ? EMPTY_HOME : markWatchlisted(fakeHome(mode))))
+  server.route('GET', '/api/home', ({ url }) => (mode === 'homeloading' ? new Promise<never>(() => {}) : emptyHome ? EMPTY_HOME : markWatchlisted(fakeHome(mode, url.searchParams.get('nextUp') === 'true'))))
   // Remove from Continue watching and its Undo (API level 34): the place is kept.
   server.route('PUT', '/api/watch/:type/:id/hidden', ({ params }) => { HIDDEN.add(`${params.type}:${params.id}`); return new Response(null, { status: 204 }) })
   server.route('DELETE', '/api/watch/:type/:id/hidden', ({ params }) => { HIDDEN.delete(`${params.type}:${params.id}`); return new Response(null, { status: 204 }) })
