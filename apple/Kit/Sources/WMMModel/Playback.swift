@@ -118,7 +118,7 @@ public struct UpNext: Hashable, Sendable {
 
     /// The request that plays it from the start.
     public var playRequest: PlayRequest {
-        PlayRequest(fileID: fileID, startMs: 0, title: showTitle, subtitle: "\(episodeCode(season: season, episode: episode)) · \(title)", showID: showID, seasonNumber: season)
+        PlayRequest(fileID: fileID, startMs: 0, title: showTitle, subtitle: episodeCodeAndTitle(season: season, episode: episode, title: title), showID: showID, seasonNumber: season)
     }
 }
 

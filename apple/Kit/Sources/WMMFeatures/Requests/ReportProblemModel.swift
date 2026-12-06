@@ -44,7 +44,8 @@ public final class ReportProblemModel: Identifiable {
         }
 
         private static func episodeKicker(_ show: String, season: Int, episode: Int, title: String) -> String {
-            "\(show) · \(episodeCode(season: season, episode: episode))\(title.isEmpty ? "" : " \(title)")"
+            let own = ownTitle(title, number: episode)
+            return "\(show) · \(episodeCode(season: season, episode: episode))\(own.isEmpty ? "" : " \(own)")"
         }
     }
 

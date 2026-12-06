@@ -9,6 +9,36 @@ public func episodeCode(season: Int, episode: Int) -> String {
     String(format: "S%02d E%02d", season, episode)
 }
 
+/// The episode's own title: "" when it has none, or when it only says
+/// "Episode 7" for its own number, as TMDB names an episode until it has a
+/// title. A line that already gives the number would otherwise say it twice
+/// ("S03 E07 · Episode 7"), so lines that put a title beside its number take
+/// it from here. "Episode 27" on episode 3 stays, as it says something the
+/// number doesn't. A title that stands alone keeps "Episode 7".
+public func ownTitle(_ title: String?, number: Int?) -> String {
+    let trimmed = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let number, let match = trimmed.wholeMatch(of: /(?i)episode\s+0*(\d+)/), Int(match.1) == number else { return trimmed }
+    return ""
+}
+
+/// "S03 E07 · The Long Dark", or "S03 E07" while the episode has no title of
+/// its own.
+public func episodeCodeAndTitle(season: Int, episode: Int, title: String?) -> String {
+    let own = ownTitle(title, number: episode)
+    let code = episodeCode(season: season, episode: episode)
+    return own.isEmpty ? code : "\(code) · \(own)"
+}
+
+/// A line that leads with an episode's code, as the server's Continue
+/// watching line does ("S03E07 The Long Dark") and the apps' do ("S03 E07 ·
+/// The Long Dark"), with the title dropped when it is not the episode's own:
+/// "S03E07" for "S03E07 Episode 7". Any other line stays as it is.
+public func ownTitleLine(_ line: String) -> String {
+    guard let match = line.wholeMatch(of: /(S\d+ ?E(\d+))(?: · |\s+)(.*)/), let number = Int(match.2) else { return line }
+    let own = ownTitle(String(match.3), number: number)
+    return own.isEmpty ? String(match.1) : line
+}
+
 /// "1:02:03" or "52:10" for a player clock.
 public func formatClock(ms: Int) -> String {
     let total = max(ms, 0) / 1000

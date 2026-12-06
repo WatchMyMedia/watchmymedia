@@ -12,6 +12,7 @@ import WMMModel
         #expect(NewEpisodeWords.noticeTitle(show: "The Sleuth Files", count: 1) == "New episode · The Sleuth Files")
         #expect(NewEpisodeWords.noticeBody([episode(3, 7, "The Long Night")], count: 1) == "S3 E7 · The Long Night")
         #expect(NewEpisodeWords.noticeBody([episode(3, 7)], count: 1) == "S3 E7", "no title: the code alone")
+        #expect(NewEpisodeWords.noticeBody([episode(3, 7, "Episode 7")], count: 1) == "S3 E7", "TMDB's name for an untitled episode: the code alone")
         #expect(NewEpisodeWords.noticeBody([episode(0, 3, "Holiday Special")], count: 1) == "S0 E3 · Holiday Special", "specials are season 0")
     }
 

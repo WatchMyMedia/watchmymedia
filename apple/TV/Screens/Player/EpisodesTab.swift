@@ -194,7 +194,7 @@ private struct EpisodeCard: View {
                     .font(.tv(.caption2))
                     .monospacedDigit()
                     .foregroundStyle(Palette.muted)
-                Text(episode.title)
+                Text(episodes.cardTitle(episode))
                     .font(.tv(.caption1, .semibold))
                     .foregroundStyle(focused ? .white : Color.tvTitle)
                     .lineLimit(1)

@@ -105,10 +105,9 @@ extension TVFocusWords {
     /// the episode under it.
     public init(row: ScreenRow, episode: EpisodeCard, now: Date = .now) {
         let panel = RowPanel(row: row, episode: episode, today: now)
-        let code = episodeCode(season: episode.season, episode: episode.episode)
         self.init(
             kicker: panel.kicker, title: episode.showTitle,
-            subtitle: episode.title.isEmpty ? code : "\(code) · \(episode.title)",
+            subtitle: episodeCodeAndTitle(season: episode.season, episode: episode.episode, title: episode.title),
             facts: episode.hasFile ? [] : ["Not in library"],
             overview: episode.overview
         )

@@ -210,6 +210,10 @@ public final class TVPlayerEpisodesModel {
     /// "Episode 8", above the title.
     public func numberLabel(_ episode: EpisodeDetail) -> String { "Episode \(episode.number)" }
 
+    /// The title under the number: the episode's own, so one TMDB calls
+    /// "Episode 8" doesn't say it twice; empty while it has none.
+    public func cardTitle(_ episode: EpisodeDetail) -> String { ownTitle(episode.title, number: episode.number) }
+
     /// "52 min" in the card's corner.
     public func durationLabel(_ episode: EpisodeDetail) -> String? {
         let ms = episode.versions.first?.durationMs ?? episode.runtimeMin.map { $0 * 60_000 }
@@ -219,17 +223,17 @@ public final class TVPlayerEpisodesModel {
 
     /// "Episode 7, The Long Dark, now playing" or ", watched".
     public func accessibilityLabel(_ episode: EpisodeDetail) -> String {
-        var parts = [numberLabel(episode), episode.title]
+        var parts = [numberLabel(episode), cardTitle(episode)]
         if isPlaying(episode) { parts.append("now playing") } else if showsWatched(episode) { parts.append("watched") }
-        return parts.joined(separator: ", ")
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     /// Under the row for a focused card: "Next · S03 E08 · Squall Line · 48 min",
     /// "Now playing · …" on the one playing.
     public func focusLine(_ episode: EpisodeDetail) -> String {
         let lead = isPlaying(episode) ? "Now playing" : episode.id == nextEpisodeID ? "Next" : nil
-        return [lead, episodeCode(season: episode.season, episode: episode.number), episode.title, durationLabel(episode)]
-            .compactMap { $0 }.joined(separator: " · ")
+        return [lead, episodeCode(season: episode.season, episode: episode.number), cardTitle(episode), durationLabel(episode)]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// Under the row for a focused season: "Season 2 · 6 episodes".

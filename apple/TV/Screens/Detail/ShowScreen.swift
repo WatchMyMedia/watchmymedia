@@ -484,6 +484,8 @@ private struct ShowPageView: View {
 
     private func card(_ episode: EpisodeDetail, onTop: Bool) -> some View {
         let code = episode.season == 0 ? String(format: "SP%02d", episode.number) : String(format: "E%02d", episode.number)
+        let own = ownTitle(episode.title, number: episode.number)
+        let name = own.isEmpty ? "Episode \(episode.number)" : "\(code) \(own)"
         let line = episode.tvCardLine()
         // Select never plays: it takes focus back up to the button on top.
         let select = {
@@ -499,7 +501,7 @@ private struct ShowPageView: View {
         .focused($focus, equals: .card(episode.id))
         // Play/Pause plays it, where Select puts it on top (CardPlayPause).
         .playPauseCard(model.cardPlayPause(episode), select: select)
-        .accessibilityLabel("\(code) \(episode.displayTitle), \(line)\(onTop ? ", on top" : "")")
+        .accessibilityLabel("\(name), \(line)\(onTop ? ", on top" : "")")
         .accessibilityIdentifier("episode-card-\(episode.id)")
     }
 }

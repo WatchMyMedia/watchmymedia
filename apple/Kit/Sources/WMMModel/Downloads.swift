@@ -532,7 +532,7 @@ public func downloadRowState(_ d: OfflineDownload) -> String {
 
 /// "S03 E05 · Keel", or the movie's title.
 public func downloadTitle(_ item: OfflineItem) -> String {
-    if item.kind == .episode, let s = item.season, let e = item.episode { return "\(episodeCode(season: s, episode: e)) · \(item.title)" }
+    if item.kind == .episode, let s = item.season, let e = item.episode { return episodeCodeAndTitle(season: s, episode: e, title: item.title) }
     return item.title
 }
 

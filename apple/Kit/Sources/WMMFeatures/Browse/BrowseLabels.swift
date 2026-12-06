@@ -175,10 +175,12 @@ extension EpisodeCard {
     /// "S03 · E07", the badge on a Recently aired card.
     public var codeBadge: String { String(format: "S%02d · E%02d", season, episode) }
 
-    /// "S03E07 The Long Dark · yesterday", under a Recently aired card.
+    /// "S03E07 The Long Dark · yesterday", under a Recently aired card;
+    /// "S03E07 · yesterday" while it has no title of its own.
     public func airedLine(today: Date = .now) -> String {
         let code = episodeCode(season: season, episode: episode).replacingOccurrences(of: " ", with: "")
-        return ["\(code) \(title)", formatDay(airDate, today: today)].compactMap { $0 }.joined(separator: " · ")
+        let own = ownTitle(title, number: episode)
+        return [own.isEmpty ? code : "\(code) \(own)", formatDay(airDate, today: today)].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// "Harbor Lights · S03 E07 · aired yesterday", or "… · watched", in Search.
@@ -336,7 +338,7 @@ extension ShowDetail {
     /// Plays the first unwatched episode on disk, where the viewer left off.
     public var nextUpRequest: PlayRequest? {
         nextUp.map {
-            PlayRequest(fileID: $0.fileID, title: title, subtitle: "\(episodeCode(season: $0.season, episode: $0.episode)) · \($0.title)", backdropPath: backdropPath, posterPath: posterPath, showID: id, seasonNumber: $0.season)
+            PlayRequest(fileID: $0.fileID, title: title, subtitle: episodeCodeAndTitle(season: $0.season, episode: $0.episode, title: $0.title), backdropPath: backdropPath, posterPath: posterPath, showID: id, seasonNumber: $0.season)
         }
     }
 }
@@ -359,8 +361,11 @@ extension EpisodeDetail {
         "\(showTitle) · \(episodeCode(season: season, episode: number))"
     }
 
-    /// "7. The Long Dark".
-    public var rowTitle: String { "\(number). \(title.isEmpty ? "Episode \(number)" : title)" }
+    /// "7. The Long Dark", or "Episode 7" while it has no title of its own.
+    public var rowTitle: String {
+        let own = ownTitle(title, number: number)
+        return own.isEmpty ? "Episode \(number)" : "\(number). \(own)"
+    }
 
     /// "Aired yesterday · 52 min", or "Airs Nov 4" for one yet to air.
     public func meta(today: Date = .now) -> String {

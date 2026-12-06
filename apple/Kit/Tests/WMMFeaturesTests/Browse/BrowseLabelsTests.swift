@@ -46,6 +46,10 @@ import WMMModel
         #expect(aired[0].codeBadge == "S03 · E07")
         #expect(aired[0].airedLine(today: testToday) == "S03E07 The Long Dark · yesterday")
         #expect(aired[1].airedLine(today: testToday) == "S01E03 Night Court · 2 days ago")
+        var numbered = aired[0]
+        numbered.title = "Episode 7"
+        #expect(numbered.airedLine(today: testToday) == "S03E07 · yesterday", "TMDB's name for an untitled episode says the number once")
+        #expect(numbered.playRequest?.subtitle == "S03 E07")
         #expect(aired[0].searchLine(today: testToday) == "Harbor Lights · S03 E07 · aired yesterday")
         #expect(aired[4].searchLine(today: testToday) == "Glass Country · S01 E06 · watched")
         #expect(aired[0].route == .episode(showID: 100, season: 3, id: 100037))
@@ -112,6 +116,12 @@ import WMMModel
         let season = FakeData.season(showID: 100, number: 2)
         let seventh = season.episodes[6]
         #expect(seventh.rowTitle == "7. Lantern Rock")
+        var numbered = seventh
+        numbered.title = "Episode 7"
+        #expect(numbered.rowTitle == "Episode 7")
+        #expect(numbered.playRequest(showTitle: "Harbor Lights", backdropPath: nil)?.subtitle == "S02 E07")
+        numbered.title = "Episode 27"
+        #expect(numbered.rowTitle == "7. Episode 27", "another number says something the code doesn't")
         #expect(seventh.kicker(showTitle: "Harbor Lights") == "Harbor Lights · S02 E07")
         #expect(seventh.meta(today: testToday) == "Aired Oct 17 · 49 min")
         #expect(seventh.score?.text == "7.8")

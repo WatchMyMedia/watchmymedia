@@ -249,7 +249,7 @@ public enum FakeCabin {
         }
         if let found = playbackEpisode(fileID: fileID) {
             return PlayRequest(fileID: fileID, title: found.show.title,
-                               subtitle: "\(episodeCode(season: found.episode.season, episode: found.episode.number)) · \(found.episode.title)",
+                               subtitle: episodeCodeAndTitle(season: found.episode.season, episode: found.episode.number, title: found.episode.title),
                                showID: found.show.id, seasonNumber: found.episode.season)
         }
         return PlayRequest(fileID: fileID, title: "")

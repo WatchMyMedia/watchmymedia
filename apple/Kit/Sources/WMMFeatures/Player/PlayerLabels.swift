@@ -164,7 +164,7 @@ public func playerTitleLine(title: String, subtitle: String?, paused: Bool = fal
 
 extension UpNext {
     /// "S03 E08 · Ebb", the card's heading.
-    public var cardTitle: String { "\(episodeCode(season: season, episode: episode)) · \(title)" }
+    public var cardTitle: String { episodeCodeAndTitle(season: season, episode: episode, title: title) }
 
     /// "Harbor Lights · season finale", the card's second line.
     public var cardMeta: String { showTitle + (seasonFinale ? " · season finale" : "") }
@@ -179,7 +179,9 @@ extension UpNextPrompt {
 public func stillWatchingMessage(next: UpNext?) -> String {
     let why = "Nothing plays until you answer, so the server does not keep streaming to an empty room."
     guard let next else { return why }
-    return "\(episodeCode(season: next.season, episode: next.episode)) \(next.title) is up next. \(why)"
+    let own = ownTitle(next.title, number: next.episode)
+    let name = episodeCode(season: next.season, episode: next.episode) + (own.isEmpty ? "" : " \(own)")
+    return "\(name) is up next. \(why)"
 }
 
 /// "Stopped by the server’s admin · 8:42 PM", and with where the video was,

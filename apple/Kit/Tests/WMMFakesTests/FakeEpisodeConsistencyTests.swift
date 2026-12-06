@@ -52,7 +52,7 @@ import WMMModel
             let row = try #require(FakeData.season(showID: showID, number: season).episodes.first { $0.id == item.episodeID })
             #expect(row.fileID == item.fileID)
             #expect(row.hasFile)
-            #expect(item.subtitle == "\(episodeCode(season: season, episode: row.number)) · \(row.title)")
+            #expect(item.subtitle == episodeCodeAndTitle(season: season, episode: row.number, title: row.title))
             #expect(row.watch?.positionMs == item.positionMs)
             #expect(row.watch?.durationMs == item.durationMs)
             #expect(row.versions.first?.durationMs == item.durationMs)
