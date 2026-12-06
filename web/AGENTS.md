@@ -125,6 +125,19 @@ the user asks in this conversation; see Authority in the root file.
   `referrerpolicy="strict-origin-when-cross-origin"`: the server's
   `Referrer-Policy: same-origin` sends no Referer, and YouTube then refuses to
   play (error 153). The player's `postMessage` events are undocumented.
+- **Live TV keeps one player** across the guide (`/live-tv`) and the picture
+  (`/live-tv/watch/$channelId`): both are children of one pathless layout
+  route, `src/pages/LiveTVLayout.tsx`, which owns the `LiveTVController` and
+  one frame drawn full, docked in the guide's side panel (measured from
+  `PictureSlot`, never moved in the DOM), in a corner, or pinned at the top at
+  phone width. Leaving both routes stops the channel; nothing else may unmount
+  the layout. So a lazy page rendered under it is preloaded with `rendering`
+  in `src/router.tsx`: one that suspends on its first render takes the root
+  boundary and the player with it. Back and Forward show the channel playing
+  and never tune (`arrive` in `src/lib/liveChange.ts`). From API level 42 a
+  change is one request that names the session left (`replaces`), and the
+  channel left plays until the new one's first frame; the TV app still makes
+  two calls.
 - **Rows**: Home and each library's Overview draw the
   server's `rows` (`arranged=true`) by `style`, skipping styles they don't
   know and `live`; `src/lib/screenRows.ts`, `src/lib/rowLayout.ts` and `src/lib/mediaLists.ts`

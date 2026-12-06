@@ -128,10 +128,7 @@ func run(port int, ffmpeg, ffprobe, receiver string, recording, streaming, share
 	}
 	uploadPolicy := upload.New(0, false)
 	tracker := activity.New(conn, bus, log, activity.Options{Sessions: manager, Config: api.ActivityConfig(ctx, store), OnEnd: uploadPolicy.Release})
-	live := livetv.NewSessions(sources, manager, livetv.SessionOptions{FFmpeg: ffmpeg, FFprobe: ffprobe, Dir: filepath.Join(dir, "live"), ShareSources: shareSources, Validate: func(ctx context.Context, id string) (livetv.Owner, error) {
-		u, err := authSvc.ValidateSignIn(ctx, id)
-		return livetv.Owner{UserID: u.ID, SignInID: u.SignInID, Name: u.Name, Admin: u.IsAdmin}, err
-	}, OnEnd: uploadPolicy.Release})
+	live := livetv.NewSessions(sources, manager, livetv.SessionOptions{FFmpeg: ffmpeg, FFprobe: ffprobe, Dir: filepath.Join(dir, "live"), ShareSources: shareSources, Validate: api.LiveSignIn(authSvc), OnEnd: uploadPolicy.Release})
 	manager.SetLiveCache(filepath.Join(dir, "live"), live.StopForStorage)
 	// Listings come from a fake SiliconDust and picture host, so the guide
 	// shows fictional programmes once a tuner is added. They are on from

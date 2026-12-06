@@ -26,7 +26,7 @@ func TestSharedSessionStartsUseOneSource(t *testing.T) {
 	sessions := livetv.NewSessions(f.live, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), ShareSources: true,
 		Validate: func(_ context.Context, id string) (livetv.Owner, error) {
 			if id != owner.SignInID {
-				return livetv.Owner{}, livetv.ErrOwner
+				return livetv.Owner{}, livetv.ErrSignedOut
 			}
 			return owner, nil
 		}})
@@ -78,7 +78,7 @@ func TestAutomaticLiveKeepsOneLogicalViewerAndTuner(t *testing.T) {
 	sessions := livetv.NewSessions(f.live, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), ShareSources: true,
 		Validate: func(_ context.Context, id string) (livetv.Owner, error) {
 			if id != owner.SignInID {
-				return livetv.Owner{}, livetv.ErrOwner
+				return livetv.Owner{}, livetv.ErrSignedOut
 			}
 			return owner, nil
 		}})
@@ -128,7 +128,7 @@ func TestAutomaticLiveSwitchesDownAndBackWithoutRetuning(t *testing.T) {
 		Clock: func() time.Time { return base.Add(time.Duration(offset.Load())) },
 		Validate: func(_ context.Context, id string) (livetv.Owner, error) {
 			if id != owner.SignInID {
-				return livetv.Owner{}, livetv.ErrOwner
+				return livetv.Owner{}, livetv.ErrSignedOut
 			}
 			return owner, nil
 		}})
@@ -239,7 +239,7 @@ func TestAutomaticLiveAtFullLimitDowngradesButKeepsWorkingOutputOnUpgrade(t *tes
 		Clock: func() time.Time { return base.Add(time.Duration(offset.Load())) },
 		Validate: func(_ context.Context, id string) (livetv.Owner, error) {
 			if id != owner.SignInID {
-				return livetv.Owner{}, livetv.ErrOwner
+				return livetv.Owner{}, livetv.ErrSignedOut
 			}
 			return owner, nil
 		}})
@@ -339,7 +339,7 @@ func TestAutomaticLiveFailedSwitchAtFullLimitReleasesSource(t *testing.T) {
 		Clock: func() time.Time { return base.Add(time.Duration(offset.Load())) },
 		Validate: func(_ context.Context, id string) (livetv.Owner, error) {
 			if id != owner.SignInID {
-				return livetv.Owner{}, livetv.ErrOwner
+				return livetv.Owner{}, livetv.ErrSignedOut
 			}
 			return owner, nil
 		}})
@@ -430,7 +430,7 @@ func TestRecordingPreemptsWholeNewestViewerSource(t *testing.T) {
 	sessions := livetv.NewSessions(f.live, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), ShareSources: true,
 		Validate: func(_ context.Context, id string) (livetv.Owner, error) {
 			if id != owner.SignInID {
-				return livetv.Owner{}, livetv.ErrOwner
+				return livetv.Owner{}, livetv.ErrSignedOut
 			}
 			return owner, nil
 		}})

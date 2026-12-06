@@ -3,7 +3,9 @@ package livetv
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -37,7 +39,14 @@ var (
 	ErrOwner   = errors.New("live session not found")
 	ErrRequest = errors.New("request ID was already used for a different channel, quality or live profile")
 	ErrQuality = errors.New("choose 1080, 720, 480 or 360 for Live TV")
-	mediaName  = regexp.MustCompile(`^segment-[0-9]{9}\.(ts|m4s)$`)
+	// ErrSignedOut is what SessionOptions.Validate returns for a sign-in
+	// that has ended or expired, which stops its sessions.
+	ErrSignedOut = errors.New("the sign-in has ended")
+	// ErrAccessCheck is a check of a session's access that couldn't be
+	// made: the request was cancelled or a read failed. It decides nothing,
+	// and the session plays on.
+	ErrAccessCheck = errors.New("couldn't check Live TV access; try again")
+	mediaName      = regexp.MustCompile(`^segment-[0-9]{9}\.(ts|m4s)$`)
 )
 
 type Owner struct {
@@ -57,6 +66,7 @@ type SessionView struct {
 	TakeoverTitle         string                   `json:"takeoverTitle,omitempty" required:"false"`
 	TakeoverRecordingID   string                   `json:"takeoverRecordingId,omitempty" required:"false"`
 	TakeoverCanCancel     bool                     `json:"takeoverCanCancel,omitempty" required:"false"`
+	Replacing             string                   `json:"replacing,omitempty" required:"false" doc:"API level 42: after a start that named the session being left in replaces, that session's ID while it keeps playing. It ends when the player first reads this session's media, or shortly after the tune timeout if the player never does; if this session fails, it plays on. Absent when the change ended it first, once it has ended, and on older servers."`
 	ID                    string                   `json:"id"`
 	Channel               Channel                  `json:"channel"`
 	State                 string                   `json:"state" doc:"starting, playing, stopping, stopped or failed. Unknown states are not playable."`
@@ -108,16 +118,25 @@ type session struct {
 	outputAt                          atomic.Int64
 	encoderSpeed                      atomic.Uint64
 	encoderProgressAt                 atomic.Int64
+	// replacing is the session a channel change keeps playing while this
+	// one starts; read is closed when the player first reads this one's
+	// media, and changeRead says it was (StartReplacing).
+	replacing  *session
+	read       chan struct{}
+	changeRead bool
 }
 type SessionOptions struct {
 	FFmpeg, FFprobe, Dir string
 	ShareSources         bool
 	Clock                func() time.Time // deterministic Automatic policy tests; nil uses time.Now
-	Validate             func(context.Context, string) (Owner, error)
-	OnAdmit              func(context.Context, string, string) error      // session ID, quality
-	OnAdmitDemand        func(context.Context, string, int64, bool) error // Automatic child, total bits/s and remote flag
-	OnEnd                func(string)
-	Log                  *slog.Logger
+	// Validate reads a sign-in as it is now. It returns ErrSignedOut for
+	// one that has ended or expired; any other error is a read that failed,
+	// which leaves the sign-in's sessions playing.
+	Validate      func(context.Context, string) (Owner, error)
+	OnAdmit       func(context.Context, string, string) error      // session ID, quality
+	OnAdmitDemand func(context.Context, string, int64, bool) error // Automatic child, total bits/s and remote flag
+	OnEnd         func(string)
+	Log           *slog.Logger
 }
 
 func (m *Sessions) now() time.Time {
@@ -144,7 +163,9 @@ type Sessions struct {
 	outputs    map[string]*sharedLiveOutput
 	closed     bool
 	startOrder uint64
-	wg         sync.WaitGroup
+	// turns lets one change at a time run for each sign-in.
+	turns map[string]*changeTurn
+	wg    sync.WaitGroup
 }
 
 func NewSessions(service *Service, manager *playback.Manager, opts SessionOptions) *Sessions {
@@ -291,6 +312,9 @@ func (m *Sessions) viewLocked(s *session, now time.Time) SessionView {
 			v.Adaptive = p.family.offer()
 		}
 	}
+	if s.replacing != nil && playingLocked(s.replacing) {
+		v.Replacing = s.replacing.view.ID
+	}
 	v.PauseRemainingSeconds = int(PauseAllowance.Seconds())
 	if !s.pausedAt.IsZero() {
 		v.PauseRemainingSeconds = max(0, int((PauseAllowance - now.Sub(s.pausedAt)).Seconds()))
@@ -300,19 +324,76 @@ func (m *Sessions) viewLocked(s *session, now time.Time) SessionView {
 
 // authorized checks current account, source and channel policy, in addition
 // to the original sign-in identity. It never extends the sign-in's expiry.
-func (m *Sessions) authorized(ctx context.Context, s *session) bool {
+// Only an answer revokes: false with no error. An error wraps ErrAccessCheck
+// and says nothing about access, as when a player drops a request while it
+// runs (hls.js aborting a load, a page left mid-change), so callers keep
+// the session.
+func (m *Sessions) authorized(ctx context.Context, s *session) (bool, error) {
+	ok, err := m.checkAccess(ctx, s)
+	if err == nil && !ok && ctx.Err() != nil {
+		// A read its context cut short can come back as no row, which
+		// would read as a sign-in, tuner or channel that has gone.
+		err = ctx.Err()
+	}
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", ErrAccessCheck, err)
+	}
+	return ok, nil
+}
+
+func (m *Sessions) checkAccess(ctx context.Context, s *session) (bool, error) {
 	owner, err := m.opts.Validate(ctx, s.owner.SignInID)
-	if err != nil || owner.UserID != s.owner.UserID || !m.service.Allowed(ctx, owner.Admin) {
-		return false
+	switch {
+	case errors.Is(err, ErrSignedOut):
+		return false, nil
+	case err != nil:
+		return false, err
+	case owner.UserID != s.owner.UserID:
+		return false, nil
+	}
+	if ok, err := m.service.allows(ctx, owner.Admin); err != nil || !ok {
+		return false, err
 	}
 	source, err := m.service.q.GetLiveSource(ctx, s.sourceID)
-	if err != nil || source.Enabled == 0 || source.DeviceID != s.deviceID || source.Address != s.address {
-		return false
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, err
+	case source.Enabled == 0 || source.DeviceID != s.deviceID || source.Address != s.address:
+		return false, nil
 	}
 	channel, err := m.service.q.GetLiveChannel(ctx, s.view.Channel.ID)
-	// A failed refresh doesn't affect a healthy stream. A missing lineup
-	// channel can finish its current stream; disabling/protection revokes it.
-	return err == nil && channel.Enabled != 0 && channel.Protected == 0
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	// A failed lineup refresh doesn't affect a healthy stream: a channel the
+	// lineup no longer lists can finish its current stream. Disabling or
+	// protecting it revokes it.
+	return channel.Enabled != 0 && channel.Protected == 0, nil
+}
+
+// startAllowed checks access on a session's own context before it takes a
+// tuner or joins an output. A check that couldn't be made lets it go on:
+// the start was checked a moment ago and the sweep checks again each
+// second. One cut short because the session is ending stops it quietly,
+// with the reason whoever ended it gave.
+func (m *Sessions) startAllowed(s *session) bool {
+	ok, err := m.authorized(s.ctx, s)
+	switch {
+	case err != nil && s.ctx.Err() != nil:
+		return false
+	case err != nil:
+		m.opts.Log.Warn("live access check failed; the session goes on", "session", s.view.ID, "err", err)
+		return true
+	case !ok:
+		m.fail(s, "access_revoked")
+		return false
+	}
+	return true
 }
 func (m *Sessions) find(owner Owner, id string) (*session, error) {
 	m.mu.Lock()
@@ -328,7 +409,11 @@ func (m *Sessions) Status(ctx context.Context, owner Owner, id string) (SessionV
 	if err != nil {
 		return SessionView{}, err
 	}
-	if !m.authorized(ctx, s) {
+	ok, err := m.authorized(ctx, s)
+	if err != nil {
+		return SessionView{}, err
+	}
+	if !ok {
 		m.stop(s, "access_revoked")
 		return SessionView{}, ErrDisabled
 	}
@@ -522,7 +607,11 @@ func (m *Sessions) Media(ctx context.Context, owner Owner, id, name string) (io.
 	if err != nil {
 		return nil, err
 	}
-	if !m.authorized(ctx, s) {
+	ok, err := m.authorized(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
 		m.stop(s, "access_revoked")
 		return nil, ErrDisabled
 	}
@@ -560,6 +649,11 @@ func (m *Sessions) Media(ctx context.Context, owner Owner, id, name string) (io.
 		return nil, err
 	}
 	s.view.LastSeenAt = time.Now()
+	if s.read != nil && !s.changeRead {
+		// The player has moved to this channel: a change ends the one left.
+		s.changeRead = true
+		close(s.read)
+	}
 	return &segmentReader{File: f, closed: func() {
 		m.mu.Lock()
 		ended := !output.endedAt.IsZero()
@@ -630,8 +724,17 @@ func (m *Sessions) sweep(now time.Time) {
 			reason = "inactive"
 		}
 		m.mu.Unlock()
-		if reason == "" && !m.authorized(m.ctx, s) {
-			reason = "access_revoked"
+		if reason == "" {
+			ok, err := m.authorized(m.ctx, s)
+			switch {
+			case err != nil:
+				// A failed read keeps the stream; the next sweep asks again.
+				if m.ctx.Err() == nil {
+					m.opts.Log.Warn("live access check failed; the session plays on", "session", s.view.ID, "err", err)
+				}
+			case !ok:
+				reason = "access_revoked"
+			}
 		}
 		if reason != "" {
 			m.stop(s, reason)
@@ -793,8 +896,7 @@ func (m *Sessions) run(s *session) {
 		defer releaseRung()
 	}
 	timing.Mark("process_slot")
-	if !s.producer && !m.authorized(s.ctx, s) {
-		m.fail(s, "access_revoked")
+	if !s.producer && !m.startAllowed(s) {
 		return
 	}
 	var body io.ReadCloser

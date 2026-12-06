@@ -35,18 +35,22 @@ import media.watchmy.client.model.LivePersonalChange
 import media.watchmy.client.model.attempt
 import media.watchmy.client.model.comeKey
 import media.watchmy.client.presentation.live.LiveGuideViewModel
+import media.watchmy.client.presentation.live.LiveWatching
+import media.watchmy.client.tv.live.LocalLiveWatching
 import media.watchmy.client.tv.live.BannerKeys
 import media.watchmy.client.tv.live.LiveRemindersScreenTv
 import media.watchmy.client.tv.live.TvReminderBanner
 import media.watchmy.client.ui.components.rememberLiveClockFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -216,6 +220,13 @@ fun TvNavHost(
     // Nothing of ours is drawn over YouTube's player: a reminder waits for the trailer to close.
     val entry by nav.currentBackStackEntryAsState()
     val banner = due.takeUnless { entry?.destination?.hasRoute<TvRoutes.Trailer>() == true }
+    // The channel playing in Live TV, which the guide and the player both draw. It goes when Live TV
+    // does (another section, another play, Home), and stops when the app goes to the background.
+    val liveWatching = remember(services) { LiveWatching.forSignIn(services) }
+    DisposableEffect(liveWatching) { onDispose { liveWatching.release() } }
+    val inLiveTv = entry?.destination?.let { it.hasRoute<TvRoutes.LiveTV>() || it.hasRoute<TvRoutes.LivePlayer>() } == true
+    LaunchedEffect(inLiveTv) { if (!inLiveTv) liveWatching.leave() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { liveWatching.stop() }
     val dismiss = bannerModel::dismiss
     val bannerKeys = remember(banner?.comeKey()) {
         BannerKeys(
@@ -251,6 +262,7 @@ fun TvNavHost(
         LocalServersHost provides serversHost,
         LocalWatchlistControls provides watchlistControls,
         LocalCardMenu provides cardMenu,
+        LocalLiveWatching provides liveWatching,
     ) {
         // The banner never takes focus: Hold OK watches and Back dismisses, before the screen sees them.
         Box(
@@ -400,11 +412,15 @@ fun TvNavHost(
                         LiveTarget(LiveChannel(route.channelId, route.sourceId, route.number, route.name)),
                         channels = live.channels,
                         onExit = { nav.popBackStack() },
-                        onChannels = { nav.navigateSection(TvRoutes.LiveTV) },
+                        // Back to the Live TV guide it came from, else that guide in place of the player.
+                        onChannels = {
+                            if (nav.previousBackStackEntry?.destination?.hasRoute<TvRoutes.LiveTV>() == true) nav.popBackStack() else nav.navigateSection(TvRoutes.LiveTV)
+                        },
                         onRecordings = { nav.navigate(TvRoutes.LiveRecordings) },
                         onPlayRecording = nav::play,
                         onSelect = liveModel::select,
                         listings = live.listings,
+                        extras = live.extras,
                     )
                 }
                 composable<TvRoutes.Settings> {

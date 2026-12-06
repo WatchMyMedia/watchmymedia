@@ -313,6 +313,7 @@ internal fun LiveTVCapabilities.toModel(features: ServerFeatures) = LiveCapabili
     canRecord = canRecord == true && features.liveRecordings,
     automatic = automatic == true && features.liveAutomatic,
     statusWaits = features.liveStatusWaits,
+    changes = features.liveChange,
 )
 
 /**
@@ -395,7 +396,14 @@ internal class RealLivePlaybackGateway(
     override suspend fun startNegotiated(target: LiveTarget, quality: StreamQuality, requestId: String, client: ClientInfo, profile: PlaybackProfile): LiveSession =
         startRequest(target, quality, requestId, client, profile)
 
-    private suspend fun startRequest(target: LiveTarget, quality: StreamQuality, requestId: String, client: ClientInfo, profile: PlaybackProfile?): LiveSession {
+    override suspend fun change(target: LiveTarget, quality: StreamQuality, requestId: String, client: ClientInfo, profile: PlaybackProfile, replaces: String): LiveSession {
+        if (access == null) return bind().change(target, quality, requestId, client, profile, replaces)
+        // An older server would ignore replaces and keep the old session playing beside the new one.
+        if (!access.features().liveChange) return super.change(target, quality, requestId, client, profile, replaces)
+        return startRequest(target, quality, requestId, client, profile, replaces)
+    }
+
+    private suspend fun startRequest(target: LiveTarget, quality: StreamQuality, requestId: String, client: ClientInfo, profile: PlaybackProfile?, replaces: String? = null): LiveSession {
         if (access == null) return if (profile == null) bind().start(target, quality, requestId, client)
             else bind().startNegotiated(target, quality, requestId, client, profile)
         requireCurrent()
@@ -410,6 +418,7 @@ internal class RealLivePlaybackGateway(
             clientName = liveClientName(client.name),
             profile = profile?.takeIf { access.features().liveProfile }?.toLiveApi(),
             autoRecovery = true.takeIf { selected == StreamQuality.Auto },
+            replaces = replaces?.takeIf { it.isNotBlank() && it.length <= 64 && access.features().liveChange },
         )
         val (base, reply) = access.call { base, httpClient -> base to LiveTvApi(base, httpClient).startLiveTV(body) }
         return reply.toModel(base)
@@ -594,6 +603,7 @@ private fun LiveTVSessionView.toModel(base: String): LiveSession {
         takeoverAtMs = epochMs(takeoverAt), takeoverTitle = takeoverTitle, takeoverRecordingId = takeoverRecordingId, takeoverCanCancel = takeoverCanCancel == true,
         automatic = automatic == true, actualQuality = StreamQuality.byId(actualQuality), outputGeneration = outputGeneration ?: 0,
         directive = next, mode = mode, modeReason = modeReason, switchStatus = switchStatus,
+        replacing = replacing?.takeIf { it.isNotBlank() },
     )
 }
 

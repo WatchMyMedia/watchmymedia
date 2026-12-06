@@ -443,10 +443,7 @@ func serve() error {
 			_, err := uploadLimiter.Reserve(id, bps)
 			return err
 		},
-		Validate: func(ctx context.Context, id string) (livetv.Owner, error) {
-			u, err := authSvc.ValidateSignIn(ctx, id)
-			return livetv.Owner{UserID: u.ID, SignInID: u.SignInID, Name: u.Name, Admin: u.IsAdmin}, err
-		},
+		Validate: api.LiveSignIn(authSvc),
 	})
 	sessions.SetLiveCache(filepath.Join(cfg.Transcode.Dir, playback.SessionsDir, "live"), liveSessions.StopForStorage)
 	liveNow.Store(liveSessions)

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -51,7 +52,7 @@ class RemoteKeysTest {
         compose.onNodeWithText("Go to channel").assertExists()
     }
 
-    @Test fun `The live player opens on its banner, OK shows the controls, and Back hides them before leaving for the guide`() {
+    @Test fun `The live player opens on its banner, OK shows the controls, and Back hides them before going back to the guide`() {
         compose.onRoot().performKeyInput { pressKey(Key.Guide) }
         compose.waitForIdle()
         compose.onNodeWithText("Go to channel").assertExists()
@@ -71,6 +72,7 @@ class RemoteKeysTest {
 
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
-        compose.onNodeWithText("Go to channel").assertExists()
+        // The guide again, with the channel playing on in its corner where Go to channel was.
+        compose.onNodeWithContentDescription("Playing: ", substring = true).assertExists()
     }
 }

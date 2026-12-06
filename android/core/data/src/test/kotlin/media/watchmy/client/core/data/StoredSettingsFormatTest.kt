@@ -135,6 +135,20 @@ class StoredSettingsFormatTest {
         assertNull(again.gridChoices.recalled("cabin/Tv"))
     }
 
+    @Test
+    fun `each server and account's Last channel is kept across a restart`() = runBlocking {
+        val services = installed(release())
+        services.lastChannels.keep("a1/2", "channel-a")
+        services.lastChannels.keep("cabin/1", "channel-b")
+        services.lastChannels.keep("cabin/1", "channel-c")
+        val again = h.reopen()
+        assertEquals("channel-a", again.lastChannels.recalled("a1/2"))
+        assertEquals("channel-c", again.lastChannels.recalled("cabin/1"))
+        assertNull(again.lastChannels.recalled("a1/3"))
+        again.lastChannels.keep("a1/2", null)
+        assertNull(h.reopen().lastChannels.recalled("a1/2"))
+    }
+
     /** DataServices opened on a DataStore holding [values], as after an update. */
     private suspend fun installed(values: Map<String, String>): DataServices {
         h.editStorage { prefs -> values.forEach { (key, value) -> prefs[stringPreferencesKey(key)] = value } }

@@ -588,13 +588,36 @@ class FakeLivePlaybackController(
     /** Set a server reason, such as tuners_busy or no_signal, for the next deliberate start. */
     var nextFailure: String? = null
 
+    /**
+     * Whether the fake server has a tuner and a conversion free to keep the
+     * channel being left playing while the new one tunes, as a server at the
+     * change's API level does when it can.
+     */
+    var keepsPlaying: Boolean = true
+
+    /** The channel a change is leaving while the fake keeps it playing; Stay goes back to it at once. */
+    private var kept: LiveSession? = null
+
     override fun start(target: LiveTarget) {
+        val now = state.value
+        if (now.target?.channel?.id == target.channel.id && now.status in listOf(PlayerStatus.Loading, PlayerStatus.Playing, PlayerStatus.Paused, PlayerStatus.Buffering)) return
+        begin(target)
+    }
+
+    private fun begin(target: LiveTarget) {
         if (released || !accountActive) return
         change?.cancel()
         tick?.cancel()
         pausedAt = null
         lastInput = clock()
-        mutableState.value = LivePlayerState(target = target, quality = state.value.quality, automaticAvailable = automaticAvailable)
+        val before = state.value
+        val playing = before.session?.takeIf { before.status in listOf(PlayerStatus.Playing, PlayerStatus.Paused, PlayerStatus.Buffering) }
+        val from = before.change?.from ?: playing?.channel
+        // The one on screen through a change: kept from an earlier pick of this change, or the one playing now.
+        kept = if (keepsPlaying) kept ?: playing else null
+        val leaving = from?.takeIf { it.id != target.channel.id }?.let { LiveChange(it, moving = kept?.channel?.id == it.id) }
+        if (leaving == null) kept = null
+        mutableState.value = LivePlayerState(target = target, quality = before.quality, automaticAvailable = automaticAvailable, change = leaving)
         change = scope.launch {
             if (latencyMs > 0) delay(latencyMs)
             val failure = nextFailure.also { nextFailure = null } ?: if (!target.channel.available) target.channel.reason ?: "channel_unavailable" else null
@@ -602,8 +625,10 @@ class FakeLivePlaybackController(
                 fail(failure)
                 return@launch
             }
+            kept = null
             mutableState.value = state.value.copy(
                 status = PlayerStatus.Playing,
+                change = null,
                 session = LiveSession("fake-live-${++sequence}", target.channel, LiveSessionState.Playing, state.value.quality, null,
                     automatic = state.value.quality == StreamQuality.Auto, actualQuality = StreamQuality.FullHd.takeIf { state.value.quality == StreamQuality.Auto }),
             )
@@ -662,7 +687,7 @@ class FakeLivePlaybackController(
     override fun selectQuality(quality: StreamQuality) {
         if (quality.forLiveTV(automaticAvailable) == state.value.quality) return
         mutableState.value = state.value.copy(quality = quality.forLiveTV(automaticAvailable))
-        state.value.target?.let(::start)
+        state.value.target?.let(::begin)
     }
 
     /** A fictional bandwidth change, without another channel or tuner. */
@@ -679,11 +704,39 @@ class FakeLivePlaybackController(
     }
 
     override fun answerStillWatching(keepWatching: Boolean) = if (keepWatching) noteUserInput() else stop()
-    override fun retry() { state.value.target?.let(::start) }
+    override fun retry() { state.value.target?.let(::begin) }
+
+    override fun stay() {
+        val now = state.value
+        val leaving = now.change ?: return
+        if (!leaving.failed && now.status !in listOf(PlayerStatus.Loading, PlayerStatus.Buffering)) return
+        noteUserInput()
+        val keep = kept?.takeIf { it.channel.id == leaving.from.id }
+        if (keep == null) {
+            mutableState.value = now.copy(change = null, status = PlayerStatus.Ended)
+            begin(LiveTarget(leaving.from))
+            return
+        }
+        change?.cancel()
+        kept = null
+        mutableState.value = LivePlayerState(
+            target = LiveTarget(leaving.from), status = PlayerStatus.Playing, session = keep,
+            quality = now.quality, automaticAvailable = automaticAvailable,
+        )
+        tick?.cancel()
+        tick = scope.launch {
+            while (true) {
+                delay(1_000)
+                refreshClock()
+            }
+        }
+    }
+
     override fun stop() {
         change?.cancel()
         tick?.cancel()
-        mutableState.value = state.value.copy(status = PlayerStatus.Ended, session = null, askStillWatching = false)
+        kept = null
+        mutableState.value = state.value.copy(status = PlayerStatus.Ended, session = null, askStillWatching = false, change = null)
     }
 
     override fun release() {
@@ -695,6 +748,9 @@ class FakeLivePlaybackController(
     /** An admin stop or revoked access, independent of file-player state. */
     fun fail(reason: String) {
         tick?.cancel()
-        mutableState.value = state.value.copy(status = PlayerStatus.Error, session = null, error = liveTVError(reason), askStillWatching = false, reason = reason)
+        mutableState.value = state.value.copy(
+            status = PlayerStatus.Error, session = null, error = liveTVError(reason), askStillWatching = false, reason = reason,
+            change = state.value.change?.copy(failed = true, moving = kept != null),
+        )
     }
 }

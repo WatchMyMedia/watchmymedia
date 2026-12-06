@@ -35,10 +35,20 @@ type liveTest struct {
 
 func newLiveTest(t *testing.T, paced bool, limit int) *liveTest {
 	t.Helper()
+	return newLiveTestWith(t, paced, limit, nil)
+}
+
+// newLiveTestWith is newLiveTest with the fake tuner changed before it is
+// added.
+func newLiveTestWith(t *testing.T, paced bool, limit int, configure func(*hdhrtest.Tuner)) *liveTest {
+	t.Helper()
 	_, q := dbtest.Open(t)
 	fake := hdhrtest.New(nil)
 	if paced {
 		fake.Stream = hdhrtest.Broadcast("ffmpeg")
+	}
+	if configure != nil {
+		configure(fake)
 	}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
@@ -54,7 +64,7 @@ func newLiveTest(t *testing.T, paced bool, limit int) *liveTest {
 	env := &liveTest{service: service, tuner: fake, owner: Owner{UserID: 1, SignInID: "signin-1", Name: "Viewer", Admin: true}, channels: channels, playback: pm}
 	env.manager = NewSessions(service, pm, SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), Validate: func(_ context.Context, id string) (Owner, error) {
 		if env.revoked.Load() || id != env.owner.SignInID {
-			return Owner{}, ErrOwner
+			return Owner{}, ErrSignedOut
 		}
 		return env.owner, nil
 	}})
