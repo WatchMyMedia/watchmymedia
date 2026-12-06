@@ -41,7 +41,7 @@ struct LivePlayerScreen: View {
             self.model = model
             TVLiveWatching.shared.watched(live.state.channel ?? request.channel)
             #if DEBUG
-            Task { await TVLiveLaunchArguments.apply(to: live) }
+            TVLiveLaunchArguments.apply(to: live)
             #endif
         }
         .onChange(of: model?.state.channel?.id) { _, _ in TVLiveWatching.shared.watched(model?.state.channel) }
@@ -63,7 +63,9 @@ struct LivePlayerScreen: View {
 enum TVLiveLaunchArguments {
     private static weak var applied: LivePlayerModel?
 
-    static func apply(to model: LivePlayerModel) async {
+    /// The states are set at once, before a panel opened from the launch
+    /// takes its first focus (a warning that came later wouldn't move it).
+    static func apply(to model: LivePlayerModel) {
         guard applied !== model, let fake = model.controller as? FakeLivePlaybackController else { return }
         applied = model
         let args = ProcessInfo.processInfo.arguments
@@ -79,10 +81,12 @@ enum TVLiveLaunchArguments {
         let changing = args.contains("-liveChanging"), failing = args.contains("-liveFailedChange")
         guard changing || failing else { return }
         fake.holdsChanges = true
-        for _ in 0..<50 where model.channels.count < 2 { try? await Task.sleep(for: .milliseconds(100)) }
-        guard let next = model.channel(steppedBy: 1) else { return }
-        model.switchChannel(next)
-        if failing { fake.failChange(reason: "no_signal", backPlaying: true) }
+        Task {
+            for _ in 0..<50 where model.channels.count < 2 { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let next = model.channel(steppedBy: 1) else { return }
+            model.switchChannel(next)
+            if failing { fake.failChange(reason: "no_signal", backPlaying: true) }
+        }
     }
 }
 #endif
