@@ -121,7 +121,7 @@ extension BrowseItem {
 /// card does in the row.
 public struct MoreToWatchCard: Hashable, Sendable, Identifiable {
     public enum Title: Hashable, Sendable {
-        /// Continue watching: resumes.
+        /// Continue watching: resumes, or plays the next episode from the start.
         case continuing(ContinueItem)
         /// A show or film: opens what its card in the row opens.
         case item(BrowseItem)
@@ -179,7 +179,8 @@ public struct MoreToWatchCard: Hashable, Sendable, Identifiable {
     }
 
     /// What it is, in a line under the title, as the other TV apps word it:
-    /// "S02 E04 · 12 min left · ends 8:24 PM", "S04 E01 · aired yesterday ·
+    /// "S02 E04 · 12 min left · ends 8:24 PM", "Next · S02 E05 · 51 min",
+    /// "S04 E01 · aired yesterday ·
     /// 48 min", "2 new episodes · added today", "S03 E07 · added Nov 12",
     /// "1 h 58 min · added Tuesday", "Out Nov 21 · 1 h 48 min", "2024 · 1 h
     /// 41 min" and "2019 · 3 seasons" from a list, "7.1 KBAY · 18 min left".
@@ -187,6 +188,9 @@ public struct MoreToWatchCard: Hashable, Sendable, Identifiable {
     public func line(now: Date = .now, clock: LiveClock = .device) -> String {
         let parts: [String?]
         switch title {
+        case .continuing(let item) where item.next:
+            // "Next · S02 E05 · 51 min", as its card in the row says it.
+            parts = [item.remainingLine]
         case .continuing(let item):
             let code = item.kind == .episode ? item.season.flatMap { season in item.episode.map { episodeCode(season: season, episode: $0) } } : nil
             parts = [code, leftAndEndsLine(remainingMs: item.remainingMs, now: now, clock: clock)]

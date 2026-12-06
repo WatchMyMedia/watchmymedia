@@ -4,7 +4,7 @@ import WMMTopShelf
 
 /// What the Apple TV's Top Shelf shows, made from Home:
 /// Continue watching as 16:9 cards with the
-/// system's progress bar, and Recently added as posters, movies and shows in
+/// system's progress bar (none on a show's next episode), and Recently added as posters, movies and shows in
 /// turn. A row the person hid from Home isn't on the shelf either. Each card
 /// carries two links the app publishes for its server: Select opens
 /// the page, Play/Pause plays it, as Play/Pause on the card in the app does
@@ -59,7 +59,7 @@ public struct TopShelfPlan: Hashable, Sendable {
             let server = item.server ?? serverID
             func on(_ link: DeepLink) -> URL { link.url(publishedFor: server, source: TopShelfRules.linkSource) }
             return Card(
-                item: TopShelfItem(id: "continue-\(item.id)", title: item.topShelfTitle, shape: .wide, progress: item.progress,
+                item: TopShelfItem(id: "continue-\(item.id)", title: item.topShelfTitle, shape: .wide, progress: item.shownProgress,
                                    open: on(open), play: on(.play(fileID: item.fileID))),
                 picturePath: item.backdropPath ?? item.stillPath, pictureSize: .w780, server: item.server
             )
@@ -106,10 +106,11 @@ public struct TopShelfPlan: Hashable, Sendable {
 
 extension ContinueItem {
     /// The card's title on the Top Shelf, which the system draws under the
-    /// focused card: "The Quiet Meridian · S2, E4", or the movie's title.
+    /// focused card: "The Quiet Meridian · S2, E4", the next episode's "The
+    /// Quiet Meridian · Next · S2, E5" (or "New"), or the movie's title.
     public var topShelfTitle: String {
         guard kind == .episode, let season, let episode else { return title }
-        return "\(title) · S\(season), E\(episode)"
+        return [title, nextWord, "S\(season), E\(episode)"].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

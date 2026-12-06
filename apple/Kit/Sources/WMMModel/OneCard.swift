@@ -39,6 +39,14 @@ public enum TitleKey: Hashable, Sendable {
         }
     }
 
+    /// Continue watching's card's key: the movie's, or for an episode its
+    /// show's, since the row has one card a show, whichever episode each
+    /// server offers; nil for a title TMDB hasn't matched.
+    public init?(continueCard item: ContinueItem) {
+        guard let tmdb = item.tmdbID, tmdb > 0 else { return nil }
+        self = item.kind == .movie ? .movie(tmdbID: tmdb) : .show(tmdbID: tmdb)
+    }
+
     /// The key as it is kept on the device for the copy chosen to play: "movie-603".
     public var storageKey: String {
         switch self {

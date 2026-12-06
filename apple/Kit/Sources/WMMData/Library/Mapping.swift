@@ -246,7 +246,9 @@ extension Components.Schemas.ContinueItem {
             tmdbID: Mapping.positive(tmdbId),
             updatedAt: updatedAt,
             contentRating: Mapping.nonBlank(contentRating),
-            overview: Mapping.nonBlank(overview)
+            overview: Mapping.nonBlank(overview),
+            next: next == true && kind == .episode,
+            isNew: isNew == true
         )
     }
 }

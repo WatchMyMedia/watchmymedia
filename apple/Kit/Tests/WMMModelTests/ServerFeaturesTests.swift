@@ -42,6 +42,7 @@ import WMMModel
         ("dialogueAndSubtitles", 35, "dialogue and subtitles", { $0.dialogueAndSubtitles }),
         ("passkeys", 36, "passkeys", { $0.passkeys }),
         ("qualityCap", 38, "User.maxQuality", { $0.qualityCap }),
+        ("nextUp", 40, "the next episode of each show", { $0.nextUp }),
     ]
 
     @Test(arguments: table.indices)

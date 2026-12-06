@@ -122,6 +122,27 @@ public enum FakeData {
         return copy
     }
 
+    /// Continue watching as a server at API level 40 sends it: one card a
+    /// show, with the next episode of two shows the person is watching
+    /// (Northfield Precinct's arrived today, so it is New), each placed by
+    /// when it became next.
+    public static func withNextUp(_ items: [ContinueItem], now: Date = .now) -> [ContinueItem] {
+        let next = [
+            ContinueItem(kind: .episode, title: "Northfield Precinct", subtitle: "S01 E03 · Night Court", backdropPath: FakeBackdrops.path(for: "Northfield Precinct"),
+                         fileID: 9102, showID: 103, episodeID: 103013, season: 1, episode: 3, positionMs: 0, durationMs: 51 * 60_000,
+                         tmdbID: tmdbID(showID: 103), updatedAt: now.addingTimeInterval(-600), contentRating: "TV-MA",
+                         overview: "A night shift ends with a confession nobody asked for.", next: true, isNew: true),
+            ContinueItem(kind: .episode, title: "Glass Country", subtitle: "S01 E07 · Lantern Rock", backdropPath: FakeBackdrops.path(for: "Glass Country"),
+                         fileID: 9300 + 108 * 100 + 10 + 7, showID: 108, episodeID: 108017, season: 1, episode: 7, positionMs: 0, durationMs: 49 * 60_000,
+                         tmdbID: tmdbID(showID: 108), updatedAt: now.addingTimeInterval(-4_000), next: true),
+        ]
+        let shows = Set(next.compactMap(\.showID))
+        return (items.filter { $0.showID.map { !shows.contains($0) } ?? true } + next).enumerated().sorted { a, b in
+            let da = a.element.updatedAt ?? .distantPast, db = b.element.updatedAt ?? .distantPast
+            return da != db ? da > db : a.offset < b.offset
+        }.map(\.element)
+    }
+
     private static let continueRows: [ContinueItem] = [
         ContinueItem(kind: .episode, title: "The Quiet Meridian", subtitle: "S02 E04 · Drift", backdropPath: FakeBackdrops.path(for: "The Quiet Meridian"), fileID: 9001, showID: 101, episodeID: 101024, season: 2, episode: 4, positionMs: 28 * 60_000, durationMs: 51 * 60_000),
         ContinueItem(kind: .movie, title: "Dead Reckoning Bay", backdropPath: FakeBackdrops.path(for: "Dead Reckoning Bay"), fileID: 9002, movieID: 500, positionMs: 31 * 60_000, durationMs: 103 * 60_000),

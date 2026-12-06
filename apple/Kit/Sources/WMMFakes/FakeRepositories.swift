@@ -578,6 +578,7 @@ public final class FakeLibraryRepository: LibraryRepository {
         }
         if homeShape == .loading { try await Task.sleep(for: .seconds(3600)) }
         var home = FakeData.home()
+        if features.nextUp { home.continueWatching = FakeData.withNextUp(home.continueWatching) }
         home.continueWatching = shown(home.continueWatching)
         switch homeShape {
         case .pick:

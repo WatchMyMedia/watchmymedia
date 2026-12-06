@@ -15,6 +15,9 @@ public final class HomeModel {
     public private(set) var emptyState: HomeEmptyState?
     /// A note to show for a moment: "Marked as watched", or why a refresh failed.
     public var message: String?
+    /// What Remove from Continue watching did, with Undo, while it shows
+    /// (iPhone and iPad; Apple TV says it in ``message``).
+    public private(set) var removal: ContinueRemoval?
     /// Shown instead of navigating: an unmatched folder has nowhere to go.
     public var notice: Notice?
 
@@ -40,15 +43,27 @@ public final class HomeModel {
     @ObservationIgnored private var ownArrived: ContinuousClock.Instant?
     /// The clock that times ``ownArrived``; tests hold it still.
     @ObservationIgnored private let clock: @MainActor () -> ContinuousClock.Instant
+    /// Remove from Continue watching says what it did with Undo (``removal``).
+    @ObservationIgnored private let undoesRemoval: Bool
+    /// Waits out ``removal``; tests pass their own.
+    @ObservationIgnored private let sleep: @MainActor (Duration) async -> Void
+    @ObservationIgnored private var removals = 0
+    /// Puts back what the removal on show took off, on every server it was taken off.
+    @ObservationIgnored private var undo: (@MainActor () async -> Void)?
 
     /// `rows` brings the person's other devices' changes to the layout and lists (rows.changed, lists.changed).
     /// `servers` says what the server in use offers (Remove from Continue watching).
     /// With `oneCard`, Home's rows built the same way on every server are filled from all of them.
+    /// With `undoesRemoval` (phones and tablets), Remove from Continue watching offers Undo.
     public init(library: any LibraryRepository, auth: any AuthRepository, navigator: Navigator, rows: (any RowsRepository)? = nil,
-                servers: (any ServerRepository)? = nil, oneCard: OneCardContext? = nil, now: @escaping @MainActor () -> Date = { Date() },
-                clock: @escaping @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now }) {
+                servers: (any ServerRepository)? = nil, oneCard: OneCardContext? = nil, undoesRemoval: Bool = false,
+                now: @escaping @MainActor () -> Date = { Date() },
+                clock: @escaping @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now },
+                sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
         self.oneCard = oneCard
         self.clock = clock
+        self.undoesRemoval = undoesRemoval
+        self.sleep = sleep
         self.library = library
         self.auth = auth
         self.navigator = navigator
@@ -127,7 +142,8 @@ public final class HomeModel {
 
     /// Continue watching resumes straight into the player: from the server
     /// it was last played on, unless the person chose another copy for the
-    /// title on this device, which then starts at the same place.
+    /// title on this device, which then starts at the same place. The next
+    /// episode starts from the beginning.
     public func resume(_ item: ContinueItem) {
         var request = item.playRequest
         if let oneCard, let key = TitleKey(item), let chosen = oneCard.choices.chosen(key) {
@@ -232,7 +248,7 @@ public final class HomeModel {
         // Apple TV rebuilds every screen.
         var here = alsoHere
         for item in rows.prefix(20) where item.server != nil {
-            guard let key = TitleKey(item), !here.contains(key), let tmdb = item.tmdbID else { continue }
+            guard let key = TitleKey(continueCard: item), !here.contains(key), let tmdb = item.tmdbID else { continue }
             let found = (try? await item.kind == .movie ? library.movies(tmdbID: tmdb) : library.shows(tmdbID: tmdb)) ?? []
             if !found.isEmpty { here.insert(key) }
         }
@@ -245,7 +261,7 @@ public final class HomeModel {
     /// nil for the server in use's.
     public func whereLine(_ item: ContinueItem) -> String? {
         guard let server = item.server.flatMap(serverName) else { return nil }
-        return TitleKey(item).map(alsoHere.contains) == true ? OneCardWords.from(server) : OneCardWords.on(server)
+        return TitleKey(continueCard: item).map(alsoHere.contains) == true ? OneCardWords.from(server) : OneCardWords.on(server)
     }
 
     public func whereLine(_ item: BrowseItem) -> String? { item.server.flatMap(serverName).map(OneCardWords.on) }
@@ -314,34 +330,80 @@ public final class HomeModel {
     }
 
     /// Takes the card off Continue watching at once; the server keeps the
-    /// place, and playing the title again brings it back. A refusal puts the
-    /// card back with a note.
+    /// place, and playing the title again brings it back (the next episode:
+    /// any of its show's episodes). A refusal puts the card back with a note.
+    /// On the phones and tablets the note offers Undo (``removal``).
     public func removeFromContinueWatching(_ item: ContinueItem) async {
         guard let id = item.watchID else { return }
         let before = state
+        var after: HomeData?
         if var home = state.value {
             home.removeFromContinue(item)
             state = .loaded(home)
+            after = home
         }
         do {
-            // On every server that has it: the card stands for each copy.
-            let owner = item.server.flatMap { oneCard?.services.on($0).library } ?? library
+            // On every server that has it: the card stands for each copy, and
+            // for a show whichever episode each server has on its row.
+            let owner = repository(on: item.server)
             try await owner.setHiddenFromContinueWatching(item.kind, id: id, hidden: true)
-            if let key = TitleKey(item) {
+            var taken: [(repository: any LibraryRepository, kind: WatchKind, id: Int)] = [(owner, item.kind, id)]
+            if let key = TitleKey(continueCard: item) {
                 let copies = ([(nil as String?, ownHome)] + others.answers.map { (Optional($0.key), Optional($0.value)) })
                 for (server, home) in copies where server != item.server {
-                    guard let other = home?.cards(.continue)?.continueItems.first(where: { TitleKey($0) == key }), let otherID = other.watchID else { continue }
-                    let repository = server.flatMap { oneCard?.services.on($0).library } ?? library
-                    try? await repository.setHiddenFromContinueWatching(other.kind, id: otherID, hidden: true)
+                    guard let other = home?.cards(.continue)?.continueItems.first(where: { TitleKey(continueCard: $0) == key }), let otherID = other.watchID else { continue }
+                    let repository = repository(on: server)
+                    if (try? await repository.setHiddenFromContinueWatching(other.kind, id: otherID, hidden: true)) != nil {
+                        taken.append((repository, other.kind, otherID))
+                    }
                 }
             }
-            message = continueRemovedNote
+            confirmRemoval(item.removedNote) { [weak self] in
+                // Back at once where nothing has changed since; the servers' echo then reloads Home.
+                if let self, let after, self.state.value == after, case .loaded = before { self.state = before }
+                for copy in taken { try? await copy.repository.setHiddenFromContinueWatching(copy.kind, id: copy.id, hidden: false) }
+            }
         } catch is CancellationError {
             state = before
         } catch {
             state = before
             message = error.displayMessage
         }
+    }
+
+    /// How long ``removal`` shows, and Undo with it.
+    public static let removalTime: Duration = .seconds(4)
+
+    /// Undo on ``removal``: the card goes back on every server it was taken off.
+    public func undoRemoval() async {
+        guard removal != nil else { return }
+        removal = nil
+        let action = undo
+        undo = nil
+        await action?()
+    }
+
+    /// Says what a removal did: with Undo for a while on the phones and tablets, else as a note.
+    private func confirmRemoval(_ text: String, undo action: @escaping @MainActor () async -> Void) {
+        guard undoesRemoval else {
+            message = text
+            return
+        }
+        removals += 1
+        let id = removals
+        removal = ContinueRemoval(id: id, text: text)
+        undo = action
+        Task { [weak self] in
+            await self?.sleep(Self.removalTime)
+            guard let self, self.removal?.id == id else { return }
+            self.removal = nil
+            self.undo = nil
+        }
+    }
+
+    /// The library of the server a card is on: the one in use's for its own.
+    private func repository(on server: String?) -> any LibraryRepository {
+        server.flatMap { oneCard?.services.on($0).library } ?? library
     }
 
     /// `quiet` keeps what is on screen: a failure then is a message, not an

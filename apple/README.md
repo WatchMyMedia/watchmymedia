@@ -134,6 +134,9 @@ code, so `-open watchmymedia://play/9101 -playerKeepControls -playerScrub 0.44`
 holds the scrubber at 44 % with its tile up.
 `-playerPanel episodes|audio|subtitles|quality` opens that panel beside the
 picture, or its tab under the fold, on the iPhone Duo's inner screen.
+`-fakesNextUp` puts the fakes' server at API level 40: Continue watching
+offers the next episode of two shows (Northfield Precinct's is new), with
+Play, no bar and Remove's Undo.
 `-fakesDialogue` puts the fakes' server at API level 35: Settings › Audio &
 subtitles has Sound (Boost dialogue and Reduce loud sounds) and Subtitle size
 with its preview, and the player's options have Sound under the audio tracks

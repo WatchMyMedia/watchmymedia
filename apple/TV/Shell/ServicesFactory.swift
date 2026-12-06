@@ -21,6 +21,8 @@ import WMMPlayback
 /// Settings › Notifications' list and Home's New from shows you follow.
 /// `-fakesDialogue` puts it at API level 35: Boost dialogue and Reduce loud
 /// sounds, Subtitle size, and subtitle timing in the player.
+/// `-fakesNextUp` puts it at API level 40: Continue watching offers the
+/// next episode of two shows, one of them new.
 /// `-fakesHome pick` leaves nothing in progress, so the server's pick takes
 /// Home's large card; `-fakesHome long` gives the title in progress a long
 /// name; `-fakesHome loading` keeps Home loading.
@@ -91,7 +93,8 @@ enum ServicesFactory {
             watchlists: arguments.contains("-fakesWatchlists"),
             several: arguments.contains("-fakesServers"),
             redesign: arguments.contains("-fakesRedesign") || arguments.contains("-fakesServers"),
-            dialogue: arguments.contains("-fakesDialogue")
+            dialogue: arguments.contains("-fakesDialogue"),
+            nextUp: arguments.contains("-fakesNextUp")
         )
         (services.library as? FakeLibraryRepository)?.firstRun = FakeFirstRunState.from(arguments)
         // The server in use doesn't answer at all: Home's Can't reach.

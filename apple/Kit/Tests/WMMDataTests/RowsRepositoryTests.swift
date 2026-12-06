@@ -107,6 +107,40 @@ struct RowsRepositoryTests {
         #expect(home.rows != nil, "arranged, so Edit Home is still offered")
     }
 
+    @Test func fromLevel40HomeAsksForEachShowsNextEpisodeInTheSameReply() async throws {
+        try await signIn(apiLevel: ServerFeatures.Level.nextUp)
+        h.router.on("GET /api/home", .json(Self.arrangedHome.replacingOccurrences(of: #""continue": [{"#, with: #""continue": [\#(Self.nextEpisode), {"#)))
+        let home = try await library.home()
+
+        #expect(query(try h.router.last("GET /api/home"))["nextUp"] == "true")
+        #expect(h.router.requests("GET /api/home").count == 1, "no second request for the next episodes")
+        let cards = try #require(home.rows?.first { $0.id == "continue" }).continueItems
+        #expect(cards.map(\.fileID) == [88, 5])
+        let next = cards[0]
+        #expect(next.next)
+        #expect(next.isNew)
+        #expect(next.positionMs == 0)
+        #expect(next.durationMs == 3_060_000)
+        #expect(next.shownProgress == nil, "a next episode has no bar")
+        #expect(next.playRequest.startMs == 0, "and starts from the beginning")
+        #expect(!cards[1].next)
+        #expect(cards[1].playRequest.startMs == nil, "a resume card resumes")
+    }
+
+    @Test func belowLevel40HomeIsAskedAsBefore() async throws {
+        try await signIn(apiLevel: ServerFeatures.Level.nextUp - 1)
+        h.router.on("GET /api/home", .json(Self.arrangedHome))
+        _ = try await library.home()
+        #expect(query(try h.router.last("GET /api/home"))["nextUp"] == nil, "an older server is never asked for next episodes")
+        #expect(query(try h.router.last("GET /api/home"))["arranged"] == "true")
+    }
+
+    private static let nextEpisode = """
+        { "kind": "episode", "title": "Harbor Lights", "subtitle": "S02E05 · Low Tide", "seasonNumber": 2, "episodeNumber": 5,
+          "fileId": 88, "showId": 11, "episodeId": 505, "positionMs": 0, "durationMs": 3060000, "updatedAt": "2026-10-28T20:15:00Z",
+          "next": true, "isNew": true }
+        """
+
     @Test func libraryRowsAreAskedForOnlyFromLevel22() async throws {
         try await signIn(apiLevel: rowsAPILevel - 1)
         #expect(try await rows.libraryRows(libraryID: 1).isEmpty)

@@ -186,6 +186,65 @@ import WMMModel
         #expect(late.continueWatching.map(\.title) == ["T1", "T2", "T7"], "later: the cards on screen stay put, the new one at the end")
     }
 
+    @Test func aShowIsOneCardWhicheverEpisodeEachServerHasTheLatestWinning() {
+        func episode(_ file: Int, season: Int, episode: Int, tmdb: Int?, minutesAgo: Double, next: Bool = false) -> ContinueItem {
+            ContinueItem(kind: .episode, title: "Tideline", fileID: file, showID: 7, episodeID: file, season: season, episode: episode,
+                         positionMs: next ? 0 : 60_000, durationMs: 2_820_000, tmdbID: tmdb, updatedAt: Date(timeIntervalSince1970: 1_000_000 - minutesAgo * 60), next: next)
+        }
+        func home(_ items: [ContinueItem]) -> HomeData {
+            HomeData(hero: nil, continueWatching: items, recentlyAddedShows: [], recentlyAired: [], recentlyAddedMovies: [], recentlyReleased: [],
+                     totals: LibraryTotals(movies: 0, shows: 0, episodes: 0, files: 0, totalSizeBytes: 0), lastScannedAt: nil, movieLibraryID: nil, tvLibraryID: nil)
+        }
+        // Here: partway through S02 E03, an hour ago. Cabin: S02 E03 finished there since, so S02 E04 is next.
+        let mine = home([episode(1, season: 2, episode: 3, tmdb: 77, minutesAgo: 60)])
+        let theirs = home([episode(1, season: 2, episode: 4, tmdb: 77, minutesAgo: 5, next: true)])
+        let merged = HomeMerge.merge(mine, others: [(server: cabin, home: theirs)]).continueWatching
+        #expect(merged.count == 1, "one card a show")
+        #expect(merged.first?.next == true && merged.first?.server == cabin, "the one played or become next most recently")
+        let older = HomeMerge.merge(theirs, others: [(server: cabin, home: mine)]).continueWatching
+        #expect(older.count == 1 && older.first?.next == true && older.first?.server == nil, "the server in use's card when it is the latest")
+
+        // Without a TMDB id a show can't be matched across servers: both stay, with keys of their own.
+        let unmatched = HomeMerge.merge(home([episode(1, season: 2, episode: 3, tmdb: nil, minutesAgo: 60)]),
+                                        others: [(server: cabin, home: home([episode(1, season: 2, episode: 4, tmdb: nil, minutesAgo: 5, next: true)]))]).continueWatching
+        #expect(unmatched.count == 2)
+        #expect(Set(unmatched.map(\.cardKey)).count == 2, "the same file id on two servers keeps two keys")
+    }
+
+    @Test func removingAShowsCardTakesItOffEveryServerThatHasItAndUndoPutsItBack() async throws {
+        let time = ManualTime()
+        let tideline = try #require(FakeCabin.continueWatching().first { $0.title == "Tideline" })
+        let library = TestLibrary()
+        library.fake.servers = try #require(services.servers as? FakeServerRepository)
+        let next = ContinueItem(kind: .episode, title: "Tideline", subtitle: "S02 E04 · Slack Water", fileID: 9_904, showID: 9, episodeID: 9_024, season: 2, episode: 4,
+                                positionMs: 0, durationMs: 47 * 60_000, tmdbID: tideline.tmdbID, updatedAt: .now, next: true)
+        var here = FakeData.home()
+        here.continueWatching = [next]
+        library.homeOverride = here
+        let model = HomeModel(library: library, auth: services.auth, navigator: navigator, rows: services.rows, servers: services.servers, oneCard: oneCard,
+                              undoesRemoval: true, clock: clock, sleep: { try? await time.sleep($0) })
+        await model.retry()
+        #expect(await eventually { model.unanswered.map(\.server.id) == [den] })
+        let cards = try #require(row(model, "continue")?.continueItems)
+        #expect(cards.filter { $0.title == "Tideline" }.count == 1, "Cabin's S02 E03 and this server's next are one card")
+        let card = try #require(cards.first { $0.title == "Tideline" })
+        #expect(card.next && card.server == nil)
+
+        await model.removeFromContinueWatching(card)
+        let onCabin = try #require(services.on(cabin).library as? FakeLibraryRepository)
+        #expect(library.hiddenCalls == ["hide episode 9024"])
+        #expect(onCabin.hiddenFromContinue == [.episode(id: try #require(tideline.episodeID))], "Cabin's copy goes too")
+        #expect(model.removal?.text == nextRemovedNote)
+        #expect(model.message == nil, "said once, with Undo")
+        #expect(row(model, "continue")?.continueItems.contains { $0.title == "Tideline" } == false)
+
+        await model.undoRemoval()
+        #expect(library.hiddenCalls == ["hide episode 9024", "show episode 9024"])
+        #expect(onCabin.hiddenFromContinue.isEmpty)
+        #expect(model.removal == nil)
+        #expect(row(model, "continue")?.continueItems.contains { $0.title == "Tideline" } == true, "back at once")
+    }
+
     @Test func theTopShelfsContinueWatchingLinksNameTheirServer() {
         var item = ContinueItem(kind: .movie, title: "Ninety Fathoms", backdropPath: "/b.jpg", fileID: 80_803, movieID: 803, positionMs: 1, durationMs: 2)
         item.server = cabin
