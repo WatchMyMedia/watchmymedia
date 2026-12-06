@@ -116,6 +116,8 @@ internal data class Stored(
     val chosenCopies: Map<String, String> = emptyMap(),
     /** Each library's sort and filters ([media.watchmy.client.model.GridChoices]), by "server id/library type"; the newest last. */
     val gridChoices: Map<String, Map<String, String>> = emptyMap(),
+    /** Each server's Last channel for a person ([media.watchmy.client.model.LastChannels]), by "server id/user id"; the newest last. */
+    val lastChannels: Map<String, String> = emptyMap(),
 ) {
     val current: StoredServer? get() = servers.firstOrNull { it.id == currentId }
 
@@ -446,6 +448,7 @@ internal class LocalStore(
         private val copiesSerializer = kotlinx.serialization.builtins.MapSerializer(String.serializer(), String.serializer())
         private val GRID_CHOICES = stringPreferencesKey("grid_choices")
         private val gridSerializer = kotlinx.serialization.builtins.MapSerializer(String.serializer(), copiesSerializer)
+        private val LAST_CHANNELS = stringPreferencesKey("last_channels")
         private val json = Json { ignoreUnknownKeys = true }
         private val serversSerializer = ListSerializer(StoredServer.serializer())
 
@@ -461,6 +464,7 @@ internal class LocalStore(
             subtitleSize = prefs[SUBTITLE_SIZE],
             chosenCopies = prefs[CHOSEN_COPIES]?.let { runCatching { json.decodeFromString(copiesSerializer, it) }.getOrNull() }.orEmpty(),
             gridChoices = prefs[GRID_CHOICES]?.let { runCatching { json.decodeFromString(gridSerializer, it) }.getOrNull() }.orEmpty(),
+            lastChannels = prefs[LAST_CHANNELS]?.let { runCatching { json.decodeFromString(copiesSerializer, it) }.getOrNull() }.orEmpty(),
         )
 
         fun encode(s: Stored, prefs: androidx.datastore.preferences.core.MutablePreferences) {
@@ -477,6 +481,7 @@ internal class LocalStore(
             put(SUBTITLE_SIZE, s.subtitleSize)
             put(CHOSEN_COPIES, s.chosenCopies.takeIf { it.isNotEmpty() }?.let { json.encodeToString(copiesSerializer, it) })
             put(GRID_CHOICES, s.gridChoices.takeIf { it.isNotEmpty() }?.let { json.encodeToString(gridSerializer, it) })
+            put(LAST_CHANNELS, s.lastChannels.takeIf { it.isNotEmpty() }?.let { json.encodeToString(copiesSerializer, it) })
             // Left out while off, as the other settings are while at their defaults.
             if (s.matchFrameRate) prefs[MATCH_FRAME_RATE] = true else prefs.remove(MATCH_FRAME_RATE)
         }

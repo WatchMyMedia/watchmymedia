@@ -96,6 +96,44 @@ class LiveTVTest {
         assertTrue(server.requests.none { it.path!!.contains("/api/files/") })
     }
 
+    @Test fun `from level 42 a channel change is one start that names the session left`() = runBlocking {
+        signInAt(42)
+        server.always("GET /api/live-tv/capabilities", json("""{"enabled":true,"allowed":true,"playback":true,"guide":false}"""))
+        server.always("POST /api/live-tv/sessions", json(session().dropLast(1) + ""","replacing":"session-old"}"""))
+        val gateway = h.services.livePlaybackGateway.bind()
+        assertTrue(gateway.liveCapabilities().changes)
+        val profile = PlaybackProfile("Phone", listOf("mpegts"), listOf("h264"), listOf("aac"), maxHeight = 1080)
+        val reply = gateway.change(target, StreamQuality.Hd, "change-1", h.client, profile, replaces = "session-old")
+        assertEquals("session-old", reply.replacing)
+        val body = h.body(server.last("POST /api/live-tv/sessions"))
+        assertEquals("session-old", body["replaces"]!!.jsonPrimitive.content)
+        assertEquals("change-1", body["requestId"]!!.jsonPrimitive.content)
+        assertTrue("nothing is stopped first", server.requests.none { it.method == "DELETE" })
+    }
+
+    @Test fun `below level 42 a channel change stops the session left first and names nothing`() = runBlocking {
+        signInAt(41)
+        server.always("GET /api/live-tv/capabilities", json("""{"enabled":true,"allowed":true,"playback":true,"guide":false}"""))
+        server.always("DELETE /api/live-tv/sessions/session-old", noContent())
+        server.always("POST /api/live-tv/sessions", json(session()))
+        val gateway = h.services.livePlaybackGateway.bind()
+        assertFalse(gateway.liveCapabilities().changes)
+        val profile = PlaybackProfile("Phone", listOf("mpegts"), listOf("h264"), listOf("aac"), maxHeight = 1080)
+        val reply = gateway.change(target, StreamQuality.Hd, "change-1", h.client, profile, replaces = "session-old")
+        assertNull(reply.replacing)
+        val live = server.requests.filter { it.path!!.startsWith("/api/live-tv/sessions") }.map { "${it.method} ${it.path}" }
+        assertEquals(listOf("DELETE /api/live-tv/sessions/session-old", "POST /api/live-tv/sessions"), live)
+        assertFalse("replaces" in h.body(server.last("POST /api/live-tv/sessions")).keys)
+    }
+
+    @Test fun `an ordinary start names nothing, even at level 42`() = runBlocking {
+        signInAt(42)
+        server.always("POST /api/live-tv/sessions", json(session()))
+        val reply = h.services.livePlaybackGateway.bind().start(target, StreamQuality.Hd, "request-1", h.client)
+        assertNull(reply.replacing)
+        assertFalse("replaces" in h.body(server.last("POST /api/live-tv/sessions")).keys)
+    }
+
     @Test fun `a unicode device name fits the shipped server byte limit without splitting a character`() = runBlocking {
         signInAt(11)
         server.always("POST /api/live-tv/sessions", json(session()))

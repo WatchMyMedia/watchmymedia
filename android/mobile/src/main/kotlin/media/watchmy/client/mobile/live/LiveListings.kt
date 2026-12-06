@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -189,8 +193,9 @@ private fun whenLabel(programme: LiveProgramme, now: Long, format: LiveClockForm
 
 /**
  * Programme details: the phone's bottom sheet and
- * the tablet's panel beside the grid. Watch 4.1 while it is on; a later one says
- * when it is on and offers Watch 4.1 now. No recording. With [extras],
+ * the tablet's panel beside the grid. Watch 4.1 while it is on, or Full screen
+ * ([onFullScreen]) for the programme already playing; a later one says
+ * when it is on and offers Watch 4.1 now. With [extras],
  * the channel's star, and for a later programme Remind me beside
  * Watch when it starts more than the lead time ahead, or the reminder's
  * status with Remove; [gone] is a reminder whose programme left this slot,
@@ -208,6 +213,7 @@ internal fun ProgrammeDetails(
     extras: GuideExtras? = null,
     personal: PersonalDetails = PersonalDetails(),
     castDevice: String? = null,
+    onFullScreen: (() -> Unit)? = null,
 ) {
     val channel = selection.channel
     val gone = personal.gone?.takeIf { extras != null && personal.reminder == null }
@@ -247,6 +253,7 @@ internal fun ProgrammeDetails(
         Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val reminder = personal.reminder.takeIf { extras != null }
             when {
+                airing && onFullScreen != null -> FilledButton("Full screen", onFullScreen, Modifier.fillMaxWidth(), large = true, icon = WmmIcons.FullScreen)
                 airing -> FilledButton(watchLabel(channel, castDevice), onWatch, Modifier.fillMaxWidth().watchDescription(channel, castDevice), large = true, icon = WmmIcons.Play, enabled = channel.available)
                 extras != null && gone != null -> {
                     ReminderStatusRow(gone.status(personal.leadMinutes, extras.device, format), onRemove = { extras.onForget(gone) })
@@ -311,6 +318,7 @@ internal fun ProgrammeSheet(
     extras: GuideExtras? = null,
     personal: PersonalDetails = PersonalDetails(),
     castDevice: String? = null,
+    onFullScreen: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = WmmColors.Surface2) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
@@ -323,7 +331,7 @@ internal fun ProgrammeSheet(
                     }
                 }
             }
-            ProgrammeDetails(selection, now, format, onWatch, Modifier.padding(horizontal = 4.dp), picture = {}, extras = extras, personal = personal, castDevice = castDevice)
+            ProgrammeDetails(selection, now, format, onWatch, Modifier.padding(horizontal = 4.dp), picture = {}, extras = extras, personal = personal, castDevice = castDevice, onFullScreen = onFullScreen)
         }
     }
 }
@@ -419,6 +427,7 @@ internal fun GuideRow(
     channelWidth: Dp = 84.dp,
     height: Dp = 64.dp,
     extras: GuideExtras? = null,
+    watching: Boolean = false,
 ) {
     val channel = row.channel
     val favourite = extras != null && state.isFavourite(channel)
@@ -427,12 +436,15 @@ internal fun GuideRow(
         if (extras != null) {
             if (channel.available || row.listings) StarCell(channel, favourite, extras.onStar) else StarCellNone()
         }
-        ChannelCell(
-            channel,
+        Box(
             Modifier.width(channelWidth).fillMaxHeight().background(WmmColors.Surface).clickable(enabled = channel.available, role = Role.Button) { onWatch(channel) }
-                .semantics { contentDescription = "Watch ${channel.number} ${channel.name}" + (row.programmes.firstOrNull { it.airingAt(now) }?.let { ", ${it.title}" } ?: if (!row.listings) ", no listings" else "") + if (favourite) ", favourite" else "" }
+                .semantics { contentDescription = (if (watching) "Watching " else "Watch ") + "${channel.number} ${channel.name}" + (row.programmes.firstOrNull { it.airingAt(now) }?.let { ", ${it.title}" } ?: if (!row.listings) ", no listings" else "") + if (favourite) ", favourite" else "" }
                 .padding(horizontal = 8.dp),
-        )
+        ) {
+            ChannelCell(channel, Modifier.fillMaxSize())
+            // The channel playing: a small gold mark by its name.
+            if (watching) PlayingMark(Modifier.align(Alignment.TopEnd).padding(top = 6.dp))
+        }
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             val span = (state.windowEndMs - state.windowStartMs).toFloat()
             fun x(ms: Long) = maxWidth * ((ms.coerceIn(state.windowStartMs, state.windowEndMs) - state.windowStartMs) / span)
@@ -448,6 +460,7 @@ internal fun GuideRow(
                             selected = state.selection?.programme?.id == programme.id,
                             clippedStart = programme.startMs < state.windowStartMs,
                             reminded = extras != null && state.reminderFor(programme) != null,
+                            watching = watching,
                             onClick = { onPick(channel, programme) },
                             modifier = Modifier.offset(x = x(start)).width(x(end) - x(start)).fillMaxHeight(),
                         )
@@ -483,13 +496,15 @@ internal fun guideRowHeight(base: Dp): Dp {
 }
 
 @Composable
-private fun GuideCell(programme: LiveProgramme, now: Long, format: LiveClockFormat, selected: Boolean, clippedStart: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, reminded: Boolean = false) {
+private fun GuideCell(programme: LiveProgramme, now: Long, format: LiveClockFormat, selected: Boolean, clippedStart: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, reminded: Boolean = false, watching: Boolean = false) {
     val airing = programme.airingAt(now)
+    // What the channel playing has on now says so: "Watching · 18 min left".
+    val here = watching && airing
     Box(
         modifier.border(0.5.dp, WmmColors.Line).background(if (airing) Color(0xFF1E1E21) else WmmColors.Surface)
             .then(if (selected) Modifier.border(2.dp, WmmColors.Accent) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
-            .clearAndSetSemantics { contentDescription = programme.spokenName(format) + (if (reminded) ", reminder set" else "") + programme.recordingSpoken() },
+            .clearAndSetSemantics { contentDescription = programme.spokenName(format) + (if (here) ", watching" else "") + (if (reminded) ", reminder set" else "") + programme.recordingSpoken() },
     ) {
         Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -500,7 +515,14 @@ private fun GuideCell(programme: LiveProgramme, now: Long, format: LiveClockForm
                 ProgrammeTags(programme, small = true)
                 if (reminded) ReminderBell(size = 12.dp)
             }
-            Text(programme.episodeLine() ?: "${format.shortTime(programme.startMs)}–${format.shortTime(programme.endMs)}", color = WmmColors.TextMuted, fontSize = GuideDetailSize, lineHeight = GuideLine, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val detail = programme.episodeLine() ?: "${format.shortTime(programme.startMs)}–${format.shortTime(programme.endMs)}"
+            Text(
+                if (here) buildAnnotatedString {
+                    withStyle(SpanStyle(color = WmmColors.Accent, fontWeight = FontWeight.SemiBold)) { append("Watching") }
+                    append(" · ${liveMinutesLeft(now, programme.endMs)}")
+                } else AnnotatedString(detail),
+                color = WmmColors.TextMuted, fontSize = GuideDetailSize, lineHeight = GuideLine, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
         if (airing) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(programme.progressAt(now)).height(3.dp).background(WmmColors.Accent))
     }
@@ -515,9 +537,10 @@ private fun GuideCellText(title: String, subtitle: String?, modifier: Modifier =
 }
 
 /**
- * A channel with what is on (the watch screen's and player panel's On now, and
- * the tablet's channel list): the picture with the logo and number over it, the
- * title, minutes left, Next, and progress. Without listings, number and name.
+ * A channel with what is on (the player's On now, the remote's channels and
+ * the tablet's channel list): the picture with the logo and number over it,
+ * the title, minutes left, Next, and progress. Without listings, number and
+ * name. [then] words what comes next as On now does ("then Night Ferry at 9:00").
  */
 @Composable
 internal fun OnNowRow(
@@ -530,6 +553,7 @@ internal fun OnNowRow(
     pictureWidth: Dp = 108.dp,
     watchingLabel: String = "Watching",
     description: String? = null,
+    then: Boolean = false,
 ) {
     val on = channel.onAt(now)
     val next = channel.nextAt(now)
@@ -551,6 +575,7 @@ internal fun OnNowRow(
             val detail = when {
                 !channel.available -> null
                 on == null -> "No listings"
+                then -> onNowThen(channel, now, format)
                 else -> listOfNotNull(liveMinutesLeft(now, on.endMs), next?.let { "Next ${format.shortTime(it.startMs)} ${it.title}" }).joinToString(" · ")
             }
             detail?.let { Text(it, color = WmmColors.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -620,5 +645,14 @@ internal fun OnNowCard(channel: LiveChannel, now: Long, onWatch: () -> Unit, mod
         }
         Text(on?.title ?: channel.name, color = WmmColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(on?.let { liveMinutesLeft(now, it.endMs) } ?: "No listings", color = WmmColors.TextMuted, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+/** The gold bars by the name of the channel playing, in the guide. */
+@Composable
+internal fun PlayingMark(modifier: Modifier = Modifier) {
+    // Decorative: the channel's own name says Watching.
+    Row(modifier.height(12.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(1.5.dp), verticalAlignment = Alignment.Bottom) {
+        listOf(7.dp, 12.dp, 9.dp).forEach { Box(Modifier.width(3.dp).height(it).background(WmmColors.Accent, RoundedCornerShape(1.dp))) }
     }
 }

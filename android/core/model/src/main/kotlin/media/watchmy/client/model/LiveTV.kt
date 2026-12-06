@@ -44,6 +44,11 @@ data class LiveCapabilities(
      * ([LivePlaybackGateway.awaitStatus]); from [DECISION_TOKEN_API_LEVEL].
      */
     val statusWaits: Boolean = false,
+    /**
+     * A change of channel is one start naming the session being left
+     * ([LivePlaybackGateway.change]); from [LIVE_CHANGE_API_LEVEL].
+     */
+    val changes: Boolean = false,
 ) {
     val available: Boolean get() = enabled && allowed && playback
 }
@@ -98,6 +103,12 @@ data class LiveSession(
     val mode: String? = null,
     val modeReason: String? = null,
     val switchStatus: String? = null,
+    /**
+     * The session this one replaces, which plays on until the player reads
+     * this one (from [LIVE_CHANGE_API_LEVEL]); null once it has ended, and
+     * when the server ended it before this one started.
+     */
+    val replacing: String? = null,
 )
 
 /** A prepared output of the same logical viewer and tuner. */
@@ -209,6 +220,19 @@ interface LivePlaybackGateway {
     suspend fun start(target: LiveTarget, quality: StreamQuality, requestId: String, client: ClientInfo): LiveSession
     suspend fun startNegotiated(target: LiveTarget, quality: StreamQuality, requestId: String, client: ClientInfo, profile: PlaybackProfile): LiveSession =
         start(target, quality, requestId, client)
+
+    /**
+     * A change of channel in one request ([LiveCapabilities.changes]): starts
+     * [target] and leaves [replaces], this sign-in's own session. The server
+     * keeps [replaces] playing until the player reads the new session when it
+     * has a tuner and a conversion free, and says so in
+     * [LiveSession.replacing]; otherwise it ends it first. Where the server
+     * can't, this stops [replaces] and then starts, as a change did before.
+     */
+    suspend fun change(target: LiveTarget, quality: StreamQuality, requestId: String, client: ClientInfo, profile: PlaybackProfile, replaces: String): LiveSession {
+        stop(replaces)
+        return startNegotiated(target, quality, requestId, client, profile)
+    }
     suspend fun status(sessionId: String): LiveSession
 
     /**
@@ -238,7 +262,27 @@ data class LivePlayerState(
     /** A tuner takeover offers playback even to someone who cannot manage recordings. */
     val takeoverRecording: PlayRequest? = null,
     val automaticAvailable: Boolean = false,
+    /**
+     * A change of channel under way, or one that failed: the channel being
+     * left, whose picture stays on screen until the new one plays. Null when
+     * nothing was playing before the channel picked.
+     */
+    val change: LiveChange? = null,
 )
+
+/**
+ * The channel a change is leaving ([from]). With [moving] the server kept it
+ * playing while the new one tunes, so its picture still moves and Stay is
+ * instant; without, the picture is its last frame and Stay tunes it again.
+ * [failed] is set once the new channel couldn't play: [from] is the way back.
+ */
+data class LiveChange(val from: LiveChannel, val moving: Boolean, val failed: Boolean = false)
+
+/** A change is tuning: the new channel's banner with Tuning, over the old picture. */
+val LivePlayerState.changing: Boolean get() = change?.takeIf { !it.failed } != null && status in listOf(PlayerStatus.Loading, PlayerStatus.Buffering)
+
+/** A change failed: the message offers [LiveChange.from] first. */
+val LivePlayerState.changeFailed: LiveChange? get() = change?.takeIf { it.failed && status in listOf(PlayerStatus.Error, PlayerStatus.Ended) }
 
 fun LivePlayerState.liveQualityLabel(): String =
     if (quality == StreamQuality.Auto) "Auto · ${session?.actualQuality?.shortLabel ?: "Starting"}" else quality.shortLabel
@@ -264,6 +308,13 @@ interface LivePlaybackController {
     fun noteUserInput()
     fun answerStillWatching(keepWatching: Boolean)
     fun retry()
+
+    /**
+     * Stays on the channel a change is leaving ([LivePlayerState.change]),
+     * during the change or after it failed: at once where that channel still
+     * plays, otherwise by tuning it again. Does nothing without a change.
+     */
+    fun stay() {}
     fun stop()
 
     /**

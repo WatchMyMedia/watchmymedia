@@ -32,6 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -69,6 +73,7 @@ import media.watchmy.client.model.liveTVError
 import media.watchmy.client.model.nextAt
 import media.watchmy.client.model.onAt
 import media.watchmy.client.model.progressAt
+import media.watchmy.client.presentation.live.OnNow
 import media.watchmy.client.presentation.live.nextLiveChannel
 import media.watchmy.client.tv.components.FocusGrowth
 import media.watchmy.client.tv.components.FocusMemory
@@ -126,7 +131,9 @@ internal fun behindLiveLabel(behindMs: Long?): String {
  * with the controls: the programme's picture, the channel's number and
  * name with Live (or how far behind live it is), what is on, how far it
  * has got, the time left, its times and what is next. With the controls
- * hidden, the keys that do something no button shows.
+ * hidden, the keys that do something no button shows. While a change
+ * tunes ([tuning]) it is the new channel's, with Tuning where Live will
+ * be, and Back stays on the channel being left ([stayOn]).
  */
 @Composable
 internal fun LiveChannelBanner(
@@ -139,6 +146,8 @@ internal fun LiveChannelBanner(
     format: LiveClockFormat? = null,
     cast: LiveCastSender? = null,
     behindMs: Long? = null,
+    tuning: Boolean = false,
+    stayOn: LiveChannel? = null,
 ) {
     val on = channel.onAt(now).takeIf { listings && format != null }
     val next = channel.nextAt(now).takeIf { listings && format != null }
@@ -153,6 +162,7 @@ internal fun LiveChannelBanner(
                 Text(channel.number, style = TvType.Title, color = WmmColors.Text, maxLines = 1)
                 Text(channel.name, style = TvType.CardTitle, color = WmmColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 when {
+                    tuning -> TuningTag(Modifier.padding(start = 8.dp))
                     state.status == PlayerStatus.Paused -> PlainTag("Paused", Modifier.padding(start = 8.dp))
                     state.atLiveEdge -> RecTag("Live", Modifier.padding(start = 8.dp))
                     else -> PlainTag(behindLiveLabel(behindMs), Modifier.padding(start = 8.dp))
@@ -190,19 +200,24 @@ internal fun LiveChannelBanner(
         }
         cast?.let { CastFromBox(it.name) }
         if (!controls && cast == null) {
-            HintBar(listOf(KeyHint(RemoteKey.UpDown, "Change channel"), KeyHint(RemoteKey.Left, if (listings) "On now" else "Channels"), KeyHint(RemoteKey.Ok, "Controls")), vertical = true)
+            val hints = if (stayOn != null) listOf(KeyHint(RemoteKey.Back, "Stay on ${stayOn.number}")) else listOfNotNull(
+                KeyHint(RemoteKey.LeftUpDown, if (listings) "On now" else "Channels"),
+                KeyHint(RemoteKey.Right, "Guide").takeIf { listings },
+                KeyHint(RemoteKey.Ok, "Controls"),
+            )
+            HintBar(hints, vertical = true)
         }
     }
 }
 
-/** An outlined tag in its own words (`.tag`), not upper case: "Watching", "0:31 behind live". */
+/** An outlined tag in its own words (`.tag`), not upper case: "Watching", "0:31 behind live"; [gold] for the channel being watched. */
 @Composable
-internal fun PlainTag(text: String, modifier: Modifier = Modifier) {
+internal fun PlainTag(text: String, modifier: Modifier = Modifier, gold: Boolean = false) {
     Text(
         text,
-        modifier = modifier.border(2.dp, TvPalette.Line3, RoundedCornerShape(8.dp)).heightIn(min = 38.dp).padding(horizontal = 10.dp, vertical = 3.dp),
+        modifier = modifier.border(2.dp, if (gold) WmmColors.Accent else TvPalette.Line3, RoundedCornerShape(8.dp)).heightIn(min = 38.dp).padding(horizontal = 10.dp, vertical = 3.dp),
         style = TvType.Caption.copy(fontWeight = FontWeight.Bold),
-        color = WmmColors.TextSoft,
+        color = if (gold) WmmColors.Accent else WmmColors.TextSoft,
         maxLines = 1,
     )
 }
@@ -281,10 +296,14 @@ internal fun LiveControls(
 internal class LiveRecordButton(val recording: Boolean, val busy: Boolean, val onClick: () -> Unit)
 
 /**
- * On now, from the left over the picture: every channel with what it has on,
- * how long is left and what is next, the one playing marked Watching. Focus
- * opens on the channel playing (or the one picked last). OK watches a
- * channel and closes; ▶ and Back close it.
+ * On now, from the left over the picture: Last channel first when there is
+ * one ([last]), then every channel with what it has on, how long is left
+ * and what is next, the one being watched marked Watching. Focus opens on
+ * the entry [memory] holds (the player puts Last channel there, or the
+ * channel before or after the one playing). Moving tunes nothing: OK
+ * changes channel and closes, or only closes on the one being watched;
+ * ▲ stops at the first entry, ▼ at the last, ◀ goes nowhere, and ▶ and
+ * Back close it.
  */
 @Composable
 internal fun LiveChannelsPanel(
@@ -298,15 +317,24 @@ internal fun LiveChannelsPanel(
     listings: Boolean = false,
     now: Long = 0L,
     format: LiveClockFormat? = null,
+    last: LiveChannel? = null,
 ) {
-    val remembered = memory.key?.takeIf { candidate -> channels.any { it.id == candidate } } ?: currentId
-    val selectedIndex = channels.indexOfFirst { it.id == remembered }.coerceAtLeast(0)
+    val keys = remember(channels, last) { listOfNotNull(OnNow.LAST.takeIf { last != null }) + channels.map { it.id } }
+    val remembered = memory.key?.takeIf { it in keys } ?: currentId
+    val selectedIndex = keys.indexOf(remembered).coerceAtLeast(0)
+    // The entry in focus, for the hint: read only by the hint, so a move draws nothing else again.
+    val focused = remember { mutableStateOf<String?>(null) }
+    val current = channels.firstOrNull { it.id == currentId }
+    fun pick(channel: LiveChannel) = if (channel.id == currentId) onClose() else onWatch(channel)
     Box(modifier.fillMaxSize()) {
         TvSidePanel(
             title = if (listings) "On now" else "Channels",
             side = PanelSide.Left,
             width = 800.dp,
-            context = if (format != null) "Every channel · ${format.time(now)}" else "Every channel",
+            context = listOfNotNull(
+                if (format != null) "Every channel · ${format.time(now)}" else "Every channel",
+                current?.let { "${it.number} keeps playing while you look" },
+            ).joinToString(". "),
             modifier = Modifier.focusGroup(),
         ) {
             if (channels.isEmpty()) {
@@ -319,22 +347,69 @@ internal fun LiveChannelsPanel(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp, horizontal = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                itemsIndexed(channels, key = { _, channel -> channel.id }) { index, channel ->
-                    ChannelRow(
-                        channel, watching = channel.id == currentId, listings = listings, now = now,
-                        onClick = { memory.focused(channel.id); onWatch(channel) },
-                        modifier = Modifier.focusMemory(memory, channel.id).then(if (index == selectedIndex) Modifier.focusRequester(focus) else Modifier),
-                    )
+                itemsIndexed(keys, key = { _, key -> key }) { index, key ->
+                    // ▲ stops at the first entry and ▼ at the last; ◀ goes nowhere, so focus never leaves the list.
+                    val ends = Modifier.onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (event.nativeKeyEvent.keyCode) {
+                            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> true
+                            android.view.KeyEvent.KEYCODE_DPAD_UP -> index == 0
+                            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> index == keys.lastIndex
+                            else -> false
+                        }
+                    }
+                    val place = Modifier.focusMemory(memory, key).onFocusChanged { if (it.isFocused) focused.value = key }.then(ends)
+                        .then(if (index == selectedIndex) Modifier.focusRequester(focus) else Modifier)
+                    if (key == OnNow.LAST && last != null) LastChannelRow(last, listings, now, onClick = { memory.focused(key); pick(last) }, modifier = place)
+                    else channels.firstOrNull { it.id == key }?.let { channel ->
+                        ChannelRow(
+                            channel, watching = channel.id == currentId, listings = listings, now = now, format = format,
+                            onClick = { memory.focused(channel.id); pick(channel) },
+                            modifier = place,
+                        )
+                    }
                 }
             }
-            HintBar(listOf(KeyHint(RemoteKey.Ok, "Watch"), KeyHint(RemoteKey.Right, "Close")))
+            OnNowHints(focused, last, channels, currentId)
+        }
+    }
+}
+
+/** On now's keys: OK watches the entry in focus (and does no more than close on the one being watched); ▶ closes. */
+@Composable
+private fun OnNowHints(focused: androidx.compose.runtime.State<String?>, last: LiveChannel?, channels: List<LiveChannel>, currentId: String) {
+    val key = focused.value
+    val channel = if (key == OnNow.LAST) last else channels.firstOrNull { it.id == key }
+    HintBar(listOfNotNull(KeyHint(RemoteKey.Ok, "Watch ${channel?.number.orEmpty()}".trim()).takeIf { channel?.id != currentId }, KeyHint(RemoteKey.Right, "Close")))
+}
+
+/** On now's first entry (`.chrow`): the channel watched before this one, by name, with what it has on. */
+@Composable
+private fun LastChannelRow(channel: LiveChannel, listings: Boolean, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val on = channel.onAt(now).takeIf { listings }
+    FocusableBox(onClick = onClick, modifier = modifier.fillMaxWidth(), cornerRadius = 16.dp, focusedScale = FocusGrowth.ROW, growFrom = TransformOrigin(0f, 0.5f)) { focused ->
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 84.dp).background(if (focused) TvPalette.Lift else Color.Transparent, RoundedCornerShape(16.dp)).padding(horizontal = 22.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
+            Box(Modifier.width(86.dp), contentAlignment = Alignment.CenterStart) {
+                androidx.tv.material3.Icon(WmmIcons.FromTheStart, contentDescription = null, tint = WmmColors.Text, modifier = Modifier.size(34.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Last channel", style = TvType.BodyStrong, color = WmmColors.Text, maxLines = 1)
+                Text(
+                    listOfNotNull("${channel.number} ${channel.name}", on?.title).joinToString(" · "),
+                    style = TvType.Caption, color = TvPalette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
 
 /** A channel in On now (`.chrow`): its number, what it has on, the time left and what is next. */
 @Composable
-private fun ChannelRow(channel: LiveChannel, watching: Boolean, listings: Boolean, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ChannelRow(channel: LiveChannel, watching: Boolean, listings: Boolean, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier, format: LiveClockFormat? = null) {
     val on = channel.onAt(now).takeIf { listings }
     val next = channel.nextAt(now).takeIf { listings }
     FocusableBox(onClick = onClick, modifier = modifier.fillMaxWidth(), cornerRadius = 16.dp, focusedScale = FocusGrowth.ROW, growFrom = TransformOrigin(0f, 0.5f)) { focused ->
@@ -350,13 +425,14 @@ private fun ChannelRow(channel: LiveChannel, watching: Boolean, listings: Boolea
                     when {
                         !channel.available -> liveTVError(channel.reason)
                         on == null -> if (listings) "${channel.name} · no listings" else "Plays live"
-                        next != null -> "${liveMinutesLeft(now, on.endMs)} · then ${next.title}"
+                        on.live && format != null -> "Live · until ${format.time(on.endMs)}"
+                        next != null -> "${liveMinutesLeft(now, on.endMs)} · then ${next.title}" + (format?.let { " at ${it.time(next.startMs)}" } ?: "")
                         else -> liveMinutesLeft(now, on.endMs)
                     },
                     style = TvType.Caption, color = TvPalette.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (watching) PlainTag("Watching")
+            if (watching) PlainTag("Watching", gold = true)
         }
     }
 }

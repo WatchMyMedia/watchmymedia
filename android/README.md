@@ -822,28 +822,64 @@ Settings remains under the account picture. Home also shows a channel row.
 Older servers and accounts without Live TV keep their existing navigation.
 Configure the antenna tuner and manage Activity in the server's web app.
 
-The channel list works without programme listings (Listings, below). The dedicated live player
-has channel switching, pause, Go live and quality choices. On servers before API
+The channel list works without programme listings (Listings, below). The live
+player has On now, the guide, Last channel, pause, Go live and quality choices. On servers before API
 level 25, Automatic, Original and 4K preferences use the live 1080p cap. On a
 level 25 server that advertises live Automatic, the player sends the current
 Media3 device profile and offers Automatic, reports buffer/transfer health, and
 shows the actual output step. A prepared step reloads within the same session;
 the player acknowledges it only after a rendered frame or reports a failed
-reload. Lower fixed choices and On mobile data still apply. Changing channel
-or choosing a fixed quality releases the old tuner before starting the next
-session.
+reload. Lower fixed choices and On mobile data still apply. Choosing a fixed
+quality releases the old tuner before starting the next session.
+
+A channel changes only when one is picked: a row of On now, Watch on what is
+on now in the guide, Last channel, or a number in Go to channel. Moving
+through a list or the guide tunes nothing. The new channel's banner shows at
+once with Tuning in place of Live, over the old picture, dimmed, with "Still
+showing 4.1 NFLD"; Stay on 4.1, or Back, stays on it. From API level 42 the
+change is one start that names the session being left (`replaces`). While
+the server has a tuner and a conversion free it keeps that channel playing
+(`replacing`), and the player keeps reading it, sound and all, until the new
+one plays; the server ends it once the new one is read. Below 42, or with no
+room, the old session stops first and its last frame stays. A change that
+fails offers Back to 4.1 NFLD first, then On now, then Try again; where the
+old channel was kept, going back to it is instant.
+
+One controller plays the channel for as long as the person is in Live TV
+(`LiveWatching` in `core:presentation`): the full picture and the guide draw
+the same one, so opening the guide never stops the channel. The channel left
+becomes Last channel, first in On now, kept on the device for each server
+and account (`LastChannels`).
 
 The rolling buffer keeps about a minute. A pause that outlasts it resumes at
 live; after five minutes paused the tuner is released. Four hours without input
-asks whether you are still watching, with one minute to answer. Leaving the
-player, backgrounding, signing out or changing server stops live playback.
+asks whether you are still watching, with one minute to answer; moving
+through On now or the guide counts as input. Leaving Live TV (another
+section, or another play), backgrounding, signing out or changing server
+stops live playback.
 Returning to a stopped player needs an explicit retry. Live TV does not write
-file progress or history and has no downloads, next-episode actions, broadcast
-caption/alternate-audio selection or PiP in this phase. Casting is below.
+file progress or history and has no downloads, next-episode actions or
+broadcast caption/alternate-audio selection. Picture in picture has Play and
+Pause, and no channel buttons. Casting is below.
+
+On a phone held upright the picture is pinned at the top (Pause, Live, Full
+screen) with the banner under it, then an On now / Guide switch with Quality
+beside it. On now lists Last channel first, then each channel with what is
+on, the time left and what comes next ("48 min left · then Night Ferry at
+9:00"); a tap watches, and the picture changes in place. On its side the
+picture fills the screen, with On now, Guide, Last channel and Quality in its
+bottom row: On now is a 320 dp panel at the right, and Guide shrinks the
+picture to the top left with the guide beside and under it. Back closes what
+is open, then turns the phone upright, still playing; upright, Back leaves
+the player and the channel stops.
 
 Tablets use a navigation rail from 600 dp and show the channel list beside the
-selected channel from 1000 dp. Portrait playback stacks the video and channels;
-landscape playback has a side panel. The fakes include fictional channels and
+selected channel from 1000 dp. There the Live TV guide is the only guide: with
+a channel on, its panel leads with the picture (Pause, Full screen) and what
+it is, then the selected programme, whose action is Full screen for the one
+being watched. The full picture has On now, Guide, Last channel and Quality in
+a bottom row, and Guide or Back returns to the guide still playing; Back from
+the guide leaves Live TV and stops the channel. The fakes include fictional channels and
 the same API-level gates (`FAKE_SERVER_API_LEVEL`).
 
 ### Listings
@@ -990,6 +1026,9 @@ programme listings and restores the selected channel when returning from the
 player. With listings, the guide's hero follows the focused programme, Left
 and Right at the window's edge move it half an hour, OK watches the channel,
 Home shows On now, and ◀ in the player opens On now with pictures. The shared live session follows the lifecycle and quality limits above.
+With a channel on, the guide shows it playing in the details' corner, with
+its label, and OK on the programme being watched goes full screen; Back from
+the guide leaves Live TV, which stops the channel, and its hint says so.
 
 From API level 15 the guide's chips add Favourites and Reminders, a star
 marks a favourite's number, and Hold OK (a long press of OK) on a channel
@@ -1000,16 +1039,25 @@ reminder shows as a banner over any screen while the app is open, which
 never takes focus. Hold OK watches its channel, Back dismisses it, and it
 hides itself after 15 s.
 
-When player controls are hidden, Up/Down changes channel, Left opens Channels,
-and OK shows controls. Dedicated Channel Up/Down keys also work while controls
-or the Channels and Quality panels are visible. Menu opens Quality. The
-remote's Last goes back to the channel watched before, Record offers to
-record what is on (to people who may record; in the guide it opens the
-programme's menu), and Guide opens the full guide, as it opens Live TV from
-any other screen. In the file player, Next and Previous play the next and
+When player controls are hidden, ▲ and CH− open On now on the channel before
+the one playing and ▼ and CH+ on the one after (the channel keys and Page Up
+and Down do the same with the controls showing), so nothing tunes until OK
+picks a channel there. ◀ opens On now, which opens on Last channel when there
+is one; ▶ and the Guide button open the guide over the picture, which keeps
+playing in its top-right corner (focus opens on what that channel has on; OK
+there changes channel and goes full screen, Back gives the full picture
+back); OK shows controls. Menu opens Quality. The remote's Last goes back to
+the channel watched before, Record offers to record what is on (to people
+who may record; in the guide it opens the programme's menu), and Guide opens
+the guide over the picture, as it opens Live TV from any other screen. In the file player, Next and Previous play the next and
 the previous episode, and Episodes, before Audio, lists the season's
-episodes (android-tv/TvPlayerEpisodes). Back closes a panel, then hides the
-controls, then leaves; Stop releases the tuner and leaves immediately. Pausing
+episodes (android-tv/TvPlayerEpisodes). In the live player Back closes a
+panel or the guide, then hides the controls, then goes where the player was
+opened from: the Live TV guide, with the channel still playing in its corner,
+or Home or Search, which stops it. During a change Back stays on the channel
+being left, and a change that fails offers Back to that channel first, then
+On now, then Try again. In the file player Back closes a panel, then hides
+the controls, then leaves. Stop releases the tuner and leaves immediately. Pausing
 shows the controls. There is no file seek bar or next-episode action.
 
 Go to channel offers an on-screen keypad. A numeric remote opens it with the

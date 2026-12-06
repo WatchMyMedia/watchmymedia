@@ -17,6 +17,7 @@ import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.ClientInfo
 import media.watchmy.client.model.LiveChannel
 import media.watchmy.client.model.LiveCapabilities
+import media.watchmy.client.model.LiveChange
 import media.watchmy.client.model.LiveMeasurement
 import media.watchmy.client.model.LiveOutputDirective
 import media.watchmy.client.model.LivePlaybackState
@@ -28,6 +29,8 @@ import media.watchmy.client.model.LiveTarget
 import media.watchmy.client.model.MediaToken
 import media.watchmy.client.model.PlayerStatus
 import media.watchmy.client.model.StreamQuality
+import media.watchmy.client.model.changeFailed
+import media.watchmy.client.model.changing
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -723,6 +726,228 @@ class LivePlaybackTest {
         h.close()
     }
 
+
+    @Test fun `from the change's level a channel change is one start naming the channel left, which plays on until the new one plays`() = runTest {
+        val h = harness()
+        h.gateway.changes = true
+        h.controller.start(ONE)
+        runCurrent()
+        h.gateway.initialState = LiveSessionState.Starting
+        h.controller.start(TWO)
+        runCurrent()
+        assertEquals(listOf("start one", "change two for one", "start two"), h.gateway.events)
+        val state = h.controller.state.value
+        assertEquals(TWO, state.target)
+        assertEquals(LiveChange(ONE.channel, moving = true), state.change)
+        assertTrue(state.changing)
+        assertEquals("the old picture is still the only one loaded, and still playing", 1, h.media.loads.size)
+        assertEquals(PlayerPhase.Ready, h.media.phase)
+        h.gateway.nextReply = h.gateway.view().copy(state = LiveSessionState.Playing)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(PlayerStatus.Playing, h.controller.state.value.status)
+        assertEquals(listOf("1.1 · First", "2.1 · Second"), h.media.loads.map { it.title })
+        assertNull("the change is over once the new channel plays", h.controller.state.value.change)
+        assertFalse("the server ends the old one once the new one is read", "stop one" in h.gateway.events)
+        h.close()
+    }
+
+    @Test fun `a server with no room for both ends the old channel first, and its last frame stays`() = runTest {
+        val h = harness()
+        h.gateway.changes = true
+        h.gateway.keepsReplaced = false
+        h.controller.start(ONE)
+        runCurrent()
+        h.gateway.initialState = LiveSessionState.Starting
+        h.controller.start(TWO)
+        runCurrent()
+        assertEquals(listOf("start one", "change two for one", "end one", "start two"), h.gateway.events)
+        assertEquals(LiveChange(ONE.channel, moving = false), h.controller.state.value.change)
+        assertEquals("the old stream stops, keeping its last frame", PlayerPhase.Idle, h.media.phase)
+        assertEquals(1, h.gateway.maximumTuners)
+        h.close()
+    }
+
+    @Test fun `below the change's level a channel change stops the old channel first`() = runTest {
+        val h = harness()
+        h.controller.start(ONE)
+        runCurrent()
+        h.gateway.initialState = LiveSessionState.Starting
+        h.controller.start(TWO)
+        runCurrent()
+        assertEquals(listOf("start one", "stop one", "start two"), h.gateway.events)
+        assertEquals(LiveChange(ONE.channel, moving = false), h.controller.state.value.change)
+        assertTrue(h.controller.state.value.changing)
+        assertEquals(PlayerPhase.Idle, h.media.phase)
+        h.gateway.nextReply = h.gateway.view().copy(state = LiveSessionState.Playing)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertNull(h.controller.state.value.change)
+        h.close()
+    }
+
+    @Test fun `a first channel is no change`() = runTest {
+        val h = harness()
+        h.gateway.initialState = LiveSessionState.Starting
+        h.controller.start(ONE)
+        runCurrent()
+        assertNull(h.controller.state.value.change)
+        assertFalse(h.controller.state.value.changing)
+        h.close()
+    }
+
+    @Test fun `picking the channel already playing changes nothing`() = runTest {
+        val h = harness()
+        h.gateway.changes = true
+        h.controller.start(ONE)
+        runCurrent()
+        h.controller.start(LiveTarget(ONE.channel.copy(name = "First, renamed")))
+        runCurrent()
+        assertEquals(listOf("start one"), h.gateway.events)
+        assertEquals(PlayerStatus.Playing, h.controller.state.value.status)
+        h.close()
+    }
+
+    @Test fun `Stay during a change shows the old channel again at once and ends the new one`() = runTest {
+        val h = harness()
+        h.gateway.changes = true
+        h.controller.start(ONE)
+        runCurrent()
+        val one = h.controller.state.value.session!!
+        h.gateway.initialState = LiveSessionState.Starting
+        h.controller.start(TWO)
+        runCurrent()
+        h.controller.stay()
+        assertEquals("at once, before the server answers", ONE, h.controller.state.value.target)
+        runCurrent()
+        val state = h.controller.state.value
+        assertEquals(PlayerStatus.Playing, state.status)
+        assertEquals(one.id, state.session?.id)
+        assertNull(state.change)
+        assertEquals(listOf("start one", "change two for one", "start two", "stop two"), h.gateway.events)
+        assertEquals("nothing loaded again", 1, h.media.loads.size)
+        advanceTimeBy(10_500)
+        runCurrent()
+        assertEquals("heartbeats go to the channel stayed on", one.id, h.gateway.beats.last().id)
+        h.close()
+    }
+
+    @Test fun `a refused change keeps the old channel playing and offers it first`() = runTest {
+        val h = harness()
+        h.gateway.changes = true
+        h.controller.start(ONE)
+        runCurrent()
+        val one = h.controller.state.value.session!!
+        h.gateway.beforeStart = { if (it.target == TWO) throw ApiException(409, "tuners_busy") }
+        h.controller.start(TWO)
+        runCurrent()
+        val state = h.controller.state.value
+        assertEquals(PlayerStatus.Error, state.status)
+        assertEquals(LiveChange(ONE.channel, moving = true, failed = true), state.changeFailed)
+        assertEquals(PlayerPhase.Ready, h.media.phase)
+        assertFalse("stop one" in h.gateway.events)
+        val asked = h.gateway.requests.size
+        h.controller.stay()
+        runCurrent()
+        assertEquals(PlayerStatus.Playing, h.controller.state.value.status)
+        assertEquals(one.id, h.controller.state.value.session?.id)
+        assertEquals(ONE, h.controller.state.value.target)
+        assertEquals("no tune: it was still playing", asked, h.gateway.requests.size)
+        assertEquals(1, h.media.loads.size)
+        h.close()
+    }
+
+    @Test fun `a failed change whose old channel was ended offers it again as a tune`() = runTest {
+        val h = harness()
+        h.gateway.changes = true
+        h.gateway.keepsReplaced = false
+        h.controller.start(ONE)
+        runCurrent()
+        h.gateway.beforeStart = { if (it.target == TWO) throw ApiException(409, "tuners_busy") }
+        h.controller.start(TWO)
+        runCurrent()
+        assertEquals(LiveChange(ONE.channel, moving = false, failed = true), h.controller.state.value.changeFailed)
+        h.controller.stay()
+        runCurrent()
+        assertEquals(ONE, h.gateway.requests.last().target)
+        assertEquals(PlayerStatus.Playing, h.controller.state.value.status)
+        assertEquals(ONE, h.controller.state.value.target)
+        assertNull(h.controller.state.value.change)
+        h.close()
+    }
+
+    @Test fun `a second pick during a change keeps the first picture and ends only the channel tuning`() = runTest {
+        val h = harness()
+        h.gateway.changes = true
+        h.controller.start(ONE)
+        runCurrent()
+        h.gateway.initialState = LiveSessionState.Starting
+        h.controller.start(TWO)
+        runCurrent()
+        h.controller.start(THREE)
+        runCurrent()
+        assertEquals(listOf("start one", "change two for one", "start two", "change three for two", "end two", "start three"), h.gateway.events)
+        assertEquals(LiveChange(ONE.channel, moving = true), h.controller.state.value.change)
+        assertEquals(PlayerPhase.Ready, h.media.phase)
+        assertEquals(setOf("one", "three"), h.gateway.allocated.values.map { it.channel.id }.toSet())
+        h.close()
+    }
+
+    @Test fun `stopping during a change ends both channels`() = runTest {
+        val h = harness()
+        h.gateway.changes = true
+        h.controller.start(ONE)
+        runCurrent()
+        h.gateway.initialState = LiveSessionState.Starting
+        h.controller.start(TWO)
+        runCurrent()
+        h.controller.stop()
+        runCurrent()
+        assertTrue(h.gateway.allocated.isEmpty())
+        assertEquals(PlayerStatus.Ended, h.controller.state.value.status)
+        assertNull("a stop is no failed change", h.controller.state.value.change)
+        assertEquals(PlayerPhase.Idle, h.media.phase)
+        h.close()
+    }
+
+    @Test fun `a change that never tunes lets the new channel go and keeps the old one playing`() = runTest {
+        val h = harness()
+        h.gateway.changes = true
+        h.controller.start(ONE)
+        runCurrent()
+        h.gateway.initialState = LiveSessionState.Starting
+        h.controller.start(TWO)
+        runCurrent()
+        advanceTimeBy(35_000)
+        runCurrent()
+        val state = h.controller.state.value
+        assertEquals(PlayerStatus.Error, state.status)
+        assertTrue(state.error!!.contains("Tuning took too long"))
+        assertEquals(LiveChange(ONE.channel, moving = true, failed = true), state.changeFailed)
+        assertEquals(listOf("one"), h.gateway.allocated.values.map { it.channel.id })
+        assertEquals(PlayerPhase.Ready, h.media.phase)
+        h.close()
+    }
+
+    @Test fun `a lost change reply is settled with its request ID and keeps the old channel`() = runTest {
+        val h = harness()
+        h.gateway.changes = true
+        h.controller.start(ONE)
+        runCurrent()
+        h.gateway.initialState = LiveSessionState.Starting
+        h.gateway.loseStartReply = true
+        h.controller.start(TWO)
+        runCurrent()
+        assertEquals(PlayerStatus.Error, h.controller.state.value.status)
+        assertEquals(LiveChange(ONE.channel, moving = true, failed = true), h.controller.state.value.changeFailed)
+        h.controller.stay()
+        runCurrent()
+        assertEquals("the lost start is asked again by its own key, then stopped", listOf("request-2", "request-2"), h.gateway.requests.drop(1).map { it.id })
+        assertEquals(listOf("one"), h.gateway.allocated.values.map { it.channel.id })
+        assertEquals(PlayerStatus.Playing, h.controller.state.value.status)
+        h.close()
+    }
+
     private inner class Harness(val controller: RealLivePlaybackController, val gateway: Gateway, val media: FakeMediaPlayer,
         val preferences: FakePreferences, val visibility: FakeVisibility) {
         fun close() { controller.release() }
@@ -750,7 +975,40 @@ class LivePlaybackTest {
         val tokenReads get() = tokens
         override suspend fun liveCapabilities(): LiveCapabilities {
             capabilityReads++
-            return LiveCapabilities(automatic = automatic, statusWaits = statusWaits)
+            return LiveCapabilities(automatic = automatic, statusWaits = statusWaits, changes = changes)
+        }
+        /** A level-42 server: a change is one start that names the session left. */
+        var changes = false
+        /** Whether it has a tuner and a conversion free to keep the session left playing. */
+        var keepsReplaced = true
+        /** Each kept session's id, by the session replacing it. */
+        private val replacedBy = mutableMapOf<String, String>()
+        override suspend fun change(target: LiveTarget, quality: StreamQuality, requestId: String, client: ClientInfo, profile: PlaybackProfile, replaces: String): LiveSession {
+            events += "change ${target.channel.id} for ${allocated[replaces]?.channel?.id ?: replaces}"
+            // A retry of a request already started answers as before and ends nothing.
+            if (requestId in byRequest) return start(target, quality, requestId, client)
+            run {
+                // As the server does: of the session named and the one it replaces, keep the one on screen if it plays; end the rest.
+                val named = allocated[replaces]
+                var keep = named?.let { n -> replacedBy[n.id]?.let(allocated::get)?.takeIf { it.state == LiveSessionState.Playing } ?: n }
+                val leave = listOfNotNull(named?.takeIf { it != keep }).toMutableList()
+                if (keep != null && (keep.state != LiveSessionState.Playing || !keepsReplaced)) {
+                    leave += keep
+                    keep = null
+                }
+                leave.forEach { allocated.remove(it.id)?.let { s -> events += "end ${s.channel.id}" } }
+                val lose = loseStartReply
+                loseStartReply = false
+                val started = start(target, quality, requestId, client)
+                if (keep != null) {
+                    val replacing = started.copy(replacing = keep.id)
+                    replacedBy[started.id] = keep.id
+                    byRequest[requestId] = replacing
+                    allocated[started.id] = replacing
+                }
+                if (lose) throw lostReplyError
+            }
+            return byRequest.getValue(requestId)
         }
         /** A level-28 server: status reads wait while the session starts, until [played] or their time is up. */
         var statusWaits = false

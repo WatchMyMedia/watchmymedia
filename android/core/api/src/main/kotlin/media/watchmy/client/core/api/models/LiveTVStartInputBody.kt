@@ -43,6 +43,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param initialThroughputBps A fresh measured link estimate for the first live output; zero starts at the usual 1080p cap.
  * @param profile
  * @param quality Fixed output cap; defaults to 1080p. API-level-26 clients may opt into auto with a live profile and autoRecovery.
+ * @param replaces API level 42: the ID of this sign-in's session being left, to change channel in one request instead of stopping it first. When a tuner and a conversion are free the old session plays on until the player reads the new one (the reply's replacing names it); otherwise it ends before the new one starts. Someone else's session, or one that has ended, is ignored. Older servers ignore the field: below API level 42, stop the old session before starting.
  */
 @Serializable
 
@@ -75,7 +76,11 @@ data class LiveTVStartInputBody (
 
     /* Fixed output cap; defaults to 1080p. API-level-26 clients may opt into auto with a live profile and autoRecovery. */
     @SerialName(value = "quality")
-    val quality: LiveTVStartInputBody.Quality? = null
+    val quality: LiveTVStartInputBody.Quality? = null,
+
+    /* API level 42: the ID of this sign-in's session being left, to change channel in one request instead of stopping it first. When a tuner and a conversion are free the old session plays on until the player reads the new one (the reply's replacing names it); otherwise it ends before the new one starts. Someone else's session, or one that has ended, is ignored. Older servers ignore the field: below API level 42, stop the old session before starting. */
+    @SerialName(value = "replaces")
+    val replaces: kotlin.String? = null
 
 ) {
 

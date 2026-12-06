@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.focused
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -156,6 +157,7 @@ internal fun TvGuideRow(
     favourite: Boolean,
     reminded: Set<String>,
     modifier: Modifier = Modifier,
+    watching: Boolean = false,
 ) {
     val channel = row.channel
     // Read when a key arrives or focus lands, not when the row composes.
@@ -169,7 +171,7 @@ internal fun TvGuideRow(
         }
     }
     Row(modifier.fillMaxWidth().height(RowHeight), verticalAlignment = Alignment.CenterVertically) {
-        ChannelCell(channel, favourite, Modifier.width(ChannelColumn))
+        ChannelCell(channel, favourite, Modifier.width(ChannelColumn), watching = watching)
         Box(Modifier.width(ChannelGap))
         if (!row.listings || !channel.available) {
             // A channel without listings is one cell across the window: OK watches it.
@@ -241,6 +243,7 @@ internal fun TvGuideRow(
                         onLongClick = menu,
                         reminded = programme.id in reminded,
                         modifier = focusing,
+                        watching = watching && programme.airingAt(now),
                     )
                 }
             }
@@ -253,9 +256,9 @@ internal fun TvGuideRow(
     }
 }
 
-/** The channel's number, its name and a gold star for a favourite. */
+/** The channel's number, its name, a gold star for a favourite and the gold playing mark on the channel being watched. */
 @Composable
-private fun ChannelCell(channel: LiveChannel, favourite: Boolean, modifier: Modifier = Modifier) {
+private fun ChannelCell(channel: LiveChannel, favourite: Boolean, modifier: Modifier = Modifier, watching: Boolean = false) {
     Row(modifier.fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             channel.number,
@@ -266,6 +269,7 @@ private fun ChannelCell(channel: LiveChannel, favourite: Boolean, modifier: Modi
         )
         Text(channel.name, style = TvType.Caption.copy(fontWeight = FontWeight.SemiBold), color = TvPalette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (favourite) Icon(WmmIcons.FavouriteOn, contentDescription = "Favourite", tint = WmmColors.Accent, modifier = Modifier.size(24.dp))
+        if (watching) PlayingMark(Modifier.semantics { contentDescription = "Watching" })
     }
 }
 
@@ -300,6 +304,7 @@ private fun TvGuideCell(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     reminded: Boolean = false,
+    watching: Boolean = false,
 ) {
     val airing = programme.airingAt(now)
     // A cell reads as one thing; its focus state stays in the semantics it clears, so TalkBack (and the focus tests) see it.
@@ -308,7 +313,7 @@ private fun TvGuideCell(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier.onFocusChanged { isFocused = it.isFocused }.clearAndSetSemantics {
-            contentDescription = programme.spokenName(format) + (if (reminded) ", reminder set" else "") + programme.recordingSpoken()
+            contentDescription = programme.spokenName(format) + (if (watching) ", watching" else "") + (if (reminded) ", reminder set" else "") + programme.recordingSpoken()
             focused = isFocused
         },
         cornerRadius = 12.dp, focusedScale = FocusGrowth.NONE, ringOffset = 3.dp,
@@ -337,6 +342,7 @@ private fun TvGuideCell(
                 val (line, warn) = when {
                     mark?.glyph == RecordingGlyph.Clash -> "Won’t record" to true
                     !airing && (mark?.glyph == RecordingGlyph.Dot || mark?.glyph == RecordingGlyph.Ringed) -> "Will record" to false
+                    watching -> "Watching · ${media.watchmy.client.model.liveMinutesLeft(now, programme.endMs)}" to false
                     else -> programme.cellLine(now, format) to false
                 }
                 Text(line, style = TvType.Caption, color = if (warn) WmmColors.Warn else TvPalette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)

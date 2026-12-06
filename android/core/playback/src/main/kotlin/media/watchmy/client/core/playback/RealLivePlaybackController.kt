@@ -27,6 +27,7 @@ import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.ClientInfo
 import media.watchmy.client.model.LIVE_QUALITIES
 import media.watchmy.client.model.LiveCapabilities
+import media.watchmy.client.model.LiveChange
 import media.watchmy.client.model.LivePlaybackController
 import media.watchmy.client.model.LivePlaybackGateway
 import media.watchmy.client.model.takeoverDue
@@ -56,6 +57,16 @@ import media.watchmy.client.model.liveTVError
  * changes: cancelling a POST can hide an allocated tuner. Generation checks
  * keep its response off screen and the same lane cleans it up. A lost reply
  * is resolved with its original idempotency key before any new allocation.
+ *
+ * A change of channel keeps the old picture on screen until the new channel
+ * plays ([LivePlayerState.change]). Where the server can
+ * ([LiveCapabilities.changes]) the change is one start naming the session
+ * being left, and the server keeps that one playing while the new one tunes
+ * when it has a tuner and a conversion free ([LiveSession.replacing]): the
+ * player keeps reading it ([kept]) until the new one plays, and the server
+ * ends it once the player reads the new one. Otherwise the old session is
+ * stopped first and its last frame stays. [stay] goes back to the old channel,
+ * during the change or after it failed.
  */
 class RealLivePlaybackController(
     gateway: LivePlaybackGateway,
@@ -98,6 +109,16 @@ class RealLivePlaybackController(
     private var loadedSession: String? = null
     private var loadedUrl: String? = null
 
+    /**
+     * The session a change is leaving while the server keeps it playing: the
+     * player still shows it, and nothing is loaded for the new one yet. The
+     * server ends it once the player reads the new one; [end] stops it.
+     */
+    private var kept: LiveSession? = null
+    private var keptUrl: String? = null
+    /** A kept session the server ended for a change after all (it had no room), which [stay] must tune again. */
+    private var endedForChange: String? = null
+
     /** Automatic's output switches; what a failed one goes back to is the URL before it. */
     private val switch = OutputSwitch<String>(keepFallbackUntilReported = false)
     private var pollJob: Job? = null
@@ -139,7 +160,13 @@ class RealLivePlaybackController(
             end("Live TV stopped because the server or signed-in account changed.")
             return
         }
-        if (selected == target && state.value.status in listOf(PlayerStatus.Loading, PlayerStatus.Playing, PlayerStatus.Paused, PlayerStatus.Buffering)) return
+        if (selected?.channel?.id == target.channel.id && state.value.status in listOf(PlayerStatus.Loading, PlayerStatus.Playing, PlayerStatus.Paused, PlayerStatus.Buffering)) return
+        val before = state.value
+        // The channel being left: the one a change under way is leaving, or the one whose picture is up.
+        val from = before.change?.from
+            ?: before.target?.channel?.takeIf { firstReady && before.status in listOf(PlayerStatus.Playing, PlayerStatus.Paused, PlayerStatus.Buffering) }
+        // Where the server keeps the old channel playing through a change, its picture keeps moving until the new one plays.
+        val overlap = kept != null || capabilities?.changes == true && owned != null && loadedSession == owned?.id && owned?.state == LiveSessionState.Playing
         selected = target
         if (!choice.picked) quality = choice.current().forLiveTV()
         noteUserInput()
@@ -151,8 +178,16 @@ class RealLivePlaybackController(
         takeover = null
         switch.reset()
         val currentGeneration = ++generation
-        detachMedia()
-        mutableState.value = LivePlayerState(target = target, quality = quality, automaticAvailable = state.value.automaticAvailable)
+        if (overlap) {
+            if (kept == null) {
+                kept = owned
+                keptUrl = loadedUrl
+            }
+            loadedSession = null
+            loadedUrl = null
+        } else detachMedia()
+        val change = from?.takeIf { it.id != target.channel.id }?.let { LiveChange(it, moving = overlap) }
+        mutableState.value = LivePlayerState(target = target, quality = quality, automaticAvailable = before.automaticAvailable, change = change)
         ensurePlayer()
         startTicker()
         val nextId = requestId()
@@ -166,12 +201,27 @@ class RealLivePlaybackController(
                     quality = chosen
                     mutableState.update { it.copy(quality = chosen, automaticAvailable = capabilities.automatic) }
                     val requested = PendingStart(target, chosen, nextId, profile())
-                    // An ambiguous retry of the same channel reuses its request ID.
-                    val pending = unresolved
-                    if (pending?.target != target || pending.quality != chosen) releaseOwned()
+                    // A change is one start naming the session being left, where the server can.
+                    val leaving = owned?.takeIf { capabilities.changes && unresolved == null }
+                    if (leaving == null) {
+                        // The old session is stopped first, so its picture can't stay.
+                        dropKept()
+                        // An ambiguous retry of the same channel reuses its request ID.
+                        val pending = unresolved
+                        if (pending?.target != target || pending.quality != chosen) releaseOwned()
+                    }
                     if (!current(currentGeneration)) return@withLock
-                    val session = allocate(unresolved ?: requested)
-                    if (!current(currentGeneration)) {
+                    val keeping = kept?.id
+                    val session = if (leaving != null) allocateChange(requested, leaving) else allocate(unresolved ?: requested)
+                    if (leaving != null) {
+                        // The server had no room to keep the old channel and ended it first: its picture is the last frame.
+                        if (keeping != null && session.replacing != keeping) {
+                            endedForChange = keeping
+                            dropKept()
+                        }
+                        // A later pick replaces this session in turn, Stay and a stop end it: each runs next in the lane.
+                        if (!current(currentGeneration)) return@withLock
+                    } else if (!current(currentGeneration)) {
                         releaseOwned()
                         return@withLock
                     }
@@ -181,7 +231,15 @@ class RealLivePlaybackController(
                 } catch (e: Exception) {
                     if (current(currentGeneration)) {
                         fail(message(e), reasonOf(e))
-                        if (owned != null) runCatching { releaseOwned() }
+                        val keep = kept
+                        if (keep == null) {
+                            if (owned != null) runCatching { releaseOwned() }
+                        } else {
+                            // A refused change leaves the session it named as it was: never stop the one still on screen.
+                            // A lost reply is settled by whatever comes next, which resolves it with its request ID.
+                            if (owned != null && owned?.id != keep.id && unresolved == null) runCatching { releaseOwned() }
+                            settleChange(keep)
+                        }
                     }
                 }
             }
@@ -267,6 +325,57 @@ class RealLivePlaybackController(
         start(target)
     }
 
+    override fun stay() {
+        if (released) return
+        val before = state.value
+        val change = before.change ?: return
+        if (!change.failed && before.status !in listOf(PlayerStatus.Loading, PlayerStatus.Buffering)) return
+        noteUserInput()
+        val keep = kept
+        if (keep == null || keep.channel.id != change.from.id) {
+            // Its picture is a last frame: tune it again.
+            selected = null
+            start(LiveTarget(change.from))
+            return
+        }
+        // Still playing: show it again at once, and end the one that was tuning.
+        val currentGeneration = ++generation
+        selected = LiveTarget(keep.channel)
+        kept = null
+        loadedSession = keep.id
+        loadedUrl = keptUrl
+        keptUrl = null
+        firstReady = true
+        switch.reset()
+        mutableState.value = LivePlayerState(
+            target = LiveTarget(change.from), status = PlayerStatus.Buffering, session = keep,
+            quality = keep.quality, automaticAvailable = before.automaticAvailable,
+        )
+        media?.play()
+        ensurePlayer()
+        startTicker()
+        scope.launch {
+            lane.withLock {
+                val tuning = owned?.takeIf { it.id != keep.id }
+                if (unresolved != null) {
+                    // A start whose reply was lost: settle it with its own request ID, then stop it.
+                    owned = null
+                    runCatching { releaseOwned() }
+                } else if (tuning != null) runCatching { withContext(io) { gateway.stop(tuning.id) } }
+                owned = keep
+                if (endedForChange == keep.id) {
+                    // The server ended it for the change after all: tune it again.
+                    endedForChange = null
+                    owned = null
+                    if (current(currentGeneration)) {
+                        selected = null
+                        start(LiveTarget(change.from))
+                    }
+                } else if (current(currentGeneration)) refresh()
+            }
+        }
+    }
+
     override fun stop() { if (!released) end(null) }
 
     override suspend fun stopAndRelease() {
@@ -332,9 +441,56 @@ class RealLivePlaybackController(
         }
     }
 
+    /** A change in one request, leaving [leaving]; on success the new session is [owned], and [leaving] is the server's to end. */
+    private suspend fun allocateChange(request: PendingStart, leaving: LiveSession): LiveSession {
+        try {
+            val session = withContext(io) { gateway.change(request.target, request.quality, request.id, client, request.profile, leaving.id) }
+            unresolved = null
+            owned = session
+            return session
+        } catch (e: Exception) {
+            val status = (e as? ApiException)?.status
+            if (status == null || status !in 400..499 || status == 408) unresolved = request
+            throw e
+        }
+    }
+
+    /**
+     * The new channel of a change failed and was let go: the one being left
+     * ([keep]) plays on if the server kept it, and is owned again for Back to it
+     * or the next change; otherwise its picture is the last frame. Called only in [lane].
+     */
+    private suspend fun settleChange(keep: LiveSession) {
+        val alive = try {
+            withContext(io) { gateway.status(keep.id) }.state == LiveSessionState.Playing
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        // Stayed, picked again or stopped meanwhile.
+        if (kept?.id != keep.id) return
+        if (alive) owned = keep else {
+            if (owned?.id == keep.id) owned = null
+            dropKept()
+        }
+    }
+
+    /** The session a change was leaving won't play on: its picture stays as the last frame. */
+    private fun dropKept() {
+        kept ?: return
+        kept = null
+        keptUrl = null
+        if (loadedSession == null) media?.stop()
+        mutableState.update { s -> s.copy(change = s.change?.copy(moving = false)) }
+    }
+
     /** Called only in [lane]. A failed stop retains ownership and blocks new starts. */
     private suspend fun releaseOwned() {
+        val before = owned
         if (unresolved != null && gateway.isCurrent) allocate(unresolved!!)
+        // A change whose reply was lost resolves to its new session: the one it named goes too.
+        if (before != null && before.id != owned?.id) withContext(io) { gateway.stop(before.id) }
         val session = owned ?: return
         withContext(io) { gateway.stop(session.id) }
         owned = null
@@ -346,11 +502,20 @@ class RealLivePlaybackController(
         paused = false
         pauseAt = null
         switch.reset()
+        val keep = kept
+        kept = null
+        keptUrl = null
         detachMedia()
         host.stopTicker()
-        mutableState.update { it.copy(status = PlayerStatus.Ended, session = null, askStillWatching = false, error = reason, reason = code, takeoverRecording = null) }
+        mutableState.update { it.copy(
+            status = PlayerStatus.Ended, session = null, askStillWatching = false, error = reason, reason = code, takeoverRecording = null,
+            // A change that couldn't finish still offers the channel it left, now as a tune.
+            change = if (reason != null) it.change?.copy(failed = true, moving = false) else null,
+        ) }
         releaseJob = scope.launch {
             lane.withLock {
+                // The session a change was leaving goes too, unless it is the one owned again.
+                if (keep != null && keep.id != owned?.id) runCatching { withContext(io) { gateway.stop(keep.id) } }
                 try { releaseOwned() } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     if (!released && currentGeneration == generation) {
@@ -363,9 +528,16 @@ class RealLivePlaybackController(
 
     private fun fail(error: String, reason: String? = null, takeoverRecording: PlayRequest? = null) {
         switch.reset()
-        detachMedia()
+        // The channel a change is leaving keeps playing under the message, if the server kept it.
+        if (kept == null) detachMedia() else {
+            loadedSession = null
+            loadedUrl = null
+        }
         host.stopTicker()
-        mutableState.update { it.copy(status = PlayerStatus.Error, session = null, askStillWatching = false, error = error, reason = reason, takeoverRecording = takeoverRecording) }
+        mutableState.update { it.copy(
+            status = PlayerStatus.Error, session = null, askStillWatching = false, error = error, reason = reason, takeoverRecording = takeoverRecording,
+            change = it.change?.copy(failed = true, moving = kept != null),
+        ) }
     }
 
     private suspend fun accept(session: LiveSession, currentGeneration: Long) {
@@ -378,6 +550,7 @@ class RealLivePlaybackController(
             fail(liveTVError(session.reason), session.reason, recording)
             // Stopping/unknown may still own resources. DELETE joins cleanup.
             releaseOwned()
+            kept?.let { settleChange(it) }
             return
         }
         mutableState.update { it.copy(session = session, error = null) }
@@ -387,6 +560,9 @@ class RealLivePlaybackController(
             if (!current(currentGeneration)) return
             loadedSession = session.id
             loadedUrl = url
+            // The new channel replaces the one a change was leaving: the server ends that one once this one is read.
+            kept = null
+            keptUrl = null
             host.load(liveSource(session, url))
         }
         if (session.state == LiveSessionState.Playing && session.automatic && !paused) prepareOutput(session)
@@ -561,6 +737,7 @@ class RealLivePlaybackController(
         // Stop media immediately so requests cannot indefinitely renew
         // a tuner while the control connection is broken.
         runCatching { releaseOwned() }
+        kept?.let { settleChange(it) }
     }
 
     /** Automatic's measurement for a heartbeat, as [measure] takes it for files too. Main thread only, as the player is. */
@@ -584,7 +761,19 @@ class RealLivePlaybackController(
         // The server can have segments ready while this device is still
         // waiting for its first playable media. Bound both halves of startup.
         if (!firstReady && now - tuningAt >= TUNE_TIMEOUT_MS) {
-            end("Tuning took too long. Try again, or choose another channel.")
+            val keep = kept
+            if (keep == null) end("Tuning took too long. Try again, or choose another channel.") else {
+                // The channel being left may still play: let the new one go and offer it.
+                val currentGeneration = ++generation
+                fail("Tuning took too long. Try again, or choose another channel.")
+                scope.launch {
+                    lane.withLock {
+                        if (generation != currentGeneration) return@withLock
+                        if (owned?.id != keep.id) runCatching { releaseOwned() }
+                        settleChange(keep)
+                    }
+                }
+            }
             return
         }
         if (loadedSession != null && p != null) {
@@ -603,6 +792,8 @@ class RealLivePlaybackController(
         if (paused && remaining == 0) { end(liveTVError("pause_expired"), "pause_expired"); return }
         val status = when {
             session.state == LiveSessionState.Starting -> PlayerStatus.Loading
+            // The picture is still the channel a change is leaving.
+            loadedSession == null && kept != null -> PlayerStatus.Loading
             paused -> PlayerStatus.Paused
             p?.phase == PlayerPhase.Ready -> PlayerStatus.Playing
             else -> PlayerStatus.Buffering
@@ -616,6 +807,8 @@ class RealLivePlaybackController(
             session = session.copy(pauseRemainingSeconds = remaining),
             atLiveEdge = !paused && (p?.liveOffsetMs ?: 0) <= LIVE_EDGE_TOLERANCE_MS,
             askStillWatching = idle >= STILL_WATCHING_MS,
+            // The new channel's picture is up: the change is over.
+            change = it.change.takeIf { status == PlayerStatus.Loading || status == PlayerStatus.Buffering && !firstReady },
         ) }
     }
 
@@ -632,8 +825,14 @@ class RealLivePlaybackController(
         override fun onChanged() = refresh()
 
         override fun onError(failure: PlayerFailure) {
+            if (released) return
+            // The channel a change is leaving stopped before the new one played: keep its last frame and tune on.
+            if (kept != null && loadedSession == null) {
+                dropKept()
+                return
+            }
             val session = state.value.session
-            if (session == null || released) return
+            if (session == null) return
             if (switch.pending != null) { rejectOutput(session); return }
             if (failure.kind == PlayerFailure.Kind.BehindLiveWindow && behindWindowRecoveries++ < 2) {
                 media?.seekToLiveEdge()
