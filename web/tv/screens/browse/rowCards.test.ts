@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { airedDay, cardPanel, panelHint } from './cardPanel'
 import { moreToWatch, spacedCode } from '../../../src/lib/moreToWatch'
-import { channelCard, continueCard, holdHint, holdWords, itemActions, posterLine, rowCards, rowHeading, rowVariant, seeAllRoute, stripCard, timeLeft, type RowContext } from './rowCards'
+import { channelCard, continueCard, holdHint, holdWords, itemActions, itemImage, posterLine, rowCards, rowHeading, rowVariant, seeAllRoute, stripCard, timeLeft, type RowContext } from './rowCards'
+import { headingLine, rowCategory } from './homePages'
 import { channel, episode, item, libraries, resume, row } from './testData'
 
 const NOW = Date.UTC(2026, 10, 19, 20, 30)
@@ -256,5 +257,80 @@ describe('More to watch’s cards', () => {
   it('says which channel when there are no listings, and gives Live TV none without a channel', () => {
     expect(cards({ listings: false })[1]).toMatchObject({ title: 'KBAY', subtitle: '7.1 · Watch live', badges: [{ label: 'Live TV', dot: true }] })
     expect(cards({ channels: [] }).map((c) => c.key)).not.toContain('live')
+  })
+})
+
+describe('rows of titles as posters or wide cards (API level 41)', () => {
+  // When a title was added is worded from the real clock.
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString()
+  const glass = item({ id: 4, title: 'Glass Orchard', year: 1986, runtimeMin: 107, releaseDate: '2026-10-17', addedAt: yesterday, posterPath: '/p.jpg', backdropPath: '/b.jpg' })
+  const lines = (r: Parameters<typeof rowCards>[0]) => rowCards(r, ctx()).map((c) => c.subtitle)
+
+  it('words a wide card as a poster in its row would, with the release date only in Recently released', () => {
+    const added = { id: 'recentlyAddedMovies', title: 'Movies · Recently added', items: [glass] }
+    expect(lines(row({ ...added, style: 'wide' }))).toEqual(lines(row({ ...added, style: 'poster' })))
+    expect(lines(row({ ...added, style: 'wide' }))).toEqual(['added yesterday'])
+    expect(lines(row({ id: 'list:3', listId: 3, title: 'Best of the 1980s', style: 'wide', items: [glass] }))).toEqual(['1986'])
+    const [released] = lines(row({ id: 'recentlyReleased', title: 'Movies · Recently released', style: 'poster', items: [glass] }))
+    expect(released).toMatch(/Oct 17, 2026/)
+    expect(lines(row({ id: 'recentlyReleased', title: 'Movies · Recently released', style: 'wide', items: [glass] }))).toEqual([released])
+    // A show's wide card in Recently added says what arrived, as its poster does.
+    const show = item({ kind: 'show', id: 7, title: 'Harbor Lights', subtitle: 'S03E07', episodeId: 70, seasonNumber: 3, addedAt: yesterday })
+    expect(lines(row({ id: 'recentlyAddedShows', style: 'wide', items: [show] }))).toEqual(['S03 E07 · added yesterday'])
+  })
+
+  it('puts a title with no backdrop on a wide card as its poster, never cropped, and the placeholder without either', () => {
+    expect(itemImage(true, glass)).toEqual({ path: '/b.jpg', size: 'w780' })
+    expect(itemImage(true, { posterPath: '/p.jpg' })).toEqual({ path: '/p.jpg', size: 'w342', fit: 'poster' })
+    expect(itemImage(true, {})).toBeUndefined()
+    expect(itemImage(false, glass)).toEqual({ path: '/p.jpg', size: 'w342' })
+    expect(itemImage(false, { backdropPath: '/b.jpg' })).toBeUndefined()
+    const [card] = rowCards(row({ id: 'list:3', listId: 3, style: 'wide', items: [item({ posterPath: '/p.jpg' })] }), ctx())
+    expect(card).toMatchObject({ variant: 'wide', image: { path: '/p.jpg', fit: 'poster' } })
+  })
+
+  it('draws the headings as sent, what the row holds in bold first', () => {
+    expect(rowHeading(row({ title: 'Movies · Recently added' }), false)).toEqual(['Movies', 'Recently added'])
+    expect(rowHeading(row({ id: 'followed', style: 'episode', title: 'TV Shows · New from shows you follow' }), false)).toEqual(['TV Shows', 'New from shows you follow'])
+    expect(headingLine(row({ title: 'Movies · Recently added' }), false)).toBe('Movies · Recently added')
+    expect(headingLine(row({ id: 'continue', style: 'continue', title: 'Continue watching' }), false)).toBe('Continue watching')
+  })
+
+  it('names a row by the part after the dot from level 41, by the part before it below', () => {
+    expect(rowCategory(row({ title: 'Movies · Recently added' }), true)).toBe('Recently added')
+    expect(rowCategory(row({ title: 'Recently added · Movies' }), false)).toBe('Recently added')
+    expect(rowCategory(row({ id: 'recentlyAdded', title: 'Recently added' }), true)).toBe('Recently added')
+    expect(rowCategory(row({ id: 'list:3', listId: 3, title: 'Noir · and after' }), true)).toBe('Noir · and after')
+    expect(rowCategory(row({ id: 'continue', style: 'continue', title: 'Continue watching' }), true)).toBe('Continue watching')
+  })
+
+  it('words the panel’s kicker by the row, posters or wide cards alike', () => {
+    const at41 = { ...ctx(), typeFirst: true }
+    for (const style of ['poster', 'wide']) {
+      const added = row({ id: 'recentlyAddedMovies', title: 'Movies · Recently added', style, items: [glass] })
+      expect(cardPanel(added, rowCards(added, ctx()), 0, at41)?.kicker).toBe('Recently added · added yesterday')
+      const released = row({ id: 'recentlyReleased', title: 'Movies · Recently released', style, items: [glass] })
+      expect(cardPanel(released, rowCards(released, ctx()), 0, at41)?.kicker).toMatch(/^Released Oct 17, 2026$/)
+      const list = row({ id: 'list:3', listId: 3, title: 'Best of the 1980s', source: { kind: 'tmdb', name: 'TMDB' }, style, items: [glass] })
+      expect(cardPanel(list, rowCards(list, ctx()), 0, at41)?.kicker).toBe('#1 on the list')
+    }
+    const y = new Date(Date.now() - 86_400_000)
+    const airedYesterday = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`
+    const aired = row({ id: 'recentlyAired', style: 'episode', title: 'TV Shows · Recently aired', items: undefined, episodes: [episode({ airDate: airedYesterday })] })
+    expect(cardPanel(aired, rowCards(aired, ctx()), 0, at41)?.kicker).toBe('Recently aired · aired yesterday')
+    // Below level 41 the server's titles are the other way round, and the part before the dot is still the row.
+    const older = row({ id: 'recentlyAddedMovies', title: 'Recently added · Movies', items: [glass] })
+    expect(cardPanel(older, rowCards(older, ctx()), 0, ctx())?.kicker).toBe('Recently added · added yesterday')
+  })
+
+  it('names the row on See all, its panel and More to watch by what it is', () => {
+    const added = row({ id: 'recentlyAddedMovies', title: 'Movies · Recently added', seeAll: { kind: 'library', libraryId: 1, sort: 'added' } })
+    const seeAll: RowContext['seeAll'] = (target, r) => { const route = seeAllRoute(target, r, libraries, true); return route && { kind: 'open', route } }
+    const cards = rowCards(added, ctx({ seeAll, typeFirst: true }))
+    expect(cards[1].press).toMatchObject({ kind: 'open', route: { name: 'seeAll', title: 'Recently added' } })
+    expect(cardPanel(added, cards, 1, { ...ctx(), typeFirst: true })).toMatchObject({ kicker: 'Recently added', title: 'See all movies' })
+    const shows = row({ id: 'recentlyAddedShows', title: 'TV Shows · Recently added', items: [item({ kind: 'show', id: 7, title: 'Harbor Lights', backdropPath: '/b.jpg', tmdbId: 607 })] })
+    const [card] = moreToWatch(undefined, [shows], {}).cards.flatMap((p) => stripCard(p, ctx({ typeFirst: true })) ?? [])
+    expect(card.badges).toEqual([{ label: 'Recently added', dot: false }])
   })
 })

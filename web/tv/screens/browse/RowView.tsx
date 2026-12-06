@@ -44,7 +44,7 @@ export function RowCardView({ card, id, imageUrl }: { card: RowCard; id: string;
   if (card.tile) return <span className="browse-card"><TileCard id={id} card={card} onPress={press}/></span>
   return <span className="browse-card" data-hint={okWords(card.press)} data-hold={holdHint(card.hold)}>
     {card.more ? <MoreCard id={id} card={card} onPress={press}/>
-      : <Card id={id} variant={card.variant} title={card.title} subtitle={card.subtitle} image={imageUrl} progress={card.progress} badges={card.badges} done={card.done} live={card.live}
+      : <Card id={id} variant={card.variant} title={card.title} subtitle={card.subtitle} image={imageUrl} fit={card.image?.fit} progress={card.progress} badges={card.badges} done={card.done} live={card.live}
         label={card.label} onPress={press} onHold={card.hold && (() => run(card.hold))}/>}
   </span>
 }

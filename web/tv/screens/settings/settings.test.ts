@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '../../../src/api/schema'
 import { playbackErrorCode, playbackErrorWhen, playbackErrorWords } from './aboutWords'
-import { actionLabel, applyAction, pickScreen, rowActions, rowLine, rowNote, rowScreens } from './homeRows'
+import { actionDetail, actionLabel, applyAction, panelContext, panelNote, pickScreen, rowActions, rowFormat, rowLine, rowNote, rowScreens, savedPlacements } from './homeRows'
 import { actOn, addable, addTo, languageActions } from './languages'
+import { from41 } from '../../session/features'
 import { begin, fail, settle } from './saves'
 import { groupOfFocus, openingGroup, paneRowId, stepInColumn, visibleGroups } from './settingsGroups'
 import { accountLine, deviceLine, followsLine, inboxLine, languagesLine, playbackLine, qualityDescription, requestsLine, rowsLine, SKIP_ROWS, skipExplanation, startSubtitlesLine } from './settingsWords'
@@ -117,6 +118,66 @@ describe('Home rows on the TV', () => {
     expect(applyAction(rows, 'c', 'down')).toBeUndefined()
     expect(applyAction(rows, 'a', 'hide')?.[0].hidden).toBe(true)
     expect(applyAction(rows, 'a', 'cancel')).toBeUndefined()
+  })
+
+  describe('a row’s format (API level 41)', () => {
+    const both = { styles: ['poster', 'wide'] }
+    const list = entry('list:11', { kind: 'list', listId: 11, owner: 'everyone', title: 'Best of the 1980s', ...both })
+    const released = entry('recentlyReleased', { title: 'Movies · Recently released', style: 'wide', defaultStyle: 'wide', ...both })
+    const aired = entry('recentlyAired', { title: 'TV Shows · Recently aired', style: 'episode' })
+
+    it('is offered only from level 41, and only where the server lists both formats', () => {
+      expect(rowFormat(list, from41(41))).toBe('poster')
+      expect(rowFormat(released, from41(42))).toBe('wide')
+      expect(rowFormat(list, from41(40))).toBeUndefined()
+      expect(from41(undefined)).toBe(false)
+      expect(rowFormat(aired, true)).toBeUndefined()
+      expect(rowFormat(entry('a', { styles: ['poster'] }), true)).toBeUndefined()
+      expect(rowFormat(entry('a', { styles: ['poster', 'wide'], style: 'grid' }), true)).toBeUndefined()
+    })
+
+    it('names the format at the end of the row’s line', () => {
+      const lists = [{ id: 11, entries: 50, inLibrary: 18, source: { kind: 'tmdb' } }]
+      expect(rowLine(released, lists, true)).toBe('Built in · Wide cards')
+      expect(rowLine(list, lists, true)).toBe('For everyone · 18 of 50 · From TMDB · Posters')
+      expect(rowLine(entry(list.id, { ...list, hidden: true }), lists, true)).toBe('For everyone · 18 of 50 · From TMDB · Posters')
+      expect(rowLine(aired, lists, true)).toBe('Built in')
+      expect(rowLine(released, lists, false)).toBe('Built in')
+    })
+
+    it('offers the other format between Move down and Hide, on a row that is shown', () => {
+      expect(rowActions(1, 3, false, 'poster')).toEqual(['up', 'down', 'wide', 'hide', 'cancel'])
+      expect(rowActions(2, 3, false, 'wide')).toEqual(['up', 'poster', 'hide', 'cancel'])
+      expect(rowActions(1, 3, true, 'poster')).toEqual(['up', 'down', 'show', 'cancel'])
+      expect(rowActions(1, 3, false, undefined)).toEqual(['up', 'down', 'hide', 'cancel'])
+      expect([actionLabel('wide', 'Home'), actionDetail('wide')]).toEqual(['Show as wide cards', 'Backdrops, about four across'])
+      expect([actionLabel('poster', 'Home'), actionDetail('poster')]).toEqual(['Show as posters', 'Posters, about six across'])
+      expect(actionDetail('hide')).toBeUndefined()
+    })
+
+    it('says how the row is drawn in the panel, and why a row of episodes has no other format', () => {
+      expect(panelContext('Home', list, 3, 11, true)).toBe('Home rows · row 4 of 11 · Posters')
+      expect(panelContext('Home', { ...released, hidden: true }, 6, 11, true)).toBe('Home rows · row 7 of 11 · hidden · Wide cards')
+      expect(panelContext('Home', aired, 4, 11, true)).toBe('Home rows · row 5 of 11 · Episode cards')
+      expect(panelContext('Home', entry('continue', { style: 'continue' }), 0, 11, true)).toBe('Home rows · row 1 of 11 · Its own cards')
+      expect(panelContext('Home', list, 3, 11, false)).toBe('Home rows · row 4 of 11')
+      expect(panelNote(aired, true)).toBe('Recently aired is drawn as episodes; it has no other format.')
+      expect(panelNote(entry('recentlyAired', { title: 'Recently aired', style: 'episode' }), true)).toBe('Recently aired is drawn as episodes; it has no other format.')
+      expect(panelNote(aired, false)).toBeUndefined()
+      expect(panelNote(list, true)).toBeUndefined()
+    })
+
+    it('changes the row at once and sends its format alone, so every other row keeps the one saved for it', () => {
+      const rows = [entry('continue', { style: 'continue' }), list, released]
+      const wide = applyAction(rows, 'list:11', 'wide')
+      expect(wide?.map((r) => r.style)).toEqual(['continue', 'wide', 'wide'])
+      expect(applyAction(rows, 'recentlyReleased', 'wide')).toBeUndefined()
+      expect(savedPlacements(wide!, { id: 'list:11', style: 'wide' })).toEqual([
+        { id: 'continue', hidden: false }, { id: 'list:11', hidden: false, style: 'wide' }, { id: 'recentlyReleased', hidden: false },
+      ])
+      // Moving or hiding sends no format at all, which is all a server below level 41 takes.
+      expect(savedPlacements(applyAction(rows, 'continue', 'down')!)).toEqual([{ id: 'list:11', hidden: false }, { id: 'continue', hidden: false }, { id: 'recentlyReleased', hidden: false }])
+    })
   })
 })
 

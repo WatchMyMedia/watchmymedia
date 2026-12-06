@@ -1,11 +1,14 @@
 import type { components } from '../../../src/api/schema'
 import { libraryScreen } from '../../../src/lib/screenRows'
-import { MAX_ROWS, moveRow, setHidden, type RowLayoutEntry } from '../../../src/lib/rowLayout'
+import { MAX_ROWS, moveRow, setHidden, type RowLayoutEntry, type RowPlacement } from '../../../src/lib/rowLayout'
 import { isWatchlist, titlesInLibraryWords } from '../../../src/lib/mediaLists'
+import { rowCategory } from '../browse/homePages'
 
 // Settings › Home rows: the screens whose
 // rows a person arranges, each row's line, and what its side panel offers.
-// Every change saves at once, as on Android TV.
+// Every change saves at once, as on Android TV. From API level 41
+// (`formats`) a row of titles can be drawn as posters or wide cards, the
+// same on every device.
 
 type Library = Pick<components['schemas']['Library'], 'id' | 'type' | 'name'>
 type MediaList = Pick<components['schemas']['MediaList'], 'id' | 'entries' | 'inLibrary' | 'source'>
@@ -38,17 +41,53 @@ function fromLine(kind: string | undefined): string | undefined {
   }
 }
 
+export type RowFormat = 'poster' | 'wide'
+
+const FORMAT_NAMES: Record<RowFormat, string> = { poster: 'Posters', wide: 'Wide cards' }
+
+/**
+ * The format a row of titles is drawn in, where a person can change it:
+ * from API level 41 (`formats`), when the server lists both posters and
+ * wide cards among the row's `styles`. None for the other rows, and below 41.
+ */
+export function rowFormat(row: Pick<RowLayoutEntry, 'style' | 'styles'>, formats: boolean): RowFormat | undefined {
+  if (!formats || !row.styles?.includes('poster') || !row.styles.includes('wide')) return undefined
+  return row.style === 'wide' || row.style === 'poster' ? row.style : undefined
+}
+
 /**
  * A row's line: "Built in", "For everyone · 18 of 50 · From TMDB", "Your
  * list · 9 of 24 · Imported", and a watchlist's as the apps all say it,
- * "Watchlist · 12 titles · 9 in your library".
+ * "Watchlist · 12 titles · 9 in your library". A row whose format can
+ * change ends with it: "Built in · Wide cards".
  */
-export function rowLine(row: Pick<RowLayoutEntry, 'kind' | 'style' | 'owner' | 'listId'>, lists: readonly MediaList[] | undefined): string {
+export function rowLine(row: Pick<RowLayoutEntry, 'kind' | 'style' | 'styles' | 'owner' | 'listId'>, lists: readonly MediaList[] | undefined, formats = false): string {
+  const format = rowFormat(row, formats)
+  return [ownLine(row, lists), format && FORMAT_NAMES[format]].filter(Boolean).join(' · ')
+}
+
+function ownLine(row: Pick<RowLayoutEntry, 'kind' | 'style' | 'owner' | 'listId'>, lists: readonly MediaList[] | undefined): string {
   if (row.kind !== 'list') return row.style === 'live' ? 'Built in · On now, or Watch a channel' : 'Built in'
   const list = lists?.find((l) => l.id === row.listId)
   if (list && isWatchlist(list)) return `Watchlist · ${titlesInLibraryWords(list.entries, list.inLibrary)}`
   const owner = row.owner === 'me' ? 'Your list' : row.owner === 'everyone' ? 'For everyone' : 'List'
   return [owner, list ? `${list.inLibrary} of ${list.entries}` : undefined, fromLine(list?.source.kind)].filter(Boolean).join(' · ')
+}
+
+/**
+ * The line under a row's panel title: "Home rows · row 4 of 11", " ·
+ * hidden", and from level 41 how the row is drawn: its format, or for a row
+ * that has no other, "Episode cards" or "Its own cards".
+ */
+export function panelContext(screen: string, row: Pick<RowLayoutEntry, 'style' | 'styles' | 'hidden'>, index: number, count: number, formats: boolean): string {
+  const format = rowFormat(row, formats)
+  const cards = !formats ? undefined : format ? FORMAT_NAMES[format] : row.style === 'episode' ? 'Episode cards' : 'Its own cards'
+  return [`${screen} rows`, `row ${index + 1} of ${count}`, row.hidden && 'hidden', cards].filter(Boolean).join(' · ')
+}
+
+/** Why a row of episodes has no format to choose, under its panel's actions (level 41). */
+export function panelNote(row: Pick<RowLayoutEntry, 'id' | 'title' | 'style'>, formats: boolean): string | undefined {
+  return formats && row.style === 'episode' ? `${rowCategory(row, true)} is drawn as episodes; it has no other format.` : undefined
 }
 
 /**
@@ -63,15 +102,29 @@ export function rowNote(rows: readonly Pick<RowLayoutEntry, 'kind' | 'hidden' | 
   return 'Not shown: none of it is in your library yet'
 }
 
-export type RowAction = 'up' | 'down' | 'hide' | 'show' | 'cancel'
+/** `wide` and `poster` draw a row of titles that way (API level 41). */
+export type RowAction = 'up' | 'down' | RowFormat | 'hide' | 'show' | 'cancel'
 
-/** What a row's panel offers: Move up and Move down where it can go, Hide or Show, Cancel. */
-export function rowActions(index: number, count: number, hidden: boolean): RowAction[] {
-  return [...(index > 0 ? ['up' as const] : []), ...(index < count - 1 ? ['down' as const] : []), hidden ? 'show' : 'hide', 'cancel']
+/**
+ * What a row's panel offers: Move up and Move down where it can go, the
+ * other format for a row of titles that is shown (`format`, from
+ * rowFormat), Hide or Show, Cancel.
+ */
+export function rowActions(index: number, count: number, hidden: boolean, format?: RowFormat): RowAction[] {
+  return [
+    ...(index > 0 ? ['up' as const] : []), ...(index < count - 1 ? ['down' as const] : []),
+    ...(format && !hidden ? [format === 'poster' ? 'wide' as const : 'poster' as const] : []),
+    hidden ? 'show' : 'hide', 'cancel',
+  ]
 }
 
 export function actionLabel(action: RowAction, screen: string): string {
-  return { up: 'Move up', down: 'Move down', hide: `Hide from ${screen}`, show: `Show on ${screen}`, cancel: 'Cancel' }[action]
+  return { up: 'Move up', down: 'Move down', wide: 'Show as wide cards', poster: 'Show as posters', hide: `Hide from ${screen}`, show: `Show on ${screen}`, cancel: 'Cancel' }[action]
+}
+
+/** What a format action means, under its words. */
+export function actionDetail(action: RowAction): string | undefined {
+  return action === 'wide' ? 'Backdrops, about four across' : action === 'poster' ? 'Posters, about six across' : undefined
 }
 
 /** The rows after an action, or undefined when it changes nothing. */
@@ -82,7 +135,18 @@ export function applyAction(rows: readonly RowLayoutEntry[], id: string, action:
     const by = action === 'up' ? -1 : 1
     return index + by < 0 || index + by >= rows.length ? undefined : moveRow(rows, index, by)
   }
+  if (action === 'wide' || action === 'poster') return rows[index].style === action ? undefined : rows.map((r) => (r.id === id ? { ...r, style: action } : r))
   return setHidden(rows, id, action === 'hide')
+}
+
+/**
+ * The body a save sends: every row in order with whether it is hidden, and
+ * a format only for the row whose format was just chosen. A row sent
+ * without one keeps the format saved for it, and a server below level 41,
+ * which refuses fields it doesn't know, is never sent one.
+ */
+export function savedPlacements(rows: readonly Pick<RowLayoutEntry, 'id' | 'hidden'>[], chosen?: { id: string; style: RowFormat }): RowPlacement[] {
+  return rows.map((r) => (r.id === chosen?.id ? { id: r.id, hidden: r.hidden, style: chosen.style } : { id: r.id, hidden: r.hidden }))
 }
 
 /** "Home’s", "TV Shows’": a screen's name as the owner of its rows. */

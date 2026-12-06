@@ -119,11 +119,28 @@ export function pageOfFocus(pages: readonly HomePage[], id: string | undefined):
   return pages.find((p) => p.kind === 'row' && id.startsWith(`${rowGroup(p.row)}/`))?.key
 }
 
-/** "Recently added · TV Shows", "Live TV · On now": a row's name along the bottom edge of the screen before it. */
+/**
+ * "Movies · Recently added", "Live TV · On now": a row's name along the
+ * bottom edge of the screen before it, its parts in the order the server
+ * sends them (what the row holds first, from API level 41).
+ */
 export function headingLine(row: ScreenRow, listings: boolean): string {
   if (row.style === 'live') return listings ? 'Live TV · On now' : 'Live TV'
   const [title, small] = titleParts(row)
   return small ? `${title} · ${small}` : title
+}
+
+/**
+ * What a row is ("Recently added"), for the places that name it alone: the
+ * panel's kicker, More to watch's label, See all's title. From API level 41
+ * (`typeFirst`) Home's built-in titles lead with what the row holds
+ * ("Movies · Recently added"), so it is the part after the dot; before,
+ * the part before it ("Recently added · Movies"). A title in one part (a
+ * list's name, a library screen's "Recently added") is itself.
+ */
+export function rowCategory(row: Pick<ScreenRow, 'id' | 'title'>, typeFirst: boolean | undefined): string {
+  const [first, rest] = titleParts(row)
+  return typeFirst && rest ? rest : first
 }
 
 /**

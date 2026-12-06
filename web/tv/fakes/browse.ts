@@ -2,6 +2,8 @@ import type { components } from '../../src/api/schema'
 import { FakeServer, problem } from './server'
 import { AIRED, continueWatching, HIDDEN, LIBRARIES, MOVIE_ITEMS, SHOW_ITEMS } from './data'
 import { markWatchlisted, watchlistEntries, watchlistList, watchlistLists, watchlistRows } from './watchlists'
+import { homeTitle, inChosenFormats } from './rowFormats'
+import { fakeApiLevel } from './start'
 
 // Home, the libraries, See all and list pages on the fictional server, and
 // what the rail needs: Live TV's capabilities (on, so the rail shows it) and
@@ -242,17 +244,19 @@ function homeContinue(mode: string, nextUp: boolean) {
   return [{ ...items[0], title: 'The Lighthouse Keepers of the Northern Strait', subtitle: 'S01E07 What the Water Remembers About Us', seasonNumber: 1, episodeNumber: 7 }, ...items.slice(1)]
 }
 
+/** Home's rows, in the formats chosen in Settings and with titles type first at level 41 (?fakes=formats). */
 function fakeHome(mode: string, nextUp = false): HomeData {
+  const level = fakeApiLevel(mode)
   const rows: ScreenRow[] = [
     { id: 'continue', style: 'continue', title: 'Continue watching', continue: homeContinue(mode, nextUp) },
-    { id: 'followed', style: 'episode', title: 'New from shows you follow', episodes: FOLLOWED },
+    { id: 'followed', style: 'episode', title: homeTitle(level, 'TV Shows', 'New from shows you follow', 'New from shows you follow'), episodes: FOLLOWED },
     ...watchlistRows(),
     { id: 'live', style: 'live', title: 'Live TV' },
-    { id: 'recentlyAddedShows', style: 'poster', title: 'Recently added · TV Shows', items: ADDED_SHOWS, seeAll: { kind: 'library', libraryId: 2, sort: 'added' } },
-    { id: 'recentlyAired', style: 'episode', title: 'Recently aired · Episodes', episodes: AIRED.map((e, i) => ({ ...e, airDate: day(i + 1) })), seeAll: { kind: 'library', libraryId: 2, sort: 'aired' } },
+    { id: 'recentlyAddedShows', style: 'poster', title: homeTitle(level, 'TV Shows', 'Recently added'), items: ADDED_SHOWS, seeAll: { kind: 'library', libraryId: 2, sort: 'added' } },
+    { id: 'recentlyAired', style: 'episode', title: homeTitle(level, 'TV Shows', 'Recently aired', 'Recently aired · Episodes'), episodes: AIRED.map((e, i) => ({ ...e, airDate: day(i + 1) })), seeAll: { kind: 'library', libraryId: 2, sort: 'aired' } },
     listRow(LISTS[0]),
-    { id: 'recentlyAddedMovies', style: 'poster', title: 'Recently added · Movies', items: recent(MOVIES), seeAll: { kind: 'library', libraryId: 1, sort: 'added' } },
-    { id: 'recentlyReleased', style: 'wide', title: 'Recently released · Movies', items: [...MOVIES].sort(SORTS.released).slice(0, 12).map(marked), seeAll: { kind: 'library', libraryId: 1, sort: 'released' } },
+    { id: 'recentlyAddedMovies', style: 'poster', title: homeTitle(level, 'Movies', 'Recently added'), items: recent(MOVIES), seeAll: { kind: 'library', libraryId: 1, sort: 'added' } },
+    { id: 'recentlyReleased', style: 'wide', title: homeTitle(level, 'Movies', 'Recently released'), items: [...MOVIES].sort(SORTS.released).slice(0, 12).map(marked), seeAll: { kind: 'library', libraryId: 1, sort: 'released' } },
   ]
   return {
     continueWatching: [], recentlyAddedShows: [], recentlyAired: [], recentlyAddedMovies: [], recentlyReleased: [], rows,
@@ -316,11 +320,16 @@ export function registerBrowse(server: FakeServer, mode = '') {
   server.route('GET', '/api/libraries', () => ({ items: libraries(mode) }))
   server.route('GET', '/api/libraries/:id', ({ params }) => libraries(mode).find((l) => l.id === Number(params.id)) ?? problem(404, 'no such library'))
   // ?fakes=homeloading: Home never answers, so it shows how it looks while it loads.
-  server.route('GET', '/api/home', ({ url }) => (mode === 'homeloading' ? new Promise<never>(() => {}) : emptyHome ? EMPTY_HOME : markWatchlisted(fakeHome(mode, url.searchParams.get('nextUp') === 'true'))))
+  const level = fakeApiLevel(mode)
+  const formatted = (home: HomeData): HomeData => ({ ...home, rows: inChosenFormats(server, level, 'home', home.rows ?? []) })
+  server.route('GET', '/api/home', ({ url }) => (mode === 'homeloading' ? new Promise<never>(() => {}) : emptyHome ? EMPTY_HOME : markWatchlisted(formatted(fakeHome(mode, url.searchParams.get('nextUp') === 'true')))))
   // Remove from Continue watching and its Undo (API level 34): the place is kept.
   server.route('PUT', '/api/watch/:type/:id/hidden', ({ params }) => { HIDDEN.add(`${params.type}:${params.id}`); return new Response(null, { status: 204 }) })
   server.route('DELETE', '/api/watch/:type/:id/hidden', ({ params }) => { HIDDEN.delete(`${params.type}:${params.id}`); return new Response(null, { status: 204 }) })
-  server.route('GET', '/api/libraries/:id/rows', ({ params }) => markWatchlisted(libraryRowsReply(emptyHome ? 0 : Number(params.id))))
+  server.route('GET', '/api/libraries/:id/rows', ({ params }) => {
+    const reply = libraryRowsReply(emptyHome ? 0 : Number(params.id))
+    return markWatchlisted({ ...reply, rows: inChosenFormats(server, level, `library-${params.id}`, reply.rows ?? []) })
+  })
   server.route('GET', '/api/libraries/:id/items', ({ params, url }) => markWatchlisted(itemsReply(emptyHome ? 0 : Number(params.id), url.searchParams)))
   server.route('GET', '/api/lists', () => ({ items: [...LISTS, ...watchlistLists()] }))
   server.route('GET', '/api/lists/:id', ({ params }) => watchlistList(Number(params.id)) ?? LISTS.find((l) => l.id === Number(params.id)) ?? problem(404, 'no such list'))

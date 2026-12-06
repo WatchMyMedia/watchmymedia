@@ -190,7 +190,10 @@ and subtitle timing, with 0.8 s later set for everyone on every file's SDH
 track); `?fakes=level34` is a server without level 35's, and
 `?fakes=level33` one from before level 34, where those screens behave as
 they did. `?fakes=nextup` is a server at level 40, whose Continue watching
-leads with the next episode of a show and has a New one further along. `?fakes=soundfail` refuses a sound setting's change and
+leads with the next episode of a show and has a New one further along, and
+`?fakes=formats` one at level 41, whose Home titles lead with Movies or TV
+Shows and whose rows of titles take the format chosen in Settings › Home
+rows. `?fakes=soundfail` refuses a sound setting's change and
 `?fakes=timingfail` a subtitle timing's. Nothing on the network is asked: every
 other address fails as an unreachable server would. There is no media to play,
 so the player shows its screens over a simulated stream.
