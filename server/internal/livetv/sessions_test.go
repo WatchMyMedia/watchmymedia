@@ -35,10 +35,20 @@ type liveTest struct {
 
 func newLiveTest(t *testing.T, paced bool, limit int) *liveTest {
 	t.Helper()
+	return newLiveTestWith(t, paced, limit, nil)
+}
+
+// newLiveTestWith is newLiveTest with the fake tuner changed before it is
+// added.
+func newLiveTestWith(t *testing.T, paced bool, limit int, configure func(*hdhrtest.Tuner)) *liveTest {
+	t.Helper()
 	_, q := dbtest.Open(t)
 	fake := hdhrtest.New(nil)
 	if paced {
 		fake.Stream = hdhrtest.Broadcast("ffmpeg")
+	}
+	if configure != nil {
+		configure(fake)
 	}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)

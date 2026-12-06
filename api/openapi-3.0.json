@@ -7740,6 +7740,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "replacing": {
+            "description": "API level 42: after a start that named the session being left in replaces, that session's ID while it keeps playing. It ends when the player first reads this session's media, or shortly after the tune timeout if the player never does; if this session fails, it plays on. Absent when the change ended it first, once it has ended, and on older servers.",
+            "type": "string"
+          },
           "startedAt": {
             "format": "date-time",
             "type": "string"
@@ -7964,6 +7968,11 @@
               "480",
               "360"
             ],
+            "type": "string"
+          },
+          "replaces": {
+            "description": "API level 42: the ID of this sign-in's session being left, to change channel in one request instead of stopping it first. When a tuner and a conversion are free the old session plays on until the player reads the new one (the reply's replacing names it); otherwise it ends before the new one starts. Someone else's session, or one that has ended, is ignored. Older servers ignore the field: below API level 42, stop the old session before starting.",
+            "maxLength": 64,
             "type": "string"
           },
           "requestId": {

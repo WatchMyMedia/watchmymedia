@@ -63,6 +63,20 @@ buffer, releases the tuner after five minutes paused, and asks whether you are
 still watching after four hours without input. Closing the player releases the
 tuner; an abandoned connection expires within a minute.
 
+From API level 42 a client changes channel in one request: the start names the
+session being left in `replaces`. When a tuner and a conversion are both free,
+the new channel tunes on another tuner while the old one keeps playing, so the
+player keeps its picture, and the reply names the old session in `replacing`.
+The old session ends as soon as the player reads the new channel's media, a
+little after the 20-second tune timeout if it never does, and not at all if the
+new channel fails, so the viewer keeps what they were watching. With no tuner
+or conversion free, the old session ends and releases its tuner before the new
+one starts. A viewer has at most two sessions in a change; picking again while
+one channel is still tuning ends that one, not the one playing. A recording
+still comes first: the channel being tuned is the newest viewer, so it gives
+way. Clients that don't send `replaces` stop one session and start another, as
+before.
+
 API-level-24 clients may send a live HLS profile at session start. The server
 inspects bounded bytes from that same tuner source and copies compatible
 MPEG-TS video and audio, remuxes into fMP4, or converts only audio when that is

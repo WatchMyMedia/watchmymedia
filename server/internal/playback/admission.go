@@ -37,6 +37,13 @@ func (p *processSlots) wakeLocked() {
 	p.freed = make(chan struct{})
 }
 
+// free reports whether a slot is free now.
+func (p *processSlots) free() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.used < p.max
+}
+
 func (p *processSlots) acquire(ctx context.Context) (func(), error) {
 	timer := time.NewTimer(stopWait)
 	defer timer.Stop()
@@ -91,6 +98,20 @@ func ConversionsForSpeed(speed4k float64) int {
 		return defaultConversions
 	}
 	return min(max(int(speed4k/fpsPerConversion), 2), 32)
+}
+
+// LiveSlotFree reports whether ReserveLive could take a slot now without
+// waiting for one or stopping a download. It reserves nothing: a Live TV
+// channel change asks before keeping the channel it leaves playing beside
+// the new one, and leaves the old one first when it answers no.
+func (m *Manager) LiveSlotFree() bool {
+	if m.admitStorage() != nil {
+		return false
+	}
+	m.mu.Lock()
+	free := m.ctx.Err() == nil && m.claimedLocked(nil) < m.Limit()
+	m.mu.Unlock()
+	return free && m.processes.free()
 }
 
 // ReserveLive reserves capacity before opening a tuner. The returned release
