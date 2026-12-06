@@ -115,8 +115,8 @@ tunes; the channel already on is left playing as it is. `LivePlaybackState`
 has the `phase` (`idle`, `loading`, `tuning`, `playing`, `ended`, `error`), the
 `channel` and `channels` (the server's order), `session`, `paused`, `behind`,
 `pauseLeftSeconds`, the pending `number` (digits, `match`, `hint`), `holding`
-(the last picture of the channel being left, held still while the next one
-tunes and under the message when it fails), `changedFrom` (the channel that
+(the picture of the channel being left, on screen while the next one tunes
+and under the message when it fails), `changedFrom` (the channel that
 change left, which had played: Stay and Back to go there; gone once the new
 one plays), `quality` and `qualities`,
 `autoStep`, `askStillWatching`, `failure` (title and detail in the shared
@@ -126,6 +126,16 @@ start as a recording), `note` and `takeover`.
 A channel changes only when one is asked for: the engine never steps to the
 next one. The screens decide which channel a key asks for (On now, Last
 channel), and keep the device's Last channel themselves.
+
+From API level 42 (the context's `apiLevel`) a change is one request that
+names the session left (`replaces`). While the server plays that channel on
+(the reply's `replacing`), its stream stays on the player, moving and with
+its sound, and picking it again (Stay, Back to) is at once. When the new
+session is ready, the old one's last frame is held while the new stream
+opens, and the new one's first frame lets the old session go
+(`settleChange`). A new stream that fails ends only the new session
+(`abandon`), so Back to is still at once. Below 42, or when the reply has no
+`replacing`, the old picture is held from the pick, as with two requests.
 
 Commands: `place(area?)` (draws the picture in the guide's corner, as
 fractions of the screen, or across it with none), `typeDigit('0'…'9' or
@@ -145,6 +155,6 @@ status event, 4K mode and HDR10 all wait for the QN90D session,
 as does how often AVPlay reports the time, which the cue
 timing rides on, and how a stuck AVPlay looks (buffering or playing, still).
 So does Live TV's guide: `setDisplayRect` moving a playing stream into the
-corner and back, and the held frame of a channel being left, which stays up
-while the next one tunes but goes when the next stream opens (AVPlay has one
-stream at a time, so the TV shows black while it prepares).
+corner and back, and the held frame of a channel being left, which shows
+only while the next stream opens: AVPlay has one stream at a time and closes
+the old one first, so the TV likely shows black while the new one prepares.
