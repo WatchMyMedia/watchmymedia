@@ -96,10 +96,11 @@ fun ScreenRow.headingLine(liveListings: Boolean): String {
  * panel, as on the tablet, whose panel never reaches that card.
  */
 fun ScreenRow.cardPanelAt(index: Int, channels: List<LiveChannel>, now: Long, format: LiveClockFormat, libraryType: LibraryType? = null): CardPanel? {
-    val (headingTitle, _) = heading()
+    // The kicker names what the row is ("Recently added"), not what it holds ("Movies"), which its heading says.
+    val category = category()
     return when (style) {
-        RowStyle.Poster, RowStyle.Wide -> items.getOrNull(index)?.let { itemPanel(it, index) } ?: seeAllPanel(headingTitle, libraryType)
-        RowStyle.Episode -> episodes.getOrNull(index)?.let { episodePanel(it, headingTitle) } ?: seeAllPanel(headingTitle, libraryType)
+        RowStyle.Poster, RowStyle.Wide -> items.getOrNull(index)?.let { itemPanel(it, index, category) } ?: seeAllPanel(category, libraryType)
+        RowStyle.Episode -> episodes.getOrNull(index)?.let { episodePanel(it, category) } ?: seeAllPanel(category, libraryType)
         RowStyle.Continue -> continueItems.getOrNull(index)?.let(::continuePanel)
         RowStyle.Live -> channels.getOrNull(index)?.let { livePanel(it, now, format) } ?: CardPanel(
             kicker = "Live TV",
@@ -129,13 +130,18 @@ private fun ScreenRow.seeAllPanel(headingTitle: String, libraryType: LibraryType
     return CardPanel(kicker = headingTitle, title = words.title, facts = listOfNotNull(words.detail), target = CardTarget.Library)
 }
 
-private fun ScreenRow.itemPanel(item: BrowseItem, index: Int): CardPanel {
-    val (headingTitle, _) = heading()
+/**
+ * A title's panel. Its kicker follows the row, whichever format it is drawn
+ * in: a list's place on the list, a row of releases' date ("Released
+ * Oct 17, 2026"), and otherwise what the row is with the card's own line
+ * ("Recently added · S03 E07 · added today").
+ */
+private fun ScreenRow.itemPanel(item: BrowseItem, index: Int, category: String): CardPanel {
     val kicker = when {
         // The server sends a list row's items in the list's order without their ranks; the row's place stands in.
         listId != null -> "#${index + 1} on the list"
-        style == RowStyle.Wide -> formatDate(item.releaseDate)?.let { "Released $it" } ?: headingTitle
-        else -> listOfNotNull(headingTitle, item.subtitle ?: item.year?.toString()).joinToString(" · ")
+        ofReleases -> formatDate(item.releaseDate)?.let { "Released $it" } ?: category
+        else -> listOfNotNull(category, item.subtitle ?: item.year?.toString()).joinToString(" · ")
     }
     val genres = item.genres.take(2).joinToString(", ").ifEmpty { null }
     val facts = when (item.kind) {
