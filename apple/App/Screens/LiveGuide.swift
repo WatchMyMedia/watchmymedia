@@ -150,6 +150,21 @@ struct LiveGuideScreen: View {
             extras.reveal = nil
         }
         .onChange(of: panelBeside) { _, beside in if !beside { panel = .programme; gone = nil } }
+        // Back from the full picture with the channel kept (or Guide from it):
+        // the guide is on what that channel shows now, as Apple TV's lands there.
+        .onChange(of: liveWatch?.inGuide.map(ObjectIdentifier.init), initial: true) { _, kept in
+            guard kept != nil, let player = liveWatch?.inGuide, let channel = player.listedChannel ?? player.state.channel else { return }
+            let now = Date()
+            // On the grid as it is (its chip and day kept) where the channel's row shows.
+            if let row = model.rows.first(where: { $0.channel.id == channel.id }),
+               let cell = row.cells.first(where: { $0.programme?.isOn(at: now) == true }) {
+                model.select(row, cell)
+            } else {
+                model.reveal(.init(channelID: channel.id, programmeID: channel.programme(at: now)?.id, start: now))
+            }
+            gone = nil
+            panel = .programme
+        }
     }
 
     /// The iPad's title row (Pad2LiveExtras): Live TV, then Search listings,

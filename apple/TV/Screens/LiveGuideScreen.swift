@@ -90,7 +90,11 @@ struct TVLiveGuideScreen: View {
         }
         // The lines and chips stay put: only the rows scroll under them.
         .scrollDisabled(true)
-        .task { await model.load() }
+        .task {
+            await model.load()
+            // Opened from the picture: on what the channel playing shows now.
+            if overPicture { landOnWatched() }
+        }
         .task(id: model.start) { await model.load() }
         // Its marks follow recording events without waiting for the listings to age.
         .task(id: model.end) { await recordings.showGuide(from: model.start, to: model.end) }
