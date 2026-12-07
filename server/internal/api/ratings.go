@@ -2,10 +2,16 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/ratings"
+	"watchmymedia/server/internal/scanner"
 )
 
 // TitleRating is one review site's score for a movie or a show, as the
@@ -23,7 +29,7 @@ type TitleRating struct {
 	URL       string `json:"url,omitempty" required:"false" doc:"The title's page on the source's site, when known. The web links it; TVs don't."`
 }
 
-// RatingSource is one source on Settings › Ratings.
+// RatingSource is one source on Settings › Server › Ratings.
 type RatingSource struct {
 	Source  string `json:"source" example:"tomatoes"`
 	Label   string `json:"label" example:"RT"`
@@ -33,7 +39,8 @@ type RatingSource struct {
 	Titles  int64  `json:"titles" doc:"Movies and shows in the libraries with a score from this source."`
 }
 
-// RatingsOverview is what Settings › Ratings shows about the scores.
+// RatingsOverview is what Settings › Server › Ratings shows about the
+// scores.
 type RatingsOverview struct {
 	Sources          []RatingSource `json:"sources" nullable:"false" doc:"Every source the server can show: the chosen ones first, in the admin's order, then the rest."`
 	Titles           int64          `json:"titles" doc:"Movies and shows in the libraries."`
@@ -42,6 +49,14 @@ type RatingsOverview struct {
 	NextFetchAt      *time.Time     `json:"nextFetchAt,omitempty" required:"false" doc:"When the next titles are due. Absent while ratings are off or no MDBList key is stored."`
 	RequestsLeft     *int64         `json:"requestsLeft,omitempty" required:"false" doc:"MDBList requests left today on the key's account, as MDBList last said. Lists and scores share them."`
 	LastError        string         `json:"lastError,omitempty" required:"false" doc:"Why the last fetch failed, in words for the admin. Absent after a fetch that worked."`
+	// Fetching and the fields after it are from API level 43 too, added
+	// before any app read this reply.
+	Fetching        bool   `json:"fetching" doc:"Scores are being fetched now: a fetch is running, or titles are left and the next fetch follows within minutes. False while ratings are off and while a limit or an error holds fetching back."`
+	RequestsPerDay  int64  `json:"requestsPerDay,omitempty" required:"false" doc:"MDBList requests a day on the key's account, as MDBList last said. Absent until MDBList has said."`
+	LastFetchTitles int64  `json:"lastFetchTitles,omitempty" required:"false" doc:"Titles the last fetch brought scores for. Absent before the first."`
+	NextFetchTitles int64  `json:"nextFetchTitles,omitempty" required:"false" doc:"Titles due at nextFetchAt: those never fetched and those due by then. Absent with nextFetchAt."`
+	TitlesMissing   int64  `json:"titlesMissing" doc:"Titles in the libraries MDBList has no entry for; each is asked about again after 30 days."`
+	LastErrorKind   string `json:"lastErrorKind,omitempty" required:"false" enum:"refused,limit,unreachable,other" doc:"What lastError was, for the next step to offer: refused (MDBList refused the key), limit (the day's requests are used up or down to those kept for lists, or MDBList asked for fewer for a while), unreachable (MDBList couldn't be reached or answered with an error) or other. Absent with lastError."`
 }
 
 // RatingsOverviewOutput is getRatingSources' reply.
@@ -62,7 +77,21 @@ func registerRatings(h huma.API, deps Deps) {
 		if _, err := requireAdmin(ctx); err != nil {
 			return nil, err
 		}
-		return nil, huma.Error501NotImplemented("not built yet")
+		o, err := deps.Ratings.Overview(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := &RatingsOverviewOutput{Body: RatingsOverview{Sources: make([]RatingSource, 0, len(o.Sources)), Titles: o.Titles,
+			TitlesWithScores: o.TitlesWithScores, LastFetchAt: o.LastFetchAt, NextFetchAt: o.NextFetchAt, RequestsLeft: o.RequestsLeft, LastError: o.LastError,
+			Fetching: o.Fetching, RequestsPerDay: o.RequestsPerDay, LastFetchTitles: o.LastFetchTitles, TitlesMissing: o.TitlesMissing,
+			LastErrorKind: o.LastErrorKind}}
+		if o.NextFetchAt != nil {
+			out.Body.NextFetchTitles = o.NextFetchTitles
+		}
+		for _, src := range o.Sources {
+			out.Body.Sources = append(out.Body.Sources, RatingSource{Source: src.Source, Label: src.Label, Name: src.Name, Example: src.Example, Chosen: src.Chosen, Titles: src.Titles})
+		}
+		return out, nil
 	})
 	refresh := func(id, path, kind string) {
 		huma.Register(h, huma.Operation{
@@ -70,13 +99,87 @@ func registerRatings(h huma.API, deps Deps) {
 			Summary:     "Fetch the " + kind + "'s review scores again, soon",
 			Description: "Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.",
 			Tags:        []string{"settings"},
-		}, func(ctx context.Context, _ *RefreshRatingsInput) (*struct{}, error) {
+		}, func(ctx context.Context, in *RefreshRatingsInput) (*struct{}, error) {
 			if _, err := requireAdmin(ctx); err != nil {
 				return nil, err
 			}
-			return nil, huma.Error501NotImplemented("not built yet")
+			var tmdbID int64
+			var released string
+			if kind == "movie" {
+				m, err := deps.Queries.GetMovie(ctx, in.ID)
+				if err != nil {
+					return nil, notFound(err, "movie not found")
+				}
+				tmdbID, released = m.TmdbID, movieReleased(m)
+			} else {
+				sh, err := deps.Queries.GetShow(ctx, in.ID)
+				if err != nil {
+					return nil, notFound(err, "show not found")
+				}
+				tmdbID, released = sh.TmdbID, showReleased(sh)
+			}
+			switch err := deps.Ratings.Refresh(kind, tmdbID, released); {
+			case errors.Is(err, ratings.ErrOff):
+				return nil, huma.Error409Conflict("Review scores are off. Turn them on in Settings › Server › Ratings.")
+			case errors.Is(err, ratings.ErrKeyRefused):
+				return nil, huma.Error409Conflict("MDBList refused the stored key. Enter a new one in Settings › Server › Ratings.")
+			case err != nil:
+				return nil, err
+			}
+			return nil, nil
 		})
 	}
 	refresh("refreshMovieRatings", "/movies/{id}/ratings/refresh", "movie")
 	refresh("refreshShowRatings", "/shows/{id}/ratings/refresh", "show")
+}
+
+// titleRating is a worded score as the API sends it.
+func titleRating(r ratings.Rating) TitleRating {
+	return TitleRating{Source: r.Source, Label: r.Label, Name: r.Name, Display: r.Display, Spoken: r.Spoken,
+		Score: r.Score, Votes: r.Votes, VotesText: r.VotesText, URL: r.URL}
+}
+
+// leadRating is a card's lead score from the two columns its query reads,
+// which are NULL while scores are off.
+func leadRating(source *string, value *float64) *TitleRating {
+	r := ratings.Lead(source, value)
+	if r == nil {
+		return nil
+	}
+	return new(titleRating(*r))
+}
+
+// titleRatings is a title's chosen scores for its page, or nil.
+func titleRatings(ctx context.Context, deps Deps, kind string, tmdbID int64, released string) ([]TitleRating, error) {
+	rs, err := deps.Ratings.ForTitle(ctx, kind, tmdbID, released)
+	if err != nil || len(rs) == 0 {
+		return nil, err
+	}
+	out := make([]TitleRating, len(rs))
+	for i, r := range rs {
+		out[i] = titleRating(r)
+	}
+	return out, nil
+}
+
+// movieReleased and showReleased date a title for how often its scores
+// are fetched: a movie by its release, a show by its latest episode.
+func movieReleased(m db.Movie) string { return deref(m.ReleaseDate) }
+
+func showReleased(s db.Show) string {
+	if d := deref(s.LastAirDate); d != "" {
+		return d
+	}
+	return deref(s.FirstAirDate)
+}
+
+// RatingsChangedPublisher tells every client to read its screens again
+// when what cards show changed: scores turned on or off, their order, or
+// new scores fetched.
+func RatingsChangedPublisher(bus *events.Bus) func() {
+	return func() {
+		if bus != nil {
+			bus.Publish(events.Event{Type: "library.changed", Data: scanner.LibraryChanged{}})
+		}
+	}
 }

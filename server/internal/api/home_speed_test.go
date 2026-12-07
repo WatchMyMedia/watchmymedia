@@ -15,6 +15,8 @@ import (
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/lists"
+	"watchmymedia/server/internal/mdblist"
+	"watchmymedia/server/internal/ratings"
 )
 
 // seedHomeLibrary fills the test server's database the way a large
@@ -97,6 +99,20 @@ func seedHomeLibrary(tb testing.TB, conn *sql.DB, now time.Time) (tvLibrary int6
 		file(tvLibrary, path, fmt.Sprintf(`{"kind":"episode","title":%q,"season":9,"episodes":[%d]}`, name, i), "unmatched", nil, 720)
 	}
 
+	// Review scores from four sources for nine titles in ten, with each
+	// title's lead kept as the server keeps it while scores are on.
+	for _, kind := range []string{"movie", "show"} {
+		table := map[string]string{"movie": "movies", "show": "shows"}[kind]
+		exec(`INSERT INTO title_ratings (media_type, tmdb_id, source, value, score, votes)
+			SELECT ?, t.tmdb_id, s.column1, CASE s.column1 WHEN 'imdb' THEN 1 + (t.tmdb_id % 90) / 10.0 ELSE (t.tmdb_id * s.column2) % 100 END,
+				CASE s.column1 WHEN 'imdb' THEN 10 + t.tmdb_id % 90 ELSE (t.tmdb_id * s.column2) % 100 END, t.tmdb_id % 5000
+			FROM `+table+` t CROSS JOIN (VALUES ('tomatoes', 7), ('popcorn', 11), ('imdb', 0), ('metacritic', 13)) s
+			WHERE t.tmdb_id % 10 != 9`, kind)
+		exec(`INSERT INTO title_ratings_fetches (media_type, tmdb_id, fetched_at, next_at, lead_source, lead_value)
+			SELECT ?, tmdb_id, ?, ?, 'tomatoes', (tmdb_id * 7) % 100 FROM `+table+` WHERE tmdb_id % 10 != 9 GROUP BY tmdb_id`,
+			kind, ts(now), ts(now.AddDate(0, 1, 0)))
+	}
+
 	// The signed-in admin has watched some of it and is partway through a few.
 	for i, e := range onDisk {
 		switch {
@@ -126,12 +142,16 @@ func TestHomeSpeed(t *testing.T) {
 		t.Skip("the race detector makes timings meaningless")
 	}
 	var conn *sql.DB
+	var scores *ratings.Service
 	srv := newTestServerWith(t, func(d *Deps) {
 		conn = d.Conn
 		// The list job runs, as on a server, so library lists' items are
 		// cached until the library changes.
 		d.Lists = lists.New(lists.Options{Queries: d.Queries, Conn: d.Conn, TMDB: d.TMDB, Bus: d.Bus})
 		go d.Lists.Run(t.Context())
+		// Review scores are on, so pages read them; their job doesn't run.
+		scores = ratings.New(ratings.Options{Queries: d.Queries, MDBList: mdblist.New("bench-key", mdblist.Options{BaseURL: "http://127.0.0.1:9"})})
+		d.Ratings = scores
 	})
 	begin := time.Now()
 	tv := seedHomeLibrary(t, conn, time.Now())
@@ -139,13 +159,25 @@ func TestHomeSpeed(t *testing.T) {
 	watchlists := seedHomeWatchlists(t, conn, time.Now())
 	t.Logf("seeded in %v", time.Since(begin).Round(time.Millisecond))
 	checkWatchlistPlans(t, conn, watchlists)
+	checkRatingPlans(t, conn, tv)
+	strict := os.Getenv("WMM_HOME_STRICT") == "1"
 
-	var show int64
+	// Turning scores on rewrites every title's lead in one statement; it
+	// tells no one here, so no list is fetched again while pages are timed.
+	start := time.Now()
+	if err := scores.SetEnabled(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	report(t, strict, "scores on", time.Since(start), 250*time.Millisecond)
+
+	var show, movie int64
 	if err := conn.QueryRowContext(t.Context(), `SELECT id FROM shows WHERE library_id = ? ORDER BY id LIMIT 1`, tv).Scan(&show); err != nil {
 		t.Fatal(err)
 	}
+	if err := conn.QueryRowContext(t.Context(), `SELECT id FROM movies WHERE library_id = 1 ORDER BY id LIMIT 1`).Scan(&movie); err != nil {
+		t.Fatal(err)
+	}
 
-	strict := os.Getenv("WMM_HOME_STRICT") == "1"
 	cases := []struct {
 		name   string
 		path   string
@@ -158,6 +190,8 @@ func TestHomeSpeed(t *testing.T) {
 		{"tv items", fmt.Sprintf("/api/libraries/%d/items?sort=added&limit=60", tv), 150 * time.Millisecond},
 		{"tv unmatched", fmt.Sprintf("/api/libraries/%d/unmatched", tv), 100 * time.Millisecond},
 		{"show", fmt.Sprintf("/api/shows/%d", show), 10 * time.Millisecond},
+		{"movie", fmt.Sprintf("/api/movies/%d", movie), 10 * time.Millisecond},
+		{"movie items", "/api/libraries/1/items?sort=added&limit=60", 150 * time.Millisecond},
 		{"movie rows", "/api/libraries/1/rows", 100 * time.Millisecond},
 		{"movie rows arranged", "/api/libraries/1/rows?arranged=true", 100 * time.Millisecond},
 		{"libraries", "/api/libraries", 50 * time.Millisecond},
@@ -226,6 +260,19 @@ func TestHomeSpeed(t *testing.T) {
 	if len(cw.Items) != homeRowLength || next == 0 {
 		t.Errorf("Continue watching with next episodes: %d cards, %d of them next", len(cw.Items), next)
 	}
+
+	// Each change of the scores' order rewrites every lead in one
+	// statement too.
+	reorder := medianOf(t, func() {
+		order := slices.Clone(ratings.DefaultSources)
+		if scores.Sources()[0] == order[0] {
+			slices.Reverse(order)
+		}
+		if err := scores.SetSources(t.Context(), order); err != nil {
+			t.Fatal(err)
+		}
+	})
+	report(t, strict, "score order", reorder, 250*time.Millisecond)
 }
 
 // seedNextUp moves one finished episode of each of 500 shows into the last
@@ -352,6 +399,45 @@ func checkWatchlistPlans(t *testing.T, conn *sql.DB, watchlists []int64) {
 			if strings.Contains(p.plan+"\n", bad) {
 				t.Errorf("%s plan reads a whole table (%q)", c.name, strings.TrimSpace(bad))
 			}
+		}
+	}
+}
+
+// checkRatingPlans checks the plans without statistics of the queries
+// that read review scores: every card query, search's titles and a page's
+// scores find a title's lead or scores by its primary key, one lookup a
+// title, never reading the scores' tables whole.
+func checkRatingPlans(t *testing.T, conn *sql.DB, tv int64) {
+	t.Helper()
+	ctx := t.Context()
+	ids := []int64{1, 2, 3}
+	tmdbIDs := []int64{100001, 100002}
+	for _, c := range []struct {
+		name string
+		run  func(*db.Queries)
+	}{
+		{"movie cards", func(q *db.Queries) { _, _ = q.ListMovieItems(ctx, 1) }},
+		{"show cards", func(q *db.Queries) { _, _ = q.ListShowItems(ctx, tv) }},
+		{"recent movies", func(q *db.Queries) {
+			_, _ = q.ListRecentlyAddedMovieItems(ctx, db.ListRecentlyAddedMovieItemsParams{LibraryID: 1, Limit: 20})
+		}},
+		{"movie cards by id", func(q *db.Queries) { _, _ = q.ListMovieCardsByIDs(ctx, ids) }},
+		{"show cards by id", func(q *db.Queries) { _, _ = q.ListShowCardsByIDs(ctx, ids) }},
+		{"movie cards by TMDB id", func(q *db.Queries) { _, _ = q.ListMovieItemsByTMDB(ctx, tmdbIDs) }},
+		{"searched movies", func(q *db.Queries) { _, _ = q.ListMoviesByIDs(ctx, ids) }},
+		{"searched shows", func(q *db.Queries) { _, _ = q.ListShowsByIDs(ctx, ids) }},
+		{"a page's scores", func(q *db.Queries) {
+			_, _ = q.ListTitleRatings(ctx, db.ListTitleRatingsParams{MediaType: "movie", TmdbID: 100001})
+		}},
+	} {
+		p := &planner{DB: conn, tb: t}
+		c.run(db.New(p))
+		t.Logf("%s plan:\n%s", c.name, p.plan)
+		if strings.Contains(p.plan, "SCAN rf") || strings.Contains(p.plan, "SCAN title_ratings") {
+			t.Errorf("%s plan reads the scores whole", c.name)
+		}
+		if c.name != "a page's scores" && !strings.Contains(p.plan, "SEARCH rf USING PRIMARY KEY (media_type=? AND tmdb_id=?)") {
+			t.Errorf("%s plan doesn't find the lead by its key", c.name)
 		}
 	}
 }

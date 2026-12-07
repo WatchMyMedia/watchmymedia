@@ -1074,3 +1074,68 @@ func TestMigrationLibraryFolders(t *testing.T) {
 		t.Errorf("adding a library after going back: %v", err)
 	}
 }
+
+// Review scores come up empty beside the titles they belong to: movies and
+// shows keep TMDB's rating and gain an unknown vote count, a score is kept
+// once per title and source, and only movies and shows have them. Going
+// back drops the scores and leaves the titles as they were.
+func TestMigrationTitleRatings(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, q := migrateTo(t, 58)
+	exec := func(query string, args ...any) error {
+		_, err := q.db.ExecContext(ctx, query, args...)
+		return err
+	}
+	must := func(query string, args ...any) {
+		t.Helper()
+		if err := exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(`INSERT INTO libraries (id, type, name, path) VALUES (1, 'movie', 'Movies', '/m'), (2, 'tv', 'TV', '/t')`)
+	must(`INSERT INTO movies (library_id, tmdb_id, title, genres, rating) VALUES (1, 701, 'Lantern', '[]', 7.4)`)
+	must(`INSERT INTO shows (library_id, tmdb_id, title, genres, rating) VALUES (2, 702, 'Harbour', '[]', 8.1)`)
+	if _, err := p.UpTo(ctx, 59); err != nil {
+		t.Fatal(err)
+	}
+	var rating float64
+	var votes *int64
+	if err := q.db.QueryRowContext(ctx, `SELECT rating, rating_votes FROM movies WHERE tmdb_id = 701`).Scan(&rating, &votes); err != nil || rating != 7.4 || votes != nil {
+		t.Errorf("movie after up: %v %v %v", rating, votes, err)
+	}
+	if err := q.db.QueryRowContext(ctx, `SELECT rating, rating_votes FROM shows WHERE tmdb_id = 702`).Scan(&rating, &votes); err != nil || rating != 8.1 || votes != nil {
+		t.Errorf("show after up: %v %v %v", rating, votes, err)
+	}
+	must(`INSERT INTO title_ratings (media_type, tmdb_id, source, value, score) VALUES ('movie', 701, 'tomatoes', 92, 92), ('movie', 701, 'imdb', 7.8, 78)`)
+	must(`INSERT INTO title_ratings_fetches (media_type, tmdb_id, fetched_at, lead_source, lead_value) VALUES ('movie', 701, '2026-12-07T12:00:00.000Z', 'tomatoes', 92)`)
+	if err := exec(`INSERT INTO title_ratings (media_type, tmdb_id, source, value, score) VALUES ('movie', 701, 'tomatoes', 50, 50)`); err == nil {
+		t.Error("a second RT score for one movie")
+	}
+	if err := exec(`INSERT INTO title_ratings (media_type, tmdb_id, source, value, score) VALUES ('episode', 1, 'imdb', 7, 70)`); err == nil {
+		t.Error("a score for an episode")
+	}
+	if err := exec(`INSERT INTO title_ratings_fetches (media_type, tmdb_id) VALUES ('person', 1)`); err == nil {
+		t.Error("a fetch for a person")
+	}
+	var url string
+	var n int64
+	if err := q.db.QueryRowContext(ctx, `SELECT url, votes FROM title_ratings WHERE source = 'imdb'`).Scan(&url, &n); err != nil || url != "" || n != 0 {
+		t.Errorf("defaults: %q %d %v", url, n, err)
+	}
+	if _, err := p.DownTo(ctx, 58); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec(`SELECT 1 FROM title_ratings`); err == nil {
+		t.Error("scores left after down")
+	}
+	if err := q.db.QueryRowContext(ctx, `SELECT rating FROM movies WHERE tmdb_id = 701`).Scan(&rating); err != nil || rating != 7.4 {
+		t.Errorf("movie after down: %v %v", rating, err)
+	}
+	if err := exec(`SELECT rating_votes FROM shows`); err == nil {
+		t.Error("vote counts left after down")
+	}
+	if _, err := p.UpTo(ctx, 59); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}
