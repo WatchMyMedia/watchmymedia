@@ -110,7 +110,8 @@ object FakeData {
      * the four sources it chooses by default. Movies take turns: all four ("RT 92% ·
      * RT Audience 88% · IMDb 7.8 · Metacritic 73"), IMDb's alone, five (Letterboxd
      * added, which wraps the phone's line), and none (TMDB's star); shows the same
-     * without five, since Letterboxd scores films only.
+     * without five, since Letterboxd scores films only. Every movie and show also
+     * has TMDB's own score worded the same way ([tmdb]), from its rating.
      */
     private object Reviews {
         fun rt(n: Int) = ReviewScore("tomatoes", "RT", "$n%", "Rotten Tomatoes, $n percent")
@@ -118,6 +119,7 @@ object FakeData {
         fun imdb(v: Double) = tenth(v).let { ReviewScore("imdb", "IMDb", it, "IMDb, $it out of 10") }
         fun metacritic(n: Int) = ReviewScore("metacritic", "Metacritic", "$n", "Metacritic, $n out of 100")
         fun letterboxd(v: Double) = tenth(v).let { ReviewScore("letterboxd", "Letterboxd", it, "Letterboxd, $it out of 5") }
+        fun tmdb(rating: Double?) = rating?.takeIf { it > 0 }?.let { tenth(it) }?.let { ReviewScore("tmdb", "TMDB", it, "The Movie Database, $it out of 10") }
         private fun tenth(v: Double) = String.format(java.util.Locale.ROOT, "%.1f", v)
 
         fun movie(i: Int): List<ReviewScore> {
@@ -304,6 +306,7 @@ object FakeData {
             contentRating = showRows.getOrNull((s.id - 100).toInt())?.cert,
             tmdbId = tmdbId(s.id),
             ratings = Reviews.show((s.id - 100).toInt()),
+            tmdbRating = Reviews.tmdb(s.rating),
         )
     }
 
@@ -328,6 +331,7 @@ object FakeData {
             cast = showCast.take(2),
             contentRating = "TV-14", tmdbId = tmdbId(s.id), managedBy = "Sonarr",
             ratings = Reviews.show((s.id - 100).toInt()),
+            tmdbRating = Reviews.tmdb(s.rating),
         )
     }
 
@@ -456,6 +460,7 @@ object FakeData {
             tmdbId = tmdbId(m.id),
             trailers = trailers(m.id),
             ratings = Reviews.movie((m.id - 500).toInt()),
+            tmdbRating = Reviews.tmdb(m.rating),
         )
     }
 

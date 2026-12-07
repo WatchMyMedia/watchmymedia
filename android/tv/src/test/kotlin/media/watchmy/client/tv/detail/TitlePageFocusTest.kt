@@ -102,15 +102,17 @@ class TitlePageFocusTest {
         movie(500)
         assertTrue(spoken(MOVIE_SCORES))
         assertTrue("the star leaves the facts", !exists("rated "))
+        assertTrue("and so do TMDB's words", !spoken(TMDB_WORDS, substring = true))
         assertEquals("Play", focused())
         press(Key.DirectionDown)
         assertTrue("${focused()} is in the cast", focused() in listOf("Hollis Kade", "Mira Okonjo"))
     }
 
-    @Test fun `a movie without review scores keeps TMDB's star in its facts`() {
+    @Test fun `a movie without review scores keeps TMDB's star in its facts, read in the server's words`() {
         // An Honest Winter: none of the scores the fakes' server chose.
         movie(503)
         assertTrue(exists("rated "))
+        assertTrue(spoken(TMDB_WORDS, substring = true))
         assertTrue(!spoken(MOVIE_SCORES))
     }
 
@@ -204,7 +206,8 @@ class TitlePageFocusTest {
         assertTrue(!exists("Hold OK"))
     }
 
-    private fun spoken(words: String): Boolean = compose.onAllNodes(hasContentDescription(words)).fetchSemanticsNodes().isNotEmpty()
+    private fun spoken(words: String, substring: Boolean = false): Boolean =
+        compose.onAllNodes(hasContentDescription(words, substring = substring)).fetchSemanticsNodes().isNotEmpty()
 
     private fun exists(text: String): Boolean = compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
@@ -221,6 +224,7 @@ class TitlePageFocusTest {
 
     private companion object {
         const val MOVIE_SCORES = "Rotten Tomatoes, 92 percent; Rotten Tomatoes audience, 88 percent; IMDb, 7.8 out of 10; Metacritic, 73 out of 100"
+        const val TMDB_WORDS = "The Movie Database, "
     }
 
     /** A remote key, to the panel when one has focus, else the page. */

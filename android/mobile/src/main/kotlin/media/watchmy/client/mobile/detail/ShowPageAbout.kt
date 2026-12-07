@@ -43,7 +43,7 @@ import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.Artwork
-import media.watchmy.client.model.formatRating
+import media.watchmy.client.model.tmdbStar
 
 /**
  * About the show: its poster, facts and status, overview, Notify me, Mark
@@ -69,7 +69,7 @@ internal fun AboutShow(show: ShowDetail, state: ShowPageViewModel.State, vm: Sho
                     style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, lineHeight = 24.sp, color = WmmColors.Text),
                     modifier = Modifier.semantics { heading() },
                 )
-                DetailFacts(showFacts(show), formatRating(show.rating, show.ratings))
+                DetailFacts(showFacts(show), tmdbStar(show.tmdbRating, show.rating, show.ratings))
                 DetailScores(show.ratings)
                 statusLine(show)?.let { (text, active) -> StatusPill(text, active) }
             }

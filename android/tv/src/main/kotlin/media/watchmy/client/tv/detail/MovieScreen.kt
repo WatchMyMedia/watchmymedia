@@ -50,7 +50,7 @@ import media.watchmy.client.model.ProblemKind
 import media.watchmy.client.model.Trailer
 import media.watchmy.client.model.TrailerText
 import media.watchmy.client.model.formatDuration
-import media.watchmy.client.model.formatRating
+import media.watchmy.client.model.tmdbStar
 import media.watchmy.client.model.playRequest
 import media.watchmy.client.model.versionTitle
 import media.watchmy.client.model.watchToggleLabel
@@ -303,7 +303,7 @@ private fun MovieDetail.viewerFacts(): List<Fact> = buildList {
     contentRating?.takeIf { it.isNotBlank() }?.let { add(Fact.Tag(it)) }
     runtimeMs?.let { add(Fact.Words(formatDuration(it), bold = true)) }
     genres.firstOrNull()?.let { add(Fact.Words(it)) }
-    formatRating(rating, ratings)?.let { add(Fact.Score(it)) }
+    tmdbStar(tmdbRating, rating, ratings)?.let { add(Fact.Score(it)) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

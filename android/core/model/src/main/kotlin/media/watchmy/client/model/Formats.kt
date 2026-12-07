@@ -159,12 +159,34 @@ fun formatRating(rating: Double?): String? = rating?.takeIf { it > 0 }?.let { St
 fun formatRating(rating: Double?, reviews: List<ReviewScore>): String? = if (reviews.isEmpty()) formatRating(rating) else null
 
 /**
+ * The star in a movie's or show's facts, TMDB's score: only while the title
+ * has none of the review scores the admin chose ([reviews]), which take its
+ * place ([scoresLine]). Worded by the server ([tmdb], from the level review
+ * scores came in): its number after the star, its words for TalkBack. A
+ * server before that sends only [rating], drawn and read as the star always
+ * was. Null with neither.
+ */
+fun tmdbStar(tmdb: ReviewScore?, rating: Double?, reviews: List<ReviewScore>): TmdbStar? = when {
+    reviews.isNotEmpty() -> null
+    tmdb != null -> TmdbStar(tmdb.display, tmdb.spoken)
+    else -> formatRating(rating)?.let { TmdbStar(it) }
+}
+
+/** TMDB's score after a title's star ([tmdbStar]). */
+data class TmdbStar(
+    /** "7.8", drawn after the star. */
+    val display: String,
+    /** "The Movie Database, 7.8 out of 10" for TalkBack; null where the server doesn't word it, and the star reads as it always has. */
+    val spoken: String? = null,
+)
+
+/**
  * Review scores as a line of their own: "RT 92% · RT Audience 88% · IMDb
  * 7.8 · Metacritic 73". The server words each score and the app only joins
  * them, in the order sent. Each score is drawn whole, its label then its
  * number, with the dot after it, so a line that wraps ends on a dot and
  * never splits a score. Null for no scores, where the facts keep TMDB's
- * star ([formatRating]).
+ * star ([tmdbStar]).
  */
 fun scoresLine(reviews: List<ReviewScore>): ScoresLine? = reviews.takeIf { it.isNotEmpty() }?.let { all ->
     ScoresLine(

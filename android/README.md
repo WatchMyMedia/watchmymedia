@@ -698,20 +698,23 @@ on every screen:
 
 - **Movie and show pages** (`mobile/detail`, `tv/detail`): a line under the
   facts, a dot between scores, wrapping between scores and never inside one.
-  With scores, TMDB's star leaves the facts (`formatRating(rating, reviews)`);
-  without them the facts keep it as before. On a TV the line takes no focus.
-  Episodes have no scores.
+  With scores, TMDB's star leaves the facts; without them the facts keep it
+  (`tmdbStar`). The details carry TMDB's score worded like the others
+  (`tmdbRating`): the star shows its number and TalkBack reads its words
+  ("The Movie Database, 7.8 out of 10"). From a server before level 43, which
+  doesn't send it, the star comes from `rating`, drawn and read as before. On
+  a TV the line takes no focus. Episodes have no scores, and cards and
+  episodes keep `rating`.
 - **Tablet Home's panel**: the lead score in the star's place, else the star.
 
-TalkBack reads the line once, each source by its full name. The details also
-carry TMDB's score worded the same way (`tmdbRating`), for the web's list of
-every score with its votes; the app shows no such list, so its star still
-comes from `rating`. The `ratings.changed` event (new scores fetched) is left
-unread: pages fetch their details when they open, and the API's HTTP cache
-asks the server again for every reply. On the fakes Dead
-Reckoning Bay has four scores, Ninety Fathoms five (they wrap), The Paper
-Kite IMDb's alone and An Honest Winter none; Harbor Lights has four, The Quiet
-Meridian one, and Saltmarsh and Copperline none.
+TalkBack reads the line once, each source by its full name. The
+`ratings.changed` event (new scores fetched) is left unread: pages fetch their
+details when they open, and the API's HTTP cache asks the server again for
+every reply. On the fakes Dead Reckoning Bay has four scores, Ninety Fathoms
+five (they wrap), The Paper Kite IMDb's alone and An Honest Winter none;
+Harbor Lights has four, The Quiet Meridian one, and Saltmarsh and Copperline
+none. Every fake title has TMDB's score in words; the Cabin server's titles
+don't, as on a server before level 43.
 
 ### First-run Home and subtitles
 

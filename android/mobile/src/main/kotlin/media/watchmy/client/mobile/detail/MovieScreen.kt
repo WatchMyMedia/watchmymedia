@@ -72,8 +72,8 @@ import media.watchmy.client.model.watchlistTitle
 import media.watchmy.client.mobile.watchlists.WatchlistButton
 import media.watchmy.client.ui.LocalWatchlistControls
 import media.watchmy.client.model.formatDuration
-import media.watchmy.client.model.formatRating
 import media.watchmy.client.model.formatRemaining
+import media.watchmy.client.model.tmdbStar
 import media.watchmy.client.model.label
 import media.watchmy.client.model.tags
 import media.watchmy.client.model.versionTags
@@ -201,7 +201,7 @@ private fun MovieContent(
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = bottom + 24.dp)) {
         DetailHeader(movie.title, library.imageUrl(movie.backdropPath, ImageSize.W1280), library.imageUrl(movie.posterPath, ImageSize.W342)) {
             DetailTitle(movie.title)
-            DetailFacts(listOf(movieFacts(movie)), formatRating(movie.rating, movie.ratings))
+            DetailFacts(listOf(movieFacts(movie)), tmdbStar(movie.tmdbRating, movie.rating, movie.ratings))
             DetailScores(movie.ratings)
             val tags = movie.tags()
             if (tags.isNotEmpty()) Tags(tags)
@@ -374,7 +374,7 @@ private fun TabletMovieContent(
     val details: @Composable () -> Unit = {
         DetailHeader(movie.title, library.imageUrl(movie.backdropPath, ImageSize.W1280), library.imageUrl(movie.posterPath, ImageSize.W342)) {
             DetailTitle(movie.title)
-            DetailFacts(listOf(movieFacts(movie)), formatRating(movie.rating, movie.ratings))
+            DetailFacts(listOf(movieFacts(movie)), tmdbStar(movie.tmdbRating, movie.rating, movie.ratings))
             DetailScores(movie.ratings)
             if (movie.tags().isNotEmpty()) Tags(movie.tags())
         }

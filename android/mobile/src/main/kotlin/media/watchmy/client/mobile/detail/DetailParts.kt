@@ -48,6 +48,7 @@ import media.watchmy.client.mobile.components.CastButton
 import media.watchmy.client.mobile.components.CardAction
 import media.watchmy.client.model.Person
 import media.watchmy.client.model.ReviewScore
+import media.watchmy.client.model.TmdbStar
 import media.watchmy.client.model.scoresLine
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.rememberTabletLayout
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import media.watchmy.client.ui.components.ReviewScores
 import media.watchmy.client.ui.components.appendRating
 import media.watchmy.client.ui.components.ratingStar
+import media.watchmy.client.ui.components.spokenRating
 import media.watchmy.client.mobile.components.MenuPicture
 
 /** How far the page scrolls before the bar turns solid: about where the title meets it. */
@@ -109,18 +111,21 @@ fun DetailTitle(text: String) {
 /** The facts' words under a title, and the review scores' line under them at the same size. */
 private val FactsStyle = TextStyle(fontFamily = Inter, fontSize = 12.sp, lineHeight = 18.sp, color = WmmColors.TextSoft)
 
-/** The facts under a title ("2022– · 3 seasons · 28 episodes"), and its [rating] after them with the star drawn. */
+/**
+ * The facts under a title ("2022– · 3 seasons · 28 episodes"), and TMDB's
+ * [star] after them, drawn, which TalkBack reads in the server's words.
+ */
 @Composable
-fun DetailFacts(lines: List<String>, rating: String? = null) {
+fun DetailFacts(lines: List<String>, star: TmdbStar? = null) {
     val text = buildAnnotatedString {
         val shown = lines.filter { it.isNotEmpty() }
         append(shown.joinToString("\n"))
-        if (rating != null) {
+        if (star != null) {
             if (shown.isNotEmpty()) append(" · ")
-            appendRating(rating)
+            appendRating(star)
         }
     }
-    Text(text, style = FactsStyle, inlineContent = ratingStar)
+    Text(text, Modifier.spokenRating(text), style = FactsStyle, inlineContent = ratingStar)
 }
 
 /**

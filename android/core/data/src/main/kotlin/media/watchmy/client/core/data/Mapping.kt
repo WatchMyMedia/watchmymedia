@@ -317,6 +317,7 @@ internal fun ApiShowDetail.toModel() = ShowDetail(
     following = following,
     watchlists = watchlists,
     ratings = ratings.toReviews(),
+    tmdbRating = tmdbRating?.toModel(),
 )
 
 internal fun ApiSeasonDetail.toModel() = SeasonDetail(
@@ -385,6 +386,7 @@ internal fun ApiMovieDetail.toModel() = MovieDetail(
     trailers = trailers.orEmpty().mapNotNull { it.toModel() },
     watchlists = watchlists,
     ratings = ratings.toReviews(),
+    tmdbRating = tmdbRating?.toModel(),
 )
 
 /**
