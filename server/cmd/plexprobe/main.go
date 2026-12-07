@@ -1,6 +1,7 @@
 // plexprobe is an opt-in compatibility probe. It is not wired into the
 // WatchMyMedia server and never writes its database. It reads Plex, and only
-// with -mark does it change Plex: it marks the items the caller names played.
+// with -mark does it change Plex: it marks the items the caller names played,
+// and, when asked, unplayed again.
 package main
 
 import (
@@ -46,10 +47,11 @@ for one person, a write to that person's Plex watch state. Instead of the
 section, set WMM_PLEX_PROBE_MARKS to up to five entries, comma separated:
 owner=KEY, home:PLEXUSERID=KEY or shared:PLEXUSERID=KEY, where KEY is the
 item's rating key. Optional: WMM_PLEX_PROBE_MARK_METHOD (PUT, the default, or
-GET), WMM_PLEX_PROBE_MARK_TWICE=1 to mark each item a second time, and
+GET), WMM_PLEX_PROBE_MARK_TWICE=1 to mark each item a second time,
 WMM_PLEX_PROBE_MARK_WATCHED=1 to mark an item the person has already watched or
-started, which is otherwise skipped. Marking can't be undone by the probe: mark
-the items unplayed in Plex afterwards.
+started, which is otherwise skipped, and WMM_PLEX_PROBE_MARK_UNDO=1 to mark each
+item unplayed again after reading it, with the same person's credential.
+Without it, mark the items unplayed in Plex afterwards.
 
 The probe reads one selected library. Output contains counts and reason codes,
 not tokens, addresses, account IDs, titles or paths. The caller must establish
