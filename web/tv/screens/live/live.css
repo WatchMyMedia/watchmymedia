@@ -158,8 +158,10 @@
    The channel plays in the top right corner: the page is clear (the plane
    shows through) and the frame's shadow is the guide's ground, so only the
    frame shows the picture. The frame comes first among the guide's parts,
-   so everything after it draws over its shadow. */
-.live-section--picture { background: transparent; }
+   so everything after it draws over its shadow. The page is a .tv-page,
+   whose ground (ui/kit.css) has the same weight as one class and comes
+   later in the bundle, so clearing it takes both classes. */
+.tv-page.live-section--picture { background: transparent; }
 .live-pic { position: absolute; right: var(--safe-x); top: var(--safe-y); width: 33rem; }
 .live-pic__frame { position: relative; width: 33rem; height: 18.5625rem; border-radius: var(--radius); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .14), 0 0 0 200rem var(--ground); }
 .live-pic__frame--stand { background: radial-gradient(11rem 9.375rem at 50% 40%, rgba(255, 236, 200, .32), transparent 70%), linear-gradient(165deg, var(--ph-a), var(--ph-b) 60%, var(--ground-deep)); }
