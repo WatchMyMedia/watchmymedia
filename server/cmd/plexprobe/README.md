@@ -107,12 +107,12 @@ verified binding.
 
 ### Mark items played
 
-`-mark` is the probe's one write. It finds out what Plex does when an item is
+`-mark` is the probe's one write, with an undo when asked. It finds out what Plex does when an item is
 marked played for a person: which request it takes, whether the view count rises
 each time, whether a position is cleared, whether Play History gains an entry,
 and whether marking for one person leaves the owner's own state alone. Run it
 only on items the server's owner chose for the test, for people they named, and
-mark the items unplayed in Plex afterwards: the probe can't.
+mark the items unplayed afterwards, in Plex or with `WMM_PLEX_PROBE_MARK_UNDO=1`.
 
 Set the origin, machine and owner variables as for the fresh sign-in, leave out
 the section, and name up to five marks, comma separated:
@@ -135,12 +135,19 @@ WMM_PLEX_PROBE_MARKS='owner=KEY,home:PLEXUSERID=KEY' go run ./cmd/plexprobe -liv
 
 Optional: `WMM_PLEX_PROBE_MARK_METHOD` is `PUT` (the default, as Plex's reference
 documents) or `GET` (as some clients send), and `WMM_PLEX_PROBE_MARK_TWICE=1`
-marks each item a second time. History options don't apply: the probe finds each
+marks each item a second time. `WMM_PLEX_PROBE_MARK_UNDO=1` marks each item
+unplayed again once the probe has read it after the mark, with
+`PUT /:/unscrobble` and the same person's credential, and reads it once more.
+That is the only way to undo a mark for an invited account without them. Plex
+then holds no view count or last viewed time for the person, so the undo loses
+any count or place they had: leave `WMM_PLEX_PROBE_MARK_WATCHED` unset unless
+the item is a test item. History options don't apply: the probe finds each
 person's history account by the rule above. The report gives, per mark, the
-item's type, the view count and whether it has a position before and after,
-the last viewed time in seconds after the mark, the owner's own count before and
-after for someone else's mark, and the Play History entries since the mark.
-It gives no titles, IDs or addresses.
+item's type, whether it is an edition, the view count, whether it has a
+position and the position in seconds, before and after, the last viewed time in
+seconds after the mark, the owner's own count before and after for someone
+else's mark, the Play History entries since the mark, and the same state after
+an undo. It gives no titles, IDs or addresses.
 
 ## What the adapter relies on
 
