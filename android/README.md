@@ -1125,8 +1125,11 @@ that reaches Android by mistake passes quietly; use Robolectric where a test
 needs Android.
 
 `build-logic` also holds `versionCodeOf` (`VersionCode.kt`), which turns a
-release tag into the app's version code, and its tests (`VersionCodeTest`):
-the order across alpha, beta, rc and the release, and the bounds Play sets.
+release tag into the app's version code, `tvVersionCodeOf`, the code of the
+bundle for Play's Android TV track (`-PtvOnly=true`, which also makes the
+manifest require leanback), and their tests (`VersionCodeTest`): the order
+across alpha, beta, rc and the release, the bounds Play sets, and TV codes
+above every phone code.
 The root project's `testDebugUnitTest` runs them, so `./gradlew
 testDebugUnitTest` covers build-logic as well as the modules.
 

@@ -16,8 +16,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <!-- One APK for phones, tablets and TVs: neither touch nor leanback is required. -->
-    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <!-- One app for phones, tablets and TVs: neither touch nor leanback is required. The bundle
+         for Google Play's Android TV track alone requires leanback (-PtvOnly=true in
+         app/build.gradle.kts), since that track takes nothing else. -->
+    <uses-feature android:name="android.software.leanback" android:required="${leanbackRequired}" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <!-- Ethernet-only TVs must not be filtered out on Play. -->
     <uses-feature android:name="android.hardware.wifi" android:required="false" />

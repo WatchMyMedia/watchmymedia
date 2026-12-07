@@ -1,4 +1,5 @@
 import com.github.triplet.gradle.androidpublisher.ReleaseStatus
+import media.watchmy.client.buildlogic.tvVersionCodeOf
 import media.watchmy.client.buildlogic.versionCodeOf
 
 plugins {
@@ -12,9 +13,16 @@ plugins {
 // -PappVersion=v1.2.3, and the version code is derived from it (versionCodeOf
 // in build-logic, with its tests; -PappVersionCode overrides it). Local builds without
 // the property are 0.0.0-dev, code 1.
+//
+// -PtvOnly=true builds the bundle for Google Play's Android TV track. Play keeps Android TV
+// on a track of its own, which takes only bundles that require leanback, so the TV gets a
+// build of its own: leanback required (no phone can install it) and a version code no other
+// bundle has (tvVersionCodeOf). Without it the app is one build for phones, tablets and TVs:
+// the bundle for Play's phone track and the APK people install themselves.
 val appVersion = providers.gradleProperty("appVersion").map { it.removePrefix("v") }
+val tvOnly = providers.gradleProperty("tvOnly").map(String::toBoolean).getOrElse(false)
 val appVersionCode = providers.gradleProperty("appVersionCode").map(String::toInt)
-    .orElse(appVersion.map(::versionCodeOf))
+    .orElse(appVersion.map { if (tvOnly) tvVersionCodeOf(it) else versionCodeOf(it) })
 
 // The Play upload key, from the environment: ANDROID_KEYSTORE_FILE (the
 // release workflow writes the keystore to a temporary file),
@@ -30,6 +38,8 @@ android {
         applicationId = "media.watchmy.client"
         versionCode = appVersionCode.getOrElse(1)
         versionName = appVersion.getOrElse("0.0.0-dev")
+        // The manifest's leanback feature: required only in the Android TV track's bundle.
+        manifestPlaceholders["leanbackRequired"] = tvOnly.toString()
         // -PforceTv=true shows the TV UI on a phone or tablet emulator (no TV image needed).
         buildConfigField("boolean", "FORCE_TV", providers.gradleProperty("forceTv").getOrElse("false"))
         // -Pfakes=true runs on core:fake's sample library instead of a real server.
