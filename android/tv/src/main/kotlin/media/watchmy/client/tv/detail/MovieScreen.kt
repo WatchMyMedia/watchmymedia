@@ -294,15 +294,16 @@ private val MovieDetail.runtimeMs: Long?
 
 /**
  * The facts a viewer asks first, in that order: year, rating, how long,
- * genre, score. The picture and sound are a line of words under the
- * buttons ([pictureAndSound]), never tags.
+ * genre, and TMDB's score while the movie has no review scores, which have
+ * a line of their own ([TitleScores]). The picture and sound are a line of
+ * words under the buttons ([pictureAndSound]), never tags.
  */
 private fun MovieDetail.viewerFacts(): List<Fact> = buildList {
     year?.let { add(Fact.Words("$it")) }
     contentRating?.takeIf { it.isNotBlank() }?.let { add(Fact.Tag(it)) }
     runtimeMs?.let { add(Fact.Words(formatDuration(it), bold = true)) }
     genres.firstOrNull()?.let { add(Fact.Words(it)) }
-    formatRating(rating)?.let { add(Fact.Score(it)) }
+    formatRating(rating, ratings)?.let { add(Fact.Score(it)) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -378,6 +379,7 @@ private fun Header(
     Column(modifier.widthIn(max = 1500.dp)) {
         Text(movie.title, style = TvType.Display, color = WmmColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
         FactsLine(movie.viewerFacts(), Modifier.padding(top = 18.dp))
+        TitleScores(movie.ratings, Modifier.padding(top = 10.dp))
         // Where the title is, when it matters: opened in place from another server, or on others too.
         val where = when {
             state.elsewhere -> listOfNotNull("On ${media.watchmy.client.model.serverHeading(state.hereName.orEmpty())}", "away from home".takeIf { state.hereAway }).joinToString(" · ")

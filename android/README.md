@@ -684,6 +684,35 @@ On the fakes Cold Harbour Road, Low Tide at Carrow and Dead Reckoning Bay are
 the Carrow Coast Collection, every other movie and show has More like this,
 and Tin Sky and Midnight Cartography have nothing like them.
 
+### Review scores
+
+From API level 43 a server whose admin turned review scores on sends them
+(`TitleRating`): each worded by the server, "RT" and "92%" to draw and
+"Rotten Tomatoes, 92 percent" to read out. The app never words a scale, so a
+source it has never seen needs no change. The movie and show details carry
+all the admin's scores in order (`MovieDetail.ratings`, `ShowDetail.ratings`),
+and cards the first of them (`BrowseItem.leadRating`); `Mapping.kt` maps
+them, leaving out one with nothing to draw. `scoresLine` (`core:model`
+`Formats.kt`) makes the line and `ReviewScores` (`core:ui`) draws it, the same
+on every screen:
+
+- **Movie and show pages** (`mobile/detail`, `tv/detail`): a line under the
+  facts, a dot between scores, wrapping between scores and never inside one.
+  With scores, TMDB's star leaves the facts (`formatRating(rating, reviews)`);
+  without them the facts keep it as before. On a TV the line takes no focus.
+  Episodes have no scores.
+- **Tablet Home's panel**: the lead score in the star's place, else the star.
+
+TalkBack reads the line once, each source by its full name. The details also
+carry TMDB's score worded the same way (`tmdbRating`), for the web's list of
+every score with its votes; the app shows no such list, so its star still
+comes from `rating`. The `ratings.changed` event (new scores fetched) is left
+unread: pages fetch their details when they open, and the API's HTTP cache
+asks the server again for every reply. On the fakes Dead
+Reckoning Bay has four scores, Ninety Fathoms five (they wrap), The Paper
+Kite IMDb's alone and An Honest Winter none; Harbor Lights has four, The Quiet
+Meridian one, and Saltmarsh and Copperline none.
+
 ### First-run Home and subtitles
 
 An empty Home checks the library list and explains whether the server has no

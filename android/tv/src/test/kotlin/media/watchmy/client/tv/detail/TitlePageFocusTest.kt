@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
@@ -96,6 +97,28 @@ class TitlePageFocusTest {
         assertEquals("▲ from the cast goes back to the button focus came from", before, focused())
     }
 
+    @Test fun `review scores sit under the facts in place of the star, read as words, and ▼ passes them by`() {
+        // Dead Reckoning Bay: the fakes' four scores.
+        movie(500)
+        assertTrue(spoken(MOVIE_SCORES))
+        assertTrue("the star leaves the facts", !exists("rated "))
+        assertEquals("Play", focused())
+        press(Key.DirectionDown)
+        assertTrue("${focused()} is in the cast", focused() in listOf("Hollis Kade", "Mira Okonjo"))
+    }
+
+    @Test fun `a movie without review scores keeps TMDB's star in its facts`() {
+        // An Honest Winter: none of the scores the fakes' server chose.
+        movie(503)
+        assertTrue(exists("rated "))
+        assertTrue(!spoken(MOVIE_SCORES))
+    }
+
+    @Test fun `the show's scores sit in About under its facts`() {
+        show(100)
+        assertTrue(spoken("Rotten Tomatoes, 96 percent; Rotten Tomatoes audience, 91 percent; IMDb, 8.4 out of 10; Metacritic, 81 out of 100"))
+    }
+
     @Test fun `More holds Mark watched and File details, which opens on the version and goes back to More`() {
         movie(500)
         repeat(6) { press(Key.DirectionRight) }
@@ -181,6 +204,8 @@ class TitlePageFocusTest {
         assertTrue(!exists("Hold OK"))
     }
 
+    private fun spoken(words: String): Boolean = compose.onAllNodes(hasContentDescription(words)).fetchSemanticsNodes().isNotEmpty()
+
     private fun exists(text: String): Boolean = compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun inDialog(): Boolean = compose.onAllNodes(isFocused() and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty()
@@ -192,6 +217,10 @@ class TitlePageFocusTest {
         return node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull { it.text.isNotBlank() && !it.text.equals("New", ignoreCase = true) }?.text
             ?: node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
             ?: error("The focused element has no text")
+    }
+
+    private companion object {
+        const val MOVIE_SCORES = "Rotten Tomatoes, 92 percent; Rotten Tomatoes audience, 88 percent; IMDb, 7.8 out of 10; Metacritic, 73 out of 100"
     }
 
     /** A remote key, to the panel when one has focus, else the page. */

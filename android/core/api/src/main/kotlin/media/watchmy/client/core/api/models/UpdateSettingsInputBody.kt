@@ -45,6 +45,8 @@ import kotlinx.serialization.encoding.Encoder
  * @param hwDevice Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index.
  * @param hwaccel
  * @param listsMdblistKey New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22).
+ * @param ratingsEnabled Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43).
+ * @param ratingsSources The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43).
  * @param remoteAdmin
  * @param scanIntervalMinutes
  * @param serverName Empty string goes back to the host name.
@@ -79,6 +81,14 @@ data class UpdateSettingsInputBody (
     /* New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22). */
     @SerialName(value = "listsMdblistKey")
     val listsMdblistKey: kotlin.String? = null,
+
+    /* Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43). */
+    @SerialName(value = "ratingsEnabled")
+    val ratingsEnabled: kotlin.Boolean? = null,
+
+    /* The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43). */
+    @SerialName(value = "ratingsSources")
+    val ratingsSources: kotlin.collections.List<kotlin.String>? = null,
 
     @SerialName(value = "remoteAdmin")
     val remoteAdmin: kotlin.Boolean? = null,

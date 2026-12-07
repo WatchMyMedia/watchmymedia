@@ -69,7 +69,8 @@ internal fun AboutShow(show: ShowDetail, state: ShowPageViewModel.State, vm: Sho
                     style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, lineHeight = 24.sp, color = WmmColors.Text),
                     modifier = Modifier.semantics { heading() },
                 )
-                DetailFacts(showFacts(show), formatRating(show.rating))
+                DetailFacts(showFacts(show), formatRating(show.rating, show.ratings))
+                DetailScores(show.ratings)
                 statusLine(show)?.let { (text, active) -> StatusPill(text, active) }
             }
         }

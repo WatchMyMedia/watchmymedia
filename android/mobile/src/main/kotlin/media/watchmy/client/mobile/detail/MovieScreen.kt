@@ -201,7 +201,8 @@ private fun MovieContent(
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = bottom + 24.dp)) {
         DetailHeader(movie.title, library.imageUrl(movie.backdropPath, ImageSize.W1280), library.imageUrl(movie.posterPath, ImageSize.W342)) {
             DetailTitle(movie.title)
-            DetailFacts(listOf(movieFacts(movie)), formatRating(movie.rating))
+            DetailFacts(listOf(movieFacts(movie)), formatRating(movie.rating, movie.ratings))
+            DetailScores(movie.ratings)
             val tags = movie.tags()
             if (tags.isNotEmpty()) Tags(tags)
         }
@@ -373,7 +374,8 @@ private fun TabletMovieContent(
     val details: @Composable () -> Unit = {
         DetailHeader(movie.title, library.imageUrl(movie.backdropPath, ImageSize.W1280), library.imageUrl(movie.posterPath, ImageSize.W342)) {
             DetailTitle(movie.title)
-            DetailFacts(listOf(movieFacts(movie)), formatRating(movie.rating))
+            DetailFacts(listOf(movieFacts(movie)), formatRating(movie.rating, movie.ratings))
+            DetailScores(movie.ratings)
             if (movie.tags().isNotEmpty()) Tags(movie.tags())
         }
         MovieActions(movie, state, vm, onPlay, onOpenSettings, onTrailer)

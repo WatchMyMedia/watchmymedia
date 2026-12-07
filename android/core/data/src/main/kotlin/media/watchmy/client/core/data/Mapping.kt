@@ -25,6 +25,7 @@ import media.watchmy.client.model.PendingDevice
 import media.watchmy.client.model.Person
 import media.watchmy.client.model.PlaybackMode
 import media.watchmy.client.model.PlaybackPlan
+import media.watchmy.client.model.ReviewScore
 import media.watchmy.client.model.SeasonDetail
 import media.watchmy.client.model.SeasonSummary
 import media.watchmy.client.model.Segment
@@ -76,6 +77,7 @@ import media.watchmy.client.core.api.models.Show as ApiShow
 import media.watchmy.client.core.api.models.ShowDetail as ApiShowDetail
 import media.watchmy.client.core.api.models.SubtitleSearch as ApiSubtitleSearch
 import media.watchmy.client.core.api.models.SubtitleTrack as ApiSubtitleTrack
+import media.watchmy.client.core.api.models.TitleRating as ApiTitleRating
 import media.watchmy.client.core.api.models.UpNext as ApiUpNext
 import media.watchmy.client.core.api.models.User as ApiUser
 import media.watchmy.client.core.api.models.WatchState as ApiWatchState
@@ -98,6 +100,13 @@ private fun String?.orNullIfBlank() = this?.takeIf { it.isNotBlank() }
 private fun qualityLabel(value: String?) = value?.takeIf { it.isNotEmpty() && it != UNKNOWN }
 
 internal fun ApiUser.toModel() = User(id, name, isAdmin)
+
+/** A review score as the server words it; null without the words to show or say it, so a score is never drawn half-worded. */
+internal fun ApiTitleRating.toModel(): ReviewScore? =
+    if (label.isBlank() || display.isBlank() || spoken.isBlank()) null else ReviewScore(source, label, display, spoken)
+
+/** A page's review scores in the server's order, the ones it can't word left out. */
+internal fun List<ApiTitleRating>?.toReviews(): List<ReviewScore> = this?.mapNotNull { it.toModel() }.orEmpty()
 
 internal fun ApiBrowseItem.toModel(): BrowseItem? = BrowseItem(
     kind = when (kind) {
@@ -137,6 +146,7 @@ internal fun ApiBrowseItem.toModel(): BrowseItem? = BrowseItem(
     nextAirDate = nextAirDate.orNullIfBlank(),
     addedAtMs = epochMs(addedAt),
     sortTitle = sortTitle.orNullIfBlank(),
+    leadRating = leadRating?.toModel(),
 )
 
 /** Search's and the copies' movies; their marks and TMDB id are sent from [media.watchmy.client.model.REDESIGN_API_LEVEL]. */
@@ -146,7 +156,7 @@ internal fun ApiMovie.toBrowseItem() = BrowseItem(
     backdropPath = backdropPath.orNullIfBlank(), quality = null, hdr = false, isNew = false, subtitle = null,
     watched = watched == true, progress = progress?.toFloat()?.takeIf { it > 0f && watched != true }, episodeCount = null,
     runtimeMin = runtimeMin?.toInt()?.takeIf { it > 0 }, releaseDate = releaseDate.orNullIfBlank(),
-    tmdbId = tmdbId.takeIf { it > 0 }, contentRating = contentRating.orNullIfBlank(),
+    tmdbId = tmdbId.takeIf { it > 0 }, contentRating = contentRating.orNullIfBlank(), leadRating = leadRating?.toModel(),
 )
 
 internal fun ApiShow.toBrowseItem() = BrowseItem(
@@ -156,7 +166,7 @@ internal fun ApiShow.toBrowseItem() = BrowseItem(
     watched = watched == true, progress = null, episodeCount = episodeCount.toInt(), runtimeMin = null, releaseDate = null,
     tmdbId = tmdbId.takeIf { it > 0 }, contentRating = contentRating.orNullIfBlank(),
     unwatchedCount = unwatchedCount?.toInt()?.coerceAtLeast(0), seasonCount = seasonCount?.toInt()?.takeIf { it > 0 },
-    nextAirDate = nextAirDate.orNullIfBlank(),
+    nextAirDate = nextAirDate.orNullIfBlank(), leadRating = leadRating?.toModel(),
 )
 
 internal fun ApiEpisodeCard.toModel() = EpisodeCard(
@@ -306,6 +316,7 @@ internal fun ApiShowDetail.toModel() = ShowDetail(
     managedBy = managedBy.orNullIfBlank(),
     following = following,
     watchlists = watchlists,
+    ratings = ratings.toReviews(),
 )
 
 internal fun ApiSeasonDetail.toModel() = SeasonDetail(
@@ -373,6 +384,7 @@ internal fun ApiMovieDetail.toModel() = MovieDetail(
     managedBy = managedBy.orNullIfBlank(),
     trailers = trailers.orEmpty().mapNotNull { it.toModel() },
     watchlists = watchlists,
+    ratings = ratings.toReviews(),
 )
 
 /**
@@ -650,7 +662,7 @@ internal fun media.watchmy.client.core.api.models.PersonTitle.toTitle(): media.w
         releaseDate = releaseDate.orNullIfBlank(), tmdbId = tmdbId?.takeIf { it > 0 }, watchlisted = watchlisted == true,
         contentRating = contentRating.orNullIfBlank(), unwatchedCount = unwatchedCount?.toInt()?.coerceAtLeast(0),
         newEpisodeCount = newEpisodeCount?.toInt()?.coerceAtLeast(0), seasonCount = seasonCount?.toInt()?.takeIf { it > 0 },
-        nextAirDate = nextAirDate.orNullIfBlank(), addedAtMs = epochMs(addedAt),
+        nextAirDate = nextAirDate.orNullIfBlank(), addedAtMs = epochMs(addedAt), leadRating = leadRating?.toModel(),
     )
     return media.watchmy.client.model.PersonTitle(item, character.orNullIfBlank())
 }

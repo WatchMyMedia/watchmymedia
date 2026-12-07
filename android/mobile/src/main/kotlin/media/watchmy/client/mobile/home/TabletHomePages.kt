@@ -100,6 +100,7 @@ import media.watchmy.client.ui.components.BadgeStyle
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
 import media.watchmy.client.ui.components.rememberLiveNow
+import media.watchmy.client.ui.components.ReviewScores
 import media.watchmy.client.ui.components.ratingText
 import media.watchmy.client.ui.components.ratingStar
 
@@ -373,9 +374,11 @@ private fun LeadPanel(panel: CardPanel, imageUrl: String?, onPrimary: PanelActio
                 val facts = TextStyle(fontFamily = Inter, fontSize = 14.sp, color = Color(0xFFE5E5E5))
                 if (panel.facts.isNotEmpty()) Text(panel.facts.joinToString(" · "), style = facts)
                 panel.tags.forEach { Badge(it, style = BadgeStyle.Outline, horizontalPadding = 5.dp, verticalPadding = 2.dp) }
-                panel.rating?.let {
+                // One score: the lead review score ("RT 92%") while the title has one, else TMDB's star.
+                if (panel.lead != null || panel.rating != null) {
                     if (panel.facts.isNotEmpty() || panel.tags.isNotEmpty()) Text("·", style = facts.copy(color = WmmColors.TextFaint))
-                    Text(ratingText(it), style = facts, inlineContent = ratingStar)
+                    panel.lead?.let { ReviewScores(it, facts, WmmColors.Text, gap = 7.dp) }
+                    panel.rating?.let { Text(ratingText(it), style = facts, inlineContent = ratingStar) }
                 }
             }
             if (panel.overview.isNotBlank()) {

@@ -23,6 +23,7 @@ import media.watchmy.client.model.PlayRequest
 import media.watchmy.client.model.PlaybackMode
 import media.watchmy.client.model.PlaybackPlan
 import media.watchmy.client.model.RelatedRowIds
+import media.watchmy.client.model.ReviewScore
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
 import media.watchmy.client.model.SeasonDetail
@@ -104,6 +105,42 @@ object FakeData {
         M("A Lesser Moon", 2026, "1080p", released = "2026-05-22"),
     )
 
+    /**
+     * The review scores this server sends, worded as the real one words them, with
+     * the four sources it chooses by default. Movies take turns: all four ("RT 92% ·
+     * RT Audience 88% · IMDb 7.8 · Metacritic 73"), IMDb's alone, five (Letterboxd
+     * added, which wraps the phone's line), and none (TMDB's star); shows the same
+     * without five, since Letterboxd scores films only.
+     */
+    private object Reviews {
+        fun rt(n: Int) = ReviewScore("tomatoes", "RT", "$n%", "Rotten Tomatoes, $n percent")
+        fun audience(n: Int) = ReviewScore("popcorn", "RT Audience", "$n%", "Rotten Tomatoes audience, $n percent")
+        fun imdb(v: Double) = tenth(v).let { ReviewScore("imdb", "IMDb", it, "IMDb, $it out of 10") }
+        fun metacritic(n: Int) = ReviewScore("metacritic", "Metacritic", "$n", "Metacritic, $n out of 100")
+        fun letterboxd(v: Double) = tenth(v).let { ReviewScore("letterboxd", "Letterboxd", it, "Letterboxd, $it out of 5") }
+        private fun tenth(v: Double) = String.format(java.util.Locale.ROOT, "%.1f", v)
+
+        fun movie(i: Int): List<ReviewScore> {
+            val d = i / 4
+            val four = listOf(rt(92 - 5 * d), audience(88 - 4 * d), imdb(7.8 - .3 * d), metacritic(73 - 6 * d))
+            return when (i % 4) {
+                0 -> four
+                1 -> listOf(imdb(7.1 - .2 * d))
+                2 -> four + letterboxd(4.1 - .2 * d)
+                else -> emptyList()
+            }
+        }
+
+        fun show(i: Int): List<ReviewScore> {
+            val d = i / 3
+            return when (i % 3) {
+                0 -> listOf(rt(96 - 4 * d), audience(91 - 3 * d), imdb(8.4 - .2 * d), metacritic(81 - 5 * d))
+                1 -> listOf(imdb(8.4 - .2 * d))
+                else -> emptyList()
+            }
+        }
+    }
+
     val shows: List<BrowseItem> = showRows.mapIndexed { i, s ->
         BrowseItem(
             kind = ItemKind.Show, id = 100L + i, libraryId = TV_LIBRARY, title = s.title, year = s.year,
@@ -116,6 +153,7 @@ object FakeData {
             newEpisodeCount = if (s.isNew) 1 else 0,
             nextAirDate = if (s.status == "Ended") null else nextThursday(),
             addedAtMs = System.currentTimeMillis() - (i + 1) * 9 * 3_600_000L,
+            leadRating = Reviews.show(i).firstOrNull(),
         )
     }
 
@@ -127,6 +165,7 @@ object FakeData {
             isNew = m.isNew, subtitle = null, watched = i == 6, progress = if (i == 1) .66f else null, episodeCount = null,
             runtimeMin = m.runtime, releaseDate = m.released, contentRating = m.cert,
             addedAtMs = System.currentTimeMillis() - (i + 1) * 7 * 3_600_000L,
+            leadRating = Reviews.movie(i).firstOrNull(),
         )
     }
 
@@ -264,6 +303,7 @@ object FakeData {
             cast = showCast,
             contentRating = showRows.getOrNull((s.id - 100).toInt())?.cert,
             tmdbId = tmdbId(s.id),
+            ratings = Reviews.show((s.id - 100).toInt()),
         )
     }
 
@@ -287,6 +327,7 @@ object FakeData {
             nextUp = media.watchmy.client.model.NextUp(s.id * 1000 + 45, 4, 5, "The Long Dark", 9200 + s.id),
             cast = showCast.take(2),
             contentRating = "TV-14", tmdbId = tmdbId(s.id), managedBy = "Sonarr",
+            ratings = Reviews.show((s.id - 100).toInt()),
         )
     }
 
@@ -414,6 +455,7 @@ object FakeData {
             contentRating = movieRows.getOrNull((m.id - 500).toInt())?.cert,
             tmdbId = tmdbId(m.id),
             trailers = trailers(m.id),
+            ratings = Reviews.movie((m.id - 500).toInt()),
         )
     }
 
