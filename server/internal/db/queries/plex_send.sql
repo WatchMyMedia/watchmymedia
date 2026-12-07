@@ -217,8 +217,12 @@ WHERE l.connection_id = ?
 ORDER BY l.plex_user_id;
 
 -- name: SetPlexSendSwitch :execrows
-UPDATE plex_user_links SET send_watched = ?, send_set_by = ?, send_set_at = ?
-WHERE connection_id = ? AND user_id = ?;
+-- Who set the switch, and when, change only when the switch does.
+UPDATE plex_user_links
+SET send_set_by = CASE WHEN send_watched = sqlc.arg(send_watched) THEN send_set_by ELSE sqlc.narg(send_set_by) END,
+    send_set_at = CASE WHEN send_watched = sqlc.arg(send_watched) THEN send_set_at ELSE sqlc.arg(send_set_at) END,
+    send_watched = sqlc.arg(send_watched)
+WHERE connection_id = sqlc.arg(connection_id) AND user_id = sqlc.arg(user_id);
 
 -- name: CarryPlexSendSwitch :exec
 -- Links are saved as a whole; a person linked to the same Plex person as
@@ -240,9 +244,12 @@ INSERT INTO plex_send_preferences (user_id, off) VALUES (?, ?)
 ON CONFLICT (user_id) DO UPDATE SET off = excluded.off, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
 
 -- name: ListPlexUserSendLinks :many
--- The links of one local account, for the person's own page.
-SELECT l.connection_id, l.plex_user_id, l.kind, l.send_watched
+-- The links of one local account, for the person's own page: the Plex
+-- server's name, and who turned the admin's switch to what it is.
+SELECT l.connection_id, l.plex_user_id, l.kind, l.send_watched, c.name AS server_name,
+    CAST(COALESCE((SELECT u.name FROM users u WHERE u.id = l.send_set_by), '') AS TEXT) AS set_by_name
 FROM plex_user_links l
+JOIN plex_connections c ON c.id = l.connection_id
 WHERE l.user_id = ?
 ORDER BY l.connection_id;
 

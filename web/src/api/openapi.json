@@ -9814,6 +9814,10 @@
             "description": "Available and on: marks made here are sent.",
             "type": "boolean"
           },
+          "server": {
+            "description": "The name of the Plex server their marks go to; with several, the first linked. Empty when not available.",
+            "type": "string"
+          },
           "status": {
             "description": "As PlexSendingPerson's, as of the last try: on_hold, the Plex connection needs an admin to reconnect it; needs_pin, their Home profile has a PIN now; access_refused, Plex refused their access; retrying, Plex couldn't be reached. Linked to several Plex servers, the one that needs most doing.",
             "enum": [
@@ -9823,6 +9827,10 @@
               "access_refused",
               "retrying"
             ],
+            "type": "string"
+          },
+          "turnedOnBy": {
+            "description": "The name of the admin whose switch turned sending on for them, on that server. Empty when not available, or when that account is gone.",
             "type": "string"
           },
           "waiting": {
@@ -9835,6 +9843,8 @@
           "available",
           "on",
           "sending",
+          "server",
+          "turnedOnBy",
           "status",
           "waiting",
           "lastWeek",

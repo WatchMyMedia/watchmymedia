@@ -8310,11 +8310,15 @@ export interface components {
             recent: components["schemas"]["PlexSendExample"][];
             /** @description Available and on: marks made here are sent. */
             sending: boolean;
+            /** @description The name of the Plex server their marks go to; with several, the first linked. Empty when not available. */
+            server: string;
             /**
              * @description As PlexSendingPerson's, as of the last try: on_hold, the Plex connection needs an admin to reconnect it; needs_pin, their Home profile has a PIN now; access_refused, Plex refused their access; retrying, Plex couldn't be reached. Linked to several Plex servers, the one that needs most doing.
              * @enum {string}
              */
             status: "ready" | "on_hold" | "needs_pin" | "access_refused" | "retrying";
+            /** @description The name of the admin whose switch turned sending on for them, on that server. Empty when not available, or when that account is gone. */
+            turnedOnBy: string;
             /**
              * Format: int64
              * @description Marks queued and not sent yet.

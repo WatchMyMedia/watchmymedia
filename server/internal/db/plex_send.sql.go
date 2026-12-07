@@ -1103,8 +1103,10 @@ func (q *Queries) ListPlexSendLinks(ctx context.Context, connectionID int64) ([]
 }
 
 const listPlexUserSendLinks = `-- name: ListPlexUserSendLinks :many
-SELECT l.connection_id, l.plex_user_id, l.kind, l.send_watched
+SELECT l.connection_id, l.plex_user_id, l.kind, l.send_watched, c.name AS server_name,
+    CAST(COALESCE((SELECT u.name FROM users u WHERE u.id = l.send_set_by), '') AS TEXT) AS set_by_name
 FROM plex_user_links l
+JOIN plex_connections c ON c.id = l.connection_id
 WHERE l.user_id = ?
 ORDER BY l.connection_id
 `
@@ -1114,9 +1116,12 @@ type ListPlexUserSendLinksRow struct {
 	PlexUserID   int64  `json:"plex_user_id"`
 	Kind         string `json:"kind"`
 	SendWatched  int64  `json:"send_watched"`
+	ServerName   string `json:"server_name"`
+	SetByName    string `json:"set_by_name"`
 }
 
-// The links of one local account, for the person's own page.
+// The links of one local account, for the person's own page: the Plex
+// server's name, and who turned the admin's switch to what it is.
 func (q *Queries) ListPlexUserSendLinks(ctx context.Context, userID int64) ([]ListPlexUserSendLinksRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPlexUserSendLinks, userID)
 	if err != nil {
@@ -1131,6 +1136,8 @@ func (q *Queries) ListPlexUserSendLinks(ctx context.Context, userID int64) ([]Li
 			&i.PlexUserID,
 			&i.Kind,
 			&i.SendWatched,
+			&i.ServerName,
+			&i.SetByName,
 		); err != nil {
 			return nil, err
 		}
@@ -1412,8 +1419,11 @@ func (q *Queries) SetPlexSendPreference(ctx context.Context, arg SetPlexSendPref
 }
 
 const setPlexSendSwitch = `-- name: SetPlexSendSwitch :execrows
-UPDATE plex_user_links SET send_watched = ?, send_set_by = ?, send_set_at = ?
-WHERE connection_id = ? AND user_id = ?
+UPDATE plex_user_links
+SET send_set_by = CASE WHEN send_watched = ?1 THEN send_set_by ELSE ?2 END,
+    send_set_at = CASE WHEN send_watched = ?1 THEN send_set_at ELSE ?3 END,
+    send_watched = ?1
+WHERE connection_id = ?4 AND user_id = ?5
 `
 
 type SetPlexSendSwitchParams struct {
@@ -1424,6 +1434,7 @@ type SetPlexSendSwitchParams struct {
 	UserID       int64  `json:"user_id"`
 }
 
+// Who set the switch, and when, change only when the switch does.
 func (q *Queries) SetPlexSendSwitch(ctx context.Context, arg SetPlexSendSwitchParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setPlexSendSwitch,
 		arg.SendWatched,

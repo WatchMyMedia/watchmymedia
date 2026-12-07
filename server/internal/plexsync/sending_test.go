@@ -812,3 +812,54 @@ func TestThePersonSeesWhyTheirMarksWait(t *testing.T) {
 		t.Fatalf("not linked %+v", got)
 	}
 }
+
+// The person's own page names the Plex server and the admin who turned
+// sending on; saving the switches again without changing one keeps it.
+func TestThePersonSeesWhoTurnedSendingOn(t *testing.T) {
+	s := sendSetup(t)
+	ctx := t.Context()
+	other, err := s.q.CreateUser(ctx, db.CreateUserParams{Name: "Fictional Admin Two", PasswordHash: "x", IsAdmin: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := func() MyPlexSending {
+		t.Helper()
+		got, err := s.svc.MySending(ctx, s.viewer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := mine(); got.Server != "Fictional Server" || got.TurnedOnBy != "admin" {
+		t.Fatalf("mine %+v", got)
+	}
+	setAs := func(who int64, on bool) {
+		t.Helper()
+		cur, err := s.svc.Sending(ctx, s.c.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.svc.SetSending(ctx, s.c.ID, Requester{UserID: who, Session: "session-b"}, PlexSendingUpdate{Generation: cur.Generation,
+			People: []PlexSendingSwitch{{UserID: s.viewer, Enabled: on}, {UserID: s.third, Enabled: true}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setAs(other.ID, true)
+	if got := mine().TurnedOnBy; got != "admin" {
+		t.Fatalf("saved unchanged, turned on by %q", got)
+	}
+	setAs(other.ID, false)
+	if got := mine(); got.Available || got.Server != "" || got.TurnedOnBy != "" {
+		t.Fatalf("off %+v", got)
+	}
+	setAs(other.ID, true)
+	if got := mine().TurnedOnBy; got != "Fictional Admin Two" {
+		t.Fatalf("turned on again by %q", got)
+	}
+	if err := s.q.DeleteUser(ctx, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := mine(); !got.Available || got.TurnedOnBy != "" {
+		t.Fatalf("after the admin's account went %+v", got)
+	}
+}

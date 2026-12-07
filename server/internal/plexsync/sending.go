@@ -138,13 +138,15 @@ type PlexSendQueued struct {
 
 // MyPlexSending is a person's own sending.
 type MyPlexSending struct {
-	Available bool              `json:"available" doc:"Linked to a Plex person with the admin's switch on. Otherwise there is nothing to show."`
-	On        bool              `json:"on" doc:"The person's own switch: on unless they turned it off. Kept when they are unlinked and linked again."`
-	Sending   bool              `json:"sending" doc:"Available and on: marks made here are sent."`
-	Status    string            `json:"status" enum:"ready,on_hold,needs_pin,access_refused,retrying" doc:"As PlexSendingPerson's, as of the last try: on_hold, the Plex connection needs an admin to reconnect it; needs_pin, their Home profile has a PIN now; access_refused, Plex refused their access; retrying, Plex couldn't be reached. Linked to several Plex servers, the one that needs most doing."`
-	Waiting   int64             `json:"waiting" doc:"Marks queued and not sent yet."`
-	LastWeek  PlexSendCounts    `json:"lastWeek" doc:"What happened to their marks in the last 7 days."`
-	Recent    []PlexSendExample `json:"recent" nullable:"false" doc:"The last 7 days, latest first, at most 10."`
+	Available  bool              `json:"available" doc:"Linked to a Plex person with the admin's switch on. Otherwise there is nothing to show."`
+	On         bool              `json:"on" doc:"The person's own switch: on unless they turned it off. Kept when they are unlinked and linked again."`
+	Sending    bool              `json:"sending" doc:"Available and on: marks made here are sent."`
+	Server     string            `json:"server" doc:"The name of the Plex server their marks go to; with several, the first linked. Empty when not available."`
+	TurnedOnBy string            `json:"turnedOnBy" doc:"The name of the admin whose switch turned sending on for them, on that server. Empty when not available, or when that account is gone."`
+	Status     string            `json:"status" enum:"ready,on_hold,needs_pin,access_refused,retrying" doc:"As PlexSendingPerson's, as of the last try: on_hold, the Plex connection needs an admin to reconnect it; needs_pin, their Home profile has a PIN now; access_refused, Plex refused their access; retrying, Plex couldn't be reached. Linked to several Plex servers, the one that needs most doing."`
+	Waiting    int64             `json:"waiting" doc:"Marks queued and not sent yet."`
+	LastWeek   PlexSendCounts    `json:"lastWeek" doc:"What happened to their marks in the last 7 days."`
+	Recent     []PlexSendExample `json:"recent" nullable:"false" doc:"The last 7 days, latest first, at most 10."`
 }
 
 // MyPlexSendingUpdate is a person's own switch.
@@ -459,6 +461,9 @@ func (s *Service) MySending(ctx context.Context, user int64) (MyPlexSending, err
 		}
 		out.Waiting += waiting
 		if l.SendWatched == 1 {
+			if !out.Available {
+				out.Server, out.TurnedOnBy = l.ServerName, l.SetByName
+			}
 			out.Available = true
 			c, err := s.connection(ctx, l.ConnectionID)
 			if err != nil {
