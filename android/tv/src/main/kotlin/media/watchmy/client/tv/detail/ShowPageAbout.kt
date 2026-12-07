@@ -34,7 +34,7 @@ import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.ShowDetail
 import media.watchmy.client.model.followLabel
 import media.watchmy.client.model.followSpoken
-import media.watchmy.client.model.formatRating
+import media.watchmy.client.model.tmdbStar
 import media.watchmy.client.model.markShowLabel
 import media.watchmy.client.model.plural
 import media.watchmy.client.model.watchlistTitle
@@ -159,7 +159,7 @@ private fun showFacts(show: ShowDetail): List<Fact> {
         show.contentRating?.takeIf { it.isNotBlank() }?.let { add(Fact.Tag(it)) }
         show.genres.firstOrNull()?.let { add(Fact.Words(it)) }
         if (seasons > 0) add(Fact.Words(plural(seasons, "season")))
-        formatRating(show.rating, show.ratings)?.let { add(Fact.Score(it)) }
+        tmdbStar(show.tmdbRating, show.rating, show.ratings)?.let { add(Fact.Score(it)) }
     }
 }
 

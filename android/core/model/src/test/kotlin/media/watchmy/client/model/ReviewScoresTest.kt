@@ -62,6 +62,18 @@ class ReviewScoresTest {
     }
 
     @Test
+    fun `a page's star is TMDB's score in the server's words, else its rating as before, and none beside review scores`() {
+        val tmdb = ReviewScore("tmdb", "TMDB", "7.8", "The Movie Database, 7.8 out of 10")
+        assertEquals(TmdbStar("7.8", "The Movie Database, 7.8 out of 10"), tmdbStar(tmdb, 7.84, emptyList()))
+        assertEquals("the server's words, not the app's rounding", "7.8", tmdbStar(tmdb, 7.75, emptyList())?.display)
+        assertEquals("a server before review scores: the rating, read as the star always was", TmdbStar("7.8", null), tmdbStar(null, 7.84, emptyList()))
+        assertNull("neither", tmdbStar(null, null, emptyList()))
+        assertNull("a rating of 0 is none", tmdbStar(null, 0.0, emptyList()))
+        assertNull("the scores take the star's place", tmdbStar(tmdb, 7.84, listOf(imdb)))
+        assertNull("MDBList's TMDB score, when an admin chose it, is in the line", tmdbStar(tmdb, 7.84, listOf(tmdb.copy(display = "7.7"))))
+    }
+
+    @Test
     fun `a Home panel shows one score, the lead review score in place of TMDB's star`() {
         fun row(lead: ReviewScore?) = ScreenRow(
             RowIds.RECENTLY_ADDED_MOVIES,

@@ -369,6 +369,8 @@ data class ShowDetail(
     val watchlists: List<Long>? = null,
     /** The review scores the server's admin chose that the show has, in their order; empty while it sends none, where the page shows [rating]. */
     val ratings: List<ReviewScore> = emptyList(),
+    /** TMDB's score as the server words it ("7.8", "The Movie Database, 7.8 out of 10"), for the star the facts show without [ratings]; null from servers before review scores, and for a show TMDB hasn't scored. */
+    val tmdbRating: ReviewScore? = null,
 )
 
 /** One version (file) of a movie or episode. */
@@ -494,6 +496,8 @@ data class MovieDetail(
     val watchlists: List<Long>? = null,
     /** The review scores the server's admin chose that the movie has, in their order; empty while it sends none, where the page shows [rating]. */
     val ratings: List<ReviewScore> = emptyList(),
+    /** TMDB's score as the server words it ("7.8", "The Movie Database, 7.8 out of 10"), for the star the facts show without [ratings]; null from servers before review scores, and for a movie TMDB hasn't scored. */
+    val tmdbRating: ReviewScore? = null,
 )
 
 data class SearchResults(val movies: List<BrowseItem>, val shows: List<BrowseItem>, val episodes: List<EpisodeCard>)

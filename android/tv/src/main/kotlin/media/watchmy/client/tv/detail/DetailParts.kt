@@ -53,6 +53,7 @@ import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.Person
 import media.watchmy.client.model.ReviewScore
+import media.watchmy.client.model.TmdbStar
 import media.watchmy.client.model.scoresLine
 import media.watchmy.client.tv.components.CardRow
 import media.watchmy.client.tv.components.ContentEnd
@@ -70,6 +71,7 @@ import media.watchmy.client.ui.components.Artwork
 import media.watchmy.client.ui.components.ReviewScores
 import media.watchmy.client.ui.components.placeholderColor
 import media.watchmy.client.ui.components.ratingText
+import media.watchmy.client.ui.components.spokenRating
 import media.watchmy.client.ui.components.ratingStar
 import media.watchmy.client.tv.components.HintBar
 import media.watchmy.client.tv.components.KeyHint
@@ -78,7 +80,8 @@ import media.watchmy.client.tv.components.RemoteKey
 /** One fact in a title's facts line: words, words in bold (the runtime), a score after its drawn star, or an outlined tag (a rating, "4K"). */
 internal sealed interface Fact {
     data class Words(val text: String, val bold: Boolean = false) : Fact
-    data class Score(val value: String) : Fact
+    /** TMDB's score after its star, read by TalkBack in the server's words. */
+    data class Score(val star: TmdbStar) : Fact
     data class Tag(val text: String, val gold: Boolean = false) : Fact
 }
 
@@ -103,7 +106,7 @@ internal fun FactsLine(facts: List<Fact>, modifier: Modifier = Modifier) {
                     color = if (f.bold) WmmColors.Text else WmmColors.TextSoft,
                     maxLines = 1,
                 )
-                is Fact.Score -> Text(ratingText(f.value), style = TvType.Body, color = WmmColors.TextSoft, maxLines = 1, inlineContent = ratingStar)
+                is Fact.Score -> ratingText(f.star).let { Text(it, Modifier.spokenRating(it), style = TvType.Body, color = WmmColors.TextSoft, maxLines = 1, inlineContent = ratingStar) }
                 is Fact.Tag -> TvTag(f.text, gold = f.gold, modifier = if (tagRun) Modifier.padding(start = 0.dp) else Modifier)
             }
         }
