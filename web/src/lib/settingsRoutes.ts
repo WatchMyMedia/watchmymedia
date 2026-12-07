@@ -6,7 +6,7 @@ export type SettingsGroup = 'you' | 'server'
 
 export type SettingsTab =
   | 'playback' | 'subtitles' | 'notifications' | 'account' | 'requests' | 'about'
-  | 'general' | 'inbox' | 'libraries' | 'lists' | 'live-tv' | 'users'
+  | 'general' | 'inbox' | 'libraries' | 'lists' | 'ratings' | 'live-tv' | 'users'
   | 'integrations' | 'plex' | 'history' | 'transcoding' | 'security' | 'backups'
 
 /** hub: the tab's page; item: one thing's page under it, with the sidebar;
@@ -33,6 +33,7 @@ export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; group: S
   { tab: 'inbox', label: 'Inbox', group: 'server' },
   { tab: 'libraries', label: 'Libraries', group: 'server' },
   { tab: 'lists', label: 'Lists', group: 'server' },
+  { tab: 'ratings', label: 'Ratings', group: 'server' },
   { tab: 'live-tv', label: 'Live TV', group: 'server' },
   { tab: 'users', label: 'Users', group: 'server' },
   { tab: 'integrations', label: 'Integrations', group: 'server' },
