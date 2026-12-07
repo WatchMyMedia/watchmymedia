@@ -197,8 +197,9 @@ An unprotected profile supports this sequence; PIN-protected profiles stay
 unsupported until their authorization and renewal behavior is verified.
 
 GUID expansion with `includeGuids=1` and treating omitted `viewCount` as zero are
-maintained-client conventions. The probe uses the former but keeps the latter as
-an unknown state. [Base implementation](https://python-plexapi.readthedocs.io/en/latest/_modules/plexapi/base.html),
+maintained-client conventions. The probe uses the former. Its read keeps the
+latter as an unknown state; `-mark` reads an omitted count with no last viewed
+time as never viewed, as PMS 1.43.6 showed (below). [Base implementation](https://python-plexapi.readthedocs.io/en/latest/_modules/plexapi/base.html),
 [video implementation](https://python-plexapi.readthedocs.io/en/latest/_modules/plexapi/video.html)
 
 Marking an item played was checked on PMS 1.43.6.11212 on 2026-12-07, on one
@@ -209,9 +210,27 @@ calls left a count of two, and set the last viewed time to the time of the call.
 Marking the profile's item left the owner's count unchanged, and neither mark
 added a Play History entry. Before the marks, Plex left the view count out of
 the item altogether: an item nobody has viewed has no count, rather than a count
-of zero. Not checked: `GET`, an invited account's credential, an item with a
-position, episodes, editions, and whether a mark reaches plex.tv through Plex's
-own watch-state sync.
+of zero.
+
+The rest was checked on the same server later on 2026-12-07, one mark per
+person and item, each marked unplayed again afterwards. A mark on a movie the
+owner had started, with a position of about a minute, cleared the position.
+Before it, Plex gave no view count, the position, and a last viewed time from
+when that play began; after it, a count of one, no position, and the time of
+the mark. So an item someone has started and not finished has a last viewed
+time and no count, and only a count above zero means watched. A partial play
+moves the last viewed time too, so that time alone doesn't show whether a mark
+went in. An invited account's shared credential for the server marked a movie
+the same way. So did a Home profile's credential on an episode, and `GET` in
+place of `PUT`. None of these changed the owner's count or added a Play History
+entry. The owner's account had Plex's Sync My Watch State and Ratings on, and
+the owner's mark reached plex.tv: the account's private activity showed it
+within about 30 seconds, and the title's Discover page showed it watched within
+two minutes. Marking the item unplayed on the server cleared both. After
+`PUT /:/unscrobble` with the person's own credential, Plex gave no view count,
+last viewed time or position, the same as an item never viewed. Not checked:
+editions, as the server had none, and whether an invited account's or a Home
+profile's mark reaches plex.tv.
 
 History is independently available or unavailable. The [Plex dashboard guide](https://support.plex.tv/articles/200871837-status-and-dashboard/)
 describes Play History as a Pass feature; test the API capability instead of
