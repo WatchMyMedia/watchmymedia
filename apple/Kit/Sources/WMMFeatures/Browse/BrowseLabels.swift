@@ -345,7 +345,7 @@ extension ShowDetail {
     }
 
     /// TMDB's score, drawn after the facts with its star while the show has no review scores.
-    public var score: Score? { Score(rating, reviews: ratings) }
+    public var score: Score? { Score(tmdb: tmdbRating, rating: rating, reviews: ratings) }
 
     /// The review scores on a line of their own under the facts, on every app; nil without them.
     public var scoresLine: ScoresLine? { ScoresLine(ratings) }
@@ -468,7 +468,7 @@ extension MovieDetail {
     }
 
     /// TMDB's score, drawn after the facts with its star while the movie has no review scores.
-    public var score: Score? { Score(rating, reviews: ratings) }
+    public var score: Score? { Score(tmdb: tmdbRating, rating: rating, reviews: ratings) }
 
     /// The review scores on a line of their own under the facts, on every app; nil without them.
     public var scoresLine: ScoresLine? { ScoresLine(ratings) }

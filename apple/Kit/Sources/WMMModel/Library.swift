@@ -650,10 +650,13 @@ public struct ShowDetail: Hashable, Sendable, Identifiable {
     /// The person's watchlists that hold the show; nil from servers without watchlists.
     public var watchlists: [Int]?
     /// The review scores the server's admin chose that the show has, in
-    /// their order; empty while it sends none, where the page shows ``rating``.
+    /// their order; empty while it sends none, where the page shows TMDB's.
     public var ratings: [ReviewScore]
+    /// TMDB's score as the server words it, for the page's star; nil from
+    /// servers below API level 43, where the star shows ``rating``.
+    public var tmdbRating: ReviewScore?
 
-    public init(id: Int, libraryID: Int, title: String, year: Int?, overview: String, status: String?, genres: [String], rating: Double?, posterPath: String?, backdropPath: String?, quality: QualityLabel?, hdr: Bool, seasons: [SeasonSummary], totalEpisodes: Int, episodesOnDisk: Int, totalSizeBytes: Int64, nextAirDate: String?, nextUp: NextUp?, cast: [Person], contentRating: String? = nil, tmdbID: Int? = nil, managedBy: String? = nil, following: Bool? = nil, watchlists: [Int]? = nil, ratings: [ReviewScore] = []) {
+    public init(id: Int, libraryID: Int, title: String, year: Int?, overview: String, status: String?, genres: [String], rating: Double?, posterPath: String?, backdropPath: String?, quality: QualityLabel?, hdr: Bool, seasons: [SeasonSummary], totalEpisodes: Int, episodesOnDisk: Int, totalSizeBytes: Int64, nextAirDate: String?, nextUp: NextUp?, cast: [Person], contentRating: String? = nil, tmdbID: Int? = nil, managedBy: String? = nil, following: Bool? = nil, watchlists: [Int]? = nil, ratings: [ReviewScore] = [], tmdbRating: ReviewScore? = nil) {
         self.id = id
         self.libraryID = libraryID
         self.title = title
@@ -679,6 +682,7 @@ public struct ShowDetail: Hashable, Sendable, Identifiable {
         self.following = following
         self.watchlists = watchlists
         self.ratings = ratings
+        self.tmdbRating = tmdbRating
     }
 
     /// Not ended: the server says "Returning Series", "In Production" and so on.
@@ -889,10 +893,13 @@ public struct MovieDetail: Hashable, Sendable, Identifiable {
     /// with their job as ``Person/role``; empty from servers below API level 34.
     public var crew: [Person]
     /// The review scores the server's admin chose that the movie has, in
-    /// their order; empty while it sends none, where the page shows ``rating``.
+    /// their order; empty while it sends none, where the page shows TMDB's.
     public var ratings: [ReviewScore]
+    /// TMDB's score as the server words it, for the page's star; nil from
+    /// servers below API level 43, where the star shows ``rating``.
+    public var tmdbRating: ReviewScore?
 
-    public init(id: Int, libraryID: Int, title: String, year: Int?, tagline: String?, overview: String, releaseDate: String?, runtimeMin: Int?, genres: [String], rating: Double?, posterPath: String?, backdropPath: String?, quality: QualityLabel?, hdr: Bool, versions: [MediaVersion], cast: [Person], watch: WatchProgress?, contentRating: String? = nil, managedBy: String? = nil, download: QueueDownload? = nil, trailers: [MovieTrailer] = [], tmdbID: Int? = nil, watchlists: [Int]? = nil, crew: [Person] = [], ratings: [ReviewScore] = []) {
+    public init(id: Int, libraryID: Int, title: String, year: Int?, tagline: String?, overview: String, releaseDate: String?, runtimeMin: Int?, genres: [String], rating: Double?, posterPath: String?, backdropPath: String?, quality: QualityLabel?, hdr: Bool, versions: [MediaVersion], cast: [Person], watch: WatchProgress?, contentRating: String? = nil, managedBy: String? = nil, download: QueueDownload? = nil, trailers: [MovieTrailer] = [], tmdbID: Int? = nil, watchlists: [Int]? = nil, crew: [Person] = [], ratings: [ReviewScore] = [], tmdbRating: ReviewScore? = nil) {
         self.id = id
         self.libraryID = libraryID
         self.title = title
@@ -918,6 +925,7 @@ public struct MovieDetail: Hashable, Sendable, Identifiable {
         self.watchlists = watchlists
         self.crew = crew
         self.ratings = ratings
+        self.tmdbRating = tmdbRating
     }
 
     public var watched: Bool { watch?.completed ?? false }

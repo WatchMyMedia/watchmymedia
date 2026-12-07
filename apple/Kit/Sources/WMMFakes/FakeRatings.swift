@@ -10,6 +10,10 @@ import WMMModel
 /// - Signal to Noise (Recently released's first card) and The Quiet
 ///   Meridian: IMDb's alone, which leads where one score shows;
 /// - every other title: none, so it keeps TMDB's star.
+///
+/// Every movie and show page carries TMDB's own score worded the same way
+/// (``tmdb(_:)``), with or without `-fakesRatings`, as such a server sends it
+/// whether scores are on or off.
 public enum FakeRatings {
     /// The movie's scores in the admin's order; empty for none.
     public static func movie(id: Int) -> [ReviewScore] {
@@ -28,6 +32,15 @@ public enum FakeRatings {
         case 101: [imdb("8.4")]
         default: []
         }
+    }
+
+    /// TMDB's score as a page carries it (`tmdbRating`): the title's vote
+    /// average in the server's words, "The Movie Database, 6.5 out of 10";
+    /// nil for a title with none.
+    public static func tmdb(_ rating: Double?) -> ReviewScore? {
+        guard let rating, rating > 0 else { return nil }
+        let n = String(format: "%.1f", rating)
+        return ReviewScore(source: "tmdb", label: "TMDB", display: n, spoken: "The Movie Database, \(n) out of 10")
     }
 
     /// The card with its lead score, the first of its scores, as cards carry it.

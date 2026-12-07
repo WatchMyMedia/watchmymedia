@@ -94,20 +94,28 @@ public func plural(_ n: Int, _ one: String, _ many: String? = nil) -> String {
 }
 
 /// A title's score from TMDB, "8.1". The apps draw it after the rating's
-/// star (``Symbol/rating``), never a typed star, and VoiceOver says
-/// "rated 8.1".
+/// star (``Symbol/rating``), never a typed star. On a movie's or show's page
+/// the server words it, as it words the review scores, and VoiceOver says
+/// "The Movie Database, 8.1 out of 10"; on cards, episodes and from servers
+/// below API level 43 it is TMDB's vote average, said "rated 8.1".
 public struct Score: Hashable, Sendable {
     /// "8.1".
     public let text: String
+    /// "The Movie Database, 8.1 out of 10", or "rated 8.1".
+    public let spoken: String
 
-    /// Nil for no rating.
+    /// TMDB's vote average; nil for no rating.
     public init?(_ rating: Double?) {
         guard let rating, rating > 0 else { return nil }
         text = String(format: "%.1f", rating)
+        spoken = "rated \(text)"
     }
 
-    /// "rated 8.1".
-    public var spoken: String { "rated \(text)" }
+    /// TMDB's score as the server words it (a page's `tmdbRating`).
+    public init(_ tmdb: ReviewScore) {
+        text = tmdb.display
+        spoken = tmdb.spoken
+    }
 
     /// TMDB's score where a title's facts show one: only while it has none
     /// of the review scores the server chose (`reviews`), which take its
@@ -115,6 +123,15 @@ public struct Score: Hashable, Sendable {
     public init?(_ rating: Double?, reviews: [ReviewScore]) {
         guard reviews.isEmpty else { return nil }
         self.init(rating)
+    }
+
+    /// The star in a movie's or show's facts, while it has no review scores
+    /// (`reviews`): TMDB's score as the server words it (`tmdb`), else, from
+    /// a server that doesn't send that, its vote average (`rating`); nil
+    /// with neither.
+    public init?(tmdb: ReviewScore?, rating: Double?, reviews: [ReviewScore]) {
+        guard reviews.isEmpty else { return nil }
+        if let tmdb { self.init(tmdb) } else { self.init(rating) }
     }
 }
 

@@ -46,13 +46,14 @@ extension Text {
         return Text("\(tick) \(words)").accessibilityLabel(words)
     }
 
-    /// A score after the rating's star symbol, "★ 8.1", said "rated 8.1".
+    /// A score after the rating's star symbol, "★ 8.1", said as ``Score/spoken``.
     public init(score: Score) {
         self = Text("\(Image(symbol: .rating)) \(score.text)").accessibilityLabel(score.spoken)
     }
 
     /// A facts line with the score after it: "2026 · 1 h 52 min · R · ★ 6.5",
-    /// the star drawn as its symbol. VoiceOver reads "…, rated 6.5".
+    /// the star drawn as its symbol. VoiceOver reads "…, rated 6.5", or on a
+    /// page "…, The Movie Database, 6.5 out of 10".
     public static func facts(_ facts: String, score: Score?) -> Text {
         guard let score else { return Text(facts) }
         guard !facts.isEmpty else { return Text(score: score) }

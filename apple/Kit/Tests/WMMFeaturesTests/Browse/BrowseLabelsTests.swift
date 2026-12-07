@@ -166,6 +166,11 @@ import WMMModel
         movie.ratings = []
         #expect(movie.scoresLine == nil)
         #expect(movie.score?.spoken == "rated 6.5")
+        movie.tmdbRating = FakeRatings.tmdb(movie.rating)
+        #expect(movie.score?.text == "6.5")
+        #expect(movie.score?.spoken == "The Movie Database, 6.5 out of 10", "the server's words, from API level 43")
+        movie.ratings = FakeRatings.movie(id: 500)
+        #expect(movie.score == nil, "scores keep the star out, whatever TMDB's words")
 
         var show = FakeData.show(id: 100)
         show.ratings = FakeRatings.show(id: 101)
@@ -174,9 +179,13 @@ import WMMModel
         show.ratings = []
         #expect(show.score != nil)
 
+        show.tmdbRating = FakeRatings.tmdb(show.rating)
+        #expect(show.score?.spoken.hasPrefix("The Movie Database, ") == true)
+
         // Episodes keep TMDB's score.
         let episode = try #require(FakeData.season(showID: 100, number: 3).episodes.first)
         #expect(episode.score != nil)
+        #expect(episode.score?.spoken.hasPrefix("rated ") == true)
     }
 
     @Test func movieFactsTagsAndDetails() {

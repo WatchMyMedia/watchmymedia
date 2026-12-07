@@ -35,6 +35,24 @@ import WMMModel
         #expect(try await library.show(id: 100).ratings.isEmpty)
         #expect(try await library.home().recentlyAddedMovies.allSatisfy { $0.leadRating == nil })
     }
+
+    /// Every page carries TMDB's score in the server's words, matching its
+    /// rating, with or without the argument.
+    @Test func pagesCarryTMDBsScoreInTheServersWords() async throws {
+        for ratings in [false, true] {
+            let library = AppServices.fake(ratings: ratings).library
+            let movie = try await library.movie(id: 503)
+            #expect(movie.tmdbRating != nil)
+            #expect(movie.tmdbRating?.display == movie.rating.map { String(format: "%.1f", $0) })
+            #expect(movie.tmdbRating?.spoken == "The Movie Database, \(movie.tmdbRating?.display ?? "") out of 10")
+            #expect(Score(tmdb: movie.tmdbRating, rating: movie.rating, reviews: movie.ratings)?.spoken == movie.tmdbRating?.spoken,
+                    "no scores: the star reads the server's words")
+            let show = try await library.show(id: 100)
+            #expect(show.tmdbRating?.display == show.rating.map { String(format: "%.1f", $0) })
+        }
+        #expect(FakeRatings.tmdb(nil) == nil)
+        #expect(FakeRatings.tmdb(0) == nil)
+    }
 }
 
 private extension MovieDetail {

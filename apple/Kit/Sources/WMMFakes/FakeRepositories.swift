@@ -725,6 +725,7 @@ public final class FakeLibraryRepository: LibraryRepository {
             return copy
         }
         if !features.people { show.cast = show.cast.map { Person(name: $0.name, role: $0.role, profilePath: $0.profilePath) } }
+        show.tmdbRating = FakeRatings.tmdb(show.rating)
         if ratings { show.ratings = FakeRatings.show(id: id) }
         if let follows, follows.available { show.following = follows.following(showID: id) }
         if let watchlists, watchlists.available, let key = show.watchlistTitle?.key { show.watchlists = watchlists.holding(key) }
@@ -787,6 +788,7 @@ public final class FakeLibraryRepository: LibraryRepository {
         if let mark = marks[.movie(id: id)] {
             movie.watch = mark ? WatchProgress(positionMs: 0, durationMs: (movie.runtimeMin ?? 100) * 60_000, completed: true) : nil
         }
+        movie.tmdbRating = FakeRatings.tmdb(movie.rating)
         if ratings { movie.ratings = FakeRatings.movie(id: id) }
         if let watchlists, watchlists.available, let key = movie.watchlistTitle?.key { movie.watchlists = watchlists.holding(key) }
         if !features.people {

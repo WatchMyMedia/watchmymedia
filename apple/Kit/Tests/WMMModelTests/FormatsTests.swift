@@ -87,6 +87,23 @@ import Testing
         #expect(Score(nil) == nil)
     }
 
+    /// A page's star: TMDB's score in the server's words, else its vote
+    /// average, else none; and none while the page has review scores.
+    @Test func aPagesStarTakesTheServersWordsForTMDB() throws {
+        let tmdb = ReviewScore(source: "tmdb", label: "TMDB", display: "7.8", spoken: "The Movie Database, 7.8 out of 10")
+        let imdb = ReviewScore(source: "imdb", label: "IMDb", display: "8.1", spoken: "IMDb, 8.1 out of 10")
+        let worded = try #require(Score(tmdb: tmdb, rating: 7.76, reviews: []))
+        #expect(worded.text == "7.8")
+        #expect(worded.spoken == "The Movie Database, 7.8 out of 10")
+        let older = try #require(Score(tmdb: nil, rating: 6.54, reviews: []))
+        #expect(older.text == "6.5", "a server below API level 43: the vote average, as before")
+        #expect(older.spoken == "rated 6.5")
+        #expect(Score(tmdb: nil, rating: nil, reviews: []) == nil, "neither: no star")
+        #expect(Score(tmdb: nil, rating: 0, reviews: []) == nil)
+        #expect(Score(tmdb: tmdb, rating: 7.76, reviews: [imdb]) == nil, "the scores line takes the star's place")
+        #expect(Score(tmdb: nil, rating: 7.76, reviews: [imdb]) == nil)
+    }
+
     @Test func versionHeadingAndTags() {
         let v = MediaVersion(fileID: 1, label: "a.mkv", sizeBytes: 61_000_000_000, container: "mkv", videoCodec: "hevc", width: 3840, height: 2160, hdr: dolbyVision, audioSummary: "TrueHD 7.1 · English", dvProfile: 8)
         #expect(v.title == "4K Dolby Vision")

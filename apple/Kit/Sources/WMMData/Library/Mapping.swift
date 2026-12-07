@@ -435,7 +435,8 @@ extension Components.Schemas.ShowDetail {
             managedBy: Mapping.nonBlank(managedBy),
             following: following,
             watchlists: watchlists?.map(Int.init),
-            ratings: (ratings ?? []).compactMap(\.model)
+            ratings: (ratings ?? []).compactMap(\.model),
+            tmdbRating: tmdbRating?.model
         )
     }
 }
@@ -508,7 +509,8 @@ extension Components.Schemas.MovieDetail {
             tmdbID: Mapping.positive(tmdbId),
             watchlists: watchlists?.map(Int.init),
             crew: (crew ?? []).map(\.model),
-            ratings: (ratings ?? []).compactMap(\.model)
+            ratings: (ratings ?? []).compactMap(\.model),
+            tmdbRating: tmdbRating?.model
         )
     }
 }

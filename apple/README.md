@@ -143,7 +143,10 @@ Reckoning Bay (`movies/500`) and Harbor Lights (`shows/100`) have four,
 Ninety Fathoms (`movies/502`) five, which wraps on iPhone, and Signal to
 Noise (`movies/504`) and The Quiet Meridian (`shows/101`) only IMDb's; every
 other title keeps TMDB's star. On iPad Home's panels the first card of
-Recently added leads with "RT", Recently released's with "IMDb".
+Recently added leads with "RT", Recently released's with "IMDb". With or
+without it, the fakes' pages carry TMDB's score as such a server words it
+(`tmdbRating`), so VoiceOver reads the star as "The Movie Database, 6.5 out
+of 10".
 `-fakesDialogue` puts the fakes' server at API level 35: Settings › Audio &
 subtitles has Sound (Boost dialogue and Reduce loud sounds) and Subtitle size
 with its preview, and the player's options have Sound under the audio tracks
@@ -959,9 +962,14 @@ server, or one with ratings off, sends none.
   (`LibraryChange.scores`). `ScreenChanges` keeps it for the screen's next
   showing rather than waking the screen, so nothing on screen is read again
   for it; the movie and show pages and Home load once when they next show,
-  and the other screens, which show no scores, ignore it. TMDB's own score
-  on the pages (`tmdbRating`) isn't read: the facts' star comes from
-  `rating`, as before.
+  and the other screens, which show no scores, ignore it.
+- **TMDB's star.** A page with no scores ends its facts with TMDB's star.
+  From API level 43 the page carries TMDB's score worded as the others are
+  (`tmdbRating`), so the star shows its `display` and VoiceOver reads its
+  `spoken`, "The Movie Database, 7.8 out of 10"; from an older server it is
+  `rating`, "7.8" said "rated 7.8", and with neither there is no star.
+  `Score(tmdb:rating:reviews:)` (WMMModel) chooses for both apps. Cards,
+  iPad Home's panel and episodes keep `rating`.
 
 ## People
 
