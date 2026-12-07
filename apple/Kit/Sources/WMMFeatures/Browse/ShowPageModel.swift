@@ -231,6 +231,8 @@ public final class ShowPageModel {
             return ids.contains(where: shown.contains)
         case .markedShow(let id, _, _): return id == showID
         case .watched(.movie, _, _), .scan: return false
+        // The show's scores line, which the event doesn't say is this show's.
+        case .scores: return true
         case .library, .unknown: return change.touches(library: loadedShow.value?.libraryID)
         }
     }

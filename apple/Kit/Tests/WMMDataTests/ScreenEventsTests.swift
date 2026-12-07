@@ -144,6 +144,31 @@ struct ScreenEventsTests {
         events.send(event: "library.changed", data: #"{"libraryId":1}"#)
         #expect(await eventually { count("GET /api/home") == 2 })
     }
+
+    /// New review scores arrive a few titles at a time (ratings.changed):
+    /// Home on screen isn't read again for them, and loads them once when it
+    /// next shows.
+    @Test func newScoresLoadHomeOnceWhenItNextShows() async throws {
+        let events = try await connect()
+        h.router.always("GET /api/home", .json(Fixtures.home))
+        let model = HomeModel(library: h.services.library, auth: h.services.auth, navigator: Navigator())
+        var running = Task { await model.run() }
+        defer { running.cancel() }
+        #expect(await eventually { model.state.value != nil && events.openCount == 1 })
+        events.send(event: "ping", data: #"{"time":"t"}"#)
+        let read = h.services.events.received[.library] ?? 0
+        events.send(event: "ratings.changed", data: "{}")
+        events.send(event: "ratings.changed", data: "{}")
+        #expect(await eventually { h.services.events.received[.library] == read + 2 })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(count("GET /api/home") == 1, "Home on screen isn't read again")
+        running.cancel()
+        await running.value
+        running = Task { await model.run() }
+        #expect(await eventually { count("GET /api/home") == 2 }, "back on Home")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(count("GET /api/home") == 2, "once for both")
+    }
 }
 
 /// The changes a task heard, on the main actor.

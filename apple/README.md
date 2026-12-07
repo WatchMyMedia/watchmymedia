@@ -954,6 +954,14 @@ server, or one with ratings off, sends none.
   their size, as text that takes no focus. Episodes keep TMDB's score.
 - **iPad Home's panel** ends its facts with the lead score in the star's
   place (`RowPanel.lead`), and VoiceOver hears its spoken form.
+- **New scores.** The server fetches scores in the background, a few titles
+  at a time, and says so with `ratings.changed`, which names no title
+  (`LibraryChange.scores`). `ScreenChanges` keeps it for the screen's next
+  showing rather than waking the screen, so nothing on screen is read again
+  for it; the movie and show pages and Home load once when they next show,
+  and the other screens, which show no scores, ignore it. TMDB's own score
+  on the pages (`tmdbRating`) isn't read: the facts' star comes from
+  `rating`, as before.
 
 ## People
 
@@ -1790,11 +1798,11 @@ brand views and the QR code in `WMMUI`. The two targets share no files.
   ending a label.
 - **Changes come from the server's events**:
   `LibraryRepository.libraryChanges()` says what changed (`LibraryChange`:
-  which movies or episodes were marked, which library changed, a scan;
-  `library.changed` for library 0 is every library, which the server sends a
-  person whose viewing limits an admin saved, and which also has their
-  account and Live TV read again). A
-  screen model follows them through `ScreenChanges`, which keeps listening
+  which movies or episodes were marked, which library changed, a scan, new
+  review scores; `library.changed` for library 0 is every library, which
+  the server sends a person whose viewing limits an admin saved, and which
+  also has their account and Live TV read again). A screen model follows
+  them through `ScreenChanges`, which keeps listening
   while the screen is away, so coming back loads nothing unless something
   changed meanwhile or the screen is five minutes old. A mark made here
   reloads every screen through its own notice: mark through `markWatched`

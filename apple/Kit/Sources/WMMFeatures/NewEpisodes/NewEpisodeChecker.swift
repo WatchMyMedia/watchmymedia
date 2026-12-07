@@ -114,7 +114,7 @@ public final class NewEpisodeChecker {
         for await change in changes {
             switch change {
             case .library, .unknown: break
-            case .watched, .markedShow, .scan: continue
+            case .watched, .markedShow, .scan, .scores: continue
             }
             pending?.cancel()
             pending = Task { [weak self, sleep] in

@@ -77,7 +77,9 @@ extension Navigator {
 /// screen is away (another tab, a page pushed over it, the player) is kept
 /// and applied when it shows again. Returning to a screen loads nothing
 /// unless a change arrived meanwhile or what it shows is older than
-/// ``maxAge``. A burst of changes is applied as one.
+/// ``maxAge``. A burst of changes is applied as one. New review scores
+/// (``LibraryChange/scores``) wait for the screen's next showing: what is on
+/// screen isn't read again for them.
 @MainActor
 final class ScreenChanges {
     /// How long what a screen shows is trusted on returning to it with no
@@ -89,6 +91,8 @@ final class ScreenChanges {
     private let maxAge: TimeInterval
     private let subscription = TaskBox()
     private var pending: [LibraryChange] = []
+    /// New review scores arrived since the screen last loaded.
+    private var scoresChanged = false
     private var shownAt: Date?
     private var wake: (id: Int, continuation: AsyncStream<Void>.Continuation)?
     private var runs = 0
@@ -121,9 +125,12 @@ final class ScreenChanges {
         }
         if let shownAt, hasContent() {
             if pending.isEmpty, now().timeIntervalSince(shownAt) >= maxAge { pending = [.unknown] }
+            if scoresChanged { pending.append(.scores) }
+            scoresChanged = false
         } else {
             // The first time, or the last load failed or was left unfinished.
             pending = []
+            scoresChanged = false
             await load(hasContent())
             if hasContent() { shownAt = now() }
             guard !Task.isCancelled else { return }
@@ -146,9 +153,15 @@ final class ScreenChanges {
     /// The model loaded everything again by itself (pull to refresh, Try again).
     func loaded() {
         if shownAt != nil { shownAt = now() }
+        scoresChanged = false
     }
 
     private func receive(_ change: LibraryChange) {
+        guard change != .scores else {
+            // Kept for the next showing, without waking the screen.
+            scoresChanged = true
+            return
+        }
         // A screen away for long hears a great many: past a point, everything.
         if pending.count >= 100 { pending = [.unknown] } else { pending.append(change) }
         wake?.continuation.yield()

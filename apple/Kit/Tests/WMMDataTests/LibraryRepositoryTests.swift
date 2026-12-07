@@ -288,6 +288,7 @@ struct LibraryRepositoryTests {
 
     /// Movie and show pages carry the chosen scores in the server's order,
     /// and a score with nothing to draw is left out rather than failing the page.
+    /// TMDB's own score, which the server words the same way, isn't one of them.
     @Test func moviesAndShowsCarryTheirReviewScoresInOrder() async throws {
         let ratings = #"""
             "ratings": [
@@ -295,7 +296,7 @@ struct LibraryRepositoryTests {
               {"source": "imdb", "label": "IMDb", "name": "IMDb", "display": "7.8", "spoken": "IMDb, 7.8 out of 10", "score": 78},
               {"source": "trakt", "label": "", "name": "Trakt", "display": "81%", "spoken": "Trakt, 81 percent", "score": 81}
             ],
-            "ratingVotes": 1840,
+            "tmdbRating": {"source": "tmdb", "label": "TMDB", "name": "The Movie Database", "display": "6.9", "spoken": "The Movie Database, 6.9 out of 10", "score": 69, "votes": 1834, "votesText": "1,834 votes"},
             """#
         h.router.on("GET /api/movies/21", .json(Fixtures.movie.replacingOccurrences(of: #""tmdbId": 7001,"#, with: #""tmdbId": 7001, "# + ratings)))
         let movie = try await library.movie(id: 21)

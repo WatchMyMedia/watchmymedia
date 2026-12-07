@@ -251,8 +251,10 @@ import WMMModel
         #expect(await eventually { model.state.value != nil })
         running.cancel()
         await running.value
-        // Back from a title, a minute later: nothing changed.
+        // Back from a title, a minute later: nothing changed but review
+        // scores, which the grid doesn't show.
         now += 60
+        library.announceChange(.scores)
         running = Task { await model.run() }
         try await Task.sleep(for: .milliseconds(50))
         #expect(library.queries.count == 1, "\(library.queries)")

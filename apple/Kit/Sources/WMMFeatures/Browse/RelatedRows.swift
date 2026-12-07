@@ -73,7 +73,7 @@ public final class RelatedRows {
             rows.contains { $0.items.contains { $0.kind == .movie && ids.contains($0.id) } }
         case .markedShow(let id, _, _):
             rows.contains { $0.items.contains { $0.kind == .show && $0.id == id } }
-        case .watched(.episode, _, _), .library, .scan, .unknown:
+        case .watched(.episode, _, _), .library, .scan, .scores, .unknown:
             false
         }
     }

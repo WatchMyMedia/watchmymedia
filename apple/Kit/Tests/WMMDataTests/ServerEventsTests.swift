@@ -255,7 +255,7 @@ struct ServerEventsTests {
         for name in ["scan.progress", "match.progress", "activity.updated", "plex.changed", "trickplay.ready"] {
             #expect(!ServerEvents.handled.contains(name))
         }
-        for name in ["ping", "watch.changed", "library.changed", "scan.finished", "requests.changed", "live.recordings.changed", "rows.changed"] {
+        for name in ["ping", "watch.changed", "library.changed", "scan.finished", "ratings.changed", "requests.changed", "live.recordings.changed", "rows.changed"] {
             #expect(ServerEvents.handled.contains(name))
         }
     }

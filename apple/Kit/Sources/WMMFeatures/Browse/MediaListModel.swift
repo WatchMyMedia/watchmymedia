@@ -209,7 +209,7 @@ public final class MediaListModel {
                 reload = reload || items.contains { $0.kind == .show }
             case .markedShow(let id, _, _):
                 reload = reload || items.contains { $0.kind == .show && $0.id == id }
-            case .scan:
+            case .scan, .scores:
                 break
             case .library, .unknown:
                 reload = true

@@ -133,6 +133,34 @@ import WMMModel
         #expect(model.movie != nil)
     }
 
+    /// New review scores don't load the page on screen again; it loads them
+    /// once when it next shows, and not after a pull to refresh brought them.
+    @Test func newScoresLoadThePageWhenItNextShows() async throws {
+        let model = model(500)
+        var running = Task { await model.run() }
+        defer { running.cancel() }
+        #expect(await eventually { model.movie != nil && library.movieCalls == 1 })
+        library.announceChange(.scores)
+        library.announceChange(.scores)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(library.movieCalls == 1, "the page on screen isn't read again")
+        running.cancel()
+        await running.value
+        running = Task { await model.run() }
+        #expect(await eventually { library.movieCalls == 2 }, "back on the page")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(library.movieCalls == 2, "once for both")
+
+        library.announceChange(.scores)
+        await model.refresh()
+        #expect(library.movieCalls == 3)
+        running.cancel()
+        await running.value
+        running = Task { await model.run() }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(library.movieCalls == 3, "the pull to refresh brought them")
+    }
+
     @Test func aTrailerFilePlaysInThePlayerFromItsStart() async throws {
         let model = model(501)
         await model.retry()
