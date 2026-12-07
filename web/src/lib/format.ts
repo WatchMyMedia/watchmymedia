@@ -23,9 +23,9 @@ export function formatRuntime(min: number): string {
   return h > 0 ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`
 }
 
-export function relativeTime(iso: string | undefined | null): string {
+export function relativeTime(iso: string | undefined | null, now = Date.now()): string {
   if (!iso) return 'never'
-  const diff = Date.now() - new Date(iso).getTime()
+  const diff = now - new Date(iso).getTime()
   if (diff < 0) {
     const d = Math.round(-diff / 86_400_000)
     return d <= 1 ? 'tomorrow' : `in ${d} days`

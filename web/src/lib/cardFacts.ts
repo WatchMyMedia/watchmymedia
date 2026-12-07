@@ -3,9 +3,9 @@ import { formatDate, formatRuntime } from './format'
 import { nextUpWord, playWord, timeWords } from './nextUp'
 import { ownTitle } from './episodeTitle'
 import { episodePath } from './showPage'
-import { scoreFact, type Fact } from './score'
+import { leadFact, type Fact } from './score'
 
-export { factKey, scoreFact, scoreText, type Fact } from './score'
+export { factKey, leadFact, scoreFact, scoreText, type Fact } from './score'
 
 type BrowseItem = components['schemas']['BrowseItem']
 type ContinueItem = components['schemas']['ContinueItem']
@@ -47,10 +47,10 @@ export function shortDate(iso: string, now = Date.now()): string {
   return d.toLocaleDateString(undefined, sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-/** The hover card's facts: year, length, content rating and score. Episodes and seasons are the show's page's. */
-export function peekFacts(item: Pick<BrowseItem, 'kind' | 'year' | 'runtimeMin' | 'contentRating' | 'rating' | 'episodeCount'>): Fact[] {
+/** The hover card's facts: year, length, content rating and the lead score. Episodes and seasons are the show's page's. */
+export function peekFacts(item: Pick<BrowseItem, 'kind' | 'year' | 'runtimeMin' | 'contentRating' | 'rating' | 'leadRating' | 'episodeCount'>): Fact[] {
   const length = item.kind === 'movie' ? (item.runtimeMin ? formatRuntime(item.runtimeMin) : '') : item.episodeCount ? `${item.episodeCount} ${item.episodeCount === 1 ? 'episode' : 'episodes'}` : ''
-  return [item.year ? String(item.year) : '', length, item.contentRating ?? '', scoreFact(item.rating)].filter(Boolean)
+  return [item.year ? String(item.year) : '', length, item.contentRating ?? '', leadFact(item)].filter(Boolean)
 }
 
 /** The words on a Continue watching card, from the server's title and "S03E07 The Long Dark" subtitle. */

@@ -52,6 +52,9 @@ function useInvalidate(keys: string[]) {
   return () => keys.forEach((k) => void qc.invalidateQueries({ queryKey: [k] }))
 }
 
+/** The queries whose replies carry titles' review scores. */
+const TITLE_QUERIES = ['movie', 'show', 'browse', 'search', 'home', 'rows', 'collection', 'related', 'person', 'watchlists', 'items']
+
 export function useUpdateSettings() {
  const auth = useAuth()
   const inv = useInvalidate(['settings', 'health'])
@@ -66,6 +69,12 @@ export function useUpdateSettings() {
       void qc.invalidateQueries({ queryKey: ['trickplay'] })
       // Which sources Make a list offers follows the TMDB and MDBList keys saved here.
       void qc.invalidateQueries({ queryKey: ['list-sources'] })
+      // Review scores follow the switch, the order and the key: pages and rows
+      // drawn before show the new ones when next opened, without fetching now.
+      if (body.ratingsEnabled !== undefined || body.ratingsSources !== undefined || body.listsMdblistKey !== undefined) {
+        void qc.invalidateQueries({ queryKey: ['rating-sources'] })
+        for (const key of TITLE_QUERIES) void qc.invalidateQueries({ queryKey: [key], refetchType: 'none' })
+      }
       if (body.remoteAdmin !== undefined) await auth.refresh()
     },
   })

@@ -3,11 +3,12 @@ import { CardLine, CardPicture, CardTitle } from './CardParts'
 import { Poster } from './Poster'
 import { CardFlag, CardProgress, PosterCard, WatchedTick, type BrowseItem } from './PosterCard'
 import { posterLinks } from '../lib/cardLinks'
-import { movieLine, showStatusWords } from '../lib/cardFacts'
+import { leadFact, movieLine, showStatusWords } from '../lib/cardFacts'
+import { scoreColumn } from '../lib/reviews'
 import { addedWords, leftToWatch, newFlag, showCardLine, youWords } from '../lib/browsePrefs'
 import { formatDate, formatRuntime, formatBytes } from '../lib/format'
 import { useNow } from './useNow'
-import { Score } from './Marks'
+import { FactText } from './Marks'
 
 /**
  * A title in a library's grid: the poster with New ("2 new" for a show's new
@@ -49,6 +50,9 @@ const cell = `${cellBase} text-neutral-300`
  */
 export function BrowseList({ items, type, columns = {} }: { items: BrowseItem[]; type: 'movie' | 'tv'; columns?: { quality?: boolean; size?: boolean } }) {
   const head = 'shrink-0 truncate'
+  // Reviews, wide enough for "RT Audience 88%", while titles have lead review scores; else TMDB's Rating.
+  const scoreHead = scoreColumn(items)
+  const score = scoreHead === 'Reviews' ? 'w-[120px]' : 'w-14'
   return (
     <div>
       <div aria-hidden="true" className="flex items-center gap-3 border-b border-line-2 px-2.5 pb-2 md:gap-4 text-xs font-semibold uppercase tracking-[.04em] text-dim">
@@ -59,7 +63,7 @@ export function BrowseList({ items, type, columns = {} }: { items: BrowseItem[];
             <span className={`${head} w-[84px] max-sm:w-[68px]`}>Length</span>
             <span className={`${head} w-16 max-md:hidden`}>Rated</span>
             <span className={`${head} w-[190px] max-lg:hidden`}>Genres</span>
-            <span className={`${head} w-14 max-md:hidden`}>Rating</span>
+            <span className={`${head} ${score} max-md:hidden`}>{scoreHead}</span>
             <span className={`${head} w-[110px] max-md:hidden`}>Added</span>
           </>
         ) : (
@@ -68,7 +72,7 @@ export function BrowseList({ items, type, columns = {} }: { items: BrowseItem[];
             <span className={`${head} w-[130px] max-sm:w-[96px]`}>Left to watch</span>
             <span className={`${head} w-[170px] max-sm:hidden`}>Next episode</span>
             <span className={`${head} w-[120px] max-md:hidden`}>Last aired</span>
-            <span className={`${head} w-14 max-md:hidden`}>Rating</span>
+            <span className={`${head} ${score} max-md:hidden`}>{scoreHead}</span>
           </>
         )}
         {columns.size && <span className={`${head} w-20 text-right max-md:hidden`}>Size</span>}
@@ -77,7 +81,7 @@ export function BrowseList({ items, type, columns = {} }: { items: BrowseItem[];
       <ul>
         {items.map((it, i) => (
           <li key={`${it.kind}-${it.id}`} data-row={i} className="scroll-mt-24 border-t border-surface-2 first:border-t-0">
-            <ListRow item={it} columns={columns} type={type} />
+            <ListRow item={it} columns={columns} type={type} score={score} />
           </li>
         ))}
       </ul>
@@ -85,8 +89,10 @@ export function BrowseList({ items, type, columns = {} }: { items: BrowseItem[];
   )
 }
 
-function ListRow({ item, columns, type }: { item: BrowseItem; columns: { quality?: boolean; size?: boolean }; type: 'movie' | 'tv' }) {
+function ListRow({ item, columns, type, score }: { item: BrowseItem; columns: { quality?: boolean; size?: boolean }; type: 'movie' | 'tv'; score: string }) {
   const you = youWords(item)
+  // The lead review score, else TMDB's.
+  const lead = leadFact(item)
   const left = item.kind === 'show' ? leftToWatch(item) : undefined
   const now = useNow(60 * 60_000)
   const body = (
@@ -105,7 +111,7 @@ function ListRow({ item, columns, type }: { item: BrowseItem; columns: { quality
           <span className={`${cell} w-[84px] max-sm:w-[68px]`}>{item.runtimeMin ? formatRuntime(item.runtimeMin) : '—'}</span>
           <span className={`${cell} w-16 max-md:hidden`}>{item.contentRating || '—'}</span>
           <span className={`${cell} w-[190px] max-lg:hidden`}>{item.genres.slice(0, 2).join(', ') || '—'}</span>
-          <span className={`${cell} w-14 max-md:hidden`}>{item.rating ? <Score value={item.rating} size={12} /> : '—'}</span>
+          <span className={`${cell} ${score} max-md:hidden`}>{lead ? <FactText fact={lead} size={12} /> : '—'}</span>
           <span className={`${cell} w-[110px] max-md:hidden`}>{addedWords(item.addedAt, now) || '—'}</span>
         </>
       )}
@@ -115,7 +121,7 @@ function ListRow({ item, columns, type }: { item: BrowseItem; columns: { quality
           <span className={`${cellBase} w-[130px] max-sm:w-[96px] ${left?.left ? 'text-neutral-100' : 'text-neutral-400'}`}>{left?.text ?? '—'}</span>
           <span className={`${cell} w-[170px] max-sm:hidden`}>{showStatusWords(item) || '—'}</span>
           <span className={`${cell} w-[120px] max-md:hidden`}>{item.lastAirDate ? formatDate(item.lastAirDate) : '—'}</span>
-          <span className={`${cell} w-14 max-md:hidden`}>{item.rating ? <Score value={item.rating} size={12} /> : '—'}</span>
+          <span className={`${cell} ${score} max-md:hidden`}>{lead ? <FactText fact={lead} size={12} /> : '—'}</span>
         </>
       )}
       {item.kind === 'unmatched' && <span className={`${cell} w-[170px] text-warn`}>{item.subtitle}</span>}

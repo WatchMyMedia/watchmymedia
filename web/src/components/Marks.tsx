@@ -57,20 +57,40 @@ export function Score({ value, size = 14 }: { value: number; size?: number }) {
   )
 }
 
-/** A review site's score in words, "RT 92%": no logo, the full name on hover, the spoken form for screen readers. */
+/**
+ * A review site's score in words, "RT 92%": the label quiet and the number
+ * bright, no logo, no colour for good or bad, the full name on hover and the
+ * spoken form for screen readers. It never splits across lines.
+ */
 export function ReviewScore({ review }: { review: Review }) {
-  const { shown, said, name } = reviewText(review)
+  const { said, name } = reviewText(review)
   return (
-    <span className="review-score" role="img" aria-label={said} title={name}>
-      {shown}
+    <span role="img" aria-label={said} title={name} className="whitespace-nowrap">
+      <span className="text-neutral-400">{review.label}</span> <span className="font-semibold text-neutral-100">{review.display}</span>
     </span>
   )
 }
 
-/** One fact of a line: its words, or a score. */
-export function FactText({ fact }: { fact: Fact }) {
+/**
+ * Every chosen review score on a line of its own, under a title's facts and
+ * at their size: "RT 92% · RT Audience 88% · IMDb 7.8". A wrap moves whole
+ * scores and leaves no dot at either end of a line (`score-line`).
+ */
+export function ScoresLine({ ratings, className = '' }: { ratings: readonly Review[]; className?: string }) {
+  if (!ratings.length) return null
+  return (
+    <div className={`score-line ${className}`}>
+      <div role="group" aria-label="Review scores">
+        {ratings.map((r) => <ReviewScore key={r.source} review={r} />)}
+      </div>
+    </div>
+  )
+}
+
+/** One fact of a line: its words, or a score; `size` is the star's. */
+export function FactText({ fact, size }: { fact: Fact; size?: number }) {
   if (typeof fact === 'string') return fact
-  return 'review' in fact ? <ReviewScore review={fact.review} /> : <Score value={fact.score} />
+  return 'review' in fact ? <ReviewScore review={fact.review} /> : <Score value={fact.score} size={size} />
 }
 
 /** Not watched yet and new: the gold word. */
