@@ -41,6 +41,7 @@ const MyRequestsSettings = lazyRouteComponent(() => import('./pages/settings/MyR
 const InboxSettings = lazyRouteComponent(() => import('./pages/settings/Inbox'), 'InboxSettings')
 const ListsSettings = lazyRouteComponent(() => import('./pages/settings/Lists'), 'ListsSettings')
 const AboutSettings = lazyRouteComponent(() => import('./pages/settings/About'), 'AboutSettings')
+const MyPlexSettings = lazyRouteComponent(() => import('./pages/settings/MyPlex'), 'MyPlexSettings')
 const NotificationsSettings = lazyRouteComponent(() => import('./pages/settings/Notifications'), 'NotificationsSettings')
 const ListPage = lazyRouteComponent(() => import('./pages/ListPage'), 'ListPage')
 const WatchlistsPage = lazyRouteComponent(() => import('./pages/Watchlists'), 'Watchlists')
@@ -150,6 +151,7 @@ const settingsRequestsRoute = createRoute({ getParentRoute: () => settingsRoute,
 const settingsInboxRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/inbox', component: InboxSettings })
 const settingsListsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/lists', component: ListsSettings })
 const settingsAboutRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/about', component: AboutSettings })
+const settingsMyPlexRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/plex-sending', component: MyPlexSettings })
 const settingsUnknownRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/$', beforeLoad: settingsSubpageGuard })
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -413,6 +415,7 @@ const routeTree = rootRoute.addChildren([
     settingsInboxRoute,
     settingsListsRoute,
     settingsAboutRoute,
+    settingsMyPlexRoute,
     settingsHistoryRoute,
     settingsTranscodingRoute,
     settingsSubtitlesRoute,

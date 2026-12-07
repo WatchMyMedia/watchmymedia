@@ -7,6 +7,7 @@ import { PlexHub } from './plex/Hub'
 import { ImportFlow } from './plex/ImportFlow'
 import { LinkFlow } from './plex/LinkFlow'
 import { RestoreFlow } from './plex/RestoreFlow'
+import { SendFlow } from './plex/SendFlow'
 import { UndoFlow } from './plex/UndoFlow'
 import { plexCrumbs, TASK_LABEL } from './plex/state'
 
@@ -36,6 +37,8 @@ export function PlexSettings() {
         return <UndoFlow run={run} step={step} />
       case 'restore':
         return <RestoreFlow step={step} />
+      case 'send':
+        return <SendFlow step={step} />
     }
   }
   return (

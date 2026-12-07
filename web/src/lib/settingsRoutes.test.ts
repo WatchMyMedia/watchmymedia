@@ -7,6 +7,7 @@ describe('parseSettingsPath', () => {
     expect(parseSettingsPath('/settings/plex/')).toMatchObject({ tab: 'plex', kind: 'hub', group: 'server', label: 'Plex' })
     expect(parseSettingsPath('/settings/account')).toMatchObject({ tab: 'account', group: 'you' })
     expect(parseSettingsPath('/settings/notifications')).toMatchObject({ tab: 'notifications', kind: 'hub', group: 'you', label: 'Notifications' })
+    expect(parseSettingsPath('/settings/plex-sending')).toMatchObject({ tab: 'plex-sending', kind: 'hub', group: 'you', label: 'Plex' })
   })
 
   it('reads every address in §4', () => {
@@ -17,6 +18,8 @@ describe('parseSettingsPath', () => {
       ['/settings/plex/undo/42', 'flow', 'undo', { run: '42' }],
       ['/settings/plex/undo/42/confirm', 'flow', 'undo', { run: '42', step: 'confirm' }],
       ['/settings/plex/restore', 'flow', 'restore', {}],
+      ['/settings/plex/send', 'flow', 'send', {}],
+      ['/settings/plex/send/earlier', 'flow', 'send', { step: 'earlier' }],
       ['/settings/integrations/add/radarr/folders', 'flow', 'add', { app: 'radarr', step: 'folders' }],
       ['/settings/integrations/7', 'item', 'connection-page', { id: '7' }],
       ['/settings/integrations/7/folders', 'flow', 'folders', { id: '7' }],

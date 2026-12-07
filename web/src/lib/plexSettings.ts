@@ -311,6 +311,7 @@ export type PlexFix =
   | 'refresh'
   | 'check-undo'
   | 'restore'
+  | 'choose-who'
 
 export type PlexMessage = {
   tone: 'err' | 'warn'

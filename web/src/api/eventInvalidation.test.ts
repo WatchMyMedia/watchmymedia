@@ -28,3 +28,12 @@ describe('library.changed', () => {
     }
   })
 })
+
+describe('plex.sending.changed', () => {
+  it('refetches who sends and the person’s own switch, and nothing else of Plex', () => {
+    const qc = new QueryClient()
+    for (const key of [['plex', 1, 'sending'], ['plex', 'my-sending', 0], ['plex', 1, 'runs'], ['plex', 'connections']]) qc.setQueryData(key, { cached: true })
+    eventInvalidations(qc)['plex.sending.changed']({ connectionId: 1 })
+    expect(stale(qc)).toEqual(['["plex","my-sending",0]', '["plex",1,"sending"]'])
+  })
+})

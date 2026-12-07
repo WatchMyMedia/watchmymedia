@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useRouterState } from '@tanstack/react-router'
 import { plexConnectionsQuery, plexLibrariesQuery, plexPeopleQuery, type PlexConnection } from '../../../api/plex'
 import { librariesQuery, usersQuery } from '../../../api/queries'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
@@ -17,6 +18,7 @@ export const TASK_LABEL = {
   import: 'Check and import',
   undo: 'Undo an import',
   restore: 'Check a restored Plex server',
+  send: 'Send to Plex',
 } as const
 
 export const plexCrumbs = (task: keyof typeof TASK_LABEL) => settingsCrumbs('plex', { label: TASK_LABEL[task] })
@@ -83,6 +85,7 @@ export function useStored<T>(key: string, initial: T, fresh = false) {
 export const signInKey = 'wmm.plex.sign-in'
 export const linkKey = (id: number, generation: number) => `wmm.plex.link.${id}.${generation}`
 export const importKey = (id: number) => `wmm.plex.import.${id}`
+export const sendKey = (id: number) => `wmm.plex.send.${id}`
 
 export type ImportKept = {
   previewId?: string
@@ -110,6 +113,7 @@ export function setAsideCheck(id: number) {
 /** Forgets everything a connection's flows kept, after a disconnect. */
 export function forgetConnection(id: number) {
   write(importKey(id), undefined)
+  write(sendKey(id), undefined)
   write(signInKey, undefined)
 }
 
@@ -121,4 +125,11 @@ export function useClock(every = 1000) {
     return () => window.clearInterval(timer)
   }, [every])
   return now
+}
+
+/** Details open when the page was opened at the section, as Turned on's See what was sent does. */
+export function useOpenedAtSending() {
+  const hash = useRouterState({ select: (s) => s.location.hash })
+  const [open, setOpen] = useState(() => hash.replace(/^#/, '') === 'send-to-plex')
+  return [open, setOpen] as const
 }
