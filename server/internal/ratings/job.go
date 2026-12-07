@@ -317,7 +317,7 @@ func (s *Service) failed(now time.Time, err error) error {
 		words, kind, logged = "Couldn't reach MDBList; scores are fetched again later", KindUnreachable, err
 	}
 	s.stateMu.Lock()
-	s.lastError, s.errorKind = words, kind
+	s.lastError, s.errorKind, s.errorAt = words, kind, now
 	if until.After(s.pausedUntil) {
 		s.pausedUntil = until
 	}
@@ -329,7 +329,7 @@ func (s *Service) failed(now time.Time, err error) error {
 func (s *Service) clearError() {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
-	s.lastError, s.errorKind = "", ""
+	s.lastError, s.errorKind, s.errorAt = "", "", time.Time{}
 }
 
 // after words when a pause ends: "after midnight UTC", "at 15:00 UTC".

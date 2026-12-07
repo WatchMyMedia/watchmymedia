@@ -299,8 +299,8 @@ func TestRefreshRatings(t *testing.T) {
 	}
 	var o RatingsOverview
 	e.admin(http.MethodGet, "/api/rating-sources", "", &o)
-	if o.LastErrorKind != "refused" || o.Fetching {
-		t.Errorf("refused key: kind %q, fetching %v", o.LastErrorKind, o.Fetching)
+	if o.LastErrorKind != "refused" || o.Fetching || o.LastErrorAt == nil {
+		t.Errorf("refused key: kind %q, fetching %v, at %v", o.LastErrorKind, o.Fetching, o.LastErrorAt)
 	}
 }
 
@@ -315,7 +315,7 @@ func TestRatingsOverview(t *testing.T) {
 			t.Errorf("reply while off lacks %s: %s", field, res.Body)
 		}
 	}
-	for _, field := range []string{"requestsPerDay", "lastFetchTitles", "nextFetchTitles", "lastErrorKind"} {
+	for _, field := range []string{"requestsPerDay", "lastFetchTitles", "nextFetchTitles", "lastErrorKind", "lastErrorAt"} {
 		if strings.Contains(string(res.Body), `"`+field+`"`) {
 			t.Errorf("reply while off has %s: %s", field, res.Body)
 		}

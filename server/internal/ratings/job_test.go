@@ -338,8 +338,8 @@ func TestReserve(t *testing.T) {
 	if len(e.mdb.Batches("movie")) != 1 || e.scores("movie", 10) != "tomatoes=90" {
 		t.Errorf("after the reset: lookups %v, scores %q", e.mdb.Batches("movie"), e.scores("movie", 10))
 	}
-	if o, _ := e.s.Overview(t.Context()); o.LastError != "" || o.LastErrorKind != "" {
-		t.Errorf("error %q (%s) after a fetch that worked", o.LastError, o.LastErrorKind)
+	if o, _ := e.s.Overview(t.Context()); o.LastError != "" || o.LastErrorKind != "" || o.LastErrorAt != nil {
+		t.Errorf("error %q (%s) at %v after a fetch that worked", o.LastError, o.LastErrorKind, o.LastErrorAt)
 	}
 }
 
@@ -355,6 +355,9 @@ func TestDailyLimit(t *testing.T) {
 	o, _ := e.s.Overview(t.Context())
 	if !strings.Contains(o.LastError, "daily limit") || o.LastErrorKind != KindLimit || o.NextFetchAt == nil || !o.NextFetchAt.Equal(e.now.Add(time.Hour)) {
 		t.Errorf("overview %q (%s), next %v; want the daily limit until an hour on", o.LastError, o.LastErrorKind, o.NextFetchAt)
+	}
+	if o.LastErrorAt == nil || !o.LastErrorAt.Equal(e.now) {
+		t.Errorf("stopped at %v, want %v", o.LastErrorAt, e.now)
 	}
 	total := e.mdb.Total()
 	e.now = e.now.Add(30 * time.Minute)

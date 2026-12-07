@@ -51,12 +51,13 @@ type RatingsOverview struct {
 	LastError        string         `json:"lastError,omitempty" required:"false" doc:"Why the last fetch failed, in words for the admin. Absent after a fetch that worked."`
 	// Fetching and the fields after it are from API level 43 too, added
 	// before any app read this reply.
-	Fetching        bool   `json:"fetching" doc:"Scores are being fetched now: a fetch is running, or titles are left and the next fetch follows within minutes. False while ratings are off and while a limit or an error holds fetching back."`
-	RequestsPerDay  int64  `json:"requestsPerDay,omitempty" required:"false" doc:"MDBList requests a day on the key's account, as MDBList last said. Absent until MDBList has said."`
-	LastFetchTitles int64  `json:"lastFetchTitles,omitempty" required:"false" doc:"Titles the last fetch brought scores for. Absent before the first."`
-	NextFetchTitles int64  `json:"nextFetchTitles,omitempty" required:"false" doc:"Titles due at nextFetchAt: those never fetched and those due by then. Absent with nextFetchAt."`
-	TitlesMissing   int64  `json:"titlesMissing" doc:"Titles in the libraries MDBList has no entry for; each is asked about again after 30 days."`
-	LastErrorKind   string `json:"lastErrorKind,omitempty" required:"false" enum:"refused,limit,unreachable,other" doc:"What lastError was, for the next step to offer: refused (MDBList refused the key), limit (the day's requests are used up or down to those kept for lists, or MDBList asked for fewer for a while), unreachable (MDBList couldn't be reached or answered with an error) or other. Absent with lastError."`
+	Fetching        bool       `json:"fetching" doc:"Scores are being fetched now: a fetch is running, or titles are left and the next fetch follows within minutes. False while ratings are off and while a limit or an error holds fetching back."`
+	RequestsPerDay  int64      `json:"requestsPerDay,omitempty" required:"false" doc:"MDBList requests a day on the key's account, as MDBList last said. Absent until MDBList has said."`
+	LastFetchTitles int64      `json:"lastFetchTitles,omitempty" required:"false" doc:"Titles the last fetch brought scores for. Absent before the first."`
+	NextFetchTitles int64      `json:"nextFetchTitles,omitempty" required:"false" doc:"Titles due at nextFetchAt: those never fetched and those due by then. Absent with nextFetchAt."`
+	TitlesMissing   int64      `json:"titlesMissing" doc:"Titles in the libraries MDBList has no entry for; each is asked about again after 30 days."`
+	LastErrorKind   string     `json:"lastErrorKind,omitempty" required:"false" enum:"refused,limit,unreachable,other" doc:"What lastError was, for the next step to offer: refused (MDBList refused the key), limit (the day's requests are used up or down to those kept for lists, or MDBList asked for fewer for a while), unreachable (MDBList couldn't be reached or answered with an error) or other. Absent with lastError."`
+	LastErrorAt     *time.Time `json:"lastErrorAt,omitempty" required:"false" doc:"When the fetch that lastError describes failed. Absent with lastError."`
 }
 
 // RatingsOverviewOutput is getRatingSources' reply.
@@ -84,7 +85,7 @@ func registerRatings(h huma.API, deps Deps) {
 		out := &RatingsOverviewOutput{Body: RatingsOverview{Sources: make([]RatingSource, 0, len(o.Sources)), Titles: o.Titles,
 			TitlesWithScores: o.TitlesWithScores, LastFetchAt: o.LastFetchAt, NextFetchAt: o.NextFetchAt, RequestsLeft: o.RequestsLeft, LastError: o.LastError,
 			Fetching: o.Fetching, RequestsPerDay: o.RequestsPerDay, LastFetchTitles: o.LastFetchTitles, TitlesMissing: o.TitlesMissing,
-			LastErrorKind: o.LastErrorKind}}
+			LastErrorKind: o.LastErrorKind, LastErrorAt: o.LastErrorAt}}
 		if o.NextFetchAt != nil {
 			out.Body.NextFetchTitles = o.NextFetchTitles
 		}

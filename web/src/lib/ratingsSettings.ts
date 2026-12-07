@@ -94,9 +94,9 @@ const titleCount = (n: number) => `${count(n)} ${n === 1 ? 'title' : 'titles'}`
 /**
  * The lines under the switch while scores are fetched: titles with scores
  * and those MDBList has none for, the last fetch that worked and how many
- * titles it fetched, why fetching stopped since (in the server's words),
- * the next fetch and how many titles it is for, and MDBList's requests left
- * of the day's. The overview has no time for a failure, so none is given.
+ * titles it fetched, or, once fetching has stopped, when and why (in the
+ * server's words), the next fetch and how many titles it is for, and
+ * MDBList's requests left of the day's.
  */
 export function ratingsStatus(state: RatingsState, o: Overview, now: number): { label: string; value: string; tone?: 'warn' | 'err' }[] {
   const fetching = state === 'fetching'
@@ -106,6 +106,11 @@ export function ratingsStatus(state: RatingsState, o: Overview, now: number): { 
     : fetching && now - Date.parse(o.lastFetchAt) < 120_000 ? 'Now'
     : `${capital(relativeTime(o.lastFetchAt, now))}${o.lastFetchTitles ? `, ${titleCount(o.lastFetchTitles)}` : ''}`
   const why = stopReason(o.lastError).head || (state === 'refused' ? 'MDBList refused the key' : '')
+  // A stop takes the Last fetch line: "Stopped 2 h ago: MDBList's daily limit is used up", "Failed 3 h ago: MDBList refused the key".
+  const lastRow =
+    stopped && why
+      ? { label: 'Last fetch', value: `${state === 'limit' ? 'Stopped' : 'Failed'}${o.lastErrorAt ? ` ${relativeTime(o.lastErrorAt, now)}` : ''}: ${why}`, tone: state === 'refused' ? ('err' as const) : ('warn' as const) }
+      : { label: 'Last fetch', value: last }
   const next =
     state === 'refused' ? 'Once MDBList accepts a key'
     : fetching ? 'Carries on until every title has been asked for'
@@ -115,8 +120,7 @@ export function ratingsStatus(state: RatingsState, o: Overview, now: number): { 
   const left = state === 'refused' || o.requestsLeft == null ? '—' : `${count(o.requestsLeft)}${o.requestsPerDay ? ` of ${count(o.requestsPerDay)}` : ''} left`
   return [
     { label: 'Titles with scores', value: `${count(o.titlesWithScores)} of ${count(o.titles)}${fetching ? ' so far' : missing}` },
-    { label: 'Last fetch', value: last },
-    ...(stopped && why ? [{ label: 'Stopped', value: why, tone: state === 'refused' ? ('err' as const) : ('warn' as const) }] : []),
+    lastRow,
     { label: 'Next fetch', value: next },
     { label: 'MDBList requests today', value: left },
   ]

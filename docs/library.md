@@ -36,10 +36,10 @@ Settings › Server › Ratings chooses which sources are shown and in what orde
 Audience, IMDb and Metacritic at first) and shows how many titles have each, whether a
 fetch is under way, when scores were last fetched and for how many titles, when they will
 next be fetched and for how many, how many titles MDBList has no entry for, MDBList's
-requests left today out of the key's daily allowance, and why the last fetch failed. A
-movie or show page shows the chosen scores the title has, in that order. Where one score
-is shown (cards on Home and in the grids, a person's titles, lists and search), it is the
-first chosen source the title has, in place of TMDB's.
+requests left today out of the key's daily allowance, and when and why the last fetch
+failed. A movie or show page shows the chosen scores the title has, in that order. Where
+one score is shown (cards on Home and in the grids, a person's titles, lists and search),
+it is the first chosen source the title has, in place of TMDB's.
 
 **What MDBList is sent.** The TMDB IDs of the movies and shows in your libraries, up to 100
 in a request, with the key, and about once a day the key alone, to read how many requests are

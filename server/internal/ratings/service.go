@@ -78,6 +78,7 @@ type Service struct {
 	pausedUntil time.Time
 	lastError   string
 	errorKind   string
+	errorAt     time.Time
 	nextRun     time.Time
 	swept       time.Time
 	// left is whether the last run left titles for the next, a few
@@ -350,6 +351,8 @@ type Overview struct {
 	// LastErrorKind is KindRefused, KindLimit, KindUnreachable or
 	// KindOther, with LastError.
 	LastErrorKind string
+	// LastErrorAt is when that fetch failed, with LastError.
+	LastErrorAt *time.Time
 	// Fetching is a run sending lookups, or titles left for the next run
 	// a few minutes on, while nothing holds fetching back.
 	Fetching        bool
@@ -397,6 +400,9 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	}
 	s.stateMu.Lock()
 	out.LastError, out.LastErrorKind = s.lastError, s.errorKind
+	if !s.errorAt.IsZero() {
+		out.LastErrorAt = new(s.errorAt)
+	}
 	paused, next, left := s.pausedUntil, s.nextRun, s.left
 	s.stateMu.Unlock()
 	if s.Enabled() && s.mdb.Configured() {

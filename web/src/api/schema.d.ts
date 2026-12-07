@@ -9571,6 +9571,11 @@ export interface components {
             /** @description Why the last fetch failed, in words for the admin. Absent after a fetch that worked. */
             lastError?: string;
             /**
+             * Format: date-time
+             * @description When the fetch that lastError describes failed. Absent with lastError.
+             */
+            lastErrorAt?: string;
+            /**
              * @description What lastError was, for the next step to offer: refused (MDBList refused the key), limit (the day's requests are used up or down to those kept for lists, or MDBList asked for fewer for a while), unreachable (MDBList couldn't be reached or answered with an error) or other. Absent with lastError.
              * @enum {string}
              */
