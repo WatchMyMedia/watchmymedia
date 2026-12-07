@@ -230,6 +230,20 @@ body {
     content: '·';
     @apply mx-[9px] text-dim;
   }
+  /* Review scores in a line of their own: each brings its dot before it, and
+     the line is pulled left by one dot and clipped, so a score that wraps
+     takes its dot along and out of sight. No line starts or ends on a dot,
+     and a score never splits. */
+  .score-line {
+    @apply overflow-hidden;
+  }
+  .score-line > * {
+    @apply -ml-[22px] flex flex-wrap items-center gap-y-1;
+  }
+  .score-line > * > *::before {
+    content: '·';
+    @apply inline-block w-[22px] text-center font-normal text-dim;
+  }
   .eyebrow {
     @apply text-xs font-bold uppercase tracking-[.09em] text-accent;
   }
