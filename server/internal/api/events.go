@@ -53,7 +53,7 @@ func registerEvents(h huma.API, deps Deps) {
 		Method:      http.MethodGet,
 		Path:        Prefix + "/events",
 		Summary:     "Live server events (SSE)",
-		Description: "Streams scan and metadata-matching progress, library changes, playback activity, changes to the user's watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.",
+		Description: "Streams scan and metadata-matching progress, library changes, playback activity, new review scores, changes to the user's watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.",
 		Tags:        []string{"system"},
 	}, map[string]any{
 		"scan.started":    scanner.ScanStarted{},
@@ -95,6 +95,9 @@ func registerEvents(h huma.API, deps Deps) {
 		// To a person's own devices: they followed or stopped following a
 		// show (API level 29).
 		FollowsChangedEvent: FollowsChanged{},
+		// A fetch stored new review scores: pages and cards' leads may
+		// differ (API level 43).
+		RatingsChangedEvent: RatingsChanged{},
 	}, func(ctx context.Context, _ *struct{}, send sse.Sender) {
 		if deps.Bus == nil {
 			return

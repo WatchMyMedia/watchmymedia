@@ -203,7 +203,9 @@ func (s *Service) fetchScores(ctx context.Context, now time.Time) (more bool, er
 	defer func() {
 		if fetched > 0 {
 			s.log.Info("review scores fetched", "titles", fetched)
-			s.notify()
+			if s.fetched != nil {
+				s.fetched()
+			}
 		}
 	}()
 	for i, b := range batches {

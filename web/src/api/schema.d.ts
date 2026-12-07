@@ -571,7 +571,7 @@ export interface paths {
         };
         /**
          * Live server events (SSE)
-         * @description Streams scan and metadata-matching progress, library changes, playback activity, changes to the user's watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.
+         * @description Streams scan and metadata-matching progress, library changes, playback activity, new review scores, changes to the user's watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.
          */
         get: operations["events"];
         put?: never;
@@ -2660,7 +2660,7 @@ export interface paths {
         put?: never;
         /**
          * Fetch the movie's review scores again, soon
-         * @description Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.
+         * @description Admin only. The scores arrive in the background, usually within a minute; read the page again for them. 409, with a sentence that says why and what to do, while ratings are off, while MDBList refuses the stored key, and while fetching waits out MDBList's daily limit, the requests kept for lists or an error. From API level 43.
          */
         post: operations["refreshMovieRatings"];
         delete?: never;
@@ -3883,7 +3883,7 @@ export interface paths {
         put?: never;
         /**
          * Fetch the show's review scores again, soon
-         * @description Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.
+         * @description Admin only. The scores arrive in the background, usually within a minute; read the page again for them. 409, with a sentence that says why and what to do, while ratings are off, while MDBList refuses the stored key, and while fetching waits out MDBList's daily limit, the requests kept for lists or an error. From API level 43.
          */
         post: operations["refreshShowRatings"];
         delete?: never;
@@ -8183,12 +8183,7 @@ export interface components {
              * @description TMDB vote average, 0-10.
              */
             rating?: number;
-            /**
-             * Format: int64
-             * @description How many TMDB votes rating is from. Absent until the server has fetched it.
-             */
-            ratingVotes?: number;
-            /** @description The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before. */
+            /** @description The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before. */
             ratings?: components["schemas"]["TitleRating"][];
             releaseDate?: string;
             /** Format: int64 */
@@ -8199,6 +8194,8 @@ export interface components {
             title: string;
             /** Format: int64 */
             tmdbId: number;
+            /** @description TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the movie has a TMDB score, whether review scores are on or off; absent when it has none. */
+            tmdbRating?: components["schemas"]["TitleRating"];
             /** Format: int64 */
             totalSize: number;
             /** @description The movie's trailers, best first: trailer files in the library, then YouTube trailers while they are on. Apps play the first one whose source they know. Absent when it has none, and on older servers. */
@@ -9548,15 +9545,17 @@ export interface components {
         RatingSource: {
             /** @description Shown on movie and show pages (Settings.ratingsSources). */
             chosen: boolean;
-            /**
-             * @description A score in the source's scale, for the page's preview of a movie's line.
-             * @example 92%
-             */
-            example: string;
+            /** @description A score in the source's scale worded in full, as a title's page would have it, for the page's preview of a movie's line. */
+            example: components["schemas"]["TitleRating"];
             /** @example RT */
             label: string;
             /** @example Rotten Tomatoes */
             name: string;
+            /**
+             * @description What the source scores, when it doesn't score everything: films only for Letterboxd. Absent otherwise.
+             * @example films only
+             */
+            note?: string;
             /** @example tomatoes */
             source: string;
             /**
@@ -9565,6 +9564,7 @@ export interface components {
              */
             titles: number;
         };
+        RatingsChanged: Record<string, never>;
         RatingsOverview: {
             /** @description Scores are being fetched now: a fetch is running, or titles are left and the next fetch follows within minutes. False while ratings are off and while a limit or an error holds fetching back. */
             fetching: boolean;
@@ -10543,12 +10543,7 @@ export interface components {
             quality?: "" | "4K" | "1080p" | "720p" | "SD";
             /** Format: double */
             rating?: number;
-            /**
-             * Format: int64
-             * @description How many TMDB votes rating is from. Absent until the server has fetched it.
-             */
-            ratingVotes?: number;
-            /** @description The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before. */
+            /** @description The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before. */
             ratings?: components["schemas"]["TitleRating"][];
             /**
              * Format: int64
@@ -10563,6 +10558,8 @@ export interface components {
             title: string;
             /** Format: int64 */
             tmdbId: number;
+            /** @description TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the show has a TMDB score, whether review scores are on or off; absent when it has none. */
+            tmdbRating?: components["schemas"]["TitleRating"];
             /**
              * Format: int64
              * @description Episodes across all seasons, as the seasons' episodeCount counts them.
@@ -12699,6 +12696,17 @@ export interface operations {
                          * @constant
                          */
                         event: "problems.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["RatingsChanged"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "ratings.changed";
                         /** @description The event ID. */
                         id?: number | string;
                         /** @description The retry time in milliseconds. */

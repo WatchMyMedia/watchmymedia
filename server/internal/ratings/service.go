@@ -28,6 +28,16 @@ var (
 	ErrKeyRefused = errors.New("MDBList refused the stored key")
 )
 
+// PausedError is asking for a title's scores again while fetching waits
+// out MDBList's limit, the requests kept for lists or an error. Words is
+// the pause's sentence, as Settings shows it.
+type PausedError struct {
+	Words string
+	Until time.Time
+}
+
+func (e *PausedError) Error() string { return e.Words }
+
 // What a fetch's failure was, for the next step Settings offers.
 const (
 	KindRefused     = "refused"
@@ -43,10 +53,13 @@ type Options struct {
 	MDBList *mdblist.Client
 	// TMDB refreshes TMDB's own score; nil, or without a key, it isn't.
 	TMDB *tmdb.Client
-	// Changed is told when what cards show changed (scores turned on or
-	// off, the order changed, new scores fetched), so apps read their
-	// screens again; nil tells no one.
+	// Changed is told when every card's lead changed (scores turned on or
+	// off, the order changed), so apps read their screens again; nil tells
+	// no one.
 	Changed func()
+	// Fetched is told when a fetch stored new scores, so apps showing
+	// scores read them again; nil tells no one.
+	Fetched func()
 	Log     *slog.Logger
 }
 
@@ -58,6 +71,7 @@ type Service struct {
 	mdb     *mdblist.Client
 	tmdb    *tmdb.Client
 	changed func()
+	fetched func()
 	log     *slog.Logger
 	wake    chan struct{}
 
@@ -127,7 +141,7 @@ func New(opts Options) *Service {
 	if opts.TMDB == nil {
 		opts.TMDB = tmdb.New("", "")
 	}
-	s := &Service{q: opts.Queries, mdb: opts.MDBList, tmdb: opts.TMDB, changed: opts.Changed, log: opts.Log,
+	s := &Service{q: opts.Queries, mdb: opts.MDBList, tmdb: opts.TMDB, changed: opts.Changed, fetched: opts.Fetched, log: opts.Log,
 		wake: make(chan struct{}, 1), wanted: map[want]bool{},
 		Delay: 2 * time.Minute, Soon: 10 * time.Second, Every: time.Hour, Requests: 50, TMDBBatch: 200, Reserve: 200, Now: time.Now}
 	s.chosen.Store(new(slices.Clone(DefaultSources)))
@@ -301,6 +315,12 @@ func (s *Service) Refresh(kind string, tmdbID int64, released string) error {
 	if s.mdb.Refused() {
 		return ErrKeyRefused
 	}
+	s.stateMu.Lock()
+	until, words := s.pausedUntil, s.lastError
+	s.stateMu.Unlock()
+	if s.Now().Before(until) {
+		return &PausedError{Words: words, Until: until}
+	}
 	s.want(want{kind, tmdbID, released}, true)
 	return nil
 }
@@ -362,11 +382,14 @@ type Overview struct {
 	TitlesMissing   int64
 }
 
-// SourceInfo is one source on Settings.
+// SourceInfo is one source on Settings: an example score worded in full,
+// what the source scores when it doesn't score everything, whether it is
+// chosen and how many titles have it.
 type SourceInfo struct {
-	Source, Label, Name, Example string
-	Chosen                       bool
-	Titles                       int64
+	Example Rating
+	Note    string
+	Chosen  bool
+	Titles  int64
 }
 
 // Overview is every source (the chosen first, in order), how many titles
@@ -385,8 +408,8 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	out := Overview{Titles: sum.Titles, TitlesWithScores: sum.WithScores, TitlesMissing: sum.Missing, LastFetchTitles: sum.LastFetchTitles,
 		RequestsPerDay: s.mdb.PerDay(), Sources: make([]SourceInfo, 0, len(order))}
 	for _, n := range order {
-		label, full, example, _ := Describe(n)
-		info := SourceInfo{Source: n, Label: label, Name: full, Example: example, Chosen: slices.Contains(chosen, n)}
+		example, note, _ := Example(n)
+		info := SourceInfo{Example: example, Note: note, Chosen: slices.Contains(chosen, n)}
 		if i := slices.IndexFunc(counts, func(c db.CountRatingSourcesRow) bool { return c.Source == n }); i >= 0 {
 			info.Titles = counts[i].Titles
 		}

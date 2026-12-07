@@ -217,7 +217,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 		deps.Lists = lists.New(lists.Options{Queries: deps.Queries, Conn: deps.Conn, TMDB: deps.TMDB, Bus: deps.Bus, Log: deps.Log, Changed: ListsChangedPublisher(deps.Bus)})
 	}
 	if deps.Ratings == nil && deps.Queries != nil && deps.Lists != nil {
-		deps.Ratings = ratings.New(ratings.Options{Queries: deps.Queries, MDBList: deps.Lists.MDBList(), TMDB: deps.TMDB, Changed: RatingsChangedPublisher(deps.Bus), Log: deps.Log})
+		deps.Ratings = ratings.New(ratings.Options{Queries: deps.Queries, MDBList: deps.Lists.MDBList(), TMDB: deps.TMDB, Changed: RatingsChangedPublisher(deps.Bus), Fetched: RatingsFetchedPublisher(deps.Bus), Log: deps.Log})
 		if err := deps.Ratings.Load(context.Background()); err != nil {
 			deps.Log.Warn("could not read the review score settings", "err", err)
 		}

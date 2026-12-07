@@ -39,6 +39,7 @@ type env struct {
 	s       *Service
 	now     time.Time
 	changed int
+	fetched int
 }
 
 func newEnv(t *testing.T) *env {
@@ -48,7 +49,7 @@ func newEnv(t *testing.T) *env {
 	e.exec(`INSERT INTO libraries (id, type, name, path) VALUES (1, 'movie', 'Movies', '/m'), (2, 'movie', '4K', '/m4'), (3, 'tv', 'TV', '/t')`)
 	clock := func() time.Time { return e.now }
 	e.client = mdblist.New(mdblisttest.Key, mdblist.Options{BaseURL: e.mdb.URL, Limiter: rate.NewLimiter(rate.Inf, 0), Now: clock})
-	e.s = New(Options{Queries: q, MDBList: e.client, TMDB: e.tmdb.Client(), Changed: func() { e.changed++ }})
+	e.s = New(Options{Queries: q, MDBList: e.client, TMDB: e.tmdb.Client(), Changed: func() { e.changed++ }, Fetched: func() { e.fetched++ }})
 	e.s.Now = clock
 	// TMDB's own score is checked in its own test.
 	e.s.TMDBBatch = 0
@@ -140,7 +141,7 @@ func TestFetchBatches(t *testing.T) {
 	e.mdb.Title("show", 500, imdb(8.5))
 	e.mdb.Title("show", 501, rt(70))
 	e.on()
-	e.changed = 0
+	e.changed, e.fetched = 0, 0
 
 	if more := e.run(); more {
 		t.Error("titles left after a run that fetched them all")
@@ -174,8 +175,8 @@ func TestFetchBatches(t *testing.T) {
 	if got := e.lead("show", 500); got != "imdb=8.5" {
 		t.Errorf("show 500 leads with %q; want IMDb, its only chosen score", got)
 	}
-	if e.changed != 1 {
-		t.Errorf("clients told %d times; want once a run", e.changed)
+	if e.fetched != 1 || e.changed != 0 {
+		t.Errorf("clients told of new scores %d times and of every card %d; want new scores once a run", e.fetched, e.changed)
 	}
 
 	// Cards read the lead in the same query.
@@ -657,7 +658,7 @@ func TestOverview(t *testing.T) {
 	}
 	var order []string
 	for _, s := range o.Sources[:3] {
-		order = append(order, fmt.Sprintf("%s:%v:%d", s.Source, s.Chosen, s.Titles))
+		order = append(order, fmt.Sprintf("%s:%v:%d", s.Example.Source, s.Chosen, s.Titles))
 	}
 	if want := []string{"imdb:true:2", "letterboxd:true:0", "tomatoes:false:1"}; !slices.Equal(order, want) {
 		t.Errorf("sources %v; want %v", order, want)

@@ -9559,13 +9559,8 @@
             "format": "double",
             "type": "number"
           },
-          "ratingVotes": {
-            "description": "How many TMDB votes rating is from. Absent until the server has fetched it.",
-            "format": "int64",
-            "type": "integer"
-          },
           "ratings": {
-            "description": "The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.",
+            "description": "The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before.",
             "items": {
               "$ref": "#/components/schemas/TitleRating"
             },
@@ -9591,6 +9586,10 @@
           "tmdbId": {
             "format": "int64",
             "type": "integer"
+          },
+          "tmdbRating": {
+            "$ref": "#/components/schemas/TitleRating",
+            "description": "TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the movie has a TMDB score, whether review scores are on or off; absent when it has none."
           },
           "totalSize": {
             "format": "int64",
@@ -13016,9 +13015,8 @@
             "type": "boolean"
           },
           "example": {
-            "description": "A score in the source's scale, for the page's preview of a movie's line.",
-            "example": "92%",
-            "type": "string"
+            "$ref": "#/components/schemas/TitleRating",
+            "description": "A score in the source's scale worded in full, as a title's page would have it, for the page's preview of a movie's line."
           },
           "label": {
             "example": "RT",
@@ -13026,6 +13024,11 @@
           },
           "name": {
             "example": "Rotten Tomatoes",
+            "type": "string"
+          },
+          "note": {
+            "description": "What the source scores, when it doesn't score everything: films only for Letterboxd. Absent otherwise.",
+            "example": "films only",
             "type": "string"
           },
           "source": {
@@ -13046,6 +13049,10 @@
           "chosen",
           "titles"
         ],
+        "type": "object"
+      },
+      "RatingsChanged": {
+        "additionalProperties": false,
         "type": "object"
       },
       "RatingsOverview": {
@@ -15404,13 +15411,8 @@
             "format": "double",
             "type": "number"
           },
-          "ratingVotes": {
-            "description": "How many TMDB votes rating is from. Absent until the server has fetched it.",
-            "format": "int64",
-            "type": "integer"
-          },
           "ratings": {
-            "description": "The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.",
+            "description": "The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before.",
             "items": {
               "$ref": "#/components/schemas/TitleRating"
             },
@@ -15441,6 +15443,10 @@
           "tmdbId": {
             "format": "int64",
             "type": "integer"
+          },
+          "tmdbRating": {
+            "$ref": "#/components/schemas/TitleRating",
+            "description": "TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the show has a TMDB score, whether review scores are on or off; absent when it has none."
           },
           "totalEpisodes": {
             "description": "Episodes across all seasons, as the seasons' episodeCount counts them.",
@@ -19031,7 +19037,7 @@
     },
     "/api/events": {
       "get": {
-        "description": "Streams scan and metadata-matching progress, library changes, playback activity, changes to the user's watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.",
+        "description": "Streams scan and metadata-matching progress, library changes, playback activity, new review scores, changes to the user's watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.",
         "operationId": "events",
         "responses": {
           "200": {
@@ -19599,6 +19605,41 @@
                           "event"
                         ],
                         "title": "Event problems.changed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/RatingsChanged"
+                          },
+                          "event": {
+                            "description": "The event name.",
+                            "enum": [
+                              "ratings.changed"
+                            ],
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event ratings.changed",
                         "type": "object"
                       },
                       {
@@ -27210,7 +27251,7 @@
     },
     "/api/movies/{id}/ratings/refresh": {
       "post": {
-        "description": "Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.",
+        "description": "Admin only. The scores arrive in the background, usually within a minute; read the page again for them. 409, with a sentence that says why and what to do, while ratings are off, while MDBList refuses the stored key, and while fetching waits out MDBList's daily limit, the requests kept for lists or an error. From API level 43.",
         "operationId": "refreshMovieRatings",
         "parameters": [
           {
@@ -30505,7 +30546,7 @@
     },
     "/api/shows/{id}/ratings/refresh": {
       "post": {
-        "description": "Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.",
+        "description": "Admin only. The scores arrive in the background, usually within a minute; read the page again for them. 409, with a sentence that says why and what to do, while ratings are off, while MDBList refuses the stored key, and while fetching waits out MDBList's daily limit, the requests kept for lists or an error. From API level 43.",
         "operationId": "refreshShowRatings",
         "parameters": [
           {
