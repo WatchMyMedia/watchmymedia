@@ -3,8 +3,9 @@
 `plexprobe` reads one library of a Plex Media Server through the adapter the
 server's Plex import uses (`internal/plex`) and prints counts and reason codes as
 JSON. Use it to check the adapter against a Plex installation you are allowed to
-test: it changes nothing on that server, enumerates nothing on the network and
-writes no file. It is not part of the server and nothing else runs it.
+test: unless asked to mark items played (`-mark`, below), it changes nothing on
+that server. It enumerates nothing on the network and writes no file. It is not
+part of the server and nothing else runs it.
 
 ## Run its tests
 
@@ -104,6 +105,43 @@ never the server's PMS device. This CLI mode does not automate Home switching or
 invited-user checks, and the history ID given to the CLI is not upgraded to a
 verified binding.
 
+### Mark items played
+
+`-mark` is the probe's one write. It finds out what Plex does when an item is
+marked played for a person: which request it takes, whether the view count rises
+each time, whether a position is cleared, whether Play History gains an entry,
+and whether marking for one person leaves the owner's own state alone. Run it
+only on items the server's owner chose for the test, for people they named, and
+mark the items unplayed in Plex afterwards: the probe can't.
+
+Set the origin, machine and owner variables as for the fresh sign-in, leave out
+the section, and name up to five marks, comma separated:
+
+| Entry | Person | Credential used |
+| --- | --- | --- |
+| `owner=KEY` | the server's owner | the owner's server credential |
+| `home:PLEXUSERID=KEY` | a Home member without a PIN | the profile's own, after a Home switch from the owner, checked to be that profile |
+| `shared:PLEXUSERID=KEY` | an invited account | their shared credential for this server |
+
+`KEY` is the item's rating key, shown in Plex Web's address when the item is
+open. A credential that turns out to be the owner's is refused for anyone else,
+and an item the person can't read is never marked. Nor is one they have already
+watched or started, unless `WMM_PLEX_PROBE_MARK_WATCHED=1`: marking it unplayed
+afterwards would lose their count or their place.
+
+```sh
+WMM_PLEX_PROBE_MARKS='owner=KEY,home:PLEXUSERID=KEY' go run ./cmd/plexprobe -live -auth -mark
+```
+
+Optional: `WMM_PLEX_PROBE_MARK_METHOD` is `PUT` (the default, as Plex's reference
+documents) or `GET` (as some clients send), and `WMM_PLEX_PROBE_MARK_TWICE=1`
+marks each item a second time. History options don't apply: the probe finds each
+person's history account by the rule above. The report gives, per mark, the
+item's type, the view count and whether it has a position before and after,
+the last viewed time in seconds after the mark, the owner's own count before and
+after for someone else's mark, and the Play History entries since the mark.
+It gives no titles, IDs or addresses.
+
 ## What the adapter relies on
 
 The official authentication flow distinguishes `authToken` from PIN polling and
@@ -117,7 +155,8 @@ on new-device authentication calls. [Official PMS/authentication reference](http
 The official reference specifies JWT in `X-Plex-Token`, but PMS 1.43.5 rejected
 the resource JWT with HTTP 401. A maintainer reported the same behavior and an
 `/api/v2/devices` bridge on 2026-08-25; its maintained client reads a JSON array
-whose device credential field is `token`. That path worked for the server's owner.
+whose device credential field is `token`. That path worked for the server's owner. PMS 1.43.6.11212 accepted the owner's
+resource credential on 2026-12-07, so the bridge wasn't needed there.
 [Maintainer report](https://forums.plex.tv/t/question-on-https-clients-plex-tv-api-v2-resources-and-jwt-authentication/934478),
 [client implementation](https://github.com/clambin/mediaclients/blob/main/plex/plextv/plextv.go)
 
@@ -154,6 +193,18 @@ GUID expansion with `includeGuids=1` and treating omitted `viewCount` as zero ar
 maintained-client conventions. The probe uses the former but keeps the latter as
 an unknown state. [Base implementation](https://python-plexapi.readthedocs.io/en/latest/_modules/plexapi/base.html),
 [video implementation](https://python-plexapi.readthedocs.io/en/latest/_modules/plexapi/video.html)
+
+Marking an item played was checked on PMS 1.43.6.11212 on 2026-12-07, on one
+movie, for the owner and for a Home profile without a PIN, switched to from the
+owner. `PUT /:/scrobble` with `key` and `identifier=com.plexapp.plugins.library`
+was accepted for both. Each call raised that person's view count by one, so two
+calls left a count of two, and set the last viewed time to the time of the call.
+Marking the profile's item left the owner's count unchanged, and neither mark
+added a Play History entry. Before the marks, Plex left the view count out of
+the item altogether: an item nobody has viewed has no count, rather than a count
+of zero. Not checked: `GET`, an invited account's credential, an item with a
+position, episodes, editions, and whether a mark reaches plex.tv through Plex's
+own watch-state sync.
 
 History is independently available or unavailable. The [Plex dashboard guide](https://support.plex.tv/articles/200871837-status-and-dashboard/)
 describes Play History as a Pass feature; test the API capability instead of

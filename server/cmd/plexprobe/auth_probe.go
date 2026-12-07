@@ -28,6 +28,8 @@ type authProbeReport struct {
 	PMSCredentialSource string        `json:"pmsCredentialSource"`
 	HistorySubject      string        `json:"historySubjectBinding"`
 	PMS                 *probeReport  `json:"pms,omitempty"`
+	MarkMethod          string        `json:"markMethod,omitempty"`
+	Marks               []markResult  `json:"marks,omitempty"`
 }
 
 type authPMSAccess struct {
@@ -42,17 +44,25 @@ type authProbeDeps struct {
 	accountOrigin string
 	httpClient    *http.Client
 	wait          func(context.Context, time.Duration) error
+	// now is the clock marks are timed against; nil uses time.Now.
+	now func() time.Time
 }
 
 var authMachineID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
 
-func runAuth(ctx context.Context, getenv func(string) string, out, diagnostics io.Writer) int {
-	return runAuthWithDeps(ctx, getenv, out, diagnostics, authProbeDeps{
+func runAuth(ctx context.Context, getenv func(string) string, out, diagnostics io.Writer, mark bool) int {
+	return runAuthMode(ctx, getenv, out, diagnostics, authProbeDeps{
 		clientsOrigin: "https://clients.plex.tv", accountOrigin: "https://plex.tv", wait: authPollWait,
-	})
+	}, mark)
 }
 
 func runAuthWithDeps(ctx context.Context, getenv func(string) string, out, diagnostics io.Writer, deps authProbeDeps) int {
+	return runAuthMode(ctx, getenv, out, diagnostics, deps, false)
+}
+
+// runAuthMode signs in as the owner, then either reads one library (the
+// default) or, with mark, marks the configured items played (mark_probe.go).
+func runAuthMode(ctx context.Context, getenv func(string) string, out, diagnostics io.Writer, deps authProbeDeps, mark bool) int {
 	// Freeze the configuration before any remote call. In particular, never read
 	// the caller's existing token, even when it happens to be in the environment.
 	origin := getenv("WMM_PLEX_PROBE_URL")
@@ -60,13 +70,27 @@ func runAuthWithDeps(ctx context.Context, getenv func(string) string, out, diagn
 	section := getenv("WMM_PLEX_PROBE_SECTION_ID")
 	cloudID, cloudErr := strconv.ParseInt(getenv("WMM_PLEX_PROBE_CLOUD_ACCOUNT_ID"), 10, 64)
 	sectionID, sectionErr := strconv.ParseInt(section, 10, 64)
-	if origin == "" || !authMachineID.MatchString(machine) || sectionErr != nil || sectionID <= 0 || cloudErr != nil || cloudID <= 0 {
+	// Marking reads single items, not a library, so it needs no section.
+	sectionOK := (mark && section == "") || (sectionErr == nil && sectionID > 0)
+	if origin == "" || !authMachineID.MatchString(machine) || !sectionOK || cloudErr != nil || cloudID <= 0 {
 		_, _ = io.WriteString(diagnostics, "Invalid or missing authentication probe configuration. No requests made.\n")
 		return 2
+	}
+	var marks markConfig
+	if mark {
+		var err error
+		if marks, err = parseMarkConfig(getenv); err != nil {
+			_, _ = fmt.Fprintln(diagnostics, err)
+			return 2
+		}
 	}
 	historyAccountID, historySince, historyErr := parseHistoryConfig(getenv)
 	if historyErr != nil {
 		_, _ = fmt.Fprintln(diagnostics, historyErr)
+		return 2
+	}
+	if mark && historyAccountID != 0 {
+		_, _ = io.WriteString(diagnostics, "History options don't apply with -mark: it finds each person's history account itself. No requests made.\n")
 		return 2
 	}
 	historyID, historySinceValue := "", ""
@@ -242,6 +266,14 @@ func runAuthWithDeps(ctx context.Context, getenv func(string) string, out, diagn
 	} else {
 		report.ResourcePMSAccess = authPMSAccess{Status: "libraries_read"}
 		report.PMSCredentialSource = "owner_resource"
+	}
+	if mark {
+		report.MarkMethod = marks.method
+		session := markSession{deps: deps, opts: opts, origin: origin, machine: machine, owner: owner,
+			cloud: credential, resource: *selected, ownerToken: serverToken, config: marks}
+		var code int
+		report.Marks, code = session.run(ctx)
+		return write(code)
 	}
 	values := map[string]string{
 		"WMM_PLEX_PROBE_URL": origin, "WMM_PLEX_PROBE_TOKEN": serverToken,
