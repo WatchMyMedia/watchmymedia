@@ -59,8 +59,8 @@ function RatingsHub() {
   const [adding, setAdding] = useState(false)
   const s = settings.data
   // Asked again every half minute while titles are being fetched, so the counts move.
-  const overview = useQuery({ ...ratingSourcesQuery, refetchInterval: (q) => (s && ratingsState(s, q.state.data, Date.now()) === 'fetching' ? 30_000 : false) })
-  const state = s ? ratingsState(s, overview.data, now) : null
+  const overview = useQuery({ ...ratingSourcesQuery, refetchInterval: (q) => (s?.ratingsEnabled && q.state.data?.fetching ? 30_000 : false) })
+  const state = s ? ratingsState(s, overview.data) : null
   if (!s || !state) {
     return (
       <HubPage crumbs={settingsCrumbs('ratings')} title="Ratings" lede={LEDE}>
@@ -75,7 +75,11 @@ function RatingsHub() {
       title="Ratings"
       lede={LEDE}
       pill={RATINGS_PILL[state]}
-      banner={banner && <Message tone={banner.tone} title={banner.title}>{banner.body}</Message>}
+      banner={banner && (
+        <Message tone={banner.tone} title={banner.title} actions={state === 'refused' && <Button small onClick={() => setAdding(true)}>Replace key</Button>}>
+          {banner.body}
+        </Message>
+      )}
       help={<RatingsHelp />}
     >
       {state === 'nokey' && (

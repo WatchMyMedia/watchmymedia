@@ -14,6 +14,7 @@ import {
   savedOrder,
   sourceDetail,
   sourceRows,
+  stopReason,
   switchSaved,
 } from './ratingsSettings'
 
@@ -31,65 +32,100 @@ const sources: Source[] = [
   src('letterboxd', 'Letterboxd', 'Letterboxd', '4.1', 2611),
   src('trakt', 'Trakt', 'Trakt', '81%', 0),
 ]
-const overview = (over: Partial<Overview> = {}): Overview => ({ sources, titles: 3400, titlesWithScores: 3212, lastFetchAt: at(-12), nextFetchAt: at(120), requestsLeft: 912, ...over })
+const overview = (over: Partial<Overview> = {}): Overview => ({ sources, titles: 3400, titlesWithScores: 3212, titlesMissing: 188, fetching: false, lastFetchAt: at(-12), lastFetchTitles: 4, nextFetchAt: at(120), nextFetchTitles: 21, requestsLeft: 912, requestsPerDay: 1000, ...over })
 const keyed = { listsMdblistConfigured: true, ratingsEnabled: true }
 
 describe('where review scores stand', () => {
   it('needs a key first, and the key MDBList accepts', () => {
-    expect(ratingsState({ ratingsEnabled: true }, overview(), now)).toBe('nokey')
-    expect(ratingsState({ ...keyed, listsMdblistKeyRefused: true }, overview(), now)).toBe('refused')
+    expect(ratingsState({ ratingsEnabled: true }, overview())).toBe('nokey')
+    expect(ratingsState({ ...keyed, listsMdblistKeyRefused: true }, overview())).toBe('refused')
+    expect(ratingsState(keyed, overview({ lastError: 'MDBList refused the key', lastErrorKind: 'refused' }))).toBe('refused')
   })
 
   it('is off until an admin turns it on', () => {
-    expect(ratingsState({ listsMdblistConfigured: true }, overview(), now)).toBe('off')
-    expect(ratingsState({ ...keyed, ratingsEnabled: false }, overview(), now)).toBe('off')
+    expect(ratingsState({ listsMdblistConfigured: true }, overview())).toBe('off')
+    expect(ratingsState({ ...keyed, ratingsEnabled: false }, overview())).toBe('off')
   })
 
   it('waits for MDBList once the day’s requests are spent, and says when a fetch failed', () => {
-    expect(ratingsState(keyed, overview({ requestsLeft: 0, lastError: 'MDBList’s daily limit is used up' }), now)).toBe('limit')
-    expect(ratingsState(keyed, overview({ lastError: 'MDBList didn’t answer' }), now)).toBe('failed')
+    expect(ratingsState(keyed, overview({ requestsLeft: 0, lastError: 'MDBList’s daily limit is used up', lastErrorKind: 'limit' }))).toBe('limit')
+    expect(ratingsState(keyed, overview({ lastError: 'MDBList didn’t answer', lastErrorKind: 'unreachable' }))).toBe('failed')
+    expect(ratingsState(keyed, overview({ lastError: 'MDBList answered with an error', lastErrorKind: 'other' }))).toBe('failed')
   })
 
-  it('is fetching while titles are due, and on otherwise', () => {
-    expect(ratingsState(keyed, overview({ nextFetchAt: at(0) }), now)).toBe('fetching')
-    expect(ratingsState(keyed, overview(), now)).toBe('on')
-    expect(ratingsState(keyed, overview({ nextFetchAt: undefined }), now)).toBe('on')
-    expect(ratingsState(keyed, undefined, now)).toBe('on')
+  it('is fetching while the server says so, and on otherwise', () => {
+    expect(ratingsState(keyed, overview({ fetching: true }))).toBe('fetching')
+    expect(ratingsState(keyed, overview({ nextFetchAt: at(-5) }))).toBe('on')
+    expect(ratingsState(keyed, overview())).toBe('on')
+    expect(ratingsState(keyed, undefined)).toBe('on')
   })
 })
 
 describe('what the page says', () => {
-  it('banners a stop and its reason', () => {
-    expect(ratingsBanner('limit')?.title).toBe('MDBList’s daily limit is used up')
-    expect(ratingsBanner('refused')).toMatchObject({ tone: 'err', title: 'MDBList refused the key' })
-    expect(ratingsBanner('failed', 'MDBList didn’t answer')?.body).toBe('MDBList didn’t answer. Titles keep the scores they have.')
+  it('banners a stop in the server’s words, and what comes next', () => {
+    expect(ratingsBanner('limit', 'MDBList’s daily limit is used up; scores are fetched again after midnight UTC')).toEqual({
+      tone: 'warn',
+      title: 'MDBList’s daily limit is used up',
+      body: 'Scores are fetched again after midnight UTC. Titles keep the scores they have; lists still refresh, from the requests set aside for them.',
+    })
+    expect(ratingsBanner('limit', 'MDBList requests left today are kept for lists; scores are fetched again at 15:04 UTC')?.body).toMatch(/^Scores are fetched again at 15:04 UTC\. /)
+    expect(ratingsBanner('refused', 'MDBList refused the key')).toEqual({
+      tone: 'err',
+      title: 'MDBList refused the key',
+      body: 'Titles keep the scores they have, and nothing is fetched until MDBList accepts a key. Replace the key to carry on.',
+    })
+    expect(ratingsBanner('refused')?.title).toBe('MDBList refused the key')
+    expect(ratingsBanner('failed', 'Couldn’t reach MDBList; scores are fetched again later')?.body).toBe('Couldn’t reach MDBList. Scores are fetched again later. Titles keep the scores they have.')
     expect(ratingsBanner('on')).toBeNull()
     expect(ratingsBanner('off')).toBeNull()
   })
 
+  it('splits the server’s reason into what happened and what comes next', () => {
+    expect(stopReason('MDBList refused the key')).toEqual({ head: 'MDBList refused the key', rest: '' })
+    expect(stopReason('MDBList asked for fewer requests; scores are fetched again shortly.')).toEqual({ head: 'MDBList asked for fewer requests', rest: 'scores are fetched again shortly' })
+    expect(stopReason(undefined)).toEqual({ head: '', rest: '' })
+  })
+
   it('says how fetching is going', () => {
     expect(ratingsStatus('on', overview(), now)).toEqual([
-      { label: 'Titles with scores', value: '3,212 of 3,400' },
-      { label: 'Last fetch', value: '12 min ago' },
-      { label: 'Next fetch', value: 'In 2 h' },
-      { label: 'MDBList requests today', value: '912 left' },
+      { label: 'Titles with scores', value: '3,212 of 3,400 · MDBList has none for 188' },
+      { label: 'Last fetch', value: '12 min ago, 4 titles' },
+      { label: 'Next fetch', value: 'In 2 h, 21 titles due again' },
+      { label: 'MDBList requests today', value: '912 of 1,000 left' },
     ])
-    expect(ratingsStatus('fetching', overview({ titlesWithScores: 1240, lastFetchAt: at(0), nextFetchAt: at(0), requestsLeft: 981 }), now).map((r) => r.value)).toEqual([
+    expect(ratingsStatus('fetching', overview({ fetching: true, titlesWithScores: 1240, lastFetchAt: at(0), nextFetchAt: at(0), requestsLeft: 981 }), now).map((r) => r.value)).toEqual([
       '1,240 of 3,400 so far',
       'Now',
       'Carries on until every title has been asked for',
-      '981 left',
+      '981 of 1,000 left',
     ])
   })
 
-  it('says why fetching stopped and when it starts again', () => {
-    const limit = ratingsStatus('limit', overview({ lastFetchAt: at(-120), requestsLeft: 0 }), now)
-    expect(limit[1]).toEqual({ label: 'Last fetch', value: 'Stopped 2 h ago: MDBList’s daily limit is used up', tone: 'warn' })
-    expect(limit[2].value).toBe('After midnight UTC')
-    expect(limit[3].value).toBe('0 left')
+  it('says why fetching stopped, and when it starts again, without dating the failure', () => {
+    const limit = ratingsStatus('limit', overview({ lastFetchAt: at(-120), nextFetchAt: at(7 * 60), requestsLeft: 0, lastError: 'MDBList’s daily limit is used up; scores are fetched again after midnight UTC', lastErrorKind: 'limit' }), now)
+    expect(limit.slice(1)).toEqual([
+      { label: 'Last fetch', value: '2 h ago, 4 titles' },
+      { label: 'Stopped', value: 'MDBList’s daily limit is used up', tone: 'warn' },
+      { label: 'Next fetch', value: 'In 7 h, 21 titles due again' },
+      { label: 'MDBList requests today', value: '0 of 1,000 left' },
+    ])
     const refused = ratingsStatus('refused', overview({ lastFetchAt: at(-180) }), now)
-    expect(refused.map((r) => r.value).slice(1)).toEqual(['Failed 3 h ago: MDBList refused the key', 'Once MDBList accepts a key', '—'])
+    expect(refused.map((r) => r.value).slice(1)).toEqual(['3 h ago, 4 titles', 'MDBList refused the key', 'Once MDBList accepts a key', '—'])
     expect(ratingsStatus('on', overview({ lastFetchAt: undefined }), now)[1].value).toBe('Not yet')
+    const failed = ratingsStatus('failed', overview({ lastFetchAt: at(-13), lastError: 'Couldn’t reach MDBList; scores are fetched again later', lastErrorKind: 'unreachable' }), now)
+    expect(failed[2]).toEqual({ label: 'Stopped', value: 'Couldn’t reach MDBList', tone: 'warn' })
+    expect(refused[2]).toEqual({ label: 'Stopped', value: 'MDBList refused the key', tone: 'err' })
+    expect(ratingsStatus('on', overview(), now).map((r) => r.label)).not.toContain('Stopped')
+  })
+
+  it('leaves out what the server doesn’t say', () => {
+    const bare = ratingsStatus('on', overview({ titlesMissing: 0, lastFetchTitles: undefined, nextFetchTitles: undefined, requestsPerDay: undefined }), now)
+    expect(bare.map((r) => r.value)).toEqual(['3,212 of 3,400', '12 min ago', 'In 2 h', '912 left'])
+    expect(ratingsStatus('on', overview({ titlesMissing: 1, lastFetchTitles: 1, nextFetchTitles: 1 }), now).map((r) => r.value).slice(0, 3)).toEqual([
+      '3,212 of 3,400 · MDBList has none for 1',
+      '12 min ago, 1 title',
+      'In 2 h, 1 title due again',
+    ])
   })
 
   it('words a time ahead', () => {
