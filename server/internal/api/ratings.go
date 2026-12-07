@@ -1,0 +1,82 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+)
+
+// TitleRating is one review site's score for a movie or a show, as the
+// apps show it. The server words every part of it, so a source the apps
+// have never heard of needs no app change (API level 43).
+type TitleRating struct {
+	Source    string `json:"source" example:"tomatoes" doc:"MDBList's name for the source: tomatoes (Rotten Tomatoes' critics), popcorn (its audience), imdb, metacritic, metacriticuser, letterboxd, trakt, tmdb, rogerebert or myanimelist. A plain string: apps show whatever the server sends."`
+	Label     string `json:"label" example:"RT" doc:"What goes before the number, in words: RT, RT Audience, IMDb, Metacritic. Never a logo."`
+	Name      string `json:"name" example:"Rotten Tomatoes" doc:"The source's full name, for hover text."`
+	Display   string `json:"display" example:"92%" doc:"The score in the source's own scale, ready to show: 92%, 7.8, 73, 4.1, 3.5/4."`
+	Spoken    string `json:"spoken" example:"Rotten Tomatoes, 92 percent" doc:"The full name and the score, for VoiceOver, TalkBack and screen readers."`
+	Score     int64  `json:"score" minimum:"0" maximum:"100" doc:"The score from 0 to 100, for comparing sources."`
+	Votes     int64  `json:"votes,omitempty" required:"false" doc:"How many reviews or votes the score is from, when the source says."`
+	VotesText string `json:"votesText,omitempty" required:"false" example:"312 reviews" doc:"Votes in words, as the source counts them: 312 reviews, 5,214 ratings, 184,210 votes. Absent with votes."`
+	URL       string `json:"url,omitempty" required:"false" doc:"The title's page on the source's site, when known. The web links it; TVs don't."`
+}
+
+// RatingSource is one source on Settings › Ratings.
+type RatingSource struct {
+	Source  string `json:"source" example:"tomatoes"`
+	Label   string `json:"label" example:"RT"`
+	Name    string `json:"name" example:"Rotten Tomatoes"`
+	Example string `json:"example" example:"92%" doc:"A score in the source's scale, for the page's preview of a movie's line."`
+	Chosen  bool   `json:"chosen" doc:"Shown on movie and show pages (Settings.ratingsSources)."`
+	Titles  int64  `json:"titles" doc:"Movies and shows in the libraries with a score from this source."`
+}
+
+// RatingsOverview is what Settings › Ratings shows about the scores.
+type RatingsOverview struct {
+	Sources          []RatingSource `json:"sources" nullable:"false" doc:"Every source the server can show: the chosen ones first, in the admin's order, then the rest."`
+	Titles           int64          `json:"titles" doc:"Movies and shows in the libraries."`
+	TitlesWithScores int64          `json:"titlesWithScores" doc:"Of those, the titles with at least one stored score."`
+	LastFetchAt      *time.Time     `json:"lastFetchAt,omitempty" required:"false" doc:"When scores were last fetched from MDBList."`
+	NextFetchAt      *time.Time     `json:"nextFetchAt,omitempty" required:"false" doc:"When the next titles are due. Absent while ratings are off or no MDBList key is stored."`
+	RequestsLeft     *int64         `json:"requestsLeft,omitempty" required:"false" doc:"MDBList requests left today on the key's account, as MDBList last said. Lists and scores share them."`
+	LastError        string         `json:"lastError,omitempty" required:"false" doc:"Why the last fetch failed, in words for the admin. Absent after a fetch that worked."`
+}
+
+// RatingsOverviewOutput is getRatingSources' reply.
+type RatingsOverviewOutput struct{ Body RatingsOverview }
+
+// RefreshRatingsInput names the movie or show whose scores to fetch again.
+type RefreshRatingsInput struct {
+	ID int64 `path:"id"`
+}
+
+func registerRatings(h huma.API, deps Deps) {
+	huma.Register(h, huma.Operation{
+		OperationID: "getRatingSources", Method: http.MethodGet, Path: Prefix + "/rating-sources",
+		Summary:     "The review score sources, how many titles have each, and how fetching them is going",
+		Description: "Admin only. From API level 43.",
+		Tags:        []string{"settings"},
+	}, func(ctx context.Context, _ *struct{}) (*RatingsOverviewOutput, error) {
+		if _, err := requireAdmin(ctx); err != nil {
+			return nil, err
+		}
+		return nil, huma.Error501NotImplemented("not built yet")
+	})
+	refresh := func(id, path, kind string) {
+		huma.Register(h, huma.Operation{
+			OperationID: id, Method: http.MethodPost, Path: Prefix + path, DefaultStatus: http.StatusAccepted,
+			Summary:     "Fetch the " + kind + "'s review scores again, soon",
+			Description: "Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.",
+			Tags:        []string{"settings"},
+		}, func(ctx context.Context, _ *RefreshRatingsInput) (*struct{}, error) {
+			if _, err := requireAdmin(ctx); err != nil {
+				return nil, err
+			}
+			return nil, huma.Error501NotImplemented("not built yet")
+		})
+	}
+	refresh("refreshMovieRatings", "/movies/{id}/ratings/refresh", "movie")
+	refresh("refreshShowRatings", "/shows/{id}/ratings/refresh", "show")
+}

@@ -1290,6 +1290,10 @@ extension Components {
             public var kind: Components.Schemas.BrowseItem.KindPayload
             /// - Remark: Generated from `#/components/schemas/BrowseItem/lastAirDate`.
             public var lastAirDate: Swift.String?
+            /// The first of the admin's chosen review scores the title has, for where one score is shown (Home's panels, a peek card, a list view), in place of rating; without votes or url. Absent while ratings are off and when it has none of them: show rating, TMDB's, then.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BrowseItem/leadRating`.
+            public var leadRating: Components.Schemas.TitleRating?
             /// - Remark: Generated from `#/components/schemas/BrowseItem/libraryId`.
             public var libraryId: Swift.Int64
             /// Unmatched: the library's type, for the link to its Unmatched view.
@@ -1465,6 +1469,7 @@ extension Components {
             ///   - isNew: A present file arrived within the last 7 days and the signed-in user has not watched it: the film, or for a show an episode added in that time.
             ///   - kind:
             ///   - lastAirDate:
+            ///   - leadRating: The first of the admin's chosen review scores the title has, for where one score is shown (Home's panels, a peek card, a list view), in place of rating; without votes or url. Absent while ratings are off and when it has none of them: show rating, TMDB's, then.
             ///   - libraryId:
             ///   - libraryType: Unmatched: the library's type, for the link to its Unmatched view.
             ///   - newEpisodeCount: Shows marked isNew: how many of the episodes added in the last 7 days the signed-in person hasn't finished ("2 new").
@@ -1503,6 +1508,7 @@ extension Components {
                 isNew: Swift.Bool,
                 kind: Components.Schemas.BrowseItem.KindPayload,
                 lastAirDate: Swift.String? = nil,
+                leadRating: Components.Schemas.TitleRating? = nil,
                 libraryId: Swift.Int64,
                 libraryType: Components.Schemas.BrowseItem.LibraryTypePayload? = nil,
                 newEpisodeCount: Swift.Int64? = nil,
@@ -1541,6 +1547,7 @@ extension Components {
                 self.isNew = isNew
                 self.kind = kind
                 self.lastAirDate = lastAirDate
+                self.leadRating = leadRating
                 self.libraryId = libraryId
                 self.libraryType = libraryType
                 self.newEpisodeCount = newEpisodeCount
@@ -1580,6 +1587,7 @@ extension Components {
                 case isNew
                 case kind
                 case lastAirDate
+                case leadRating
                 case libraryId
                 case libraryType
                 case newEpisodeCount
@@ -8591,6 +8599,10 @@ extension Components {
             public var id: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/Movie/imdbId`.
             public var imdbId: Swift.String?
+            /// Search results: the first of the admin's chosen review scores the movie has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a movie's page has ratings.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Movie/leadRating`.
+            public var leadRating: Components.Schemas.TitleRating?
             /// - Remark: Generated from `#/components/schemas/Movie/libraryId`.
             public var libraryId: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/Movie/originalTitle`.
@@ -8686,6 +8698,7 @@ extension Components {
             ///   - genres:
             ///   - id:
             ///   - imdbId:
+            ///   - leadRating: Search results: the first of the admin's chosen review scores the movie has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a movie's page has ratings.
             ///   - libraryId:
             ///   - originalTitle:
             ///   - overview:
@@ -8709,6 +8722,7 @@ extension Components {
                 genres: [Swift.String],
                 id: Swift.Int64,
                 imdbId: Swift.String? = nil,
+                leadRating: Components.Schemas.TitleRating? = nil,
                 libraryId: Swift.Int64,
                 originalTitle: Swift.String? = nil,
                 overview: Swift.String,
@@ -8732,6 +8746,7 @@ extension Components {
                 self.genres = genres
                 self.id = id
                 self.imdbId = imdbId
+                self.leadRating = leadRating
                 self.libraryId = libraryId
                 self.originalTitle = originalTitle
                 self.overview = overview
@@ -8756,6 +8771,7 @@ extension Components {
                 case genres
                 case id
                 case imdbId
+                case leadRating
                 case libraryId
                 case originalTitle
                 case overview
@@ -8875,6 +8891,10 @@ extension Components {
             public var id: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/MovieDetail/imdbId`.
             public var imdbId: Swift.String?
+            /// Search results: the first of the admin's chosen review scores the movie has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a movie's page has ratings.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MovieDetail/leadRating`.
+            public var leadRating: Components.Schemas.TitleRating?
             /// - Remark: Generated from `#/components/schemas/MovieDetail/libraryId`.
             public var libraryId: Swift.Int64
             /// The Radarr connection that has the movie.
@@ -8993,6 +9013,14 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/MovieDetail/rating`.
             public var rating: Swift.Double?
+            /// How many TMDB votes rating is from. Absent until the server has fetched it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MovieDetail/ratingVotes`.
+            public var ratingVotes: Swift.Int64?
+            /// The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MovieDetail/ratings`.
+            public var ratings: [Components.Schemas.TitleRating]?
             /// - Remark: Generated from `#/components/schemas/MovieDetail/releaseDate`.
             public var releaseDate: Swift.String?
             /// - Remark: Generated from `#/components/schemas/MovieDetail/runtimeMin`.
@@ -9043,6 +9071,7 @@ extension Components {
             ///   - hdr:
             ///   - id:
             ///   - imdbId:
+            ///   - leadRating: Search results: the first of the admin's chosen review scores the movie has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a movie's page has ratings.
             ///   - libraryId:
             ///   - managedBy: The Radarr connection that has the movie.
             ///   - originalTitle:
@@ -9052,6 +9081,8 @@ extension Components {
             ///   - progress: Search results and findMoviesByTMDB: the fraction watched (0-1) when partway through.
             ///   - quality:
             ///   - rating: TMDB vote average, 0-10.
+            ///   - ratingVotes: How many TMDB votes rating is from. Absent until the server has fetched it.
+            ///   - ratings: The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.
             ///   - releaseDate:
             ///   - runtimeMin:
             ///   - sortTitle: The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
@@ -9078,6 +9109,7 @@ extension Components {
                 hdr: Swift.Bool,
                 id: Swift.Int64,
                 imdbId: Swift.String? = nil,
+                leadRating: Components.Schemas.TitleRating? = nil,
                 libraryId: Swift.Int64,
                 managedBy: Swift.String? = nil,
                 originalTitle: Swift.String? = nil,
@@ -9087,6 +9119,8 @@ extension Components {
                 progress: Swift.Double? = nil,
                 quality: Components.Schemas.MovieDetail.QualityPayload? = nil,
                 rating: Swift.Double? = nil,
+                ratingVotes: Swift.Int64? = nil,
+                ratings: [Components.Schemas.TitleRating]? = nil,
                 releaseDate: Swift.String? = nil,
                 runtimeMin: Swift.Int64? = nil,
                 sortTitle: Swift.String? = nil,
@@ -9113,6 +9147,7 @@ extension Components {
                 self.hdr = hdr
                 self.id = id
                 self.imdbId = imdbId
+                self.leadRating = leadRating
                 self.libraryId = libraryId
                 self.managedBy = managedBy
                 self.originalTitle = originalTitle
@@ -9122,6 +9157,8 @@ extension Components {
                 self.progress = progress
                 self.quality = quality
                 self.rating = rating
+                self.ratingVotes = ratingVotes
+                self.ratings = ratings
                 self.releaseDate = releaseDate
                 self.runtimeMin = runtimeMin
                 self.sortTitle = sortTitle
@@ -9149,6 +9186,7 @@ extension Components {
                 case hdr
                 case id
                 case imdbId
+                case leadRating
                 case libraryId
                 case managedBy
                 case originalTitle
@@ -9158,6 +9196,8 @@ extension Components {
                 case progress
                 case quality
                 case rating
+                case ratingVotes
+                case ratings
                 case releaseDate
                 case runtimeMin
                 case sortTitle
@@ -10551,6 +10591,10 @@ extension Components {
             public var kind: Components.Schemas.PersonTitle.KindPayload
             /// - Remark: Generated from `#/components/schemas/PersonTitle/lastAirDate`.
             public var lastAirDate: Swift.String?
+            /// The first of the admin's chosen review scores the title has, for where one score is shown (Home's panels, a peek card, a list view), in place of rating; without votes or url. Absent while ratings are off and when it has none of them: show rating, TMDB's, then.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PersonTitle/leadRating`.
+            public var leadRating: Components.Schemas.TitleRating?
             /// - Remark: Generated from `#/components/schemas/PersonTitle/libraryId`.
             public var libraryId: Swift.Int64
             /// Unmatched: the library's type, for the link to its Unmatched view.
@@ -10727,6 +10771,7 @@ extension Components {
             ///   - isNew: A present file arrived within the last 7 days and the signed-in user has not watched it: the film, or for a show an episode added in that time.
             ///   - kind:
             ///   - lastAirDate:
+            ///   - leadRating: The first of the admin's chosen review scores the title has, for where one score is shown (Home's panels, a peek card, a list view), in place of rating; without votes or url. Absent while ratings are off and when it has none of them: show rating, TMDB's, then.
             ///   - libraryId:
             ///   - libraryType: Unmatched: the library's type, for the link to its Unmatched view.
             ///   - newEpisodeCount: Shows marked isNew: how many of the episodes added in the last 7 days the signed-in person hasn't finished ("2 new").
@@ -10766,6 +10811,7 @@ extension Components {
                 isNew: Swift.Bool,
                 kind: Components.Schemas.PersonTitle.KindPayload,
                 lastAirDate: Swift.String? = nil,
+                leadRating: Components.Schemas.TitleRating? = nil,
                 libraryId: Swift.Int64,
                 libraryType: Components.Schemas.PersonTitle.LibraryTypePayload? = nil,
                 newEpisodeCount: Swift.Int64? = nil,
@@ -10805,6 +10851,7 @@ extension Components {
                 self.isNew = isNew
                 self.kind = kind
                 self.lastAirDate = lastAirDate
+                self.leadRating = leadRating
                 self.libraryId = libraryId
                 self.libraryType = libraryType
                 self.newEpisodeCount = newEpisodeCount
@@ -10845,6 +10892,7 @@ extension Components {
                 case isNew
                 case kind
                 case lastAirDate
+                case leadRating
                 case libraryId
                 case libraryType
                 case newEpisodeCount
@@ -14005,6 +14053,10 @@ extension Components {
             public var id: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/Show/lastAirDate`.
             public var lastAirDate: Swift.String?
+            /// Search results: the first of the admin's chosen review scores the show has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a show's page has ratings.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Show/leadRating`.
+            public var leadRating: Components.Schemas.TitleRating?
             /// - Remark: Generated from `#/components/schemas/Show/libraryId`.
             public var libraryId: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/Show/nextAirDate`.
@@ -14099,6 +14151,7 @@ extension Components {
             ///   - genres:
             ///   - id:
             ///   - lastAirDate:
+            ///   - leadRating: Search results: the first of the admin's chosen review scores the show has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a show's page has ratings.
             ///   - libraryId:
             ///   - nextAirDate:
             ///   - originalTitle:
@@ -14123,6 +14176,7 @@ extension Components {
                 genres: [Swift.String],
                 id: Swift.Int64,
                 lastAirDate: Swift.String? = nil,
+                leadRating: Components.Schemas.TitleRating? = nil,
                 libraryId: Swift.Int64,
                 nextAirDate: Swift.String? = nil,
                 originalTitle: Swift.String? = nil,
@@ -14147,6 +14201,7 @@ extension Components {
                 self.genres = genres
                 self.id = id
                 self.lastAirDate = lastAirDate
+                self.leadRating = leadRating
                 self.libraryId = libraryId
                 self.nextAirDate = nextAirDate
                 self.originalTitle = originalTitle
@@ -14172,6 +14227,7 @@ extension Components {
                 case genres
                 case id
                 case lastAirDate
+                case leadRating
                 case libraryId
                 case nextAirDate
                 case originalTitle
@@ -14242,6 +14298,10 @@ extension Components {
             public var id: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/ShowDetail/lastAirDate`.
             public var lastAirDate: Swift.String?
+            /// Search results: the first of the admin's chosen review scores the show has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a show's page has ratings.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowDetail/leadRating`.
+            public var leadRating: Components.Schemas.TitleRating?
             /// - Remark: Generated from `#/components/schemas/ShowDetail/libraryId`.
             public var libraryId: Swift.Int64
             /// The Sonarr connection that has the show.
@@ -14356,6 +14416,14 @@ extension Components {
             public var quality: Components.Schemas.ShowDetail.QualityPayload?
             /// - Remark: Generated from `#/components/schemas/ShowDetail/rating`.
             public var rating: Swift.Double?
+            /// How many TMDB votes rating is from. Absent until the server has fetched it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowDetail/ratingVotes`.
+            public var ratingVotes: Swift.Int64?
+            /// The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowDetail/ratings`.
+            public var ratings: [Components.Schemas.TitleRating]?
             /// Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards.
             ///
             /// - Remark: Generated from `#/components/schemas/ShowDetail/seasonCount`.
@@ -14412,6 +14480,7 @@ extension Components {
             ///   - hdr:
             ///   - id:
             ///   - lastAirDate:
+            ///   - leadRating: Search results: the first of the admin's chosen review scores the show has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a show's page has ratings.
             ///   - libraryId:
             ///   - managedBy: The Sonarr connection that has the show.
             ///   - nextAirDate:
@@ -14422,6 +14491,8 @@ extension Components {
             ///   - posterSource: Set when an admin chose the poster; absent for the match's own.
             ///   - quality:
             ///   - rating:
+            ///   - ratingVotes: How many TMDB votes rating is from. Absent until the server has fetched it.
+            ///   - ratings: The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.
             ///   - seasonCount: Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards.
             ///   - seasons:
             ///   - sortTitle: The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
@@ -14449,6 +14520,7 @@ extension Components {
                 hdr: Swift.Bool,
                 id: Swift.Int64,
                 lastAirDate: Swift.String? = nil,
+                leadRating: Components.Schemas.TitleRating? = nil,
                 libraryId: Swift.Int64,
                 managedBy: Swift.String? = nil,
                 nextAirDate: Swift.String? = nil,
@@ -14459,6 +14531,8 @@ extension Components {
                 posterSource: Components.Schemas.ShowDetail.PosterSourcePayload? = nil,
                 quality: Components.Schemas.ShowDetail.QualityPayload? = nil,
                 rating: Swift.Double? = nil,
+                ratingVotes: Swift.Int64? = nil,
+                ratings: [Components.Schemas.TitleRating]? = nil,
                 seasonCount: Swift.Int64? = nil,
                 seasons: [Components.Schemas.Season],
                 sortTitle: Swift.String? = nil,
@@ -14486,6 +14560,7 @@ extension Components {
                 self.hdr = hdr
                 self.id = id
                 self.lastAirDate = lastAirDate
+                self.leadRating = leadRating
                 self.libraryId = libraryId
                 self.managedBy = managedBy
                 self.nextAirDate = nextAirDate
@@ -14496,6 +14571,8 @@ extension Components {
                 self.posterSource = posterSource
                 self.quality = quality
                 self.rating = rating
+                self.ratingVotes = ratingVotes
+                self.ratings = ratings
                 self.seasonCount = seasonCount
                 self.seasons = seasons
                 self.sortTitle = sortTitle
@@ -14524,6 +14601,7 @@ extension Components {
                 case hdr
                 case id
                 case lastAirDate
+                case leadRating
                 case libraryId
                 case managedBy
                 case nextAirDate
@@ -14534,6 +14612,8 @@ extension Components {
                 case posterSource
                 case quality
                 case rating
+                case ratingVotes
+                case ratings
                 case seasonCount
                 case seasons
                 case sortTitle
@@ -15150,6 +15230,89 @@ extension Components {
                 case timingShared
                 case title
                 case url
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/TitleRating`.
+        public struct TitleRating: Codable, Hashable, Sendable {
+            /// The score in the source's own scale, ready to show: 92%, 7.8, 73, 4.1, 3.5/4.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TitleRating/display`.
+            public var display: Swift.String
+            /// What goes before the number, in words: RT, RT Audience, IMDb, Metacritic. Never a logo.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TitleRating/label`.
+            public var label: Swift.String
+            /// The source's full name, for hover text.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TitleRating/name`.
+            public var name: Swift.String
+            /// The score from 0 to 100, for comparing sources.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TitleRating/score`.
+            public var score: Swift.Int64
+            /// MDBList's name for the source: tomatoes (Rotten Tomatoes' critics), popcorn (its audience), imdb, metacritic, metacriticuser, letterboxd, trakt, tmdb, rogerebert or myanimelist. A plain string: apps show whatever the server sends.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TitleRating/source`.
+            public var source: Swift.String
+            /// The full name and the score, for VoiceOver, TalkBack and screen readers.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TitleRating/spoken`.
+            public var spoken: Swift.String
+            /// The title's page on the source's site, when known. The web links it; TVs don't.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TitleRating/url`.
+            public var url: Swift.String?
+            /// How many reviews or votes the score is from, when the source says.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TitleRating/votes`.
+            public var votes: Swift.Int64?
+            /// Votes in words, as the source counts them: 312 reviews, 5,214 ratings, 184,210 votes. Absent with votes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TitleRating/votesText`.
+            public var votesText: Swift.String?
+            /// Creates a new `TitleRating`.
+            ///
+            /// - Parameters:
+            ///   - display: The score in the source's own scale, ready to show: 92%, 7.8, 73, 4.1, 3.5/4.
+            ///   - label: What goes before the number, in words: RT, RT Audience, IMDb, Metacritic. Never a logo.
+            ///   - name: The source's full name, for hover text.
+            ///   - score: The score from 0 to 100, for comparing sources.
+            ///   - source: MDBList's name for the source: tomatoes (Rotten Tomatoes' critics), popcorn (its audience), imdb, metacritic, metacriticuser, letterboxd, trakt, tmdb, rogerebert or myanimelist. A plain string: apps show whatever the server sends.
+            ///   - spoken: The full name and the score, for VoiceOver, TalkBack and screen readers.
+            ///   - url: The title's page on the source's site, when known. The web links it; TVs don't.
+            ///   - votes: How many reviews or votes the score is from, when the source says.
+            ///   - votesText: Votes in words, as the source counts them: 312 reviews, 5,214 ratings, 184,210 votes. Absent with votes.
+            public init(
+                display: Swift.String,
+                label: Swift.String,
+                name: Swift.String,
+                score: Swift.Int64,
+                source: Swift.String,
+                spoken: Swift.String,
+                url: Swift.String? = nil,
+                votes: Swift.Int64? = nil,
+                votesText: Swift.String? = nil
+            ) {
+                self.display = display
+                self.label = label
+                self.name = name
+                self.score = score
+                self.source = source
+                self.spoken = spoken
+                self.url = url
+                self.votes = votes
+                self.votesText = votesText
+            }
+            public enum CodingKeys: String, CodingKey {
+                case display
+                case label
+                case name
+                case score
+                case source
+                case spoken
+                case url
+                case votes
+                case votesText
             }
         }
         /// - Remark: Generated from `#/components/schemas/Trickplay`.

@@ -49,6 +49,8 @@ type BrowseItem struct {
 	Overview  string   `json:"overview"`
 	Genres    []string `json:"genres" nullable:"false"`
 	Rating    float64  `json:"rating,omitempty"`
+	// LeadRating is from API level 43.
+	LeadRating *TitleRating `json:"leadRating,omitempty" required:"false" doc:"The first of the admin's chosen review scores the title has, for where one score is shown (Home's panels, a peek card, a list view), in place of rating; without votes or url. Absent while ratings are off and when it has none of them: show rating, TMDB's, then."`
 	// ContentRating is the US certification from TMDB (TV-14, R).
 	ContentRating string    `json:"contentRating,omitempty"`
 	PosterPath    string    `json:"posterPath,omitempty"`

@@ -244,7 +244,14 @@ type HealthOutput struct {
 // sign-in's session being left. With a tuner and a conversion free, the old
 // session plays on until the player reads the new one, and
 // LiveTVSessionView.replacing names it meanwhile; otherwise it ends first.
-const APILevel = 42
+// 43: review scores beside TMDB's, from MDBList with the admin's key while
+// Settings.ratingsEnabled is on: MovieDetail.ratings and ShowDetail.ratings,
+// the chosen scores in the admin's order (Settings.ratingsSources), each
+// worded by the server; BrowseItem.leadRating, and Movie and Show's on
+// search results, for where one score is shown; MovieDetail.ratingVotes and
+// ShowDetail.ratingVotes, TMDB's vote count; getRatingSources for Settings,
+// and refreshMovieRatings and refreshShowRatings for admins.
+const APILevel = 43
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

@@ -284,6 +284,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	registerFollows(h, deps)
 	registerShowTracks(h, deps)
 	registerRelated(h, deps)
+	registerRatings(h, deps)
 	registerPeople(h, deps)
 	registerCollections(h, deps)
 	registerTitlesByTMDB(h, deps)

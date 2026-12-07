@@ -2649,6 +2649,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/movies/{id}/ratings/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch the movie's review scores again, soon
+         * @description Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.
+         */
+        post: operations["refreshMovieRatings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/movies/{id}/related": {
         parameters: {
             query?: never;
@@ -2953,6 +2973,26 @@ export interface paths {
         put?: never;
         /** Mark a problem resolved */
         post: operations["resolveProblem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/rating-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The review score sources, how many titles have each, and how fetching them is going
+         * @description Admin only. From API level 43.
+         */
+        get: operations["getRatingSources"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3826,6 +3866,26 @@ export interface paths {
         get: operations["getShowPosters"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shows/{id}/ratings/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch the show's review scores again, soon
+         * @description Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.
+         */
+        post: operations["refreshShowRatings"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5107,6 +5167,8 @@ export interface components {
             /** @enum {string} */
             kind: "movie" | "show" | "unmatched";
             lastAirDate?: string;
+            /** @description The first of the admin's chosen review scores the title has, for where one score is shown (Home's panels, a peek card, a list view), in place of rating; without votes or url. Absent while ratings are off and when it has none of them: show rating, TMDB's, then. */
+            leadRating?: components["schemas"]["TitleRating"];
             /** Format: int64 */
             libraryId: number;
             /**
@@ -8006,6 +8068,8 @@ export interface components {
             /** Format: int64 */
             id: number;
             imdbId?: string;
+            /** @description Search results: the first of the admin's chosen review scores the movie has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a movie's page has ratings. */
+            leadRating?: components["schemas"]["TitleRating"];
             /** Format: int64 */
             libraryId: number;
             originalTitle?: string;
@@ -8092,6 +8156,8 @@ export interface components {
             /** Format: int64 */
             id: number;
             imdbId?: string;
+            /** @description Search results: the first of the admin's chosen review scores the movie has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a movie's page has ratings. */
+            leadRating?: components["schemas"]["TitleRating"];
             /** Format: int64 */
             libraryId: number;
             /** @description The Radarr connection that has the movie. */
@@ -8117,6 +8183,13 @@ export interface components {
              * @description TMDB vote average, 0-10.
              */
             rating?: number;
+            /**
+             * Format: int64
+             * @description How many TMDB votes rating is from. Absent until the server has fetched it.
+             */
+            ratingVotes?: number;
+            /** @description The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before. */
+            ratings?: components["schemas"]["TitleRating"][];
             releaseDate?: string;
             /** Format: int64 */
             runtimeMin?: number;
@@ -8662,6 +8735,8 @@ export interface components {
             /** @enum {string} */
             kind: "movie" | "show" | "unmatched";
             lastAirDate?: string;
+            /** @description The first of the admin's chosen review scores the title has, for where one score is shown (Home's panels, a peek card, a list view), in place of rating; without votes or url. Absent while ratings are off and when it has none of them: show rating, TMDB's, then. */
+            leadRating?: components["schemas"]["TitleRating"];
             /** Format: int64 */
             libraryId: number;
             /**
@@ -9470,6 +9545,57 @@ export interface components {
             /** @enum {string} */
             state: "queued" | "downloading" | "importing" | "failed";
         };
+        RatingSource: {
+            /** @description Shown on movie and show pages (Settings.ratingsSources). */
+            chosen: boolean;
+            /**
+             * @description A score in the source's scale, for the page's preview of a movie's line.
+             * @example 92%
+             */
+            example: string;
+            /** @example RT */
+            label: string;
+            /** @example Rotten Tomatoes */
+            name: string;
+            /** @example tomatoes */
+            source: string;
+            /**
+             * Format: int64
+             * @description Movies and shows in the libraries with a score from this source.
+             */
+            titles: number;
+        };
+        RatingsOverview: {
+            /** @description Why the last fetch failed, in words for the admin. Absent after a fetch that worked. */
+            lastError?: string;
+            /**
+             * Format: date-time
+             * @description When scores were last fetched from MDBList.
+             */
+            lastFetchAt?: string;
+            /**
+             * Format: date-time
+             * @description When the next titles are due. Absent while ratings are off or no MDBList key is stored.
+             */
+            nextFetchAt?: string;
+            /**
+             * Format: int64
+             * @description MDBList requests left today on the key's account, as MDBList last said. Lists and scores share them.
+             */
+            requestsLeft?: number;
+            /** @description Every source the server can show: the chosen ones first, in the admin's order, then the rest. */
+            sources: components["schemas"]["RatingSource"][];
+            /**
+             * Format: int64
+             * @description Movies and shows in the libraries.
+             */
+            titles: number;
+            /**
+             * Format: int64
+             * @description Of those, the titles with at least one stored score.
+             */
+            titlesWithScores: number;
+        };
         RelatedRows: {
             /** @description In order: collection (movies only, when the library has another film of the movie's TMDB collection; titled with the collection's name, in release order) and similar (More like this, best first, when at least 3 titles qualify). Both style poster, with items. Empty when neither has anything. */
             rows: components["schemas"]["ScreenRow"][];
@@ -10237,6 +10363,10 @@ export interface components {
             listsMdblistKeyHint?: string;
             /** @description MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers. */
             listsMdblistKeyRefused?: boolean;
+            /** @description Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43. */
+            ratingsEnabled?: boolean;
+            /** @description The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43. */
+            ratingsSources?: string[];
             remoteAdmin?: components["schemas"]["RemoteAdminSettings"];
             /**
              * Format: int64
@@ -10293,6 +10423,8 @@ export interface components {
             /** Format: int64 */
             id: number;
             lastAirDate?: string;
+            /** @description Search results: the first of the admin's chosen review scores the show has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a show's page has ratings. */
+            leadRating?: components["schemas"]["TitleRating"];
             /** Format: int64 */
             libraryId: number;
             nextAirDate?: string;
@@ -10359,6 +10491,8 @@ export interface components {
             /** Format: int64 */
             id: number;
             lastAirDate?: string;
+            /** @description Search results: the first of the admin's chosen review scores the show has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a show's page has ratings. */
+            leadRating?: components["schemas"]["TitleRating"];
             /** Format: int64 */
             libraryId: number;
             /** @description The Sonarr connection that has the show. */
@@ -10377,6 +10511,13 @@ export interface components {
             quality?: "" | "4K" | "1080p" | "720p" | "SD";
             /** Format: double */
             rating?: number;
+            /**
+             * Format: int64
+             * @description How many TMDB votes rating is from. Absent until the server has fetched it.
+             */
+            ratingVotes?: number;
+            /** @description The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before. */
+            ratings?: components["schemas"]["TitleRating"][];
             /**
              * Format: int64
              * @description Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards.
@@ -10676,6 +10817,50 @@ export interface components {
         TestTMDBInputBody: {
             apiKey: string;
         };
+        TitleRating: {
+            /**
+             * @description The score in the source's own scale, ready to show: 92%, 7.8, 73, 4.1, 3.5/4.
+             * @example 92%
+             */
+            display: string;
+            /**
+             * @description What goes before the number, in words: RT, RT Audience, IMDb, Metacritic. Never a logo.
+             * @example RT
+             */
+            label: string;
+            /**
+             * @description The source's full name, for hover text.
+             * @example Rotten Tomatoes
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description The score from 0 to 100, for comparing sources.
+             */
+            score: number;
+            /**
+             * @description MDBList's name for the source: tomatoes (Rotten Tomatoes' critics), popcorn (its audience), imdb, metacritic, metacriticuser, letterboxd, trakt, tmdb, rogerebert or myanimelist. A plain string: apps show whatever the server sends.
+             * @example tomatoes
+             */
+            source: string;
+            /**
+             * @description The full name and the score, for VoiceOver, TalkBack and screen readers.
+             * @example Rotten Tomatoes, 92 percent
+             */
+            spoken: string;
+            /** @description The title's page on the source's site, when known. The web links it; TVs don't. */
+            url?: string;
+            /**
+             * Format: int64
+             * @description How many reviews or votes the score is from, when the source says.
+             */
+            votes?: number;
+            /**
+             * @description Votes in words, as the source counts them: 312 reviews, 5,214 ratings, 184,210 votes. Absent with votes.
+             * @example 312 reviews
+             */
+            votesText?: string;
+        };
         TitleViewer: {
             canWatch: boolean;
             isAdmin: boolean;
@@ -10958,6 +11143,10 @@ export interface components {
             hwaccel?: "auto" | "software" | "videotoolbox" | "nvenc" | "qsv" | "vaapi" | "amf";
             /** @description New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22). */
             listsMdblistKey?: string;
+            /** @description Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43). */
+            ratingsEnabled?: boolean;
+            /** @description The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43). */
+            ratingsSources?: string[] | null;
             remoteAdmin?: boolean;
             /** Format: int64 */
             scanIntervalMinutes?: number;
@@ -17331,6 +17520,35 @@ export interface operations {
             };
         };
     };
+    refreshMovieRatings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     getMovieRelated: {
         parameters: {
             query?: never;
@@ -17893,6 +18111,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getRatingSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatingsOverview"];
+                };
             };
             /** @description Error */
             default: {
@@ -19766,6 +20013,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PosterOptions"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    refreshShowRatings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

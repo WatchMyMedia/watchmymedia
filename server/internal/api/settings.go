@@ -67,6 +67,9 @@ type Settings struct {
 	Storage           *PlaybackCacheLoad       `json:"storage,omitempty" required:"false" doc:"Owned temporary playback storage usage and configured limits. Library files and recordings are excluded."`
 	TrailersYouTube   bool                     `json:"trailersYouTube" required:"false" doc:"Movie pages offer TMDB's trailers, which play from YouTube (on by default). Absent on older servers."`
 	SortSkipArticles  bool                     `json:"sortSkipArticles" required:"false" doc:"Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39."`
+	// RatingsEnabled and RatingsSources are from API level 43.
+	RatingsEnabled bool     `json:"ratingsEnabled" required:"false" doc:"Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43."`
+	RatingsSources []string `json:"ratingsSources" required:"false" nullable:"false" doc:"The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43."`
 	// MDBList's key for lists: write-only, like the TMDB key.
 	ListsMDBListConfigured bool   `json:"listsMdblistConfigured" required:"false" doc:"An MDBList key is stored, so lists can come from MDBList (API level 22)."`
 	ListsMDBListKeyHint    string `json:"listsMdblistKeyHint,omitempty" required:"false" doc:"Last four characters of the stored MDBList key."`
@@ -172,6 +175,9 @@ type UpdateSettingsInput struct {
 		TrailersYouTube *bool `json:"trailersYouTube,omitempty" doc:"List movies' TMDB trailers, which play from YouTube, and let the web app show YouTube's player (on by default)."`
 		// SortSkipArticles takes effect at once: every sort by name reads it.
 		SortSkipArticles *bool `json:"sortSkipArticles,omitempty" required:"false" doc:"Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39)."`
+		// RatingsEnabled and RatingsSources are from API level 43.
+		RatingsEnabled *bool    `json:"ratingsEnabled,omitempty" required:"false" doc:"Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43)."`
+		RatingsSources []string `json:"ratingsSources,omitempty" required:"false" maxItems:"20" doc:"The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43)."`
 		// ListsMDBListKey is checked against MDBList before it is stored.
 		ListsMDBListKey *string `json:"listsMdblistKey,omitempty" required:"false" maxLength:"200" doc:"New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22)."`
 	}
@@ -751,6 +757,8 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 	s.Activity = activitySettings(ActivityConfig(ctx, deps.Settings))
 	s.TrailersYouTube = deps.Trailers.YouTube()
 	s.SortSkipArticles = deps.Articles.Skip()
+	// Placeholder until the ratings service lands on this branch.
+	s.RatingsSources = []string{"tomatoes", "popcorn", "imdb", "metacritic"}
 	if deps.Lists != nil {
 		if key := deps.Lists.MDBList().Key(); key != "" {
 			s.ListsMDBListConfigured = true

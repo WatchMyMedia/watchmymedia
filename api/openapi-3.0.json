@@ -2033,6 +2033,10 @@
           "lastAirDate": {
             "type": "string"
           },
+          "leadRating": {
+            "$ref": "#/components/schemas/TitleRating",
+            "description": "The first of the admin's chosen review scores the title has, for where one score is shown (Home's panels, a peek card, a list view), in place of rating; without votes or url. Absent while ratings are off and when it has none of them: show rating, TMDB's, then."
+          },
           "libraryId": {
             "format": "int64",
             "type": "integer"
@@ -9313,6 +9317,10 @@
           "imdbId": {
             "type": "string"
           },
+          "leadRating": {
+            "$ref": "#/components/schemas/TitleRating",
+            "description": "Search results: the first of the admin's chosen review scores the movie has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a movie's page has ratings."
+          },
           "libraryId": {
             "format": "int64",
             "type": "integer"
@@ -9500,6 +9508,10 @@
           "imdbId": {
             "type": "string"
           },
+          "leadRating": {
+            "$ref": "#/components/schemas/TitleRating",
+            "description": "Search results: the first of the admin's chosen review scores the movie has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a movie's page has ratings."
+          },
           "libraryId": {
             "format": "int64",
             "type": "integer"
@@ -9546,6 +9558,18 @@
             "description": "TMDB vote average, 0-10.",
             "format": "double",
             "type": "number"
+          },
+          "ratingVotes": {
+            "description": "How many TMDB votes rating is from. Absent until the server has fetched it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ratings": {
+            "description": "The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.",
+            "items": {
+              "$ref": "#/components/schemas/TitleRating"
+            },
+            "type": "array"
           },
           "releaseDate": {
             "type": "string"
@@ -10903,6 +10927,10 @@
           },
           "lastAirDate": {
             "type": "string"
+          },
+          "leadRating": {
+            "$ref": "#/components/schemas/TitleRating",
+            "description": "The first of the admin's chosen review scores the title has, for where one score is shown (Home's panels, a peek card, a list view), in place of rating; without votes or url. Absent while ratings are off and when it has none of them: show rating, TMDB's, then."
           },
           "libraryId": {
             "format": "int64",
@@ -12980,6 +13008,93 @@
         ],
         "type": "object"
       },
+      "RatingSource": {
+        "additionalProperties": false,
+        "properties": {
+          "chosen": {
+            "description": "Shown on movie and show pages (Settings.ratingsSources).",
+            "type": "boolean"
+          },
+          "example": {
+            "description": "A score in the source's scale, for the page's preview of a movie's line.",
+            "example": "92%",
+            "type": "string"
+          },
+          "label": {
+            "example": "RT",
+            "type": "string"
+          },
+          "name": {
+            "example": "Rotten Tomatoes",
+            "type": "string"
+          },
+          "source": {
+            "example": "tomatoes",
+            "type": "string"
+          },
+          "titles": {
+            "description": "Movies and shows in the libraries with a score from this source.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "label",
+          "name",
+          "example",
+          "chosen",
+          "titles"
+        ],
+        "type": "object"
+      },
+      "RatingsOverview": {
+        "additionalProperties": false,
+        "properties": {
+          "lastError": {
+            "description": "Why the last fetch failed, in words for the admin. Absent after a fetch that worked.",
+            "type": "string"
+          },
+          "lastFetchAt": {
+            "description": "When scores were last fetched from MDBList.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "nextFetchAt": {
+            "description": "When the next titles are due. Absent while ratings are off or no MDBList key is stored.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "requestsLeft": {
+            "description": "MDBList requests left today on the key's account, as MDBList last said. Lists and scores share them.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sources": {
+            "description": "Every source the server can show: the chosen ones first, in the admin's order, then the rest.",
+            "items": {
+              "$ref": "#/components/schemas/RatingSource"
+            },
+            "type": "array"
+          },
+          "titles": {
+            "description": "Movies and shows in the libraries.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "titlesWithScores": {
+            "description": "Of those, the titles with at least one stored score.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sources",
+          "titles",
+          "titlesWithScores"
+        ],
+        "type": "object"
+      },
       "RelatedRows": {
         "additionalProperties": false,
         "properties": {
@@ -14890,6 +15005,17 @@
             "description": "MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers.",
             "type": "boolean"
           },
+          "ratingsEnabled": {
+            "description": "Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43.",
+            "type": "boolean"
+          },
+          "ratingsSources": {
+            "description": "The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "remoteAdmin": {
             "$ref": "#/components/schemas/RemoteAdminSettings"
           },
@@ -15031,6 +15157,10 @@
           },
           "lastAirDate": {
             "type": "string"
+          },
+          "leadRating": {
+            "$ref": "#/components/schemas/TitleRating",
+            "description": "Search results: the first of the admin's chosen review scores the show has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a show's page has ratings."
           },
           "libraryId": {
             "format": "int64",
@@ -15183,6 +15313,10 @@
           "lastAirDate": {
             "type": "string"
           },
+          "leadRating": {
+            "$ref": "#/components/schemas/TitleRating",
+            "description": "Search results: the first of the admin's chosen review scores the show has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a show's page has ratings."
+          },
           "libraryId": {
             "format": "int64",
             "type": "integer"
@@ -15228,6 +15362,18 @@
           "rating": {
             "format": "double",
             "type": "number"
+          },
+          "ratingVotes": {
+            "description": "How many TMDB votes rating is from. Absent until the server has fetched it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ratings": {
+            "description": "The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.",
+            "items": {
+              "$ref": "#/components/schemas/TitleRating"
+            },
+            "type": "array"
           },
           "seasonCount": {
             "description": "Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards.",
@@ -16047,6 +16193,66 @@
         ],
         "type": "object"
       },
+      "TitleRating": {
+        "additionalProperties": false,
+        "properties": {
+          "display": {
+            "description": "The score in the source's own scale, ready to show: 92%, 7.8, 73, 4.1, 3.5/4.",
+            "example": "92%",
+            "type": "string"
+          },
+          "label": {
+            "description": "What goes before the number, in words: RT, RT Audience, IMDb, Metacritic. Never a logo.",
+            "example": "RT",
+            "type": "string"
+          },
+          "name": {
+            "description": "The source's full name, for hover text.",
+            "example": "Rotten Tomatoes",
+            "type": "string"
+          },
+          "score": {
+            "description": "The score from 0 to 100, for comparing sources.",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source": {
+            "description": "MDBList's name for the source: tomatoes (Rotten Tomatoes' critics), popcorn (its audience), imdb, metacritic, metacriticuser, letterboxd, trakt, tmdb, rogerebert or myanimelist. A plain string: apps show whatever the server sends.",
+            "example": "tomatoes",
+            "type": "string"
+          },
+          "spoken": {
+            "description": "The full name and the score, for VoiceOver, TalkBack and screen readers.",
+            "example": "Rotten Tomatoes, 92 percent",
+            "type": "string"
+          },
+          "url": {
+            "description": "The title's page on the source's site, when known. The web links it; TVs don't.",
+            "type": "string"
+          },
+          "votes": {
+            "description": "How many reviews or votes the score is from, when the source says.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "votesText": {
+            "description": "Votes in words, as the source counts them: 312 reviews, 5,214 ratings, 184,210 votes. Absent with votes.",
+            "example": "312 reviews",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "label",
+          "name",
+          "display",
+          "spoken",
+          "score"
+        ],
+        "type": "object"
+      },
       "TitleViewer": {
         "additionalProperties": false,
         "properties": {
@@ -16704,6 +16910,19 @@
             "description": "New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22).",
             "maxLength": 200,
             "type": "string"
+          },
+          "ratingsEnabled": {
+            "description": "Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43).",
+            "type": "boolean"
+          },
+          "ratingsSources": {
+            "description": "The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "nullable": true,
+            "type": "array"
           },
           "remoteAdmin": {
             "type": "boolean"
@@ -26948,6 +27167,42 @@
         ]
       }
     },
+    "/api/movies/{id}/ratings/refresh": {
+      "post": {
+        "description": "Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.",
+        "operationId": "refreshMovieRatings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Fetch the movie's review scores again, soon",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/movies/{id}/related": {
       "get": {
         "description": "Titles from this server's libraries of the same kind, for the end of the page. Ask once the page's details have arrived; the reply never waits on TMDB. Items are marked for the signed-in person as Home's are. From API level 30.",
@@ -27740,6 +27995,38 @@
         "summary": "Mark a problem resolved",
         "tags": [
           "requests"
+        ]
+      }
+    },
+    "/api/rating-sources": {
+      "get": {
+        "description": "Admin only. From API level 43.",
+        "operationId": "getRatingSources",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingsOverview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The review score sources, how many titles have each, and how fetching them is going",
+        "tags": [
+          "settings"
         ]
       }
     },
@@ -30172,6 +30459,42 @@
         "summary": "The posters an admin can choose for a show",
         "tags": [
           "posters"
+        ]
+      }
+    },
+    "/api/shows/{id}/ratings/refresh": {
+      "post": {
+        "description": "Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.",
+        "operationId": "refreshShowRatings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Fetch the show's review scores again, soon",
+        "tags": [
+          "settings"
         ]
       }
     },
