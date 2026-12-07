@@ -59,6 +59,10 @@ const (
 	// KeyRatingsSources are the review score sources shown, in order,
 	// comma separated; unset is ratings.DefaultSources.
 	KeyRatingsSources = "ratings.sources"
+	// KeyRatingsLeads is what every title's lead review score was last
+	// made with: "off", or the sources in order. Start rewrites the leads
+	// only when the switch and the sources differ from it.
+	KeyRatingsLeads = "ratings.leads"
 	// KeyListsMDBListKey is the admin's MDBList API key, for lists from
 	// MDBList and review scores.
 	KeyListsMDBListKey = "lists.mdblist.api_key" //nolint:gosec // G101: a setting's name, not its value

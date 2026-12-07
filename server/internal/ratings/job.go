@@ -23,6 +23,16 @@ const (
 	sweepEvery = 7 * day
 	// busyWait is how long a write waits out another writer.
 	busyWait = time.Minute
+	// errorWait is how long fetching waits after an error other than a
+	// limit, doubling with each in a row up to errorWaitMost.
+	errorWait     = 5 * time.Minute
+	errorWaitMost = 6 * time.Hour
+	// unreadableAgain is when titles whose reply couldn't be read are
+	// asked for again, so the titles after them go first.
+	unreadableAgain = day
+	// tmdbStopAfter is the failures in a row that stop a TMDB refresh:
+	// TMDB is likely unreachable, not one title amiss.
+	tmdbStopAfter = 5
 )
 
 // NextAt is when a title's scores are due again: every 2 days in its
@@ -48,15 +58,15 @@ func NextAt(released string, now time.Time) time.Time {
 func (s *Service) Run(ctx context.Context) {
 	timer := time.NewTimer(s.Delay)
 	defer timer.Stop()
-	s.setNextRun(time.Now().Add(s.Delay))
+	s.setNextRun(s.Now().Add(s.Delay))
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.wake:
-			if time.Until(s.nextRunAt()) > s.Soon {
+			if s.nextRunAt().Sub(s.Now()) > s.Soon {
 				timer.Reset(s.Soon)
-				s.setNextRun(time.Now().Add(s.Soon))
+				s.setNextRun(s.Now().Add(s.Soon))
 			}
 			continue
 		case <-timer.C:
@@ -65,13 +75,23 @@ func (s *Service) Run(ctx context.Context) {
 		if err != nil && ctx.Err() == nil {
 			s.log.Warn("could not fetch review scores", "err", err)
 		}
-		wait := s.Every
-		if more {
-			wait = s.Delay
-		}
+		wait := s.wait(more)
 		timer.Reset(wait)
-		s.setNextRun(time.Now().Add(wait))
+		s.setNextRun(s.Now().Add(wait))
 	}
+}
+
+// wait is how long after a run the next one waits: Every, or Delay while
+// titles are left, but then no sooner than a pause ends (and no later
+// than Every), since a run while paused sends MDBList nothing.
+func (s *Service) wait(more bool) time.Duration {
+	if !more {
+		return s.Every
+	}
+	s.stateMu.Lock()
+	paused := s.pausedUntil
+	s.stateMu.Unlock()
+	return max(s.Delay, min(paused.Sub(s.Now()), s.Every))
 }
 
 func (s *Service) setNextRun(t time.Time) {
@@ -146,7 +166,9 @@ type stored struct {
 // then those never fetched (newest first), then those due, in lookups of
 // up to 100 titles of a kind. It does nothing while scores are off,
 // without a key, while paused, or with fewer than Reserve requests left
-// today, and spends at most half of what is left above that.
+// today, and spends at most half of the requests left when it first
+// asked that day. It stops at an error, and says titles are left only
+// when the day's share or Requests stopped it.
 func (s *Service) fetchScores(ctx context.Context, now time.Time) (more bool, err error) {
 	if !s.Enabled() || !s.mdb.Configured() {
 		return false, nil
@@ -157,21 +179,13 @@ func (s *Service) fetchScores(ctx context.Context, now time.Time) (more bool, er
 	if paused {
 		return false, nil
 	}
-	var queue []title
+	// The titles asked for go first, in lookups of their own. Pages ask
+	// only for titles never fetched, so none is checked again here.
 	asked, again := s.takeWanted()
+	queue := make([]title, 0, len(asked))
 	for _, w := range asked {
-		if !again[want{w.kind, w.tmdbID, ""}] {
-			if before, err := s.fetchedBefore(ctx, w.kind, w.tmdbID); err != nil || before {
-				if err != nil {
-					s.putBack(asked, again)
-					return false, err
-				}
-				continue
-			}
-		}
 		queue = append(queue, title{kind: w.kind, tmdbID: w.tmdbID, released: w.released, again: again[want{w.kind, w.tmdbID, ""}]})
 	}
-	// The titles asked for go first, in lookups of their own.
 	batches := batch(queue)
 	wanted := len(batches)
 	most := max(s.Requests, 1) * mdblist.MaxBatch
@@ -199,7 +213,8 @@ func (s *Service) fetchScores(ctx context.Context, now time.Time) (more bool, er
 	more = len(rows) == most || len(batches) > budget
 	s.running.Store(true)
 	defer s.running.Store(false)
-	fetched := 0
+	fetched, unreadable := 0, 0
+	var unread error
 	defer func() {
 		if fetched > 0 {
 			s.log.Info("review scores fetched", "titles", fetched)
@@ -217,20 +232,55 @@ func (s *Service) fetchScores(ctx context.Context, now time.Time) (more bool, er
 		// same account spend it too.
 		if q, ok := s.mdb.Quota(); ok && q.Remaining <= s.Reserve {
 			s.putBackFrom(batches[min(i, wanted):wanted])
-			return true, s.failed(now, s.reserved(q))
+			return false, s.failed(now, s.reserved(q))
 		}
 		got, err := s.mdb.Scores(ctx, b[0].kind, ids(b))
-		if err != nil {
+		switch {
+		case err == nil:
+		case errors.Is(err, mdblist.ErrNotFound):
+			// MDBList has none of the lookup's titles.
+			got = nil
+		case errors.Is(err, mdblist.ErrBadReply):
+			// One reply that can't be read puts its titles off for a day
+			// rather than stopping the lookups after it.
+			s.spent(now)
+			s.log.Warn("could not read MDBList's review scores", "titles", len(b), "err", err)
+			if err := s.postpone(ctx, b, now); err != nil {
+				return false, err
+			}
+			unreadable, unread = unreadable+1, err
+			continue
+		default:
 			s.putBackFrom(batches[min(i, wanted):wanted])
-			return true, s.failed(now, err)
+			return false, s.failed(now, err)
 		}
+		s.spent(now)
 		if err := s.store(ctx, b, got, now); err != nil {
-			return true, err
+			return false, err
 		}
 		fetched += len(b)
 	}
+	if unreadable > 0 && fetched == 0 {
+		return more, s.failed(now, unread)
+	}
 	s.clearError()
 	return more, nil
+}
+
+// postpone puts the next fetch of titles whose reply couldn't be read off
+// by unreadableAgain.
+func (s *Service) postpone(ctx context.Context, b []title, now time.Time) error {
+	next := new(db.FormatTime(now.Add(unreadableAgain)))
+	return db.RetryBusy(ctx, busyWait, func() error {
+		return s.q.Transaction(ctx, func(q *db.Queries) error {
+			for _, t := range b {
+				if err := q.PostponeRatings(ctx, db.PostponeRatingsParams{MediaType: t.kind, TmdbID: t.tmdbID, NextAt: next}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	})
 }
 
 // putBack queues titles taken for a run that stopped before asking for
@@ -263,9 +313,10 @@ func (s *Service) requeue(w want, again bool) {
 	}
 }
 
-// budget is how many lookups this run may send: at most half of the
-// requests left today above the reserve, and at most Requests. MDBList's
-// /user says how many are left when no reply has today.
+// budget is how many lookups this run may send: what is left of the
+// day's share, half of the requests MDBList first said were left that UTC
+// day, never past the reserve kept for lists, and at most Requests.
+// MDBList's /user says how many are left when no reply has today.
 func (s *Service) budget(ctx context.Context, now time.Time) (int, error) {
 	q, ok := s.mdb.Quota()
 	if !ok {
@@ -274,10 +325,29 @@ func (s *Service) budget(ctx context.Context, now time.Time) (int, error) {
 			return 0, err
 		}
 	}
-	if q.Remaining <= s.Reserve {
-		return 0, s.reserved(q)
+	today := now.UTC().Truncate(day)
+	s.stateMu.Lock()
+	if !s.capDay.Equal(today) {
+		s.capDay, s.capLeft = today, max(q.Remaining/2, 0)
 	}
-	return int(min(int64(s.Requests), q.Remaining/2, q.Remaining-s.Reserve)), nil
+	share := s.capLeft
+	s.stateMu.Unlock()
+	switch {
+	case q.Remaining <= s.Reserve:
+		return 0, s.reserved(q)
+	case share <= 0:
+		return 0, &reservedError{until: today.Add(day)}
+	}
+	return int(min(int64(s.Requests), share, q.Remaining-s.Reserve)), nil
+}
+
+// spent counts a lookup MDBList answered against the day's share.
+func (s *Service) spent(now time.Time) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	if s.capDay.Equal(now.UTC().Truncate(day)) && s.capLeft > 0 {
+		s.capLeft--
+	}
 }
 
 // reservedError is the day's requests down to the reserve kept for lists.
@@ -288,10 +358,15 @@ func (e *reservedError) Error() string { return "MDBList requests left today are
 func (s *Service) reserved(q mdblist.Quota) error { return &reservedError{until: q.Reset} }
 
 // failed notes why a run stopped, pauses it as the cause asks, and
-// returns the error to log: none for a pause, which Settings shows.
+// returns the error to log: none for a pause Settings explains. Errors
+// other than limits and the key wait errorWait, doubling with each in a
+// row until a fetch works.
 func (s *Service) failed(now time.Time, err error) error {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, context.Canceled) {
+		return err
 	}
 	var until time.Time
 	var words string
@@ -299,6 +374,8 @@ func (s *Service) failed(now time.Time, err error) error {
 	logged := error(nil)
 	limit, isLimit := errors.AsType[*mdblist.LimitError](err)
 	reserved, isReserved := errors.AsType[*reservedError](err)
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
 	switch {
 	case isReserved:
 		until, words = reserved.until, "MDBList requests left today are kept for lists; scores are fetched again "+after(reserved.until)
@@ -313,25 +390,32 @@ func (s *Service) failed(now time.Time, err error) error {
 		until, words, kind = now.Add(day), "MDBList refused to look up scores with this key", KindRefused
 	case errors.Is(err, mdblist.ErrNoKey):
 		words, kind = "Add an MDBList key to fetch review scores", KindOther
-	case errors.Is(err, context.Canceled):
-		return err
+	case errors.Is(err, mdblist.ErrBadReply):
+		until, kind = now.Add(s.backoff()), KindUnreachable
+		words = "MDBList's replies couldn't be read; scores are fetched again " + after(until)
 	default:
-		words, kind, logged = "Couldn't reach MDBList; scores are fetched again later", KindUnreachable, err
+		until, kind, logged = now.Add(s.backoff()), KindUnreachable, err
+		words = "Couldn't reach MDBList; scores are fetched again " + after(until)
 	}
-	s.stateMu.Lock()
 	s.lastError, s.errorKind, s.errorAt = words, kind, now
 	if until.After(s.pausedUntil) {
 		s.pausedUntil = until
 	}
-	s.stateMu.Unlock()
 	return logged
+}
+
+// backoff is the wait after one more error in a row; stateMu is held.
+func (s *Service) backoff() time.Duration {
+	wait := errorWait << min(s.failures, 10)
+	s.failures++
+	return min(wait, errorWaitMost)
 }
 
 // clearError forgets the last failure after a fetch that worked.
 func (s *Service) clearError() {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
-	s.lastError, s.errorKind, s.errorAt = "", "", time.Time{}
+	s.lastError, s.errorKind, s.errorAt, s.failures = "", "", time.Time{}, 0
 }
 
 // after words when a pause ends: "after midnight UTC", "at 15:00 UTC".
@@ -426,7 +510,9 @@ func (s *Service) store(ctx context.Context, b []title, got []mdblist.Title, now
 // fetchTMDB refreshes TMDB's own score and vote count on the same
 // schedule, from the server's TMDB key, whether or not review scores are
 // on: it sends TMDB nothing matching didn't. A title TMDB no longer has
-// keeps its score and is asked again in 30 days.
+// keeps its score and is asked again in 30 days; one that fails is left
+// due for the next run, and the rest go on, unless tmdbStopAfter fail in
+// a row. The batch is written in one transaction.
 func (s *Service) fetchTMDB(ctx context.Context, now time.Time) (more bool, err error) {
 	if !s.tmdb.Configured() || s.TMDBBatch <= 0 {
 		return false, nil
@@ -435,36 +521,61 @@ func (s *Service) fetchTMDB(ctx context.Context, now time.Time) (more bool, err 
 	if err != nil {
 		return false, err
 	}
+	type result struct {
+		row   db.ListTMDBScoresToFetchRow
+		score *tmdb.Score
+		next  time.Time
+	}
+	done := make([]result, 0, len(rows))
+	skipped, inRow := 0, 0
+	var last error
 	for _, r := range rows {
 		score, err := s.tmdb.GetScore(ctx, r.MediaType, int(r.TmdbID))
-		next := NextAt(r.Released, now)
 		switch {
+		case err == nil:
+			done, inRow = append(done, result{r, &score, NextAt(r.Released, now)}), 0
 		case errors.Is(err, tmdb.ErrNotFound):
-			next = now.Add(missingAgain)
-		case err != nil:
-			return false, fmt.Errorf("TMDB score: %w", err)
+			done, inRow = append(done, result{r, nil, now.Add(missingAgain)}), 0
+		default:
+			skipped, inRow, last = skipped+1, inRow+1, err
 		}
-		werr := db.RetryBusy(ctx, busyWait, func() error {
-			return s.q.Transaction(ctx, func(q *db.Queries) error {
-				if err == nil {
-					rating, votes := new(score.VoteAverage), new(score.VoteCount)
+		if inRow >= tmdbStopAfter || ctx.Err() != nil {
+			break
+		}
+	}
+	at := new(db.FormatTime(now))
+	werr := db.RetryBusy(ctx, busyWait, func() error {
+		return s.q.Transaction(ctx, func(q *db.Queries) error {
+			for _, d := range done {
+				if d.score != nil {
+					rating, votes := new(d.score.VoteAverage), new(d.score.VoteCount)
 					var serr error
-					if r.MediaType == "movie" {
-						serr = q.SetMovieTMDBScore(ctx, db.SetMovieTMDBScoreParams{Rating: rating, Votes: votes, TmdbID: r.TmdbID})
+					if d.row.MediaType == "movie" {
+						serr = q.SetMovieTMDBScore(ctx, db.SetMovieTMDBScoreParams{Rating: rating, Votes: votes, TmdbID: d.row.TmdbID})
 					} else {
-						serr = q.SetShowTMDBScore(ctx, db.SetShowTMDBScoreParams{Rating: rating, Votes: votes, TmdbID: r.TmdbID})
+						serr = q.SetShowTMDBScore(ctx, db.SetShowTMDBScoreParams{Rating: rating, Votes: votes, TmdbID: d.row.TmdbID})
 					}
 					if serr != nil {
 						return serr
 					}
 				}
-				return q.SetTMDBScoreFetched(ctx, db.SetTMDBScoreFetchedParams{MediaType: r.MediaType, TmdbID: r.TmdbID,
-					FetchedAt: new(db.FormatTime(now)), NextAt: new(db.FormatTime(next))})
-			})
+				if err := q.SetTMDBScoreFetched(ctx, db.SetTMDBScoreFetchedParams{MediaType: d.row.MediaType, TmdbID: d.row.TmdbID,
+					FetchedAt: at, NextAt: new(db.FormatTime(d.next))}); err != nil {
+					return err
+				}
+			}
+			return nil
 		})
-		if werr != nil {
-			return false, werr
-		}
+	})
+	switch {
+	case werr != nil:
+		return false, werr
+	case ctx.Err() != nil:
+		return false, ctx.Err()
+	case inRow >= tmdbStopAfter:
+		return false, fmt.Errorf("TMDB score: %w", last)
+	case skipped > 0:
+		s.log.Warn("could not refresh TMDB's score of some titles; they are tried again at the next run", "titles", skipped, "err", last)
 	}
 	return len(rows) == s.TMDBBatch, nil
 }

@@ -171,6 +171,30 @@ func TestQuota(t *testing.T) {
 	}
 }
 
+// A request MDBList never answers isn't counted against the quota, so a
+// network that is down doesn't spend the day's count.
+func TestQuotaUnanswered(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	fake := mdblisttest.New(t)
+	fake.Title("movie", 1)
+	fake.Quota(10, now.Add(9*time.Hour))
+	c := client(fake.URL, mdblisttest.Key, clock)
+	if _, err := c.Scores(t.Context(), "movie", []int64{1}); err != nil {
+		t.Fatal(err)
+	}
+	fake.Close()
+	for range 3 {
+		if _, err := c.Scores(t.Context(), "movie", []int64{1}); err == nil {
+			t.Fatal("a closed server answered")
+		}
+	}
+	if q, ok := c.Quota(); !ok || q.Remaining != 9 {
+		t.Errorf("quota after requests nobody answered = %+v %v; want 9 left", q, ok)
+	}
+}
+
 // MDBList turns requests away three ways: 429 for the day's limit, until
 // its Retry-After; 429 for a while; and a 200 saying the limit was reached.
 func TestLimits(t *testing.T) {

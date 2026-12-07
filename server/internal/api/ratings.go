@@ -70,15 +70,12 @@ type RefreshRatingsInput struct {
 }
 
 func registerRatings(h huma.API, deps Deps) {
-	huma.Register(h, huma.Operation{
+	huma.Register(h, adminOp(h, huma.Operation{
 		OperationID: "getRatingSources", Method: http.MethodGet, Path: Prefix + "/rating-sources",
 		Summary:     "The review score sources, how many titles have each, and how fetching them is going",
 		Description: "Admin only. From API level 43.",
 		Tags:        []string{"settings"},
-	}, func(ctx context.Context, _ *struct{}) (*RatingsOverviewOutput, error) {
-		if _, err := requireAdmin(ctx); err != nil {
-			return nil, err
-		}
+	}), func(ctx context.Context, _ *struct{}) (*RatingsOverviewOutput, error) {
 		o, err := deps.Ratings.Overview(ctx)
 		if err != nil {
 			return nil, err
@@ -98,15 +95,12 @@ func registerRatings(h huma.API, deps Deps) {
 		return out, nil
 	})
 	refresh := func(id, path, kind string) {
-		huma.Register(h, huma.Operation{
+		huma.Register(h, adminOp(h, huma.Operation{
 			OperationID: id, Method: http.MethodPost, Path: Prefix + path, DefaultStatus: http.StatusAccepted,
 			Summary:     "Fetch the " + kind + "'s review scores again, soon",
 			Description: "Admin only. The scores arrive in the background, usually within a minute; read the page again for them. 409, with a sentence that says why and what to do, while ratings are off, while MDBList refuses the stored key, and while fetching waits out MDBList's daily limit, the requests kept for lists or an error. From API level 43.",
 			Tags:        []string{"settings"},
-		}, func(ctx context.Context, in *RefreshRatingsInput) (*struct{}, error) {
-			if _, err := requireAdmin(ctx); err != nil {
-				return nil, err
-			}
+		}), func(ctx context.Context, in *RefreshRatingsInput) (*struct{}, error) {
 			var tmdbID int64
 			var released string
 			if kind == "movie" {

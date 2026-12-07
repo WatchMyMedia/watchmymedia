@@ -113,24 +113,6 @@ func (q *Queries) DeleteTitleRatings(ctx context.Context, arg DeleteTitleRatings
 	return err
 }
 
-const getRatingsFetchedAt = `-- name: GetRatingsFetchedAt :one
-SELECT fetched_at FROM title_ratings_fetches WHERE media_type = ?1 AND tmdb_id = ?2
-`
-
-type GetRatingsFetchedAtParams struct {
-	MediaType string `json:"media_type"`
-	TmdbID    int64  `json:"tmdb_id"`
-}
-
-// When MDBList was last asked for a title's scores; NULL or no row when
-// it never was.
-func (q *Queries) GetRatingsFetchedAt(ctx context.Context, arg GetRatingsFetchedAtParams) (*string, error) {
-	row := q.db.QueryRowContext(ctx, getRatingsFetchedAt, arg.MediaType, arg.TmdbID)
-	var fetched_at *string
-	err := row.Scan(&fetched_at)
-	return fetched_at, err
-}
-
 const getRatingsOverview = `-- name: GetRatingsOverview :one
 SELECT
     (SELECT COUNT(DISTINCT m.tmdb_id) FROM movies m) + (SELECT COUNT(DISTINCT s.tmdb_id) FROM shows s) AS titles,
@@ -376,6 +358,77 @@ func (q *Queries) ListTitleRatings(ctx context.Context, arg ListTitleRatingsPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const listTitleScores = `-- name: ListTitleScores :many
+SELECT rf.fetched_at, r.source, r.value, r.votes, r.url
+FROM title_ratings_fetches rf
+LEFT JOIN title_ratings r ON r.media_type = rf.media_type AND r.tmdb_id = rf.tmdb_id
+WHERE rf.media_type = ?1 AND rf.tmdb_id = ?2
+`
+
+type ListTitleScoresParams struct {
+	MediaType string `json:"media_type"`
+	TmdbID    int64  `json:"tmdb_id"`
+}
+
+type ListTitleScoresRow struct {
+	FetchedAt *string  `json:"fetched_at"`
+	Source    *string  `json:"source"`
+	Value     *float64 `json:"value"`
+	Votes     *int64   `json:"votes"`
+	Url       *string  `json:"url"`
+}
+
+// A title's page: its stored scores and when MDBList was last asked for
+// them, in one read. No rows, or a NULL fetched_at, is a title never
+// asked for; a row with a NULL source is one asked for that has none.
+func (q *Queries) ListTitleScores(ctx context.Context, arg ListTitleScoresParams) ([]ListTitleScoresRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTitleScores, arg.MediaType, arg.TmdbID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTitleScoresRow{}
+	for rows.Next() {
+		var i ListTitleScoresRow
+		if err := rows.Scan(
+			&i.FetchedAt,
+			&i.Source,
+			&i.Value,
+			&i.Votes,
+			&i.Url,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const postponeRatings = `-- name: PostponeRatings :exec
+INSERT INTO title_ratings_fetches (media_type, tmdb_id, next_at)
+VALUES (?1, ?2, ?3)
+ON CONFLICT (media_type, tmdb_id) DO UPDATE SET next_at = excluded.next_at
+`
+
+type PostponeRatingsParams struct {
+	MediaType string  `json:"media_type"`
+	TmdbID    int64   `json:"tmdb_id"`
+	NextAt    *string `json:"next_at"`
+}
+
+// Puts a title's next fetch off without recording one: MDBList's reply
+// about it couldn't be read, so the titles after it in the order go first.
+func (q *Queries) PostponeRatings(ctx context.Context, arg PostponeRatingsParams) error {
+	_, err := q.db.ExecContext(ctx, postponeRatings, arg.MediaType, arg.TmdbID, arg.NextAt)
+	return err
 }
 
 const recomputeRatingLeads = `-- name: RecomputeRatingLeads :exec

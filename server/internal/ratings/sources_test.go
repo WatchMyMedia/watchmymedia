@@ -135,7 +135,7 @@ func TestNormalize(t *testing.T) {
 	} {
 		got, ok := Normalize(c.source, c.value, c.score)
 		if ok != c.ok || (ok && (got-c.want > 1e-9 || c.want-got > 1e-9)) {
-			t.Errorf("Normalize(%s, %v, %v) = %v, %v; want %v, %v", c.source, deref(c.value), deref(c.score), got, ok, c.want, c.ok)
+			t.Errorf("Normalize(%s, %v, %v) = %v, %v; want %v, %v", c.source, valueOf(c.value), valueOf(c.score), got, ok, c.want, c.ok)
 		}
 	}
 	if Score("newsite", 5, f(64)) != 64 || Score("newsite", 5, nil) != 0 || Score("imdb", 7.84, nil) != 78 || Score("tomatoes", 120, nil) != 100 {
@@ -143,7 +143,7 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
-func deref(v *float64) any {
+func valueOf(v *float64) any {
 	if v == nil {
 		return nil
 	}

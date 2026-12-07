@@ -43,10 +43,21 @@ SELECT media_type, tmdb_id, CAST(released AS TEXT) AS released, CAST(due AS TEXT
 ORDER BY due != '', due, released DESC
 LIMIT sqlc.arg(max_rows);
 
--- name: GetRatingsFetchedAt :one
--- When MDBList was last asked for a title's scores; NULL or no row when
--- it never was.
-SELECT fetched_at FROM title_ratings_fetches WHERE media_type = sqlc.arg(media_type) AND tmdb_id = sqlc.arg(tmdb_id);
+-- name: ListTitleScores :many
+-- A title's page: its stored scores and when MDBList was last asked for
+-- them, in one read. No rows, or a NULL fetched_at, is a title never
+-- asked for; a row with a NULL source is one asked for that has none.
+SELECT rf.fetched_at, r.source, r.value, r.votes, r.url
+FROM title_ratings_fetches rf
+LEFT JOIN title_ratings r ON r.media_type = rf.media_type AND r.tmdb_id = rf.tmdb_id
+WHERE rf.media_type = sqlc.arg(media_type) AND rf.tmdb_id = sqlc.arg(tmdb_id);
+
+-- name: PostponeRatings :exec
+-- Puts a title's next fetch off without recording one: MDBList's reply
+-- about it couldn't be read, so the titles after it in the order go first.
+INSERT INTO title_ratings_fetches (media_type, tmdb_id, next_at)
+VALUES (sqlc.arg(media_type), sqlc.arg(tmdb_id), sqlc.arg(next_at))
+ON CONFLICT (media_type, tmdb_id) DO UPDATE SET next_at = excluded.next_at;
 
 -- name: DeleteTitleRatings :exec
 DELETE FROM title_ratings WHERE media_type = sqlc.arg(media_type) AND tmdb_id = sqlc.arg(tmdb_id);

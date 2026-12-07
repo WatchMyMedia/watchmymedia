@@ -60,7 +60,9 @@ type Server struct {
 	key      string
 	lists    []List
 	titles   map[string]map[int][]Rating // movie or show, then TMDB ID
+	garbled  map[string]map[int]bool     // titles whose entry can't be read
 	status   int                         // answer every request with this status when set
+	lookups  int                         // answer score lookups with this status when set
 	limit    int                         // the day's requests; 0 sends no quota
 	used     int
 	reset    time.Time
@@ -72,7 +74,8 @@ type Server struct {
 // New starts a fake with no lists, no titles and no quota.
 func New(t testing.TB) *Server {
 	t.Helper()
-	s := &Server{key: Key, titles: map[string]map[int][]Rating{"movie": {}, "show": {}}, requests: map[string]int{}, batches: map[string][][]int64{}}
+	s := &Server{key: Key, titles: map[string]map[int][]Rating{"movie": {}, "show": {}},
+		garbled: map[string]map[int]bool{"movie": {}, "show": {}}, requests: map[string]int{}, batches: map[string][][]int64{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
@@ -104,6 +107,22 @@ func (s *Server) Title(kind string, tmdbID int, ratings ...Rating) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.titles[kind][tmdbID] = ratings
+}
+
+// Garble makes the fake answer a lookup with the title in it with an entry
+// that can't be read, so the whole reply can't be.
+func (s *Server) Garble(kind string, tmdbID int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.garbled[kind][tmdbID] = true
+}
+
+// FailLookups answers score lookups, and nothing else, with status until
+// FailLookups(0).
+func (s *Server) FailLookups(status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lookups = status
 }
 
 // Forget makes the fake not have a title, as for one MDBList lacks.
@@ -275,8 +294,17 @@ func (s *Server) scores(w http.ResponseWriter, r *http.Request, kind string, rep
 	}
 	s.mu.Lock()
 	s.batches[kind] = append(s.batches[kind], in.IDs)
+	if status := s.lookups; status != 0 {
+		s.mu.Unlock()
+		reply(status, map[string]string{"error": http.StatusText(status)})
+		return
+	}
 	out := []any{}
 	for _, id := range in.IDs {
+		if s.garbled[kind][int(id)] {
+			out = append(out, map[string]any{"ids": map[string]any{"tmdb": id}, "ratings": "unreadable"})
+			continue
+		}
 		ratings, ok := s.titles[kind][int(id)]
 		if !ok {
 			continue

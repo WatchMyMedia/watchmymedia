@@ -85,8 +85,15 @@ func (e *ratingsEnv) showPage(id int64) ShowDetail {
 }
 
 // leads is every card's lead on the movie grid, Home's recently added
-// movies and the TV grid, and search's, as title=display.
+// movies and the TV grid, and search's, as title=display, as the admin
+// sees them.
 func (e *ratingsEnv) leads() []string {
+	e.t.Helper()
+	return e.leadsAs(e.admin)
+}
+
+// leadsAs is leads as get's person sees them.
+func (e *ratingsEnv) leadsAs(get func(method, path, body string, out any) reply) []string {
 	e.t.Helper()
 	var out []string
 	add := func(where, title string, r *TitleRating) {
@@ -95,25 +102,25 @@ func (e *ratingsEnv) leads() []string {
 		}
 	}
 	var grid ItemList
-	e.admin(http.MethodGet, "/api/libraries/1/items?sort=title", "", &grid)
+	get(http.MethodGet, "/api/libraries/1/items?sort=title", "", &grid)
 	for _, it := range grid.Items {
 		add("grid", it.Title, it.LeadRating)
 	}
-	e.admin(http.MethodGet, fmt.Sprintf("/api/libraries/%d/items?sort=title", e.tv), "", &grid)
+	get(http.MethodGet, fmt.Sprintf("/api/libraries/%d/items?sort=title", e.tv), "", &grid)
 	for _, it := range grid.Items {
 		add("tv", it.Title, it.LeadRating)
 	}
 	var home HomeData
-	e.admin(http.MethodGet, "/api/home", "", &home)
+	get(http.MethodGet, "/api/home", "", &home)
 	for _, it := range home.RecentlyAddedMovies {
 		add("home", it.Title, it.LeadRating)
 	}
 	var found SearchResults
-	e.admin(http.MethodGet, "/api/search?q=Lantern%200", "", &found)
+	get(http.MethodGet, "/api/search?q=Lantern%200", "", &found)
 	for _, m := range found.Movies {
 		add("search", m.Title, m.LeadRating)
 	}
-	e.admin(http.MethodGet, "/api/search?q=Harbour%200", "", &found)
+	get(http.MethodGet, "/api/search?q=Harbour%200", "", &found)
 	for _, s := range found.Shows {
 		add("search", s.Title, s.LeadRating)
 	}
@@ -393,5 +400,26 @@ func TestRefreshWhilePaused(t *testing.T) {
 	res := e.admin(http.MethodPost, fmt.Sprintf("/api/movies/%d/ratings/refresh", e.movie), "", nil)
 	if res.StatusCode != http.StatusConflict || !strings.Contains(string(res.Body), o.LastError+".") {
 		t.Errorf("Fetch again while paused: %d %s; want 409 %q", res.StatusCode, res.Body, o.LastError+".")
+	}
+}
+
+// TestRatingsLeadsWithLimits gives a member with limits the same leads on
+// cards and in search as the admin, less the titles hidden from them:
+// their screens read cards through other queries.
+func TestRatingsLeadsWithLimits(t *testing.T) {
+	e := newRatingsEnv(t)
+	e.settings(fmt.Sprintf(`{"listsMdblistKey":%q,"ratingsEnabled":true}`, mdblisttest.Key))
+	e.fetch()
+	limits := `{"allFolders":true,"titles":[{"type":"show","tmdbId":9101,"allow":false}]}`
+	if res := e.admin(http.MethodPut, fmt.Sprintf("/api/users/%d/limits", e.memberID), limits, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("limits: %d %s", res.StatusCode, res.Body)
+	}
+	admin := e.leads()
+	want := slices.DeleteFunc(slices.Clone(admin), func(l string) bool { return strings.Contains(l, "Harbour 0") })
+	if len(want) == len(admin) || len(want) == 0 {
+		t.Fatalf("admin's leads %v; want some for Harbour 0 and some others", admin)
+	}
+	if got := e.leadsAs(e.asMember); !slices.Equal(got, want) {
+		t.Errorf("a member with limits\n got %v\nwant %v", got, want)
 	}
 }

@@ -55,10 +55,15 @@ so instead. A source that stops scoring a title loses its score there at the nex
 off keeps the ones stored, so turning them on again fetches nothing the server already
 has; scores of titles no library holds any more are deleted each week.
 
-**MDBList's daily limit.** Lists and review scores share the key's requests. Scores use at
-most half of the requests left today and stop while 200 or fewer are left, keeping those
-for lists. When MDBList says the day's limit is used up, scores wait for the time it gives
-or midnight UTC; when it refuses the key, they wait 6 hours or until a key is saved.
+**MDBList's daily limit.** Lists and review scores share the key's requests. Each UTC day,
+scores use at most half of the requests MDBList says are left when they first ask that day,
+and stop while 200 or fewer are left, keeping those for lists. When MDBList says the day's
+limit is used up, scores wait for the time it gives or midnight UTC; when it refuses the
+key, they wait 6 hours or until a key is saved. When MDBList can't be reached or answers
+with an error, scores wait 5 minutes, then twice as long after each failure in a row, up
+to 6 hours, until a fetch works. A lookup MDBList answers with not found marks its titles
+as ones MDBList doesn't have; one whose reply can't be read is tried again the next day,
+and the lookups after it go on.
 
 TMDB's own score is refreshed on the same schedule from TMDB, with the server's TMDB key,
 whether or not review scores are on, with how many votes it is from, so a page can tell a

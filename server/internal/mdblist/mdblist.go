@@ -138,6 +138,8 @@ var (
 	ErrDenied = errors.New("mdblist: refused with a key it accepts")
 	// ErrNotFound is MDBList having no such thing.
 	ErrNotFound = errors.New("mdblist: not found")
+	// ErrBadReply is a reply MDBList sent that couldn't be read.
+	ErrBadReply = errors.New("mdblist: a reply that couldn't be read")
 )
 
 // LimitError is MDBList turning requests away: for the rest of the day
@@ -200,7 +202,7 @@ func nextMidnightUTC(now time.Time) time.Time {
 	return now.UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
 }
 
-// spend counts a request sent against the quota.
+// spend counts a request MDBList answered against the quota.
 func (c *Client) spend() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -378,13 +380,14 @@ func (c *Client) send(ctx context.Context, key, method, path string, q url.Value
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	c.spend()
 	res, err := c.http.Do(req)
 	if err != nil {
-		// The URL carries the key: keep it out of the error.
+		// The URL carries the key: keep it out of the error. A request
+		// MDBList never answered isn't counted against the quota.
 		return fmt.Errorf("mdblist: %w", httpx.Redact(err))
 	}
 	defer func() { _ = res.Body.Close() }()
+	c.spend()
 	c.noteHeaders(res.Header)
 	data, err := httpx.ReadLimited(res.Body, 8<<20)
 	if err != nil {
@@ -409,7 +412,7 @@ func (c *Client) send(ctx context.Context, key, method, path string, q url.Value
 			return fmt.Errorf("mdblist: %s: %s", path, strings.TrimSpace(e.Error))
 		}
 		if err := json.Unmarshal(data, out); err != nil {
-			return fmt.Errorf("mdblist: decode %s: %w", path, err)
+			return fmt.Errorf("%w: decode %s: %w", ErrBadReply, path, err)
 		}
 		return nil
 	case http.StatusUnauthorized, http.StatusForbidden:

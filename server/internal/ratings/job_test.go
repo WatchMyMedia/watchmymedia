@@ -1,6 +1,7 @@
 package ratings
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -716,13 +717,334 @@ func TestFetching(t *testing.T) {
 		t.Errorf("MDBList down: fetching %v, %q (%s)", o.Fetching, o.LastError, o.LastErrorKind)
 	}
 
+	// The error waits errorWait before MDBList is asked again.
 	e.mdb.Fail(0)
-	e.now = e.now.Add(e.s.Delay)
+	e.now = e.now.Add(errorWait - time.Second)
+	total := e.mdb.Total()
+	e.run()
+	if e.mdb.Total() != total {
+		t.Error("asked MDBList again before the error's wait ended")
+	}
+	e.now = e.now.Add(time.Second)
 	if e.run() {
 		t.Error("titles left after every title was fetched")
 	}
 	o, _ = e.s.Overview(t.Context())
 	if o.Fetching || o.LastErrorKind != "" || o.LastFetchTitles != 0 || o.TitlesMissing != 101 {
 		t.Errorf("done: fetching %v, kind %q, last fetch %d, missing %d", o.Fetching, o.LastErrorKind, o.LastFetchTitles, o.TitlesMissing)
+	}
+}
+
+// movies adds n movies, from TMDB ID first, all released the same day.
+func (e *env) movies(first, n int64) {
+	e.t.Helper()
+	e.exec(`INSERT INTO movies (library_id, tmdb_id, title, release_date, genres)
+		SELECT 1, i, 'Film ' || i, '2001-01-01', '[]' FROM (WITH RECURSIVE n(i) AS (SELECT ? UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT i FROM n)`,
+		first, first+n-1)
+}
+
+// waitFor waits up to 5 seconds for ok.
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !ok(); {
+		if time.Now().After(deadline) {
+			t.Fatalf("waited 5 s for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// TestRunSchedule runs Soon after a title is asked for, Delay after a run
+// that left titles, and Every after one that didn't. The clock stands
+// still; the timers are real and short.
+func TestRunSchedule(t *testing.T) {
+	e := newEnv(t)
+	e.movies(1, 101)
+	e.s.Requests, e.s.Soon, e.s.Delay, e.s.Every = 1, 10*time.Millisecond, 50*time.Millisecond, time.Hour
+	e.on() // wakes the job, as a page asking for a title does
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { e.s.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	waitFor(t, "the run a wake asks for", func() bool { return len(e.mdb.Batches("movie")) >= 1 })
+	waitFor(t, "the run Delay after one that left titles", func() bool { return len(e.mdb.Batches("movie")) >= 2 })
+	waitFor(t, "the next run set Every on", func() bool { return e.s.nextRunAt().Equal(e.now.Add(time.Hour)) })
+	time.Sleep(100 * time.Millisecond)
+	if got := e.mdb.Batches("movie"); len(got) != 2 || len(got[0]) != 100 || len(got[1]) != 1 {
+		t.Errorf("lookups %v; want 100 titles, then the last one", lens(got))
+	}
+}
+
+// TestWait waits Delay after a run that left titles, no sooner than a
+// pause ends and no later than Every, and Every after one that didn't.
+func TestWait(t *testing.T) {
+	e := newEnv(t)
+	e.s.Delay, e.s.Every = 2*time.Minute, time.Hour
+	for _, c := range []struct {
+		paused time.Duration
+		more   bool
+		want   time.Duration
+	}{
+		{0, true, 2 * time.Minute},
+		{0, false, time.Hour},
+		{5 * time.Minute, true, 5 * time.Minute},
+		{3 * time.Hour, true, time.Hour},
+		{5 * time.Minute, false, time.Hour},
+	} {
+		e.s.pausedUntil = e.now.Add(c.paused)
+		if got := e.s.wait(c.more); got != c.want {
+			t.Errorf("paused %v, more %v: wait %v; want %v", c.paused, c.more, got, c.want)
+		}
+	}
+}
+
+// TestErrorBackoff waits 5 minutes after MDBList fails, twice as long
+// after each failure in a row up to 6 hours, and from the start once a
+// fetch works. A day of lookups failing with 503, with a page asking for
+// a title every 10 minutes, sends ten lookups, not 144.
+func TestErrorBackoff(t *testing.T) {
+	e := newEnv(t)
+	e.movie(1, 10, "2001-01-01")
+	e.mdb.Title("movie", 10, rt(90))
+	e.on()
+	e.mdb.FailLookups(http.StatusServiceUnavailable)
+	var waits []time.Duration
+	end := e.now.Add(day)
+	for ; e.now.Before(end); e.now = e.now.Add(10 * time.Minute) {
+		before := len(e.mdb.Batches("movie"))
+		_, _ = e.s.RunOnce(t.Context())
+		if len(e.mdb.Batches("movie")) > before {
+			waits = append(waits, e.s.pausedUntil.Sub(e.now))
+		}
+	}
+	want := []time.Duration{5 * time.Minute, 10 * time.Minute, 20 * time.Minute, 40 * time.Minute, 80 * time.Minute, 160 * time.Minute, 320 * time.Minute,
+		6 * time.Hour, 6 * time.Hour, 6 * time.Hour}
+	if !slices.Equal(waits, want) {
+		t.Errorf("waits after each failed lookup %v; want %v", waits, want)
+	}
+	o, _ := e.s.Overview(t.Context())
+	if o.LastErrorKind != KindUnreachable || !strings.Contains(o.LastError, "Couldn't reach MDBList; scores are fetched again at ") {
+		t.Errorf("overview %q (%s)", o.LastError, o.LastErrorKind)
+	}
+	if err := e.s.Refresh("movie", 10, "2001-01-01"); err == nil || err.Error() != o.LastError {
+		t.Errorf("Fetch again while waiting = %v; want the pause's sentence", err)
+	}
+
+	// A fetch that works starts the waits again.
+	e.mdb.FailLookups(0)
+	e.now = e.s.pausedUntil
+	e.run()
+	if e.scores("movie", 10) != "tomatoes=90" || e.s.failures != 0 {
+		t.Fatalf("after MDBList came back: %q, %d failures", e.scores("movie", 10), e.s.failures)
+	}
+	e.movie(1, 11, "2001-01-01")
+	e.mdb.FailLookups(http.StatusServiceUnavailable)
+	_, _ = e.s.RunOnce(t.Context())
+	if got := e.s.pausedUntil.Sub(e.now); got != errorWait {
+		t.Errorf("first wait after a fetch worked %v", got)
+	}
+}
+
+// TestNotFoundLookup reads a 404 to a lookup as MDBList having none of
+// its titles: they are marked missing, and nothing waits.
+func TestNotFoundLookup(t *testing.T) {
+	e := newEnv(t)
+	e.movie(1, 10, "2001-01-01")
+	e.movie(1, 11, "2001-01-01")
+	e.on()
+	e.mdb.FailLookups(http.StatusNotFound)
+	if more, err := e.s.RunOnce(t.Context()); more || err != nil {
+		t.Fatalf("a 404: more %v, %v", more, err)
+	}
+	o, _ := e.s.Overview(t.Context())
+	if o.TitlesMissing != 2 || o.LastError != "" || len(e.mdb.Batches("movie")) != 1 || !e.s.pausedUntil.IsZero() {
+		t.Errorf("after a 404: missing %d, error %q, lookups %d, paused until %v", o.TitlesMissing, o.LastError, len(e.mdb.Batches("movie")), e.s.pausedUntil)
+	}
+}
+
+// TestUnreadableReply puts the titles of a lookup whose reply can't be
+// read off for a day and goes on with the lookups after it.
+func TestUnreadableReply(t *testing.T) {
+	e := newEnv(t)
+	e.movie(1, 500, "2025-01-01") // the newest, in the first lookup
+	e.movies(1, 100)
+	for id := 1; id <= 100; id++ {
+		e.mdb.Title("movie", id, rt(70))
+	}
+	e.mdb.Garble("movie", 500)
+	e.on()
+	if _, err := e.s.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	count := func(where string) int {
+		var n int
+		if err := e.conn.QueryRow(`SELECT COUNT(*) FROM title_ratings_fetches WHERE ` + where).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	put := db.FormatTime(e.now.Add(unreadableAgain))
+	if got := lens(e.mdb.Batches("movie")); !slices.Equal(got, []int{100, 1}) {
+		t.Fatalf("lookups %v", got)
+	}
+	if fetched, off := count(`fetched_at IS NOT NULL`), count(`fetched_at IS NULL AND next_at = '`+put+`'`); fetched != 1 || off != 100 {
+		t.Errorf("fetched %d, put off %d; want the second lookup's title fetched and the first's put off", fetched, off)
+	}
+	if o, _ := e.s.Overview(t.Context()); o.LastError != "" {
+		t.Errorf("error %q though a lookup worked", o.LastError)
+	}
+	e.now = e.now.Add(time.Hour)
+	e.run()
+	if len(e.mdb.Batches("movie")) != 2 {
+		t.Error("asked again for titles put off")
+	}
+	// A day on, the reply still can't be read and nothing else worked.
+	e.now = e.now.Add(unreadableAgain)
+	_, _ = e.s.RunOnce(t.Context())
+	if o, _ := e.s.Overview(t.Context()); o.LastErrorKind != KindUnreachable || !strings.HasPrefix(o.LastError, "MDBList's replies couldn't be read") {
+		t.Errorf("every lookup unreadable: %q (%s)", o.LastError, o.LastErrorKind)
+	}
+}
+
+// TestDailyShare spends at most half of the requests MDBList said were
+// left at the day's first ask, over every run that day, and starts again
+// the next UTC day.
+func TestDailyShare(t *testing.T) {
+	e := newEnv(t)
+	e.movies(1, 5000)
+	e.s.Requests, e.s.Reserve = 10, 5
+	reset := e.now.UTC().Truncate(day).Add(day)
+	e.mdb.Quota(60, reset)
+	e.on()
+	for range 6 {
+		_, _ = e.s.RunOnce(t.Context())
+		e.now = e.now.Add(e.s.Delay)
+	}
+	// /user said 59 were left: 29 lookups, in runs of 10, 10 and 9.
+	if got := len(e.mdb.Batches("movie")); got != 29 {
+		t.Errorf("%d lookups today; want 29, half of 59", got)
+	}
+	o, _ := e.s.Overview(t.Context())
+	if o.RequestsLeft == nil || *o.RequestsLeft != 30 || o.LastErrorKind != KindLimit || !strings.Contains(o.LastError, "after midnight UTC") {
+		t.Errorf("left %v, %q (%s)", o.RequestsLeft, o.LastError, o.LastErrorKind)
+	}
+	e.now = reset.Add(time.Minute)
+	e.mdb.Quota(60, reset.Add(day))
+	_, _ = e.s.RunOnce(t.Context())
+	if got := len(e.mdb.Batches("movie")); got != 39 {
+		t.Errorf("%d lookups after the day turned; want 10 more", got)
+	}
+}
+
+// TestForTitleAsksOnce asks for a title's scores from its page only when
+// MDBList was never asked for them, scores or not.
+func TestForTitleAsksOnce(t *testing.T) {
+	e := newEnv(t)
+	e.movie(1, 10, "2001-01-01")
+	e.movie(1, 11, "2001-01-01")
+	e.mdb.Title("movie", 10, rt(90), imdb(7.5))
+	e.on()
+	e.run()
+	e.movie(1, 12, "2001-01-01")
+	<-e.s.wake // turning scores on woke the job
+	asked := func(id int64) bool {
+		e.t.Helper()
+		if _, err := e.s.ForTitle(t.Context(), "movie", id, "2001-01-01"); err != nil {
+			t.Fatal(err)
+		}
+		woke := false
+		select {
+		case <-e.s.wake:
+			woke = true
+		default:
+		}
+		got, _ := e.s.takeWanted()
+		return woke || len(got) > 0
+	}
+	if asked(10) || asked(11) {
+		t.Error("a page asked again for a title MDBList was asked for")
+	}
+	if !asked(12) {
+		t.Error("a page didn't ask for a title never fetched")
+	}
+	got, err := e.s.ForTitle(t.Context(), "movie", 10, "2001-01-01")
+	if err != nil || len(got) != 2 || got[0].Display != "90%" || got[1].Display != "7.5" {
+		t.Errorf("page scores %+v, %v", got, err)
+	}
+}
+
+// TestLoadKeepsLeads rewrites every lead at start only when the switch or
+// the sources changed since the leads were made.
+func TestLoadKeepsLeads(t *testing.T) {
+	e := newEnv(t)
+	e.movie(1, 10, "2001-01-01")
+	e.mdb.Title("movie", 10, rt(90), imdb(7.5))
+	e.on()
+	e.run()
+	load := func() {
+		t.Helper()
+		s := New(Options{Queries: e.q, MDBList: e.client})
+		if err := s.Load(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A lead the start would rewrite, if it rewrote leads.
+	e.exec(`UPDATE title_ratings_fetches SET lead_source = 'imdb', lead_value = 7.5`)
+	load()
+	if got := e.lead("movie", 10); got != "imdb=7.5" {
+		t.Errorf("a start with the same sources rewrote the lead: %q", got)
+	}
+	e.exec(`UPDATE settings SET value = 'imdb,tomatoes' WHERE key = 'ratings.sources'`)
+	e.exec(`INSERT INTO settings (key, value) VALUES ('ratings.sources', 'imdb,tomatoes') ON CONFLICT (key) DO UPDATE SET value = excluded.value`)
+	e.exec(`UPDATE title_ratings_fetches SET lead_source = 'tomatoes', lead_value = 90`)
+	load()
+	if got := e.lead("movie", 10); got != "imdb=7.5" {
+		t.Errorf("a start with new sources kept the old lead: %q", got)
+	}
+	e.exec(`UPDATE settings SET value = '0' WHERE key = 'ratings.enabled'`)
+	load()
+	if got := e.lead("movie", 10); got != "" {
+		t.Errorf("a start with scores off kept a lead: %q", got)
+	}
+}
+
+// TestTMDBSkipsFailures writes the scores TMDB gave in one batch, leaves a
+// title that failed due for the next run, and stops after tmdbStopAfter
+// failures in a row.
+func TestTMDBSkipsFailures(t *testing.T) {
+	e := newEnv(t)
+	e.s.TMDBBatch = 200
+	for id := int64(10); id < 20; id++ {
+		e.movie(1, id, "2001-01-01")
+		e.tmdb.JSON(fmt.Sprintf("/movie/%d", id), map[string]any{"id": id, "vote_average": 7.0, "vote_count": 100})
+	}
+	e.tmdb.Handle("/movie/12", func(*http.Request) any { return tmdbtest.Reply{Status: http.StatusBadRequest, Body: `{}`} })
+	if _, err := e.s.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var done, left int
+	if err := e.conn.QueryRow(`SELECT COUNT(*) FILTER (WHERE rating_votes = 100), COUNT(*) FILTER (WHERE rating_votes IS NULL) FROM movies`).Scan(&done, &left); err != nil {
+		t.Fatal(err)
+	}
+	if done != 9 || left != 1 {
+		t.Errorf("%d titles refreshed, %d left; want all but the one that failed", done, left)
+	}
+	calls := e.tmdb.Count("/movie/12")
+	e.run()
+	if e.tmdb.Count("/movie/12") != calls+1 {
+		t.Error("the title that failed wasn't tried again at the next run")
+	}
+
+	// TMDB failing every title stops the refresh.
+	for id := int64(20); id < 40; id++ {
+		e.movie(1, id, "2001-01-01")
+	}
+	e.tmdb.Fallback(func(*http.Request) any { return tmdbtest.Reply{Status: http.StatusBadRequest, Body: `{}`} })
+	total := e.tmdb.Total()
+	if _, err := e.s.RunOnce(t.Context()); err == nil {
+		t.Error("no error when TMDB failed every title")
+	}
+	if got := e.tmdb.Total() - total; got != tmdbStopAfter {
+		t.Errorf("%d TMDB requests; want %d before stopping", got, tmdbStopAfter)
 	}
 }

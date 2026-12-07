@@ -2,7 +2,6 @@ package ratings
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"log/slog"
 	"slices"
@@ -93,8 +92,16 @@ type Service struct {
 	lastError   string
 	errorKind   string
 	errorAt     time.Time
-	nextRun     time.Time
-	swept       time.Time
+	// failures are the errors in a row, other than limits, since a fetch
+	// last worked: each doubles the wait before the next.
+	failures int
+	nextRun  time.Time
+	swept    time.Time
+	// capDay is the UTC day capLeft counts, and capLeft the lookups scores
+	// may still send that day: half of the requests MDBList first said
+	// were left that day.
+	capDay  time.Time
+	capLeft int64
 	// left is whether the last run left titles for the next, a few
 	// minutes on.
 	left bool
@@ -149,17 +156,30 @@ func New(opts Options) *Service {
 }
 
 // Load reads the switch and the order, and makes every title's lead score
-// agree with them. Scores stay off without an MDBList key.
+// agree with them, unless the leads were last made with the same ones.
+// Scores stay off without an MDBList key.
 func (s *Service) Load(ctx context.Context) error {
 	on, _ := s.q.GetSetting(ctx, settings.KeyRatingsEnabled)
 	list, _ := s.q.GetSetting(ctx, settings.KeyRatingsSources)
+	made, _ := s.q.GetSetting(ctx, settings.KeyRatingsLeads)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if chosen := parseSources(list); len(chosen) > 0 {
 		s.chosen.Store(&chosen)
 	}
 	s.enabled.Store(on == "1" && s.mdb.Configured())
+	if made == leadsMadeWith(s.enabled.Load(), s.Sources()) {
+		return nil
+	}
 	return s.q.Transaction(ctx, func(q *db.Queries) error { return s.syncLeads(ctx, q, s.enabled.Load(), s.Sources()) })
+}
+
+// leadsMadeWith is KeyRatingsLeads' value for the switch and the sources.
+func leadsMadeWith(on bool, chosen []string) string {
+	if !on {
+		return "off"
+	}
+	return strings.Join(chosen, ",")
 }
 
 // parseSources reads the setting, keeping the sources the server knows.
@@ -177,10 +197,16 @@ func parseSources(v string) []string {
 // the first chosen source each title has, or none while scores are off.
 // mu is held.
 func (s *Service) syncLeads(ctx context.Context, q *db.Queries, on bool, chosen []string) error {
-	if !on {
-		return q.ClearRatingLeads(ctx)
+	var err error
+	if on {
+		err = q.RecomputeRatingLeads(ctx, ","+strings.Join(chosen, ",")+",")
+	} else {
+		err = q.ClearRatingLeads(ctx)
 	}
-	return q.RecomputeRatingLeads(ctx, ","+strings.Join(chosen, ",")+",")
+	if err != nil {
+		return err
+	}
+	return q.SetSetting(ctx, db.SetSettingParams{Key: settings.KeyRatingsLeads, Value: leadsMadeWith(on, chosen)})
 }
 
 // Enabled reports whether scores are on: fetched, and shown.
@@ -280,30 +306,40 @@ func (s *Service) notify() {
 
 // ForTitle is a title's chosen scores, in the admin's order, for its
 // page; nil while scores are off or when it has none of them. A title
-// never fetched is asked for soon (released dates it, for the schedule).
+// MDBList was never asked for is asked for soon (released dates it, for
+// the schedule); one it was asked for waits until it is due, scores or
+// not.
 func (s *Service) ForTitle(ctx context.Context, kind string, tmdbID int64, released string) ([]Rating, error) {
 	if !s.Enabled() {
 		return nil, nil
 	}
-	rows, err := s.q.ListTitleRatings(ctx, db.ListTitleRatingsParams{MediaType: kind, TmdbID: tmdbID})
+	rows, err := s.q.ListTitleScores(ctx, db.ListTitleScoresParams{MediaType: kind, TmdbID: tmdbID})
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) == 0 {
+	if !slices.ContainsFunc(rows, func(r db.ListTitleScoresRow) bool { return r.FetchedAt != nil }) {
 		s.want(want{kind, tmdbID, released}, false)
-		return nil, nil
 	}
 	var out []Rating
 	for _, name := range s.Sources() {
-		i := slices.IndexFunc(rows, func(r db.ListTitleRatingsRow) bool { return r.Source == name })
+		i := slices.IndexFunc(rows, func(r db.ListTitleScoresRow) bool { return r.Source != nil && *r.Source == name && r.Value != nil })
 		if i < 0 {
 			continue
 		}
-		if r, ok := Format(name, rows[i].Value, rows[i].Votes, rows[i].Url); ok {
-			out = append(out, r)
+		r := rows[i]
+		if rating, ok := Format(name, *r.Value, deref(r.Votes), deref(r.Url)); ok {
+			out = append(out, rating)
 		}
 	}
 	return out, nil
+}
+
+func deref[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
+	}
+	return *p
 }
 
 // Refresh asks for a title's scores again soon, though they aren't due:
@@ -471,13 +507,4 @@ func (s *Service) lead(scores []stored) (*string, *float64) {
 		}
 	}
 	return nil, nil
-}
-
-// fetchedBefore reports whether MDBList was ever asked for a title.
-func (s *Service) fetchedBefore(ctx context.Context, kind string, tmdbID int64) (bool, error) {
-	at, err := s.q.GetRatingsFetchedAt(ctx, db.GetRatingsFetchedAtParams{MediaType: kind, TmdbID: tmdbID})
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return at != nil, err
 }

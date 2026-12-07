@@ -68,7 +68,7 @@ func (c *Client) Scores(ctx context.Context, kind string, ids []int64) ([]Title,
 			} `json:"ratings"`
 		}
 		if err := json.Unmarshal(r, &t); err != nil {
-			return nil, fmt.Errorf("mdblist: decode scores: %w", err)
+			return nil, fmt.Errorf("%w: decode scores: %w", ErrBadReply, err)
 		}
 		id := int64(firstInt(t.TMDBID, t.TMDBID2, t.IDs.TMDB, t.ID))
 		if id <= 0 {
