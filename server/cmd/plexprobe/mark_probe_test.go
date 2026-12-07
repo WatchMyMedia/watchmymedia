@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -13,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"watchmymedia/server/internal/plex"
 )
 
 // markFixture is a fictional Plex: an owner (701), an unprotected Home
@@ -23,6 +26,8 @@ type markFixture struct {
 	mu                     sync.Mutex
 	counts                 map[string]int64 // credential + item
 	marks                  []string         // credential + method, in order
+	unmarks                []string         // credential + method, in order
+	unmarked               map[string]bool  // credential + item
 	history                map[int64][]int  // history account -> rating keys
 	calls                  int
 	profileAccountID       int64  // what the profile's sign-in says it is
@@ -44,7 +49,7 @@ const (
 
 func newMarkFixture(t *testing.T) *markFixture {
 	t.Helper()
-	f := &markFixture{counts: map[string]int64{}, history: map[int64][]int{}, profileAccountID: 801, sharedToken: markSharedServer, startedKey: "1003", watchedKey: "1004", oddKey: "1005"}
+	f := &markFixture{counts: map[string]int64{}, unmarked: map[string]bool{}, history: map[int64][]int{}, profileAccountID: 801, sharedToken: markSharedServer, startedKey: "1003", watchedKey: "1004", oddKey: "1005"}
 	count := func() { f.mu.Lock(); f.calls++; f.mu.Unlock() }
 	f.clients = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		count()
@@ -124,7 +129,7 @@ func newMarkFixture(t *testing.T) *markFixture {
 				return
 			}
 			offset := 0
-			if n == 0 && key == f.startedKey {
+			if n == 0 && key == f.startedKey && !f.unmarked[token+key] {
 				offset = 61000
 			}
 			last := ""
@@ -149,6 +154,18 @@ func newMarkFixture(t *testing.T) *markFixture {
 				_, _ = fmt.Sscan(q.Get("key"), &key)
 				f.history[historyAccount[token]] = append(f.history[historyAccount[token]], key)
 			}
+		case r.URL.Path == "/:/unscrobble":
+			q := r.URL.Query()
+			if len(q) != 2 || q.Get("identifier") != "com.plexapp.plugins.library" || r.Header.Get("X-Plex-Client-Identifier") == "" {
+				t.Error("unmark carried unexpected parameters")
+			}
+			if _, ok := historyAccount[token]; !ok {
+				w.WriteHeader(401)
+				return
+			}
+			f.unmarks = append(f.unmarks, token+" "+r.Method)
+			f.counts[token+q.Get("key")] = 0
+			f.unmarked[token+q.Get("key")] = true
 		case r.URL.Path == "/status/sessions/history/all" && token == markOwnerServer:
 			var account int64
 			_, _ = fmt.Sscan(r.URL.Query().Get("accountID"), &account)
@@ -221,8 +238,8 @@ func TestMarkProbeMarksEachPersonWithTheirOwnCredential(t *testing.T) {
 		}
 	}
 	want := []string{markOwnerServer + " PUT", markOwnerServer + " PUT", markProfileServer + " PUT", markProfileServer + " PUT", markSharedServer + " PUT", markSharedServer + " PUT"}
-	if strings.Join(f.marks, "|") != strings.Join(want, "|") {
-		t.Fatalf("marks = %v", f.marks)
+	if strings.Join(f.marks, "|") != strings.Join(want, "|") || len(f.unmarks) != 0 {
+		t.Fatalf("marks = %v, unmarks = %v", f.marks, f.unmarks)
 	}
 	for _, private := range []string{"secret", "synthetic-machine-private", "Synthetic private", "701", "801", "901", "1001", "1002", f.pms.URL} {
 		if strings.Contains(output, private) {
@@ -254,6 +271,7 @@ func TestMarkProbeValidationPrecedesRequests(t *testing.T) {
 		"method":         {"WMM_PLEX_PROBE_MARK_METHOD": "POST"},
 		"twice":          {"WMM_PLEX_PROBE_MARK_TWICE": "yes"},
 		"watched":        {"WMM_PLEX_PROBE_MARK_WATCHED": "true"},
+		"undo":           {"WMM_PLEX_PROBE_MARK_UNDO": "yes"},
 		"history":        {"WMM_PLEX_PROBE_ACCOUNT_ID": "1"},
 		"bad section":    {"WMM_PLEX_PROBE_SECTION_ID": "nine"},
 	} {
@@ -317,5 +335,51 @@ func TestMarkProbeMarksAStartedItemWhenAsked(t *testing.T) {
 	m := report.Marks[0]
 	if code != 0 || len(f.marks) != 1 || !m.Before.HasPosition || m.After.HasPosition || *m.After.ViewCount != 1 {
 		t.Fatalf("code=%d mark=%+v", code, m)
+	}
+}
+
+func TestMarkProbeUndoesEachMarkWithTheSamePersonsCredential(t *testing.T) {
+	f := newMarkFixture(t)
+	code, report, output := f.run(t, map[string]string{"WMM_PLEX_PROBE_MARKS": "owner=1001,home:801=1003,shared:901=1002", "WMM_PLEX_PROBE_MARK_UNDO": "1", "WMM_PLEX_PROBE_MARK_WATCHED": "1"})
+	if code != 0 || len(report.Marks) != 3 {
+		t.Fatalf("code=%d report=%+v", code, report.Marks)
+	}
+	for _, m := range report.Marks {
+		if m.Undo == nil || m.Undo.Status != "accepted" || m.AfterUndo == nil || m.AfterUndo.ViewCount != nil || m.AfterUndo.HasPosition || m.AfterUndo.SecondsAfterMark != nil {
+			t.Errorf("%s: undo %+v after %+v", m.As, m.Undo, m.AfterUndo)
+		}
+	}
+	if p := report.Marks[1].Before.PositionSeconds; p == nil || *p != 61 {
+		t.Errorf("position before = %v", p)
+	}
+	want := []string{markOwnerServer + " PUT", markProfileServer + " PUT", markSharedServer + " PUT"}
+	if strings.Join(f.unmarks, "|") != strings.Join(want, "|") || strings.Join(f.marks, "|") != strings.Join(want, "|") {
+		t.Fatalf("marks = %v, unmarks = %v", f.marks, f.unmarks)
+	}
+	if strings.Contains(output, "secret") || strings.Contains(output, "1003") {
+		t.Errorf("output names a credential or an item: %q", output)
+	}
+}
+
+func TestMarkProbeUndoesNothingItDidntMark(t *testing.T) {
+	f := newMarkFixture(t)
+	code, report, _ := f.run(t, map[string]string{"WMM_PLEX_PROBE_MARKS": "owner=1003,home:801=1004", "WMM_PLEX_PROBE_MARK_UNDO": "1"})
+	if code != 1 || len(f.marks) != 0 || len(f.unmarks) != 0 || report.Marks[0].Undo != nil || report.Marks[1].Undo != nil {
+		t.Fatalf("code=%d marks=%v unmarks=%v", code, f.marks, f.unmarks)
+	}
+}
+
+func TestUnmarkRefusesWhatItCantSendSafely(t *testing.T) {
+	for name, args := range map[string][3]string{
+		"no credential": {"http://127.0.0.1:1", "", "1"},
+		"path as key":   {"http://127.0.0.1:1", "synthetic-secret", "1/../identity"},
+		"zero key":      {"http://127.0.0.1:1", "synthetic-secret", "0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := unmarkPlayed(t.Context(), args[0], args[1], plex.Options{ClientIdentifier: "synthetic-client"}, args[2])
+			if pe, ok := errors.AsType[*plex.Error](err); !ok || pe.Kind != "invalid_input" {
+				t.Fatalf("err = %v", err)
+			}
+		})
 	}
 }
