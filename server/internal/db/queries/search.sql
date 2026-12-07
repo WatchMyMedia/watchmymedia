@@ -45,7 +45,10 @@ WHERE ((x.words LIKE sqlc.arg(word1) AND x.words LIKE sqlc.arg(word2) AND x.word
   AND EXISTS (SELECT 1 FROM media_files f WHERE f.movie_id = x.rowid AND f.status = 'present');
 
 -- name: ListMoviesByIDs :many
-SELECT * FROM movies WHERE id IN (sqlc.slice(ids));
+-- Search's movies, with their lead review score.
+SELECT sqlc.embed(m), rf.lead_source, rf.lead_value FROM movies m
+LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'movie' AND rf.tmdb_id = m.tmdb_id
+WHERE m.id IN (sqlc.slice(ids));
 
 -- name: SearchShowTitles :many
 -- SearchMovieTitles for shows. A show is listed when one of its episodes
@@ -73,7 +76,10 @@ WHERE ((x.words LIKE sqlc.arg(word1) AND x.words LIKE sqlc.arg(word2) AND x.word
               WHERE e.show_id = x.rowid AND f.status = 'present');
 
 -- name: ListShowsByIDs :many
-SELECT * FROM shows WHERE id IN (sqlc.slice(ids));
+-- Search's shows, with their lead review score.
+SELECT sqlc.embed(s), rf.lead_source, rf.lead_value FROM shows s
+LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'show' AND rf.tmdb_id = s.tmdb_id
+WHERE s.id IN (sqlc.slice(ids));
 
 -- name: SearchEpisodeTitles :many
 -- SearchMovieTitles for episodes, with what orders episodes that match

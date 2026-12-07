@@ -159,7 +159,7 @@ func (s *Service) StartPreviewFor(ctx context.Context, id int64, who Requester) 
 			}
 			scope = append(scope, v)
 			return nil
-		})
+		}, nil)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.previews[id] != p {
@@ -204,13 +204,18 @@ func (s *Service) GetPreview(ctx context.Context, id int64, previewID string) (P
 	return p.result, nil
 }
 
-// dropPreview stops and forgets the connection's preview.
+// dropPreview stops and forgets the connection's preview, and its check
+// of earlier marks to send.
 func (s *Service) dropPreview(id int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p := s.previews[id]; p != nil {
 		p.cancel()
 		delete(s.previews, id)
+	}
+	if p := s.sendChecks[id]; p != nil {
+		p.cancel()
+		delete(s.sendChecks, id)
 	}
 }
 
@@ -229,7 +234,10 @@ func reasonCode(err error) string {
 // the local account already decided. One Plex request at a time. Without
 // counts it skips that last step: an import decides each item again when it
 // writes, and needs only the statuses.
-func (s *Service) runPreview(ctx context.Context, c db.PlexConnection, links []db.PlexUserLink, libs []db.ListPlexLibraryLinksRow, counts bool, collect func(scopeCandidate) error) ([]PlexPreviewUser, []PlexPerson, error) {
+//
+// capture, when not nil, keeps the owner's reads of linked libraries, for
+// the index sending uses.
+func (s *Service) runPreview(ctx context.Context, c db.PlexConnection, links []db.PlexUserLink, libs []db.ListPlexLibraryLinksRow, counts bool, collect func(scopeCandidate) error, capture *indexCapture) ([]PlexPreviewUser, []PlexPerson, error) {
 	o, err := s.openOwner(ctx, c)
 	if err != nil {
 		return nil, nil, err
@@ -275,6 +283,9 @@ func (s *Service) runPreview(ctx context.Context, c db.PlexConnection, links []d
 		targets = append(targets, target{sec, l.LibraryID})
 	}
 	m := &matcher{q: s.q, owner: o.pms, shows: map[string]*showIDs{}}
+	if capture != nil {
+		capture.m = m
+	}
 	out := make([]PlexPreviewUser, 0, len(links))
 	for _, l := range links {
 		if err := ctx.Err(); err != nil {
@@ -338,6 +349,9 @@ func (s *Service) runPreview(ctx context.Context, c db.PlexConnection, links []d
 				u.Status, u.Reason = "incomplete", reasonCode(err)
 				u.SkippedSections++
 				continue
+			}
+			if capture != nil && l.Kind == KindOwner && p.access == accessOwner {
+				capture.reads = append(capture.reads, indexRead{section: t.section, libraryID: t.libraryID, items: snap.Items})
 			}
 			for _, item := range snap.Items {
 				watched, known := item.Watched()

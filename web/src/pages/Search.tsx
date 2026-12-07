@@ -10,7 +10,7 @@ import { useLiveSearch, useNotInLibrary } from '../components/SearchHooks'
 import { Icon, Tip } from '../components/Icon'
 import { OnLiveTV } from '../components/liveTV/OnLiveTV'
 import { useNow } from '../components/useNow'
-import { factKey, scoreFact, showStatusWords } from '../lib/cardFacts'
+import { factKey, leadFact, showStatusWords } from '../lib/cardFacts'
 import { leftWords, percentWatched } from '../lib/endTime'
 import { ownTitle } from '../lib/episodeTitle'
 import { formatRuntime, plural } from '../lib/format'
@@ -170,7 +170,7 @@ function BestMovie({ movie: m }: { movie: Movie }) {
   const duration = watch?.durationMs || file?.durationMs
   const left = resume ? leftWords(watch.positionMs, duration) : undefined
   const pct = resume ? percentWatched(watch.positionMs, duration) : 0
-  const facts = [m.year ? String(m.year) : '', m.runtimeMin ? formatRuntime(m.runtimeMin) : '', m.contentRating ?? '', m.genres.slice(0, 2).join(', '), scoreFact(m.rating)].filter(Boolean)
+  const facts = [m.year ? String(m.year) : '', m.runtimeMin ? formatRuntime(m.runtimeMin) : '', m.contentRating ?? '', m.genres.slice(0, 2).join(', '), leadFact(m)].filter(Boolean)
   const to: TitleTarget = { to: '/movies/$movieId', params: { movieId: String(m.id) } }
   return (
     <BestFrame to={to} posterPath={m.posterPath}>
@@ -217,7 +217,7 @@ function BestShow({ show: s }: { show: Show }) {
   const d = detail.data
   const seasons = d?.seasons?.filter((x) => x.number > 0).length ?? 0
   const years = s.year ? (d?.status === 'Ended' && d.lastAirDate ? `${s.year}–${d.lastAirDate.slice(0, 4)}` : `${s.year}–`) : ''
-  const facts = [years, seasons ? plural(seasons, 'season') : s.episodeCount ? plural(s.episodeCount, 'episode') : '', s.contentRating ?? '', s.genres.slice(0, 2).join(', '), scoreFact(s.rating)].filter(Boolean)
+  const facts = [years, seasons ? plural(seasons, 'season') : s.episodeCount ? plural(s.episodeCount, 'episode') : '', s.contentRating ?? '', s.genres.slice(0, 2).join(', '), leadFact(s)].filter(Boolean)
   const status = showStatusWords(s, now)
   const next = d?.nextEpisode
   // The next episode's place, from its season: a show's reply names the episode, not how far in it is.

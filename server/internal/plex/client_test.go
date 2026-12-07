@@ -57,7 +57,7 @@ func TestTransportBindsHeadersAndRefusesRedirects(t *testing.T) {
 
 func TestTransportRejectsMutatingAndArbitraryPaths(t *testing.T) {
 	c, _ := NewClient("https://example.test", "synthetic-token", Options{ClientIdentifier: "fixture"})
-	for _, pair := range [][2]string{{"GET", "/:/scrobble"}, {"GET", "/:/unscrobble"}, {"DELETE", "/library/metadata/1"}, {"POST", "/api/v2/auth/jwk"}, {"POST", "/api/home/users"}, {"GET", "https://other.test/identity"}, {"GET", "/library/metadata/../identity"}, {"GET", "//other.test/identity"}} {
+	for _, pair := range [][2]string{{"GET", "/:/scrobble"}, {"PUT", "/:/scrobble"}, {"GET", "/:/unscrobble"}, {"PUT", "/:/unscrobble"}, {"POST", "/:/timeline"}, {"DELETE", "/library/metadata/1"}, {"POST", "/api/v2/auth/jwk"}, {"POST", "/api/home/users"}, {"GET", "https://other.test/identity"}, {"GET", "/library/metadata/../identity"}, {"GET", "//other.test/identity"}} {
 		_, err := c.do(t.Context(), pair[0], pair[1], nil, nil)
 		if ErrorKind(err) != "unsupported_operation" {
 			t.Fatalf("%v: %v", pair, err)

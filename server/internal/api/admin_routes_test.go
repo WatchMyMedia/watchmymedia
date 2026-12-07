@@ -54,6 +54,7 @@ func TestAdminOperationsRefuseMembers(t *testing.T) {
 		"getMoviePosters", "setMoviePoster", "uploadMoviePoster", "resetMoviePoster",
 		"uploadShowPoster", "uploadSeasonPoster",
 		"updateSettings",
+		"getRatingSources", "refreshMovieRatings", "refreshShowRatings",
 	} {
 		if _, ok := ops[id]; !ok {
 			t.Errorf("%s is not an admin operation", id)

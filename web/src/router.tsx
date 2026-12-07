@@ -40,7 +40,9 @@ const IntegrationsSettings = lazyRouteComponent(() => import('./pages/settings/I
 const MyRequestsSettings = lazyRouteComponent(() => import('./pages/settings/MyRequests'), 'MyRequestsSettings')
 const InboxSettings = lazyRouteComponent(() => import('./pages/settings/Inbox'), 'InboxSettings')
 const ListsSettings = lazyRouteComponent(() => import('./pages/settings/Lists'), 'ListsSettings')
+const RatingsSettings = lazyRouteComponent(() => import('./pages/settings/Ratings'), 'RatingsSettings')
 const AboutSettings = lazyRouteComponent(() => import('./pages/settings/About'), 'AboutSettings')
+const MyPlexSettings = lazyRouteComponent(() => import('./pages/settings/MyPlex'), 'MyPlexSettings')
 const NotificationsSettings = lazyRouteComponent(() => import('./pages/settings/Notifications'), 'NotificationsSettings')
 const ListPage = lazyRouteComponent(() => import('./pages/ListPage'), 'ListPage')
 const WatchlistsPage = lazyRouteComponent(() => import('./pages/Watchlists'), 'Watchlists')
@@ -149,7 +151,9 @@ const settingsPlexSubRoute = createRoute({ getParentRoute: () => settingsRoute, 
 const settingsRequestsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/requests', component: MyRequestsSettings })
 const settingsInboxRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/inbox', component: InboxSettings })
 const settingsListsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/lists', component: ListsSettings })
+const settingsRatingsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/ratings', component: RatingsSettings })
 const settingsAboutRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/about', component: AboutSettings })
+const settingsMyPlexRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/plex-sending', component: MyPlexSettings })
 const settingsUnknownRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/$', beforeLoad: settingsSubpageGuard })
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -412,7 +416,9 @@ const routeTree = rootRoute.addChildren([
     settingsRequestsRoute,
     settingsInboxRoute,
     settingsListsRoute,
+    settingsRatingsRoute,
     settingsAboutRoute,
+    settingsMyPlexRoute,
     settingsHistoryRoute,
     settingsTranscodingRoute,
     settingsSubtitlesRoute,

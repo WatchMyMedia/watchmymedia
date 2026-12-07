@@ -78,9 +78,9 @@ type MovieDetail struct {
 	Crew []people.CrewMember `json:"crew" required:"false" nullable:"false" doc:"Its directors, writers, composers and producers, in that order; empty until the server has fetched the movie's credits with person IDs. Absent on servers below API level 34."`
 	// Collection is from API level 34.
 	Collection *MovieCollection `json:"collection,omitempty" required:"false" doc:"Its TMDB collection, where it falls in it and how many of it this library has (\"Part 2 of 3 · you have all three\"). Absent when it belongs to none."`
-	// Ratings and RatingVotes are from API level 43.
-	Ratings     []TitleRating `json:"ratings,omitempty" required:"false" nullable:"false" doc:"The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before."`
-	RatingVotes int64         `json:"ratingVotes,omitempty" required:"false" doc:"How many TMDB votes rating is from. Absent until the server has fetched it."`
+	// Ratings and TMDBRating are from API level 43.
+	Ratings    []TitleRating `json:"ratings,omitempty" required:"false" nullable:"false" doc:"The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before."`
+	TMDBRating *TitleRating  `json:"tmdbRating,omitempty" required:"false" doc:"TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the movie has a TMDB score, whether review scores are on or off; absent when it has none."`
 }
 
 // Show is a matched series with at least one present episode file.
@@ -158,9 +158,9 @@ type ShowDetail struct {
 	Crew []people.CrewMember `json:"crew" required:"false" nullable:"false" doc:"Its creators, job Creator; empty until the server has fetched the show's credits with person IDs. Absent on servers below API level 34."`
 	// Tracks is from API level 34.
 	Tracks *ShowTracks `json:"tracks,omitempty" required:"false" doc:"The sound and subtitles the signed-in person picked for the show (setShowTracks), which its episodes start with. Absent when they have none, and on older servers."`
-	// Ratings and RatingVotes are from API level 43.
-	Ratings     []TitleRating `json:"ratings,omitempty" required:"false" nullable:"false" doc:"The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before."`
-	RatingVotes int64         `json:"ratingVotes,omitempty" required:"false" doc:"How many TMDB votes rating is from. Absent until the server has fetched it."`
+	// Ratings and TMDBRating are from API level 43.
+	Ratings    []TitleRating `json:"ratings,omitempty" required:"false" nullable:"false" doc:"The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before."`
+	TMDBRating *TitleRating  `json:"tmdbRating,omitempty" required:"false" doc:"TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the show has a TMDB score, whether review scores are on or off; absent when it has none."`
 }
 
 type NextEpisode struct {
@@ -300,6 +300,10 @@ func registerBrowse(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &GetMovieOutput{Body: MovieDetail{Movie: movieFromDB(row), Files: make([]MediaFileDetail, 0, len(files)), Watchlists: []int64{}, Crew: people.Crew(row.Crew)}}
+		out.Body.TMDBRating = tmdbRating(row.Rating, row.RatingVotes)
+		if out.Body.Ratings, err = titleRatings(ctx, deps, "movie", row.TmdbID, movieReleased(row)); err != nil {
+			return nil, err
+		}
 		var maxHeight int64
 		for _, f := range files {
 			// Only present files, as on the season page: one that went
@@ -429,6 +433,10 @@ func registerBrowse(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &GetShowOutput{Body: ShowDetail{Show: showFromDB(row), Seasons: make([]Season, 0, len(seasons)), Watchlists: []int64{}, Crew: people.Crew(row.Crew)}}
+		out.Body.TMDBRating = tmdbRating(row.Rating, row.RatingVotes)
+		if out.Body.Ratings, err = titleRatings(ctx, deps, "show", row.TmdbID, showReleased(row)); err != nil {
+			return nil, err
+		}
 		for _, s := range seasons {
 			// Episodes named after files are the season's too, though TMDB's
 			// count leaves them out: "6 of 3" would read as nonsense.

@@ -304,6 +304,9 @@ button { border: 0; background: none; padding: 0; text-align: inherit; cursor: p
 /* A score: the gold star and the number. */
 .tv-score { display: inline-flex; align-items: center; gap: .375rem; }
 .tv-score svg { width: 1.25rem; height: 1.25rem; flex: none; color: var(--accent); }
+/* A review site's score: its label in words, muted, then the number; never split across lines. */
+.tv-review { display: inline-flex; align-items: baseline; gap: .28em; flex: none; color: var(--muted); white-space: nowrap; }
+.tv-review__n { color: var(--text); font-weight: 600; }
 
 /* Recording's dot is red wherever it is drawn. */
 .tv-icon--record { color: var(--danger-line); }

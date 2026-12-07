@@ -257,7 +257,7 @@ func (q *Queries) GetMatchOverride(ctx context.Context, arg GetMatchOverridePara
 }
 
 const getMovie = `-- name: GetMovie :one
-SELECT id, library_id, tmdb_id, imdb_id, title, original_title, year, release_date, overview, tagline, runtime_min, genres, rating, poster_path, backdrop_path, created_at, updated_at, credits, content_rating, trailers, trailers_checked_at, poster_tmdb, poster_source, collection_id, collection_name, related_checked_at, crew, cast_checked_at, sort_title FROM movies WHERE id = ?
+SELECT id, library_id, tmdb_id, imdb_id, title, original_title, year, release_date, overview, tagline, runtime_min, genres, rating, poster_path, backdrop_path, created_at, updated_at, credits, content_rating, trailers, trailers_checked_at, poster_tmdb, poster_source, collection_id, collection_name, related_checked_at, crew, cast_checked_at, sort_title, rating_votes FROM movies WHERE id = ?
 `
 
 func (q *Queries) GetMovie(ctx context.Context, id int64) (Movie, error) {
@@ -293,6 +293,7 @@ func (q *Queries) GetMovie(ctx context.Context, id int64) (Movie, error) {
 		&i.Crew,
 		&i.CastCheckedAt,
 		&i.SortTitle,
+		&i.RatingVotes,
 	)
 	return i, err
 }
@@ -349,7 +350,7 @@ func (q *Queries) GetSeasonByNumber(ctx context.Context, arg GetSeasonByNumberPa
 }
 
 const getShow = `-- name: GetShow :one
-SELECT id, library_id, tmdb_id, title, original_title, year, first_air_date, overview, status, genres, rating, poster_path, backdrop_path, created_at, updated_at, last_air_date, next_air_date, credits, content_rating, poster_tmdb, poster_source, related_checked_at, crew, cast_checked_at, sort_title FROM shows WHERE id = ?
+SELECT id, library_id, tmdb_id, title, original_title, year, first_air_date, overview, status, genres, rating, poster_path, backdrop_path, created_at, updated_at, last_air_date, next_air_date, credits, content_rating, poster_tmdb, poster_source, related_checked_at, crew, cast_checked_at, sort_title, rating_votes FROM shows WHERE id = ?
 `
 
 func (q *Queries) GetShow(ctx context.Context, id int64) (Show, error) {
@@ -381,12 +382,13 @@ func (q *Queries) GetShow(ctx context.Context, id int64) (Show, error) {
 		&i.Crew,
 		&i.CastCheckedAt,
 		&i.SortTitle,
+		&i.RatingVotes,
 	)
 	return i, err
 }
 
 const getShowByTMDB = `-- name: GetShowByTMDB :one
-SELECT id, library_id, tmdb_id, title, original_title, year, first_air_date, overview, status, genres, rating, poster_path, backdrop_path, created_at, updated_at, last_air_date, next_air_date, credits, content_rating, poster_tmdb, poster_source, related_checked_at, crew, cast_checked_at, sort_title FROM shows WHERE library_id = ? AND tmdb_id = ?
+SELECT id, library_id, tmdb_id, title, original_title, year, first_air_date, overview, status, genres, rating, poster_path, backdrop_path, created_at, updated_at, last_air_date, next_air_date, credits, content_rating, poster_tmdb, poster_source, related_checked_at, crew, cast_checked_at, sort_title, rating_votes FROM shows WHERE library_id = ? AND tmdb_id = ?
 `
 
 type GetShowByTMDBParams struct {
@@ -423,12 +425,13 @@ func (q *Queries) GetShowByTMDB(ctx context.Context, arg GetShowByTMDBParams) (S
 		&i.Crew,
 		&i.CastCheckedAt,
 		&i.SortTitle,
+		&i.RatingVotes,
 	)
 	return i, err
 }
 
 const getShowForFolder = `-- name: GetShowForFolder :one
-SELECT s.id, s.library_id, s.tmdb_id, s.title, s.original_title, s.year, s.first_air_date, s.overview, s.status, s.genres, s.rating, s.poster_path, s.backdrop_path, s.created_at, s.updated_at, s.last_air_date, s.next_air_date, s.credits, s.content_rating, s.poster_tmdb, s.poster_source, s.related_checked_at, s.crew, s.cast_checked_at, s.sort_title FROM media_files f
+SELECT s.id, s.library_id, s.tmdb_id, s.title, s.original_title, s.year, s.first_air_date, s.overview, s.status, s.genres, s.rating, s.poster_path, s.backdrop_path, s.created_at, s.updated_at, s.last_air_date, s.next_air_date, s.credits, s.content_rating, s.poster_tmdb, s.poster_source, s.related_checked_at, s.crew, s.cast_checked_at, s.sort_title, s.rating_votes FROM media_files f
 CROSS JOIN episode_files ef ON ef.media_file_id = f.id
 CROSS JOIN episodes e ON e.id = ef.episode_id
 CROSS JOIN shows s ON s.id = e.show_id
@@ -475,6 +478,7 @@ func (q *Queries) GetShowForFolder(ctx context.Context, arg GetShowForFolderPara
 		&i.Crew,
 		&i.CastCheckedAt,
 		&i.SortTitle,
+		&i.RatingVotes,
 	)
 	return i, err
 }
@@ -930,7 +934,7 @@ func (q *Queries) ListMovieSortTitles(ctx context.Context) ([]ListMovieSortTitle
 }
 
 const listMovies = `-- name: ListMovies :many
-SELECT m.id, m.library_id, m.tmdb_id, m.imdb_id, m.title, m.original_title, m.year, m.release_date, m.overview, m.tagline, m.runtime_min, m.genres, m.rating, m.poster_path, m.backdrop_path, m.created_at, m.updated_at, m.credits, m.content_rating, m.trailers, m.trailers_checked_at, m.poster_tmdb, m.poster_source, m.collection_id, m.collection_name, m.related_checked_at, m.crew, m.cast_checked_at, m.sort_title, COUNT(f.id) AS file_count
+SELECT m.id, m.library_id, m.tmdb_id, m.imdb_id, m.title, m.original_title, m.year, m.release_date, m.overview, m.tagline, m.runtime_min, m.genres, m.rating, m.poster_path, m.backdrop_path, m.created_at, m.updated_at, m.credits, m.content_rating, m.trailers, m.trailers_checked_at, m.poster_tmdb, m.poster_source, m.collection_id, m.collection_name, m.related_checked_at, m.crew, m.cast_checked_at, m.sort_title, m.rating_votes, COUNT(f.id) AS file_count
 FROM movies m
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
 WHERE m.library_id = ?1
@@ -999,6 +1003,7 @@ func (q *Queries) ListMovies(ctx context.Context, arg ListMoviesParams) ([]ListM
 			&i.Movie.Crew,
 			&i.Movie.CastCheckedAt,
 			&i.Movie.SortTitle,
+			&i.Movie.RatingVotes,
 			&i.FileCount,
 		); err != nil {
 			return nil, err
@@ -1506,7 +1511,7 @@ func (q *Queries) ListShowWatchedEpisodes(ctx context.Context, showID int64) ([]
 }
 
 const listShows = `-- name: ListShows :many
-SELECT s.id, s.library_id, s.tmdb_id, s.title, s.original_title, s.year, s.first_air_date, s.overview, s.status, s.genres, s.rating, s.poster_path, s.backdrop_path, s.created_at, s.updated_at, s.last_air_date, s.next_air_date, s.credits, s.content_rating, s.poster_tmdb, s.poster_source, s.related_checked_at, s.crew, s.cast_checked_at, s.sort_title, COUNT(DISTINCT e.id) AS episode_count
+SELECT s.id, s.library_id, s.tmdb_id, s.title, s.original_title, s.year, s.first_air_date, s.overview, s.status, s.genres, s.rating, s.poster_path, s.backdrop_path, s.created_at, s.updated_at, s.last_air_date, s.next_air_date, s.credits, s.content_rating, s.poster_tmdb, s.poster_source, s.related_checked_at, s.crew, s.cast_checked_at, s.sort_title, s.rating_votes, COUNT(DISTINCT e.id) AS episode_count
 FROM shows s
 JOIN episodes e ON e.show_id = s.id
 JOIN episode_files ef ON ef.episode_id = e.id
@@ -1574,6 +1579,7 @@ func (q *Queries) ListShows(ctx context.Context, arg ListShowsParams) ([]ListSho
 			&i.Show.Crew,
 			&i.Show.CastCheckedAt,
 			&i.Show.SortTitle,
+			&i.Show.RatingVotes,
 			&i.EpisodeCount,
 		); err != nil {
 			return nil, err
@@ -1707,7 +1713,7 @@ UPDATE movies SET
     poster_source = ?1,
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE id = ?3
-RETURNING id, library_id, tmdb_id, imdb_id, title, original_title, year, release_date, overview, tagline, runtime_min, genres, rating, poster_path, backdrop_path, created_at, updated_at, credits, content_rating, trailers, trailers_checked_at, poster_tmdb, poster_source, collection_id, collection_name, related_checked_at, crew, cast_checked_at, sort_title
+RETURNING id, library_id, tmdb_id, imdb_id, title, original_title, year, release_date, overview, tagline, runtime_min, genres, rating, poster_path, backdrop_path, created_at, updated_at, credits, content_rating, trailers, trailers_checked_at, poster_tmdb, poster_source, collection_id, collection_name, related_checked_at, crew, cast_checked_at, sort_title, rating_votes
 `
 
 type SetMoviePosterParams struct {
@@ -1749,6 +1755,7 @@ func (q *Queries) SetMoviePoster(ctx context.Context, arg SetMoviePosterParams) 
 		&i.Crew,
 		&i.CastCheckedAt,
 		&i.SortTitle,
+		&i.RatingVotes,
 	)
 	return i, err
 }
@@ -1854,7 +1861,7 @@ UPDATE shows SET
     poster_source = ?1,
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE id = ?3
-RETURNING id, library_id, tmdb_id, title, original_title, year, first_air_date, overview, status, genres, rating, poster_path, backdrop_path, created_at, updated_at, last_air_date, next_air_date, credits, content_rating, poster_tmdb, poster_source, related_checked_at, crew, cast_checked_at, sort_title
+RETURNING id, library_id, tmdb_id, title, original_title, year, first_air_date, overview, status, genres, rating, poster_path, backdrop_path, created_at, updated_at, last_air_date, next_air_date, credits, content_rating, poster_tmdb, poster_source, related_checked_at, crew, cast_checked_at, sort_title, rating_votes
 `
 
 type SetShowPosterParams struct {
@@ -1892,6 +1899,7 @@ func (q *Queries) SetShowPoster(ctx context.Context, arg SetShowPosterParams) (S
 		&i.Crew,
 		&i.CastCheckedAt,
 		&i.SortTitle,
+		&i.RatingVotes,
 	)
 	return i, err
 }
@@ -2033,7 +2041,7 @@ ON CONFLICT (library_id, tmdb_id) DO UPDATE SET
     credits = excluded.credits, content_rating = excluded.content_rating,
     trailers = excluded.trailers, trailers_checked_at = excluded.trailers_checked_at,
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-RETURNING id, library_id, tmdb_id, imdb_id, title, original_title, year, release_date, overview, tagline, runtime_min, genres, rating, poster_path, backdrop_path, created_at, updated_at, credits, content_rating, trailers, trailers_checked_at, poster_tmdb, poster_source, collection_id, collection_name, related_checked_at, crew, cast_checked_at, sort_title
+RETURNING id, library_id, tmdb_id, imdb_id, title, original_title, year, release_date, overview, tagline, runtime_min, genres, rating, poster_path, backdrop_path, created_at, updated_at, credits, content_rating, trailers, trailers_checked_at, poster_tmdb, poster_source, collection_id, collection_name, related_checked_at, crew, cast_checked_at, sort_title, rating_votes
 `
 
 type UpsertMovieParams struct {
@@ -2109,6 +2117,7 @@ func (q *Queries) UpsertMovie(ctx context.Context, arg UpsertMovieParams) (Movie
 		&i.Crew,
 		&i.CastCheckedAt,
 		&i.SortTitle,
+		&i.RatingVotes,
 	)
 	return i, err
 }
@@ -2174,7 +2183,7 @@ ON CONFLICT (library_id, tmdb_id) DO UPDATE SET
     backdrop_path = excluded.backdrop_path, last_air_date = excluded.last_air_date,
     next_air_date = excluded.next_air_date, credits = excluded.credits, content_rating = excluded.content_rating,
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-RETURNING id, library_id, tmdb_id, title, original_title, year, first_air_date, overview, status, genres, rating, poster_path, backdrop_path, created_at, updated_at, last_air_date, next_air_date, credits, content_rating, poster_tmdb, poster_source, related_checked_at, crew, cast_checked_at, sort_title
+RETURNING id, library_id, tmdb_id, title, original_title, year, first_air_date, overview, status, genres, rating, poster_path, backdrop_path, created_at, updated_at, last_air_date, next_air_date, credits, content_rating, poster_tmdb, poster_source, related_checked_at, crew, cast_checked_at, sort_title, rating_votes
 `
 
 type UpsertShowParams struct {
@@ -2242,6 +2251,7 @@ func (q *Queries) UpsertShow(ctx context.Context, arg UpsertShowParams) (Show, e
 		&i.Crew,
 		&i.CastCheckedAt,
 		&i.SortTitle,
+		&i.RatingVotes,
 	)
 	return i, err
 }

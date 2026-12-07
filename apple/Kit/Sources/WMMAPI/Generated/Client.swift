@@ -1269,7 +1269,7 @@ public struct Client: APIProtocol {
     }
     /// Live server events (SSE)
     ///
-    /// Streams scan and metadata-matching progress, library changes, playback activity, changes to the user's watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.
+    /// Streams scan and metadata-matching progress, library changes, playback activity, new review scores, changes to the user's watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.
     ///
     /// - Remark: HTTP `GET /api/events`.
     /// - Remark: Generated from `#/paths//api/events/get(events)`.

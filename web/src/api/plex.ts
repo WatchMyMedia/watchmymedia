@@ -23,7 +23,7 @@ export type PlexRunPage = components['schemas']['PlexRunPage']
 export function invalidatePlexState(qc: QueryClient) {
   void qc.invalidateQueries({
     predicate: ({ queryKey }) => queryKey[0] === 'plex' &&
-      (queryKey[1] === 'connections' || ['runs', 'exclusions', 'run'].includes(String(queryKey[2]))),
+      (queryKey[1] === 'connections' || ['runs', 'exclusions', 'run', 'sending'].includes(String(queryKey[2]))),
   })
 }
 

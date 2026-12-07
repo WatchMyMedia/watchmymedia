@@ -578,7 +578,7 @@ func movieItem(r db.ListMovieItemsRow) BrowseItem {
 		Genres: genres(r.Genres), Rating: deref(r.Rating), PosterPath: deref(r.PosterPath), BackdropPath: deref(r.BackdropPath),
 		Quality: qualityLabel(toInt64(r.MaxHeight)), HDR: toInt64(r.HasHdr) == 1, AddedAt: added, IsNew: time.Since(added) < newWindow,
 		TotalSize: toInt64(r.TotalSize), FileCount: r.FileCount, RuntimeMin: deref(r.RuntimeMin), ReleaseDate: deref(r.ReleaseDate),
-		ContentRating: deref(r.ContentRating),
+		ContentRating: deref(r.ContentRating), LeadRating: leadRating(r.LeadSource, r.LeadValue),
 	}
 }
 
@@ -590,7 +590,7 @@ func showItem(r db.ListShowItemsRow) BrowseItem {
 		Quality: qualityLabel(toInt64(r.MaxHeight)), HDR: toInt64(r.HasHdr) == 1, AddedAt: added, IsNew: time.Since(added) < newWindow,
 		TotalSize: toInt64(r.TotalSize), EpisodeCount: r.EpisodeCount, Status: deref(r.Status),
 		LastAirDate: deref(r.LastAirDate), NextAirDate: deref(r.NextAirDate), ContentRating: deref(r.ContentRating),
-		SeasonCount: r.SeasonCount,
+		SeasonCount: r.SeasonCount, LeadRating: leadRating(r.LeadSource, r.LeadValue),
 	}
 }
 

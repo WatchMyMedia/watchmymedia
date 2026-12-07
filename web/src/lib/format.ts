@@ -23,9 +23,9 @@ export function formatRuntime(min: number): string {
   return h > 0 ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`
 }
 
-export function relativeTime(iso: string | undefined | null): string {
+export function relativeTime(iso: string | undefined | null, now = Date.now()): string {
   if (!iso) return 'never'
-  const diff = Date.now() - new Date(iso).getTime()
+  const diff = now - new Date(iso).getTime()
   if (diff < 0) {
     const d = Math.round(-diff / 86_400_000)
     return d <= 1 ? 'tomorrow' : `in ${d} days`
@@ -50,6 +50,11 @@ export function sentence(text: string): string {
   if (!t) return t
   const capital = t[0].toUpperCase() + t.slice(1)
   return /[.!?…]$/.test(capital) ? capital : `${capital}.`
+}
+
+/** 1,240: a count with its thousands marked. */
+export function count(n: number): string {
+  return n.toLocaleString('en-US')
 }
 
 /** "1 season", "3 seasons". */

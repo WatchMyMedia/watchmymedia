@@ -345,10 +345,16 @@ func (s *Service) SetSyncFor(ctx context.Context, id int64, who Requester, in Pl
 // Run owns one bounded remote operation at a time. Durable leases allow a server
 // restart to replay an expired attempt, with transaction fencing at every effect.
 func (s *Service) Run(ctx context.Context) {
+	// Sending runs beside the import, with requests of its own.
+	s.work.Add(1)
+	go s.sendLoop(ctx)
 	defer func() {
 		s.mu.Lock()
 		s.closing = true
 		for _, p := range s.previews {
+			p.cancel()
+		}
+		for _, p := range s.sendChecks {
 			p.cancel()
 		}
 		s.mu.Unlock()
@@ -552,6 +558,14 @@ func (s *Service) execute(ctx context.Context, r db.PlexSyncRun) (string, bool, 
 		return history, history == "partial", err
 	}
 	fresh := map[string]scopeCandidate{}
+	// While anyone sends, the owner's reads also rebuild the index that
+	// finds the Plex items to mark.
+	var capture *indexCapture
+	if sending, err := s.q.HasPlexSending(ctx, c.ID); err != nil {
+		return "not_read", false, err
+	} else if sending {
+		capture = &indexCapture{}
+	}
 	results, _, err := s.runPreview(ctx, c, users, libs, false, func(v scopeCandidate) error {
 		if len(fresh) >= 50000 {
 			return fail(Invalid, "scope_limit")
@@ -559,10 +573,11 @@ func (s *Service) execute(ctx context.Context, r db.PlexSyncRun) (string, bool, 
 		n, _ := strconv.ParseInt(v.SectionID, 10, 64)
 		fresh[candidateKey(v.UserID, n, v.RemoteKey)] = v
 		return nil
-	})
+	}, capture)
 	if err != nil {
 		return "not_read", false, err
 	}
+	s.indexRun(ctx, c, capture)
 	partial := false
 	for _, u := range results {
 		if u.Status != "complete" || u.SkippedSections > 0 {

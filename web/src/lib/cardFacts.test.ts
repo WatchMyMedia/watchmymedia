@@ -25,6 +25,9 @@ describe('card facts', () => {
   it('lists the hover card’s facts', () => {
     expect(peekFacts({ kind: 'movie', year: 2025, runtimeMin: 118, contentRating: 'PG-13', rating: 7.2 })).toEqual(['2025', '1 h 58 min', 'PG-13', { score: 7.2 }])
     expect(peekFacts({ kind: 'show', year: 2020, episodeCount: 1 })).toEqual(['2020', '1 episode'])
+    // The lead review score takes the star's place, so the peek and the page agree.
+    const rt = { source: 'tomatoes', label: 'RT', name: 'Rotten Tomatoes', display: '92%', spoken: 'Rotten Tomatoes, 92 percent', score: 92 }
+    expect(peekFacts({ kind: 'movie', year: 2025, rating: 7.8, leadRating: rt })).toEqual(['2025', { review: rt }])
   })
 
   it('words a Continue watching episode and movie', () => {

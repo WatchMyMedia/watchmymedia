@@ -1,4 +1,4 @@
-import { Score } from '../../ui/Marks'
+import { FactText } from '../../ui/Marks'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -12,6 +12,7 @@ import { MERGED_ROWS, mergeHomeRows, notOnHome, oneCardWords, rowOrder, stillAsk
 import { movieCopiesQuery, showCopiesQuery } from '../../../src/api/copies'
 import { bareName } from '../search/crossSearch'
 import type { components } from '../../../src/api/schema'
+import type { Fact } from '../../../src/lib/score'
 import { librariesQuery, liveTVCapabilitiesQuery, liveTVChannelsQuery, tvHomeAsk, tvHomeQuery } from '../../../src/api/queries'
 import type { LiveChannel } from '../../../src/api/liveTV'
 import { showListings } from '../../../src/lib/liveGuide'
@@ -74,11 +75,11 @@ function Backdrop({ url, seed, short, first }: { url?: string; seed: string; sho
   </div>
 }
 
-/** "2026 · 1 season · TV-14 · Drama", then the rating. */
-function Facts({ facts, rating }: { facts: string[]; rating?: number }) {
+/** "2026 · 1 season · TV-14 · Drama", then the title's one score: its lead review score, or TMDB's. */
+function Facts({ facts, score }: { facts: string[]; score?: Fact }) {
   const parts: ReactNode[] = []
   if (facts.length) parts.push(<span key="f" className="home-facts__text">{facts.join(' · ')}</span>)
-  if (rating) parts.push(<Score key="r" value={rating}/>)
+  if (score) parts.push(<FactText key="r" fact={score}/>)
   return <p className="home-facts">
     {parts.flatMap((p, i) => (i ? [<span key={`s${i}`} className="home-facts__sep">·</span>, p] : [p]))}
   </p>
@@ -195,7 +196,7 @@ function RowPage({ row, rows, base, autoFocus }: { row: ScreenRow; rows: readonl
     {panel && <section className="home-panel" aria-live="polite">
       <p className="tv-kicker home-kicker">{panel.kicker}</p>
       <h1 className="home-panel__title">{panel.title}</h1>
-      {(panel.facts.length > 0 || panel.rating) && <Facts facts={panel.facts} rating={panel.rating}/>}
+      {(panel.facts.length > 0 || panel.score) && <Facts facts={panel.facts} score={panel.score}/>}
       {panel.overview && <p className="home-panel__overview">{panel.overview}</p>}
     </section>}
     <div className="home-page-row" data-autofocus={autoFocus || undefined}>

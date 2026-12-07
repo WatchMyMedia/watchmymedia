@@ -7,8 +7,8 @@ import { partway } from './movieLabels'
 
 // What a viewer asks of a title's page, first: what is it, how long, where
 // was I, when would it end. The facts lines of a movie, an episode and a
-// show, the line under them with the time left and the end time, and the
-// season tabs' words.
+// show, the scores under them, the line with the time left and the end
+// time, and the season tabs' words.
 
 type MovieDetail = components['schemas']['MovieDetail']
 type ShowDetail = components['schemas']['ShowDetail']
@@ -17,6 +17,9 @@ type Season = components['schemas']['Season']
 
 const SEP = ' · '
 const MIN = 60_000
+
+/** What screen readers call the line of review scores under a movie's or a show's facts. */
+export const SCORES_LINE = 'Review scores'
 
 /** "2026 · 2 h 14 min · PG-13 · Thriller"; the page draws the score after it, as the star and the number. */
 export function movieFactLine(m: Pick<MovieDetail, 'year' | 'runtimeMin' | 'contentRating' | 'genres' | 'rating'>): string {

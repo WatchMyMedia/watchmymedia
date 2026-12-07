@@ -182,8 +182,10 @@ SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overvie
     MAX(f.added_at) AS added_at,
     MAX(f.height) AS max_height,
     MAX(CASE WHEN f.hdr != '' THEN 1 ELSE 0 END) AS has_hdr,
-    SUM(f.size) AS total_size
+    SUM(f.size) AS total_size,
+    rf.lead_source, rf.lead_value
 FROM movies m
+LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'movie' AND rf.tmdb_id = m.tmdb_id
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
 WHERE m.library_id = ?
 GROUP BY m.id
@@ -208,6 +210,8 @@ type ListMovieItemsRow struct {
 	MaxHeight     interface{} `json:"max_height"`
 	HasHdr        interface{} `json:"has_hdr"`
 	TotalSize     *float64    `json:"total_size"`
+	LeadSource    *string     `json:"lead_source"`
+	LeadValue     *float64    `json:"lead_value"`
 }
 
 // A library's movies with present files, for its grid. The columns are the
@@ -240,6 +244,8 @@ func (q *Queries) ListMovieItems(ctx context.Context, libraryID int64) ([]ListMo
 			&i.MaxHeight,
 			&i.HasHdr,
 			&i.TotalSize,
+			&i.LeadSource,
+			&i.LeadValue,
 		); err != nil {
 			return nil, err
 		}
@@ -255,7 +261,7 @@ func (q *Queries) ListMovieItems(ctx context.Context, libraryID int64) ([]ListMo
 }
 
 const listMoviesByTMDB = `-- name: ListMoviesByTMDB :many
-SELECT m.id, m.library_id, m.tmdb_id, m.imdb_id, m.title, m.original_title, m.year, m.release_date, m.overview, m.tagline, m.runtime_min, m.genres, m.rating, m.poster_path, m.backdrop_path, m.created_at, m.updated_at, m.credits, m.content_rating, m.trailers, m.trailers_checked_at, m.poster_tmdb, m.poster_source, m.collection_id, m.collection_name, m.related_checked_at, m.crew, m.cast_checked_at, m.sort_title FROM movies m INDEXED BY movies_tmdb_idx
+SELECT m.id, m.library_id, m.tmdb_id, m.imdb_id, m.title, m.original_title, m.year, m.release_date, m.overview, m.tagline, m.runtime_min, m.genres, m.rating, m.poster_path, m.backdrop_path, m.created_at, m.updated_at, m.credits, m.content_rating, m.trailers, m.trailers_checked_at, m.poster_tmdb, m.poster_source, m.collection_id, m.collection_name, m.related_checked_at, m.crew, m.cast_checked_at, m.sort_title, m.rating_votes FROM movies m INDEXED BY movies_tmdb_idx
 WHERE m.tmdb_id = ? AND EXISTS (SELECT 1 FROM media_files f WHERE f.movie_id = m.id AND f.status = 'present')
 ORDER BY m.library_id, m.id
 `
@@ -301,6 +307,7 @@ func (q *Queries) ListMoviesByTMDB(ctx context.Context, tmdbID int64) ([]Movie, 
 			&i.Crew,
 			&i.CastCheckedAt,
 			&i.SortTitle,
+			&i.RatingVotes,
 		); err != nil {
 			return nil, err
 		}
@@ -504,8 +511,10 @@ SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overvie
     MAX(f.added_at) AS added_at,
     MAX(f.height) AS max_height,
     MAX(CASE WHEN f.hdr != '' THEN 1 ELSE 0 END) AS has_hdr,
-    SUM(f.size) AS total_size
+    SUM(f.size) AS total_size,
+    rf.lead_source, rf.lead_value
 FROM movies m
+LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'movie' AND rf.tmdb_id = m.tmdb_id
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
 WHERE m.library_id = ?1
   AND (CAST(?2 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
@@ -540,6 +549,8 @@ type ListRecentlyAddedMovieItemsRow struct {
 	MaxHeight     interface{} `json:"max_height"`
 	HasHdr        interface{} `json:"has_hdr"`
 	TotalSize     *float64    `json:"total_size"`
+	LeadSource    *string     `json:"lead_source"`
+	LeadValue     *float64    `json:"lead_value"`
 }
 
 // ListMovieItems' newest few, by their newest file, for Recently added.
@@ -573,6 +584,8 @@ func (q *Queries) ListRecentlyAddedMovieItems(ctx context.Context, arg ListRecen
 			&i.MaxHeight,
 			&i.HasHdr,
 			&i.TotalSize,
+			&i.LeadSource,
+			&i.LeadValue,
 		); err != nil {
 			return nil, err
 		}
@@ -700,8 +713,10 @@ SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overvie
     MAX(f.added_at) AS added_at,
     MAX(f.height) AS max_height,
     MAX(CASE WHEN f.hdr != '' THEN 1 ELSE 0 END) AS has_hdr,
-    SUM(f.size) AS total_size
+    SUM(f.size) AS total_size,
+    rf.lead_source, rf.lead_value
 FROM movies m
+LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'movie' AND rf.tmdb_id = m.tmdb_id
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
 WHERE m.library_id = ?1 AND m.release_date IS NOT NULL AND m.release_date != ''
   AND (CAST(?2 AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
@@ -736,6 +751,8 @@ type ListRecentlyReleasedMovieItemsRow struct {
 	MaxHeight     interface{} `json:"max_height"`
 	HasHdr        interface{} `json:"has_hdr"`
 	TotalSize     *float64    `json:"total_size"`
+	LeadSource    *string     `json:"lead_source"`
+	LeadValue     *float64    `json:"lead_value"`
 }
 
 // ListMovieItems' latest few releases, for Recently released; among movies
@@ -769,6 +786,8 @@ func (q *Queries) ListRecentlyReleasedMovieItems(ctx context.Context, arg ListRe
 			&i.MaxHeight,
 			&i.HasHdr,
 			&i.TotalSize,
+			&i.LeadSource,
+			&i.LeadValue,
 		); err != nil {
 			return nil, err
 		}
@@ -933,7 +952,9 @@ SELECT s.id, s.library_id, s.tmdb_id, s.title, s.year, s.overview, s.status, s.g
     MAX(f.height) AS max_height,
     MAX(CASE WHEN f.hdr != '' THEN 1 ELSE 0 END) AS has_hdr,
     SUM(f.size) AS total_size,
-    COUNT(DISTINCT CASE WHEN se.number > 0 THEN se.id END) AS season_count
+    COUNT(DISTINCT CASE WHEN se.number > 0 THEN se.id END) AS season_count,
+    (SELECT rf.lead_source FROM title_ratings_fetches rf WHERE rf.media_type = 'show' AND rf.tmdb_id = s.tmdb_id) AS lead_source,
+    (SELECT rf.lead_value FROM title_ratings_fetches rf WHERE rf.media_type = 'show' AND rf.tmdb_id = s.tmdb_id) AS lead_value
 FROM shows s
 JOIN episodes e ON e.show_id = s.id
 JOIN episode_files ef ON ef.episode_id = e.id
@@ -964,10 +985,13 @@ type ListShowItemsRow struct {
 	HasHdr        interface{} `json:"has_hdr"`
 	TotalSize     *float64    `json:"total_size"`
 	SeasonCount   int64       `json:"season_count"`
+	LeadSource    *string     `json:"lead_source"`
+	LeadValue     *float64    `json:"lead_value"`
 }
 
 // A library's shows with present episode files, for its grid; as
-// ListMovieItems, without credits.
+// ListMovieItems, without credits. The lead score is read once a show, after
+// the files are grouped: a join would look it up for every episode file.
 func (q *Queries) ListShowItems(ctx context.Context, libraryID int64) ([]ListShowItemsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listShowItems, libraryID)
 	if err != nil {
@@ -998,6 +1022,8 @@ func (q *Queries) ListShowItems(ctx context.Context, libraryID int64) ([]ListSho
 			&i.HasHdr,
 			&i.TotalSize,
 			&i.SeasonCount,
+			&i.LeadSource,
+			&i.LeadValue,
 		); err != nil {
 			return nil, err
 		}
@@ -1020,8 +1046,10 @@ SELECT s.id, s.library_id, s.tmdb_id, s.title, s.year, s.overview, s.status, s.g
     MAX(f.height) AS max_height,
     MAX(CASE WHEN f.hdr != '' THEN 1 ELSE 0 END) AS has_hdr,
     SUM(f.size) AS total_size,
-    COUNT(DISTINCT CASE WHEN se.number > 0 THEN se.id END) AS season_count
+    COUNT(DISTINCT CASE WHEN se.number > 0 THEN se.id END) AS season_count,
+    rf.lead_source, rf.lead_value
 FROM shows s
+LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'show' AND rf.tmdb_id = s.tmdb_id
 JOIN episodes e ON e.show_id = s.id
 JOIN episode_files ef ON ef.episode_id = e.id
 JOIN media_files f ON f.id = ef.media_file_id AND f.status = 'present'
@@ -1056,6 +1084,8 @@ type ListShowItemsByIDsRow struct {
 	HasHdr        interface{} `json:"has_hdr"`
 	TotalSize     *float64    `json:"total_size"`
 	SeasonCount   int64       `json:"season_count"`
+	LeadSource    *string     `json:"lead_source"`
+	LeadValue     *float64    `json:"lead_value"`
 }
 
 // ListShowItems for a few shows, such as Recently added's.
@@ -1100,6 +1130,8 @@ func (q *Queries) ListShowItemsByIDs(ctx context.Context, arg ListShowItemsByIDs
 			&i.HasHdr,
 			&i.TotalSize,
 			&i.SeasonCount,
+			&i.LeadSource,
+			&i.LeadValue,
 		); err != nil {
 			return nil, err
 		}
@@ -1173,7 +1205,7 @@ func (q *Queries) ListShowSeasons(ctx context.Context, showID int64) ([]ListShow
 }
 
 const listShowsByTMDB = `-- name: ListShowsByTMDB :many
-SELECT s.id, s.library_id, s.tmdb_id, s.title, s.original_title, s.year, s.first_air_date, s.overview, s.status, s.genres, s.rating, s.poster_path, s.backdrop_path, s.created_at, s.updated_at, s.last_air_date, s.next_air_date, s.credits, s.content_rating, s.poster_tmdb, s.poster_source, s.related_checked_at, s.crew, s.cast_checked_at, s.sort_title FROM shows s INDEXED BY shows_tmdb_idx
+SELECT s.id, s.library_id, s.tmdb_id, s.title, s.original_title, s.year, s.first_air_date, s.overview, s.status, s.genres, s.rating, s.poster_path, s.backdrop_path, s.created_at, s.updated_at, s.last_air_date, s.next_air_date, s.credits, s.content_rating, s.poster_tmdb, s.poster_source, s.related_checked_at, s.crew, s.cast_checked_at, s.sort_title, s.rating_votes FROM shows s INDEXED BY shows_tmdb_idx
 WHERE s.tmdb_id = ? AND EXISTS (SELECT 1 FROM episodes e
     CROSS JOIN episode_files ef ON ef.episode_id = e.id
     CROSS JOIN media_files f ON f.id = ef.media_file_id
@@ -1217,6 +1249,7 @@ func (q *Queries) ListShowsByTMDB(ctx context.Context, tmdbID int64) ([]Show, er
 			&i.Crew,
 			&i.CastCheckedAt,
 			&i.SortTitle,
+			&i.RatingVotes,
 		); err != nil {
 			return nil, err
 		}

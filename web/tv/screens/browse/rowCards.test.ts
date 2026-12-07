@@ -132,14 +132,25 @@ describe('a title’s actions', () => {
 })
 
 describe('the panel over a row screen', () => {
-  it('tells the focused card’s kicker, facts and rating, and no quality', () => {
+  it('tells the focused card’s kicker, facts and score, and no quality', () => {
     const r = row({ id: 'recentlyAddedShows', title: 'Recently added · TV Shows', items: [item({ kind: 'show', title: 'Harbor Lights', subtitle: 'S03E07', episodeId: 70, seasonNumber: 3, year: 2022, episodeCount: 27, genres: ['Drama', 'Mystery', 'Crime'], quality: '4K', hdr: true, rating: 7.84, backdropPath: '/b.jpg' })] })
     const cards = rowCards(r, ctx())
     expect(cardPanel(r, cards, 0, ctx())).toEqual({
-      kicker: 'Recently added · S03 E07 · added yesterday', title: 'Harbor Lights', facts: ['2022', '27 episodes', 'Drama, Mystery'], rating: 7.84,
+      kicker: 'Recently added · S03 E07 · added yesterday', title: 'Harbor Lights', facts: ['2022', '27 episodes', 'Drama, Mystery'], score: { score: 7.84 },
       overview: '', target: 'episode', picture: '/b.jpg', seed: 'Harbor Lights',
     })
     expect(cardPanel(r, cards, 5, ctx())).toBeUndefined()
+  })
+
+  it('ends a title’s facts with its lead review score in place of TMDB’s, and TMDB’s without one', () => {
+    const rt = { source: 'tomatoes', label: 'RT', name: 'Rotten Tomatoes', display: '92%', spoken: 'Rotten Tomatoes, 92 percent', score: 92 }
+    const imdb = { source: 'imdb', label: 'IMDb', name: 'IMDb', display: '7.8', spoken: 'IMDb, 7.8 out of 10', score: 78 }
+    const r = row({ items: [item({ rating: 7.6, leadRating: rt }), item({ id: 2, rating: 7.6, leadRating: imdb }), item({ id: 3, rating: 7.3 }), item({ id: 4 })] })
+    const cards = rowCards(r, ctx())
+    expect(cardPanel(r, cards, 0, ctx())?.score).toEqual({ review: rt })
+    expect(cardPanel(r, cards, 1, ctx())?.score).toEqual({ review: imdb })
+    expect(cardPanel(r, cards, 2, ctx())?.score).toEqual({ score: 7.3 })
+    expect(cardPanel(r, cards, 3, ctx())?.score).toBeUndefined()
   })
 
   it('ranks a list’s titles and words the other styles', () => {

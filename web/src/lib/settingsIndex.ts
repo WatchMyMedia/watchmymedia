@@ -25,11 +25,13 @@ export type SettingsEntry = {
 export const TAB_WORDS: Partial<Record<SettingsTab, readonly string[]>> = {
   subtitles: ['captions', 'CC', 'language', 'dub'],
   about: ['version', 'update'],
+  'plex-sending': ['send', 'sync', 'scrobble', 'watched'],
   inbox: ['approve', 'problems', 'reports'],
   libraries: ['folders', 'media'],
   'live-tv': ['tuner', 'antenna', 'HDHomeRun', 'DVR', 'record'],
   users: ['accounts', 'members'],
   integrations: ['Radarr', 'Sonarr', 'Seerr'],
+  ratings: ['reviews', 'scores', 'Rotten Tomatoes', 'IMDb', 'Metacritic', 'MDBList'],
   plex: ['import'],
   history: ['plays', 'statistics'],
   transcoding: ['GPU', 'encoder', 'hardware', 'ffmpeg'],
@@ -58,6 +60,8 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'notifications', id: 'new-episodes', name: 'New episodes', heading: 'On this browser', words: ['alerts', 'push'] },
   { tab: 'notifications', id: 'shows-you-follow', name: 'Shows you follow' },
 
+  { tab: 'plex-sending', id: 'send-what-i-watch', name: 'Send what I watch to Plex', words: ['sync', 'watched', 'scrobble'], when: 'sending' },
+
   { tab: 'account', id: 'password', name: 'Your password', heading: 'Password', words: ['change password'] },
   { tab: 'account', id: 'passkeys', name: 'Passkeys', when: 'passkeys' },
   { tab: 'account', id: 'devices', name: 'Signed-in devices', words: ['sign out', 'log out', 'logout', 'sessions'] },
@@ -77,6 +81,10 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'lists', id: 'household-lists', name: 'The household’s lists', words: ['make a list'] },
   { tab: 'lists', id: 'default-rows', name: 'Default rows', words: ['home rows', 'row format', 'posters', 'wide cards'] },
 
+  { tab: 'ratings', id: 'mdblist-key', name: 'MDBList key', heading: 'MDBList', words: ['API key'] },
+  { tab: 'ratings', id: 'ratings-fetch', name: 'Fetch review scores', heading: 'Review scores', words: ['Rotten Tomatoes', 'RT', 'IMDb', 'Metacritic', 'ratings'] },
+  { tab: 'ratings', id: 'ratings-sources', name: 'Scores to show, in this order', words: ['Rotten Tomatoes', 'IMDb', 'Metacritic', 'Letterboxd', 'Trakt', 'ratings'] },
+
   { tab: 'live-tv', id: 'tuners', name: 'Tuners', words: ['HDHomeRun', 'antenna', 'add a tuner'] },
   { tab: 'live-tv', id: 'who-can-watch', name: 'Who can watch' },
   { tab: 'live-tv', id: 'guide', name: 'Guide listings', words: ['EPG', 'program guide'] },
@@ -89,6 +97,8 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'users', id: 'who-can-download', name: 'Who can download to watch offline', heading: 'What everyone can do', words: ['downloads'] },
 
   { tab: 'integrations', id: 'who-needs-approval', name: 'Who needs approval', heading: 'Requests' },
+
+  { tab: 'plex', id: 'send-to-plex', name: 'Send to Plex', words: ['who sends', 'sync watched', 'scrobble', 'two-way'] },
 
   { tab: 'history', id: 'keep-plays', name: 'Keep plays longer than' },
   { tab: 'history', id: 'keep-history', name: 'Keep history for' },

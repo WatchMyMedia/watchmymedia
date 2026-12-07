@@ -14,6 +14,7 @@ const PLACES: Partial<Record<PlexFix, string>> = {
   reconnect: plexHref('connect'),
   'see-import': plexHref('import', 'import'),
   restore: plexHref('restore'),
+  'choose-who': plexHref('send', 'people'),
 }
 
 /**

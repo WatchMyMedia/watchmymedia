@@ -289,6 +289,7 @@ func registerPlex(h huma.API, deps Deps) {
 		return &PlexPreviewOutput{Status: http.StatusOK, Body: p}, nil
 	})
 	registerPlexRuns(h, deps)
+	registerPlexSending(h, deps)
 }
 
 // plexAdmin is the Plex service and the admin asking, with a digest of the
