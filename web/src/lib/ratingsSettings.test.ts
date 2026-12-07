@@ -15,7 +15,6 @@ import {
   sourceDetail,
   sourceRows,
   stopReason,
-  switchSaved,
 } from './ratingsSettings'
 
 type Source = components['schemas']['RatingSource']
@@ -23,14 +22,16 @@ type Overview = components['schemas']['RatingsOverview']
 
 const now = Date.parse('2026-12-07T12:00:00Z')
 const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString()
-const src = (source: string, label: string, name: string, example: string, titles: number, chosen = false): Source => ({ source, label, name, example, titles, chosen })
+/** A source as the server sends it: its example score worded in full, and a note where it doesn't score everything. */
+const src = (source: string, label: string, name: string, display: string, spoken: string, titles: number, chosen = false, note?: string): Source =>
+  ({ source, label, name, example: { source, label, name, display, spoken, score: 0 }, titles, chosen, ...(note ? { note } : {}) })
 const sources: Source[] = [
-  src('tomatoes', 'RT', 'Rotten Tomatoes', '92%', 2984, true),
-  src('popcorn', 'RT Audience', 'Rotten Tomatoes audience', '88%', 3021, true),
-  src('imdb', 'IMDb', 'IMDb', '7.8', 3206, true),
-  src('metacritic', 'Metacritic', 'Metacritic', '73', 1874, true),
-  src('letterboxd', 'Letterboxd', 'Letterboxd', '4.1', 2611),
-  src('trakt', 'Trakt', 'Trakt', '81%', 0),
+  src('tomatoes', 'RT', 'Rotten Tomatoes', '92%', 'Rotten Tomatoes, 92 percent', 2984, true),
+  src('popcorn', 'RT Audience', 'Rotten Tomatoes Audience', '88%', 'Rotten Tomatoes audience, 88 percent', 3021, true),
+  src('imdb', 'IMDb', 'IMDb', '7.8', 'IMDb, 7.8 out of 10', 3206, true),
+  src('metacritic', 'Metacritic', 'Metacritic', '73', 'Metacritic, 73 out of 100', 1874, true),
+  src('letterboxd', 'Letterboxd', 'Letterboxd', '4.1', 'Letterboxd, 4.1 out of 5', 2611, false, 'films only'),
+  src('trakt', 'Trakt', 'Trakt', '81%', 'Trakt, 81 percent', 0),
 ]
 const overview = (over: Partial<Overview> = {}): Overview => ({ sources, titles: 3400, titlesWithScores: 3212, titlesMissing: 188, fetching: false, lastFetchAt: at(-12), lastFetchTitles: 4, nextFetchAt: at(120), nextFetchTitles: 21, requestsLeft: 912, requestsPerDay: 1000, ...over })
 const keyed = { listsMdblistConfigured: true, ratingsEnabled: true }
@@ -155,11 +156,6 @@ describe('what the page says', () => {
     expect(keyDetail('saved', 1)).toBe('Shared with Lists, which fetches 1 list with it. Checked with MDBList before it was saved.')
     expect(keyDetail('saved', 0)).toBe('Shared with Lists. Checked with MDBList before it was saved.')
   })
-
-  it('says what the switch did', () => {
-    expect(switchSaved(true)).toBe('Scores arrive over the next hour, titles people open first.')
-    expect(switchSaved(false)).toBe('Pages show TMDB’s score again. The scores fetched so far are kept.')
-  })
 })
 
 describe('the scores to show, a draft until Save', () => {
@@ -194,7 +190,9 @@ describe('the scores to show, a draft until Save', () => {
     expect(sameOrder(['imdb', 'tomatoes'], ['tomatoes', 'imdb'])).toBe(false)
   })
 
-  it('previews a movie page’s line in the chosen order', () => {
-    expect(previewLine(sourceRows(sources, ['imdb', 'tomatoes']).chosen).map((r) => `${r.label} ${r.display}`)).toEqual(['IMDb 7.8', 'RT 92%'])
+  it('previews a movie page’s line in the chosen order, in the server’s words', () => {
+    const line = previewLine(sourceRows(sources, ['imdb', 'tomatoes']).chosen)
+    expect(line.map((r) => `${r.label} ${r.display}`)).toEqual(['IMDb 7.8', 'RT 92%'])
+    expect(line.map((r) => r.spoken)).toEqual(['IMDb, 7.8 out of 10', 'Rotten Tomatoes, 92 percent'])
   })
 })

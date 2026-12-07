@@ -7,13 +7,13 @@ import { Dialog } from '../../components/Dialog'
 import { DoneTick, Icon, IconButton } from '../../components/Icon'
 import { ScoresLine } from '../../components/Marks'
 import { ConfirmDialog, LeaveCheck } from '../../components/settings/Dialogs'
-import { Button, Card, Field, HubPage, ItemRow, LoadingRows, Message, NextStep, Pill, SaveBar, SaveNote, Section, Switch, fieldInput } from '../../components/settings/Frame'
+import { MdblistKeyPill } from '../../components/settings/MdblistKeyPill'
+import { Button, Card, Field, HubPage, ItemRow, LoadingRows, Message, NextStep, SaveBar, SaveNote, Section, Switch, fieldInput } from '../../components/settings/Frame'
 import { errorText, useInstantSave } from '../../components/settings/hooks'
 import { useNow } from '../../components/useNow'
 import { mdblistKeyState, mdblistSaveError } from '../../lib/listsSettings'
 import { movedWords } from '../../lib/rowLayout'
 import {
-  ORDER_SAVED,
   RATINGS_PILL,
   chooseSource,
   coverageWords,
@@ -27,9 +27,9 @@ import {
   savedOrder,
   sourceDetail,
   sourceRows,
-  switchSaved,
   type RatingsState,
 } from '../../lib/ratingsSettings'
+import { fetchingSave, orderSave } from '../../lib/ratingsActions'
 import { settingsCrumbs } from '../../lib/settingsRoutes'
 import type { components } from '../../api/schema'
 import { ServerOnly } from './SettingsLayout'
@@ -128,7 +128,7 @@ function KeySection({ s, adding, setAdding }: { s: Settings; adding: boolean; se
         <ItemRow
           setting="mdblist-key"
           title="MDBList key"
-          pill={key === 'refused' ? <Pill tone="err">Key refused</Pill> : key === 'saved' ? <Pill tone="ok">Key saved{s.listsMdblistKeyHint ? ` · ${s.listsMdblistKeyHint}` : ''}</Pill> : <Pill tone="off">No key</Pill>}
+          pill={<MdblistKeyPill s={s} />}
           detail={keyDetail(key, using)}
           control={key === 'none' ? (
             <Button small onClick={open}><Icon name="plus" size={16} />Add a key</Button>
@@ -203,7 +203,7 @@ function FetchSection({ s, state, overview, now }: { s: Settings; state: Ratings
         <ItemRow
           title="Fetch review scores"
           detail="When this is on, the server sends MDBList the TMDB id of every movie and show in your libraries, and again as scores go stale, so MDBList can see what your libraries hold. Nothing about who watches what is sent."
-          control={<Switch label="Fetch review scores" checked={on} disabled={state === 'nokey' || note.state.status === 'saving'} onChange={(next) => void note.run(() => update.mutateAsync({ ratingsEnabled: next }), switchSaved(next))} />}
+          control={<Switch label="Fetch review scores" checked={on} disabled={state === 'nokey' || note.state.status === 'saving'} onChange={(next) => { const save = fetchingSave(next); void note.run(() => update.mutateAsync(save.body), save.saved) }} />}
         >
           {state === 'nokey' && <p className="mt-1.5 text-[13px] text-warn">Add an MDBList key first.</p>}
           {note.state.status !== 'idle' && <p className="mt-2"><SaveNote state={note.state} /></p>}
@@ -261,8 +261,10 @@ function SourcesSection({ s, state, overview }: { s: Settings; state: RatingsSta
     change(next)
     setSaid(movedWords(label, next.indexOf(source), next.length))
   }
-  const save = () =>
-    update.mutate({ ratingsSources: order }, { onSuccess: () => { setDraft(null); setNote(ORDER_SAVED) } })
+  const save = () => {
+    const { body, saved } = orderSave(order)
+    update.mutate(body, { onSuccess: () => { setDraft(null); setNote(saved) } })
+  }
 
   return (
     <Section title="Scores to show, in this order" setting="ratings-sources" aside={<span className="text-[13px] text-dim">For everyone on this server</span>}>

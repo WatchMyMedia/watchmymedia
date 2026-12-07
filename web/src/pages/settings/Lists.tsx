@@ -4,6 +4,7 @@ import { librariesQuery, mediaListSourcesQuery, mediaListsQuery, rowLayoutQuery,
 import { settingsQuery } from '../../api/settings'
 import { RowLayoutEditor } from '../../components/rows/RowLayoutEditor'
 import { ConfirmDialog, LeaveCheck } from '../../components/settings/Dialogs'
+import { MdblistKeyPill } from '../../components/settings/MdblistKeyPill'
 import { Button, Card, HrefLink, HubPage, ItemRow, LoadingRows, Message, Pill, SaveBar, Section, fieldInput } from '../../components/settings/Frame'
 import { errorText } from '../../components/settings/hooks'
 import { relativeTime } from '../../lib/format'
@@ -52,12 +53,12 @@ function Sources() {
         <ItemRow
           setting="mdblist"
           title="MDBList"
-          pill={key === 'refused' ? <Pill tone="warn">Key refused</Pill> : key === 'saved' ? <Pill tone="ok">Key saved{s.listsMdblistKeyHint ? ` · ${s.listsMdblistKeyHint}` : ''}</Pill> : <Pill tone="off">No key</Pill>}
+          pill={<MdblistKeyPill s={s} />}
           detail={key !== 'none'
             ? <>{using.length} {using.length === 1 ? 'list uses' : 'lists use'} MDBList. Lists are fetched again daily. The key is shared with review scores and set in {ratings}.</>
             : <>Optional. Adds MDBList to Make a list: lists that follow IMDb’s, Rotten Tomatoes’ and Letterboxd’s charts. Lists are fetched again daily. Add its key in {ratings}, where review scores use it too.</>}
         >
-          {key === 'refused' && <p className="mt-1 text-sm text-warn">MDBList refused this key the last time a list was fetched. Lists from MDBList keep the titles they had until it accepts a key again.</p>}
+          {key === 'refused' && <p className="mt-1 text-sm text-red-300">MDBList refused this key the last time a list was fetched. Lists from MDBList keep the titles they had until it accepts a key again.</p>}
         </ItemRow>
       </Card>
     </Section>
