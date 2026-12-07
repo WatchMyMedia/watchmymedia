@@ -5,6 +5,31 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 2.9.1
+
+Google Play now installs the Android TV app from a release of its own, apart from phones and
+tablets, so an update for phones and tablets no longer waits for Google's longer review of the
+TV app. Nothing else changes from 2.9.0: the server, the web app and every app work as they
+did, and the Cast receiver has no changes.
+
+- This release doesn't change the server's database, so going back to 2.9.0 needs no backup.
+
+**Google Play**
+
+- The Android app's release also builds a bundle for Google Play's Android TV track. It is the
+  same app, but only TVs can install it, and its version code starts at 1,000,000,000, so it
+  never equals a phone release's. The APK on the GitHub release is still one app for phones,
+  tablets and TVs.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app, the Windows
+  app, the Android app, and the Samsung and LG TV app are 2.9.1, built from the same code as
+  2.9.0 apart from the Android TV bundle. They aren't offered under Check for updates, since
+  2.9.0's do everything 2.9.1's do.
+- Android TVs that installed the app from Google Play stay on the version they have until the
+  Android TV track's first release, 2.9.1, passes Google's review.
+
 ## 2.9.0
 
 Live TV keeps the channel playing while you look for another. The guide opens with the channel
