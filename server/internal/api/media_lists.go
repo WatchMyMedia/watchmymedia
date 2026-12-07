@@ -19,6 +19,7 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/lists"
+	"watchmymedia/server/internal/mdblist"
 	"watchmymedia/server/internal/memo"
 	"watchmymedia/server/internal/sorting"
 )
@@ -849,7 +850,7 @@ func collectList(ctx context.Context, deps Deps, kind string, r lists.Request) (
 	if _, ok := errors.AsType[*lists.RefusedError](err); ok {
 		return res, huma.Error422UnprocessableEntity(err.Error())
 	}
-	if lists.IsMDBListLimit(err) {
+	if mdblist.IsLimit(err) {
 		return res, huma.Error503ServiceUnavailable(err.Error())
 	}
 	if errors.Is(err, lists.ErrDisabled) {

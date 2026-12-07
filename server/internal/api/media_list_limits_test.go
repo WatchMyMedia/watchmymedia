@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"watchmymedia/server/internal/lists/mdblisttest"
+	"watchmymedia/server/internal/mdblist/mdblisttest"
 )
 
 // A member's lists can't spend the admin's MDBList quota in a loop:

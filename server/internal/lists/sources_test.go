@@ -4,19 +4,19 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"golang.org/x/time/rate"
 
-	"watchmymedia/server/internal/lists/mdblisttest"
+	"watchmymedia/server/internal/mdblist"
+	"watchmymedia/server/internal/mdblist/mdblisttest"
 	"watchmymedia/server/internal/tmdb/tmdbtest"
 )
 
 // mdbClient is a client of the fake with its key and no rate limit.
-func mdbClient(s *mdblisttest.Server) *MDBList {
-	return NewMDBList(mdblisttest.Key, MDBListOptions{BaseURL: s.URL, Limiter: rate.NewLimiter(rate.Inf, 0)})
+func mdbClient(s *mdblisttest.Server) *mdblist.Client {
+	return mdblist.New(mdblisttest.Key, mdblist.Options{BaseURL: s.URL, Limiter: rate.NewLimiter(rate.Inf, 0)})
 }
 
 // moviesPage is a page of 20 fictional movies from id on.
@@ -170,39 +170,22 @@ func TestMDBListItems(t *testing.T) {
 	}
 }
 
-// A refused key, a missing list and the daily limit each say what they
-// are; the key never shows in an error.
+// A missing list and the daily limit each say what they are. The client's
+// own refusals and redirects are tested in internal/mdblist.
 func TestMDBListErrors(t *testing.T) {
 	t.Parallel()
 	mdb := mdblisttest.New(t)
-	client := mdbClient(mdb)
-	if err := client.Verify(t.Context(), mdblisttest.Key); err != nil {
-		t.Errorf("Verify = %v", err)
-	}
-	if err := client.Verify(t.Context(), "wrong-key"); !errors.Is(err, ErrMDBListKey) {
-		t.Errorf("Verify(wrong) = %v", err)
-	}
-	src := newMDBListSource(client, nil)
+	src := newMDBListSource(mdbClient(mdb), nil)
 	if _, err := src.Fetch(t.Context(), Request{Params: Params{Ref: "5"}, MediaType: "movie", Limit: 10}); Describe(err) != ErrMDBListNotFound.Reason {
 		t.Errorf("missing list = %v", err)
 	}
+	if _, err := newMDBListSource(mdblist.New("", mdblist.Options{BaseURL: mdb.URL}), nil).Fetch(t.Context(), Request{Params: Params{Ref: "a/b"}, MediaType: "movie", Limit: 10}); !errors.Is(err, ErrMDBListNoKey) {
+		t.Errorf("no key = %v", err)
+	}
 	mdb.Fail(http.StatusTooManyRequests)
 	_, err := src.Fetch(t.Context(), Request{Params: Params{Ref: "a/b"}, MediaType: "movie", Limit: 10})
-	if e, ok := errors.AsType[*MDBListLimitError](err); !ok || e.RetryAfter.Hours() != 1 {
+	if e, ok := errors.AsType[*mdblist.LimitError](err); !ok || e.RetryAfter.Hours() != 1 || !e.Daily {
 		t.Errorf("daily limit = %v", err)
-	}
-	// A redirect to another host is refused, key and all.
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("the redirect was followed to %s", r.URL)
-	}))
-	defer other.Close()
-	moved := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, other.URL+r.URL.Path+"?"+r.URL.RawQuery, http.StatusFound)
-	}))
-	defer moved.Close()
-	err = NewMDBList("secret-key", MDBListOptions{BaseURL: moved.URL}).Verify(t.Context(), "secret-key")
-	if err == nil || strings.Contains(err.Error(), "secret-key") {
-		t.Errorf("redirect = %v", err)
 	}
 }
 

@@ -23,7 +23,7 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/hwdevice"
 	"watchmymedia/server/internal/library"
-	"watchmymedia/server/internal/lists"
+	"watchmymedia/server/internal/mdblist"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/opensubtitles"
 	"watchmymedia/server/internal/parser"
@@ -1109,7 +1109,7 @@ func saveMDBListKey(ctx context.Context, deps Deps, key string) error {
 	}
 	key = strings.TrimSpace(key)
 	if key != "" {
-		if err := deps.Lists.MDBList().Verify(ctx, key); errors.Is(err, lists.ErrMDBListKey) {
+		if err := deps.Lists.MDBList().Verify(ctx, key); errors.Is(err, mdblist.ErrKey) {
 			return huma.Error422UnprocessableEntity("MDBList refused the key")
 		} else if err != nil {
 			// Not the key's fault: nothing is saved, and trying again may work.

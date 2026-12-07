@@ -45,6 +45,7 @@ import (
 	"watchmymedia/server/internal/livetv/dvr"
 	"watchmymedia/server/internal/livetv/guide"
 	"watchmymedia/server/internal/livetv/guide/enrich"
+	"watchmymedia/server/internal/mdblist"
 	"watchmymedia/server/internal/metadata"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/opensubtitles"
@@ -257,9 +258,11 @@ func serve() error {
 	relatedJob := related.New(queries, tmdbClient, log)
 	go relatedJob.Run(ctx)
 	// Lists that rows come from are fetched again in the background, from
-	// TMDB and, with the admin's key, MDBList.
+	// TMDB and, with the admin's key, MDBList. Lists and review scores
+	// share the one MDBList client: its key, its pace and the day's quota.
 	mdbKey, _ := store.Get(ctx, settings.KeyListsMDBListKey, "")
-	listService := lists.New(lists.Options{Queries: queries, Conn: conn, TMDB: tmdbClient, MDBList: lists.NewMDBList(mdbKey, lists.MDBListOptions{}),
+	mdbClient := mdblist.New(mdbKey, mdblist.Options{})
+	listService := lists.New(lists.Options{Queries: queries, Conn: conn, TMDB: tmdbClient, MDBList: mdbClient,
 		Bus: bus, Log: log, Disabled: !cfg.Lists.Enabled, Changed: api.ListsChangedPublisher(bus)})
 	listsDone := make(chan struct{})
 	go func() { defer close(listsDone); listService.Run(ctx) }()
