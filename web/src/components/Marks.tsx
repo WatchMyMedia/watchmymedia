@@ -1,5 +1,5 @@
 import { Icon } from './Icon'
-import { scoreText, type Fact } from '../lib/score'
+import { reviewText, scoreText, type Fact, type Review } from '../lib/score'
 
 /**
  * One mark for each state, drawn the same everywhere: Recording and Live are
@@ -57,9 +57,20 @@ export function Score({ value, size = 14 }: { value: number; size?: number }) {
   )
 }
 
+/** A review site's score in words, "RT 92%": no logo, the full name on hover, the spoken form for screen readers. */
+export function ReviewScore({ review }: { review: Review }) {
+  const { shown, said, name } = reviewText(review)
+  return (
+    <span className="review-score" role="img" aria-label={said} title={name}>
+      {shown}
+    </span>
+  )
+}
+
 /** One fact of a line: its words, or a score. */
 export function FactText({ fact }: { fact: Fact }) {
-  return typeof fact === 'string' ? fact : <Score value={fact.score} />
+  if (typeof fact === 'string') return fact
+  return 'review' in fact ? <ReviewScore review={fact.review} /> : <Score value={fact.score} />
 }
 
 /** Not watched yet and new: the gold word. */
