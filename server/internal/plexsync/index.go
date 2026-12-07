@@ -274,11 +274,13 @@ func (s *Service) mayReadIndex(connection int64, section string) bool {
 	return !ok || s.now().Sub(last) >= indexRetry
 }
 
-// readIndex reads linked libraries as the owner and indexes them. A
+// readIndex reads linked libraries as the owner and indexes them, and
+// says which it read: one read in the last indexRetry is left as it is. A
 // library Plex no longer has as linked (another UUID or type) is left
 // unindexed, so its marks wait and then count as Couldn't send, as a
 // changed link does for the import.
-func (s *Service) readIndex(ctx context.Context, o *owner, m *matcher, libs []db.ListPlexLibraryLinksRow) error {
+func (s *Service) readIndex(ctx context.Context, o *owner, m *matcher, libs []db.ListPlexLibraryLinksRow) ([]int64, error) {
+	var read []int64
 	sections := make(map[string]plex.LibrarySection, len(o.sections))
 	for _, sec := range o.sections {
 		sections[sec.ID] = sec
@@ -289,21 +291,22 @@ func (s *Service) readIndex(ctx context.Context, o *owner, m *matcher, libs []db
 			continue
 		}
 		s.noteIndexRead(o.conn.ID, id)
+		read = append(read, l.SectionID)
 		sec, ok := sections[id]
 		if !ok || sec.UUID != l.SectionUuid || localType(sec.Type) != l.LibraryType {
 			continue
 		}
 		snap, err := o.pms.Snapshot(ctx, sec, sectionPaging)
 		if err != nil {
-			return err
+			return read, err
 		}
 		entries, err := m.indexItems(ctx, l.LibraryID, snap.Items)
 		if err != nil {
-			return err
+			return read, err
 		}
 		if err := s.saveIndex(ctx, o.conn.ID, o.conn.SourceEpoch, sec, l.LibraryID, entries); err != nil {
-			return err
+			return read, err
 		}
 	}
-	return nil
+	return read, nil
 }

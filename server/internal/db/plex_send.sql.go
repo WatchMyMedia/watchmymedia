@@ -540,7 +540,7 @@ func (q *Queries) HasWaitingPlexSend(ctx context.Context, arg HasWaitingPlexSend
 	return exists, err
 }
 
-const insertPlexSendNow = `-- name: InsertPlexSendNow :exec
+const insertPlexSendNow = `-- name: InsertPlexSendNow :execrows
 INSERT OR IGNORE INTO plex_send_queue (connection_id, user_id, plex_user_id, item_type, item_id, kind, revision, changed_at, queued_at, due_at)
 VALUES (?, ?, ?, ?, ?, 'mark', ?, ?, ?, ?)
 `
@@ -559,8 +559,8 @@ type InsertPlexSendNowParams struct {
 
 // An earlier mark an admin chose to send after checking it: due at once.
 // A row already waiting for the item stays as it is.
-func (q *Queries) InsertPlexSendNow(ctx context.Context, arg InsertPlexSendNowParams) error {
-	_, err := q.db.ExecContext(ctx, insertPlexSendNow,
+func (q *Queries) InsertPlexSendNow(ctx context.Context, arg InsertPlexSendNowParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertPlexSendNow,
 		arg.ConnectionID,
 		arg.UserID,
 		arg.PlexUserID,
@@ -571,7 +571,10 @@ func (q *Queries) InsertPlexSendNow(ctx context.Context, arg InsertPlexSendNowPa
 		arg.QueuedAt,
 		arg.DueAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const leasePlexSends = `-- name: LeasePlexSends :many
@@ -579,8 +582,8 @@ UPDATE plex_send_queue
 SET status = 'sending', attempts = attempts + 1, lease_until = ?1
 WHERE id IN (
     SELECT b.id FROM plex_send_queue b INDEXED BY plex_send_queue_user_idx
-    WHERE b.user_id = ?2 AND b.connection_id = ?3
-      AND ((b.status = 'waiting' AND b.due_at <= ?4) OR (b.status = 'sending' AND b.lease_until <= ?4))
+    WHERE b.user_id = ?2 AND b.status = 'waiting' AND b.due_at <= ?3
+      AND b.connection_id = ?4
     ORDER BY b.due_at, b.id
     LIMIT ?5)
 RETURNING id, connection_id, user_id, plex_user_id, item_type, item_id, kind, revision, changed_at, queued_at, due_at, attempts, attempted_at, lease_until, status, outcome, plex_keys, sent_at, finished_at
@@ -589,8 +592,8 @@ RETURNING id, connection_id, user_id, plex_user_id, item_type, item_id, kind, re
 type LeasePlexSendsParams struct {
 	LeaseUntil   string `json:"lease_until"`
 	UserID       int64  `json:"user_id"`
-	ConnectionID int64  `json:"connection_id"`
 	Now          string `json:"now"`
+	ConnectionID int64  `json:"connection_id"`
 	Batch        int64  `json:"batch"`
 }
 
@@ -599,8 +602,80 @@ func (q *Queries) LeasePlexSends(ctx context.Context, arg LeasePlexSendsParams) 
 	rows, err := q.db.QueryContext(ctx, leasePlexSends,
 		arg.LeaseUntil,
 		arg.UserID,
-		arg.ConnectionID,
 		arg.Now,
+		arg.ConnectionID,
+		arg.Batch,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PlexSendQueue{}
+	for rows.Next() {
+		var i PlexSendQueue
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConnectionID,
+			&i.UserID,
+			&i.PlexUserID,
+			&i.ItemType,
+			&i.ItemID,
+			&i.Kind,
+			&i.Revision,
+			&i.ChangedAt,
+			&i.QueuedAt,
+			&i.DueAt,
+			&i.Attempts,
+			&i.AttemptedAt,
+			&i.LeaseUntil,
+			&i.Status,
+			&i.Outcome,
+			&i.PlexKeys,
+			&i.SentAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const leaseStalePlexSends = `-- name: LeaseStalePlexSends :many
+UPDATE plex_send_queue
+SET attempts = attempts + 1, lease_until = ?1
+WHERE id IN (
+    SELECT b.id FROM plex_send_queue b INDEXED BY plex_send_queue_user_idx
+    WHERE b.user_id = ?2 AND b.status = 'sending' AND b.lease_until <= ?3
+      AND b.connection_id = ?4
+    ORDER BY b.due_at, b.id
+    LIMIT ?5)
+RETURNING id, connection_id, user_id, plex_user_id, item_type, item_id, kind, revision, changed_at, queued_at, due_at, attempts, attempted_at, lease_until, status, outcome, plex_keys, sent_at, finished_at
+`
+
+type LeaseStalePlexSendsParams struct {
+	LeaseUntil   string `json:"lease_until"`
+	UserID       int64  `json:"user_id"`
+	Now          string `json:"now"`
+	ConnectionID int64  `json:"connection_id"`
+	Batch        int64  `json:"batch"`
+}
+
+// A person's rows whose lease ran out while they were being sent (the
+// server stopped part way), leased again. Each is checked against Plex
+// before it is sent.
+func (q *Queries) LeaseStalePlexSends(ctx context.Context, arg LeaseStalePlexSendsParams) ([]PlexSendQueue, error) {
+	rows, err := q.db.QueryContext(ctx, leaseStalePlexSends,
+		arg.LeaseUntil,
+		arg.UserID,
+		arg.Now,
+		arg.ConnectionID,
 		arg.Batch,
 	)
 	if err != nil {
@@ -762,7 +837,6 @@ CROSS JOIN plex_library_links l
     ON l.connection_id = s.connection_id AND l.section_id = s.section_id AND l.section_uuid = s.section_uuid AND l.library_id = s.library_id
 WHERE x.item_type = ?1 AND x.item_id = ?2
   AND x.connection_id = ?3 AND x.source_epoch = ?4
-ORDER BY x.section_id, x.rating_key
 `
 
 type ListPlexIndexForItemParams struct {
@@ -898,22 +972,22 @@ SELECT q.id, q.item_type, q.item_id, q.kind, q.outcome, q.finished_at,
     CAST(COALESCE(s.title, '') AS TEXT) AS show_title,
     CAST(COALESCE(se.number, 0) AS INTEGER) AS season,
     CAST(COALESCE(e.number, 0) AS INTEGER) AS episode
-FROM plex_send_queue q INDEXED BY plex_send_queue_user_idx
+FROM plex_send_queue q INDEXED BY plex_send_queue_outcome_idx
 LEFT JOIN movies m ON q.item_type = 'movie' AND m.id = q.item_id
 LEFT JOIN episodes e ON q.item_type = 'episode' AND e.id = q.item_id
 LEFT JOIN seasons se ON se.id = e.season_id
 LEFT JOIN shows s ON s.id = e.show_id
-WHERE q.connection_id = ?1 AND q.user_id = ?2
-  AND q.status = 'done' AND q.outcome = ?3 AND q.finished_at >= ?4
+WHERE q.user_id = ?1 AND q.status = 'done' AND q.outcome = ?2
+  AND q.finished_at >= ?3 AND q.connection_id = ?4
 ORDER BY q.finished_at DESC, q.id DESC
 LIMIT ?5
 `
 
 type ListPlexSendExamplesParams struct {
-	ConnectionID int64  `json:"connection_id"`
 	UserID       int64  `json:"user_id"`
 	Outcome      string `json:"outcome"`
 	Since        string `json:"since"`
+	ConnectionID int64  `json:"connection_id"`
 	Limit        int64  `json:"limit"`
 }
 
@@ -934,10 +1008,10 @@ type ListPlexSendExamplesRow struct {
 // the settings page. Titles are read here, never stored with the rows.
 func (q *Queries) ListPlexSendExamples(ctx context.Context, arg ListPlexSendExamplesParams) ([]ListPlexSendExamplesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPlexSendExamples,
-		arg.ConnectionID,
 		arg.UserID,
 		arg.Outcome,
 		arg.Since,
+		arg.ConnectionID,
 		arg.Limit,
 	)
 	if err != nil {

@@ -59,6 +59,8 @@ CREATE TABLE plex_send_queue (
 CREATE INDEX plex_send_queue_due_idx ON plex_send_queue (status, due_at);
 CREATE INDEX plex_send_queue_finished_idx ON plex_send_queue (status, finished_at);
 CREATE INDEX plex_send_queue_user_idx ON plex_send_queue (user_id, status, due_at);
+-- A person's latest outcomes of one kind, for Settings.
+CREATE INDEX plex_send_queue_outcome_idx ON plex_send_queue (user_id, status, outcome, finished_at);
 -- At most one waiting row per person, item and Plex server: a later change
 -- replaces it.
 CREATE UNIQUE INDEX plex_send_queue_waiting_idx ON plex_send_queue (user_id, item_type, item_id, connection_id) WHERE status = 'waiting';
@@ -122,6 +124,7 @@ DROP TABLE plex_item_index;
 DROP INDEX plex_send_counts_user_idx;
 DROP TABLE plex_send_counts;
 DROP INDEX plex_send_queue_waiting_idx;
+DROP INDEX plex_send_queue_outcome_idx;
 DROP INDEX plex_send_queue_user_idx;
 DROP INDEX plex_send_queue_finished_idx;
 DROP INDEX plex_send_queue_due_idx;

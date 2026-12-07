@@ -101,6 +101,9 @@ type Options struct {
 	BeforeFinalize      func()
 	BeforeHistoryCommit func()
 	BeforeImportCommit  func()
+	// SendSpacing is the least time between the send worker's requests to
+	// Plex; 200 ms (five a second) when zero.
+	SendSpacing time.Duration
 }
 
 // Service is the server's Plex connection.
@@ -126,11 +129,17 @@ type Service struct {
 	signIns      map[string]*signIn
 	previews     map[int64]*preview
 	undoPreviews map[string]undoPreview
+	sendChecks   map[int64]*sendCheck
 	wake         chan struct{}
 	renewals     map[int64]*sync.Mutex
 	// indexReads is when the send worker last read each library to index
 	// it, by connection and section.
 	indexReads map[string]time.Time
+	// The send worker's wake-up, and the earliest its next request to Plex
+	// may go.
+	sendWake    chan struct{}
+	sendNext    time.Time
+	sendSpacing time.Duration
 }
 
 // New opens the grant store under dataDir and removes grants no connection
@@ -143,7 +152,11 @@ func New(ctx context.Context, q *db.Queries, watch *watchstate.Service, dataDir 
 	}
 	s := &Service{q: q, watch: watch, store: store, log: opts.Log, base: ctx,
 		clients: clientsOrigin, account: accountOrigin, cloud: opts.CloudHTTP, server: opts.ServerHTTP, now: opts.Now, bus: opts.Bus, historyPages: 250, beforeFinalize: opts.BeforeFinalize, beforeHistoryCommit: opts.BeforeHistoryCommit, beforeImportCommit: opts.BeforeImportCommit,
-		signIns: map[string]*signIn{}, previews: map[int64]*preview{}, undoPreviews: map[string]undoPreview{}, wake: make(chan struct{}, 1), renewals: map[int64]*sync.Mutex{}}
+		signIns: map[string]*signIn{}, previews: map[int64]*preview{}, undoPreviews: map[string]undoPreview{}, sendChecks: map[int64]*sendCheck{}, wake: make(chan struct{}, 1), renewals: map[int64]*sync.Mutex{},
+		sendWake: make(chan struct{}, 1), sendSpacing: opts.SendSpacing}
+	if s.sendSpacing <= 0 {
+		s.sendSpacing = sendSpacing
+	}
 	if opts.ClientsOrigin != "" {
 		s.clients = opts.ClientsOrigin
 	}
@@ -264,13 +277,19 @@ func (s *Service) connection(ctx context.Context, id int64) (db.PlexConnection, 
 
 // Disconnect removes the connection, its links and its grant. Plex is not
 // told: removing WatchMyMedia from the owner's authorized devices is done
-// in Plex. Nothing has been imported, so nothing else changes.
+// in Plex. Nothing has been imported, so nothing else changes here. Marks
+// waiting to be sent to Plex go with it; what was sent stays on Plex.
 func (s *Service) Disconnect(ctx context.Context, id int64) error {
 	c, err := s.connection(ctx, id)
 	if err != nil {
 		return err
 	}
 	s.dropPreview(id)
+	// Their waiting marks go with the connection; nothing on Plex changes.
+	links, err := s.q.ListPlexUserLinks(ctx, id)
+	if err != nil {
+		return err
+	}
 	if err := s.q.DeletePlexConnection(ctx, id); err != nil {
 		return err
 	}
@@ -280,6 +299,11 @@ func (s *Service) Disconnect(ctx context.Context, id int64) error {
 		}
 	}
 	s.publishAdmins(ctx, id)
+	users := make([]int64, 0, len(links))
+	for _, l := range links {
+		users = append(users, l.UserID)
+	}
+	s.publishSending(ctx, id, users...)
 	s.log.Info("plex: disconnected", "connection", id)
 	return nil
 }

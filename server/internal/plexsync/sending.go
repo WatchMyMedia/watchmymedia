@@ -209,7 +209,7 @@ func (s *Service) Sending(ctx context.Context, id int64) (PlexSending, error) {
 			return PlexSending{}, err
 		}
 		switch {
-		case out.Status != "connected" && p.Waiting > 0:
+		case sendHold(out.Status, c.Problem) != "" && p.Waiting > 0:
 			p.Status = "on_hold"
 		case holds[holdPIN]:
 			p.Status = "needs_pin"
@@ -365,7 +365,7 @@ func (s *Service) SetSending(ctx context.Context, id int64, who Requester, in Pl
 		users = append(users, p.UserID)
 	}
 	s.publishSending(ctx, id, users...)
-	s.signal()
+	s.signalSend()
 	return s.Sending(ctx, id)
 }
 
@@ -421,7 +421,7 @@ func (s *Service) RetrySending(ctx context.Context, id int64, in PlexSendRetry) 
 	}
 	if queued > 0 {
 		s.publishSending(ctx, id, in.UserIDs...)
-		s.signal()
+		s.signalSend()
 	}
 	return PlexSendQueued{Queued: queued}, nil
 }

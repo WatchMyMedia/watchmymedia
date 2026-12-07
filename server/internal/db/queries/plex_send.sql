@@ -83,8 +83,22 @@ UPDATE plex_send_queue
 SET status = 'sending', attempts = attempts + 1, lease_until = sqlc.arg(lease_until)
 WHERE id IN (
     SELECT b.id FROM plex_send_queue b INDEXED BY plex_send_queue_user_idx
-    WHERE b.user_id = sqlc.arg(user_id) AND b.connection_id = sqlc.arg(connection_id)
-      AND ((b.status = 'waiting' AND b.due_at <= sqlc.arg(now)) OR (b.status = 'sending' AND b.lease_until <= sqlc.arg(now)))
+    WHERE b.user_id = sqlc.arg(user_id) AND b.status = 'waiting' AND b.due_at <= sqlc.arg(now)
+      AND b.connection_id = sqlc.arg(connection_id)
+    ORDER BY b.due_at, b.id
+    LIMIT sqlc.arg(batch))
+RETURNING *;
+
+-- name: LeaseStalePlexSends :many
+-- A person's rows whose lease ran out while they were being sent (the
+-- server stopped part way), leased again. Each is checked against Plex
+-- before it is sent.
+UPDATE plex_send_queue
+SET attempts = attempts + 1, lease_until = sqlc.arg(lease_until)
+WHERE id IN (
+    SELECT b.id FROM plex_send_queue b INDEXED BY plex_send_queue_user_idx
+    WHERE b.user_id = sqlc.arg(user_id) AND b.status = 'sending' AND b.lease_until <= sqlc.arg(now)
+      AND b.connection_id = sqlc.arg(connection_id)
     ORDER BY b.due_at, b.id
     LIMIT sqlc.arg(batch))
 RETURNING *;
@@ -251,13 +265,13 @@ SELECT q.id, q.item_type, q.item_id, q.kind, q.outcome, q.finished_at,
     CAST(COALESCE(s.title, '') AS TEXT) AS show_title,
     CAST(COALESCE(se.number, 0) AS INTEGER) AS season,
     CAST(COALESCE(e.number, 0) AS INTEGER) AS episode
-FROM plex_send_queue q INDEXED BY plex_send_queue_user_idx
+FROM plex_send_queue q INDEXED BY plex_send_queue_outcome_idx
 LEFT JOIN movies m ON q.item_type = 'movie' AND m.id = q.item_id
 LEFT JOIN episodes e ON q.item_type = 'episode' AND e.id = q.item_id
 LEFT JOIN seasons se ON se.id = e.season_id
 LEFT JOIN shows s ON s.id = e.show_id
-WHERE q.connection_id = sqlc.arg(connection_id) AND q.user_id = sqlc.arg(user_id)
-  AND q.status = 'done' AND q.outcome = sqlc.arg(outcome) AND q.finished_at >= sqlc.arg(since)
+WHERE q.user_id = sqlc.arg(user_id) AND q.status = 'done' AND q.outcome = sqlc.arg(outcome)
+  AND q.finished_at >= sqlc.arg(since) AND q.connection_id = sqlc.arg(connection_id)
 ORDER BY q.finished_at DESC, q.id DESC
 LIMIT sqlc.arg(limit);
 
@@ -283,7 +297,7 @@ WHERE plex_send_queue.status = 'done' AND plex_send_queue.outcome = 'couldnt_sen
       WHERE o.status = 'waiting' AND o.user_id = plex_send_queue.user_id AND o.item_type = plex_send_queue.item_type
         AND o.item_id = plex_send_queue.item_id AND o.connection_id = plex_send_queue.connection_id);
 
--- name: InsertPlexSendNow :exec
+-- name: InsertPlexSendNow :execrows
 -- An earlier mark an admin chose to send after checking it: due at once.
 -- A row already waiting for the item stays as it is.
 INSERT OR IGNORE INTO plex_send_queue (connection_id, user_id, plex_user_id, item_type, item_id, kind, revision, changed_at, queued_at, due_at)
@@ -316,8 +330,7 @@ CROSS JOIN plex_item_index_sections s
 CROSS JOIN plex_library_links l
     ON l.connection_id = s.connection_id AND l.section_id = s.section_id AND l.section_uuid = s.section_uuid AND l.library_id = s.library_id
 WHERE x.item_type = sqlc.arg(item_type) AND x.item_id = sqlc.arg(item_id)
-  AND x.connection_id = sqlc.arg(connection_id) AND x.source_epoch = sqlc.arg(source_epoch)
-ORDER BY x.section_id, x.rating_key;
+  AND x.connection_id = sqlc.arg(connection_id) AND x.source_epoch = sqlc.arg(source_epoch);
 
 -- name: ListPlexIndexSections :many
 SELECT * FROM plex_item_index_sections WHERE connection_id = ? ORDER BY section_id;

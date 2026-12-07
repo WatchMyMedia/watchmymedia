@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"watchmymedia/server/internal/plex"
 )
@@ -63,6 +64,36 @@ type Fake struct {
 	// pins records every profile PIN sent; reads records "token path".
 	pins  []string
 	reads []string
+
+	// Scrobbles records every mark Plex was sent, in order. Each adds a
+	// view to the item for that token's person, as a real server does,
+	// and sets its last viewed time to Clock (now when nil).
+	Scrobbles []Scrobble
+	Clock     func() time.Time
+	// ScrobbleStatus answers marks with this status instead (with
+	// ScrobbleRetryAfter); ScrobbleLost applies the mark and then answers
+	// 500, as a reply lost on the way back would look.
+	ScrobbleStatus     int
+	ScrobbleRetryAfter string
+	ScrobbleLost       bool
+	// OnScrobble runs while a mark is being answered, with the fake held.
+	OnScrobble func(token, key string)
+	// Down answers every request to the Plex server with this status, as
+	// a server that is down behind a proxy would.
+	Down  int
+	marks map[string]map[string]*mark
+}
+
+// Scrobble is one mark Plex was sent.
+type Scrobble struct {
+	Token, Method, Key string
+	Query              map[string][]string
+}
+
+// mark is the views marks added to one item for one person.
+type mark struct {
+	views int64
+	last  int64
 }
 
 const (
@@ -254,6 +285,10 @@ func (f *Fake) servePMS(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	token := r.Header.Get("X-Plex-Token")
+	if f.Down != 0 {
+		w.WriteHeader(f.Down)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if r.URL.Path == "/identity" {
 		if token != "" {
@@ -283,10 +318,7 @@ func (f *Fake) servePMS(w http.ResponseWriter, r *http.Request) {
 		write(w, "%s", f.Sections)
 	case strings.HasPrefix(path, "/library/sections/") && strings.HasSuffix(path, "/all"):
 		section := strings.TrimSuffix(strings.TrimPrefix(path, "/library/sections/"), "/all")
-		items := f.Items[token][section]
-		if token == OwnerDeviceToken || token == OwnerResourceToken {
-			items = f.Items["owner"][section]
-		}
+		items := f.Items[itemsToken(token)][section]
 		offset, _ := strconv.Atoi(r.URL.Query().Get("X-Plex-Container-Start"))
 		pageSize, _ := strconv.Atoi(r.URL.Query().Get("X-Plex-Container-Size"))
 		if pageSize <= 0 {
@@ -297,8 +329,11 @@ func (f *Fake) servePMS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		total := len(items)
-		items = items[offset:min(offset+pageSize, total)]
-		write(w, `{"MediaContainer":{"size":%d,"totalSize":%d,"offset":%d,"librarySectionID":%q,"Metadata":[%s]}}`, len(items), total, offset, section, strings.Join(items, ","))
+		page := make([]string, 0, pageSize)
+		for _, item := range items[offset:min(offset+pageSize, total)] {
+			page = append(page, f.marked(token, item))
+		}
+		write(w, `{"MediaContainer":{"size":%d,"totalSize":%d,"offset":%d,"librarySectionID":%q,"Metadata":[%s]}}`, len(page), total, offset, section, strings.Join(page, ","))
 	case strings.HasPrefix(path, "/library/sections/") && strings.HasSuffix(path, "/prefs"):
 		section := strings.TrimSuffix(strings.TrimPrefix(path, "/library/sections/"), "/prefs")
 		settings := []string{`{"id":"enableCinemaTrailers","type":"bool","default":true,"value":true}`}
@@ -307,12 +342,23 @@ func (f *Fake) servePMS(w http.ResponseWriter, r *http.Request) {
 		}
 		write(w, `{"MediaContainer":{"size":%d,"Setting":[%s]}}`, len(settings), strings.Join(settings, ","))
 	case strings.HasPrefix(path, "/library/metadata/"):
-		show, ok := f.Shows[strings.TrimPrefix(path, "/library/metadata/")]
-		if !ok {
-			w.WriteHeader(http.StatusNotFound)
+		key := strings.TrimPrefix(path, "/library/metadata/")
+		if show, ok := f.Shows[key]; ok {
+			write(w, `{"MediaContainer":{"size":1,"librarySectionID":"2","Metadata":[%s]}}`, show)
 			return
 		}
-		write(w, `{"MediaContainer":{"size":1,"librarySectionID":"2","Metadata":[%s]}}`, show)
+		// A movie or episode, as this token's person sees it.
+		for section, items := range f.Items[itemsToken(token)] {
+			for _, item := range items {
+				if itemKey(item) == key {
+					write(w, `{"MediaContainer":{"size":1,"librarySectionID":%q,"Metadata":[%s]}}`, section, f.marked(token, item))
+					return
+				}
+			}
+		}
+		w.WriteHeader(http.StatusNotFound)
+	case path == "/:/scrobble":
+		f.scrobble(w, r, token)
 	case path == "/accounts":
 		write(w, "%s", f.Inventory)
 	case path == "/status/sessions/history/all":
@@ -397,6 +443,100 @@ func (f *Fake) serveHistory(w http.ResponseWriter, r *http.Request, token string
 		container["librarySectionID"] = section
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"MediaContainer": container})
+}
+
+// itemsToken is the key of a token's person in Items: the owner's
+// credentials share "owner".
+func itemsToken(token string) string {
+	if token == OwnerDeviceToken || token == OwnerResourceToken {
+		return "owner"
+	}
+	return token
+}
+
+func itemKey(item string) string {
+	var v struct {
+		RatingKey string `json:"ratingKey"`
+	}
+	_ = json.Unmarshal([]byte(item), &v)
+	return v.RatingKey
+}
+
+// marked is an item as its person sees it after the marks sent for them:
+// a view added for each, and the last one's time.
+func (f *Fake) marked(token, item string) string {
+	marks := f.marks[itemsToken(token)]
+	if len(marks) == 0 {
+		return item
+	}
+	m := marks[itemKey(item)]
+	if m == nil {
+		return item
+	}
+	var v map[string]any
+	if err := json.Unmarshal([]byte(item), &v); err != nil {
+		return item
+	}
+	base, _ := v["viewCount"].(float64)
+	v["viewCount"] = int64(base) + m.views
+	v["lastViewedAt"] = m.last
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// scrobble answers a mark: the one write the adapter makes.
+func (f *Fake) scrobble(w http.ResponseWriter, r *http.Request, token string) {
+	q := r.URL.Query()
+	key := q.Get("key")
+	f.Scrobbles = append(f.Scrobbles, Scrobble{Token: token, Method: r.Method, Key: key, Query: q})
+	if f.OnScrobble != nil {
+		f.OnScrobble(token, key)
+	}
+	if f.ScrobbleStatus != 0 {
+		if f.ScrobbleRetryAfter != "" {
+			w.Header().Set("Retry-After", f.ScrobbleRetryAfter)
+		}
+		w.WriteHeader(f.ScrobbleStatus)
+		return
+	}
+	now := time.Now()
+	if f.Clock != nil {
+		now = f.Clock()
+	}
+	who := itemsToken(token)
+	if f.marks == nil {
+		f.marks = map[string]map[string]*mark{}
+	}
+	if f.marks[who] == nil {
+		f.marks[who] = map[string]*mark{}
+	}
+	m := f.marks[who][key]
+	if m == nil {
+		m = &mark{}
+		f.marks[who][key] = m
+	}
+	m.views++
+	m.last = now.Unix()
+	if f.ScrobbleLost {
+		w.WriteHeader(http.StatusInternalServerError)
+	}
+}
+
+// Marks lists the marks Plex was sent, in order.
+func (f *Fake) Marks() []Scrobble {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Scrobble(nil), f.Scrobbles...)
+}
+
+// Views is how many views marks added to an item for a token's person.
+func (f *Fake) Views(token, key string) int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if m := f.marks[itemsToken(token)][key]; m != nil {
+		return m.views
+	}
+	return 0
 }
 
 // ReadsBy lists the server paths read with a token.
