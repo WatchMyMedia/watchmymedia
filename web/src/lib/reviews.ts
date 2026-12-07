@@ -61,11 +61,6 @@ export function reviewLines(t: { ratings?: Review[]; rating?: number; ratingVote
   return lines
 }
 
-/** What Fetch scores again says: that the scores are on their way, or why the server refused. */
-export function fetchAgainWords(title: string, refused?: string): string {
-  return refused ? `Scores for ${title} weren’t fetched again. ${refused}` : `Fetching scores for ${title} again. They show here within a minute.`
-}
-
 /**
  * The list view's score column: Reviews, wide enough for "RT Audience 88%",
  * once any title in it has a lead review score; else Rating, with TMDB's

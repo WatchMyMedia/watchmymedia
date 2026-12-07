@@ -1,8 +1,7 @@
-import { useFetchScoresAgain } from '../api/ratings'
-import { fetchAgainWords } from '../lib/reviews'
+import { useQueryClient } from '@tanstack/react-query'
+import { fetchScoresAgain } from '../lib/ratingsActions'
 import { showToast } from '../lib/toast'
 import type { MoreItem } from './MoreMenu'
-import { errorText } from './settings/hooks'
 
 /**
  * Fetch scores again, an admin's item in a movie's or a show's ⋯ menu: the
@@ -11,18 +10,11 @@ import { errorText } from './settings/hooks'
  * says why in the server's words.
  */
 export function useFetchScoresItem(kind: 'movie' | 'show', id: number, title: string, group?: string): MoreItem {
-  const again = useFetchScoresAgain()
+  const qc = useQueryClient()
   return {
     label: 'Fetch scores again',
     icon: 'refresh',
     group,
-    onSelect: () =>
-      again.mutate(
-        { kind, id },
-        {
-          onSuccess: () => showToast({ text: fetchAgainWords(title) }),
-          onError: (error) => showToast({ text: fetchAgainWords(title, errorText(error)) }),
-        },
-      ),
+    onSelect: () => void fetchScoresAgain(qc, kind, id, title).then((text) => showToast({ text })),
   }
 }

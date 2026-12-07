@@ -181,11 +181,3 @@ export function keyDetail(key: 'none' | 'saved' | 'refused', lists: number): str
   if (key === 'refused') return 'Shared with Lists. MDBList refused it the last time it was used.'
   return lists > 0 ? `Shared with Lists, which fetches ${plural(lists, 'list')} with it. Checked with MDBList before it was saved.` : 'Shared with Lists. Checked with MDBList before it was saved.'
 }
-
-/** What the switch's save says: when scores come, or what pages show without them. */
-export function switchSaved(on: boolean): string {
-  return on ? 'Scores arrive over the next hour, titles people open first.' : 'Pages show TMDB’s score again. The scores fetched so far are kept.'
-}
-
-/** What Save says once the order is kept. */
-export const ORDER_SAVED = 'Movie and show pages show these scores in this order now. Cards, the list view and search show the first one a title has.'

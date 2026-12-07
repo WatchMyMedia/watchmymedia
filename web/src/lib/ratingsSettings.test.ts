@@ -15,7 +15,6 @@ import {
   sourceDetail,
   sourceRows,
   stopReason,
-  switchSaved,
 } from './ratingsSettings'
 
 type Source = components['schemas']['RatingSource']
@@ -154,11 +153,6 @@ describe('what the page says', () => {
     expect(keyDetail('saved', 3)).toBe('Shared with Lists, which fetches 3 lists with it. Checked with MDBList before it was saved.')
     expect(keyDetail('saved', 1)).toBe('Shared with Lists, which fetches 1 list with it. Checked with MDBList before it was saved.')
     expect(keyDetail('saved', 0)).toBe('Shared with Lists. Checked with MDBList before it was saved.')
-  })
-
-  it('says what the switch did', () => {
-    expect(switchSaved(true)).toBe('Scores arrive over the next hour, titles people open first.')
-    expect(switchSaved(false)).toBe('Pages show TMDB’s score again. The scores fetched so far are kept.')
   })
 })
 

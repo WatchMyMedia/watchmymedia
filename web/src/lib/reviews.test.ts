@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fetchAgainWords, reviewLines, scoreColumn, votesWords } from './reviews'
+import { reviewLines, scoreColumn, votesWords } from './reviews'
 import type { Review } from './score'
 
 const rt: Review = { source: 'tomatoes', label: 'RT', name: 'Rotten Tomatoes', display: '92%', spoken: 'Rotten Tomatoes, 92 percent', score: 92, votes: 312, votesText: '312 reviews', url: 'https://www.rottentomatoes.com/m/ninety_fathoms' }
@@ -44,12 +44,5 @@ describe('the list view’s score column', () => {
     expect(scoreColumn([{}, { leadRating: rt }])).toBe('Reviews')
     expect(scoreColumn([{}, {}])).toBe('Rating')
     expect(scoreColumn([])).toBe('Rating')
-  })
-})
-
-describe('Fetch scores again', () => {
-  it('says the scores are coming, or why not', () => {
-    expect(fetchAgainWords('Ninety Fathoms')).toBe('Fetching scores for Ninety Fathoms again. They show here within a minute.')
-    expect(fetchAgainWords('Ninety Fathoms', 'Review scores are off.')).toBe('Scores for Ninety Fathoms weren’t fetched again. Review scores are off.')
   })
 })

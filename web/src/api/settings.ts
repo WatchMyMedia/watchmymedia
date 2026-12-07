@@ -1,6 +1,6 @@
 import { useAuth } from '../authContext'
 import { withConfirm } from './withConfirm'
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import { mutationOptions, queryOptions, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from './client'
 import type { components } from './schema'
 
@@ -52,32 +52,37 @@ function useInvalidate(keys: string[]) {
   return () => keys.forEach((k) => void qc.invalidateQueries({ queryKey: [k] }))
 }
 
-/** The queries whose replies carry titles' review scores. */
-const TITLE_QUERIES = ['movie', 'show', 'browse', 'search', 'home', 'rows', 'collection', 'related', 'person', 'watchlists', 'items']
+export type SettingsChange = components['schemas']['UpdateSettingsInputBody']
 
-export function useUpdateSettings() {
- const auth = useAuth()
-  const inv = useInvalidate(['settings', 'health'])
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (body: components['schemas']['UpdateSettingsInputBody']) =>
+/**
+ * Saving settings, without React, so a page's save runs in a test as it does
+ * on the page: the PUT, asking for the password again where the server wants
+ * it, then the caches that follow it.
+ */
+export function settingsMutation(qc: QueryClient, refreshAuth: () => Promise<unknown> = async () => {}) {
+  return mutationOptions({
+    mutationFn: async (body: SettingsChange) =>
       withConfirm(async () => unwrap(await api.PUT('/api/settings', { body })), body.upload ? 'change the remote upload limit' : body.remoteAdmin === false ? 'turn off admin settings away from home' : 'change sign-in protection'),
     onSuccess: async (settings, body) => {
       qc.setQueryData(settingsQuery.queryKey, settings)
-      inv()
-      void qc.invalidateQueries({ queryKey: ['activity'] })
-      void qc.invalidateQueries({ queryKey: ['trickplay'] })
-      // Which sources Make a list offers follows the TMDB and MDBList keys saved here.
-      void qc.invalidateQueries({ queryKey: ['list-sources'] })
-      // Review scores follow the switch, the order and the key: pages and rows
-      // drawn before show the new ones when next opened, without fetching now.
+      // What reads settings is read again; which sources Make a list offers
+      // follows the TMDB and MDBList keys saved here.
+      for (const key of ['settings', 'health', 'activity', 'trickplay', 'list-sources']) void qc.invalidateQueries({ queryKey: [key] })
+      // Settings › Ratings' overview follows the switch, the order and the key.
+      // Pages and rows need nothing here: the server tells every client to read
+      // its screens again when what cards show changes.
       if (body.ratingsEnabled !== undefined || body.ratingsSources !== undefined || body.listsMdblistKey !== undefined) {
         void qc.invalidateQueries({ queryKey: ['rating-sources'] })
-        for (const key of TITLE_QUERIES) void qc.invalidateQueries({ queryKey: [key], refetchType: 'none' })
       }
-      if (body.remoteAdmin !== undefined) await auth.refresh()
+      if (body.remoteAdmin !== undefined) await refreshAuth()
     },
   })
+}
+
+export function useUpdateSettings() {
+  const auth = useAuth()
+  const qc = useQueryClient()
+  return useMutation(settingsMutation(qc, auth.refresh))
 }
 
 /** How far seek thumbnails have got: the Seek thumbnails card asks again while there is work. */
