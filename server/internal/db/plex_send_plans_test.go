@@ -39,7 +39,7 @@ func TestPlexSendQueriesUseIndexes(t *testing.T) {
 		"LeasePlexSends":                leasePlexSends,
 		"LeaseStalePlexSends":           leaseStalePlexSends,
 		"ReleasePlexSendLeases":         releasePlexSendLeases,
-		"MarkPlexSendsAttempted":        slice(markPlexSendsAttempted, "ids"),
+		"MarkPlexSendAttempted":         markPlexSendAttempted,
 		"GetPlexSendRow":                getPlexSendRow,
 		"HasWaitingPlexSend":            hasWaitingPlexSend,
 		"DeletePlexSend":                deletePlexSend,

@@ -738,6 +738,7 @@ type PlexSendQueue struct {
 	DueAt        string `json:"due_at"`
 	Attempts     int64  `json:"attempts"`
 	AttemptedAt  string `json:"attempted_at"`
+	AttemptViews string `json:"attempt_views"`
 	LeaseUntil   string `json:"lease_until"`
 	Status       string `json:"status"`
 	Outcome      string `json:"outcome"`

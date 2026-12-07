@@ -42,10 +42,15 @@ CREATE TABLE plex_send_queue (
     queued_at     TEXT NOT NULL,
     due_at        TEXT NOT NULL,
     attempts      INTEGER NOT NULL DEFAULT 0,
-    -- When a request for the row could first have reached Plex. A Plex
-    -- last viewed time at or after it means the mark arrived, so a send cut
-    -- off by a stop or a lost reply is not made twice.
+    -- When a mark for the row could first have reached Plex, and the view
+    -- count each Plex item had just before its last try, as
+    -- section:ratingKey=count, comma-separated (no count is 0). A send cut
+    -- off by a stop or a lost reply arrived when the item's last viewed
+    -- time is at or after attempted_at and its count is above the one
+    -- kept: a play started in Plex moves the time but not the count, so it
+    -- isn't taken for the mark. Such a send is not made twice.
     attempted_at  TEXT NOT NULL DEFAULT '',
+    attempt_views TEXT NOT NULL DEFAULT '',
     lease_until   TEXT NOT NULL DEFAULT '',
     status        TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'sending', 'done')),
     -- While waiting, why the last try didn't send ('' before any); once

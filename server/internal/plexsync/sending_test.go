@@ -191,6 +191,16 @@ func (s *sending) markedBy() map[string][]string {
 	return out
 }
 
+// attemptViews is the view counts kept on the user's one row.
+func (s *sending) attemptViews(user int64) string {
+	s.t.Helper()
+	var v string
+	if err := s.conn.QueryRowContext(s.t.Context(), `SELECT attempt_views FROM plex_send_queue WHERE user_id = ?`, user).Scan(&v); err != nil {
+		s.t.Fatal(err)
+	}
+	return v
+}
+
 func (s *sending) person(user int64) PlexSendingPerson {
 	s.t.Helper()
 	got, err := s.svc.Sending(s.t.Context(), s.c.ID)
@@ -296,12 +306,18 @@ func TestAHomeProfileWithAPINWaits(t *testing.T) {
 	}
 }
 
-// A mark goes only when Plex shows the item unwatched; a play goes
-// whatever Plex shows, since it is a viewing.
+// startedJSON is an item started in Plex and not finished, as Plex gives
+// it: a last viewed time and a position, and no view count.
+func startedJSON(key, title, tmdb string, at int64) string {
+	return fmt.Sprintf(`{"ratingKey":%q,"type":"movie","title":%q,"Guid":[{"id":"tmdb://%s"}],"viewOffset":60000,"lastViewedAt":%d}`, key, title, tmdb, at)
+}
+
+// A mark goes only when Plex shows the item watched, with a view count
+// above 0; a play goes whatever Plex shows, since it is a viewing. An item
+// only started in Plex is not watched there.
 func TestAMarkSkipsWhatPlexShowsWatchedAndAPlayDoesNot(t *testing.T) {
 	s := sendSetup(t)
-	// The third person's Copper has a last viewed time and no count.
-	s.f.SetItems(homeToken, "1", `{"ratingKey":"103","type":"movie","title":"Copper","Guid":[{"id":"tmdb://810003"}],"lastViewedAt":1700000000}`)
+	s.f.SetItems(homeToken, "1", startedJSON("103", "Copper", "810003", 1700000000))
 	s.mark(s.admin, watchstate.Movie, s.ids["dunes"])
 	s.mark(s.admin, watchstate.Movie, s.ids["harbor"])
 	s.play(s.viewer, watchstate.Movie, s.ids["dunes"])
@@ -309,8 +325,8 @@ func TestAMarkSkipsWhatPlexShowsWatchedAndAPlayDoesNot(t *testing.T) {
 	s.sendAt(3 * time.Minute)
 	s.wantRows(s.admin, sendRow{s.ids["dunes"], "done", OutcomeAlreadyWatched, ""}, sendRow{s.ids["harbor"], "done", OutcomeSent, "1:105"})
 	s.wantRows(s.viewer, sendRow{s.ids["dunes"], "done", OutcomeSent, "1:104"})
-	s.wantRows(s.third, sendRow{s.ids["copper"], "done", OutcomeAlreadyWatched, ""})
-	if got, want := s.markedBy(), map[string][]string{"owner": {"105"}, sharedToken: {"104"}}; fmt.Sprint(got) != fmt.Sprint(want) {
+	s.wantRows(s.third, sendRow{s.ids["copper"], "done", OutcomeSent, "1:103"})
+	if got, want := s.markedBy(), map[string][]string{"owner": {"105"}, sharedToken: {"104"}, homeToken: {"103"}}; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("marked %v", got)
 	}
 }
@@ -323,6 +339,9 @@ func TestALostReplyIsNotSentAgain(t *testing.T) {
 	s.mark(s.admin, watchstate.Movie, s.ids["beacon"])
 	s.sendAt(3 * time.Minute)
 	s.wantRows(s.admin, sendRow{s.ids["beacon"], "waiting", holdReach, ""})
+	if got := s.attemptViews(s.admin); got != "1:101=0" {
+		t.Fatalf("kept %q before the try", got)
+	}
 	s.f.Set(func(f *plextest.Fake) { f.ScrobbleLost = false })
 	s.sendAt(10 * time.Minute)
 	s.wantRows(s.admin, sendRow{s.ids["beacon"], "done", OutcomeSent, "1:101"})
@@ -365,6 +384,35 @@ func TestAServerStoppedMidSendDoesNotSendTwice(t *testing.T) {
 				t.Fatalf("views %d after %d marks", got, len(s.marks()))
 			}
 		})
+	}
+}
+
+// A play started in Plex after a try that never arrived moves the item's
+// last viewed time past the try but adds no view: the mark is sent.
+func TestAPlayStartedInPlexIsNotTakenForAMark(t *testing.T) {
+	s := sendSetup(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	s.f.Set(func(f *plextest.Fake) {
+		f.ScrobbleStatus = http.StatusServiceUnavailable
+		f.OnScrobble = func(string, string) { cancel() }
+	})
+	s.mark(s.admin, watchstate.Movie, s.ids["beacon"])
+	s.ahead.Store(int64(3 * time.Minute))
+	if err := s.svc.sendDue(ctx); err == nil {
+		t.Fatal("a stopped send finished")
+	}
+	s.wantRows(s.admin, sendRow{s.ids["beacon"], "sending", "", ""})
+	movies := plexMovies()
+	movies[0] = startedJSON("101", "Beacon", "810001", time.Now().Add(4*time.Minute).Unix())
+	s.f.SetItems("owner", "1", movies...)
+	s.f.Set(func(f *plextest.Fake) { f.ScrobbleStatus, f.OnScrobble = 0, nil })
+	if err := s.q.ReleasePlexSendLeases(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.sendAt(5 * time.Minute)
+	s.wantRows(s.admin, sendRow{s.ids["beacon"], "done", OutcomeSent, "1:101"})
+	if got := ownerViews(s.f, "101"); got != 1 || len(s.marks()) != 2 {
+		t.Fatalf("views %d after %d marks", got, len(s.marks()))
 	}
 }
 
@@ -454,6 +502,9 @@ func TestPlexDownForADayThenBack(t *testing.T) {
 	s.wantRows(s.admin, sendRow{s.ids["beacon"], "waiting", holdReach, ""})
 	if p := s.person(s.admin); p.Status != "retrying" || p.Waiting != 1 {
 		t.Fatalf("person %+v", p)
+	}
+	if got, err := s.svc.MySending(t.Context(), s.admin); err != nil || got.Status != "retrying" {
+		t.Fatalf("mine %+v, %v", got, err)
 	}
 	s.f.Set(func(f *plextest.Fake) { f.Down = 0 })
 	s.sendAt(31 * time.Hour)
@@ -617,6 +668,10 @@ func TestCheckingEarlierMarks(t *testing.T) {
 	s := sendSetup(t)
 	ctx := t.Context()
 	s.set(false, s.admin)
+	// Copper is only started in Plex: not watched there.
+	movies := plexMovies()
+	movies[1] = startedJSON("103", "Copper", "810003", 1700000000)
+	s.f.SetItems("owner", "1", movies...)
 	for _, name := range []string{"beacon", "copper", "dunes"} {
 		s.mark(s.admin, watchstate.Movie, s.ids[name])
 	}
@@ -757,5 +812,106 @@ func TestSendingIsPaced(t *testing.T) {
 		if gap := at[i].Sub(at[i-1]); gap < 75*time.Millisecond {
 			t.Fatalf("marks %s apart", gap)
 		}
+	}
+}
+
+// Each person sees why their marks wait: a connection that needs an admin,
+// a profile with a PIN, access Plex refused, or Plex out of reach.
+func TestThePersonSeesWhyTheirMarksWait(t *testing.T) {
+	s := sendSetup(t)
+	mine := func(user int64) MyPlexSending {
+		t.Helper()
+		got, err := s.svc.MySending(t.Context(), user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := mine(s.viewer).Status; got != "ready" {
+		t.Fatalf("status %s before anything waits", got)
+	}
+	s.f.Set(func(f *plextest.Fake) {
+		f.HomeXML = strings.Replace(f.HomeXML, `<User id="706" title="Fictional Kid" username="" email="" restricted="1"/>`,
+			`<User id="706" title="Fictional Kid" username="" email="" protected="1" restricted="1"/>`, 1)
+		f.SharesXML = `<MediaContainer></MediaContainer>`
+	})
+	s.mark(s.viewer, watchstate.Movie, s.ids["beacon"])
+	s.mark(s.third, watchstate.Movie, s.ids["beacon"])
+	s.sendAt(3 * time.Minute)
+	if got := mine(s.viewer); got.Status != "access_refused" || got.Waiting != 1 {
+		t.Fatalf("viewer %+v", got)
+	}
+	if got := mine(s.third).Status; got != "needs_pin" {
+		t.Fatalf("third %s", got)
+	}
+	// The connection needing an admin to reconnect it holds everyone's.
+	if _, err := s.conn.ExecContext(t.Context(), `UPDATE plex_connections SET credential_ref = NULL WHERE id = ?`, s.c.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.mark(s.admin, watchstate.Movie, s.ids["copper"])
+	s.sendAt(10 * time.Minute)
+	if got := mine(s.admin).Status; got != "on_hold" {
+		t.Fatalf("admin %s", got)
+	}
+	if p := s.person(s.admin); p.Status != "on_hold" {
+		t.Fatalf("person %+v", p)
+	}
+	if got := mine(s.admin); got.Waiting != 1 || len(s.marks()) != 0 {
+		t.Fatalf("admin %+v after %d marks", got, len(s.marks()))
+	}
+	// Someone not linked has nothing to show.
+	if got := mine(s.who.UserID + 100); got.Available || got.Status != "ready" {
+		t.Fatalf("not linked %+v", got)
+	}
+}
+
+// The person's own page names the Plex server and the admin who turned
+// sending on; saving the switches again without changing one keeps it.
+func TestThePersonSeesWhoTurnedSendingOn(t *testing.T) {
+	s := sendSetup(t)
+	ctx := t.Context()
+	other, err := s.q.CreateUser(ctx, db.CreateUserParams{Name: "Fictional Admin Two", PasswordHash: "x", IsAdmin: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := func() MyPlexSending {
+		t.Helper()
+		got, err := s.svc.MySending(ctx, s.viewer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := mine(); got.Server != "Fictional Server" || got.TurnedOnBy != "admin" {
+		t.Fatalf("mine %+v", got)
+	}
+	setAs := func(who int64, on bool) {
+		t.Helper()
+		cur, err := s.svc.Sending(ctx, s.c.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.svc.SetSending(ctx, s.c.ID, Requester{UserID: who, Session: "session-b"}, PlexSendingUpdate{Generation: cur.Generation,
+			People: []PlexSendingSwitch{{UserID: s.viewer, Enabled: on}, {UserID: s.third, Enabled: true}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setAs(other.ID, true)
+	if got := mine().TurnedOnBy; got != "admin" {
+		t.Fatalf("saved unchanged, turned on by %q", got)
+	}
+	setAs(other.ID, false)
+	if got := mine(); got.Available || got.Server != "" || got.TurnedOnBy != "" {
+		t.Fatalf("off %+v", got)
+	}
+	setAs(other.ID, true)
+	if got := mine().TurnedOnBy; got != "Fictional Admin Two" {
+		t.Fatalf("turned on again by %q", got)
+	}
+	if err := s.q.DeleteUser(ctx, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := mine(); !got.Available || got.TurnedOnBy != "" {
+		t.Fatalf("after the admin's account went %+v", got)
 	}
 }
