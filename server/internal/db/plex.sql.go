@@ -359,7 +359,7 @@ func (q *Queries) ListPlexLibraryLinks(ctx context.Context, connectionID int64) 
 }
 
 const listPlexUserLinks = `-- name: ListPlexUserLinks :many
-SELECT connection_id, plex_user_id, kind, pms_account_id, user_id, created_at FROM plex_user_links WHERE connection_id = ? ORDER BY plex_user_id
+SELECT connection_id, plex_user_id, kind, pms_account_id, user_id, created_at, send_watched, send_set_by, send_set_at FROM plex_user_links WHERE connection_id = ? ORDER BY plex_user_id
 `
 
 func (q *Queries) ListPlexUserLinks(ctx context.Context, connectionID int64) ([]PlexUserLink, error) {
@@ -378,6 +378,9 @@ func (q *Queries) ListPlexUserLinks(ctx context.Context, connectionID int64) ([]
 			&i.PmsAccountID,
 			&i.UserID,
 			&i.CreatedAt,
+			&i.SendWatched,
+			&i.SendSetBy,
+			&i.SendSetAt,
 		); err != nil {
 			return nil, err
 		}

@@ -11172,6 +11172,21 @@ extension Components {
                 case deletedIds
             }
         }
+        /// - Remark: Generated from `#/components/schemas/PlexSendingChanged`.
+        public struct PlexSendingChanged: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PlexSendingChanged/connectionId`.
+            public var connectionId: Swift.Int64
+            /// Creates a new `PlexSendingChanged`.
+            ///
+            /// - Parameters:
+            ///   - connectionId:
+            public init(connectionId: Swift.Int64) {
+                self.connectionId = connectionId
+            }
+            public enum CodingKeys: String, CodingKey {
+                case connectionId
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/Preferences`.
         public struct Preferences: Codable, Hashable, Sendable {
             /// The person's audio languages: a play that names no audioIndex starts on the best track in the first of them the file has (API level 21).

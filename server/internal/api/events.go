@@ -75,6 +75,9 @@ func registerEvents(h huma.API, deps Deps) {
 		"watch.changed":        WatchChanged{},
 		"plex.changed":         plexsync.PlexChanged{},
 		"plex.history.changed": plexsync.PlexHistoryChanged{},
+		// Sending watched marks to Plex changed: to admins, and to the
+		// person whose sending it is.
+		"plex.sending.changed": plexsync.PlexSendingChanged{},
 		// A request changed: to the person who asked and to admins. A
 		// problem was reported or resolved: to admins.
 		"requests.changed": integrations.RequestsChanged{},
