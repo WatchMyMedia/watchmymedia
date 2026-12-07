@@ -5,6 +5,190 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 2.9.0
+
+Live TV keeps the channel playing while you look for another. The guide opens with the channel
+still playing in it, Up and Down open On now rather than stepping through channels, and Last
+channel goes back to the one before. A change names the new channel at once and, when the server
+has a tuner free, keeps the old one playing until the new one is ready. Each row of titles can
+be drawn as posters or wide cards, chosen by each person and by admins for the household, and
+Home's headings lead with Movies or TV Shows. This release changes the server, the web app and
+every app, but not the Cast receiver.
+
+- This release doesn't change the server's database, so going back to 2.8.0 needs no backup.
+
+**Live TV that keeps playing**
+
+- A channel now belongs to Live TV rather than to its full picture. Opening the guide keeps it
+  playing, small, in the guide; going back to the full picture doesn't tune again; and leaving
+  Live TV stops it and frees its tuner.
+- Nothing steps through channels any more. Up and Down, and the remote's channel keys, open On
+  now (Channels on iPhone, iPad and Apple TV) on the channel before or after the one playing,
+  and nothing tunes until you pick one.
+- **Last channel** is the channel you watched before this one. It comes first in On now, and is
+  kept on each device for each server and person.
+- A change shows the new channel's banner at once, with Tuning, over the old picture, dimmed
+  under "Still showing 4.1 …". Stay on 4.1, or Back (Esc in the web app), keeps the old channel.
+  A change that fails offers Back to the old channel first, then On now and Try again.
+- With a 2.9.0 server a change is one request, and when a tuner and a conversion are free the
+  server starts the new channel while the old one plays on. The old one ends as soon as the
+  player reads the new one, or 30 seconds after the new one starts if it never does, so for
+  those seconds the change holds two tuners. With nothing free, the old channel ends first and
+  its last picture stays on screen while the new one tunes, as with an older server. A recording
+  that starts during a change takes the tuner of the channel being tuned, not the one you're
+  watching.
+- In the web app, the guide plays the channel in its side panel, with what's on and "Plays until
+  you leave Live TV", or in a corner where the panel sits under the listings. Full picture or
+  Esc goes back to it, and the browser's Back and Forward move between the guide and the picture
+  without tuning. Over the picture, O opens On now, ↑ and ↓ open it on the channel before or
+  after, L goes to Last channel, G opens the guide and a digit opens Go to channel; a strip over
+  the picture names the keys. At phone width the picture stays at the top with On now and Guide
+  as tabs under it, and a channel picked in either changes the picture in place.
+- On Android TV, with the controls hidden, ▲ and CH− open On now on the channel before the one
+  playing and ▼ and CH+ on the one after, and ▶ or the Guide key opens the guide over the
+  picture, which shrinks into its corner and keeps playing. The remote's last-channel key goes
+  to Last channel. Back from the full picture goes to the Live TV guide with the channel
+  playing, and Back again leaves Live TV and stops it. The Ch− and Ch+ buttons are gone; a
+  channel cast to the TV still steps as before.
+- On an Android phone held upright, the picture stays at the top with an On now / Guide switch
+  under it, and a channel picked in either changes the picture in place. On its side, the full
+  picture has On now, Guide, Last channel and Quality along the bottom, and Guide shrinks the
+  picture to the top left beside the grid. On a tablet, the Live TV guide's panel leads with the
+  channel playing, with Pause and Full screen, and Back from the full picture returns to it. The
+  channel stops when the app goes to the background, unless it goes into picture in picture,
+  which keeps Play and Pause and has no channel buttons.
+- On iPad, an open iPhone Duo and Apple TV, leaving a full picture opened from the Live TV tab
+  goes to the tab's guide with the channel playing small: at the head of the iPad's panel, and
+  beside the Apple TV guide's details. The guide lands on what that channel shows now, marked
+  Watching, and Full screen (Select on that programme on Apple TV) goes back without tuning
+  again. The channel stops when something else plays, when another tab is chosen (after 2
+  seconds on Apple TV, as focus passes the tabs on its way), or when a full picture opened from
+  Home, Search or a reminder closes.
+- On iPhone held upright, a Channels / Guide switch sits under the picture, and Watch changes
+  the picture where it is. On its side, Guide draws the picture small at the top left. The bar
+  has Last, Channels, Guide and Quality; Ch− and Ch+ are gone, and closing the player still
+  stops the channel. On an iPad with a keyboard, ↑ and ↓ open Channels near the channel playing
+  rather than changing channel.
+- On Apple TV, Channels starts with Last channel, Go to channel and Guide tiles beside the row
+  of channels, Guide opens the guide over the picture with the picture small at the top right,
+  and Page Up and Page Down, the channel keys, open Channels on the channel before or after. The
+  transport bar keeps only Record. Back closes the guide over the picture first, then stays on
+  the old channel during a change, then goes to the Live TV guide with the channel playing.
+- On Samsung and LG TVs, the guide plays the channel in its top-right corner, labelled with the
+  channel and what's on, with its row marked as playing, and OK on that programme goes full
+  screen without tuning again. Right or the Guide key opens the guide over the picture; Back, or
+  OK on the programme playing, returns to the picture, and OK on another channel changes to it.
+  Back from the full picture to the guide keeps the channel playing, and Back again leaves Live
+  TV and stops it, as the guide says. Opening Recordings or Reminders, or going Home, stops it
+  too.
+- On Samsung and LG TVs, Up and Down, and CH up and down on a Samsung remote, open On now on the
+  channel before or after; Left opens it on Last channel, and PRE-CH changes straight to it. The
+  Live TV guide opens on Last channel when nothing is playing.
+
+**Posters or wide cards**
+
+- Recently added, Recently released, lists and watchlists can each be drawn as posters or as
+  wide cards. Each person chooses for themselves in the row editor: Edit rows in the web app,
+  Edit Home or a library's Edit rows on Android phones and tablets, and Home rows on iPhone and
+  iPad. On Android TV, Apple TV, and Samsung and LG TVs, a row in Settings › Home rows offers
+  Show as wide cards or Show as posters, which saves at once. Admins choose for everyone under
+  Settings › Lists › Default rows.
+- The choice is kept on the server, so it's the same on every device. A row is drawn as you
+  chose, else as the household's default, else as before: Recently released wide and the rest as
+  posters. Lists and watchlists, which were always posters, can be wide too. Choosing the
+  default stores no choice of your own, so the row follows a later change to the household's.
+  Reset to default puts the formats back with the order, and the line under each row in the
+  editors names its format ("Built in · Wide cards").
+- A wide card's line is what the same title's poster says in that row, so in Recently added it
+  says when the title arrived. Only Recently released puts the release date on the picture. On
+  the TVs and tablets, the line above a focused title's details follows the row as well:
+  "Released …" only in Recently released, "#3 on the list" in a list.
+- A title with no backdrop on a wide card shows its whole poster at the left, over a darkened,
+  blurred copy of itself, rather than the poster cut to fit. A title with no picture keeps the
+  placeholder.
+
+**Home's headings**
+
+- Home's rows lead with what they hold, in bold, with the row's category smaller beside it:
+  **Movies** Recently added, **TV Shows** Recently aired, **TV Shows** New from shows you
+  follow. Continue watching, Live TV and lists keep their names, and a library's own rows keep
+  one part ("Recently added") under the page's heading.
+- The server sends these headings, so every app shows them once its server is 2.9.0, older apps
+  included.
+
+**Fixes**
+
+- A Live TV channel could stop, in any app, with "Live TV access changed" when the player
+  dropped a request while the server was checking that the person may still watch: a request
+  the player gave up on, a page left, or a second pick while a channel loaded. The server took
+  the cut-short check for a refusal. Now only a definite answer ends a channel: signed out, Live
+  TV no longer allowed for the household or the person, the tuner turned off, removed or
+  replaced, or the channel turned off or protected. A check that can't be read leaves the
+  channel playing, and the player asks again.
+- On Android TV, a change of channel went black for about half a second before the new channel
+  played; it was seen on a Google TV Streamer running 2.8.0. The last picture now stays until
+  the new channel's first frame replaces it, and Automatic's change of quality, which loads the
+  same way, keeps its picture too.
+- Saving an MDBList key under Settings › Lists showed Key refused although MDBList had just
+  accepted it, and Make a list left MDBList out for a while after. Make a list now offers
+  MDBList as soon as the key is saved, and Key refused shows when MDBList turns the key down;
+  before, a key MDBList had stopped taking still read Key saved while its lists failed. A list
+  MDBList won't share with the key says so: "MDBList won't share this list with the server's
+  key; it may be private". The server forgets a refusal when MDBList takes the key again,
+  another key is saved, or the server restarts.
+
+**Known**
+
+- On Samsung TVs, a channel takes several seconds longer to start than on Android TV, because
+  the TV's player fills its own buffer before it plays. The picture then runs far enough behind
+  that its badge reads Behind live. This isn't new in 2.9.0.
+- On Samsung and LG TVs, a long programme title in the guide can run past its cell rather than
+  ending in "…". On Android TV, the guide's line for the time now is drawn over programme
+  titles. Neither is new.
+- Samsung and LG TVs play one stream at a time, so during a change the old channel stops as the
+  new channel's stream opens, rather than when its picture arrives.
+- Without guide listings, the Samsung and LG TV app and the iPhone, iPad and Apple TV apps have
+  no guide to keep a channel in, so leaving the full picture stops it, as before.
+- On Samsung and LG TVs, Are you still watching? closes the guide over the picture until it's
+  answered.
+- With a server before 2.9.0, a channel picked in the Android tablet's guide is black until it
+  plays, rather than showing the old picture.
+- On Android before 12, the copy behind a poster on a wide card is soft rather than blurred.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app, the Windows
+  app and the Android app are 2.9.0. The Mac and Windows apps of 2.8.0 offer the update under
+  Check for updates. The iPhone, iPad and Apple TV apps are 2.9.0 once the App Store approves
+  them, and the Samsung and LG TV apps' 2.9.0 follows their earlier versions through Samsung's
+  and LG's reviews. The Cast receiver has no changes in this release.
+- In the apps, keeping a channel across the guide, On now, Last channel and the old picture
+  during a change need the app's 2.9.0, with any server it already works with. The old channel
+  playing on while the next one tunes needs a 2.9.0 server too (API level 42). Apps before 2.9.0
+  change channel on a 2.9.0 server as they did, stopping the old channel before starting the new
+  one.
+- Choosing a row's format needs a 2.9.0 server (API level 41), in its web app or a 2.9.0 app.
+  Apps before 2.9.0 draw each row in the format chosen elsewhere and show Home's new headings,
+  but offer no choice, and saving rows in them keeps the formats. In them a row made wide shows
+  release dates, as Recently released does, and on the TVs and tablets the line above a focused
+  title names its row as Movies or TV Shows rather than Recently added.
+- Tested on 2026-12-06 against a test server built from main, with made-up titles and a
+  two-tuner HDHomeRun. On a Samsung QN90D: row formats, the channel in the guide's corner, full
+  screen without tuning again, the guide over the picture, On now and Last channel, the
+  previous-channel key, Go to channel, a change keeping the old channel on until the new one
+  played, a failed change's choices, and Back twice stopping the channel and freeing its tuner.
+  On a Google TV Streamer: row formats, the guide's picture, On now and Last channel, the guide
+  over the picture, typing a channel's number, a failed change's choices, Back twice, and a
+  change with no black frame, the old channel moving under Still showing for about 9 seconds
+  until the new one's picture. A change took about 9 seconds on the tuner, most of it the server
+  waiting for the new channel's video before it says the channel is playing.
+- The LG TV app hasn't been tried on a TV. The iPhone, iPad and Apple TV apps were tried in
+  simulators and the Android phone and tablet apps on emulators, against test servers with
+  made-up channels, not on devices or with a real tuner. The web app was tried in Chromium
+  browsers against test servers with made-up titles and two made-up tuners, not in Safari or
+  Firefox, and not with Cast, AirPlay or picture in picture while the channel plays in the guide.
+  A poster on its blurred copy was seen with made-up pictures, not TMDB's.
+
 ## 2.8.0
 
 Continue watching offers the next episode of each show you're watching: finish Season 3,
