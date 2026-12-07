@@ -5,9 +5,10 @@
 export type SettingsGroup = 'you' | 'server'
 
 export type SettingsTab =
-  | 'playback' | 'subtitles' | 'notifications' | 'account' | 'requests' | 'plex-sending' | 'about'
+  | 'playback' | 'subtitles' | 'notifications' | 'account' | 'requests' | 'about'
   | 'general' | 'inbox' | 'libraries' | 'lists' | 'live-tv' | 'users'
   | 'integrations' | 'plex' | 'history' | 'transcoding' | 'security' | 'backups'
+  | 'plex-sending'
 
 /** hub: the tab's page; item: one thing's page under it, with the sidebar;
  * flow: a focused task with Exit, which leaves the sidebar. */
