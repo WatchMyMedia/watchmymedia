@@ -9,6 +9,7 @@ import {
   myBanner,
   myLede,
   mySavedLine,
+  myWaitingLine,
   nobodyCanSend,
   notSentLine,
   sendCheckMessage,
@@ -268,7 +269,7 @@ describe('the banners', () => {
 })
 
 describe('You › Plex', () => {
-  const mine = (m: Partial<MySending> = {}): MySending => ({ available: true, on: true, sending: true, waiting: 0, lastWeek: counts(), recent: [], ...m })
+  const mine = (m: Partial<MySending> = {}): MySending => ({ available: true, on: true, sending: true, server: '', turnedOnBy: '', status: 'ready', waiting: 0, lastWeek: counts(), recent: [], ...m })
 
   it('says who turned it on, and that the person has the last word', () => {
     expect(myLede(mine({ server: 'Maple House', turnedOnBy: 'Robin' }), { name: 'Alex' })).toBe(
@@ -285,12 +286,27 @@ describe('You › Plex', () => {
   })
 
   it('says what is on hold and who can fix it', () => {
-    expect(myBanner(mine({ status: 'on_hold', waiting: 3, server: 'Maple House' }))?.title).toBe('On hold: Maple House needs an admin to reconnect it')
+    expect(myBanner(mine({ status: 'on_hold', waiting: 3, server: 'Maple House' }))).toMatchObject({
+      title: 'On hold: Maple House needs an admin to reconnect it',
+      body: '3 of your marks are waiting, and go once it’s reconnected. They wait up to 7 days. Nothing is lost here.',
+    })
     expect(myBanner(mine({ status: 'access_refused' }))?.title).toBe('Plex refused your access')
     expect(myBanner(mine({ lastWeek: counts({ couldntSend: 2 }), server: 'Maple House' }))).toMatchObject({
       title: '2 of your marks couldn’t be sent',
       body: 'Maple House didn’t take them for 7 days. They’re still watched here. An admin can send them again from Settings › Plex.',
     })
+    expect(myBanner(mine({ status: 'needs_pin', waiting: 1 }))).toMatchObject({
+      title: 'Your Plex profile has a PIN now',
+      body: 'Nothing can be sent for a profile with a PIN. 1 of your marks is waiting, and goes once the PIN is removed in Plex. It waits up to 7 days.',
+    })
     expect(myBanner(mine({ on: false, sending: false, status: 'on_hold' }))).toBeNull()
+  })
+
+  it('says when waiting marks go, or why they haven’t', () => {
+    expect(myWaitingLine(mine(), 'Maple House')).toBeUndefined()
+    expect(myWaitingLine(mine({ waiting: 1 }), 'Maple House')).toBe('It goes in about 2 minutes.')
+    expect(myWaitingLine(mine({ waiting: 4 }), 'Maple House')).toBe('They go over the next few minutes.')
+    expect(myWaitingLine(mine({ waiting: 4, status: 'retrying' }), 'Maple House')).toBe('Maple House didn’t answer the last try. They go when it does, and wait up to 7 days.')
+    expect(myWaitingLine(mine({ waiting: 4, status: 'on_hold' }), 'Maple House')).toBeUndefined()
   })
 })

@@ -524,12 +524,12 @@ export const verb = (names: string[], one: string, many: string) => (names.lengt
 // ---------------------------------------------------------------------------
 // You › Plex: the person's own switch.
 
-/** The person's own view. `server`, `turnedOnBy` and `status` are read when the server sends them. */
-export type MySending = components['schemas']['MyPlexSending'] & { server?: string; turnedOnBy?: string; status?: Person['status'] }
+/** The person's own view. `server` and `turnedOnBy` are empty when the server doesn't know them. */
+export type MySending = components['schemas']['MyPlexSending']
 
 /** Why this page is here, and who has the last word. */
 export function myLede(mine: MySending, me: { name?: string; isAdmin?: boolean }) {
-  const server = mine.server ?? 'Plex'
+  const server = mine.server || 'Plex'
   const where = mine.server ? `${mine.server}, the Plex server this one reads from` : 'the Plex server this one reads from'
   if (mine.turnedOnBy && mine.turnedOnBy === me.name) return `You turned on sending what you watch to ${server}. You can turn it off here.`
   if (mine.turnedOnBy) return `${mine.turnedOnBy}, an admin here, turned on sending what you watch to ${where}. You have the last word.`
@@ -543,22 +543,39 @@ export function mySavedLine(on: boolean, waiting: number, server = 'Plex') {
   return `Nothing you watch here is sent now. ${waiting ? `${count(waiting, 'mark')} that ${waiting === 1 ? 'was' : 'were'} waiting ${waiting === 1 ? 'was' : 'were'} dropped. ` : ''}What was already sent stays on Plex.`
 }
 
+/** Under the person's waiting count: when it goes, or, when the banner doesn't say, why it hasn't. */
+export function myWaitingLine(mine: MySending, server: string) {
+  if (!mine.waiting) return undefined
+  const one = mine.waiting === 1
+  if (mine.status === 'retrying') return `${server} didn’t answer the last try. ${one ? 'It goes when it does, and waits' : 'They go when it does, and wait'} up to 7 days.`
+  if (mine.status !== 'ready') return undefined
+  return one ? 'It goes in about 2 minutes.' : 'They go over the next few minutes.'
+}
+
 /** What a member can't fix themselves, above the switch: one at a time. */
 export function myBanner(mine: MySending): PlexMessage | null {
   if (!mine.sending) return null
-  const server = mine.server ?? 'Plex'
+  const server = mine.server || 'Plex'
   const yours = (n: number) => `${n.toLocaleString()} of your ${n === 1 ? 'marks is' : 'marks are'}`
+  const goes = (n: number) => (n === 1 ? 'goes' : 'go')
+  const waits = (n: number) => (n === 1 ? 'It waits' : 'They wait')
   if (mine.status === 'on_hold')
     return {
       tone: 'warn',
       title: `On hold: ${server} needs an admin to reconnect it`,
-      body: `${mine.waiting ? `${yours(mine.waiting)} waiting and go once it’s reconnected. They wait up to 7 days. ` : ''}Nothing is lost here.`,
+      body: `${mine.waiting ? `${yours(mine.waiting)} waiting, and ${goes(mine.waiting)} once it’s reconnected. ${waits(mine.waiting)} up to 7 days. ` : ''}Nothing is lost here.`,
     }
   if (mine.status === 'access_refused')
     return {
       tone: 'warn',
       title: 'Plex refused your access',
       body: `${server} may no longer be shared with your Plex account. ${mine.waiting ? `${count(mine.waiting, 'mark')} ${mine.waiting === 1 ? 'is' : 'are'} waiting. ` : ''}Ask an admin to check, then reconnect.`,
+    }
+  if (mine.status === 'needs_pin')
+    return {
+      tone: 'warn',
+      title: 'Your Plex profile has a PIN now',
+      body: `Nothing can be sent for a profile with a PIN. ${mine.waiting ? `${yours(mine.waiting)} waiting, and ${goes(mine.waiting)} once the PIN is removed in Plex. ${waits(mine.waiting)} up to 7 days.` : 'Remove the PIN in Plex for sending to start again.'}`,
     }
   const couldnt = mine.lastWeek.couldntSend
   if (couldnt)

@@ -4,10 +4,10 @@ import { myPlexSendingQuery, useSaveMyPlexSending } from '../../api/plexSending'
 import { useAuth } from '../../authContext'
 import { Button, Card, HubPage, ItemRow, LoadingRows, Message, SaveNote, Section, Switch } from '../../components/settings/Frame'
 import { useGo, useInstantSave } from '../../components/settings/hooks'
-import { myBanner, myLede, mySavedLine, outcomeWords, sendTitle, type MySending } from '../../lib/plexSending'
+import { myBanner, myLede, mySavedLine, myWaitingLine, outcomeWords, sendTitle, type MySending } from '../../lib/plexSending'
 import { settingsCrumbs, settingsHref } from '../../lib/settingsRoutes'
 import { ListCard } from './plex/parts'
-import { useClock } from './plex/state'
+import { plexHref, useClock } from './plex/state'
 
 /**
  * Settings › You › Plex: the person's own switch for sending what they
@@ -32,22 +32,26 @@ export function MyPlexSettings() {
         </Message>
       </HubPage>
     )
-  const mine = query.data as MySending | null
+  const mine = query.data
   if (!mine?.available) return <NotForYou />
   return <MySending mine={mine} />
 }
 
 function NotForYou() {
   const go = useGo()
+  const admin = !!useAuth().user?.isAdmin
   return (
     <HubPage crumbs={settingsCrumbs('plex-sending')} title="Plex">
       <Card padded>
         <h3 className="font-semibold">Sending to Plex isn’t on for you</h3>
         <p className="mt-1 text-sm text-neutral-400">
-          An admin turns it on for people linked to a Plex account or profile. Nothing you watch here is sent to Plex. If you’d like it, ask an admin.
+          An admin turns it on for people linked to a Plex account or profile. Nothing you watch here is sent to Plex.{' '}
+          {admin ? 'You can turn it on for yourself under Send to Plex in Settings › Plex.' : 'If you’d like it, ask an admin.'}
         </p>
         <div className="mt-3">
-          <Button onClick={() => go(settingsHref('playback'))}>Go to Playback</Button>
+          {admin
+            ? <Button onClick={() => go(`${plexHref()}#send-to-plex`)}>Go to Send to Plex</Button>
+            : <Button onClick={() => go(settingsHref('playback'))}>Go to Playback</Button>}
         </div>
       </Card>
     </HubPage>
@@ -62,11 +66,11 @@ function MySending({ mine }: { mine: MySending }) {
   // The switch moves as soon as it is pressed, and back if the save is refused.
   const [want, setWant] = useState<boolean | null>(null)
   const on = want ?? mine.on
-  const server = mine.server ?? 'Plex'
+  const server = mine.server || 'Plex'
   const toggle = (value: boolean) => {
     const waiting = mine.waiting
     setWant(value)
-    void note.run(() => save.mutateAsync(value), mySavedLine(value, waiting, mine.server)).then(() => setWant(null))
+    void note.run(() => save.mutateAsync(value), mySavedLine(value, waiting, server)).then(() => setWant(null))
   }
   const banner = myBanner(mine)
   const week = mine.lastWeek
@@ -131,8 +135,8 @@ function MySending({ mine }: { mine: MySending }) {
             ) : (
               <>
                 <ItemRow
-                  title={[`${week.sent.toLocaleString()} sent`, mine.waiting > 0 && `${mine.waiting.toLocaleString()} waiting`].filter(Boolean).join(' · ')}
-                  detail={mine.waiting ? (mine.waiting === 1 ? 'It goes in about 2 minutes.' : 'They go over the next few minutes.') : undefined}
+                  title={[(week.sent > 0 || !mine.waiting) && `${week.sent.toLocaleString()} sent`, mine.waiting > 0 && `${mine.waiting.toLocaleString()} waiting`].filter(Boolean).join(' · ')}
+                  detail={myWaitingLine(mine, server)}
                 />
                 {mine.recent.map((e) => (
                   <ItemRow key={`${e.itemType}-${e.itemId}-${e.at}`} title={sendTitle(e)} detail={outcomeWords(e, server, now)} />
