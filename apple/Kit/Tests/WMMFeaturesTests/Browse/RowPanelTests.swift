@@ -54,6 +54,26 @@ import WMMModel
         #expect(released.screenName == "Recently released · Movies")
     }
 
+    /// The lead review score takes the star's place after the tags, and
+    /// VoiceOver hears it worded by the server; a card without one keeps the star.
+    @Test func aCardsLeadScoreTakesTheStarsPlace() throws {
+        let items = home.recentlyAddedMovies.map(FakeRatings.withLead)
+        let row = ScreenRow(id: "recentlyAddedMovies", style: .poster, title: "Recently added · Movies", items: items)
+        let panel = try #require(RowPanel.panel(for: row, card: nil, today: testToday))
+        #expect(panel.lead?.label == "RT")
+        #expect(panel.lead?.display == "92%")
+        #expect(panel.score == nil)
+        #expect(panel.tags == ["4K", "HDR"])
+        #expect(panel.accessibilityLabel.contains("Thriller, 4K, HDR, Rotten Tomatoes, 92 percent. "))
+
+        let released = ScreenRow(id: "recentlyReleased", style: .wide, title: "Recently released · Movies", items: home.recentlyReleased.map(FakeRatings.withLead))
+        #expect(try #require(RowPanel.panel(for: released, card: nil, today: testToday)).lead?.label == "IMDb")
+
+        let none = try #require(RowPanel.panel(for: row, card: items[1].cardID, today: testToday))
+        #expect(none.lead == nil)
+        #expect(none.score != nil, "no review scores: TMDB's star, as today")
+    }
+
     @Test func anEpisodeCardSaysNewAndWhenItAired() throws {
         let row = ScreenRow(id: "recentlyAired", style: .episode, title: "Recently aired · Episodes", episodes: home.recentlyAired)
         let panel = try #require(RowPanel.panel(for: row, card: nil, today: testToday))

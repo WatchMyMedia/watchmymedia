@@ -26,6 +26,9 @@ import WMMPlayback
 /// `-fakesRowFormats` puts it at API level 41: each row of titles shows
 /// posters or wide cards as chosen in Edit rows, and Home's titles lead with
 /// what the row holds ("Movies · Recently added").
+/// `-fakesRatings` gives some titles review scores as a server with ratings
+/// on sends them (API level 43, ``FakeRatings``): a line of them under a
+/// movie's or show's facts, and the lead score on iPad Home's panels.
 /// `-fakesMissingBackdrops <n>` takes the backdrop from the nth card (3 by
 /// default) of each row of titles, leaving a poster drawn in code, and every
 /// picture from the card two after it.

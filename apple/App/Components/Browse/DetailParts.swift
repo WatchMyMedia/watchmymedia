@@ -166,6 +166,20 @@ struct DetailTitle: View {
     }
 }
 
+/// A movie's or show's review scores on a line of their own under its
+/// facts, at the facts' size and colour; nothing without them, where the
+/// facts end with TMDB's star.
+struct PageScoresLine: View {
+    let line: ScoresLine?
+    var size: CGFloat = 13
+
+    var body: some View {
+        if let line {
+            ScoresLineView(line).scaledFont(size).foregroundStyle(Palette.textSecondary)
+        }
+    }
+}
+
 /// An overview: two lines (or `lines`), the rest on tap.
 struct OverviewText: View {
     let text: String

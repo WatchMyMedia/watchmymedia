@@ -53,8 +53,10 @@ public struct RowPanel: Hashable, Sendable {
     public var facts: [String]
     /// "4K", "HDR": outlined tags after the facts.
     public var tags: [String]
-    /// TMDB's score, after the tags with its star; nil when the item has none.
+    /// TMDB's score, after the tags with its star; nil when the item has none, or has a ``lead``.
     public var score: Score?
+    /// "RT 92%": the title's lead review score, in ``score``'s place, the first its page's line shows.
+    public var lead: ReviewScore?
     /// Two lines on screen; may be empty.
     public var overview: String
     /// The 16:9 picture's library path (backdrop or still), for `imageURL(_:size:)`.
@@ -70,12 +72,13 @@ public struct RowPanel: Hashable, Sendable {
     /// The iPad's buttons, the main one first; empty for a card with nowhere to go.
     public var buttons: [Button]
 
-    public init(kicker: String, title: String, facts: [String], tags: [String] = [], score: Score? = nil, overview: String = "", picturePath: String? = nil, pictureURL: URL? = nil, seed: String, opens: String, buttons: [Button]) {
+    public init(kicker: String, title: String, facts: [String], tags: [String] = [], score: Score? = nil, lead: ReviewScore? = nil, overview: String = "", picturePath: String? = nil, pictureURL: URL? = nil, seed: String, opens: String, buttons: [Button]) {
         self.kicker = kicker
         self.title = title
         self.facts = facts
         self.tags = tags
         self.score = score
+        self.lead = lead
         self.overview = overview
         self.picturePath = picturePath
         self.pictureURL = pictureURL
@@ -94,9 +97,9 @@ public struct RowPanel: Hashable, Sendable {
         return [opens, along, "Down for the next row"].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// What VoiceOver says for the panel: the kicker, title, facts, tags and overview, in that order.
+    /// What VoiceOver says for the panel: the kicker, title, facts, tags, score and overview, in that order.
     public var accessibilityLabel: String {
-        [kicker, title, (facts + tags + [score?.spoken].compactMap { $0 }).joined(separator: ", "), overview].filter { !$0.isEmpty }.joined(separator: ". ")
+        [kicker, title, (facts + tags + [lead?.spoken ?? score?.spoken].compactMap { $0 }).joined(separator: ", "), overview].filter { !$0.isEmpty }.joined(separator: ". ")
     }
 
     /// The main button's action: what Select does on TV and the picture does on iPad.
@@ -157,7 +160,7 @@ extension RowPanel {
         self.init(
             kicker: kicker, title: item.title, facts: facts,
             tags: item.kind == .unmatched ? [] : [item.quality, item.hdr ? "HDR" : nil].compactMap { $0 },
-            score: Score(item.rating), overview: item.overview,
+            score: Score(item.rating, reviews: [item.leadRating].compactMap { $0 }), lead: item.leadRating, overview: item.overview,
             picturePath: item.backdropPath, seed: item.title, opens: opens, buttons: buttons
         )
         server = item.server

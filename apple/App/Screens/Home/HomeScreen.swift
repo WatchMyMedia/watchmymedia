@@ -665,7 +665,10 @@ private struct LeadPanel: View {
                 if index == 0 && !panel.facts.isEmpty { dot }
                 Tag(tag)
             }
-            if let score = panel.score {
+            if let lead = panel.lead {
+                if !panel.facts.isEmpty || !panel.tags.isEmpty { dot }
+                Text(review: lead).scaledFont(14).foregroundStyle(Color(hex: 0xE5E5E5))
+            } else if let score = panel.score {
                 if !panel.facts.isEmpty || !panel.tags.isEmpty { dot }
                 Text(score: score).scaledFont(14).foregroundStyle(Color(hex: 0xE5E5E5))
             }

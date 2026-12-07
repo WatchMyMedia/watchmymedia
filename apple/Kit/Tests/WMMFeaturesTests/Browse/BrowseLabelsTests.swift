@@ -155,6 +155,30 @@ import WMMModel
         #expect(season.episodes[8].actions(today: testToday) == EpisodeActions(play: nil, unavailable: "Airs Nov 4", fromStart: false, watchToggle: nil))
     }
 
+    /// The pages' scores line, and TMDB's star leaving the facts for it;
+    /// with no scores the page is today's.
+    @Test func reviewScoresGoUnderTheFactsInPlaceOfTheStar() throws {
+        var movie = FakeData.movie(id: 500)
+        movie.ratings = FakeRatings.movie(id: 500)
+        #expect(movie.facts == "2026 · 1 h 52 min · Thriller · R")
+        #expect(movie.score == nil)
+        #expect(movie.scoresLine?.text == "RT 92% · RT Audience 88% · IMDb 7.8 · Metacritic 73")
+        movie.ratings = []
+        #expect(movie.scoresLine == nil)
+        #expect(movie.score?.spoken == "rated 6.5")
+
+        var show = FakeData.show(id: 100)
+        show.ratings = FakeRatings.show(id: 101)
+        #expect(show.score == nil)
+        #expect(show.scoresLine?.spoken == "IMDb, 8.4 out of 10")
+        show.ratings = []
+        #expect(show.score != nil)
+
+        // Episodes keep TMDB's score.
+        let episode = try #require(FakeData.season(showID: 100, number: 3).episodes.first)
+        #expect(episode.score != nil)
+    }
+
     @Test func movieFactsTagsAndDetails() {
         let movie = FakeData.movie(id: 500)
         #expect(movie.facts == "2026 · 1 h 52 min · Thriller · R")

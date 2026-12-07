@@ -593,6 +593,22 @@ struct FactsLine: View {
     }
 }
 
+/// A movie's or show's review scores on a line of their own under its
+/// ``FactsLine``, as the facts are drawn: Body, labels in the facts' colour,
+/// the facts' dots and gaps. Text only, so focus never lands on it; nothing
+/// without scores, where the facts end with TMDB's star.
+struct TVScoresLine: View {
+    let line: ScoresLine?
+
+    var body: some View {
+        if let line {
+            ScoresLineView(line, spacing: 14, lineSpacing: 6, dot: .tvDot)
+                .font(.tv(.body))
+                .foregroundStyle(Palette.textSecondary)
+        }
+    }
+}
+
 extension View {
     /// A brief notice at the foot of the screen ("Marked as watched"): a pill, as tvOS has no toasts.
     func messagePill(_ message: Binding<String?>) -> some View {

@@ -117,8 +117,18 @@ extension Components.Schemas.BrowseItem {
             nextAirDate: Mapping.nonBlank(nextAirDate),
             lastAirDate: Mapping.nonBlank(lastAirDate),
             addedAt: addedAt,
-            sortTitle: Mapping.nonBlank(sortTitle)
+            sortTitle: Mapping.nonBlank(sortTitle),
+            leadRating: leadRating?.model
         )
+    }
+}
+
+extension Components.Schemas.TitleRating {
+    /// A review score as the server words it; nil for one with no label or
+    /// number to draw. VoiceOver falls back to the words drawn.
+    var model: ReviewScore? {
+        guard let label = Mapping.nonBlank(label), let display = Mapping.nonBlank(display) else { return nil }
+        return ReviewScore(source: source, label: label, display: display, spoken: Mapping.nonBlank(spoken) ?? "\(label) \(display)")
     }
 }
 
@@ -142,7 +152,8 @@ extension Components.Schemas.PersonTitle {
             episodeCount: episodeCount.map(Int.init), runtimeMin: Mapping.positive(runtimeMin), releaseDate: Mapping.nonBlank(releaseDate),
             fileCount: fileCount.map(Int.init), tmdbID: Mapping.positive(tmdbId), watchlisted: watchlisted ?? false,
             contentRating: Mapping.nonBlank(contentRating), unwatchedCount: unwatchedCount.map(Int.init), newEpisodeCount: newEpisodeCount.map(Int.init),
-            seasonCount: seasonCount.map(Int.init), nextAirDate: Mapping.nonBlank(nextAirDate), lastAirDate: Mapping.nonBlank(lastAirDate), addedAt: addedAt
+            seasonCount: seasonCount.map(Int.init), nextAirDate: Mapping.nonBlank(nextAirDate), lastAirDate: Mapping.nonBlank(lastAirDate), addedAt: addedAt,
+            leadRating: leadRating?.model
         )
         return PersonTitle(item: item, character: Mapping.nonBlank(character))
     }
@@ -167,7 +178,7 @@ extension Components.Schemas.Movie {
             posterPath: Mapping.nonBlank(posterPath), backdropPath: Mapping.nonBlank(backdropPath),
             watched: watched ?? false, progress: Mapping.positive(progress),
             runtimeMin: Mapping.positive(runtimeMin), releaseDate: Mapping.nonBlank(releaseDate), fileCount: Int(fileCount),
-            tmdbID: Mapping.positive(tmdbId), contentRating: Mapping.nonBlank(contentRating)
+            tmdbID: Mapping.positive(tmdbId), contentRating: Mapping.nonBlank(contentRating), leadRating: leadRating?.model
         )
     }
 }
@@ -181,7 +192,7 @@ extension Components.Schemas.Show {
             watched: watched ?? false,
             episodeCount: Int(episodeCount), tmdbID: Mapping.positive(tmdbId), contentRating: Mapping.nonBlank(contentRating),
             unwatchedCount: unwatchedCount.map(Int.init), seasonCount: seasonCount.map(Int.init),
-            nextAirDate: Mapping.nonBlank(nextAirDate), lastAirDate: Mapping.nonBlank(lastAirDate)
+            nextAirDate: Mapping.nonBlank(nextAirDate), lastAirDate: Mapping.nonBlank(lastAirDate), leadRating: leadRating?.model
         )
     }
 }
@@ -423,7 +434,8 @@ extension Components.Schemas.ShowDetail {
             tmdbID: Mapping.positive(tmdbId),
             managedBy: Mapping.nonBlank(managedBy),
             following: following,
-            watchlists: watchlists?.map(Int.init)
+            watchlists: watchlists?.map(Int.init),
+            ratings: (ratings ?? []).compactMap(\.model)
         )
     }
 }
@@ -495,7 +507,8 @@ extension Components.Schemas.MovieDetail {
             trailers: (trailers ?? []).compactMap(\.model),
             tmdbID: Mapping.positive(tmdbId),
             watchlists: watchlists?.map(Int.init),
-            crew: (crew ?? []).map(\.model)
+            crew: (crew ?? []).map(\.model),
+            ratings: (ratings ?? []).compactMap(\.model)
         )
     }
 }

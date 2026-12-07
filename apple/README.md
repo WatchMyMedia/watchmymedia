@@ -137,6 +137,13 @@ picture, or its tab under the fold, on the iPhone Duo's inner screen.
 `-fakesNextUp` puts the fakes' server at API level 40: Continue watching
 offers the next episode of two shows (Northfield Precinct's is new), with
 Play, no bar and Remove's Undo.
+`-fakesRatings` gives some of the fakes' titles review scores, as a server
+at API level 43 with ratings on sends them (`FakeRatings` in the Kit): Dead
+Reckoning Bay (`movies/500`) and Harbor Lights (`shows/100`) have four,
+Ninety Fathoms (`movies/502`) five, which wraps on iPhone, and Signal to
+Noise (`movies/504`) and The Quiet Meridian (`shows/101`) only IMDb's; every
+other title keeps TMDB's star. On iPad Home's panels the first card of
+Recently added leads with "RT", Recently released's with "IMDb".
 `-fakesDialogue` puts the fakes' server at API level 35: Settings › Audio &
 subtitles has Sound (Boost dialogue and Reduce loud sounds) and Subtitle size
 with its preview, and the player's options have Sound under the audio tracks
@@ -923,6 +930,31 @@ and Tin Sky (`movies/507`) and Glass Country (`shows/108`) have nothing.
 `UITests/RelatedTitlesTests.swift` and `TVUITests/RelatedTitlesTests.swift`
 drive them.
 
+## Review scores
+
+From API level 43, while an admin has ratings on, a movie's and a show's
+page carry the review scores the admin chose (`ratings`: RT, RT Audience,
+IMDb, Metacritic and others, in the admin's order), and a card carries the
+first of them it has (`leadRating`). The server words every score (its
+label, its number in the source's own scale and what VoiceOver says), so
+the apps join and lay them out and never format a scale or name a source;
+a source the app has never heard of is drawn as it comes. Nothing is asked
+for: the scores come in the replies the screens already load, and an older
+server, or one with ratings off, sends none.
+
+- **The pages.** `ScoresLine` (WMMModel) puts the scores on a line of their
+  own under the facts, "RT 92% · RT Audience 88% · IMDb 7.8 · Metacritic
+  73", and TMDB's star leaves the facts while there is one
+  (`Score(_:reviews:)`); with none, the page is as before. `ScoresLineView`
+  (WMMUI) draws it on both apps: labels in the facts' colour, numbers
+  semibold in the text colour, no logos, no red or green, and each score
+  whole with its dot, so a line that wraps ends on a dot. On iPhone and iPad
+  it is under the movie's facts and, on a show, in About the show between
+  the facts and the status; on Apple TV (`TVScoresLine`) under the facts at
+  their size, as text that takes no focus. Episodes keep TMDB's score.
+- **iPad Home's panel** ends its facts with the lead score in the star's
+  place (`RowPanel.lead`), and VoiceOver hears its spoken form.
+
 ## People
 
 From API level 34 a credit says who the person is (TMDB's person ID), so a
@@ -1692,7 +1724,7 @@ lines, enough to fill the code and turn pages (`TVUITests/DiagnosticsTests.swift
 | `Kit/Sources/WMMDownloads` | Offline downloads on iPhone and iPad: the system's background sessions (`SystemDownloadEngine`), the offline store, sync, and `OfflinePlaybackGateway`, which plays a download from the device. Mirrors `android/core/downloads`; the Apple TV app doesn't link it |
 | `Kit/Sources/WMMCast` | SDK-independent Cast protocol, session state, transfers and fakes; the Google SDK adapter lives only in `App/Cast/` |
 | `Kit/Sources/WMMFakes` | In-memory fakes of every protocol, with the mockups' library and a pretend player (`AppServices.fake()`) |
-| `Kit/Sources/WMMUI` | Brand tokens (`Palette`), `Artwork`, `Badge`, `Tag`, `ProgressStrip`, `WatchedCheck`, `BrandMark`, button styles, `Chip`, `LoadableView` and the empty and error states |
+| `Kit/Sources/WMMUI` | Brand tokens (`Palette`), `Artwork`, `Badge`, `Tag`, `ProgressStrip`, `WatchedCheck`, `BrandMark`, button styles, `Chip`, `FlowLayout`, `ScoresLineView`, `LoadableView` and the empty and error states |
 | `Kit/Sources/WMMTopShelf` | The Apple TV Top Shelf's snapshot in the App Group: its format, what it may hold (`TopShelfRules`), the store, and the sections the system draws. Foundation and TVServices only, so the extension links nothing else |
 | `Kit/Sources/WMMFeatures` | Screen models and navigation, shared with the Apple TV app: `Navigation/` (`Navigator`, `Route`, `AppTab`, `DeepLink`), `Browse/` (Home, Library, Show, Movie, Search), `Account/` (server picker, sign-in and pairing, Settings with its hub, words and saving states, Link a TV, Servers and Add a server, Change password), `Player/` (the controls' timing, double-tap seek, the scrubber, the picker's wording, and `TVPlayerModel` for the Apple TV's system player) |
 | `App/` | The iPhone and iPad app: `Shell/` (app, root flow, tabs, `ServicesFactory`), `Screens/<feature>/` (SwiftUI views; a screen lays itself out for a regular width with `PadLayout` from `Components/Layout.swift`), `Components/Browse` and `Components/Account` (views those screens share) |

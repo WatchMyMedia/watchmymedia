@@ -330,7 +330,8 @@ public struct StatusPill: Hashable, Sendable {
 
 extension ShowDetail {
     /// "2022– · 3 seasons · 23 episodes · Drama, Crime · TV-14", counting the seasons and episodes on disk
-    /// (a season only Show missing lists does not count). The ``score`` is drawn after it.
+    /// (a season only Show missing lists does not count). The ``score`` is drawn after it, and the
+    /// ``scoresLine`` under it.
     public var facts: String {
         let seasonCount = seasons.filter { $0.number > 0 && $0.availableCount > 0 }.count
         let ended = status != nil && !continuing
@@ -343,8 +344,11 @@ extension ShowDetail {
         ].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// TMDB's score, drawn after the facts with its star.
-    public var score: Score? { Score(rating) }
+    /// TMDB's score, drawn after the facts with its star while the show has no review scores.
+    public var score: Score? { Score(rating, reviews: ratings) }
+
+    /// The review scores on a line of their own under the facts, on every app; nil without them.
+    public var scoresLine: ScoresLine? { ScoresLine(ratings) }
 
     /// "Continuing · next Nov 5" (gold), "Ended" or "Cancelled"; nil when the server has no status.
     public var statusPill: StatusPill? {
@@ -453,7 +457,7 @@ public func channelsLabel(_ summary: String?) -> String? {
 }
 
 extension MovieDetail {
-    /// "2026 · 1 h 52 min · Thriller · R"; the ``score`` is drawn after it.
+    /// "2026 · 1 h 52 min · Thriller · R"; the ``score`` is drawn after it, and the ``scoresLine`` under it.
     public var facts: String {
         [
             year.map(String.init),
@@ -463,8 +467,11 @@ extension MovieDetail {
         ].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// TMDB's score, drawn after the facts with its star.
-    public var score: Score? { Score(rating) }
+    /// TMDB's score, drawn after the facts with its star while the movie has no review scores.
+    public var score: Score? { Score(rating, reviews: ratings) }
+
+    /// The review scores on a line of their own under the facts, on every app; nil without them.
+    public var scoresLine: ScoresLine? { ScoresLine(ratings) }
 
     /// "4K", "Dolby Vision", "7.1", from the movie and its first version.
     public var tags: [String] {

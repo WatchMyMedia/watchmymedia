@@ -108,6 +108,45 @@ public struct Score: Hashable, Sendable {
 
     /// "rated 8.1".
     public var spoken: String { "rated \(text)" }
+
+    /// TMDB's score where a title's facts show one: only while it has none
+    /// of the review scores the server chose (`reviews`), which take its
+    /// place (``ScoresLine``).
+    public init?(_ rating: Double?, reviews: [ReviewScore]) {
+        guard reviews.isEmpty else { return nil }
+        self.init(rating)
+    }
+}
+
+/// Review scores as a line of their own, under a movie's or show's facts:
+/// "RT 92% · RT Audience 88% · IMDb 7.8 · Metacritic 73". The server words
+/// each score and the apps only join them, in the order sent. Each score is
+/// drawn whole, its label then its number, with the dot after it, so a line
+/// that wraps ends on a dot and never splits a score or starts with a dot.
+/// Nil for no scores, where the facts keep TMDB's star (``Score``).
+public struct ScoresLine: Hashable, Sendable {
+    /// One score as drawn, never split across lines.
+    public struct Piece: Hashable, Sendable {
+        public let score: ReviewScore
+        /// A dot follows it: every score but the last.
+        public let dot: Bool
+
+        /// "RT Audience 88% ·": what wraps as one.
+        public var text: String { "\(score.label) \(score.display)" + (dot ? " ·" : "") }
+    }
+
+    public let pieces: [Piece]
+
+    public init?(_ reviews: [ReviewScore]) {
+        guard !reviews.isEmpty else { return nil }
+        pieces = reviews.enumerated().map { Piece(score: $1, dot: $0 < reviews.count - 1) }
+    }
+
+    /// The line as VoiceOver reads it: "Rotten Tomatoes, 92 percent; IMDb, 7.8 out of 10".
+    public var spoken: String { pieces.map(\.score.spoken).joined(separator: "; ") }
+
+    /// "RT 92% · IMDb 7.8", the line's words.
+    public var text: String { pieces.map(\.text).joined(separator: " ") }
 }
 
 private let isoDay: DateFormatter = {
