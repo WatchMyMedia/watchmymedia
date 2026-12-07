@@ -74,7 +74,7 @@ class VersionTest(unittest.TestCase):
         self.assertGreater(version("v1.0.0-alpha.1")[1], version("v0.99.999")[1])
 
     def test_refuses_what_it_cannot_number(self):
-        for bad in ("v1.2", "dev", "v1.0.0-rc.30", "v210.0.0"):
+        for bad in ("v1.2", "dev", "v1.0.0-rc.30", "v100.0.0"):
             with self.subTest(tag=bad), self.assertRaises(ValueError):
                 version(bad)
 

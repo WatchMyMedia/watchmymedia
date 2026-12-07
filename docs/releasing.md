@@ -146,6 +146,23 @@ Play's API cannot create an app or make its first upload: create the app in Play
 releases from the API; set the repository variable `PLAY_RELEASE_STATUS` to `draft` until
 then and roll each release out in Play Console.
 
+### Google Play's Android TV track
+
+Play keeps Android TV releases on a track of their own, apart from phones and tablets, and
+that track takes only a bundle that requires leanback. So each tag also builds
+`WatchMyMedia-<version>-android-tv.aab` with `-PtvOnly=true`: the same app with leanback
+required, which no phone can install, and a version code 1,000,000,000 above the phone
+bundle's (`tvVersionCodeOf` in `android/build-logic`), since Play wants a code of its own for
+every bundle. The job checks that it requires leanback and keeps it as the
+`android-tv-bundle` artifact; nothing uploads it. In Play Console, choose Android TV only on
+the Production page, create a release and upload it there.
+
+Play reviews one submission per app at a time, whatever tracks it holds. A TV release goes
+through Play's Android TV review as well as the usual one, which has taken more than a week,
+and anything sent while it is in review starts the review again: send the phone and TV
+releases together, or the TV one alone, and nothing more until it is approved. A phone
+release on its own skips the TV review.
+
 ## Releasing the TV apps
 
 The `tv` job in `.github/workflows/release.yml` builds the Samsung and LG TV apps

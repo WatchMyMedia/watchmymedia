@@ -36,16 +36,31 @@ class VersionCodeTest {
     }
 
     @Test fun `the largest version stays inside Play's limit`() {
-        val largest = versionCodeOf("209.99.999")
-        assertEquals(2_099_999_999, largest)
-        assertTrue(largest <= MAX_PLAY_VERSION_CODE)
+        val largest = versionCodeOf("99.99.999")
+        assertEquals(999_999_999, largest)
+        assertTrue(largest < TV_VERSION_CODE_OFFSET)
+        assertEquals(1_999_999_999, tvVersionCodeOf("99.99.999"))
+        assertTrue(tvVersionCodeOf("99.99.999") <= MAX_PLAY_VERSION_CODE)
         assertEquals(1, versionCodeOf("0.0.0-alpha.1"))
         assertEquals(0, versionCodeOf("0.0.0-alpha"))
     }
 
+    @Test fun `the TV bundle's code is the app's plus the offset`() {
+        assertEquals(1_020_900_199, tvVersionCodeOf("2.9.1"))
+        assertEquals(1_010_200_361, tvVersionCodeOf("1.2.3-rc.1"))
+    }
+
+    @Test fun `TV codes keep the tags' order and sit above every phone code`() {
+        val tags = listOf("0.0.0-alpha", "1.0.0-rc.1", "1.0.0", "2.9.1", "99.99.999")
+        val tv = tags.map(::tvVersionCodeOf)
+        assertEquals(tv.sorted(), tv)
+        assertTrue(tv.min() > versionCodeOf("99.99.999"))
+    }
+
     @Test fun `out of range parts are refused`() {
-        listOf("210.0.0", "1.100.0", "1.0.1000", "1.0.0-rc.30", "1.0.0-alpha.30").forEach { version ->
+        listOf("100.0.0", "1.100.0", "1.0.1000", "1.0.0-rc.30", "1.0.0-alpha.30").forEach { version ->
             assertThrows(version, IllegalArgumentException::class.java) { versionCodeOf(version) }
+            assertThrows(version, IllegalArgumentException::class.java) { tvVersionCodeOf(version) }
         }
     }
 

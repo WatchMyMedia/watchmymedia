@@ -363,7 +363,10 @@ jobs:
   # goes on the release, since Android refuses to install an unsigned one;
   # both files are kept as a workflow artifact either way. The bundle goes to
   # Play's internal track when PLAY_SERVICE_ACCOUNT_JSON is set too (Play's
-  # first upload is made by hand).
+  # first upload is made by hand). A second bundle, for Play's Android TV
+  # track, requires leanback and has a version code of its own (-PtvOnly in
+  # android/app/build.gradle.kts): it is kept as the android-tv-bundle
+  # artifact and uploaded by hand.
   android:
     needs: check
     runs-on: ubuntu-latest
@@ -414,6 +417,13 @@ jobs:
           rm -rf build/dist && mkdir -p build/dist
           cp app/build/outputs/bundle/release/app-release.aab "build/dist/WatchMyMedia-$version$suffix.aab"
           cp app/build/outputs/apk/release/app-release$suffix.apk "build/dist/WatchMyMedia-$version$suffix.apk"
+          # Then the Android TV track's bundle, into a folder of its own so the
+          # Play upload below sends only the phone track's.
+          ./gradlew bundleRelease -PappVersion="$GITHUB_REF_NAME" -PtvOnly=true \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            --no-daemon --no-configuration-cache --console=plain
+          rm -rf build/dist-tv && mkdir -p build/dist-tv
+          cp app/build/outputs/bundle/release/app-release.aab "build/dist-tv/WatchMyMedia-$version-android-tv$suffix.aab"
       - name: Check the APK and write the summary
         working-directory: android
         run: |
@@ -428,6 +438,15 @@ jobs:
             echo "::warning::The Android bundle and APK are unsigned, and the APK is not attached to the release: the ANDROID_KEYSTORE_* secrets are not set (docs/releasing.md, \"Releasing the Android app\")."
             echo "**Unsigned.** The \`ANDROID_KEYSTORE_*\` secrets are not set, so the APK cannot be installed as it is and Play would refuse the bundle. The APK is kept in the \`android-bundle\` artifact, not attached to the release. See docs/releasing.md, \"Releasing the Android app\"." >> "$GITHUB_STEP_SUMMARY"
           fi
+          # The TV bundle was built last, so the merged manifest is its own. Play's
+          # Android TV track refuses a bundle that doesn't require leanback.
+          manifest=app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml
+          if ! tr -s ' \n' '  ' < "$manifest" | grep -q '<uses-feature android:name="android.software.leanback" android:required="true"'; then
+            echo "::error::The Android TV bundle doesn't require android.software.leanback, so Play's Android TV track would refuse it."
+            exit 1
+          fi
+          code=$(grep -o 'android:versionCode="[0-9]*"' "$manifest" | head -1 | tr -dc 0-9)
+          { echo; echo "Android TV bundle (for Play's Android TV track): leanback required, version code $code."; } >> "$GITHUB_STEP_SUMMARY"
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         if: env.HAS_KEYSTORE == 'true'
         with:
@@ -437,6 +456,10 @@ jobs:
         with:
           name: android-bundle
           path: android/build/dist/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-tv-bundle
+          path: android/build/dist-tv/
       # --artifact-dir uploads the bundle built above instead of building again.
       - name: Upload the bundle to Play's internal track
         if: env.HAS_PLAY == 'true' && env.HAS_KEYSTORE == 'true'

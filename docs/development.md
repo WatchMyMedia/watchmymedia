@@ -83,12 +83,15 @@ conventions in [android/README.md](../android/README.md)). It needs a JDK 17 or 
 cd android
 ./gradlew assembleDebug                                   # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew bundleRelease assembleRelease -PappVersion=v1.2.3  # what a release builds
+./gradlew bundleRelease -PappVersion=v1.2.3 -PtvOnly=true    # and the bundle for Play's Android TV track
 ```
 
 Releases take the version from the tag: `versionName` is the tag without the `v`, and
 `versionCode` is major × 10⁷ + minor × 10⁵ + patch × 100 + 99, so every later tag gets a
 larger code. Pre-releases sort below their release: `-alpha.N`, `-beta.N` and `-rc.N` end
-in N, 30 + N and 60 + N. Other tag shapes fail the build.
+in N, 30 + N and 60 + N. Majors go up to 99; other tag shapes fail the build. The bundle for
+Play's Android TV track requires leanback and adds 1,000,000,000 to the code, above every
+phone code ([releasing.md](releasing.md#google-plays-android-tv-track)).
 
 ### iPhone, iPad and Apple TV
 
