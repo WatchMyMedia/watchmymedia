@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"watchmymedia/server/internal/mdblist/mdblisttest"
@@ -154,8 +155,9 @@ func TestRatingsWithoutKey(t *testing.T) {
 		o.Sources[0].Example != "92%" || o.Titles != 8 || o.NextFetchAt != nil {
 		t.Errorf("overview %+v", o)
 	}
-	if res := e.admin(http.MethodPost, fmt.Sprintf("/api/movies/%d/ratings/refresh", e.movie), "", nil); res.StatusCode != http.StatusConflict {
-		t.Errorf("Fetch again while off: %d", res.StatusCode)
+	if res := e.admin(http.MethodPost, fmt.Sprintf("/api/movies/%d/ratings/refresh", e.movie), "", nil); res.StatusCode != http.StatusConflict ||
+		!strings.Contains(string(res.Body), "Review scores are off. Turn them on in Settings › Server › Ratings.") {
+		t.Errorf("Fetch again while off: %d %s", res.StatusCode, res.Body)
 	}
 }
 
@@ -283,5 +285,51 @@ func TestRefreshRatings(t *testing.T) {
 	}
 	if got := labels(e.showPage(e.other).Ratings); !slices.Equal(got, []string{"RT 61%"}) {
 		t.Errorf("show after Fetch again %v", got)
+	}
+
+	// Once MDBList refuses the stored key, Fetch again says what to do.
+	e.mdb.SetKey("another-key")
+	e.admin(http.MethodPost, fmt.Sprintf("/api/movies/%d/ratings/refresh", e.movie), "", nil)
+	if _, err := e.job.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	res := e.admin(http.MethodPost, fmt.Sprintf("/api/movies/%d/ratings/refresh", e.movie), "", nil)
+	if res.StatusCode != http.StatusConflict || !strings.Contains(string(res.Body), "MDBList refused the stored key. Enter a new one in Settings › Server › Ratings.") {
+		t.Errorf("Fetch again with a refused key: %d %s", res.StatusCode, res.Body)
+	}
+	var o RatingsOverview
+	e.admin(http.MethodGet, "/api/rating-sources", "", &o)
+	if o.LastErrorKind != "refused" || o.Fetching {
+		t.Errorf("refused key: kind %q, fetching %v", o.LastErrorKind, o.Fetching)
+	}
+}
+
+// TestRatingsOverview says how the fetch went: titles MDBList has no
+// entry for, the last fetch's titles, the next fetch's and the key's
+// daily allowance, with fetching and titlesMissing always in the reply.
+func TestRatingsOverview(t *testing.T) {
+	e := newRatingsEnv(t)
+	res := e.admin(http.MethodGet, "/api/rating-sources", "", nil)
+	for _, field := range []string{`"fetching":false`, `"titlesMissing":0`} {
+		if !strings.Contains(string(res.Body), field) {
+			t.Errorf("reply while off lacks %s: %s", field, res.Body)
+		}
+	}
+	for _, field := range []string{"requestsPerDay", "lastFetchTitles", "nextFetchTitles", "lastErrorKind"} {
+		if strings.Contains(string(res.Body), `"`+field+`"`) {
+			t.Errorf("reply while off has %s: %s", field, res.Body)
+		}
+	}
+
+	e.settings(fmt.Sprintf(`{"listsMdblistKey":%q,"ratingsEnabled":true}`, mdblisttest.Key))
+	e.fetch()
+	var o RatingsOverview
+	e.admin(http.MethodGet, "/api/rating-sources", "", &o)
+	// MDBList has entries for three of the eight titles, two with scores;
+	// every title is due again together, the newest soonest.
+	if o.TitlesMissing != 5 || o.LastFetchTitles != 2 || o.RequestsPerDay != 1000 || o.Fetching || o.LastErrorKind != "" ||
+		o.NextFetchAt == nil || o.NextFetchTitles < 1 {
+		t.Errorf("after a fetch: missing %d, last fetch %d, a day %d, fetching %v, kind %q, next %v for %d",
+			o.TitlesMissing, o.LastFetchTitles, o.RequestsPerDay, o.Fetching, o.LastErrorKind, o.NextFetchAt, o.NextFetchTitles)
 	}
 }

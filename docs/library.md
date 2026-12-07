@@ -26,15 +26,17 @@ Movie and show pages can show review scores beside TMDB's: Rotten Tomatoes' crit
 and audience (RT Audience), IMDb, Metacritic, and Metacritic's users, Letterboxd, Trakt,
 TMDB, Roger Ebert and MyAnimeList. They come from [MDBList](https://mdblist.com/) with an
 admin's MDBList API key, the same key MDBList lists use. They are off until an admin turns
-them on in **Settings › Ratings**, which needs the key stored first; clearing the key turns
-them off.
+them on in **Settings › Server › Ratings**, which needs the key stored first; clearing the
+key turns them off.
 
 Each score is a label and a number in the source's own scale, never a logo: RT 92%, IMDb
 7.8, Metacritic 73, Roger Ebert 3.5/4, with how many reviews or votes it is from where the
 source says. The server words every score, so every app shows a new source the same way.
-Settings › Ratings chooses which sources are shown and in what order (RT, RT Audience,
-IMDb and Metacritic at first) and shows how many titles have each, when scores were last
-and will next be fetched, MDBList's requests left today and why the last fetch failed. A
+Settings › Server › Ratings chooses which sources are shown and in what order (RT, RT
+Audience, IMDb and Metacritic at first) and shows how many titles have each, whether a
+fetch is under way, when scores were last fetched and for how many titles, when they will
+next be fetched and for how many, how many titles MDBList has no entry for, MDBList's
+requests left today out of the key's daily allowance, and why the last fetch failed. A
 movie or show page shows the chosen scores the title has, in that order. Where one score
 is shown (cards on Home and in the grids, a person's titles, lists and search), it is the
 first chosen source the title has, in place of TMDB's.

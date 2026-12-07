@@ -144,6 +144,9 @@ func TestQuota(t *testing.T) {
 	if q, ok := c.Quota(); !ok || q.Remaining != 9 || !q.Reset.Equal(reset) {
 		t.Errorf("after one request = %+v %v", q, ok)
 	}
+	if got := c.PerDay(); got != 10 {
+		t.Errorf("requests a day from the headers = %d", got)
+	}
 	q, err := c.Usage(t.Context())
 	if err != nil || q.Remaining != 8 || !q.Reset.Equal(time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("Usage = %+v, %v", q, err)
@@ -153,8 +156,18 @@ func TestQuota(t *testing.T) {
 		t.Error("a quota past its reset")
 	}
 	c.SetKey("another-key")
-	if _, ok := c.Quota(); ok {
+	if _, ok := c.Quota(); ok || c.PerDay() != 0 {
 		t.Error("another key kept the old account's quota")
+	}
+
+	// A reply without the headers leaves the allowance to /user.
+	quiet := mdblisttest.New(t)
+	c = client(quiet.URL, mdblisttest.Key, clock)
+	if _, err := c.Usage(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.PerDay(); got != 1000 {
+		t.Errorf("requests a day from /user = %d", got)
 	}
 }
 

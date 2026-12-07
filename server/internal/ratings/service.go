@@ -23,6 +23,17 @@ var (
 	ErrNoKey = errors.New("add an MDBList key before turning review scores on")
 	// ErrOff is asking for a title's scores again while scores are off.
 	ErrOff = errors.New("review scores are off")
+	// ErrKeyRefused is asking for a title's scores again while MDBList
+	// refuses the stored key.
+	ErrKeyRefused = errors.New("MDBList refused the stored key")
+)
+
+// What a fetch's failure was, for the next step Settings offers.
+const (
+	KindRefused     = "refused"
+	KindLimit       = "limit"
+	KindUnreachable = "unreachable"
+	KindOther       = "other"
 )
 
 // Options make a Service.
@@ -66,8 +77,14 @@ type Service struct {
 	stateMu     sync.Mutex
 	pausedUntil time.Time
 	lastError   string
+	errorKind   string
 	nextRun     time.Time
 	swept       time.Time
+	// left is whether the last run left titles for the next, a few
+	// minutes on.
+	left bool
+	// running is set while a run sends lookups.
+	running atomic.Bool
 
 	// Delay is how long after start the first run waits, and the pause
 	// between runs while titles are left.
@@ -280,6 +297,9 @@ func (s *Service) Refresh(kind string, tmdbID int64, released string) error {
 	if !s.Enabled() {
 		return ErrOff
 	}
+	if s.mdb.Refused() {
+		return ErrKeyRefused
+	}
 	s.want(want{kind, tmdbID, released}, true)
 	return nil
 }
@@ -327,6 +347,16 @@ type Overview struct {
 	NextFetchAt      *time.Time
 	RequestsLeft     *int64
 	LastError        string
+	// LastErrorKind is KindRefused, KindLimit, KindUnreachable or
+	// KindOther, with LastError.
+	LastErrorKind string
+	// Fetching is a run sending lookups, or titles left for the next run
+	// a few minutes on, while nothing holds fetching back.
+	Fetching        bool
+	RequestsPerDay  int64
+	LastFetchTitles int64
+	NextFetchTitles int64
+	TitlesMissing   int64
 }
 
 // SourceInfo is one source on Settings.
@@ -349,7 +379,8 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	}
 	chosen := s.Sources()
 	order := append(slices.Clone(chosen), slices.DeleteFunc(All(), func(n string) bool { return slices.Contains(chosen, n) })...)
-	out := Overview{Titles: sum.Titles, TitlesWithScores: sum.WithScores, Sources: make([]SourceInfo, 0, len(order))}
+	out := Overview{Titles: sum.Titles, TitlesWithScores: sum.WithScores, TitlesMissing: sum.Missing, LastFetchTitles: sum.LastFetchTitles,
+		RequestsPerDay: s.mdb.PerDay(), Sources: make([]SourceInfo, 0, len(order))}
 	for _, n := range order {
 		label, full, example, _ := Describe(n)
 		info := SourceInfo{Source: n, Label: label, Name: full, Example: example, Chosen: slices.Contains(chosen, n)}
@@ -365,10 +396,12 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		out.RequestsLeft = new(q.Remaining)
 	}
 	s.stateMu.Lock()
-	out.LastError = s.lastError
-	paused, next := s.pausedUntil, s.nextRun
+	out.LastError, out.LastErrorKind = s.lastError, s.errorKind
+	paused, next, left := s.pausedUntil, s.nextRun, s.left
 	s.stateMu.Unlock()
 	if s.Enabled() && s.mdb.Configured() {
+		held := s.Now().Before(paused) || out.LastError != ""
+		out.Fetching = s.running.Load() || (left && !held)
 		// The next title due, or the next run when some were never
 		// fetched or are overdue, and never before a pause ends.
 		due := next
@@ -380,6 +413,11 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		}
 		if !due.IsZero() {
 			out.NextFetchAt = &due
+			n, err := s.q.CountRatingsDue(ctx, new(db.FormatTime(due)))
+			if err != nil {
+				return Overview{}, err
+			}
+			out.NextFetchTitles = n
 		}
 	}
 	return out, nil

@@ -39,6 +39,8 @@ type Client struct {
 	// "" when it hasn't.
 	refused string
 	quota   Quota
+	// perDay is the account's requests a day, as MDBList last said.
+	perDay  int64
 	base    string
 	http    *http.Client
 	limiter *rate.Limiter
@@ -92,7 +94,7 @@ func (c *Client) SetKey(key string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if key = strings.TrimSpace(key); key != c.key {
-		c.quota = Quota{}
+		c.quota, c.perDay = Quota{}, 0
 	}
 	c.key = key
 	c.refused = ""
@@ -181,6 +183,17 @@ func (c *Client) Quota() (Quota, bool) {
 	return q, !q.At.IsZero() && c.now().Before(q.Reset)
 }
 
+// PerDay is the key's account's requests a day, as MDBList last said
+// (X-RateLimit-Limit, or /user); 0 until it has.
+func (c *Client) PerDay() int64 {
+	if c == nil {
+		return 0
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.perDay
+}
+
 // nextMidnightUTC is when MDBList's daily count starts again, unless a
 // reply says otherwise.
 func nextMidnightUTC(now time.Time) time.Time {
@@ -208,6 +221,9 @@ func (c *Client) noteHeaders(h http.Header) {
 	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if limit, err := strconv.ParseInt(strings.TrimSpace(h.Get("X-RateLimit-Limit")), 10, 64); err == nil && limit > 0 {
+		c.perDay = limit
+	}
 	q := c.quota
 	known := !q.At.IsZero() && now.Before(q.Reset)
 	if known {
@@ -234,6 +250,7 @@ func (c *Client) noteUsed(key string, limit, used int64) {
 		return
 	}
 	c.quota = Quota{Remaining: max(0, limit-used), Reset: nextMidnightUTC(now), At: now}
+	c.perDay = limit
 }
 
 // noteExhausted records no requests left until until.

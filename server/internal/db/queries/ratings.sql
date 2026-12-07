@@ -106,7 +106,10 @@ GROUP BY r.source;
 -- name: GetRatingsOverview :one
 -- Settings' summary: the titles in the libraries, how many have been
 -- fetched and have a score, when MDBList was last asked and when the next
--- fetched title is due again.
+-- fetched title is due again, how many titles MDBList has no entry for,
+-- and how many the last fetch brought scores for. A run stores every
+-- title it fetched with the same time, so the last fetch's titles are
+-- those with the latest.
 SELECT
     (SELECT COUNT(DISTINCT m.tmdb_id) FROM movies m) + (SELECT COUNT(DISTINCT s.tmdb_id) FROM shows s) AS titles,
     (SELECT COUNT(*) FROM title_ratings_fetches rf WHERE rf.fetched_at IS NOT NULL
@@ -116,7 +119,24 @@ SELECT
         AND ((rf.media_type = 'movie' AND EXISTS (SELECT 1 FROM movies m WHERE m.tmdb_id = rf.tmdb_id))
             OR (rf.media_type = 'show' AND EXISTS (SELECT 1 FROM shows s WHERE s.tmdb_id = rf.tmdb_id)))) AS with_scores,
     CAST(COALESCE((SELECT MAX(rf.fetched_at) FROM title_ratings_fetches rf), '') AS TEXT) AS last_fetch,
-    CAST(COALESCE((SELECT MIN(rf.next_at) FROM title_ratings_fetches rf WHERE rf.next_at IS NOT NULL), '') AS TEXT) AS next_due;
+    CAST(COALESCE((SELECT MIN(rf.next_at) FROM title_ratings_fetches rf WHERE rf.next_at IS NOT NULL), '') AS TEXT) AS next_due,
+    (SELECT COUNT(*) FROM title_ratings_fetches rf WHERE rf.missing = 1
+        AND ((rf.media_type = 'movie' AND EXISTS (SELECT 1 FROM movies m WHERE m.tmdb_id = rf.tmdb_id))
+            OR (rf.media_type = 'show' AND EXISTS (SELECT 1 FROM shows s WHERE s.tmdb_id = rf.tmdb_id)))) AS missing,
+    (SELECT COUNT(*) FROM title_ratings_fetches rf WHERE rf.fetched_at = (SELECT MAX(f.fetched_at) FROM title_ratings_fetches f)
+        AND EXISTS (SELECT 1 FROM title_ratings r WHERE r.media_type = rf.media_type AND r.tmdb_id = rf.tmdb_id)) AS last_fetch_titles;
+
+-- name: CountRatingsDue :one
+-- The titles in the libraries whose scores are due by at: never fetched,
+-- or due again by then, as ListRatingsToFetch picks them. A title in two
+-- libraries counts once.
+SELECT
+    (SELECT COUNT(DISTINCT m.tmdb_id) FROM movies m
+        LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'movie' AND rf.tmdb_id = m.tmdb_id
+        WHERE rf.next_at IS NULL OR rf.next_at <= sqlc.arg(at))
+    + (SELECT COUNT(DISTINCT s.tmdb_id) FROM shows s
+        LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'show' AND rf.tmdb_id = s.tmdb_id
+        WHERE rf.next_at IS NULL OR rf.next_at <= sqlc.arg(at)) AS due;
 
 -- name: DeleteRatingsOutsideLibraries :exec
 -- The weekly sweep: scores of titles no library holds any more.

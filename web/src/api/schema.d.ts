@@ -9566,13 +9566,25 @@ export interface components {
             titles: number;
         };
         RatingsOverview: {
+            /** @description Scores are being fetched now: a fetch is running, or titles are left and the next fetch follows within minutes. False while ratings are off and while a limit or an error holds fetching back. */
+            fetching: boolean;
             /** @description Why the last fetch failed, in words for the admin. Absent after a fetch that worked. */
             lastError?: string;
+            /**
+             * @description What lastError was, for the next step to offer: refused (MDBList refused the key), limit (the day's requests are used up or down to those kept for lists, or MDBList asked for fewer for a while), unreachable (MDBList couldn't be reached or answered with an error) or other. Absent with lastError.
+             * @enum {string}
+             */
+            lastErrorKind?: "refused" | "limit" | "unreachable" | "other";
             /**
              * Format: date-time
              * @description When scores were last fetched from MDBList.
              */
             lastFetchAt?: string;
+            /**
+             * Format: int64
+             * @description Titles the last fetch brought scores for. Absent before the first.
+             */
+            lastFetchTitles?: number;
             /**
              * Format: date-time
              * @description When the next titles are due. Absent while ratings are off or no MDBList key is stored.
@@ -9580,9 +9592,19 @@ export interface components {
             nextFetchAt?: string;
             /**
              * Format: int64
+             * @description Titles due at nextFetchAt: those never fetched and those due by then. Absent with nextFetchAt.
+             */
+            nextFetchTitles?: number;
+            /**
+             * Format: int64
              * @description MDBList requests left today on the key's account, as MDBList last said. Lists and scores share them.
              */
             requestsLeft?: number;
+            /**
+             * Format: int64
+             * @description MDBList requests a day on the key's account, as MDBList last said. Absent until MDBList has said.
+             */
+            requestsPerDay?: number;
             /** @description Every source the server can show: the chosen ones first, in the admin's order, then the rest. */
             sources: components["schemas"]["RatingSource"][];
             /**
@@ -9590,6 +9612,11 @@ export interface components {
              * @description Movies and shows in the libraries.
              */
             titles: number;
+            /**
+             * Format: int64
+             * @description Titles in the libraries MDBList has no entry for; each is asked about again after 30 days.
+             */
+            titlesMissing: number;
             /**
              * Format: int64
              * @description Of those, the titles with at least one stored score.

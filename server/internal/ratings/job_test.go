@@ -319,11 +319,11 @@ func TestReserve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(o.LastError, "kept for lists") || o.NextFetchAt == nil || !o.NextFetchAt.Equal(reset) {
-		t.Errorf("overview %q, next %v; want kept for lists until %v", o.LastError, o.NextFetchAt, reset)
+	if !strings.Contains(o.LastError, "kept for lists") || o.LastErrorKind != KindLimit || o.NextFetchAt == nil || !o.NextFetchAt.Equal(reset) {
+		t.Errorf("overview %q (%s), next %v; want kept for lists until %v", o.LastError, o.LastErrorKind, o.NextFetchAt, reset)
 	}
-	if o.RequestsLeft == nil || *o.RequestsLeft != 149 {
-		t.Errorf("requests left %v", o.RequestsLeft)
+	if o.RequestsLeft == nil || *o.RequestsLeft != 149 || o.RequestsPerDay != 150 || o.Fetching {
+		t.Errorf("requests left %v of %d, fetching %v", o.RequestsLeft, o.RequestsPerDay, o.Fetching)
 	}
 	e.now = e.now.Add(time.Hour)
 	e.run()
@@ -338,8 +338,8 @@ func TestReserve(t *testing.T) {
 	if len(e.mdb.Batches("movie")) != 1 || e.scores("movie", 10) != "tomatoes=90" {
 		t.Errorf("after the reset: lookups %v, scores %q", e.mdb.Batches("movie"), e.scores("movie", 10))
 	}
-	if o, _ := e.s.Overview(t.Context()); o.LastError != "" {
-		t.Errorf("error %q after a fetch that worked", o.LastError)
+	if o, _ := e.s.Overview(t.Context()); o.LastError != "" || o.LastErrorKind != "" {
+		t.Errorf("error %q (%s) after a fetch that worked", o.LastError, o.LastErrorKind)
 	}
 }
 
@@ -353,8 +353,8 @@ func TestDailyLimit(t *testing.T) {
 	e.mdb.Fail(http.StatusTooManyRequests)
 	e.run()
 	o, _ := e.s.Overview(t.Context())
-	if !strings.Contains(o.LastError, "daily limit") || o.NextFetchAt == nil || !o.NextFetchAt.Equal(e.now.Add(time.Hour)) {
-		t.Errorf("overview %q, next %v; want the daily limit until an hour on", o.LastError, o.NextFetchAt)
+	if !strings.Contains(o.LastError, "daily limit") || o.LastErrorKind != KindLimit || o.NextFetchAt == nil || !o.NextFetchAt.Equal(e.now.Add(time.Hour)) {
+		t.Errorf("overview %q (%s), next %v; want the daily limit until an hour on", o.LastError, o.LastErrorKind, o.NextFetchAt)
 	}
 	total := e.mdb.Total()
 	e.now = e.now.Add(30 * time.Minute)
@@ -399,8 +399,11 @@ func TestRefusedKey(t *testing.T) {
 	e.mdb.SetKey("another-key")
 	e.run()
 	o, _ := e.s.Overview(t.Context())
-	if o.LastError != "MDBList refused the key" || !e.client.Refused() {
-		t.Errorf("overview %q, refused %v", o.LastError, e.client.Refused())
+	if o.LastError != "MDBList refused the key" || o.LastErrorKind != KindRefused || !e.client.Refused() {
+		t.Errorf("overview %q (%s), refused %v", o.LastError, o.LastErrorKind, e.client.Refused())
+	}
+	if err := e.s.Refresh("movie", 10, "2001-01-01"); !errors.Is(err, ErrKeyRefused) {
+		t.Errorf("Fetch again with a refused key = %v", err)
 	}
 	total := e.mdb.Total()
 	e.now = e.now.Add(time.Hour)
@@ -658,5 +661,64 @@ func TestOverview(t *testing.T) {
 	}
 	if o.NextFetchAt == nil || !o.NextFetchAt.After(e.now) {
 		t.Errorf("next fetch %v", o.NextFetchAt)
+	}
+	// Film 12 is missing; every title was fetched in the one run, and is
+	// due again in a month, together.
+	if o.TitlesMissing != 1 || o.LastFetchTitles != 2 || o.NextFetchTitles != 3 || o.Fetching || o.RequestsPerDay != 1000 || o.LastErrorKind != "" {
+		t.Errorf("missing %d, last fetch %d, next %d, fetching %v, a day %d, kind %q",
+			o.TitlesMissing, o.LastFetchTitles, o.NextFetchTitles, o.Fetching, o.RequestsPerDay, o.LastErrorKind)
+	}
+
+	// Fetch again for one title: the last fetch is that title alone.
+	e.mdb.Title("movie", 11, imdb(6.4))
+	if err := e.s.Refresh("movie", 11, "2001-01-01"); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(time.Minute)
+	e.run()
+	if o, _ := e.s.Overview(t.Context()); o.LastFetchTitles != 1 {
+		t.Errorf("last fetch after Fetch again: %d titles", o.LastFetchTitles)
+	}
+}
+
+// TestFetching says a fetch is under way while titles are left for the
+// next run, and not while an error holds fetching back.
+func TestFetching(t *testing.T) {
+	e := newEnv(t)
+	for id := int64(1); id <= 101; id++ {
+		e.movie(1, id, "2001-01-01")
+	}
+	e.s.Requests = 1
+	e.on()
+	if !e.run() {
+		t.Fatal("one lookup fetched 101 titles")
+	}
+	e.s.setNextRun(e.now.Add(e.s.Delay))
+	o, err := e.s.Overview(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !o.Fetching || o.NextFetchAt == nil || !o.NextFetchAt.Equal(e.now.Add(e.s.Delay)) || o.NextFetchTitles != 1 {
+		t.Errorf("titles left: fetching %v, next %v for %d", o.Fetching, o.NextFetchAt, o.NextFetchTitles)
+	}
+
+	e.mdb.Fail(http.StatusServiceUnavailable)
+	e.now = e.now.Add(e.s.Delay)
+	if _, err := e.s.RunOnce(t.Context()); err == nil {
+		t.Error("no error from a busy MDBList")
+	}
+	o, _ = e.s.Overview(t.Context())
+	if o.Fetching || o.LastErrorKind != KindUnreachable || !strings.Contains(o.LastError, "Couldn't reach MDBList") {
+		t.Errorf("MDBList down: fetching %v, %q (%s)", o.Fetching, o.LastError, o.LastErrorKind)
+	}
+
+	e.mdb.Fail(0)
+	e.now = e.now.Add(e.s.Delay)
+	if e.run() {
+		t.Error("titles left after every title was fetched")
+	}
+	o, _ = e.s.Overview(t.Context())
+	if o.Fetching || o.LastErrorKind != "" || o.LastFetchTitles != 0 || o.TitlesMissing != 101 {
+		t.Errorf("done: fetching %v, kind %q, last fetch %d, missing %d", o.Fetching, o.LastErrorKind, o.LastFetchTitles, o.TitlesMissing)
 	}
 }

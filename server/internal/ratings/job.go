@@ -95,6 +95,9 @@ func (s *Service) RunOnce(ctx context.Context) (more bool, err error) {
 		return false, err
 	}
 	scoresLeft, scoresErr := s.fetchScores(ctx, now)
+	s.stateMu.Lock()
+	s.left = scoresLeft
+	s.stateMu.Unlock()
 	tmdbLeft, tmdbErr := s.fetchTMDB(ctx, now)
 	return scoresLeft || tmdbLeft, errors.Join(scoresErr, tmdbErr)
 }
@@ -194,6 +197,8 @@ func (s *Service) fetchScores(ctx context.Context, now time.Time) (more bool, er
 		return false, s.failed(now, err)
 	}
 	more = len(rows) == most || len(batches) > budget
+	s.running.Store(true)
+	defer s.running.Store(false)
 	fetched := 0
 	defer func() {
 		if fetched > 0 {
@@ -217,12 +222,12 @@ func (s *Service) fetchScores(ctx context.Context, now time.Time) (more bool, er
 			s.putBackFrom(batches[min(i, wanted):wanted])
 			return true, s.failed(now, err)
 		}
-		if err := s.store(ctx, b, got, s.Now()); err != nil {
+		if err := s.store(ctx, b, got, now); err != nil {
 			return true, err
 		}
 		fetched += len(b)
 	}
-	s.setError("")
+	s.clearError()
 	return more, nil
 }
 
@@ -288,6 +293,7 @@ func (s *Service) failed(now time.Time, err error) error {
 	}
 	var until time.Time
 	var words string
+	kind := KindLimit
 	logged := error(nil)
 	limit, isLimit := errors.AsType[*mdblist.LimitError](err)
 	reserved, isReserved := errors.AsType[*reservedError](err)
@@ -300,18 +306,18 @@ func (s *Service) failed(now time.Time, err error) error {
 	case isLimit:
 		until, words = now.Add(limit.RetryAfter), "MDBList asked for fewer requests; scores are fetched again shortly"
 	case errors.Is(err, mdblist.ErrKey):
-		until, words = now.Add(refusedAgain), "MDBList refused the key"
+		until, words, kind = now.Add(refusedAgain), "MDBList refused the key", KindRefused
 	case errors.Is(err, mdblist.ErrDenied):
-		until, words = now.Add(day), "MDBList refused to look up scores with this key"
+		until, words, kind = now.Add(day), "MDBList refused to look up scores with this key", KindRefused
 	case errors.Is(err, mdblist.ErrNoKey):
-		words = "Add an MDBList key to fetch review scores"
+		words, kind = "Add an MDBList key to fetch review scores", KindOther
 	case errors.Is(err, context.Canceled):
 		return err
 	default:
-		words, logged = "Couldn't reach MDBList; scores are fetched again later", err
+		words, kind, logged = "Couldn't reach MDBList; scores are fetched again later", KindUnreachable, err
 	}
 	s.stateMu.Lock()
-	s.lastError = words
+	s.lastError, s.errorKind = words, kind
 	if until.After(s.pausedUntil) {
 		s.pausedUntil = until
 	}
@@ -319,10 +325,11 @@ func (s *Service) failed(now time.Time, err error) error {
 	return logged
 }
 
-func (s *Service) setError(words string) {
+// clearError forgets the last failure after a fetch that worked.
+func (s *Service) clearError() {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
-	s.lastError = words
+	s.lastError, s.errorKind = "", ""
 }
 
 // after words when a pause ends: "after midnight UTC", "at 15:00 UTC".
