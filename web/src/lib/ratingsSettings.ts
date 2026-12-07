@@ -1,5 +1,5 @@
 import type { components } from '../api/schema'
-import { plural, relativeTime, sentence } from './format'
+import { count, plural, relativeTime, sentence } from './format'
 import { mdblistKeyState } from './listsSettings'
 import { moveRow } from './rowLayout'
 import type { Review } from './score'
@@ -88,7 +88,6 @@ export function inWords(iso: string, now: number): string {
 }
 
 const capital = (t: string) => (t ? t[0].toUpperCase() + t.slice(1) : t)
-const count = (n: number) => n.toLocaleString('en-US')
 const titleCount = (n: number) => `${count(n)} ${n === 1 ? 'title' : 'titles'}`
 
 /**
@@ -132,13 +131,9 @@ export function coverageWords(titles: number, fetching: boolean): string {
   return `${titleCount(titles)}${fetching ? ' so far' : ''}`
 }
 
-/** What a source scores that its name doesn't say. */
-const SOURCE_NOTES: Record<string, string> = { letterboxd: 'films only' }
-
-/** The words after a source's label: its full name where the label is short ("RT Rotten Tomatoes"), and what it scores. */
-export function sourceDetail(s: Pick<Source, 'source' | 'label' | 'name'>): string {
-  const note = SOURCE_NOTES[s.source]
-  return [s.name !== s.label || note ? s.name : '', note].filter(Boolean).join(' · ')
+/** The words after a source's label: its full name where the label is short ("RT Rotten Tomatoes"), and what it scores, as the server says. */
+export function sourceDetail(s: Pick<Source, 'label' | 'name' | 'note'>): string {
+  return [s.name !== s.label || s.note ? s.name : '', s.note].filter(Boolean).join(' · ')
 }
 
 /** The sources in the draft's order, then the rest in the server's. A chosen source the server no longer knows is dropped. */
@@ -170,9 +165,9 @@ export function sameOrder(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((k, i) => k === b[i])
 }
 
-/** The preview of a movie page's line: each chosen source with its sample score, in order. */
-export function previewLine(chosen: readonly Pick<Source, 'source' | 'label' | 'name' | 'example'>[]): Review[] {
-  return chosen.map((s) => ({ source: s.source, label: s.label, name: s.name, display: s.example, spoken: `${s.name}, ${s.example}`, score: 0 }))
+/** The preview of a movie page's line: each chosen source's example score, worded by the server, in order. */
+export function previewLine(chosen: readonly Pick<Source, 'example'>[]): Review[] {
+  return chosen.map((s) => s.example)
 }
 
 /** The MDBList key's line: shared with Lists, how many lists fetch with it, and that MDBList checked it. */

@@ -52,6 +52,11 @@ export function sentence(text: string): string {
   return /[.!?…]$/.test(capital) ? capital : `${capital}.`
 }
 
+/** 1,240: a count with its thousands marked. */
+export function count(n: number): string {
+  return n.toLocaleString('en-US')
+}
+
 /** "1 season", "3 seasons". */
 export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`

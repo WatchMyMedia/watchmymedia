@@ -26,6 +26,7 @@ type BrowseItem = components['schemas']['BrowseItem']
 const rt: Review = { source: 'tomatoes', label: 'RT', name: 'Rotten Tomatoes', display: '92%', spoken: 'Rotten Tomatoes, 92 percent', score: 92, votes: 312, votesText: '312 reviews', url: 'https://www.rottentomatoes.com/m/ninety_fathoms' }
 const audience: Review = { source: 'popcorn', label: 'RT Audience', name: 'Rotten Tomatoes audience', display: '88%', spoken: 'Rotten Tomatoes audience, 88 percent', score: 88 }
 const imdb: Review = { source: 'imdb', label: 'IMDb', name: 'IMDb', display: '7.8', spoken: 'IMDb, 7.8 out of 10', score: 78 }
+const tmdb: Review = { source: 'tmdb', label: 'TMDB', name: 'The Movie Database', display: '7.8', spoken: 'The Movie Database, 7.8 out of 10', score: 78, votes: 3412, votesText: '3,412 votes' }
 
 let qc: QueryClient
 beforeEach(() => {
@@ -65,10 +66,11 @@ describe('a title’s review scores', () => {
   })
 
   it('links each score in Details › Reviews, with its votes, and ends with TMDB’s', () => {
-    const html = renderToStaticMarkup(<ReviewsList lines={reviewLines({ ratings: [rt, imdb], rating: 7.8, ratingVotes: 3412 })} />)
+    const html = renderToStaticMarkup(<ReviewsList lines={reviewLines({ ratings: [rt, imdb], tmdbRating: tmdb })} />)
     expect(html).toContain('href="https://www.rottentomatoes.com/m/ninety_fathoms" target="_blank" rel="noreferrer" aria-label="Rotten Tomatoes, 92 percent, on Rotten Tomatoes (opens in a new tab)"')
     expect(html.match(/<a /g)).toHaveLength(1)
     expect(text(html)).toBe('RT 92% Rotten Tomatoes 312 reviews IMDb 7.8 TMDB 7.8 of 10 3,412 votes')
+    expect(html).toContain('role="img" aria-label="The Movie Database, 7.8 out of 10" title="The Movie Database"')
   })
 })
 
@@ -93,9 +95,9 @@ describe('the list view', () => {
 
 describe('Settings › Ratings', () => {
   const sources = [
-    { source: 'tomatoes', label: 'RT', name: 'Rotten Tomatoes', example: '92%', chosen: true, titles: 2984 },
-    { source: 'imdb', label: 'IMDb', name: 'IMDb', example: '7.8', chosen: true, titles: 3206 },
-    { source: 'letterboxd', label: 'Letterboxd', name: 'Letterboxd', example: '4.1', chosen: false, titles: 0 },
+    { source: 'tomatoes', label: 'RT', name: 'Rotten Tomatoes', example: rt, chosen: true, titles: 2984 },
+    { source: 'imdb', label: 'IMDb', name: 'IMDb', example: imdb, chosen: true, titles: 3206 },
+    { source: 'letterboxd', label: 'Letterboxd', name: 'Letterboxd', example: { source: 'letterboxd', label: 'Letterboxd', name: 'Letterboxd', display: '4.1', spoken: 'Letterboxd, 4.1 out of 5', score: 82 }, note: 'films only', chosen: false, titles: 0 },
   ]
   const soon = new Date(Date.now() + 2 * 3_600_000).toISOString()
   const page = (settings: Partial<Settings>, overview: Partial<Overview> = {}) => {
@@ -137,6 +139,7 @@ describe('Settings › Ratings', () => {
     const words = text(html)
     expect(words).toMatch(/IMDb 3,206 titles .*RT Rotten Tomatoes 2,984 titles .*Not shown Letterboxd Letterboxd · films only Not fetched yet/)
     expect(words).toMatch(/On a movie page IMDb 7\.8 RT 92%/)
+    expect(html).toContain('aria-label="IMDb, 7.8 out of 10"')
     expect(button(html, 'Move IMDb up')).toContain('disabled=""')
     expect(button(html, 'Move IMDb down')).not.toContain('disabled=""')
     expect(button(html, 'Move RT down')).toContain('disabled=""')

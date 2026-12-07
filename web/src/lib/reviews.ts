@@ -6,9 +6,6 @@
 import type { Review } from './score'
 import { webLink } from './screenRows'
 
-/** TMDB's full name, for hover text on its line. */
-export const TMDB_NAME = 'The Movie Database'
-
 /** One line of the Details panel's Reviews: a review site's score, or TMDB's, which comes last. */
 export type ReviewLine = {
   key: string
@@ -26,38 +23,33 @@ export type ReviewLine = {
   url?: string
 }
 
-/** "3,412 votes", for TMDB's count; empty without one. */
-export function votesWords(votes?: number): string {
-  if (!votes || votes < 0) return ''
-  return `${votes.toLocaleString('en-US')} ${votes === 1 ? 'vote' : 'votes'}`
+/** A score's line, linked to its page on the source's site where there is one. */
+function reviewLine(r: Review, linked = true): ReviewLine {
+  const url = linked ? webLink(r.url) : undefined
+  return {
+    key: r.source,
+    label: r.label,
+    display: r.display,
+    name: r.name,
+    said: url ? `${r.spoken}, on ${r.name} (opens in a new tab)` : r.spoken,
+    votes: r.votesText ?? '',
+    url,
+  }
 }
 
 /**
  * The Details panel's Reviews, in the admin's order with TMDB's last, or
  * nothing while the title has none of the chosen scores: the panel then
- * keeps its Rating row, as before. TMDB's line isn't linked, since More
- * links TMDB already, and it isn't drawn twice when an admin chose MDBList's
- * TMDB score.
+ * keeps its Rating row, as before. TMDB's line is the server's tmdbRating,
+ * "of 10" after its number; it isn't linked, since More links TMDB already,
+ * and it isn't drawn twice when an admin chose MDBList's TMDB score.
  */
-export function reviewLines(t: { ratings?: Review[]; rating?: number; ratingVotes?: number }): ReviewLine[] {
+export function reviewLines(t: { ratings?: Review[]; tmdbRating?: Review }): ReviewLine[] {
   const ratings = t.ratings ?? []
   if (!ratings.length) return []
-  const lines = ratings.map((r): ReviewLine => {
-    const url = webLink(r.url)
-    return {
-      key: r.source,
-      label: r.label,
-      display: r.display,
-      name: r.name,
-      said: url ? `${r.spoken}, on ${r.name} (opens in a new tab)` : r.spoken,
-      votes: r.votesText ?? '',
-      url,
-    }
-  })
-  if (t.rating && t.rating > 0 && !ratings.some((r) => r.source === 'tmdb')) {
-    const shown = t.rating.toFixed(1)
-    lines.push({ key: 'tmdb', label: 'TMDB', display: shown, scale: 'of 10', name: TMDB_NAME, said: `${TMDB_NAME}, ${shown} out of 10`, votes: votesWords(t.ratingVotes) })
-  }
+  const lines = ratings.map((r) => reviewLine(r))
+  const tmdb = t.tmdbRating
+  if (tmdb && !ratings.some((r) => r.source === tmdb.source)) lines.push({ ...reviewLine(tmdb, false), scale: 'of 10' })
   return lines
 }
 

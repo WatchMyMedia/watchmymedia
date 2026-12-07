@@ -7,7 +7,7 @@
 import { ApiError } from '../api/client'
 import { problemOf } from '../api/problems'
 import type { components } from '../api/schema'
-import { sentence } from './format'
+import { count, sentence } from './format'
 import { possessive, type AddWatch } from './usersSettings'
 import { resolveStep, type FlowStep } from './flowSteps'
 
@@ -215,10 +215,7 @@ export function atTheLine(hidden: readonly LimitTitleRef[], hiddenBelow: readonl
   }
 }
 
-/** 1,240. */
-export function count(n: number) {
-  return n.toLocaleString('en-US')
-}
+export { count }
 
 /** "1 movie", "414 movies". */
 export function countOf(n: number, one: string, many = `${one}s`) {

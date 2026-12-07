@@ -1,4 +1,5 @@
 import type { components } from '../../src/api/schema'
+import { count } from '../../src/lib/format'
 
 // Review scores on the fake server (`?fakes=ratings`, API level 43): an
 // admin has turned ratings on and chosen RT, RT Audience, IMDb, Metacritic
@@ -27,8 +28,6 @@ function has(kind: 'movie' | 'show', tmdbId: number): Has {
   if (tmdbId % 6 === 1) return 'imdb'
   return kind === 'movie' && tmdbId % 3 === 2 ? 'five' : 'four'
 }
-
-const count = (n: number) => n.toLocaleString('en-US')
 
 function score(source: string, label: string, name: string, display: string, spoken: string, of100: number, votes: number, per: string): TitleRating {
   return { source, label, name, display, spoken: `${name}, ${spoken}`, score: Math.round(of100), votes, votesText: `${count(votes)} ${per}` }
