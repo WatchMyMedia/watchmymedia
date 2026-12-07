@@ -115,7 +115,12 @@ to keep both working.
 - **Migrations** are new numbered goose files in
   `server/internal/db/migrations/` with an Up and a Down. Never edit a
   migration that has shipped. When a migration moves data, test it in
-  `server/internal/db/migrations_test.go`.
+  `server/internal/db/migrations_test.go`. Pull requests open at the same
+  time can take the same number in files of different names, which git
+  merges without a conflict; the server then won't start. goose also won't
+  apply a lower number after a higher one has run, so the one that merges
+  second takes the next number and ships in the same release as the other
+  or after it (00059 and 00060 on 2026-12-07).
 
 ## How work goes
 
