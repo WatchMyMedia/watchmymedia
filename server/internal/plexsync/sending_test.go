@@ -191,6 +191,16 @@ func (s *sending) markedBy() map[string][]string {
 	return out
 }
 
+// attemptViews is the view counts kept on the user's one row.
+func (s *sending) attemptViews(user int64) string {
+	s.t.Helper()
+	var v string
+	if err := s.conn.QueryRowContext(s.t.Context(), `SELECT attempt_views FROM plex_send_queue WHERE user_id = ?`, user).Scan(&v); err != nil {
+		s.t.Fatal(err)
+	}
+	return v
+}
+
 func (s *sending) person(user int64) PlexSendingPerson {
 	s.t.Helper()
 	got, err := s.svc.Sending(s.t.Context(), s.c.ID)
@@ -296,12 +306,18 @@ func TestAHomeProfileWithAPINWaits(t *testing.T) {
 	}
 }
 
-// A mark goes only when Plex shows the item unwatched; a play goes
-// whatever Plex shows, since it is a viewing.
+// startedJSON is an item started in Plex and not finished, as Plex gives
+// it: a last viewed time and a position, and no view count.
+func startedJSON(key, title, tmdb string, at int64) string {
+	return fmt.Sprintf(`{"ratingKey":%q,"type":"movie","title":%q,"Guid":[{"id":"tmdb://%s"}],"viewOffset":60000,"lastViewedAt":%d}`, key, title, tmdb, at)
+}
+
+// A mark goes only when Plex shows the item watched, with a view count
+// above 0; a play goes whatever Plex shows, since it is a viewing. An item
+// only started in Plex is not watched there.
 func TestAMarkSkipsWhatPlexShowsWatchedAndAPlayDoesNot(t *testing.T) {
 	s := sendSetup(t)
-	// The third person's Copper has a last viewed time and no count.
-	s.f.SetItems(homeToken, "1", `{"ratingKey":"103","type":"movie","title":"Copper","Guid":[{"id":"tmdb://810003"}],"lastViewedAt":1700000000}`)
+	s.f.SetItems(homeToken, "1", startedJSON("103", "Copper", "810003", 1700000000))
 	s.mark(s.admin, watchstate.Movie, s.ids["dunes"])
 	s.mark(s.admin, watchstate.Movie, s.ids["harbor"])
 	s.play(s.viewer, watchstate.Movie, s.ids["dunes"])
@@ -309,8 +325,8 @@ func TestAMarkSkipsWhatPlexShowsWatchedAndAPlayDoesNot(t *testing.T) {
 	s.sendAt(3 * time.Minute)
 	s.wantRows(s.admin, sendRow{s.ids["dunes"], "done", OutcomeAlreadyWatched, ""}, sendRow{s.ids["harbor"], "done", OutcomeSent, "1:105"})
 	s.wantRows(s.viewer, sendRow{s.ids["dunes"], "done", OutcomeSent, "1:104"})
-	s.wantRows(s.third, sendRow{s.ids["copper"], "done", OutcomeAlreadyWatched, ""})
-	if got, want := s.markedBy(), map[string][]string{"owner": {"105"}, sharedToken: {"104"}}; fmt.Sprint(got) != fmt.Sprint(want) {
+	s.wantRows(s.third, sendRow{s.ids["copper"], "done", OutcomeSent, "1:103"})
+	if got, want := s.markedBy(), map[string][]string{"owner": {"105"}, sharedToken: {"104"}, homeToken: {"103"}}; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("marked %v", got)
 	}
 }
@@ -323,6 +339,9 @@ func TestALostReplyIsNotSentAgain(t *testing.T) {
 	s.mark(s.admin, watchstate.Movie, s.ids["beacon"])
 	s.sendAt(3 * time.Minute)
 	s.wantRows(s.admin, sendRow{s.ids["beacon"], "waiting", holdReach, ""})
+	if got := s.attemptViews(s.admin); got != "1:101=0" {
+		t.Fatalf("kept %q before the try", got)
+	}
 	s.f.Set(func(f *plextest.Fake) { f.ScrobbleLost = false })
 	s.sendAt(10 * time.Minute)
 	s.wantRows(s.admin, sendRow{s.ids["beacon"], "done", OutcomeSent, "1:101"})
@@ -365,6 +384,35 @@ func TestAServerStoppedMidSendDoesNotSendTwice(t *testing.T) {
 				t.Fatalf("views %d after %d marks", got, len(s.marks()))
 			}
 		})
+	}
+}
+
+// A play started in Plex after a try that never arrived moves the item's
+// last viewed time past the try but adds no view: the mark is sent.
+func TestAPlayStartedInPlexIsNotTakenForAMark(t *testing.T) {
+	s := sendSetup(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	s.f.Set(func(f *plextest.Fake) {
+		f.ScrobbleStatus = http.StatusServiceUnavailable
+		f.OnScrobble = func(string, string) { cancel() }
+	})
+	s.mark(s.admin, watchstate.Movie, s.ids["beacon"])
+	s.ahead.Store(int64(3 * time.Minute))
+	if err := s.svc.sendDue(ctx); err == nil {
+		t.Fatal("a stopped send finished")
+	}
+	s.wantRows(s.admin, sendRow{s.ids["beacon"], "sending", "", ""})
+	movies := plexMovies()
+	movies[0] = startedJSON("101", "Beacon", "810001", time.Now().Add(4*time.Minute).Unix())
+	s.f.SetItems("owner", "1", movies...)
+	s.f.Set(func(f *plextest.Fake) { f.ScrobbleStatus, f.OnScrobble = 0, nil })
+	if err := s.q.ReleasePlexSendLeases(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.sendAt(5 * time.Minute)
+	s.wantRows(s.admin, sendRow{s.ids["beacon"], "done", OutcomeSent, "1:101"})
+	if got := ownerViews(s.f, "101"); got != 1 || len(s.marks()) != 2 {
+		t.Fatalf("views %d after %d marks", got, len(s.marks()))
 	}
 }
 
@@ -620,6 +668,10 @@ func TestCheckingEarlierMarks(t *testing.T) {
 	s := sendSetup(t)
 	ctx := t.Context()
 	s.set(false, s.admin)
+	// Copper is only started in Plex: not watched there.
+	movies := plexMovies()
+	movies[1] = startedJSON("103", "Copper", "810003", 1700000000)
+	s.f.SetItems("owner", "1", movies...)
 	for _, name := range []string{"beacon", "copper", "dunes"} {
 		s.mark(s.admin, watchstate.Movie, s.ids[name])
 	}

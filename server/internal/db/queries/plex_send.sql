@@ -108,11 +108,14 @@ RETURNING *;
 -- due again at once, and each is checked against Plex before it is sent.
 UPDATE plex_send_queue SET lease_until = '' WHERE status = 'sending';
 
--- name: MarkPlexSendsAttempted :exec
--- The batch is about to make requests: from now on Plex may have taken a
--- row's mark even if its reply is lost.
-UPDATE plex_send_queue SET attempted_at = sqlc.arg(now)
-WHERE status = 'sending' AND attempted_at = '' AND id IN (sqlc.slice(ids));
+-- name: MarkPlexSendAttempted :exec
+-- A mark is about to go to one of the row's Plex items: from now on Plex
+-- may have taken it even if its reply is lost. The row keeps when it was
+-- first tried, and each item's view count from just before its last try.
+UPDATE plex_send_queue
+SET attempted_at = CASE WHEN attempted_at = '' THEN sqlc.arg(now) ELSE attempted_at END,
+    attempt_views = sqlc.arg(attempt_views)
+WHERE id = sqlc.arg(id) AND status = 'sending';
 
 -- name: GetPlexSendRow :one
 SELECT * FROM plex_send_queue WHERE id = ?;

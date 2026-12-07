@@ -22,7 +22,8 @@ import (
 // each with the person's own credential and marks it played when that is
 // needed. Each mark adds a view on Plex, so a row is never sent twice: it
 // is leased before its requests, and a row whose earlier try may have
-// reached Plex is checked against the item's last viewed time first.
+// reached Plex is checked first against the item's view count, kept from
+// just before that try, and its last viewed time.
 // Requests go one at a time, at most five a second, and no database
 // transaction is open while one is.
 
@@ -268,7 +269,7 @@ func (b *batch) run(ctx context.Context, connection int64) error {
 		if h := b.open(ctx); h != nil {
 			return b.holdRest(ctx, b.rows[i:], *h)
 		}
-		outcome, keys, h, err := b.send(ctx, r)
+		outcome, keys, h, err := b.send(ctx, &b.rows[i])
 		if err != nil {
 			return err
 		}
@@ -435,7 +436,7 @@ func holdFor(err error, reason string) *hold {
 
 // send marks a row's Plex items played where that is needed and says what
 // happened, or why the row waits.
-func (b *batch) send(ctx context.Context, r db.PlexSendQueue) (string, []string, *hold, error) {
+func (b *batch) send(ctx context.Context, r *db.PlexSendQueue) (string, []string, *hold, error) {
 	t, err := targetFor(ctx, b.s.q, r.ItemType, r.ItemID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return OutcomeDropped, nil, nil, nil
@@ -576,7 +577,7 @@ func (b *batch) readAgain(ctx context.Context, sections []int64) (again, wait bo
 // still the local item, and marks it played when the row needs it: always
 // for a play, only when Plex shows it unwatched for a mark. It says sent,
 // already or gone.
-func (b *batch) markOne(ctx context.Context, r db.PlexSendQueue, t watchstate.Target, e db.ListPlexIndexForItemRow) (string, *hold, error) {
+func (b *batch) markOne(ctx context.Context, r *db.PlexSendQueue, t watchstate.Target, e db.ListPlexIndexForItemRow) (string, *hold, error) {
 	key := strconv.FormatInt(e.RatingKey, 10)
 	if err := b.s.pace(ctx); err != nil {
 		return "", nil, err
@@ -598,18 +599,32 @@ func (b *batch) markOne(ctx context.Context, r db.PlexSendQueue, t watchstate.Ta
 	if f.category != "matched" || f.target.ItemType != r.ItemType || f.target.ItemID != r.ItemID {
 		return "gone", nil, nil
 	}
-	// An earlier try that was cut off, or whose reply was lost, may have
-	// reached Plex: a view since then is that try's.
-	if r.AttemptedAt != "" && item.LastViewedAt != nil {
-		if !time.Unix(*item.LastViewedAt, 0).Before(db.ParseTime(r.AttemptedAt).Add(-sendClockSlack)) {
-			return "sent", nil, nil
-		}
+	var views int64
+	if item.ViewCount != nil {
+		views = *item.ViewCount
+	}
+	entry := strconv.FormatInt(e.SectionID, 10) + ":" + key
+	tried := parseAttemptViews(r.AttemptViews)
+	// An earlier try of this item that was cut off, or whose reply was
+	// lost, may have reached Plex: a view added since, last viewed at or
+	// after the row's first try, is that try's. A play started in Plex
+	// moves the last viewed time but adds no view, so it isn't taken for
+	// the mark.
+	if before, ok := tried[entry]; ok && views > before && r.AttemptedAt != "" && item.LastViewedAt != nil &&
+		!time.Unix(*item.LastViewedAt, 0).Before(db.ParseTime(r.AttemptedAt).Add(-sendClockSlack)) {
+		return "sent", nil, nil
 	}
 	if r.Kind == watchstate.SendMark && watchedOnPlex(item) {
 		return "already", nil, nil
 	}
-	if err := b.s.q.MarkPlexSendsAttempted(ctx, db.MarkPlexSendsAttemptedParams{Now: stamp(b.s.now()), Ids: []int64{r.ID}}); err != nil {
+	tried[entry] = views
+	now := stamp(b.s.now())
+	r.AttemptViews = formatAttemptViews(tried)
+	if err := b.s.q.MarkPlexSendAttempted(ctx, db.MarkPlexSendAttemptedParams{Now: now, AttemptViews: r.AttemptViews, ID: r.ID}); err != nil {
 		return "", nil, err
+	}
+	if r.AttemptedAt == "" {
+		r.AttemptedAt = now
 	}
 	if err := b.s.pace(ctx); err != nil {
 		return "", nil, err
@@ -638,15 +653,37 @@ func (b *batch) failed(ctx context.Context, err error) (string, *hold, error) {
 	return "", &hold{reason: holdReach}, nil
 }
 
-// watchedOnPlex reads Plex's view of an item for a mark. No view count and
-// no last viewed time is an item never viewed (Plex leaves the count out
-// rather than giving 0). A last viewed time with no count is taken as
-// watched, so a mark is never added on a guess.
+// watchedOnPlex reads Plex's view of an item for a mark: watched only with
+// a view count above 0. Plex leaves the count out for an item nobody has
+// finished; one started and not finished has a last viewed time and a
+// position but no count, and is not watched.
 func watchedOnPlex(i plex.Item) bool {
-	if i.ViewCount != nil {
-		return *i.ViewCount > 0
+	return i.ViewCount != nil && *i.ViewCount > 0
+}
+
+// parseAttemptViews reads a row's attempt_views: each Plex item tried, as
+// section:ratingKey, and its view count just before its last try.
+func parseAttemptViews(s string) map[string]int64 {
+	out := map[string]int64{}
+	for part := range strings.SplitSeq(s, ",") {
+		entry, n, ok := strings.Cut(part, "=")
+		if !ok {
+			continue
+		}
+		if views, err := strconv.ParseInt(n, 10, 64); err == nil {
+			out[entry] = views
+		}
 	}
-	return i.LastViewedAt != nil
+	return out
+}
+
+func formatAttemptViews(m map[string]int64) string {
+	parts := make([]string, 0, len(m))
+	for entry, views := range m {
+		parts = append(parts, entry+"="+strconv.FormatInt(views, 10))
+	}
+	slices.Sort(parts)
+	return strings.Join(parts, ",")
 }
 
 func (b *batch) finish(ctx context.Context, r db.PlexSendQueue, outcome string, keys []string) error {

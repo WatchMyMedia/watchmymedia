@@ -471,7 +471,7 @@ func (q *Queries) GetPlexSendPreference(ctx context.Context, userID int64) (int6
 }
 
 const getPlexSendRow = `-- name: GetPlexSendRow :one
-SELECT id, connection_id, user_id, plex_user_id, item_type, item_id, kind, revision, changed_at, queued_at, due_at, attempts, attempted_at, lease_until, status, outcome, plex_keys, sent_at, finished_at FROM plex_send_queue WHERE id = ?
+SELECT id, connection_id, user_id, plex_user_id, item_type, item_id, kind, revision, changed_at, queued_at, due_at, attempts, attempted_at, attempt_views, lease_until, status, outcome, plex_keys, sent_at, finished_at FROM plex_send_queue WHERE id = ?
 `
 
 func (q *Queries) GetPlexSendRow(ctx context.Context, id int64) (PlexSendQueue, error) {
@@ -491,6 +491,7 @@ func (q *Queries) GetPlexSendRow(ctx context.Context, id int64) (PlexSendQueue, 
 		&i.DueAt,
 		&i.Attempts,
 		&i.AttemptedAt,
+		&i.AttemptViews,
 		&i.LeaseUntil,
 		&i.Status,
 		&i.Outcome,
@@ -586,7 +587,7 @@ WHERE id IN (
       AND b.connection_id = ?4
     ORDER BY b.due_at, b.id
     LIMIT ?5)
-RETURNING id, connection_id, user_id, plex_user_id, item_type, item_id, kind, revision, changed_at, queued_at, due_at, attempts, attempted_at, lease_until, status, outcome, plex_keys, sent_at, finished_at
+RETURNING id, connection_id, user_id, plex_user_id, item_type, item_id, kind, revision, changed_at, queued_at, due_at, attempts, attempted_at, attempt_views, lease_until, status, outcome, plex_keys, sent_at, finished_at
 `
 
 type LeasePlexSendsParams struct {
@@ -627,6 +628,7 @@ func (q *Queries) LeasePlexSends(ctx context.Context, arg LeasePlexSendsParams) 
 			&i.DueAt,
 			&i.Attempts,
 			&i.AttemptedAt,
+			&i.AttemptViews,
 			&i.LeaseUntil,
 			&i.Status,
 			&i.Outcome,
@@ -656,7 +658,7 @@ WHERE id IN (
       AND b.connection_id = ?4
     ORDER BY b.due_at, b.id
     LIMIT ?5)
-RETURNING id, connection_id, user_id, plex_user_id, item_type, item_id, kind, revision, changed_at, queued_at, due_at, attempts, attempted_at, lease_until, status, outcome, plex_keys, sent_at, finished_at
+RETURNING id, connection_id, user_id, plex_user_id, item_type, item_id, kind, revision, changed_at, queued_at, due_at, attempts, attempted_at, attempt_views, lease_until, status, outcome, plex_keys, sent_at, finished_at
 `
 
 type LeaseStalePlexSendsParams struct {
@@ -699,6 +701,7 @@ func (q *Queries) LeaseStalePlexSends(ctx context.Context, arg LeaseStalePlexSen
 			&i.DueAt,
 			&i.Attempts,
 			&i.AttemptedAt,
+			&i.AttemptViews,
 			&i.LeaseUntil,
 			&i.Status,
 			&i.Outcome,
@@ -720,7 +723,7 @@ func (q *Queries) LeaseStalePlexSends(ctx context.Context, arg LeaseStalePlexSen
 }
 
 const listExpiredPlexSends = `-- name: ListExpiredPlexSends :many
-SELECT id, connection_id, user_id, plex_user_id, item_type, item_id, kind, revision, changed_at, queued_at, due_at, attempts, attempted_at, lease_until, status, outcome, plex_keys, sent_at, finished_at FROM plex_send_queue INDEXED BY plex_send_queue_due_idx
+SELECT id, connection_id, user_id, plex_user_id, item_type, item_id, kind, revision, changed_at, queued_at, due_at, attempts, attempted_at, attempt_views, lease_until, status, outcome, plex_keys, sent_at, finished_at FROM plex_send_queue INDEXED BY plex_send_queue_due_idx
 WHERE status = 'waiting' AND queued_at < ?1
 ORDER BY due_at, id
 LIMIT 500
@@ -750,6 +753,7 @@ func (q *Queries) ListExpiredPlexSends(ctx context.Context, before string) ([]Pl
 			&i.DueAt,
 			&i.Attempts,
 			&i.AttemptedAt,
+			&i.AttemptViews,
 			&i.LeaseUntil,
 			&i.Status,
 			&i.Outcome,
@@ -1152,31 +1156,24 @@ func (q *Queries) ListPlexUserSendLinks(ctx context.Context, userID int64) ([]Li
 	return items, nil
 }
 
-const markPlexSendsAttempted = `-- name: MarkPlexSendsAttempted :exec
-UPDATE plex_send_queue SET attempted_at = ?1
-WHERE status = 'sending' AND attempted_at = '' AND id IN (/*SLICE:ids*/?)
+const markPlexSendAttempted = `-- name: MarkPlexSendAttempted :exec
+UPDATE plex_send_queue
+SET attempted_at = CASE WHEN attempted_at = '' THEN ?1 ELSE attempted_at END,
+    attempt_views = ?2
+WHERE id = ?3 AND status = 'sending'
 `
 
-type MarkPlexSendsAttemptedParams struct {
-	Now string  `json:"now"`
-	Ids []int64 `json:"ids"`
+type MarkPlexSendAttemptedParams struct {
+	Now          string `json:"now"`
+	AttemptViews string `json:"attempt_views"`
+	ID           int64  `json:"id"`
 }
 
-// The batch is about to make requests: from now on Plex may have taken a
-// row's mark even if its reply is lost.
-func (q *Queries) MarkPlexSendsAttempted(ctx context.Context, arg MarkPlexSendsAttemptedParams) error {
-	query := markPlexSendsAttempted
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Now)
-	if len(arg.Ids) > 0 {
-		for _, v := range arg.Ids {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
-	}
-	_, err := q.db.ExecContext(ctx, query, queryParams...)
+// A mark is about to go to one of the row's Plex items: from now on Plex
+// may have taken it even if its reply is lost. The row keeps when it was
+// first tried, and each item's view count from just before its last try.
+func (q *Queries) MarkPlexSendAttempted(ctx context.Context, arg MarkPlexSendAttemptedParams) error {
+	_, err := q.db.ExecContext(ctx, markPlexSendAttempted, arg.Now, arg.AttemptViews, arg.ID)
 	return err
 }
 
