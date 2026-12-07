@@ -1300,6 +1300,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/integrations/plex/connections/{id}/send-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check what would be sent of earlier marks
+         * @description Runs in the background; poll getPlexSendCheck. Sends nothing. One at a time per connection. Only marks people made here are offered, and only where Plex shows the item unwatched.
+         */
+        post: operations["startPlexSendCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/plex/connections/{id}/send-checks/{checkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a check of earlier marks
+         * @description Kept for 15 minutes after it finishes, and stale once the links or switches change.
+         */
+        get: operations["getPlexSendCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/plex/connections/{id}/send-checks/{checkId}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send what a check found
+         * @description Queues the check's Will send marks, once, from the admin session that made it. Each is checked again when it is sent.
+         */
+        post: operations["sendPlexSendCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/plex/connections/{id}/sending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read sending watched marks to Plex
+         * @description For each linked person: the admin's switch, their own, what waits, and what happened to their marks in the last 7 days and in all.
+         */
+        get: operations["getPlexSending"];
+        /**
+         * Turn sending watched marks to Plex on or off
+         * @description Per linked person, against the links' generation (409 when stale). Turning it on needs a connected server and a person Plex lets in now (422 plex_user_not_ready otherwise); turning it off drops their waiting marks. Nothing already on Plex is taken back.
+         */
+        put: operations["updatePlexSending"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/plex/connections/{id}/sending/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send again the marks that couldn't be sent
+         * @description They wait again, for another 7 days. A mark Plex took after all is not sent twice.
+         */
+        post: operations["retryPlexSending"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/integrations/plex/connections/{id}/sync": {
         parameters: {
             query?: never;
@@ -2385,6 +2489,30 @@ export interface paths {
          */
         get: operations["listNewEpisodes"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/plex-sending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read your own sending of watched marks to Plex
+         * @description available is false unless an admin turned sending on for you on a linked Plex server.
+         */
+        get: operations["getMyPlexSending"];
+        /**
+         * Turn your own sending of watched marks to Plex on or off
+         * @description Off wins over the admin's switch, drops your waiting marks and is kept if you are unlinked and linked again. Nothing already on Plex is taken back.
+         */
+        put: operations["updateMyPlexSending"];
         post?: never;
         delete?: never;
         options?: never;
@@ -8171,6 +8299,27 @@ export interface components {
             /** @description "youtube": Key is a YouTube video id, played by YouTube's own player or app. "file": play FileID like any other file. Apps skip sources they don't know. */
             source: string;
         };
+        MyPlexSending: {
+            /** @description Linked to a Plex person with the admin's switch on. Otherwise there is nothing to show. */
+            available: boolean;
+            /** @description What happened to their marks in the last 7 days. */
+            lastWeek: components["schemas"]["PlexSendCounts"];
+            /** @description The person's own switch: on unless they turned it off. Kept when they are unlinked and linked again. */
+            on: boolean;
+            /** @description The last 7 days, latest first, at most 10. */
+            recent: components["schemas"]["PlexSendExample"][];
+            /** @description Available and on: marks made here are sent. */
+            sending: boolean;
+            /**
+             * Format: int64
+             * @description Marks queued and not sent yet.
+             */
+            waiting: number;
+        };
+        MyPlexSendingUpdate: {
+            /** @description Turning it off drops their waiting marks; nothing already on Plex is taken back. */
+            on: boolean;
+        };
         NewEpisode: {
             /**
              * Format: date-time
@@ -9132,6 +9281,252 @@ export interface components {
             title: string;
             /** @enum {string} */
             type: "movie" | "show";
+        };
+        PlexSendCheck: {
+            /**
+             * Format: date-time
+             * @description Send refuses it from then on.
+             */
+            expiresAt?: string;
+            /** Format: date-time */
+            finishedAt?: string;
+            /**
+             * Format: int64
+             * @description The links' generation it was made from.
+             */
+            generation: number;
+            id: string;
+            /** @description One per person checked, once complete. */
+            people: components["schemas"]["PlexSendCheckPerson"][];
+            /** @description Why it failed, as a reason code. */
+            reason?: string;
+            /** Format: date-time */
+            startedAt: string;
+            /**
+             * @description stale: the links or the switches changed since; start another. sent: Send used it.
+             * @enum {string}
+             */
+            status: "running" | "complete" | "failed" | "stale" | "sent";
+        };
+        PlexSendCheckCounts: {
+            /**
+             * Format: int64
+             * @description Plex shows them watched already.
+             */
+            alreadyWatched: number;
+            /**
+             * Format: int64
+             * @description Marks the Plex import brought here: never sent back.
+             */
+            fromPlex: number;
+            /**
+             * Format: int64
+             * @description Only Plex editions, or items the import wouldn't trust, match them.
+             */
+            needsCloserMatch: number;
+            /**
+             * Format: int64
+             * @description The matching Plex library isn't one this person can see in Plex.
+             */
+            noAccess: number;
+            /**
+             * Format: int64
+             * @description No item in a linked Plex library matches them.
+             */
+            notOnPlex: number;
+            /**
+             * Format: int64
+             * @description Marked watched here, matched on Plex and unwatched there: Send marks them played.
+             */
+            willSend: number;
+        };
+        PlexSendCheckExample: {
+            /** @enum {string} */
+            category: "willSend" | "alreadyWatched" | "notOnPlex" | "needsCloserMatch" | "noAccess" | "fromPlex";
+            /** Format: int64 */
+            episode: number;
+            /** Format: int64 */
+            itemId: number;
+            /** @enum {string} */
+            itemType: "movie" | "episode";
+            /** Format: int64 */
+            season: number;
+            /** @description The episode's show; empty for a movie. */
+            show: string;
+            title: string;
+        };
+        PlexSendCheckPerson: {
+            counts: components["schemas"]["PlexSendCheckCounts"];
+            /** @description Up to five of each category. */
+            examples: components["schemas"]["PlexSendCheckExample"][];
+            /** Format: int64 */
+            plexUserId: number;
+            /** @description Why it isn't complete, as a reason code; empty when it is. */
+            reason: string;
+            /**
+             * @description incomplete: some linked libraries couldn't be read, and their marks are left out. failed: nothing could be read for this person.
+             * @enum {string}
+             */
+            status: "complete" | "incomplete" | "failed";
+            /** Format: int64 */
+            userId: number;
+            userName: string;
+        };
+        PlexSendCheckStart: {
+            /** @description Linked people with sending on; empty for all of them. */
+            userIds: number[];
+        };
+        PlexSendCounts: {
+            /**
+             * Format: int64
+             * @description Marked watched here when Plex already showed it watched: nothing to change.
+             */
+            alreadyWatched: number;
+            /**
+             * Format: int64
+             * @description Plex couldn't be reached, or refused the person, for 7 days. Send again tries them again.
+             */
+            couldntSend: number;
+            /**
+             * Format: int64
+             * @description Not sent: sending was turned off, the person unlinked, or the item unwatched or changed here before it went.
+             */
+            dropped: number;
+            /**
+             * Format: int64
+             * @description Only Plex editions, or items the import wouldn't trust (conflicting IDs, several matches, another episode order), match it.
+             */
+            needsCloserMatch: number;
+            /**
+             * Format: int64
+             * @description The matching Plex library isn't one this person can see in Plex.
+             */
+            noAccess: number;
+            /**
+             * Format: int64
+             * @description No item in a linked Plex library matches it.
+             */
+            notOnPlex: number;
+            /**
+             * Format: int64
+             * @description Marked played on Plex.
+             */
+            sent: number;
+        };
+        PlexSendExample: {
+            /**
+             * Format: date-time
+             * @description When it was sent or settled.
+             */
+            at: string;
+            /** Format: int64 */
+            episode: number;
+            /** Format: int64 */
+            itemId: number;
+            /** @enum {string} */
+            itemType: "movie" | "episode";
+            /**
+             * @description play: a play here reached the end, sent even when Plex showed it watched. mark: marked watched here.
+             * @enum {string}
+             */
+            kind: "play" | "mark";
+            /** @enum {string} */
+            outcome: "sent" | "already_watched" | "not_on_plex" | "needs_closer_match" | "no_access" | "couldnt_send" | "dropped";
+            /** Format: int64 */
+            season: number;
+            /** @description The episode's show; empty for a movie. */
+            show: string;
+            /** @description The movie's or episode's title here; empty when it is gone. */
+            title: string;
+        };
+        PlexSendQueued: {
+            /** Format: int64 */
+            queued: number;
+        };
+        PlexSendRetry: {
+            /** @description The people whose marks to send again; empty for everyone. */
+            userIds: number[];
+        };
+        PlexSending: {
+            /** Format: int64 */
+            connectionId: number;
+            /**
+             * Format: int64
+             * @description The links' generation; send it back when switching.
+             */
+            generation: number;
+            /** @description Everyone linked, in Plex user order. */
+            people: components["schemas"]["PlexSendingPerson"][];
+            /**
+             * @description The connection's. Anything but connected holds every send: marks wait, and count as Couldn't send after 7 days.
+             * @enum {string}
+             */
+            status: "connected" | "needs_reconnect" | "needs_authorization";
+            /**
+             * Format: int64
+             * @description Marks waiting, everyone's together.
+             */
+            waiting: number;
+        };
+        PlexSendingChanged: {
+            /** Format: int64 */
+            connectionId: number;
+        };
+        PlexSendingPerson: {
+            /** @description The admin's switch, off until an admin turns it on. */
+            enabled: boolean;
+            /** @description The last 7 days, latest first: up to three of each outcome. */
+            examples: components["schemas"]["PlexSendExample"][];
+            /** @enum {string} */
+            kind: "owner" | "account" | "managed";
+            /** @description What happened to marks in the last 7 days. */
+            lastWeek: components["schemas"]["PlexSendCounts"];
+            /** Format: int64 */
+            plexUserId: number;
+            /**
+             * Format: int64
+             * @description Marks that couldn't be sent that Send again would queue.
+             */
+            retryable: number;
+            /** @description Enabled and not turned off: marks made here are sent. */
+            sending: boolean;
+            /**
+             * @description As of the last try. on_hold: the connection needs reconnecting, and marks wait. needs_pin: a Home profile with a PIN now; access_refused: Plex refused the person's credential; retrying: Plex couldn't be reached. Their marks wait, and count as Couldn't send after 7 days.
+             * @enum {string}
+             */
+            status: "ready" | "on_hold" | "needs_pin" | "access_refused" | "retrying";
+            /** @description What happened to marks since the connection was made. */
+            total: components["schemas"]["PlexSendCounts"];
+            /** @description The person turned sending off for themselves, which wins over enabled. */
+            turnedOff: boolean;
+            /**
+             * Format: int64
+             * @description The local account.
+             */
+            userId: number;
+            userName: string;
+            /**
+             * Format: int64
+             * @description Marks queued and not sent yet.
+             */
+            waiting: number;
+        };
+        PlexSendingSwitch: {
+            /** @description Turning it off drops the person's waiting marks. Nothing already on Plex is taken back. */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description A local account linked on this connection.
+             */
+            userId: number;
+        };
+        PlexSendingUpdate: {
+            /**
+             * Format: int64
+             * @description The generation last read; a change made from an older one is refused (409).
+             */
+            generation: number;
+            people: components["schemas"]["PlexSendingSwitch"][];
         };
         PlexServer: {
             /** @description Addresses Plex knows for it, relays left out. Another address can be given when connecting. */
@@ -12472,6 +12867,17 @@ export interface operations {
                         /** @description The retry time in milliseconds. */
                         retry?: number;
                     } | {
+                        data: components["schemas"]["PlexSendingChanged"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "plex.sending.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
                         data: components["schemas"]["ProblemsChanged"];
                         /**
                          * @description The event name.
@@ -14095,6 +14501,206 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlexUndoPreview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    startPlexSendCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlexSendCheckStart"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlexSendCheck"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getPlexSendCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                checkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlexSendCheck"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    sendPlexSendCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                checkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlexSendQueued"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getPlexSending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlexSending"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updatePlexSending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlexSendingUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlexSending"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    retryPlexSending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlexSendRetry"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlexSendQueued"];
                 };
             };
             /** @description Error */
@@ -16640,6 +17246,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NewEpisodes"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getMyPlexSending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPlexSending"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateMyPlexSending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MyPlexSendingUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPlexSending"];
                 };
             };
             /** @description Error */

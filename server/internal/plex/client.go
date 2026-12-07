@@ -1,5 +1,7 @@
-// Package plex contains the dormant protocol adapter used by the Plex
-// compatibility spike. It does not update WatchMyMedia or Plex watch state.
+// Package plex is the protocol adapter for Plex Media Server and plex.tv.
+// It reads, through allowlists of read-only paths, and makes one write:
+// marking a movie or episode played for a person whose watched marks are
+// sent to Plex (MarkWatched). It never changes watch state here.
 package plex
 
 import (

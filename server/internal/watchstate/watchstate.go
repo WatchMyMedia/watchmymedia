@@ -119,11 +119,26 @@ func (s *Service) Report(ctx context.Context, p Progress) (db.WatchState, error)
 		}
 		fileID := p.FileID
 		for _, id := range p.ItemIDs {
+			// A play that turns an item watched goes to Plex; later
+			// reports while the credits roll find it watched already.
+			var finished bool
+			if p.Completed {
+				was, err := wasWatched(ctx, q, p.UserID, p.ItemType, id)
+				if err != nil {
+					return err
+				}
+				finished = !was
+			}
 			last, err = q.UpsertWatchState(ctx, db.UpsertWatchStateParams{
 				UserID: p.UserID, ItemType: p.ItemType, ItemID: id, MediaFileID: &fileID, PositionMs: p.PositionMs, DurationMs: p.DurationMs, Completed: completed,
 			})
 			if err != nil {
 				return err
+			}
+			if finished {
+				if err := queueSend(ctx, q, rev, p.UserID, p.ItemType, id, SendPlay, time.Now()); err != nil {
+					return err
+				}
 			}
 		}
 		if err := bringBack(ctx, q, p.UserID, p.ItemType, p.ItemIDs); err != nil {
@@ -158,8 +173,17 @@ func (s *Service) Claim(ctx context.Context, userID int64, itemType string, ids 
 // MarkWatched marks an item watched and clears its position.
 func (s *Service) MarkWatched(ctx context.Context, userID int64, itemType string, id int64) error {
 	err := s.change(ctx, func(q *db.Queries, rev int64) error {
+		was, err := wasWatched(ctx, q, userID, itemType, id)
+		if err != nil {
+			return err
+		}
 		if _, err := q.UpsertWatchState(ctx, db.UpsertWatchStateParams{UserID: userID, ItemType: itemType, ItemID: id, Completed: 1}); err != nil {
 			return err
+		}
+		if !was {
+			if err := queueSend(ctx, q, rev, userID, itemType, id, SendMark, time.Now()); err != nil {
+				return err
+			}
 		}
 		if err := bringBack(ctx, q, userID, itemType, []int64{id}); err != nil {
 			return err
@@ -178,6 +202,9 @@ func (s *Service) MarkWatched(ctx context.Context, userID int64, itemType string
 func (s *Service) MarkUnwatched(ctx context.Context, userID int64, itemType string, id int64) error {
 	err := s.change(ctx, func(q *db.Queries, rev int64) error {
 		if err := q.DeleteWatchState(ctx, db.DeleteWatchStateParams{UserID: userID, ItemType: itemType, ItemID: id}); err != nil {
+			return err
+		}
+		if err := dropSends(ctx, q, userID, itemType, []int64{id}); err != nil {
 			return err
 		}
 		return claim(ctx, q, rev, userID, itemType, []int64{id})
@@ -250,12 +277,22 @@ func (s *Service) MarkSeason(ctx context.Context, userID, seasonID int64, watche
 	ids := []int64{}
 	err := s.change(ctx, func(q *db.Queries, rev int64) error {
 		var err error
+		day := today()
 		if watched {
-			if err = q.MarkSeasonWatched(ctx, db.MarkSeasonWatchedParams{UserID: userID, SeasonID: seasonID, Today: today()}); err == nil {
-				err = q.ClaimMarkedSeasonWatchGuards(ctx, db.ClaimMarkedSeasonWatchGuardsParams{UserID: userID, Revision: rev, SeasonID: seasonID, Today: today()})
+			// Queued first: the episodes it turns watched are the ones not
+			// watched yet.
+			queued, due := sendTimes()
+			err = q.QueuePlexSendsForSeason(ctx, db.QueuePlexSendsForSeasonParams{Revision: rev, QueuedAt: queued, DueAt: due, UserID: userID, SeasonID: seasonID, Today: day})
+			if err == nil {
+				err = q.MarkSeasonWatched(ctx, db.MarkSeasonWatchedParams{UserID: userID, SeasonID: seasonID, Today: day})
+			}
+			if err == nil {
+				err = q.ClaimMarkedSeasonWatchGuards(ctx, db.ClaimMarkedSeasonWatchGuardsParams{UserID: userID, Revision: rev, SeasonID: seasonID, Today: day})
 			}
 		} else if err = q.UnmarkSeasonWatched(ctx, db.UnmarkSeasonWatchedParams{UserID: userID, SeasonID: seasonID}); err == nil {
-			err = q.ClaimSeasonWatchGuards(ctx, db.ClaimSeasonWatchGuardsParams{UserID: userID, Revision: rev, SeasonID: seasonID})
+			if err = q.DropWaitingPlexSendsForSeason(ctx, db.DropWaitingPlexSendsForSeasonParams{UserID: userID, SeasonID: seasonID}); err == nil {
+				err = q.ClaimSeasonWatchGuards(ctx, db.ClaimSeasonWatchGuardsParams{UserID: userID, Revision: rev, SeasonID: seasonID})
+			}
 		}
 		if err != nil {
 			return err
@@ -289,12 +326,20 @@ func (s *Service) MarkShow(ctx context.Context, userID, showID int64, watched bo
 	var ids []int64
 	err := s.change(ctx, func(q *db.Queries, rev int64) error {
 		var err error
+		day := today()
 		if watched {
-			if err = q.MarkShowWatched(ctx, db.MarkShowWatchedParams{UserID: userID, ShowID: showID, Today: today()}); err == nil {
-				err = q.ClaimMarkedShowWatchGuards(ctx, db.ClaimMarkedShowWatchGuardsParams{UserID: userID, Revision: rev, ShowID: showID, Today: today()})
+			queued, due := sendTimes()
+			err = q.QueuePlexSendsForShow(ctx, db.QueuePlexSendsForShowParams{Revision: rev, QueuedAt: queued, DueAt: due, UserID: userID, ShowID: showID, Today: day})
+			if err == nil {
+				err = q.MarkShowWatched(ctx, db.MarkShowWatchedParams{UserID: userID, ShowID: showID, Today: day})
+			}
+			if err == nil {
+				err = q.ClaimMarkedShowWatchGuards(ctx, db.ClaimMarkedShowWatchGuardsParams{UserID: userID, Revision: rev, ShowID: showID, Today: day})
 			}
 		} else if err = q.UnmarkShowWatched(ctx, db.UnmarkShowWatchedParams{UserID: userID, ShowID: showID}); err == nil {
-			err = q.ClaimShowWatchGuards(ctx, db.ClaimShowWatchGuardsParams{UserID: userID, Revision: rev, ShowID: showID})
+			if err = q.DropWaitingPlexSendsForShow(ctx, db.DropWaitingPlexSendsForShowParams{UserID: userID, ShowID: showID}); err == nil {
+				err = q.ClaimShowWatchGuards(ctx, db.ClaimShowWatchGuardsParams{UserID: userID, Revision: rev, ShowID: showID})
+			}
 		}
 		if err != nil {
 			return err

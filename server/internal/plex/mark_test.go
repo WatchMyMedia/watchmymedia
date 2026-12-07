@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 )
 
@@ -69,6 +70,63 @@ func TestMarkPlayedReportsRefusals(t *testing.T) {
 		}
 		if pe, ok := errors.AsType[*Error](err); !ok || pe.StatusCode != status {
 			t.Fatalf("%d: status not kept: %v", status, err)
+		}
+	}
+}
+
+func TestMarkWatchedUsesPut(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.String())
+	}))
+	defer srv.Close()
+	c, _ := NewClient(srv.URL, "synthetic-person-token", Options{ClientIdentifier: "fixture"})
+	if err := c.MarkWatched(t.Context(), "1001"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "PUT /:/scrobble?identifier=com.plexapp.plugins.library&key=1001" {
+		t.Fatalf("requests = %q", got)
+	}
+	if err := c.MarkWatched(t.Context(), "1001&key=2"); ErrorKind(err) != "invalid_input" || len(got) != 1 {
+		t.Fatalf("a bad key reached the server: %v, %q", err, got)
+	}
+}
+
+// The writer allows one path, two methods and two parameters, and nothing
+// else: every other write Plex offers stays refused.
+func TestWriterRefusesEveryOtherRequest(t *testing.T) {
+	good := func() url.Values { return url.Values{"key": {"1001"}, "identifier": {libraryProvider}} }
+	if !writeAllowed(http.MethodPut, "/:/scrobble", good()) || !writeAllowed(http.MethodGet, "/:/scrobble", good()) {
+		t.Fatal("the mark itself is refused")
+	}
+	for _, path := range []string{"/:/unscrobble", "/:/timeline", "/:/rate", "/:/progress", "/:/scrobble/", "//:/scrobble", "/:/scrobble?key=1", "/library/metadata/1001", "/library/sections/1/refresh", "/playQueues", "/", "https://other.test/:/scrobble"} {
+		for _, method := range []string{http.MethodPut, http.MethodGet, http.MethodPost, http.MethodDelete} {
+			if writeAllowed(method, path, good()) {
+				t.Errorf("%s %s allowed", method, path)
+			}
+		}
+	}
+	for _, method := range []string{http.MethodPost, http.MethodDelete, http.MethodPatch, http.MethodHead, "", "put"} {
+		if writeAllowed(method, "/:/scrobble", good()) {
+			t.Errorf("method %q allowed", method)
+		}
+	}
+	for name, query := range map[string]url.Values{
+		"extra parameter":    {"key": {"1001"}, "identifier": {libraryProvider}, "viewOffset": {"1"}},
+		"rating":             {"key": {"1001"}, "identifier": {libraryProvider}, "rating": {"10"}},
+		"two keys":           {"key": {"1001", "1002"}, "identifier": {libraryProvider}},
+		"no identifier":      {"key": {"1001"}},
+		"no key":             {"identifier": {libraryProvider}},
+		"other provider":     {"key": {"1001"}, "identifier": {"tv.plex.provider.vod"}},
+		"two identifiers":    {"key": {"1001"}, "identifier": {libraryProvider, libraryProvider}},
+		"zero key":           {"key": {"0"}, "identifier": {libraryProvider}},
+		"negative key":       {"key": {"-1"}, "identifier": {libraryProvider}},
+		"key with a path":    {"key": {"/library/metadata/1001"}, "identifier": {libraryProvider}},
+		"key with a leading": {"key": {"01001"}, "identifier": {libraryProvider}},
+		"none":               {},
+	} {
+		if writeAllowed(http.MethodPut, "/:/scrobble", query) {
+			t.Errorf("%s allowed", name)
 		}
 	}
 }

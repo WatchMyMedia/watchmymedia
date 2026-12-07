@@ -1,7 +1,10 @@
 // Package plexsync connects a Plex server and imports watched marks and separate
-// history under explicit mappings and durable, opt-in runs. It only reads Plex
-// data; sign-in and grant renewal are the only remote mutations. Local watch
+// history under explicit mappings and durable, opt-in runs. Local watch
 // choices always win, and imported history never contributes measured plays.
+// The import only reads Plex data. The one other write to Plex, besides
+// sign-in and grant renewal, is sending: for a linked person an admin turned
+// it on for, and who hasn't turned it off, marks made here are marked played
+// on the Plex server with that person's own credential (sender.go).
 package plexsync
 
 import (
@@ -125,6 +128,9 @@ type Service struct {
 	undoPreviews map[string]undoPreview
 	wake         chan struct{}
 	renewals     map[int64]*sync.Mutex
+	// indexReads is when the send worker last read each library to index
+	// it, by connection and section.
+	indexReads map[string]time.Time
 }
 
 // New opens the grant store under dataDir and removes grants no connection
@@ -728,6 +734,12 @@ func (s *Service) SaveLinks(ctx context.Context, id int64, in PlexLinks) (PlexCo
 		if n == 0 {
 			return fail(Conflict, "stale_generation")
 		}
+		// Sending stays on for a person linked to the same Plex person as
+		// before; anyone else's waiting marks are dropped.
+		old, err := q.ListPlexUserLinks(ctx, id)
+		if err != nil {
+			return err
+		}
 		if err := q.DeletePlexUserLinks(ctx, id); err != nil {
 			return err
 		}
@@ -744,13 +756,23 @@ func (s *Service) SaveLinks(ctx context.Context, id int64, in PlexLinks) (PlexCo
 				return err
 			}
 		}
-		return nil
+		for _, l := range old {
+			if l.SendWatched == 0 {
+				continue
+			}
+			if err := q.CarryPlexSendSwitch(ctx, db.CarryPlexSendSwitchParams{SendWatched: l.SendWatched, SendSetBy: l.SendSetBy, SendSetAt: l.SendSetAt,
+				ConnectionID: id, UserID: l.UserID, PlexUserID: l.PlexUserID, Kind: l.Kind}); err != nil {
+				return err
+			}
+		}
+		return dropUnsendable(ctx, q, id, 0, stamp(s.now()))
 	})
 	if err != nil {
 		return PlexConnection{}, err
 	}
 	s.dropPreview(id)
 	s.publishAdmins(ctx, id)
+	s.publishSending(ctx, id)
 	c, err = s.connection(ctx, id)
 	if err != nil {
 		return PlexConnection{}, err
