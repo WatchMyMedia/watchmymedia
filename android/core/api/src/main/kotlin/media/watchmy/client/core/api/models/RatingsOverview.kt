@@ -35,17 +35,28 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
+ * @param fetching Scores are being fetched now: a fetch is running, or titles are left and the next fetch follows within minutes. False while ratings are off and while a limit or an error holds fetching back.
  * @param sources Every source the server can show: the chosen ones first, in the admin's order, then the rest.
  * @param titles Movies and shows in the libraries.
+ * @param titlesMissing Titles in the libraries MDBList has no entry for; each is asked about again after 30 days.
  * @param titlesWithScores Of those, the titles with at least one stored score.
  * @param lastError Why the last fetch failed, in words for the admin. Absent after a fetch that worked.
+ * @param lastErrorAt When the fetch that lastError describes failed. Absent with lastError.
+ * @param lastErrorKind What lastError was, for the next step to offer: refused (MDBList refused the key), limit (the day's requests are used up or down to those kept for lists, or MDBList asked for fewer for a while), unreachable (MDBList couldn't be reached or answered with an error) or other. Absent with lastError.
  * @param lastFetchAt When scores were last fetched from MDBList.
+ * @param lastFetchTitles Titles the last fetch brought scores for. Absent before the first.
  * @param nextFetchAt When the next titles are due. Absent while ratings are off or no MDBList key is stored.
+ * @param nextFetchTitles Titles due at nextFetchAt: those never fetched and those due by then. Absent with nextFetchAt.
  * @param requestsLeft MDBList requests left today on the key's account, as MDBList last said. Lists and scores share them.
+ * @param requestsPerDay MDBList requests a day on the key's account, as MDBList last said. Absent until MDBList has said.
  */
 @Serializable
 
 data class RatingsOverview (
+
+    /* Scores are being fetched now: a fetch is running, or titles are left and the next fetch follows within minutes. False while ratings are off and while a limit or an error holds fetching back. */
+    @SerialName(value = "fetching")
+    val fetching: kotlin.Boolean,
 
     /* Every source the server can show: the chosen ones first, in the admin's order, then the rest. */
     @SerialName(value = "sources")
@@ -55,6 +66,10 @@ data class RatingsOverview (
     @SerialName(value = "titles")
     val titles: kotlin.Long,
 
+    /* Titles in the libraries MDBList has no entry for; each is asked about again after 30 days. */
+    @SerialName(value = "titlesMissing")
+    val titlesMissing: kotlin.Long,
+
     /* Of those, the titles with at least one stored score. */
     @SerialName(value = "titlesWithScores")
     val titlesWithScores: kotlin.Long,
@@ -63,20 +78,67 @@ data class RatingsOverview (
     @SerialName(value = "lastError")
     val lastError: kotlin.String? = null,
 
+    /* When the fetch that lastError describes failed. Absent with lastError. */
+    @SerialName(value = "lastErrorAt")
+    val lastErrorAt: kotlin.String? = null,
+
+    /* What lastError was, for the next step to offer: refused (MDBList refused the key), limit (the day's requests are used up or down to those kept for lists, or MDBList asked for fewer for a while), unreachable (MDBList couldn't be reached or answered with an error) or other. Absent with lastError. */
+    @SerialName(value = "lastErrorKind")
+    val lastErrorKind: RatingsOverview.LastErrorKind? = null,
+
     /* When scores were last fetched from MDBList. */
     @SerialName(value = "lastFetchAt")
     val lastFetchAt: kotlin.String? = null,
+
+    /* Titles the last fetch brought scores for. Absent before the first. */
+    @SerialName(value = "lastFetchTitles")
+    val lastFetchTitles: kotlin.Long? = null,
 
     /* When the next titles are due. Absent while ratings are off or no MDBList key is stored. */
     @SerialName(value = "nextFetchAt")
     val nextFetchAt: kotlin.String? = null,
 
+    /* Titles due at nextFetchAt: those never fetched and those due by then. Absent with nextFetchAt. */
+    @SerialName(value = "nextFetchTitles")
+    val nextFetchTitles: kotlin.Long? = null,
+
     /* MDBList requests left today on the key's account, as MDBList last said. Lists and scores share them. */
     @SerialName(value = "requestsLeft")
-    val requestsLeft: kotlin.Long? = null
+    val requestsLeft: kotlin.Long? = null,
+
+    /* MDBList requests a day on the key's account, as MDBList last said. Absent until MDBList has said. */
+    @SerialName(value = "requestsPerDay")
+    val requestsPerDay: kotlin.Long? = null
 
 ) {
 
+    /**
+     * What lastError was, for the next step to offer: refused (MDBList refused the key), limit (the day's requests are used up or down to those kept for lists, or MDBList asked for fewer for a while), unreachable (MDBList couldn't be reached or answered with an error) or other. Absent with lastError.
+     *
+     * Values: refused,limit,unreachable,other,unknown_default_open_api
+     */
+    @Serializable(with = LastErrorKindSerializer::class)
+    enum class LastErrorKind(val value: kotlin.String) {
+        @SerialName(value = "refused") refused("refused"),
+        @SerialName(value = "limit") limit("limit"),
+        @SerialName(value = "unreachable") unreachable("unreachable"),
+        @SerialName(value = "other") other("other"),
+        @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+    }
+
+    internal object LastErrorKindSerializer : KSerializer<LastErrorKind> {
+        override val descriptor = kotlin.String.serializer().descriptor
+
+        override fun deserialize(decoder: Decoder): LastErrorKind {
+            val value = decoder.decodeSerializableValue(kotlin.String.serializer())
+            return LastErrorKind.entries.firstOrNull { it.value == value }
+                ?: LastErrorKind.unknown_default_open_api
+        }
+
+        override fun serialize(encoder: Encoder, value: LastErrorKind) {
+            encoder.encodeSerializableValue(kotlin.String.serializer(), value.value)
+        }
+    }
 
 }
 

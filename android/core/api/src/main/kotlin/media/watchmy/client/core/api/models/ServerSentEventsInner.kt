@@ -39,7 +39,9 @@ import media.watchmy.client.core.api.models.EventMatchStarted
 import media.watchmy.client.core.api.models.EventPing
 import media.watchmy.client.core.api.models.EventPlexChanged
 import media.watchmy.client.core.api.models.EventPlexHistoryChanged
+import media.watchmy.client.core.api.models.EventPlexSendingChanged
 import media.watchmy.client.core.api.models.EventProblemsChanged
+import media.watchmy.client.core.api.models.EventRatingsChanged
 import media.watchmy.client.core.api.models.EventRequestsChanged
 import media.watchmy.client.core.api.models.EventRowsChanged
 import media.watchmy.client.core.api.models.EventScanFailed

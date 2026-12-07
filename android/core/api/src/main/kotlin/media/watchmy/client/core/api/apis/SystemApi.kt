@@ -63,7 +63,7 @@ open class SystemApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
     /**
      * GET /api/events
      * Live server events (SSE)
-     * Streams scan and metadata-matching progress, library changes, playback activity, changes to the user&#39;s watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.
+     * Streams scan and metadata-matching progress, library changes, playback activity, new review scores, changes to the user&#39;s watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.
      * @return kotlin.collections.List<ServerSentEventsInner>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -94,7 +94,7 @@ open class SystemApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
     /**
      * GET /api/events
      * Live server events (SSE)
-     * Streams scan and metadata-matching progress, library changes, playback activity, changes to the user&#39;s watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.
+     * Streams scan and metadata-matching progress, library changes, playback activity, new review scores, changes to the user&#39;s watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.
      * @return ApiResponse<kotlin.collections.List<ServerSentEventsInner>?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception

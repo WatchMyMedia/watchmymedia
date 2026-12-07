@@ -703,7 +703,12 @@ on every screen:
   Episodes have no scores.
 - **Tablet Home's panel**: the lead score in the star's place, else the star.
 
-TalkBack reads the line once, each source by its full name. On the fakes Dead
+TalkBack reads the line once, each source by its full name. The details also
+carry TMDB's score worded the same way (`tmdbRating`), for the web's list of
+every score with its votes; the app shows no such list, so its star still
+comes from `rating`. The `ratings.changed` event (new scores fetched) is left
+unread: pages fetch their details when they open, and the API's HTTP cache
+asks the server again for every reply. On the fakes Dead
 Reckoning Bay has four scores, Ninety Fathoms five (they wrap), The Paper
 Kite IMDb's alone and An Honest Winter none; Harbor Lights has four, The Quiet
 Meridian one, and Saltmarsh and Copperline none.

@@ -1006,7 +1006,7 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * POST /api/movies/{id}/ratings/refresh
      * Fetch the movie&#39;s review scores again, soon
-     * Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.
+     * Admin only. The scores arrive in the background, usually within a minute; read the page again for them. 409, with a sentence that says why and what to do, while ratings are off, while MDBList refuses the stored key, and while fetching waits out MDBList&#39;s daily limit, the requests kept for lists or an error. From API level 43.
      * @param id 
      * @return void
      * @throws IllegalStateException If the request is not correctly configured
@@ -1037,7 +1037,7 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * POST /api/movies/{id}/ratings/refresh
      * Fetch the movie&#39;s review scores again, soon
-     * Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.
+     * Admin only. The scores arrive in the background, usually within a minute; read the page again for them. 409, with a sentence that says why and what to do, while ratings are off, while MDBList refuses the stored key, and while fetching waits out MDBList&#39;s daily limit, the requests kept for lists or an error. From API level 43.
      * @param id 
      * @return ApiResponse<Unit?>
      * @throws IllegalStateException If the request is not correctly configured
@@ -1077,7 +1077,7 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * POST /api/shows/{id}/ratings/refresh
      * Fetch the show&#39;s review scores again, soon
-     * Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.
+     * Admin only. The scores arrive in the background, usually within a minute; read the page again for them. 409, with a sentence that says why and what to do, while ratings are off, while MDBList refuses the stored key, and while fetching waits out MDBList&#39;s daily limit, the requests kept for lists or an error. From API level 43.
      * @param id 
      * @return void
      * @throws IllegalStateException If the request is not correctly configured
@@ -1108,7 +1108,7 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * POST /api/shows/{id}/ratings/refresh
      * Fetch the show&#39;s review scores again, soon
-     * Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.
+     * Admin only. The scores arrive in the background, usually within a minute; read the page again for them. 409, with a sentence that says why and what to do, while ratings are off, while MDBList refuses the stored key, and while fetching waits out MDBList&#39;s daily limit, the requests kept for lists or an error. From API level 43.
      * @param id 
      * @return ApiResponse<Unit?>
      * @throws IllegalStateException If the request is not correctly configured

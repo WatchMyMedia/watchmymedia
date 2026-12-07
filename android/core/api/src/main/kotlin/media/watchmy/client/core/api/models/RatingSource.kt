@@ -23,6 +23,7 @@
 
 package media.watchmy.client.core.api.models
 
+import media.watchmy.client.core.api.models.TitleRating
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -35,11 +36,12 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param chosen Shown on movie and show pages (Settings.ratingsSources).
- * @param example A score in the source's scale, for the page's preview of a movie's line.
+ * @param example
  * @param label
  * @param name
  * @param source
  * @param titles Movies and shows in the libraries with a score from this source.
+ * @param note What the source scores, when it doesn't score everything: films only for Letterboxd. Absent otherwise.
  */
 @Serializable
 
@@ -49,9 +51,8 @@ data class RatingSource (
     @SerialName(value = "chosen")
     val chosen: kotlin.Boolean,
 
-    /* A score in the source's scale, for the page's preview of a movie's line. */
     @SerialName(value = "example")
-    val example: kotlin.String,
+    val example: TitleRating,
 
     @SerialName(value = "label")
     val label: kotlin.String,
@@ -64,7 +65,11 @@ data class RatingSource (
 
     /* Movies and shows in the libraries with a score from this source. */
     @SerialName(value = "titles")
-    val titles: kotlin.Long
+    val titles: kotlin.Long,
+
+    /* What the source scores, when it doesn't score everything: films only for Letterboxd. Absent otherwise. */
+    @SerialName(value = "note")
+    val note: kotlin.String? = null
 
 ) {
 

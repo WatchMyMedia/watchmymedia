@@ -68,12 +68,12 @@ import kotlinx.serialization.encoding.Encoder
  * @param progress Search results and findMoviesByTMDB: the fraction watched (0-1) when partway through.
  * @param quality
  * @param rating TMDB vote average, 0-10.
- * @param ratingVotes How many TMDB votes rating is from. Absent until the server has fetched it.
- * @param ratings The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.
+ * @param ratings The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before.
  * @param releaseDate
  * @param runtimeMin
  * @param sortTitle The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
  * @param tagline
+ * @param tmdbRating
  * @param trailers The movie's trailers, best first: trailer files in the library, then YouTube trailers while they are on. Apps play the first one whose source they know. Absent when it has none, and on older servers.
  * @param watch
  * @param watched Search results and findMoviesByTMDB: the signed-in person finished it. Absent elsewhere; a movie's page has watch.
@@ -169,11 +169,7 @@ data class MovieDetail (
     @SerialName(value = "rating")
     val rating: kotlin.Double? = null,
 
-    /* How many TMDB votes rating is from. Absent until the server has fetched it. */
-    @SerialName(value = "ratingVotes")
-    val ratingVotes: kotlin.Long? = null,
-
-    /* The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before. */
+    /* The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before. */
     @SerialName(value = "ratings")
     val ratings: kotlin.collections.List<TitleRating>? = null,
 
@@ -189,6 +185,9 @@ data class MovieDetail (
 
     @SerialName(value = "tagline")
     val tagline: kotlin.String? = null,
+
+    @SerialName(value = "tmdbRating")
+    val tmdbRating: TitleRating? = null,
 
     /* The movie's trailers, best first: trailer files in the library, then YouTube trailers while they are on. Apps play the first one whose source they know. Absent when it has none, and on older servers. */
     @SerialName(value = "trailers")
