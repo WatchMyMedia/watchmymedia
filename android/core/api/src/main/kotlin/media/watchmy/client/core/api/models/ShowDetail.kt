@@ -28,6 +28,7 @@ import media.watchmy.client.core.api.models.CrewMember
 import media.watchmy.client.core.api.models.NextEpisode
 import media.watchmy.client.core.api.models.Season
 import media.watchmy.client.core.api.models.ShowTracks
+import media.watchmy.client.core.api.models.TitleRating
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -59,6 +60,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param firstAirDate
  * @param following The signed-in person follows the show (followShow). Absent on servers below API level 29.
  * @param lastAirDate
+ * @param leadRating
  * @param managedBy The Sonarr connection that has the show.
  * @param nextAirDate
  * @param nextEpisode
@@ -67,9 +69,11 @@ import kotlinx.serialization.encoding.Encoder
  * @param posterSource Set when an admin chose the poster; absent for the match's own.
  * @param quality
  * @param rating
+ * @param ratings The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before.
  * @param seasonCount Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards.
  * @param sortTitle The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
  * @param status
+ * @param tmdbRating
  * @param tracks
  * @param unwatchedCount Search results and findShowsByTMDB: episodes with a present file they haven't finished, as on cards.
  * @param watched Search results and findShowsByTMDB: the signed-in person has watched every episode with a present file.
@@ -145,6 +149,9 @@ data class ShowDetail (
     @SerialName(value = "lastAirDate")
     val lastAirDate: kotlin.String? = null,
 
+    @SerialName(value = "leadRating")
+    val leadRating: TitleRating? = null,
+
     /* The Sonarr connection that has the show. */
     @SerialName(value = "managedBy")
     val managedBy: kotlin.String? = null,
@@ -171,6 +178,10 @@ data class ShowDetail (
     @SerialName(value = "rating")
     val rating: kotlin.Double? = null,
 
+    /* The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before. */
+    @SerialName(value = "ratings")
+    val ratings: kotlin.collections.List<TitleRating>? = null,
+
     /* Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards. */
     @SerialName(value = "seasonCount")
     val seasonCount: kotlin.Long? = null,
@@ -181,6 +192,9 @@ data class ShowDetail (
 
     @SerialName(value = "status")
     val status: kotlin.String? = null,
+
+    @SerialName(value = "tmdbRating")
+    val tmdbRating: TitleRating? = null,
 
     @SerialName(value = "tracks")
     val tracks: ShowTracks? = null,

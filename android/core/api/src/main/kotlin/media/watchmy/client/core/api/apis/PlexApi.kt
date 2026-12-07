@@ -28,6 +28,8 @@ import okhttp3.Call
 import okhttp3.HttpUrl
 
 import media.watchmy.client.core.api.models.ErrorModel
+import media.watchmy.client.core.api.models.MyPlexSending
+import media.watchmy.client.core.api.models.MyPlexSendingUpdate
 import media.watchmy.client.core.api.models.PlexConnect
 import media.watchmy.client.core.api.models.PlexConnection
 import media.watchmy.client.core.api.models.PlexConnectionList
@@ -40,6 +42,12 @@ import media.watchmy.client.core.api.models.PlexRebaselineInputBody
 import media.watchmy.client.core.api.models.PlexRun
 import media.watchmy.client.core.api.models.PlexRunPage
 import media.watchmy.client.core.api.models.PlexRunStart
+import media.watchmy.client.core.api.models.PlexSendCheck
+import media.watchmy.client.core.api.models.PlexSendCheckStart
+import media.watchmy.client.core.api.models.PlexSendQueued
+import media.watchmy.client.core.api.models.PlexSendRetry
+import media.watchmy.client.core.api.models.PlexSending
+import media.watchmy.client.core.api.models.PlexSendingUpdate
 import media.watchmy.client.core.api.models.PlexSignIn
 import media.watchmy.client.core.api.models.PlexSyncUpdate
 import media.watchmy.client.core.api.models.PlexUndoInputBody
@@ -523,6 +531,76 @@ open class PlexApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     }
 
     /**
+     * GET /api/me/plex-sending
+     * Read your own sending of watched marks to Plex
+     * available is false unless an admin turned sending on for you on a linked Plex server.
+     * @return MyPlexSending
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getMyPlexSending() : MyPlexSending = withContext(Dispatchers.IO) {
+        val localVarResponse = getMyPlexSendingWithHttpInfo()
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as MyPlexSending
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/me/plex-sending
+     * Read your own sending of watched marks to Plex
+     * available is false unless an admin turned sending on for you on a linked Plex server.
+     * @return ApiResponse<MyPlexSending?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getMyPlexSendingWithHttpInfo() : ApiResponse<MyPlexSending?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getMyPlexSendingRequestConfig()
+
+        return@withContext request<Unit, MyPlexSending>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getMyPlexSending
+     *
+     * @return RequestConfig
+     */
+    fun getMyPlexSendingRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/me/plex-sending",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * GET /api/integrations/plex/connections/{id}/previews/{previewId}
      * Read a preview
      * Kept for 15 minutes after it finishes, and stale once the mappings change.
@@ -667,6 +745,155 @@ open class PlexApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/api/integrations/plex/connections/{id}/runs/{runId}".replace("{"+"id"+"}", encodeURIComponent(id.toString())).replace("{"+"runId"+"}", encodeURIComponent(runId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/integrations/plex/connections/{id}/send-checks/{checkId}
+     * Read a check of earlier marks
+     * Kept for 15 minutes after it finishes, and stale once the links or switches change.
+     * @param id 
+     * @param checkId 
+     * @return PlexSendCheck
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getPlexSendCheck(id: kotlin.Long, checkId: kotlin.String) : PlexSendCheck = withContext(Dispatchers.IO) {
+        val localVarResponse = getPlexSendCheckWithHttpInfo(id = id, checkId = checkId)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PlexSendCheck
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/integrations/plex/connections/{id}/send-checks/{checkId}
+     * Read a check of earlier marks
+     * Kept for 15 minutes after it finishes, and stale once the links or switches change.
+     * @param id 
+     * @param checkId 
+     * @return ApiResponse<PlexSendCheck?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getPlexSendCheckWithHttpInfo(id: kotlin.Long, checkId: kotlin.String) : ApiResponse<PlexSendCheck?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getPlexSendCheckRequestConfig(id = id, checkId = checkId)
+
+        return@withContext request<Unit, PlexSendCheck>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getPlexSendCheck
+     *
+     * @param id 
+     * @param checkId 
+     * @return RequestConfig
+     */
+    fun getPlexSendCheckRequestConfig(id: kotlin.Long, checkId: kotlin.String) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/integrations/plex/connections/{id}/send-checks/{checkId}".replace("{"+"id"+"}", encodeURIComponent(id.toString())).replace("{"+"checkId"+"}", encodeURIComponent(checkId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/integrations/plex/connections/{id}/sending
+     * Read sending watched marks to Plex
+     * For each linked person: the admin&#39;s switch, their own, what waits, and what happened to their marks in the last 7 days and in all.
+     * @param id 
+     * @return PlexSending
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getPlexSending(id: kotlin.Long) : PlexSending = withContext(Dispatchers.IO) {
+        val localVarResponse = getPlexSendingWithHttpInfo(id = id)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PlexSending
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/integrations/plex/connections/{id}/sending
+     * Read sending watched marks to Plex
+     * For each linked person: the admin&#39;s switch, their own, what waits, and what happened to their marks in the last 7 days and in all.
+     * @param id 
+     * @return ApiResponse<PlexSending?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getPlexSendingWithHttpInfo(id: kotlin.Long) : ApiResponse<PlexSending?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getPlexSendingRequestConfig(id = id)
+
+        return@withContext request<Unit, PlexSending>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getPlexSending
+     *
+     * @param id 
+     * @return RequestConfig
+     */
+    fun getPlexSendingRequestConfig(id: kotlin.Long) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/integrations/plex/connections/{id}/sending".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -1443,6 +1670,83 @@ open class PlexApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     }
 
     /**
+     * POST /api/integrations/plex/connections/{id}/sending/retry
+     * Send again the marks that couldn&#39;t be sent
+     * They wait again, for another 7 days. A mark Plex took after all is not sent twice.
+     * @param id 
+     * @param plexSendRetry 
+     * @return PlexSendQueued
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun retryPlexSending(id: kotlin.Long, plexSendRetry: PlexSendRetry) : PlexSendQueued = withContext(Dispatchers.IO) {
+        val localVarResponse = retryPlexSendingWithHttpInfo(id = id, plexSendRetry = plexSendRetry)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PlexSendQueued
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/integrations/plex/connections/{id}/sending/retry
+     * Send again the marks that couldn&#39;t be sent
+     * They wait again, for another 7 days. A mark Plex took after all is not sent twice.
+     * @param id 
+     * @param plexSendRetry 
+     * @return ApiResponse<PlexSendQueued?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun retryPlexSendingWithHttpInfo(id: kotlin.Long, plexSendRetry: PlexSendRetry) : ApiResponse<PlexSendQueued?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = retryPlexSendingRequestConfig(id = id, plexSendRetry = plexSendRetry)
+
+        return@withContext request<PlexSendRetry, PlexSendQueued>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation retryPlexSending
+     *
+     * @param id 
+     * @param plexSendRetry 
+     * @return RequestConfig
+     */
+    fun retryPlexSendingRequestConfig(id: kotlin.Long, plexSendRetry: PlexSendRetry) : RequestConfig<PlexSendRetry> {
+        val localVariableBody = plexSendRetry
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/integrations/plex/connections/{id}/sending/retry".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * PUT /api/integrations/plex/connections/{id}/exclusions
      * Replace import exclusions and invalidate earlier previews
      * 
@@ -1589,6 +1893,82 @@ open class PlexApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
         return RequestConfig(
             method = RequestMethod.PUT,
             path = "/api/integrations/plex/connections/{id}/mappings".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/integrations/plex/connections/{id}/send-checks/{checkId}/send
+     * Send what a check found
+     * Queues the check&#39;s Will send marks, once, from the admin session that made it. Each is checked again when it is sent.
+     * @param id 
+     * @param checkId 
+     * @return PlexSendQueued
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun sendPlexSendCheck(id: kotlin.Long, checkId: kotlin.String) : PlexSendQueued = withContext(Dispatchers.IO) {
+        val localVarResponse = sendPlexSendCheckWithHttpInfo(id = id, checkId = checkId)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PlexSendQueued
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/integrations/plex/connections/{id}/send-checks/{checkId}/send
+     * Send what a check found
+     * Queues the check&#39;s Will send marks, once, from the admin session that made it. Each is checked again when it is sent.
+     * @param id 
+     * @param checkId 
+     * @return ApiResponse<PlexSendQueued?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun sendPlexSendCheckWithHttpInfo(id: kotlin.Long, checkId: kotlin.String) : ApiResponse<PlexSendQueued?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = sendPlexSendCheckRequestConfig(id = id, checkId = checkId)
+
+        return@withContext request<Unit, PlexSendQueued>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation sendPlexSendCheck
+     *
+     * @param id 
+     * @param checkId 
+     * @return RequestConfig
+     */
+    fun sendPlexSendCheckRequestConfig(id: kotlin.Long, checkId: kotlin.String) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/integrations/plex/connections/{id}/send-checks/{checkId}/send".replace("{"+"id"+"}", encodeURIComponent(id.toString())).replace("{"+"checkId"+"}", encodeURIComponent(checkId.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -1747,6 +2127,83 @@ open class PlexApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     }
 
     /**
+     * POST /api/integrations/plex/connections/{id}/send-checks
+     * Check what would be sent of earlier marks
+     * Runs in the background; poll getPlexSendCheck. Sends nothing. One at a time per connection. Only marks people made here are offered, and only where Plex shows the item unwatched.
+     * @param id 
+     * @param plexSendCheckStart 
+     * @return PlexSendCheck
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun startPlexSendCheck(id: kotlin.Long, plexSendCheckStart: PlexSendCheckStart) : PlexSendCheck = withContext(Dispatchers.IO) {
+        val localVarResponse = startPlexSendCheckWithHttpInfo(id = id, plexSendCheckStart = plexSendCheckStart)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PlexSendCheck
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/integrations/plex/connections/{id}/send-checks
+     * Check what would be sent of earlier marks
+     * Runs in the background; poll getPlexSendCheck. Sends nothing. One at a time per connection. Only marks people made here are offered, and only where Plex shows the item unwatched.
+     * @param id 
+     * @param plexSendCheckStart 
+     * @return ApiResponse<PlexSendCheck?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun startPlexSendCheckWithHttpInfo(id: kotlin.Long, plexSendCheckStart: PlexSendCheckStart) : ApiResponse<PlexSendCheck?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = startPlexSendCheckRequestConfig(id = id, plexSendCheckStart = plexSendCheckStart)
+
+        return@withContext request<PlexSendCheckStart, PlexSendCheck>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation startPlexSendCheck
+     *
+     * @param id 
+     * @param plexSendCheckStart 
+     * @return RequestConfig
+     */
+    fun startPlexSendCheckRequestConfig(id: kotlin.Long, plexSendCheckStart: PlexSendCheckStart) : RequestConfig<PlexSendCheckStart> {
+        val localVariableBody = plexSendCheckStart
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/integrations/plex/connections/{id}/send-checks".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * POST /api/integrations/plex/auth
      * Start signing in to Plex
      * Gives the address of Plex&#39;s own sign-in page for a new WatchMyMedia device. WatchMyMedia never asks for a Plex password. Poll getPlexSignIn until it is ready.
@@ -1889,6 +2346,157 @@ open class PlexApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/api/integrations/plex/connections/{id}/runs/{runId}/undo".replace("{"+"id"+"}", encodeURIComponent(id.toString())).replace("{"+"runId"+"}", encodeURIComponent(runId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /api/me/plex-sending
+     * Turn your own sending of watched marks to Plex on or off
+     * Off wins over the admin&#39;s switch, drops your waiting marks and is kept if you are unlinked and linked again. Nothing already on Plex is taken back.
+     * @param myPlexSendingUpdate 
+     * @return MyPlexSending
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun updateMyPlexSending(myPlexSendingUpdate: MyPlexSendingUpdate) : MyPlexSending = withContext(Dispatchers.IO) {
+        val localVarResponse = updateMyPlexSendingWithHttpInfo(myPlexSendingUpdate = myPlexSendingUpdate)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as MyPlexSending
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /api/me/plex-sending
+     * Turn your own sending of watched marks to Plex on or off
+     * Off wins over the admin&#39;s switch, drops your waiting marks and is kept if you are unlinked and linked again. Nothing already on Plex is taken back.
+     * @param myPlexSendingUpdate 
+     * @return ApiResponse<MyPlexSending?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun updateMyPlexSendingWithHttpInfo(myPlexSendingUpdate: MyPlexSendingUpdate) : ApiResponse<MyPlexSending?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = updateMyPlexSendingRequestConfig(myPlexSendingUpdate = myPlexSendingUpdate)
+
+        return@withContext request<MyPlexSendingUpdate, MyPlexSending>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation updateMyPlexSending
+     *
+     * @param myPlexSendingUpdate 
+     * @return RequestConfig
+     */
+    fun updateMyPlexSendingRequestConfig(myPlexSendingUpdate: MyPlexSendingUpdate) : RequestConfig<MyPlexSendingUpdate> {
+        val localVariableBody = myPlexSendingUpdate
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/api/me/plex-sending",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /api/integrations/plex/connections/{id}/sending
+     * Turn sending watched marks to Plex on or off
+     * Per linked person, against the links&#39; generation (409 when stale). Turning it on needs a connected server and a person Plex lets in now (422 plex_user_not_ready otherwise); turning it off drops their waiting marks. Nothing already on Plex is taken back.
+     * @param id 
+     * @param plexSendingUpdate 
+     * @return PlexSending
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun updatePlexSending(id: kotlin.Long, plexSendingUpdate: PlexSendingUpdate) : PlexSending = withContext(Dispatchers.IO) {
+        val localVarResponse = updatePlexSendingWithHttpInfo(id = id, plexSendingUpdate = plexSendingUpdate)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PlexSending
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /api/integrations/plex/connections/{id}/sending
+     * Turn sending watched marks to Plex on or off
+     * Per linked person, against the links&#39; generation (409 when stale). Turning it on needs a connected server and a person Plex lets in now (422 plex_user_not_ready otherwise); turning it off drops their waiting marks. Nothing already on Plex is taken back.
+     * @param id 
+     * @param plexSendingUpdate 
+     * @return ApiResponse<PlexSending?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun updatePlexSendingWithHttpInfo(id: kotlin.Long, plexSendingUpdate: PlexSendingUpdate) : ApiResponse<PlexSending?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = updatePlexSendingRequestConfig(id = id, plexSendingUpdate = plexSendingUpdate)
+
+        return@withContext request<PlexSendingUpdate, PlexSending>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation updatePlexSending
+     *
+     * @param id 
+     * @param plexSendingUpdate 
+     * @return RequestConfig
+     */
+    fun updatePlexSendingRequestConfig(id: kotlin.Long, plexSendingUpdate: PlexSendingUpdate) : RequestConfig<PlexSendingUpdate> {
+        val localVariableBody = plexSendingUpdate
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/api/integrations/plex/connections/{id}/sending".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

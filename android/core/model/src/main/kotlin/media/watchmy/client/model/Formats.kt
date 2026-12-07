@@ -150,3 +150,35 @@ fun plural(n: Int, one: String, many: String = one + "s"): String = "${formatCou
 
 /** "8.1", which the screens draw after a star; null for no rating. */
 fun formatRating(rating: Double?): String? = rating?.takeIf { it > 0 }?.let { String.format(Locale.ROOT, "%.1f", it) }
+
+/**
+ * TMDB's [rating] where a title's facts show a score: only while it has
+ * none of the review scores the server chose ([reviews]), which take its
+ * place ([scoresLine]).
+ */
+fun formatRating(rating: Double?, reviews: List<ReviewScore>): String? = if (reviews.isEmpty()) formatRating(rating) else null
+
+/**
+ * Review scores as a line of their own: "RT 92% · RT Audience 88% · IMDb
+ * 7.8 · Metacritic 73". The server words each score and the app only joins
+ * them, in the order sent. Each score is drawn whole, its label then its
+ * number, with the dot after it, so a line that wraps ends on a dot and
+ * never splits a score. Null for no scores, where the facts keep TMDB's
+ * star ([formatRating]).
+ */
+fun scoresLine(reviews: List<ReviewScore>): ScoresLine? = reviews.takeIf { it.isNotEmpty() }?.let { all ->
+    ScoresLine(
+        all.mapIndexed { i, r -> ScoresLine.Score(r.label, r.display, dot = i < all.lastIndex) },
+        spoken = all.joinToString("; ") { it.spoken },
+    )
+}
+
+/** A line of review scores ([scoresLine]). */
+data class ScoresLine(
+    val scores: List<Score>,
+    /** The line as TalkBack reads it: "Rotten Tomatoes, 92 percent; IMDb, 7.8 out of 10". */
+    val spoken: String,
+) {
+    /** "RT" and "92%", drawn together and never split, with a [dot] after them for all but the last score. */
+    data class Score(val label: String, val display: String, val dot: Boolean)
+}

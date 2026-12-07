@@ -17,6 +17,7 @@ import media.watchmy.client.model.LibrarySummary
 import media.watchmy.client.model.LibraryTotals
 import media.watchmy.client.model.NextUp
 import media.watchmy.client.model.Person
+import media.watchmy.client.model.ReviewScore
 import media.watchmy.client.model.WatchProgress
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -372,6 +373,34 @@ class LibraryRepositoryTest {
     }
 
     @Test
+    fun `review scores map on movie and show pages, cards and search, in the server's order, unworded ones left out`() = runBlocking {
+        val rt = """{"source":"tomatoes","label":"RT","name":"Rotten Tomatoes","display":"92%","spoken":"Rotten Tomatoes, 92 percent","score":92,"votes":312,"votesText":"312 reviews","url":"https://example.org/m/paper-moons"}"""
+        val imdb = """{"source":"imdb","label":"IMDb","name":"IMDb","display":"7.8","spoken":"IMDb, 7.8 out of 10","score":78}"""
+        val unworded = """{"source":"later","label":"","name":"","display":"5","spoken":"","score":50}"""
+        val rtScore = ReviewScore("tomatoes", "RT", "92%", "Rotten Tomatoes, 92 percent")
+        val imdbScore = ReviewScore("imdb", "IMDb", "7.8", "IMDb, 7.8 out of 10")
+
+        server.on("GET /api/movies/21", json(fixture("movie.json").replace("\"tmdbId\": 7001,", "\"tmdbId\": 7001, \"ratings\": [$rt, $unworded, $imdb], \"ratingVotes\": 184210,")))
+        assertEquals(listOf(rtScore, imdbScore), library.movie(21).ratings)
+        server.on("GET /api/shows/11", json(fixture("show.json").replace("\"tmdbId\": 9001,", "\"tmdbId\": 9001, \"ratings\": [$imdb],")))
+        assertEquals(listOf(imdbScore), library.show(11).ratings)
+
+        server.on("GET /api/home", json(fixture("home.json").replace("\"releaseDate\": \"2021-03-04\"", "\"releaseDate\": \"2021-03-04\", \"leadRating\": $rt")))
+        assertEquals(rtScore, library.home().recentlyAddedMovies.first().leadRating)
+
+        server.on(
+            "GET /api/search",
+            json(
+                """{"movies":[{"id":21,"libraryId":1,"tmdbId":7001,"title":"Paper Moons","overview":"","genres":[],"credits":[],"fileCount":1,"leadRating":$rt}],
+                "shows":[{"id":11,"libraryId":2,"tmdbId":9001,"title":"Harbor Lights","overview":"","genres":[],"credits":[],"episodeCount":9,"leadRating":$imdb}],"episodes":[]}""",
+            ),
+        )
+        val found = library.search("harbor")
+        assertEquals(rtScore, found.movies.single().leadRating)
+        assertEquals(imdbScore, found.shows.single().leadRating)
+    }
+
+    @Test
     fun `the fixture server's replies leave the newer fields at their defaults`() = runBlocking {
         server.on("GET /api/home", json(fixture("home.json")))
         val h = library.home()
@@ -379,6 +408,11 @@ class LibraryRepositoryTest {
         assertNull(h.hero!!.quality)
         assertFalse(h.hero!!.hdr)
         assertFalse(h.recentlyAired[0].watched)
+        assertNull("no review scores before API level 43, or with them off", h.recentlyAddedMovies.first().leadRating)
+        server.on("GET /api/movies/21", json(fixture("movie.json")))
+        assertEquals(emptyList<ReviewScore>(), library.movie(21).ratings)
+        server.on("GET /api/shows/11", json(fixture("show.json")))
+        assertEquals(emptyList<ReviewScore>(), library.show(11).ratings)
         server.on("GET /api/libraries/2/items", json("""{"items":[],"total":0,"offset":0,"limit":100,"facets":{"genres":[],"decades":[]}}"""))
         assertNull(library.items(ItemQuery(2)).summary)
     }

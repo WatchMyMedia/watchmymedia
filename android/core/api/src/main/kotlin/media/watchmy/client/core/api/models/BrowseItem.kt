@@ -24,6 +24,7 @@
 package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.AddedShow
+import media.watchmy.client.core.api.models.TitleRating
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -54,6 +55,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param fileCount Movies: versions on disk.
  * @param fileName Unmatched: the file's path in the library, or the folder for a group of files.
  * @param lastAirDate
+ * @param leadRating
  * @param libraryType Unmatched: the library's type, for the link to its Unmatched view.
  * @param newEpisodeCount Shows marked isNew: how many of the episodes added in the last 7 days the signed-in person hasn't finished (\"2 new\").
  * @param nextAirDate
@@ -140,6 +142,9 @@ data class BrowseItem (
 
     @SerialName(value = "lastAirDate")
     val lastAirDate: kotlin.String? = null,
+
+    @SerialName(value = "leadRating")
+    val leadRating: TitleRating? = null,
 
     /* Unmatched: the library's type, for the link to its Unmatched view. */
     @SerialName(value = "libraryType")

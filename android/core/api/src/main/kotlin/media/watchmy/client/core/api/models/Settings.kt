@@ -67,6 +67,9 @@ import kotlinx.serialization.encoding.Encoder
  * @param hwDevice Requested adapter: a CUDA index for NVENC, the render node number for QSV and VAAPI on Linux (N is /dev/dri/renderD128+N), a DirectX index for QSV/AMF on Windows; absent means backend default.
  * @param listsMdblistConfigured An MDBList key is stored, so lists can come from MDBList (API level 22).
  * @param listsMdblistKeyHint Last four characters of the stored MDBList key.
+ * @param listsMdblistKeyRefused MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers.
+ * @param ratingsEnabled Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43.
+ * @param ratingsSources The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43.
  * @param remoteAdmin
  * @param sortSkipArticles Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39.
  * @param storage
@@ -148,6 +151,18 @@ data class Settings (
     /* Last four characters of the stored MDBList key. */
     @SerialName(value = "listsMdblistKeyHint")
     val listsMdblistKeyHint: kotlin.String? = null,
+
+    /* MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers. */
+    @SerialName(value = "listsMdblistKeyRefused")
+    val listsMdblistKeyRefused: kotlin.Boolean? = null,
+
+    /* Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43. */
+    @SerialName(value = "ratingsEnabled")
+    val ratingsEnabled: kotlin.Boolean? = null,
+
+    /* The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43. */
+    @SerialName(value = "ratingsSources")
+    val ratingsSources: kotlin.collections.List<kotlin.String>? = null,
 
     @SerialName(value = "remoteAdmin")
     val remoteAdmin: RemoteAdminSettings? = null,
