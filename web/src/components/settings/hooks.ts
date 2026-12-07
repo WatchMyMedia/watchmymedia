@@ -28,7 +28,8 @@ export function useAway() {
   const auth = useAuth()
   const isAdmin = auth.user?.isAdmin ?? false
   const away = isAdmin && auth.adminAllowed && auth.onAdminNetwork === false
-  const end = useSyncExternalStore(subscribeGrant, grantUntil)
+  // The same reading for static drawing, which has no grant to wait for.
+  const end = useSyncExternalStore(subscribeGrant, grantUntil, grantUntil)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!away) return

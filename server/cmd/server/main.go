@@ -45,12 +45,14 @@ import (
 	"watchmymedia/server/internal/livetv/dvr"
 	"watchmymedia/server/internal/livetv/guide"
 	"watchmymedia/server/internal/livetv/guide/enrich"
+	"watchmymedia/server/internal/mdblist"
 	"watchmymedia/server/internal/metadata"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/opensubtitles"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/plexsync"
 	"watchmymedia/server/internal/probe"
+	"watchmymedia/server/internal/ratings"
 	"watchmymedia/server/internal/recaptcha"
 	"watchmymedia/server/internal/related"
 	"watchmymedia/server/internal/scanner"
@@ -257,12 +259,22 @@ func serve() error {
 	relatedJob := related.New(queries, tmdbClient, log)
 	go relatedJob.Run(ctx)
 	// Lists that rows come from are fetched again in the background, from
-	// TMDB and, with the admin's key, MDBList.
+	// TMDB and, with the admin's key, MDBList. Lists and review scores
+	// share the one MDBList client: its key, its pace and the day's quota.
 	mdbKey, _ := store.Get(ctx, settings.KeyListsMDBListKey, "")
-	listService := lists.New(lists.Options{Queries: queries, Conn: conn, TMDB: tmdbClient, MDBList: lists.NewMDBList(mdbKey, lists.MDBListOptions{}),
+	mdbClient := mdblist.New(mdbKey, mdblist.Options{})
+	listService := lists.New(lists.Options{Queries: queries, Conn: conn, TMDB: tmdbClient, MDBList: mdbClient,
 		Bus: bus, Log: log, Disabled: !cfg.Lists.Enabled, Changed: api.ListsChangedPublisher(bus)})
 	listsDone := make(chan struct{})
 	go func() { defer close(listsDone); listService.Run(ctx) }()
+	// Review scores come from MDBList while an admin has them on, and
+	// TMDB's own score is refreshed on the same schedule either way.
+	ratingJob := ratings.New(ratings.Options{Queries: queries, MDBList: mdbClient, TMDB: tmdbClient, Changed: api.RatingsChangedPublisher(bus), Fetched: api.RatingsFetchedPublisher(bus), Log: log})
+	if err := ratingJob.Load(ctx); err != nil {
+		log.Warn("review scores: could not read their settings", "err", err)
+	}
+	ratingsDone := make(chan struct{})
+	go func() { defer close(ratingsDone); ratingJob.Run(ctx) }()
 	// What each person with limits can see is worked out again at start,
 	// the safety net for anything changed while the server was off, and
 	// after every scan, match and change of folders.
@@ -496,7 +508,7 @@ func serve() error {
 		HSTS:   cfg.Auth.SecureCookies, Activity: tracker, Discovery: discoveryDep(advertiser), Challenge: bot,
 		Cast: api.CastOptions{Enabled: cfg.Cast.Enabled, AppID: cfg.Cast.AppID, URL: cfg.Cast.URL, ReceiverOrigins: cfg.Cast.ReceiverOrigins,
 			Host: cfg.Host, Port: cfg.Port},
-		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService, Access: limits})
+		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService, Ratings: ratingJob, Access: limits})
 	log.Info("network", "trusted_proxies", cfg.Network.TrustedProxies, "admin_networks", cfg.Network.AdminNetworks, "secure_cookies", cfg.Auth.SecureCookies)
 	check := "off"
 	if p, _, _ := bot.Keys(); p != nil {
@@ -589,6 +601,11 @@ func serve() error {
 	case <-listsDone:
 	case <-shutdownCtx.Done():
 		log.Warn("the list refresh did not stop in time")
+	}
+	select {
+	case <-ratingsDone:
+	case <-shutdownCtx.Done():
+		log.Warn("the review score fetch did not stop in time")
 	}
 	keyframes.Close()
 	subtitles.Close()

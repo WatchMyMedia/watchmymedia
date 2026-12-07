@@ -6,8 +6,9 @@ import { useAuth } from '../authContext'
 import { relativeTime } from '../lib/format'
 import { img } from '../lib/images'
 import { historyWords, initials } from '../lib/titlePage'
-import { Icon, PageChevron } from './Icon'
+import { Icon, PageChevron, Tip } from './Icon'
 import { FactText } from './Marks'
+import type { ReviewLine } from '../lib/reviews'
 import { factKey, type Fact } from '../lib/score'
 
 // The pieces a movie's and a show's page are built from: the band at the top
@@ -156,7 +157,10 @@ export function PeopleRow({
 }
 
 /** A side panel of label and value pairs; rows with no value are left out. */
-export function DetailsPanel({ title, rows }: { title: string; rows: [string, ReactNode][] }) {
+/** A Details row: its name and value side by side, or with `wide` the value across the panel under its name. */
+export type DetailsRow = [string, ReactNode] | [string, ReactNode, 'wide']
+
+export function DetailsPanel({ title, rows }: { title: string; rows: DetailsRow[] }) {
   const shown = rows.filter(([, v]) => v !== '' && v != null && v !== false)
   if (!shown.length) return null
   const id = `panel-${title.replace(/\W+/g, '-').toLowerCase()}`
@@ -166,14 +170,50 @@ export function DetailsPanel({ title, rows }: { title: string; rows: [string, Re
         {title}
       </h2>
       <dl className="dl mt-3.5">
-        {shown.map(([k, v]) => (
+        {shown.map(([k, v, wide]) => (
           <div key={k} className="contents">
-            <dt>{k}</dt>
-            <dd className="min-w-0 break-words">{v}</dd>
+            <dt className={wide ? 'col-span-full mt-[3px]' : undefined}>{k}</dt>
+            <dd className={`min-w-0 break-words ${wide ? 'col-span-full -mt-[3px]' : ''}`}>{v}</dd>
           </div>
         ))}
       </dl>
     </section>
+  )
+}
+
+/**
+ * Details › Reviews: each score linked to the title's page on the source's
+ * site, with the source's full name on hover and its votes at the right,
+ * then TMDB's, unlinked since More links TMDB.
+ */
+export function ReviewsList({ lines }: { lines: ReviewLine[] }) {
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {lines.map((l) => {
+        const words = (
+          <>
+            <span className="text-neutral-300">{l.label}</span> <span className="font-semibold text-neutral-100">{l.display}</span>
+            {l.scale && ` ${l.scale}`}
+          </>
+        )
+        return (
+          <li key={l.key} className="flex items-baseline justify-between gap-3">
+            {l.url ? (
+              <a href={l.url} target="_blank" rel="noreferrer" aria-label={l.said} className="tip-host whitespace-nowrap underline decoration-neutral-600 underline-offset-2 hover:text-accent">
+                {words}
+                <Icon name="external" size={13} strokeWidth={2.4} className="ml-1 inline-block align-[-0.12em]" />
+                <Tip place="above-start">{l.name}</Tip>
+              </a>
+            ) : (
+              <span role="img" aria-label={l.said} title={l.name} className="whitespace-nowrap">
+                {words}
+              </span>
+            )}
+            {l.votes && <span className="text-right whitespace-nowrap text-dim">{l.votes}</span>}
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 

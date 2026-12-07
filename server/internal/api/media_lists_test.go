@@ -19,7 +19,8 @@ import (
 	"watchmymedia/server/internal/integrations"
 	"watchmymedia/server/internal/integrations/arrtest"
 	"watchmymedia/server/internal/lists"
-	"watchmymedia/server/internal/lists/mdblisttest"
+	"watchmymedia/server/internal/mdblist"
+	"watchmymedia/server/internal/mdblist/mdblisttest"
 	"watchmymedia/server/internal/scanner"
 	"watchmymedia/server/internal/tmdb/tmdbtest"
 )
@@ -44,7 +45,7 @@ func newListsEnv(t *testing.T, adjust func(*Deps)) *listsEnv {
 		authSvc = d.Auth
 		d.TMDB = fake.Client()
 		d.Lists = lists.New(lists.Options{Queries: d.Queries, Conn: d.Conn, TMDB: d.TMDB, Bus: d.Bus,
-			MDBList: lists.NewMDBList("", lists.MDBListOptions{BaseURL: mdb.URL, Limiter: rate.NewLimiter(rate.Inf, 0)}),
+			MDBList: mdblist.New("", mdblist.Options{BaseURL: mdb.URL, Limiter: rate.NewLimiter(rate.Inf, 0)}),
 			Changed: ListsChangedPublisher(d.Bus)})
 		if adjust != nil {
 			adjust(d)

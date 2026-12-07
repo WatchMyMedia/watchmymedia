@@ -12,7 +12,8 @@ and movie/TV libraries to link. Managed Home profiles without a PIN are included
 unsupported profiles can be left out while the others continue. Choose **Check
 what will change**, then **Import once** or **Import and keep up to date** (every
 15 minutes). Connecting alone imports nothing. Current WatchMyMedia progress,
-rewatches and explicit unwatched choices always stay; nothing is written to Plex.
+rewatches and explicit unwatched choices always stay, and an import writes nothing
+to Plex.
 Each scheduled update writes only the items that changed; imports you start check
 every item. An item Plex re-identifies (a refreshed match, a new ID) is skipped and
 counted as unavailable while the rest keeps updating; when most items change at
@@ -26,6 +27,16 @@ WatchMyMedia playback totals. History follows each person’s recording setting 
 the server’s retention limit; clearing or deleting it prevents the old events
 returning. Missing Plex history never invents plays or durations. PIN-protected
 profiles, arbitrary episode ordering and complete lifetime history are not promised.
+
+Sending what people watch here to Plex is separate, and off until an admin turns it
+on for a linked person. Then a play here that reaches the end, or an item marked
+watched, is marked played on the Plex server two minutes later, with that person’s
+own Plex access, so an unwatch within those two minutes sends nothing. Each mark adds
+a view in Plex. Nothing is ever marked unwatched in Plex, marks an import brought here
+are never sent back, and each person can turn sending off for themselves. Marks wait
+while Plex can’t be reached and count as not sent after seven days, when an admin can
+send them again.
+
 [The fixture guide](../server/cmd/plexsyncfixture/README.md) is for isolated development
 checks. Backups exclude Plex grants, so a restored server must reconnect.
 

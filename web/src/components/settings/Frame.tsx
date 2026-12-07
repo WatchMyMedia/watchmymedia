@@ -56,7 +56,7 @@ export function Breadcrumb({ crumbs, className = '' }: { crumbs: Crumb[]; classN
 /** Away from home: the amber chip, and how long a confirmation (the password or a passkey) lasts. */
 export function AwayChips() {
   const { away, minutes } = useAway()
-  const by = useSyncExternalStore(subscribeGrant, grantBy)
+  const by = useSyncExternalStore(subscribeGrant, grantBy, grantBy)
   if (!away) return null
   return (
     <span className="flex shrink-0 flex-wrap justify-end gap-1.5" role="status">
@@ -269,7 +269,8 @@ export function Card({ children, className = '', padded }: { children: ReactNode
 export function ItemRow({ href, title, pill, detail, control, children, setting }: { href?: string; title: ReactNode; pill?: ReactNode; detail?: ReactNode; control?: ReactNode; children?: ReactNode; setting?: string }) {
   const body = (
     <>
-      <div className="min-w-0 flex-1">
+      {/* The basis lets a row's buttons drop below its words on a phone, rather than squeeze them. */}
+      <div className="min-w-0 flex-1 basis-48">
         <div className="flex flex-wrap items-center gap-2">
           <h4 className="min-w-0 font-medium break-words">{title}</h4>
           {pill}

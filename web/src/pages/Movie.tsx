@@ -11,7 +11,9 @@ import { DeleteDialog, ReplaceFileDialog } from '../components/DeleteDialog'
 import { MoreMenu, type MoreItem } from '../components/MoreMenu'
 import { RelatedRows } from '../components/rows/RelatedRows'
 import { Poster } from '../components/Poster'
-import { BackLink, DetailsPanel, FactsLine, PeopleRow, TitleBand, WatchedHere } from '../components/TitleParts'
+import { BackLink, DetailsPanel, FactsLine, PeopleRow, ReviewsList, TitleBand, WatchedHere } from '../components/TitleParts'
+import { ScoresLine } from '../components/Marks'
+import { useFetchScoresItem } from '../components/fetchScoresAgain'
 import { usePlans } from '../components/usePlans'
 import { TrackChoices, VersionChoice, VersionsFileDetails, type TrackChoice } from '../components/TitleFiles'
 import { Icon, OpensElsewhere } from '../components/Icon'
@@ -25,7 +27,8 @@ import { downloadLabel, toneText } from '../lib/requests'
 import { firstTrailer } from '../lib/trailers'
 import { watchlistTitle } from '../lib/watchlists'
 import { planWords, playChoices, qualityLine, titleVersions, yourPlace } from '../lib/titlePage'
-import { scoreFact } from '../lib/cardFacts'
+import { pageScores } from '../lib/score'
+import { reviewLines } from '../lib/reviews'
 import { crewLine } from '../lib/personPage'
 import { collectionPartWords } from '../lib/collections'
 import { WatchlistButton } from '../components/watchlists/WatchlistButton'
@@ -82,6 +85,10 @@ function MovieView({ m }: { m: MovieDetail }) {
   const quality = selected ? qualityLine(selected) : ''
   const crew = crewLine(m.crew)
   const runtime = formatRuntime(m.runtimeMin ?? 0) || (selected?.durationMs ? formatRuntime(Math.round(selected.durationMs / 60_000)) : '')
+  // The chosen review scores on a line of their own; TMDB's star stays in the facts only without them.
+  const scores = pageScores(m)
+  const reviews = reviewLines(m)
+  const fetchScores = useFetchScoresItem('movie', m.id, m.title, 'Admin')
 
   const pickVersion = (id: number) => {
     setPicked(id)
@@ -101,6 +108,7 @@ function MovieView({ m }: { m: MovieDetail }) {
     items.push({ label: 'Fix match…', icon: 'search', group: 'Admin', onSelect: () => setActing('fix') })
     items.push({ label: 'Change poster…', icon: 'poster', group: 'Admin', onSelect: () => setActing('poster') })
     items.push({ label: 'Sort title…', icon: 'sort', group: 'Admin', onSelect: () => setActing('sortTitle') })
+    items.push(fetchScores)
   }
   if (manage && m.managedBy && selected) items.push({ label: 'Replace file…', icon: 'swap', group: admin ? 'Admin' : undefined, divider: !admin, onSelect: () => setManaging({ kind: 'replace', file: selected, app: m.managedBy ?? '' }) })
   // Members delete a movie with a file when admins allow it; admins can also remove one without. Last, and it asks first.
@@ -116,7 +124,8 @@ function MovieView({ m }: { m: MovieDetail }) {
           </div>
           <div className="flex min-w-0 max-w-[820px] flex-[1_1_380px] flex-col gap-3">
             <h1 className="text-[clamp(30px,3.6vw,48px)] font-bold leading-[1.05] tracking-[-.025em]">{m.title}</h1>
-            <FactsLine className="text-[15px] text-neutral-100" facts={[m.year ? String(m.year) : '', runtime, m.genres.slice(0, 2).join(', '), scoreFact(m.rating)]} rating={m.contentRating} />
+            <FactsLine className="text-[15px] text-neutral-100" facts={[m.year ? String(m.year) : '', runtime, m.genres.slice(0, 2).join(', '), scores.fact]} rating={m.contentRating} />
+            <ScoresLine ratings={scores.line} className="-mt-1 text-[15px]" />
             {m.tagline && <p className="text-[15px] italic text-neutral-300">{m.tagline}</p>}
             {m.overview && <p className="max-w-[68ch] text-[15px] leading-[1.55] text-neutral-200">{m.overview}</p>}
 
@@ -207,7 +216,7 @@ function MovieView({ m }: { m: MovieDetail }) {
               ['Rated', m.contentRating ?? ''],
               ['Runtime', runtime],
               ['Genres', m.genres.join(', ')],
-              ['Rating', m.rating ? `${m.rating.toFixed(1)} of 10 on TMDB` : ''],
+              reviews.length ? ['Reviews', <ReviewsList key="reviews" lines={reviews} />, 'wide'] : ['Rating', m.rating ? `${m.rating.toFixed(1)} of 10 on TMDB` : ''],
               ['Added', m.addedAt ? relativeTime(m.addedAt) : ''],
               [
                 'More',

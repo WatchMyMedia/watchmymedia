@@ -41,6 +41,7 @@ import (
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/plexsync"
 	"watchmymedia/server/internal/probe"
+	"watchmymedia/server/internal/ratings"
 	"watchmymedia/server/internal/related"
 	"watchmymedia/server/internal/scanner"
 	"watchmymedia/server/internal/settings"
@@ -160,6 +161,9 @@ type Deps struct {
 	// Lists makes the lists rows come from and fetches them
 	// again; nil makes one that doesn't run its refresh job.
 	Lists *lists.Service
+	// Ratings keeps review scores and words them; nil makes one, from the
+	// settings and Lists' MDBList client, that doesn't run its fetch job.
+	Ratings *ratings.Service
 	// Access decides what each person with limits can see; nil makes one.
 	Access *access.Service
 	// listsState keeps the list routes' caches.
@@ -211,6 +215,12 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	}
 	if deps.Lists == nil && deps.Queries != nil {
 		deps.Lists = lists.New(lists.Options{Queries: deps.Queries, Conn: deps.Conn, TMDB: deps.TMDB, Bus: deps.Bus, Log: deps.Log, Changed: ListsChangedPublisher(deps.Bus)})
+	}
+	if deps.Ratings == nil && deps.Queries != nil && deps.Lists != nil {
+		deps.Ratings = ratings.New(ratings.Options{Queries: deps.Queries, MDBList: deps.Lists.MDBList(), TMDB: deps.TMDB, Changed: RatingsChangedPublisher(deps.Bus), Fetched: RatingsFetchedPublisher(deps.Bus), Log: deps.Log})
+		if err := deps.Ratings.Load(context.Background()); err != nil {
+			deps.Log.Warn("could not read the review score settings", "err", err)
+		}
 	}
 	if deps.Trailers == nil && deps.Queries != nil {
 		deps.Trailers = trailers.New(deps.Queries, deps.TMDB, deps.Log, TrailersYouTube(context.Background(), deps.Settings))

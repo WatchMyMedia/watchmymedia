@@ -453,6 +453,7 @@ type Movie struct {
 	Crew              string   `json:"crew"`
 	CastCheckedAt     *string  `json:"cast_checked_at"`
 	SortTitle         string   `json:"sort_title"`
+	RatingVotes       *int64   `json:"rating_votes"`
 }
 
 type MovieCast struct {
@@ -649,6 +650,27 @@ type PlexHistorySuppression struct {
 	ViewedAt          string `json:"viewed_at"`
 }
 
+type PlexItemIndex struct {
+	ConnectionID int64  `json:"connection_id"`
+	SourceEpoch  string `json:"source_epoch"`
+	SectionID    int64  `json:"section_id"`
+	RatingKey    int64  `json:"rating_key"`
+	LibraryID    int64  `json:"library_id"`
+	ItemType     string `json:"item_type"`
+	ItemID       int64  `json:"item_id"`
+	Match        string `json:"match"`
+	Fingerprint  string `json:"fingerprint"`
+}
+
+type PlexItemIndexSection struct {
+	ConnectionID int64  `json:"connection_id"`
+	SectionID    int64  `json:"section_id"`
+	SectionUuid  string `json:"section_uuid"`
+	LibraryID    int64  `json:"library_id"`
+	SourceEpoch  string `json:"source_epoch"`
+	ReadAt       string `json:"read_at"`
+}
+
 type PlexLibraryLink struct {
 	ConnectionID int64  `json:"connection_id"`
 	SectionID    int64  `json:"section_id"`
@@ -683,6 +705,47 @@ type PlexRunScope struct {
 	Category    string `json:"category"`
 	SourceKnown int64  `json:"source_known"`
 	Outcome     string `json:"outcome"`
+}
+
+type PlexSendCount struct {
+	ConnectionID     int64 `json:"connection_id"`
+	UserID           int64 `json:"user_id"`
+	Sent             int64 `json:"sent"`
+	AlreadyWatched   int64 `json:"already_watched"`
+	NotOnPlex        int64 `json:"not_on_plex"`
+	NeedsCloserMatch int64 `json:"needs_closer_match"`
+	NoAccess         int64 `json:"no_access"`
+	CouldntSend      int64 `json:"couldnt_send"`
+	Dropped          int64 `json:"dropped"`
+}
+
+type PlexSendPreference struct {
+	UserID    int64  `json:"user_id"`
+	Off       int64  `json:"off"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+type PlexSendQueue struct {
+	ID           int64  `json:"id"`
+	ConnectionID int64  `json:"connection_id"`
+	UserID       int64  `json:"user_id"`
+	PlexUserID   int64  `json:"plex_user_id"`
+	ItemType     string `json:"item_type"`
+	ItemID       int64  `json:"item_id"`
+	Kind         string `json:"kind"`
+	Revision     int64  `json:"revision"`
+	ChangedAt    string `json:"changed_at"`
+	QueuedAt     string `json:"queued_at"`
+	DueAt        string `json:"due_at"`
+	Attempts     int64  `json:"attempts"`
+	AttemptedAt  string `json:"attempted_at"`
+	AttemptViews string `json:"attempt_views"`
+	LeaseUntil   string `json:"lease_until"`
+	Status       string `json:"status"`
+	Outcome      string `json:"outcome"`
+	PlexKeys     string `json:"plex_keys"`
+	SentAt       string `json:"sent_at"`
+	FinishedAt   string `json:"finished_at"`
 }
 
 type PlexSourceItem struct {
@@ -732,6 +795,9 @@ type PlexUserLink struct {
 	PmsAccountID *int64 `json:"pms_account_id"`
 	UserID       int64  `json:"user_id"`
 	CreatedAt    string `json:"created_at"`
+	SendWatched  int64  `json:"send_watched"`
+	SendSetBy    *int64 `json:"send_set_by"`
+	SendSetAt    string `json:"send_set_at"`
 }
 
 type Problem struct {
@@ -851,6 +917,7 @@ type Show struct {
 	Crew             string   `json:"crew"`
 	CastCheckedAt    *string  `json:"cast_checked_at"`
 	SortTitle        string   `json:"sort_title"`
+	RatingVotes      *int64   `json:"rating_votes"`
 }
 
 type ShowCast struct {
@@ -899,6 +966,28 @@ type SubtitleTiming struct {
 	TimingMs  int64  `json:"timing_ms"`
 	FileSize  int64  `json:"file_size"`
 	UpdatedAt string `json:"updated_at"`
+}
+
+type TitleRating struct {
+	MediaType string  `json:"media_type"`
+	TmdbID    int64   `json:"tmdb_id"`
+	Source    string  `json:"source"`
+	Value     float64 `json:"value"`
+	Score     int64   `json:"score"`
+	Votes     int64   `json:"votes"`
+	Url       string  `json:"url"`
+}
+
+type TitleRatingsFetch struct {
+	MediaType     string   `json:"media_type"`
+	TmdbID        int64    `json:"tmdb_id"`
+	FetchedAt     *string  `json:"fetched_at"`
+	NextAt        *string  `json:"next_at"`
+	Missing       int64    `json:"missing"`
+	LeadSource    *string  `json:"lead_source"`
+	LeadValue     *float64 `json:"lead_value"`
+	TmdbFetchedAt *string  `json:"tmdb_fetched_at"`
+	TmdbNextAt    *string  `json:"tmdb_next_at"`
 }
 
 type TmdbCollection struct {

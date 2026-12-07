@@ -24,6 +24,9 @@
 .dt-name { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dt-name--off { color: var(--text-3); }
 .dt-factline { margin-top: 1rem; max-width: 100%; font-size: var(--t-body); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The review scores under the facts, at their size: labels muted, numbers bright; a score keeps the dot after it. */
+.dt-scores { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .625rem; row-gap: .25rem; margin-top: .5rem; max-width: 100%; font-size: var(--t-body); color: var(--muted); }
+.dt-scores__item { display: inline-flex; align-items: baseline; gap: .625rem; white-space: nowrap; }
 .dt-watch { display: flex; align-items: center; gap: 1.375rem; margin-top: 1.625rem; min-height: 2.375rem; font-size: var(--t-body); white-space: nowrap; }
 .dt-watch__bar { width: 26.25rem; flex: none; }
 .dt-head > .dt-watch__bar { margin-top: .75rem; }

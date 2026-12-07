@@ -20,7 +20,8 @@ import { ReportProblemDialog } from '../components/ReportProblemDialog'
 import { RelatedRows } from '../components/rows/RelatedRows'
 import { RequestDialog } from '../components/RequestDialog'
 import { SegmentEditorDialog } from '../components/SegmentEditorDialog'
-import { BackLink, DetailsPanel, FactsLine, PeopleRow, TitleBand, WatchedHere } from '../components/TitleParts'
+import { BackLink, DetailsPanel, FactsLine, PeopleRow, ReviewsList, TitleBand, WatchedHere } from '../components/TitleParts'
+import { useFetchScoresItem } from '../components/fetchScoresAgain'
 import { usePlans } from '../components/usePlans'
 import { EpisodeFileDetails, TrackChoices, VersionChoice, VersionsFileDetails, type TrackChoice } from '../components/TitleFiles'
 import { Icon, OpensElsewhere, Tip } from '../components/Icon'
@@ -31,7 +32,8 @@ import { endsAt, leftAndEnds } from '../lib/endTime'
 import { ownTitle } from '../lib/episodeTitle'
 import { formatDate, plural, seCode } from '../lib/format'
 import { canRequestSeason, missingStatus, toneDot, toneText } from '../lib/requests'
-import { scoreFact } from '../lib/cardFacts'
+import { pageScores } from '../lib/score'
+import { reviewLines } from '../lib/reviews'
 import { crewLine } from '../lib/personPage'
 import {
   afterEpisodeDelete,
@@ -62,7 +64,7 @@ import { useSeeAs } from '../components/seeAs'
 import { canLimit } from '../lib/limits'
 import { showToast } from '../lib/toast'
 import { WatchlistButton } from '../components/watchlists/WatchlistButton'
-import { NewMark, WatchedMark } from '../components/Marks'
+import { NewMark, ScoresLine, WatchedMark } from '../components/Marks'
 
 type Episode = components['schemas']['Episode']
 type SeasonDetail = components['schemas']['SeasonDetail']
@@ -155,11 +157,15 @@ function ShowHeader({ show: s }: { show: ShowDetail }) {
   const state = showState(s)
   // Seasons with something on disk, Specials not counted.
   const onDisk = s.seasons.filter((x) => x.number > 0 && x.availableCount > 0).length
+  // The chosen review scores on a line of their own; TMDB's star stays in the facts only without them.
+  const scores = pageScores(s)
   return (
     <>
       <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-3">
         <h1 className="text-[clamp(26px,2.8vw,38px)] font-bold leading-[1.1] tracking-[-.02em]">{s.title}</h1>
-        <FactsLine className="text-[14.5px] text-neutral-100" facts={[showYears(s), onDisk ? plural(onDisk, 'season') : '', s.genres.slice(0, 2).join(', '), scoreFact(s.rating)]} rating={s.contentRating} />
+        <FactsLine className="text-[14.5px] text-neutral-100" facts={[showYears(s), onDisk ? plural(onDisk, 'season') : '', s.genres.slice(0, 2).join(', '), scores.fact]} rating={s.contentRating} />
+        {/* Under the facts at phone width; under the whole row, after Notify me, on wider screens. */}
+        <ScoresLine ratings={scores.line} className="-mt-2 basis-full text-[14.5px] md:order-last" />
         {state && <span className={`pill min-h-[26px] ${state.gold ? 'pill-gold' : ''}`}>{state.label}</span>}
         {notify.able && (
           <span className="md:ml-auto">
@@ -745,6 +751,8 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
   const state = showState(s)
 
   const qc = useQueryClient()
+  const reviews = reviewLines(s)
+  const fetchScores = useFetchScoresItem('show', s.id, s.title)
   const items: MoreItem[] = []
   if (hasShowTracks(s.tracks))
     items.push({
@@ -758,6 +766,7 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
   if (admin && limits) items.push({ label: 'Who can watch this…', icon: 'users', onSelect: () => setActing('who') })
   if (admin) items.push({ label: 'Change poster…', icon: 'poster', onSelect: () => setActing('poster') })
   if (admin) items.push({ label: 'Sort title…', icon: 'sort', onSelect: () => setActing('sortTitle') })
+  if (admin) items.push(fetchScores)
   if (manage) {
     if (open) items.push({ label: `Delete ${seasonName(open.number)}…`, icon: 'trash', divider: true, onSelect: () => setActing('deleteSeason') })
     items.push({ label: 'Delete show…', icon: 'trash', divider: !open, onSelect: () => setActing('deleteShow') })
@@ -811,6 +820,7 @@ function AboutShow({ show: s, number, showMissing }: { show: ShowDetail; number?
             ['Next episode', formatDate(s.nextAirDate)],
             ['Rated', s.contentRating ?? ''],
             ['Genres', s.genres.join(', ')],
+            ['Reviews', reviews.length ? <ReviewsList key="reviews" lines={reviews} /> : '', 'wide'],
             ['On your server', s.totalEpisodes ? `${s.episodeCount} of ${s.totalEpisodes} episodes` : plural(s.episodeCount, 'episode')],
             [
               'More',

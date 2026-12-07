@@ -9663,13 +9663,8 @@
             "format": "double",
             "type": "number"
           },
-          "ratingVotes": {
-            "description": "How many TMDB votes rating is from. Absent until the server has fetched it.",
-            "format": "int64",
-            "type": "integer"
-          },
           "ratings": {
-            "description": "The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.",
+            "description": "The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before.",
             "items": {
               "$ref": "#/components/schemas/TitleRating"
             },
@@ -9695,6 +9690,10 @@
           "tmdbId": {
             "format": "int64",
             "type": "integer"
+          },
+          "tmdbRating": {
+            "$ref": "#/components/schemas/TitleRating",
+            "description": "TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the movie has a TMDB score, whether review scores are on or off; absent when it has none."
           },
           "totalSize": {
             "format": "int64",
@@ -9809,6 +9808,83 @@
         "required": [
           "source",
           "name"
+        ],
+        "type": "object"
+      },
+      "MyPlexSending": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "Linked to a Plex person with the admin's switch on. Otherwise there is nothing to show.",
+            "type": "boolean"
+          },
+          "lastWeek": {
+            "$ref": "#/components/schemas/PlexSendCounts",
+            "description": "What happened to their marks in the last 7 days."
+          },
+          "on": {
+            "description": "The person's own switch: on unless they turned it off. Kept when they are unlinked and linked again.",
+            "type": "boolean"
+          },
+          "recent": {
+            "description": "The last 7 days, latest first, at most 10.",
+            "items": {
+              "$ref": "#/components/schemas/PlexSendExample"
+            },
+            "type": "array"
+          },
+          "sending": {
+            "description": "Available and on: marks made here are sent.",
+            "type": "boolean"
+          },
+          "server": {
+            "description": "The name of the Plex server their marks go to; with several, the first linked. Empty when not available.",
+            "type": "string"
+          },
+          "status": {
+            "description": "As PlexSendingPerson's, as of the last try: on_hold, the Plex connection needs an admin to reconnect it; needs_pin, their Home profile has a PIN now; access_refused, Plex refused their access; retrying, Plex couldn't be reached. Linked to several Plex servers, the one that needs most doing.",
+            "enum": [
+              "ready",
+              "on_hold",
+              "needs_pin",
+              "access_refused",
+              "retrying"
+            ],
+            "type": "string"
+          },
+          "turnedOnBy": {
+            "description": "The name of the admin whose switch turned sending on for them, on that server. Empty when not available, or when that account is gone.",
+            "type": "string"
+          },
+          "waiting": {
+            "description": "Marks queued and not sent yet.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "available",
+          "on",
+          "sending",
+          "server",
+          "turnedOnBy",
+          "status",
+          "waiting",
+          "lastWeek",
+          "recent"
+        ],
+        "type": "object"
+      },
+      "MyPlexSendingUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "description": "Turning it off drops their waiting marks; nothing already on Plex is taken back.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
         ],
         "type": "object"
       },
@@ -12261,6 +12337,563 @@
         ],
         "type": "object"
       },
+      "PlexSendCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresAt": {
+            "description": "Send refuses it from then on.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "The links' generation it was made from.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "people": {
+            "description": "One per person checked, once complete.",
+            "items": {
+              "$ref": "#/components/schemas/PlexSendCheckPerson"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "description": "Why it failed, as a reason code.",
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "stale: the links or the switches changed since; start another. sent: Send used it.",
+            "enum": [
+              "running",
+              "complete",
+              "failed",
+              "stale",
+              "sent"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "generation",
+          "startedAt",
+          "people"
+        ],
+        "type": "object"
+      },
+      "PlexSendCheckCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "alreadyWatched": {
+            "description": "Plex shows them watched already.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "fromPlex": {
+            "description": "Marks the Plex import brought here: never sent back.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "needsCloserMatch": {
+            "description": "Only Plex editions, or items the import wouldn't trust, match them.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "noAccess": {
+            "description": "The matching Plex library isn't one this person can see in Plex.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "notOnPlex": {
+            "description": "No item in a linked Plex library matches them.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "willSend": {
+            "description": "Marked watched here, matched on Plex and unwatched there: Send marks them played.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "willSend",
+          "alreadyWatched",
+          "notOnPlex",
+          "needsCloserMatch",
+          "noAccess",
+          "fromPlex"
+        ],
+        "type": "object"
+      },
+      "PlexSendCheckExample": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "willSend",
+              "alreadyWatched",
+              "notOnPlex",
+              "needsCloserMatch",
+              "noAccess",
+              "fromPlex"
+            ],
+            "type": "string"
+          },
+          "episode": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "itemId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "itemType": {
+            "enum": [
+              "movie",
+              "episode"
+            ],
+            "type": "string"
+          },
+          "season": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "show": {
+            "description": "The episode's show; empty for a movie.",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "itemType",
+          "itemId",
+          "title",
+          "show",
+          "season",
+          "episode"
+        ],
+        "type": "object"
+      },
+      "PlexSendCheckPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/PlexSendCheckCounts"
+          },
+          "examples": {
+            "description": "Up to five of each category.",
+            "items": {
+              "$ref": "#/components/schemas/PlexSendCheckExample"
+            },
+            "type": "array"
+          },
+          "plexUserId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Why it isn't complete, as a reason code; empty when it is.",
+            "type": "string"
+          },
+          "status": {
+            "description": "incomplete: some linked libraries couldn't be read, and their marks are left out. failed: nothing could be read for this person.",
+            "enum": [
+              "complete",
+              "incomplete",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "userId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "userName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "userName",
+          "plexUserId",
+          "status",
+          "reason",
+          "counts",
+          "examples"
+        ],
+        "type": "object"
+      },
+      "PlexSendCheckStart": {
+        "additionalProperties": false,
+        "properties": {
+          "userIds": {
+            "description": "Linked people with sending on; empty for all of them.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "userIds"
+        ],
+        "type": "object"
+      },
+      "PlexSendCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "alreadyWatched": {
+            "description": "Marked watched here when Plex already showed it watched: nothing to change.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "couldntSend": {
+            "description": "Plex couldn't be reached, or refused the person, for 7 days. Send again tries them again.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "dropped": {
+            "description": "Not sent: sending was turned off, the person unlinked, or the item unwatched or changed here before it went.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "needsCloserMatch": {
+            "description": "Only Plex editions, or items the import wouldn't trust (conflicting IDs, several matches, another episode order), match it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "noAccess": {
+            "description": "The matching Plex library isn't one this person can see in Plex.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "notOnPlex": {
+            "description": "No item in a linked Plex library matches it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sent": {
+            "description": "Marked played on Plex.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sent",
+          "alreadyWatched",
+          "notOnPlex",
+          "needsCloserMatch",
+          "noAccess",
+          "couldntSend",
+          "dropped"
+        ],
+        "type": "object"
+      },
+      "PlexSendExample": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When it was sent or settled.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "episode": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "itemId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "itemType": {
+            "enum": [
+              "movie",
+              "episode"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "description": "play: a play here reached the end, sent even when Plex showed it watched. mark: marked watched here.",
+            "enum": [
+              "play",
+              "mark"
+            ],
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "sent",
+              "already_watched",
+              "not_on_plex",
+              "needs_closer_match",
+              "no_access",
+              "couldnt_send",
+              "dropped"
+            ],
+            "type": "string"
+          },
+          "season": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "show": {
+            "description": "The episode's show; empty for a movie.",
+            "type": "string"
+          },
+          "title": {
+            "description": "The movie's or episode's title here; empty when it is gone.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "kind",
+          "itemType",
+          "itemId",
+          "title",
+          "show",
+          "season",
+          "episode",
+          "at"
+        ],
+        "type": "object"
+      },
+      "PlexSendQueued": {
+        "additionalProperties": false,
+        "properties": {
+          "queued": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "queued"
+        ],
+        "type": "object"
+      },
+      "PlexSendRetry": {
+        "additionalProperties": false,
+        "properties": {
+          "userIds": {
+            "description": "The people whose marks to send again; empty for everyone.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "userIds"
+        ],
+        "type": "object"
+      },
+      "PlexSending": {
+        "additionalProperties": false,
+        "properties": {
+          "connectionId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "generation": {
+            "description": "The links' generation; send it back when switching.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "people": {
+            "description": "Everyone linked, in Plex user order.",
+            "items": {
+              "$ref": "#/components/schemas/PlexSendingPerson"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "The connection's. Anything but connected holds every send: marks wait, and count as Couldn't send after 7 days.",
+            "enum": [
+              "connected",
+              "needs_reconnect",
+              "needs_authorization"
+            ],
+            "type": "string"
+          },
+          "waiting": {
+            "description": "Marks waiting, everyone's together.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connectionId",
+          "generation",
+          "status",
+          "waiting",
+          "people"
+        ],
+        "type": "object"
+      },
+      "PlexSendingChanged": {
+        "additionalProperties": false,
+        "properties": {
+          "connectionId": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connectionId"
+        ],
+        "type": "object"
+      },
+      "PlexSendingPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "The admin's switch, off until an admin turns it on.",
+            "type": "boolean"
+          },
+          "examples": {
+            "description": "The last 7 days, latest first: up to three of each outcome.",
+            "items": {
+              "$ref": "#/components/schemas/PlexSendExample"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "owner",
+              "account",
+              "managed"
+            ],
+            "type": "string"
+          },
+          "lastWeek": {
+            "$ref": "#/components/schemas/PlexSendCounts",
+            "description": "What happened to marks in the last 7 days."
+          },
+          "plexUserId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "retryable": {
+            "description": "Marks that couldn't be sent that Send again would queue.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sending": {
+            "description": "Enabled and not turned off: marks made here are sent.",
+            "type": "boolean"
+          },
+          "status": {
+            "description": "As of the last try. on_hold: the connection needs reconnecting, and marks wait. needs_pin: a Home profile with a PIN now; access_refused: Plex refused the person's credential; retrying: Plex couldn't be reached. Their marks wait, and count as Couldn't send after 7 days.",
+            "enum": [
+              "ready",
+              "on_hold",
+              "needs_pin",
+              "access_refused",
+              "retrying"
+            ],
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/PlexSendCounts",
+            "description": "What happened to marks since the connection was made."
+          },
+          "turnedOff": {
+            "description": "The person turned sending off for themselves, which wins over enabled.",
+            "type": "boolean"
+          },
+          "userId": {
+            "description": "The local account.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "userName": {
+            "type": "string"
+          },
+          "waiting": {
+            "description": "Marks queued and not sent yet.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "userId",
+          "userName",
+          "plexUserId",
+          "kind",
+          "enabled",
+          "turnedOff",
+          "sending",
+          "status",
+          "waiting",
+          "retryable",
+          "lastWeek",
+          "total",
+          "examples"
+        ],
+        "type": "object"
+      },
+      "PlexSendingSwitch": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Turning it off drops the person's waiting marks. Nothing already on Plex is taken back.",
+            "type": "boolean"
+          },
+          "userId": {
+            "description": "A local account linked on this connection.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "userId",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "PlexSendingUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "description": "The generation last read; a change made from an older one is refused (409).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PlexSendingSwitch"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "generation",
+          "people"
+        ],
+        "type": "object"
+      },
       "PlexServer": {
         "additionalProperties": false,
         "properties": {
@@ -13148,11 +13781,8 @@
             "type": "boolean"
           },
           "example": {
-            "description": "A score in the source's scale, for the page's preview of a movie's line.",
-            "examples": [
-              "92%"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/TitleRating",
+            "description": "A score in the source's scale worded in full, as a title's page would have it, for the page's preview of a movie's line."
           },
           "label": {
             "examples": [
@@ -13163,6 +13793,13 @@
           "name": {
             "examples": [
               "Rotten Tomatoes"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "description": "What the source scores, when it doesn't score everything: films only for Letterboxd. Absent otherwise.",
+            "examples": [
+              "films only"
             ],
             "type": "string"
           },
@@ -13188,11 +13825,34 @@
         ],
         "type": "object"
       },
+      "RatingsChanged": {
+        "additionalProperties": false,
+        "type": "object"
+      },
       "RatingsOverview": {
         "additionalProperties": false,
         "properties": {
+          "fetching": {
+            "description": "Scores are being fetched now: a fetch is running, or titles are left and the next fetch follows within minutes. False while ratings are off and while a limit or an error holds fetching back.",
+            "type": "boolean"
+          },
           "lastError": {
             "description": "Why the last fetch failed, in words for the admin. Absent after a fetch that worked.",
+            "type": "string"
+          },
+          "lastErrorAt": {
+            "description": "When the fetch that lastError describes failed. Absent with lastError.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastErrorKind": {
+            "description": "What lastError was, for the next step to offer: refused (MDBList refused the key), limit (the day's requests are used up or down to those kept for lists, or MDBList asked for fewer for a while), unreachable (MDBList couldn't be reached or answered with an error) or other. Absent with lastError.",
+            "enum": [
+              "refused",
+              "limit",
+              "unreachable",
+              "other"
+            ],
             "type": "string"
           },
           "lastFetchAt": {
@@ -13200,13 +13860,28 @@
             "format": "date-time",
             "type": "string"
           },
+          "lastFetchTitles": {
+            "description": "Titles the last fetch brought scores for. Absent before the first.",
+            "format": "int64",
+            "type": "integer"
+          },
           "nextFetchAt": {
             "description": "When the next titles are due. Absent while ratings are off or no MDBList key is stored.",
             "format": "date-time",
             "type": "string"
           },
+          "nextFetchTitles": {
+            "description": "Titles due at nextFetchAt: those never fetched and those due by then. Absent with nextFetchAt.",
+            "format": "int64",
+            "type": "integer"
+          },
           "requestsLeft": {
             "description": "MDBList requests left today on the key's account, as MDBList last said. Lists and scores share them.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "requestsPerDay": {
+            "description": "MDBList requests a day on the key's account, as MDBList last said. Absent until MDBList has said.",
             "format": "int64",
             "type": "integer"
           },
@@ -13222,6 +13897,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "titlesMissing": {
+            "description": "Titles in the libraries MDBList has no entry for; each is asked about again after 30 days.",
+            "format": "int64",
+            "type": "integer"
+          },
           "titlesWithScores": {
             "description": "Of those, the titles with at least one stored score.",
             "format": "int64",
@@ -13231,7 +13911,9 @@
         "required": [
           "sources",
           "titles",
-          "titlesWithScores"
+          "titlesWithScores",
+          "fetching",
+          "titlesMissing"
         ],
         "type": "object"
       },
@@ -15527,13 +16209,8 @@
             "format": "double",
             "type": "number"
           },
-          "ratingVotes": {
-            "description": "How many TMDB votes rating is from. Absent until the server has fetched it.",
-            "format": "int64",
-            "type": "integer"
-          },
           "ratings": {
-            "description": "The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.",
+            "description": "The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before.",
             "items": {
               "$ref": "#/components/schemas/TitleRating"
             },
@@ -15566,6 +16243,10 @@
           "tmdbId": {
             "format": "int64",
             "type": "integer"
+          },
+          "tmdbRating": {
+            "$ref": "#/components/schemas/TitleRating",
+            "description": "TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the show has a TMDB score, whether review scores are on or off; absent when it has none."
           },
           "totalEpisodes": {
             "description": "Episodes across all seasons, as the seasons' episodeCount counts them.",
@@ -19224,7 +19905,7 @@
     },
     "/api/events": {
       "get": {
-        "description": "Streams scan and metadata-matching progress, library changes, playback activity, changes to the user's watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.",
+        "description": "Streams scan and metadata-matching progress, library changes, playback activity, new review scores, changes to the user's watch state/imported history and, to admins, Plex import state and seek thumbnails made as server-sent events. A ping is sent once on connect, when subscribed; after that a comment line every 15 seconds keeps the connection open.",
         "operationId": "events",
         "responses": {
           "200": {
@@ -19732,6 +20413,39 @@
                       {
                         "properties": {
                           "data": {
+                            "$ref": "#/components/schemas/PlexSendingChanged"
+                          },
+                          "event": {
+                            "const": "plex.sending.changed",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event plex.sending.changed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
                             "$ref": "#/components/schemas/ProblemsChanged"
                           },
                           "event": {
@@ -19760,6 +20474,39 @@
                           "event"
                         ],
                         "title": "Event problems.changed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/RatingsChanged"
+                          },
+                          "event": {
+                            "const": "ratings.changed",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event ratings.changed",
                         "type": "object"
                       },
                       {
@@ -22537,6 +23284,310 @@
           }
         },
         "summary": "Preview undoing only unchanged watch marks from this run",
+        "tags": [
+          "plex"
+        ]
+      }
+    },
+    "/api/integrations/plex/connections/{id}/send-checks": {
+      "post": {
+        "description": "Runs in the background; poll getPlexSendCheck. Sends nothing. One at a time per connection. Only marks people made here are offered, and only where Plex shows the item unwatched.",
+        "operationId": "startPlexSendCheck",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlexSendCheckStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlexSendCheck"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Check what would be sent of earlier marks",
+        "tags": [
+          "plex"
+        ]
+      }
+    },
+    "/api/integrations/plex/connections/{id}/send-checks/{checkId}": {
+      "get": {
+        "description": "Kept for 15 minutes after it finishes, and stale once the links or switches change.",
+        "operationId": "getPlexSendCheck",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "checkId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlexSendCheck"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read a check of earlier marks",
+        "tags": [
+          "plex"
+        ]
+      }
+    },
+    "/api/integrations/plex/connections/{id}/send-checks/{checkId}/send": {
+      "post": {
+        "description": "Queues the check's Will send marks, once, from the admin session that made it. Each is checked again when it is sent.",
+        "operationId": "sendPlexSendCheck",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "checkId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlexSendQueued"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send what a check found",
+        "tags": [
+          "plex"
+        ]
+      }
+    },
+    "/api/integrations/plex/connections/{id}/sending": {
+      "get": {
+        "description": "For each linked person: the admin's switch, their own, what waits, and what happened to their marks in the last 7 days and in all.",
+        "operationId": "getPlexSending",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlexSending"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read sending watched marks to Plex",
+        "tags": [
+          "plex"
+        ]
+      },
+      "put": {
+        "description": "Per linked person, against the links' generation (409 when stale). Turning it on needs a connected server and a person Plex lets in now (422 plex_user_not_ready otherwise); turning it off drops their waiting marks. Nothing already on Plex is taken back.",
+        "operationId": "updatePlexSending",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlexSendingUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlexSending"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn sending watched marks to Plex on or off",
+        "tags": [
+          "plex"
+        ]
+      }
+    },
+    "/api/integrations/plex/connections/{id}/sending/retry": {
+      "post": {
+        "description": "They wait again, for another 7 days. A mark Plex took after all is not sent twice.",
+        "operationId": "retryPlexSending",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlexSendRetry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlexSendQueued"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send again the marks that couldn't be sent",
         "tags": [
           "plex"
         ]
@@ -26348,6 +27399,78 @@
         ]
       }
     },
+    "/api/me/plex-sending": {
+      "get": {
+        "description": "available is false unless an admin turned sending on for you on a linked Plex server.",
+        "operationId": "getMyPlexSending",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPlexSending"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read your own sending of watched marks to Plex",
+        "tags": [
+          "plex"
+        ]
+      },
+      "put": {
+        "description": "Off wins over the admin's switch, drops your waiting marks and is kept if you are unlinked and linked again. Nothing already on Plex is taken back.",
+        "operationId": "updateMyPlexSending",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MyPlexSendingUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPlexSending"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn your own sending of watched marks to Plex on or off",
+        "tags": [
+          "plex"
+        ]
+      }
+    },
     "/api/me/preferences": {
       "get": {
         "operationId": "getPreferences",
@@ -27361,7 +28484,7 @@
     },
     "/api/movies/{id}/ratings/refresh": {
       "post": {
-        "description": "Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.",
+        "description": "Admin only. The scores arrive in the background, usually within a minute; read the page again for them. 409, with a sentence that says why and what to do, while ratings are off, while MDBList refuses the stored key, and while fetching waits out MDBList's daily limit, the requests kept for lists or an error. From API level 43.",
         "operationId": "refreshMovieRatings",
         "parameters": [
           {
@@ -30656,7 +31779,7 @@
     },
     "/api/shows/{id}/ratings/refresh": {
       "post": {
-        "description": "Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.",
+        "description": "Admin only. The scores arrive in the background, usually within a minute; read the page again for them. 409, with a sentence that says why and what to do, while ratings are off, while MDBList refuses the stored key, and while fetching waits out MDBList's daily limit, the requests kept for lists or an error. From API level 43.",
         "operationId": "refreshShowRatings",
         "parameters": [
           {

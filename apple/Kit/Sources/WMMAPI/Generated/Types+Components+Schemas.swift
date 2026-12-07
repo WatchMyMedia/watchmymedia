@@ -9013,11 +9013,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/MovieDetail/rating`.
             public var rating: Swift.Double?
-            /// How many TMDB votes rating is from. Absent until the server has fetched it.
-            ///
-            /// - Remark: Generated from `#/components/schemas/MovieDetail/ratingVotes`.
-            public var ratingVotes: Swift.Int64?
-            /// The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.
+            /// The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before.
             ///
             /// - Remark: Generated from `#/components/schemas/MovieDetail/ratings`.
             public var ratings: [Components.Schemas.TitleRating]?
@@ -9035,6 +9031,10 @@ extension Components {
             public var title: Swift.String
             /// - Remark: Generated from `#/components/schemas/MovieDetail/tmdbId`.
             public var tmdbId: Swift.Int64
+            /// TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the movie has a TMDB score, whether review scores are on or off; absent when it has none.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MovieDetail/tmdbRating`.
+            public var tmdbRating: Components.Schemas.TitleRating?
             /// - Remark: Generated from `#/components/schemas/MovieDetail/totalSize`.
             public var totalSize: Swift.Int64
             /// The movie's trailers, best first: trailer files in the library, then YouTube trailers while they are on. Apps play the first one whose source they know. Absent when it has none, and on older servers.
@@ -9081,14 +9081,14 @@ extension Components {
             ///   - progress: Search results and findMoviesByTMDB: the fraction watched (0-1) when partway through.
             ///   - quality:
             ///   - rating: TMDB vote average, 0-10.
-            ///   - ratingVotes: How many TMDB votes rating is from. Absent until the server has fetched it.
-            ///   - ratings: The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.
+            ///   - ratings: The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before.
             ///   - releaseDate:
             ///   - runtimeMin:
             ///   - sortTitle: The sort title an admin set: what the movie is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
             ///   - tagline:
             ///   - title:
             ///   - tmdbId:
+            ///   - tmdbRating: TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the movie has a TMDB score, whether review scores are on or off; absent when it has none.
             ///   - totalSize:
             ///   - trailers: The movie's trailers, best first: trailer files in the library, then YouTube trailers while they are on. Apps play the first one whose source they know. Absent when it has none, and on older servers.
             ///   - watch: The signed-in user's progress.
@@ -9119,7 +9119,6 @@ extension Components {
                 progress: Swift.Double? = nil,
                 quality: Components.Schemas.MovieDetail.QualityPayload? = nil,
                 rating: Swift.Double? = nil,
-                ratingVotes: Swift.Int64? = nil,
                 ratings: [Components.Schemas.TitleRating]? = nil,
                 releaseDate: Swift.String? = nil,
                 runtimeMin: Swift.Int64? = nil,
@@ -9127,6 +9126,7 @@ extension Components {
                 tagline: Swift.String? = nil,
                 title: Swift.String,
                 tmdbId: Swift.Int64,
+                tmdbRating: Components.Schemas.TitleRating? = nil,
                 totalSize: Swift.Int64,
                 trailers: [Components.Schemas.MovieTrailer]? = nil,
                 watch: Components.Schemas.WatchState? = nil,
@@ -9157,7 +9157,6 @@ extension Components {
                 self.progress = progress
                 self.quality = quality
                 self.rating = rating
-                self.ratingVotes = ratingVotes
                 self.ratings = ratings
                 self.releaseDate = releaseDate
                 self.runtimeMin = runtimeMin
@@ -9165,6 +9164,7 @@ extension Components {
                 self.tagline = tagline
                 self.title = title
                 self.tmdbId = tmdbId
+                self.tmdbRating = tmdbRating
                 self.totalSize = totalSize
                 self.trailers = trailers
                 self.watch = watch
@@ -9196,7 +9196,6 @@ extension Components {
                 case progress
                 case quality
                 case rating
-                case ratingVotes
                 case ratings
                 case releaseDate
                 case runtimeMin
@@ -9204,6 +9203,7 @@ extension Components {
                 case tagline
                 case title
                 case tmdbId
+                case tmdbRating
                 case totalSize
                 case trailers
                 case watch
@@ -11172,6 +11172,21 @@ extension Components {
                 case deletedIds
             }
         }
+        /// - Remark: Generated from `#/components/schemas/PlexSendingChanged`.
+        public struct PlexSendingChanged: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PlexSendingChanged/connectionId`.
+            public var connectionId: Swift.Int64
+            /// Creates a new `PlexSendingChanged`.
+            ///
+            /// - Parameters:
+            ///   - connectionId:
+            public init(connectionId: Swift.Int64) {
+                self.connectionId = connectionId
+            }
+            public enum CodingKeys: String, CodingKey {
+                case connectionId
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/Preferences`.
         public struct Preferences: Codable, Hashable, Sendable {
             /// The person's audio languages: a play that names no audioIndex starts on the best track in the first of them the file has (API level 21).
@@ -11819,6 +11834,8 @@ extension Components {
                 case state
             }
         }
+        /// - Remark: Generated from `#/components/schemas/RatingsChanged`.
+        public typealias RatingsChanged = OpenAPIRuntime.OpenAPIObjectContainer
         /// - Remark: Generated from `#/components/schemas/RelatedRows`.
         public struct RelatedRows: Codable, Hashable, Sendable {
             /// In order: collection (movies only, when the library has another film of the movie's TMDB collection; titled with the collection's name, in release order) and similar (More like this, best first, when at least 3 titles qualify). Both style poster, with items. Empty when neither has anything.
@@ -14416,11 +14433,7 @@ extension Components {
             public var quality: Components.Schemas.ShowDetail.QualityPayload?
             /// - Remark: Generated from `#/components/schemas/ShowDetail/rating`.
             public var rating: Swift.Double?
-            /// How many TMDB votes rating is from. Absent until the server has fetched it.
-            ///
-            /// - Remark: Generated from `#/components/schemas/ShowDetail/ratingVotes`.
-            public var ratingVotes: Swift.Int64?
-            /// The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.
+            /// The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before.
             ///
             /// - Remark: Generated from `#/components/schemas/ShowDetail/ratings`.
             public var ratings: [Components.Schemas.TitleRating]?
@@ -14440,6 +14453,10 @@ extension Components {
             public var title: Swift.String
             /// - Remark: Generated from `#/components/schemas/ShowDetail/tmdbId`.
             public var tmdbId: Swift.Int64
+            /// TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the show has a TMDB score, whether review scores are on or off; absent when it has none.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowDetail/tmdbRating`.
+            public var tmdbRating: Components.Schemas.TitleRating?
             /// Episodes across all seasons, as the seasons' episodeCount counts them.
             ///
             /// - Remark: Generated from `#/components/schemas/ShowDetail/totalEpisodes`.
@@ -14491,14 +14508,14 @@ extension Components {
             ///   - posterSource: Set when an admin chose the poster; absent for the match's own.
             ///   - quality:
             ///   - rating:
-            ///   - ratingVotes: How many TMDB votes rating is from. Absent until the server has fetched it.
-            ///   - ratings: The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show rating, TMDB's, as before.
+            ///   - ratings: The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before.
             ///   - seasonCount: Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards.
             ///   - seasons:
             ///   - sortTitle: The sort title an admin set: what the show is listed as when titles sort by name, used as typed. Absent when none is set, and the title sorts by the server's rule (Settings.sortSkipArticles).
             ///   - status:
             ///   - title:
             ///   - tmdbId:
+            ///   - tmdbRating: TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the show has a TMDB score, whether review scores are on or off; absent when it has none.
             ///   - totalEpisodes: Episodes across all seasons, as the seasons' episodeCount counts them.
             ///   - totalSize:
             ///   - tracks: The sound and subtitles the signed-in person picked for the show (setShowTracks), which its episodes start with. Absent when they have none, and on older servers.
@@ -14531,7 +14548,6 @@ extension Components {
                 posterSource: Components.Schemas.ShowDetail.PosterSourcePayload? = nil,
                 quality: Components.Schemas.ShowDetail.QualityPayload? = nil,
                 rating: Swift.Double? = nil,
-                ratingVotes: Swift.Int64? = nil,
                 ratings: [Components.Schemas.TitleRating]? = nil,
                 seasonCount: Swift.Int64? = nil,
                 seasons: [Components.Schemas.Season],
@@ -14539,6 +14555,7 @@ extension Components {
                 status: Swift.String? = nil,
                 title: Swift.String,
                 tmdbId: Swift.Int64,
+                tmdbRating: Components.Schemas.TitleRating? = nil,
                 totalEpisodes: Swift.Int64,
                 totalSize: Swift.Int64,
                 tracks: Components.Schemas.ShowTracks? = nil,
@@ -14571,7 +14588,6 @@ extension Components {
                 self.posterSource = posterSource
                 self.quality = quality
                 self.rating = rating
-                self.ratingVotes = ratingVotes
                 self.ratings = ratings
                 self.seasonCount = seasonCount
                 self.seasons = seasons
@@ -14579,6 +14595,7 @@ extension Components {
                 self.status = status
                 self.title = title
                 self.tmdbId = tmdbId
+                self.tmdbRating = tmdbRating
                 self.totalEpisodes = totalEpisodes
                 self.totalSize = totalSize
                 self.tracks = tracks
@@ -14612,7 +14629,6 @@ extension Components {
                 case posterSource
                 case quality
                 case rating
-                case ratingVotes
                 case ratings
                 case seasonCount
                 case seasons
@@ -14620,6 +14636,7 @@ extension Components {
                 case status
                 case title
                 case tmdbId
+                case tmdbRating
                 case totalEpisodes
                 case totalSize
                 case tracks

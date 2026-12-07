@@ -247,6 +247,14 @@ func (s *Service) Rebaseline(ctx context.Context, id, generation int64) (PlexCon
 	if n == 0 {
 		return PlexConnection{}, fail(Conflict, "stale_generation")
 	}
+	// Plex's keys may name other items now: sends wait for the libraries
+	// to be read again under the new epoch.
+	if err := s.q.ClearPlexIndex(ctx, id); err != nil {
+		return PlexConnection{}, err
+	}
+	if err := s.q.ClearPlexIndexSections(ctx, id); err != nil {
+		return PlexConnection{}, err
+	}
 	s.dropPreview(id)
 	c, err = s.connection(ctx, id)
 	if err != nil {

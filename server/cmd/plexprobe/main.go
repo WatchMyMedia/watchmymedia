@@ -1,5 +1,7 @@
-// plexprobe is an opt-in, read-only compatibility probe. It is not wired into
-// the WatchMyMedia server and never writes its database or Plex watch state.
+// plexprobe is an opt-in compatibility probe. It is not wired into the
+// WatchMyMedia server and never writes its database. It reads Plex, and only
+// with -mark does it change Plex: it marks the items the caller names played,
+// and, when asked, unplayed again.
 package main
 
 import (
@@ -23,6 +25,7 @@ const usage = `Plex compatibility probe (explicitly authorized test servers only
 
 Usage: go run ./cmd/plexprobe -live
        go run ./cmd/plexprobe -live -auth
+       go run ./cmd/plexprobe -live -auth -mark
 
 Required environment variables:
   WMM_PLEX_PROBE_URL          Explicit server origin, including port
@@ -38,6 +41,17 @@ With -auth, use WMM_PLEX_PROBE_CLOUD_ACCOUNT_ID (expected Plex owner account)
 instead of WMM_PLEX_PROBE_TOKEN. A new, in-memory sign-in grant is created;
 complete the transient authorization URL shown in the terminal. Existing tokens
 are neither used nor migrated. This mode also verifies JWT renewal.
+
+With -auth -mark, nothing is read in bulk: each named item is marked played
+for one person, a write to that person's Plex watch state. Instead of the
+section, set WMM_PLEX_PROBE_MARKS to up to five entries, comma separated:
+owner=KEY, home:PLEXUSERID=KEY or shared:PLEXUSERID=KEY, where KEY is the
+item's rating key. Optional: WMM_PLEX_PROBE_MARK_METHOD (PUT, the default, or
+GET), WMM_PLEX_PROBE_MARK_TWICE=1 to mark each item a second time,
+WMM_PLEX_PROBE_MARK_WATCHED=1 to mark an item the person has already watched or
+started, which is otherwise skipped, and WMM_PLEX_PROBE_MARK_UNDO=1 to mark each
+item unplayed again after reading it, with the same person's credential.
+Without it, mark the items unplayed in Plex afterwards.
 
 The probe reads one selected library. Output contains counts and reason codes,
 not tokens, addresses, account IDs, titles or paths. The caller must establish
@@ -88,6 +102,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, di
 	flags.SetOutput(io.Discard)
 	live := flags.Bool("live", false, "permit network reads against the explicitly configured server")
 	auth := flags.Bool("auth", false, "authorize a new Plex owner grant and verify renewal before reading")
+	mark := flags.Bool("mark", false, "with -auth, mark the named items played instead of reading a library")
 	flags.Usage = func() {}
 	if err := flags.Parse(args); err != nil || !*live || flags.NArg() != 0 {
 		_, _ = io.WriteString(diagnostics, usage)
@@ -96,8 +111,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, di
 		}
 		return 2
 	}
+	if *mark && !*auth {
+		_, _ = io.WriteString(diagnostics, usage)
+		return 2
+	}
 	if *auth {
-		return runAuth(ctx, getenv, out, diagnostics)
+		return runAuth(ctx, getenv, out, diagnostics, *mark)
 	}
 	origin, token := getenv("WMM_PLEX_PROBE_URL"), getenv("WMM_PLEX_PROBE_TOKEN")
 	machine, sectionID := getenv("WMM_PLEX_PROBE_MACHINE_ID"), getenv("WMM_PLEX_PROBE_SECTION_ID")

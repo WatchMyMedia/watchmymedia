@@ -6,6 +6,7 @@ import { isListRow, type ScreenRow } from '../../../src/lib/screenRows'
 import { episodeCode, holdWords, isWatchlistRow, timeLeft, type RowCard } from './rowCards'
 import { resumeLine, rowCategory } from './homePages'
 import { nextUpWord } from '../../../src/lib/nextUp'
+import { leadFact, type Fact } from '../../../src/lib/score'
 import { bareName } from '../search/crossSearch'
 import { oneCardWords, type OneCardTag } from './oneCardHome'
 
@@ -26,8 +27,8 @@ export type CardPanel = {
   title: string
   /** "2022 · 27 episodes · Drama", joined with " · ". */
   facts: string[]
-  /** TMDB's score, drawn as the star and the number. */
-  rating?: number
+  /** A title's one score at the end of its facts: its lead review score ("RT 92%"), else TMDB's star and number. */
+  score?: Fact
   overview: string
   target: PanelTarget
   /** The card's 16:9 picture (a TMDB path), when it has one. */
@@ -56,7 +57,7 @@ function itemPanel(row: ScreenRow, item: BrowseItem, index: number, card: RowCar
     kicker,
     title: item.title,
     facts: [...facts, on ?? ''].filter(Boolean),
-    rating: item.rating || undefined,
+    score: leadFact(item) || undefined,
     overview: item.overview,
     target: item.kind === 'movie' ? 'movie' : item.kind === 'show' ? (item.episodeId !== undefined ? 'episode' : 'show') : 'file',
     picture: item.backdropPath,

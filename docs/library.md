@@ -20,6 +20,55 @@ TMDB again once, in the background, 200 at a time with a two-minute pause betwee
 batches: about 40 minutes for a library of 4,000 titles. Pages never wait for it.
 Until a title is done, its cast members don't link to their titles.
 
+## Review scores
+
+Movie and show pages can show review scores beside TMDB's: Rotten Tomatoes' critics (RT)
+and audience (RT Audience), IMDb, Metacritic, and Metacritic's users, Letterboxd, Trakt,
+TMDB, Roger Ebert and MyAnimeList. They come from [MDBList](https://mdblist.com/) with an
+admin's MDBList API key, the same key MDBList lists use. They are off until an admin turns
+them on in **Settings › Server › Ratings**, which needs the key stored first; clearing the
+key turns them off.
+
+Each score is a label and a number in the source's own scale, never a logo: RT 92%, IMDb
+7.8, Metacritic 73, Roger Ebert 3.5/4, with how many reviews or votes it is from where the
+source says. The server words every score, so every app shows a new source the same way.
+Settings › Server › Ratings chooses which sources are shown and in what order (RT, RT
+Audience, IMDb and Metacritic at first) and shows how many titles have each, whether a
+fetch is under way, when scores were last fetched and for how many titles, when they will
+next be fetched and for how many, how many titles MDBList has no entry for, MDBList's
+requests left today out of the key's daily allowance, and when and why the last fetch
+failed. A movie or show page shows the chosen scores the title has, in that order. Where
+one score is shown (cards on Home and in the grids, a person's titles, lists and search),
+it is the first chosen source the title has, in place of TMDB's.
+
+**What MDBList is sent.** The TMDB IDs of the movies and shows in your libraries, up to 100
+in a request, with the key, and about once a day the key alone, to read how many requests are
+left. Nothing else: no titles, files, folders, accounts or what anyone watched. MDBList does learn which titles your libraries hold. Nothing is sent while
+review scores are off.
+
+**When scores are fetched.** Every title once, newest first, then again every 2 days in its
+first 60 days, weekly in its first year and monthly after. A title MDBList doesn't have is
+asked about again after 30 days. Opening the page of a title not yet fetched fetches it
+within about a minute, and an admin can fetch a title's scores again from its page; while
+MDBList's limit, the requests kept for lists or an error holds fetching back, the page says
+so instead. A source that stops scoring a title loses its score there at the next fetch. Turning scores
+off keeps the ones stored, so turning them on again fetches nothing the server already
+has; scores of titles no library holds any more are deleted each week.
+
+**MDBList's daily limit.** Lists and review scores share the key's requests. Each UTC day,
+scores use at most half of the requests MDBList says are left when they first ask that day,
+and stop while 200 or fewer are left, keeping those for lists. When MDBList says the day's
+limit is used up, scores wait for the time it gives or midnight UTC; when it refuses the
+key, they wait 6 hours or until a key is saved. When MDBList can't be reached or answers
+with an error, scores wait 5 minutes, then twice as long after each failure in a row, up
+to 6 hours, until a fetch works. A lookup MDBList answers with not found marks its titles
+as ones MDBList doesn't have; one whose reply can't be read is tried again the next day,
+and the lookups after it go on.
+
+TMDB's own score is refreshed on the same schedule from TMDB, with the server's TMDB key,
+whether or not review scores are on, with how many votes it is from, so a page can tell a
+classic from a title three people rated.
+
 ## Libraries and their folders
 
 A server is meant to have one Movies library and one TV Shows library, and each can read
