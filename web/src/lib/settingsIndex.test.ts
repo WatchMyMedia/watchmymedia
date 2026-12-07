@@ -16,7 +16,7 @@ describe('settingsSearchGroups', () => {
 
   it('gives a member no Server tab and no admin’s setting', () => {
     const groups = settingsSearchGroups(member)
-    expect(groups.map((g) => g.id)).toEqual(['playback', 'subtitles', 'notifications', 'account', 'requests', 'about'])
+    expect(groups.map((g) => g.id)).toEqual(['playback', 'subtitles', 'notifications', 'account', 'requests', 'plex-sending', 'about'])
     expect(groups.flatMap((g) => g.items.map((i) => i.id))).not.toContain('opensubtitles')
   })
 
@@ -24,6 +24,7 @@ describe('settingsSearchGroups', () => {
     const without = (c: SettingsCondition) => (x: SettingsCondition) => x !== c
     expect(settingsSearchGroups(without('follows')).map((g) => g.id)).not.toContain('notifications')
     expect(settingsSearchGroups(without('requests')).map((g) => g.id)).not.toContain('requests')
+    expect(settingsSearchGroups(without('sending')).map((g) => g.id)).not.toContain('plex-sending')
     const ids = (holds: (c: SettingsCondition) => boolean) => settingsSearchGroups(holds).flatMap((g) => g.items.map((i) => i.id))
     expect(ids(without('sound'))).not.toContain('subtitle-size')
     expect(ids(without('reminders'))).not.toContain('reminders')
@@ -53,6 +54,7 @@ const PAGES: Record<SettingsTab, string[]> = {
   notifications: ['Notifications.tsx'],
   account: ['Account.tsx', 'you/Passkeys.tsx'],
   requests: ['MyRequests.tsx'],
+  'plex-sending': ['MyPlex.tsx'],
   about: ['About.tsx'],
   general: ['general/Hub.tsx'],
   inbox: ['Inbox.tsx'],
@@ -62,7 +64,7 @@ const PAGES: Record<SettingsTab, string[]> = {
   'live-tv': ['liveTV/Hub.tsx'],
   users: ['users/Hub.tsx'],
   integrations: ['integrations/Hub.tsx'],
-  plex: ['plex/Hub.tsx'],
+  plex: ['plex/Hub.tsx', 'plex/Sending.tsx'],
   history: ['History.tsx'],
   transcoding: ['transcoding/Hub.tsx'],
   security: ['security/Hub.tsx'],

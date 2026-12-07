@@ -32,6 +32,8 @@ import {
   reconnectBanner,
   type PlexMessage,
 } from '../../../lib/plexSettings'
+import { plexSendingQuery } from '../../../api/plexSending'
+import { leavingSenders } from '../../../lib/plexSending'
 import { FlowWaiting, ListCard, PlexNote, RowTable } from './parts'
 import { keptImport, linkKey, plexCrumbs, plexHref, setAsideCheck, useClock, usePlexConnection, useStored } from './state'
 
@@ -345,6 +347,7 @@ function Link({ connection, step }: { connection: PlexConnection; step?: string 
             />
           </Card>
           {changed && <SetAside connectionId={id} generation={connection.generation} />}
+          {changed && <StopsSending connectionId={id} users={draft!.users} />}
           {importing && (
             <PlexNote message={{ tone: 'warn', title: 'An import is running', body: 'Wait for it, or cancel it, before changing the links. Nothing has been saved.', fix: { do: 'see-import', label: 'See the import' } }} />
           )}
@@ -353,6 +356,12 @@ function Link({ connection, step }: { connection: PlexConnection; step?: string 
       )}
     </FlowFrame>
   )
+}
+
+/** Saving stops sending for anyone who sends and is left out or linked elsewhere. */
+function StopsSending({ connectionId, users }: { connectionId: number; users: Record<number, number> }) {
+  const sending = useQuery(plexSendingQuery(connectionId))
+  return <PlexNote message={leavingSenders(sending.data?.people ?? [], users)} />
 }
 
 /** "Saving sets aside the last check", when this tab made one on today's links. */

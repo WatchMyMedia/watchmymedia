@@ -4,6 +4,7 @@ import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { healthQuery, librariesQuery, serverQuery } from '../../api/queries'
 import { settingsQuery } from '../../api/settings'
 import { requestOptionsQuery } from '../../api/requests'
+import { myPlexSendingQuery } from '../../api/plexSending'
 import { useEventState } from '../../api/events'
 import { useAuth } from '../../authContext'
 import { useGuideExtras } from '../../components/liveTV/useGuideExtras'
@@ -66,9 +67,12 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
   const reminders = useGuideExtras()
   const sound = soundAndSubtitlesOn(server.data?.apiLevel)
   const passkeys = !!auth.passkeysOn
+  // Sending to Plex is on for this person: You › Plex has their own switch.
+  const mySending = useQuery(myPlexSendingQuery())
+  const sending = !!mySending.data?.available
   const holds = useCallback(
-    (c: SettingsCondition) => ({ admin, follows, requests: canRequest, reminders, sound, passkeys })[c],
-    [admin, follows, canRequest, reminders, sound, passkeys],
+    (c: SettingsCondition) => ({ admin, follows, requests: canRequest, reminders, sound, passkeys, sending })[c],
+    [admin, follows, canRequest, reminders, sound, passkeys, sending],
   )
 
   const field = useRef<HTMLInputElement>(null)

@@ -25,6 +25,7 @@ export type SettingsEntry = {
 export const TAB_WORDS: Partial<Record<SettingsTab, readonly string[]>> = {
   subtitles: ['captions', 'CC', 'language', 'dub'],
   about: ['version', 'update'],
+  'plex-sending': ['send', 'sync', 'scrobble', 'watched'],
   inbox: ['approve', 'problems', 'reports'],
   libraries: ['folders', 'media'],
   'live-tv': ['tuner', 'antenna', 'HDHomeRun', 'DVR', 'record'],
@@ -58,6 +59,8 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
 
   { tab: 'notifications', id: 'new-episodes', name: 'New episodes', heading: 'On this browser', words: ['alerts', 'push'] },
   { tab: 'notifications', id: 'shows-you-follow', name: 'Shows you follow' },
+
+  { tab: 'plex-sending', id: 'send-what-i-watch', name: 'Send what I watch to Plex', words: ['sync', 'watched', 'scrobble'], when: 'sending' },
 
   { tab: 'account', id: 'password', name: 'Your password', heading: 'Password', words: ['change password'] },
   { tab: 'account', id: 'passkeys', name: 'Passkeys', when: 'passkeys' },
@@ -94,6 +97,8 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'users', id: 'who-can-download', name: 'Who can download to watch offline', heading: 'What everyone can do', words: ['downloads'] },
 
   { tab: 'integrations', id: 'who-needs-approval', name: 'Who needs approval', heading: 'Requests' },
+
+  { tab: 'plex', id: 'send-to-plex', name: 'Send to Plex', words: ['who sends', 'sync watched', 'scrobble', 'two-way'] },
 
   { tab: 'history', id: 'keep-plays', name: 'Keep plays longer than' },
   { tab: 'history', id: 'keep-history', name: 'Keep history for' },

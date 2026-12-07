@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { plexConnectionsQuery, plexExclusionsQuery, plexRunsQuery, useDisconnectPlex, usePlexSync, type PlexConnection } from '../../../api/plex'
+import { plexSendingQuery, useRetryPlexSending } from '../../../api/plexSending'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, HubPage, ItemRow, LoadingRows, Message, NextStep, Section, SetupGuide, type GuideItem, type PillTone } from '../../../components/settings/Frame'
 import { useGo } from '../../../components/settings/hooks'
@@ -22,15 +23,21 @@ import {
   syncMessage,
   type PlexMessage,
 } from '../../../lib/plexSettings'
+import { sendAgainMessage, sendingBanner, sentAgainMessage } from '../../../lib/plexSending'
 import { settingsCrumbs } from '../../../lib/settingsRoutes'
 import { PlexNote } from './parts'
+import { SendingSection } from './Sending'
 import { EarlierImports, LeftOutItems, RunDetails, RunSummary } from './Runs'
-import { forgetConnection, keptImport, plexHref, useClock, useLinkedNames, usePlexConnection } from './state'
+import { forgetConnection, keptImport, plexHref, useClock, useLinkedNames, useOpenedAtSending, usePlexConnection } from './state'
 
 /** A result that stays at the top of the hub until it is closed. */
-type Banner = { kind: 'disconnected'; name: string } | { kind: 'paused' } | { kind: 'message'; message: PlexMessage; retry?: () => void }
+type Banner =
+  | { kind: 'disconnected'; name: string }
+  | { kind: 'paused' }
+  | { kind: 'message'; message: PlexMessage; retry?: () => void }
+  | { kind: 'sent-again'; queued: number }
 
-const LEDE = 'Bring your watched movies and episodes across from a Plex server you own. Your choices in WatchMyMedia come first, and Plex stays as it is.'
+const LEDE = 'Bring watched movies and episodes across from a Plex server you own, and, for the people you choose, send what they finish here back to it. Your choices in WatchMyMedia come first.'
 
 /** The Plex tab's hub: not connected, connected with links or an
  * import still to do, or set up and keeping up to date. */
@@ -80,7 +87,7 @@ function NotConnected({ banner, onClose }: { banner: Banner | null; onClose: () 
       )}
     >
       <NextStep title="Connect your Plex server" action={<Button variant="primary" guarded onClick={() => go(plexHref('connect'))}>Connect Plex</Button>}>
-        Sign in on Plex’s own page, then pick the server to read from. About two minutes. Nothing is imported yet.
+        Sign in on Plex’s own page, then pick the server to read from. About two minutes. Nothing is imported or sent yet.
       </NextStep>
       <SetupGuide
         done={guide.done}
@@ -91,13 +98,17 @@ function NotConnected({ banner, onClose }: { banner: Banner | null; onClose: () 
           { key: 'import', title: 'Check and import', description: 'See what would change, then import once or keep up to date.', state: guide.state('import'), waits: 'After linking' },
         ]}
       />
+      <SendingSection server="Plex" linked={false} optional primary={false} open={false} setOpen={() => {}} />
       <Section title="What stays the same">
         <Card padded>
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-neutral-300 marker:text-neutral-500">
-            <li>Nothing is changed or played on Plex.</li>
-            <li>Anything you already marked here, watched or unwatched, is kept.</li>
+            <li>Nothing is played on Plex, and nothing is sent until you choose who sends.</li>
+            <li>Marking something unwatched here leaves Plex alone.</li>
+            <li>Where someone stopped stays here. Only finished titles are sent.</li>
+            <li>Marks brought across from Plex are never sent back.</li>
+            <li>What was sent stays on Plex if sending is turned off.</li>
+            <li>Anything you already marked here, watched or unwatched, is kept, and you can undo an import afterwards.</li>
             <li>Earlier viewings from Plex are kept apart, and don’t count as plays here.</li>
-            <li>You can undo an import afterwards.</li>
           </ul>
         </Card>
       </Section>
@@ -115,6 +126,9 @@ function Connected({ connection, banner, setBanner }: { connection: PlexConnecti
   const names = useLinkedNames(connection)
   const sync = usePlexSync(id)
   const disconnect = useDisconnectPlex(id)
+  const sending = useQuery({ ...plexSendingQuery(id), enabled: connection.linkedUsers > 0 })
+  const resend = useRetryPlexSending(id)
+  const [sendOpen, setSendOpen] = useOpenedAtSending()
   const [dialog, setDialog] = useState<'pause' | 'disconnect' | null>(null)
   const [open, setOpen] = useState<'details' | 'left-out' | 'imports' | null>(null)
   const now = useClock(30_000)
@@ -158,8 +172,20 @@ function Connected({ connection, banner, setBanner }: { connection: PlexConnecti
   }
   const pause = () => (pauseNeedsDialog(connection.syncEnabled, importing) ? setDialog('pause') : setSync(false))
 
-  // One banner at a time: what the admin just did, then what went wrong later.
+  // One banner at a time: what the admin just did, then the connection, then
+  // what went wrong later.
   const stopped = latest && ['failed', 'partial'].includes(latest.status) && canRetry(latest, connection, now).ok ? latest : undefined
+  const send = sendingBanner(connection.linkedUsers > 0 ? sending.data : undefined, name)
+  const sendAgain = (people: number[], waiting: number) => {
+    setBanner(null)
+    resend.mutate(people, {
+      onSuccess: (q) => setBanner({ kind: 'sent-again', queued: q.queued }),
+      onError: (error) => {
+        const message = sendAgainMessage(error, waiting)
+        if (message) setBanner({ kind: 'message', message, retry: () => sendAgain(people, waiting) })
+      },
+    })
+  }
   let top: ReactNode = null
   if (banner?.kind === 'paused')
     top = (
@@ -168,8 +194,11 @@ function Connected({ connection, banner, setBanner }: { connection: PlexConnecti
       </Closable>
     )
   else if (banner?.kind === 'message')
-    top = <PlexNote message={banner.message} focus busy={sync.isPending} on={{ 'try-again': banner.retry, 'check-again': () => go(plexHref('import')) }} />
-  else if (!ready) top = <PlexNote message={reconnectBanner(name)} />
+    top = <PlexNote message={banner.message} focus busy={sync.isPending || resend.isPending} on={{ 'try-again': banner.retry, 'check-again': () => go(plexHref('import')) }} />
+  else if (banner?.kind === 'sent-again') {
+    const words = sentAgainMessage(banner.queued, name)
+    top = <Closable tone="ok" title={words.title} onClose={() => setBanner(null)}>{words.body}</Closable>
+  } else if (!ready) top = <PlexNote message={send?.kind === 'hold' ? send.message : reconnectBanner(name)} />
   else if (connection.problem) top = <PlexNote message={problemBanner(connection.problem)} />
   else if (stopped)
     top = (
@@ -182,6 +211,22 @@ function Connected({ connection, banner, setBanner }: { connection: PlexConnecti
         }}
         on={{ 'see-import': () => go(plexHref('import', 'import', stopped.id)) }}
       />
+    )
+  else if (send?.kind === 'refused') top = <PlexNote message={send.message} />
+  else if (send?.kind === 'couldnt')
+    top = (
+      <Message
+        tone="warn"
+        title={send.message.title}
+        actions={
+          <>
+            <Button small busy={resend.isPending} onClick={() => sendAgain(send.people, send.count)}>Send again</Button>
+            <Button small onClick={() => setSendOpen(true)}>See which</Button>
+          </>
+        }
+      >
+        {send.message.body}
+      </Message>
     )
 
   const pill: { tone: PillTone; label: string } = !ready
@@ -224,6 +269,21 @@ function Connected({ connection, banner, setBanner }: { connection: PlexConnecti
   ]
 
   const leftOut = exclusions.data?.items.length ?? 0
+  const sendPeople = connection.linkedUsers > 0 ? (sending.data?.people ?? []) : []
+  const sendingNames = sendPeople.filter((p) => p.sending).map((p) => p.userName)
+  const sentTotal = sendPeople.reduce((n, p) => n + p.total.sent, 0)
+  const waitingTotal = connection.linkedUsers > 0 ? (sending.data?.waiting ?? 0) : 0
+  const sendingSection = (
+    <SendingSection
+      server={name}
+      linked={connection.linkedUsers > 0}
+      sending={connection.linkedUsers > 0 ? sending : undefined}
+      optional={state !== 'set'}
+      primary={next === null}
+      open={sendOpen}
+      setOpen={setSendOpen}
+    />
+  )
   return (
     <HubPage crumbs={settingsCrumbs('plex')} title="Plex" lede={lede} pill={pill} banner={top}>
       {next === 'running' && activeRun && (
@@ -236,7 +296,7 @@ function Connected({ connection, banner, setBanner }: { connection: PlexConnecti
           {names.peopleFound !== undefined && names.sectionsFound !== undefined
             ? `${count(names.peopleFound, 'person', 'people')} and ${count(names.sectionsFound, 'library', 'libraries')} were found on ${name}. `
             : ''}
-          Nothing is read until you link them.
+          Nothing is read or sent until you link them.
         </NextStep>
       )}
       {next === 'check' && (
@@ -288,7 +348,9 @@ function Connected({ connection, banner, setBanner }: { connection: PlexConnecti
         </Card>
       )}
 
+      {state === 'set' && sendingSection}
       <SetupGuide done={guide.done} total={guide.total} items={guideItems} />
+      {state !== 'set' && sendingSection}
 
       <Section title="More">
         <Card>
@@ -324,7 +386,7 @@ function Connected({ connection, banner, setBanner }: { connection: PlexConnecti
           )}
           <ItemRow
             title="Disconnect Plex"
-            detail={`Stop reading ${name}. Anything imported stays.`}
+            detail={sendingNames.length ? `Stop reading ${name} and stop sending to it. Anything imported, and anything sent, stays.` : `Stop reading ${name}. Anything imported stays.`}
             control={<Button small variant="danger" guarded onClick={() => { disconnect.reset(); setDialog('disconnect') }}>Disconnect…</Button>}
           />
         </Card>
@@ -348,9 +410,11 @@ function Connected({ connection, banner, setBanner }: { connection: PlexConnecti
       {dialog === 'disconnect' && (
         <ConfirmDialog
           title={`Disconnect ${name}?`}
-          stays={['Every watched mark and earlier viewing already imported.']}
-          deleted={[`The links for ${nameList(names.accounts) || 'the people you linked'}, and the library links.`]}
-          stops={['Updates from Plex.']}
+          stays={[sentTotal ? `Every watched mark and earlier viewing already imported, and the ${count(sentTotal, 'mark')} already sent to Plex.` : 'Every watched mark and earlier viewing already imported.']}
+          deleted={[
+            `The links for ${nameList(names.accounts) || 'the people you linked'}, and the library links${waitingTotal ? `, and ${count(waitingTotal, 'mark')} still waiting to be sent` : ''}.`,
+          ]}
+          stops={[sendingNames.length ? `Updates from Plex, and sending to Plex for ${nameList(sendingNames)}.` : 'Updates from Plex.']}
           confirmLabel="Disconnect"
           guarded
           busy={disconnect.isPending}

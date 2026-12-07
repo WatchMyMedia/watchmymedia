@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { watchEventInvalidator } from './watch'
 import { invalidatePlexState, plexHistoryEventInvalidator, resetPlexHistoryPages, type PlexHistoryChanged } from './plex'
+import { invalidatePlexSending } from './plexSending'
 import { authScope } from '../lib/authScope'
 import { invalidatePersonalLiveTV, invalidateRecordings, invalidateRowsAndLists } from './queries'
 import { invalidateFollows } from './follows'
@@ -86,6 +87,9 @@ export function eventInvalidations(qc: QueryClient): EventInvalidations {
     'problems.changed': requests,
     'plex.changed': () => invalidatePlexState(qc),
     'plex.history.changed': (e) => plexHistory(e as PlexHistoryChanged),
+    // Who sends to Plex changed, or a mark was sent or couldn't be: the Plex
+    // page and the person's own You › Plex refetch. Both poll as well.
+    'plex.sending.changed': () => invalidatePlexSending(qc),
     // This person starred a channel or set a reminder, here or on another
     // device; reminders also change when a listings refresh moves or loses
     // their programme.

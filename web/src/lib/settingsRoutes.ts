@@ -8,6 +8,7 @@ export type SettingsTab =
   | 'playback' | 'subtitles' | 'notifications' | 'account' | 'requests' | 'about'
   | 'general' | 'inbox' | 'libraries' | 'lists' | 'ratings' | 'live-tv' | 'users'
   | 'integrations' | 'plex' | 'history' | 'transcoding' | 'security' | 'backups'
+  | 'plex-sending'
 
 /** hub: the tab's page; item: one thing's page under it, with the sidebar;
  * flow: a focused task with Exit, which leaves the sidebar. */
@@ -17,9 +18,10 @@ export type SettingsPageKind = 'hub' | 'item' | 'flow'
  * What decides whether a tab, or a setting on a page, is there: the person is
  * an admin the gate lets in, the server follows shows (API level 29),
  * requests are on, Live TV reminders are offered, the server has the sound
- * settings and Subtitle size (API level 35), passkeys are on.
+ * settings and Subtitle size (API level 35), passkeys are on, an admin turned
+ * on sending what this person watches to Plex.
  */
-export type SettingsCondition = 'admin' | 'follows' | 'requests' | 'reminders' | 'sound' | 'passkeys'
+export type SettingsCondition = 'admin' | 'follows' | 'requests' | 'reminders' | 'sound' | 'passkeys' | 'sending'
 
 /** Every tab in the sidebar's order. The Server group is for admins; `when` is any other condition a tab is shown under. */
 export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; group: SettingsGroup; when?: SettingsCondition }[] = [
@@ -28,6 +30,7 @@ export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; group: S
   { tab: 'notifications', label: 'Notifications', group: 'you', when: 'follows' },
   { tab: 'account', label: 'Account & devices', group: 'you' },
   { tab: 'requests', label: 'Your requests', group: 'you', when: 'requests' },
+  { tab: 'plex-sending', label: 'Plex', group: 'you', when: 'sending' },
   { tab: 'about', label: 'About', group: 'you' },
   { tab: 'general', label: 'General', group: 'server' },
   { tab: 'inbox', label: 'Inbox', group: 'server' },
@@ -56,6 +59,7 @@ const PATTERNS: Partial<Record<SettingsTab, Pattern[]>> = {
     { path: 'import/*step', kind: 'flow', task: 'import' },
     { path: 'undo/:run/*step', kind: 'flow', task: 'undo' },
     { path: 'restore/*step', kind: 'flow', task: 'restore' },
+    { path: 'send/*step', kind: 'flow', task: 'send' },
   ],
   integrations: [
     { path: 'add/:app/*step', kind: 'flow', task: 'add' },
