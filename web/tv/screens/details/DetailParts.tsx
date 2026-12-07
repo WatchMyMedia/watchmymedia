@@ -7,12 +7,13 @@ import { Banner, SidePanel } from '../../ui/Overlays'
 import { placeholderTone } from '../../ui/tones'
 import { Row } from '../../ui/Row'
 import { castLabel } from './movieLabels'
-import type { WatchLine } from './titleWords'
+import { SCORES_LINE, type TitleScores, type WatchLine } from './titleWords'
 import { titleCard, type RelatedRow } from './relatedCards'
 import { initials, toneStyle, type Notice } from './detailWords'
 import { castPress, PERSON_UNKNOWN } from './personWords'
 import { showNote } from '../../ui/notes'
 import { Icon, type IconName } from '../../ui/Icon'
+import { FactText, ReviewScore } from '../../ui/Marks'
 
 // The parts the movie page and the show page share (the Android TV app's
 // DetailParts.kt and ShowPageMore.kt), drawn with the kit's tokens.
@@ -115,6 +116,27 @@ export const PeopleRow = memo(function PeopleRow({ cast, group, autoFocus }: { c
     </div>
   </div>
 })
+
+/** A title's facts in one line, then TMDB's star and score while it has no review scores. */
+export function FactLine({ words, scores }: { words: string; scores: TitleScores }) {
+  return <p className="dt-factline">{words}{scores.star && <>{words && ' · '}<FactText fact={scores.star}/></>}</p>
+}
+
+/**
+ * The review scores on a line of their own under the facts, at their size:
+ * "RT 92% · RT Audience 88% · IMDb 7.8 · Metacritic 73". It takes no focus
+ * and links nowhere. Five fit on one line; past that a score never splits,
+ * and keeps the dot after it, so a wrapped line ends on one.
+ */
+export function ScoresLine({ scores }: { scores: TitleScores }) {
+  const { reviews } = scores
+  if (!reviews.length) return null
+  return <p className="dt-scores" role="group" aria-label={SCORES_LINE}>
+    {reviews.map((r, i) => <span key={r.source} className="dt-scores__item">
+      <ReviewScore review={r}/>{i < reviews.length - 1 && <span aria-hidden="true">·</span>}
+    </span>)}
+  </p>
+}
 
 /** How far it got and when it would end: the gold bar while partway, "1 h 12 min left" in bold, "Ends at 9:24 PM" after it. */
 export function WatchBar({ line }: { line: WatchLine }) {

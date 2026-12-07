@@ -1,4 +1,3 @@
-import { Score } from '../../ui/Marks'
 import { Icon } from '../../ui/Icon'
 import { useMemo, useRef, useState, type FocusEvent } from 'react'
 import { flushSync } from 'react-dom'
@@ -20,13 +19,13 @@ import { Clock } from '../../ui/Clock'
 import { ProblemScreen, Skeleton, SkeletonText } from '../../ui/States'
 import { problemWords, titleGoneWords } from '../../ui/problemWords'
 import { useNow } from '../live/clock'
-import { Backdrop, NoticeBanner, PeopleRow, RelatedSection, WatchBar } from './DetailParts'
+import { Backdrop, FactLine, NoticeBanner, PeopleRow, RelatedSection, ScoresLine, WatchBar } from './DetailParts'
 import { markedMessage, reportSent, useNotice } from './detailWords'
 import { titleQuality, trackLine, versionsLine } from './fileWords'
 import { moviePlay, movieVersions, partway, trailerPlay } from './movieLabels'
 import { titleVersions } from '../../../src/lib/titlePage'
 import { AudioPanel, FileDetailsPanel, MorePanelRows, ReportPanel, VersionsPanel } from './TitlePanels'
-import { movieFactLine, movieShortLine, movieWatch } from './titleWords'
+import { movieFactLine, movieShortLine, movieWatch, titleScores } from './titleWords'
 import { planProfile } from './planProfile'
 import { relatedPosterRows } from './relatedCards'
 import { alongButtons } from './pageKeys'
@@ -233,6 +232,7 @@ function MoviePage({ m, source }: { m: MovieDetail; source: Source }) {
   })
 
   const below = zone !== 'top'
+  const scores = titleScores(m)
   return <div ref={page} className="dt-page" data-vscroll onFocus={onFocus}>
     <Backdrop path={m.backdropPath} seed={m.title} kind="movie"/>
     <Clock/>
@@ -243,7 +243,8 @@ function MoviePage({ m, source }: { m: MovieDetail; source: Source }) {
       <div className="dt-movie">
         <section className={`dt-head dt-head--movie${below ? ' dt-head--away' : ''}`} aria-label={m.title} data-zone="top">
           <h1 className="tv-display dt-name">{m.title}</h1>
-          <p className="dt-factline">{movieFactLine(m)}{!!m.rating && <>{movieFactLine(m) && ' · '}<Score value={m.rating}/></>}</p>
+          <FactLine words={movieFactLine(m)} scores={scores}/>
+          <ScoresLine scores={scores}/>
           {view.also && <p className="dt-alsoline">{view.also}</p>}
           {versions.length > 0 ? <WatchBar line={barLine}/> : <p className="dt-watch"><span className="dt-watch__where">No file for this movie is in the library</span></p>}
           {m.overview && <p className="dt-story">{m.overview}</p>}

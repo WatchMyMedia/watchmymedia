@@ -130,6 +130,15 @@ checks and tests see Samsung's.
   (`rowCategory` in `screens/browse/homePages.ts`). A card's line and the
   kicker follow the row, not the card's shape: the release date only in
   Recently released (`posterLine`).
+  Level 43's review scores need no gate: a server below it, or one with
+  ratings off, sends none, and the screens draw TMDB's score as before. A
+  movie's or a show's `ratings` go on a line of their own under the facts
+  (`ScoresLine` in `screens/details/DetailParts.tsx`; `titleScores` in
+  `titleWords.ts` says whether TMDB's star stays at the end of the facts),
+  which takes no focus and links nowhere; Home's panel ends a title's facts
+  with its `leadRating` (`leadFact` from `../src/lib/score.ts`, as the web).
+  Episodes keep TMDB's score. The scores arrive in the replies the screens
+  already load.
 - **Samsung's store identity** in `platform/samsung/public/config.xml` is permanent: the widget id,
   package id `cPFf0iV3Li` and application id `cPFf0iV3Li.WatchMyMedia` never
   change, and every update is signed with the same Samsung author certificate.
@@ -365,7 +374,9 @@ together but this list, which stays on the TV.
   LG's pointer for a pointer-only button. Remote keys are `Key` and `Hint`
   (`ui/Keys.tsx`): a cap with the key's picture or the word OK, then what
   it does; the Back key's picture is the platform object's `backKey`. A
-  score is `Score` (`ui/Marks.tsx`), the gold star and the number. A typed
+  score is `Score` (`ui/Marks.tsx`), the gold star and the number; a review
+  site's is `ReviewScore` beside it, the server's label muted and its number
+  bright ("RT 92%"), read as its spoken form, never a logo. A typed
   character doing a picture's job (▲ ▼ in a hint, ⌫ on a key, ★ before a
   score) fails `typedIcons.test.ts`, held to the web's cases.
 - `Card` in `poster`, `wide`, `episode`, `continue` and `live`, with

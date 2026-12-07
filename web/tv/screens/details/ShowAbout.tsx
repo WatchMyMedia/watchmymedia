@@ -3,9 +3,9 @@ import type { components } from '../../../src/api/schema'
 import type { WatchlistTarget } from '../../../src/api/watchlists'
 import { WatchlistButton } from '../watchlists/WatchlistButton'
 import { Button } from '../../ui/Button'
-import { PeopleRow } from './DetailParts'
+import { FactLine, PeopleRow, ScoresLine } from './DetailParts'
 import { FOLLOW_TV_LINE, followLabel, followSpoken } from './showLabels'
-import { showFactLine } from './titleWords'
+import { showFactLine, titleScores } from './titleWords'
 
 type ShowDetail = components['schemas']['ShowDetail']
 
@@ -33,17 +33,20 @@ export type AboutProps = {
 
 /**
  * About the show, past the episodes: its title, one line of facts with
- * whether it still airs, three lines of story, then Following, Watchlist,
- * Mark show watched (and Show missing episodes and Request missing seasons
- * where the server can say why episodes are missing), what following does,
- * and the cast as a row of people cards.
+ * whether it still airs, its scores (the review scores on a line of their
+ * own, else TMDB's at the end of the facts), three lines of story, then
+ * Following, Watchlist, Mark show watched (and Show missing episodes and
+ * Request missing seasons where the server can say why episodes are
+ * missing), what following does, and the cast as a row of people cards.
  */
 export function ShowAbout(p: AboutProps) {
+  const scores = titleScores(p.show)
   return <>
     <section className={`dt-about${p.away ? ' dt-about--away' : ''}`} aria-label={`About ${p.show.title}`} data-zone="about">
       <p className="tv-kicker">About the show</p>
       <h2 className="tv-title dt-about__title">{p.show.title}</h2>
-      <p className="dt-factline">{showFactLine(p.show)}</p>
+      <FactLine words={showFactLine(p.show)} scores={scores}/>
+      <ScoresLine scores={scores}/>
       {p.show.overview && <p className="dt-story dt-story--three">{p.show.overview}</p>}
       <div className="dt-actions" data-group="about">
         {p.following !== undefined && <span className={p.following ? 'dt-on' : undefined}>
