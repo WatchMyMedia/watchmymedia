@@ -5,7 +5,8 @@ import { WatchlistButton } from '../watchlists/WatchlistButton'
 import { Button } from '../../ui/Button'
 import { FactLine, PeopleRow, ScoresLine } from './DetailParts'
 import { FOLLOW_TV_LINE, followLabel, followSpoken } from './showLabels'
-import { showFactLine, titleScores } from './titleWords'
+import { showFactLine } from './titleWords'
+import { pageScores } from '../../../src/lib/score'
 
 type ShowDetail = components['schemas']['ShowDetail']
 
@@ -40,7 +41,7 @@ export type AboutProps = {
  * missing), what following does, and the cast as a row of people cards.
  */
 export function ShowAbout(p: AboutProps) {
-  const scores = titleScores(p.show)
+  const scores = pageScores(p.show)
   return <>
     <section className={`dt-about${p.away ? ' dt-about--away' : ''}`} aria-label={`About ${p.show.title}`} data-zone="about">
       <p className="tv-kicker">About the show</p>

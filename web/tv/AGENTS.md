@@ -133,10 +133,10 @@ checks and tests see Samsung's.
   Level 43's review scores need no gate: a server below it, or one with
   ratings off, sends none, and the screens draw TMDB's score as before. A
   movie's or a show's `ratings` go on a line of their own under the facts
-  (`ScoresLine` in `screens/details/DetailParts.tsx`; `titleScores` in
-  `titleWords.ts` says whether TMDB's star stays at the end of the facts),
-  which takes no focus and links nowhere; Home's panel ends a title's facts
-  with its `leadRating` (`leadFact` from `../src/lib/score.ts`, as the web).
+  (`ScoresLine` in `screens/details/DetailParts.tsx`, with `pageScores` from
+  `../src/lib/score.ts` saying, as on the web, whether TMDB's star stays at
+  the end of the facts), which takes no focus and links nowhere; Home's panel
+  ends a title's facts with its `leadRating` (`leadFact`, from the same file).
   Episodes keep TMDB's score. The scores arrive in the replies the screens
   already load.
 - **Samsung's store identity** in `platform/samsung/public/config.xml` is permanent: the widget id,

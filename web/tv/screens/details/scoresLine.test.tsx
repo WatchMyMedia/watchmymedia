@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { FactText } from '../../ui/Marks'
 import { FactLine, ScoresLine } from './DetailParts'
-import { titleScores } from './titleWords'
+import { pageScores } from '../../../src/lib/score'
 
 // The scores as the movie and show pages draw them: the review scores on a
 // line of their own, each its label and number in words with no logo, read
@@ -18,7 +18,7 @@ const said = (html: string) => [...html.matchAll(/aria-label="([^"]+)"/g)].map((
 
 describe('the scores line', () => {
   it('draws each score in words with a dot between, and says each by its full name', () => {
-    const html = renderToStaticMarkup(<ScoresLine scores={titleScores({ rating: 7.6, ratings: [rt, audience, imdb] })}/>)
+    const html = renderToStaticMarkup(<ScoresLine scores={pageScores({ rating: 7.6, ratings: [rt, audience, imdb] })}/>)
     expect(text(html)).toBe('RT92%·RT Audience88%·IMDb7.8')
     expect(said(html)).toEqual(['Review scores', 'Rotten Tomatoes, 92 percent', 'Rotten Tomatoes audience, 88 percent', 'IMDb, 7.8 out of 10'])
     // A score keeps the dot after it, so it never starts a line; the last has none.
@@ -29,19 +29,19 @@ describe('the scores line', () => {
   })
 
   it('draws one score alone, and nothing without any', () => {
-    expect(text(renderToStaticMarkup(<ScoresLine scores={titleScores({ ratings: [imdb] })}/>))).toBe('IMDb7.8')
-    expect(renderToStaticMarkup(<ScoresLine scores={titleScores({ rating: 8.2 })}/>)).toBe('')
+    expect(text(renderToStaticMarkup(<ScoresLine scores={pageScores({ ratings: [imdb] })}/>))).toBe('IMDb7.8')
+    expect(renderToStaticMarkup(<ScoresLine scores={pageScores({ rating: 8.2 })}/>)).toBe('')
   })
 })
 
 describe('the facts line', () => {
   it('leaves TMDB’s star out while there are review scores', () => {
-    const html = renderToStaticMarkup(<FactLine words="2026 · 2 h 14 min · PG-13 · Thriller" scores={titleScores({ rating: 7.6, ratings: [rt] })}/>)
+    const html = renderToStaticMarkup(<FactLine words="2026 · 2 h 14 min · PG-13 · Thriller" scores={pageScores({ rating: 7.6, ratings: [rt] })}/>)
     expect(html).toBe('<p class="dt-factline">2026 · 2 h 14 min · PG-13 · Thriller</p>')
   })
 
   it('ends with TMDB’s star and number without them, read as words', () => {
-    const html = renderToStaticMarkup(<FactLine words="2022 to now · 3 seasons" scores={titleScores({ rating: 8.2 })}/>)
+    const html = renderToStaticMarkup(<FactLine words="2022 to now · 3 seasons" scores={pageScores({ rating: 8.2 })}/>)
     expect(text(html)).toBe('2022 to now · 3 seasons · 8.2')
     expect(said(html)).toEqual(['Rated 8.2 of 10'])
     expect(html).toContain('<svg')

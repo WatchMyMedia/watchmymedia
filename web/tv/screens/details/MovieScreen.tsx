@@ -25,7 +25,8 @@ import { titleQuality, trackLine, versionsLine } from './fileWords'
 import { moviePlay, movieVersions, partway, trailerPlay } from './movieLabels'
 import { titleVersions } from '../../../src/lib/titlePage'
 import { AudioPanel, FileDetailsPanel, MorePanelRows, ReportPanel, VersionsPanel } from './TitlePanels'
-import { movieFactLine, movieShortLine, movieWatch, titleScores } from './titleWords'
+import { movieFactLine, movieShortLine, movieWatch } from './titleWords'
+import { pageScores } from '../../../src/lib/score'
 import { planProfile } from './planProfile'
 import { relatedPosterRows } from './relatedCards'
 import { alongButtons } from './pageKeys'
@@ -232,7 +233,7 @@ function MoviePage({ m, source }: { m: MovieDetail; source: Source }) {
   })
 
   const below = zone !== 'top'
-  const scores = titleScores(m)
+  const scores = pageScores(m)
   return <div ref={page} className="dt-page" data-vscroll onFocus={onFocus}>
     <Backdrop path={m.backdropPath} seed={m.title} kind="movie"/>
     <Clock/>

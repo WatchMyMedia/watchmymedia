@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '../../../src/api/schema'
 import {
-  airDay, cardTitle, episodeFactLine, episodeKickerWords, episodeWatch, movieFactLine, movieShortLine, movieWatch, nextEpisodeLine, showFactLine, tabWords, titleScores,
+  airDay, cardTitle, episodeFactLine, episodeKickerWords, episodeWatch, movieFactLine, movieShortLine, movieWatch, nextEpisodeLine, showFactLine, tabWords,
 } from './titleWords'
 
 type Episode = components['schemas']['Episode']
@@ -30,26 +30,6 @@ describe('a movie’s first lines', () => {
 
   it('says when it was watched, finished', () => {
     expect(movieWatch({ ...m, watch: watch(0, 1, true, '2026-11-02T21:00:00Z') }, now, 'en-US')).toEqual({ play: 'Play again', where: 'Watched on November 2' })
-  })
-})
-
-describe('a title’s scores', () => {
-  const rt = { source: 'tomatoes', label: 'RT', name: 'Rotten Tomatoes', display: '92%', spoken: 'Rotten Tomatoes, 92 percent', score: 92 }
-  const imdb = { source: 'imdb', label: 'IMDb', name: 'IMDb', display: '7.8', spoken: 'IMDb, 7.8 out of 10', score: 78 }
-
-  it('puts the review scores on a line of their own, in the server’s order, and leaves TMDB’s star out of the facts', () => {
-    expect(titleScores({ rating: 7.6, ratings: [rt, imdb] })).toEqual({ reviews: [rt, imdb], star: '' })
-    expect(titleScores({ rating: 7.6, ratings: [imdb] })).toEqual({ reviews: [imdb], star: '' })
-  })
-
-  it('ends the facts with TMDB’s star without them: ratings off, none for the title, or an older server', () => {
-    expect(titleScores({ rating: 8.2, ratings: [] })).toEqual({ reviews: [], star: { score: 8.2 } })
-    expect(titleScores({ rating: 8.2 })).toEqual({ reviews: [], star: { score: 8.2 } })
-  })
-
-  it('shows no score for a title with neither', () => {
-    expect(titleScores({})).toEqual({ reviews: [], star: '' })
-    expect(titleScores({ rating: 0 })).toEqual({ reviews: [], star: '' })
   })
 })
 

@@ -2,7 +2,6 @@ import type { components } from '../../../src/api/schema'
 import { episodeMinutes, isPartlyWatched, minutesLeft } from '../../../src/lib/episode'
 import { ownTitle } from '../../../src/lib/episodeTitle'
 import { formatRuntime, plural } from '../../../src/lib/format'
-import { scoreFact, type Fact, type Review } from '../../../src/lib/score'
 import { endsAtWords, leftWords } from '../../ui/timeWords'
 import { partway } from './movieLabels'
 
@@ -19,27 +18,8 @@ type Season = components['schemas']['Season']
 const SEP = ' · '
 const MIN = 60_000
 
-/** What a movie's or a show's page shows of its scores. */
-export type TitleScores = {
-  /** The review scores the admin chose that the title has, in their order, for a line of their own under the facts. */
-  reviews: readonly Review[]
-  /** TMDB's score at the end of the facts while there is no such line; '' for none. */
-  star: Fact
-}
-
-/** What screen readers call the line of review scores. */
+/** What screen readers call the line of review scores under a movie's or a show's facts. */
 export const SCORES_LINE = 'Review scores'
-
-/**
- * A title's scores (API level 43): every review score the server sends, on
- * a line of their own, and TMDB's star at the end of the facts only when it
- * sends none (ratings off, no MDBList key, none for the title, or an older
- * server), as before. Episodes keep TMDB's score.
- */
-export function titleScores(t: { ratings?: readonly Review[]; rating?: number }): TitleScores {
-  const reviews = t.ratings ?? []
-  return { reviews, star: reviews.length ? '' : scoreFact(t.rating) }
-}
 
 /** "2026 · 2 h 14 min · PG-13 · Thriller"; the page draws the score after it, as the star and the number. */
 export function movieFactLine(m: Pick<MovieDetail, 'year' | 'runtimeMin' | 'contentRating' | 'genres' | 'rating'>): string {
