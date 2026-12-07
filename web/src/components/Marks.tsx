@@ -1,5 +1,5 @@
 import { Icon } from './Icon'
-import { scoreText, type Fact } from '../lib/score'
+import { reviewText, scoreText, type Fact, type Review } from '../lib/score'
 
 /**
  * One mark for each state, drawn the same everywhere: Recording and Live are
@@ -57,9 +57,40 @@ export function Score({ value, size = 14 }: { value: number; size?: number }) {
   )
 }
 
-/** One fact of a line: its words, or a score. */
-export function FactText({ fact }: { fact: Fact }) {
-  return typeof fact === 'string' ? fact : <Score value={fact.score} />
+/**
+ * A review site's score in words, "RT 92%": the label quiet and the number
+ * bright, no logo, no colour for good or bad, the full name on hover and the
+ * spoken form for screen readers. It never splits across lines.
+ */
+export function ReviewScore({ review }: { review: Review }) {
+  const { said, name } = reviewText(review)
+  return (
+    <span role="img" aria-label={said} title={name} className="whitespace-nowrap">
+      <span className="text-neutral-400">{review.label}</span> <span className="font-semibold text-neutral-100">{review.display}</span>
+    </span>
+  )
+}
+
+/**
+ * Every chosen review score on a line of its own, under a title's facts and
+ * at their size: "RT 92% · RT Audience 88% · IMDb 7.8". A wrap moves whole
+ * scores and leaves no dot at either end of a line (`score-line`).
+ */
+export function ScoresLine({ ratings, className = '' }: { ratings: readonly Review[]; className?: string }) {
+  if (!ratings.length) return null
+  return (
+    <div className={`score-line ${className}`}>
+      <div role="group" aria-label="Review scores">
+        {ratings.map((r) => <ReviewScore key={r.source} review={r} />)}
+      </div>
+    </div>
+  )
+}
+
+/** One fact of a line: its words, or a score; `size` is the star's. */
+export function FactText({ fact, size }: { fact: Fact; size?: number }) {
+  if (typeof fact === 'string') return fact
+  return 'review' in fact ? <ReviewScore review={fact.review} /> : <Score value={fact.score} size={size} />
 }
 
 /** Not watched yet and new: the gold word. */

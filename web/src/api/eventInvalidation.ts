@@ -35,6 +35,19 @@ export function invalidateLibrary(qc: QueryClient, libraryId: number) {
   void qc.invalidateQueries({ queryKey: ['related'] })
 }
 
+/** The replies that show review scores: title pages and their seasons, related rows, Home, a library's rows and grid, collections, a person's titles, lists and search. */
+const SCORED = ['movie', 'show', 'related', 'home', 'rows', 'items', 'collection', 'person', 'lists', 'search']
+
+/**
+ * What ratings.changed does: a background fetch stored new review scores.
+ * They arrive a few titles at a time, so nothing is read again now; each
+ * screen that shows scores is marked stale and shows the new ones when it
+ * is next opened.
+ */
+export function markScoresStale(qc: QueryClient) {
+  for (const key of SCORED) void qc.invalidateQueries({ queryKey: [key], refetchType: 'none' })
+}
+
 /**
  * Every server event (GET /api/events) that changes what the query cache
  * holds, and the queries each refetches. The web app's EventSource
@@ -55,6 +68,7 @@ export function eventInvalidations(qc: QueryClient): EventInvalidations {
     'scan.failed': libraries,
     'match.finished': libraries,
     'library.changed': (e) => invalidateLibrary(qc, (e as { libraryId?: number }).libraryId ?? 0),
+    'ratings.changed': () => markScoresStale(qc),
     // Plays starting, changing and ending: Now playing refetches; history and
     // statistics change only when a play ends.
     'activity.started': livePlays,

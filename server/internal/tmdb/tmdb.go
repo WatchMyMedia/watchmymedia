@@ -415,6 +415,25 @@ func (c *Client) GetMovie(ctx context.Context, id int) (*Movie, error) {
 	return &m, nil
 }
 
+// Score is TMDB's own score for a movie or show: its vote average out of
+// 10 and how many votes it is from.
+type Score struct {
+	VoteAverage float64 `json:"vote_average"`
+	VoteCount   int64   `json:"vote_count"`
+}
+
+// GetScore fetches a movie's or show's details alone, for its score; kind
+// is movie or show.
+func (c *Client) GetScore(ctx context.Context, kind string, id int) (Score, error) {
+	path := "/movie/"
+	if kind == "show" {
+		path = "/tv/"
+	}
+	var s Score
+	err := c.get(ctx, path+strconv.Itoa(id), nil, &s)
+	return s, err
+}
+
 // GetMovieVideos fetches a movie's videos alone, for refreshing its
 // trailers.
 func (c *Client) GetMovieVideos(ctx context.Context, id int) (*Videos, error) {

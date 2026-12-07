@@ -4,6 +4,7 @@ import { WATCHLISTS_API_LEVEL } from '../screens/watchlists/watchlistTv'
 import { LEVEL_34, LEVEL_35, LEVEL_40, LEVEL_41 } from '../session/features'
 import { FakeServer, problem } from './server'
 import { FAKE_USER } from './data'
+import { RATINGS_LEVEL } from './ratings'
 import { LAKESIDE, type FakeIdentity } from './others'
 
 type ServerInfo = components['schemas']['ServerInfo']
@@ -30,6 +31,7 @@ export function fakeApiLevel(mode: string): number {
     case 'level34': return LEVEL_34
     case 'nextup': return LEVEL_40
     case 'formats': return LEVEL_41
+    case 'ratings': return RATINGS_LEVEL
     default: return LEVEL_35
   }
 }

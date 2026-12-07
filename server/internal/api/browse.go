@@ -45,6 +45,8 @@ type Movie struct {
 	// Watched and Progress are from API level 34, on search's results.
 	Watched  *bool   `json:"watched,omitempty" required:"false" doc:"Search results and findMoviesByTMDB: the signed-in person finished it. Absent elsewhere; a movie's page has watch."`
 	Progress float64 `json:"progress,omitempty" required:"false" doc:"Search results and findMoviesByTMDB: the fraction watched (0-1) when partway through."`
+	// LeadRating is from API level 43, on search's results.
+	LeadRating *TitleRating `json:"leadRating,omitempty" required:"false" doc:"Search results: the first of the admin's chosen review scores the movie has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a movie's page has ratings."`
 }
 
 type MovieList struct {
@@ -76,6 +78,9 @@ type MovieDetail struct {
 	Crew []people.CrewMember `json:"crew" required:"false" nullable:"false" doc:"Its directors, writers, composers and producers, in that order; empty until the server has fetched the movie's credits with person IDs. Absent on servers below API level 34."`
 	// Collection is from API level 34.
 	Collection *MovieCollection `json:"collection,omitempty" required:"false" doc:"Its TMDB collection, where it falls in it and how many of it this library has (\"Part 2 of 3 · you have all three\"). Absent when it belongs to none."`
+	// Ratings and TMDBRating are from API level 43.
+	Ratings    []TitleRating `json:"ratings,omitempty" required:"false" nullable:"false" doc:"The admin's chosen review scores the movie has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before."`
+	TMDBRating *TitleRating  `json:"tmdbRating,omitempty" required:"false" doc:"TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the movie has a TMDB score, whether review scores are on or off; absent when it has none."`
 }
 
 // Show is a matched series with at least one present episode file.
@@ -105,6 +110,8 @@ type Show struct {
 	Watched        *bool  `json:"watched,omitempty" required:"false" doc:"Search results and findShowsByTMDB: the signed-in person has watched every episode with a present file."`
 	UnwatchedCount *int64 `json:"unwatchedCount,omitempty" required:"false" doc:"Search results and findShowsByTMDB: episodes with a present file they haven't finished, as on cards."`
 	SeasonCount    int64  `json:"seasonCount,omitempty" required:"false" doc:"Search results and findShowsByTMDB: seasons with a present episode, specials left out, as on cards."`
+	// LeadRating is from API level 43, on search's results.
+	LeadRating *TitleRating `json:"leadRating,omitempty" required:"false" doc:"Search results: the first of the admin's chosen review scores the show has, for where one score is shown; without votes or url. Absent while ratings are off, when it has none of them (show rating, TMDB's, then), and elsewhere: a show's page has ratings."`
 }
 
 type ShowList struct {
@@ -151,6 +158,9 @@ type ShowDetail struct {
 	Crew []people.CrewMember `json:"crew" required:"false" nullable:"false" doc:"Its creators, job Creator; empty until the server has fetched the show's credits with person IDs. Absent on servers below API level 34."`
 	// Tracks is from API level 34.
 	Tracks *ShowTracks `json:"tracks,omitempty" required:"false" doc:"The sound and subtitles the signed-in person picked for the show (setShowTracks), which its episodes start with. Absent when they have none, and on older servers."`
+	// Ratings and TMDBRating are from API level 43.
+	Ratings    []TitleRating `json:"ratings,omitempty" required:"false" nullable:"false" doc:"The admin's chosen review scores the show has, in the admin's order, for a line of their own under the facts. Absent while ratings are off and when it has none of them: show tmdbRating, or rating, as before."`
+	TMDBRating *TitleRating  `json:"tmdbRating,omitempty" required:"false" doc:"TMDB's own score (rating) worded as the review scores are, with its vote count: TMDB 7.8, 1,834 votes. Sent whenever the show has a TMDB score, whether review scores are on or off; absent when it has none."`
 }
 
 type NextEpisode struct {
@@ -290,6 +300,10 @@ func registerBrowse(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &GetMovieOutput{Body: MovieDetail{Movie: movieFromDB(row), Files: make([]MediaFileDetail, 0, len(files)), Watchlists: []int64{}, Crew: people.Crew(row.Crew)}}
+		out.Body.TMDBRating = tmdbRating(row.Rating, row.RatingVotes)
+		if out.Body.Ratings, err = titleRatings(ctx, deps, "movie", row.TmdbID, movieReleased(row)); err != nil {
+			return nil, err
+		}
 		var maxHeight int64
 		for _, f := range files {
 			// Only present files, as on the season page: one that went
@@ -419,6 +433,10 @@ func registerBrowse(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &GetShowOutput{Body: ShowDetail{Show: showFromDB(row), Seasons: make([]Season, 0, len(seasons)), Watchlists: []int64{}, Crew: people.Crew(row.Crew)}}
+		out.Body.TMDBRating = tmdbRating(row.Rating, row.RatingVotes)
+		if out.Body.Ratings, err = titleRatings(ctx, deps, "show", row.TmdbID, showReleased(row)); err != nil {
+			return nil, err
+		}
 		for _, s := range seasons {
 			// Episodes named after files are the season's too, though TMDB's
 			// count leaves them out: "6 of 3" would read as nonsense.

@@ -49,6 +49,8 @@ type BrowseItem struct {
 	Overview  string   `json:"overview"`
 	Genres    []string `json:"genres" nullable:"false"`
 	Rating    float64  `json:"rating,omitempty"`
+	// LeadRating is from API level 43.
+	LeadRating *TitleRating `json:"leadRating,omitempty" required:"false" doc:"The first of the admin's chosen review scores the title has, for where one score is shown (Home's panels, a peek card, a list view), in place of rating; without votes or url. Absent while ratings are off and when it has none of them: show rating, TMDB's, then."`
 	// ContentRating is the US certification from TMDB (TV-14, R).
 	ContentRating string    `json:"contentRating,omitempty"`
 	PosterPath    string    `json:"posterPath,omitempty"`
@@ -576,7 +578,7 @@ func movieItem(r db.ListMovieItemsRow) BrowseItem {
 		Genres: genres(r.Genres), Rating: deref(r.Rating), PosterPath: deref(r.PosterPath), BackdropPath: deref(r.BackdropPath),
 		Quality: qualityLabel(toInt64(r.MaxHeight)), HDR: toInt64(r.HasHdr) == 1, AddedAt: added, IsNew: time.Since(added) < newWindow,
 		TotalSize: toInt64(r.TotalSize), FileCount: r.FileCount, RuntimeMin: deref(r.RuntimeMin), ReleaseDate: deref(r.ReleaseDate),
-		ContentRating: deref(r.ContentRating),
+		ContentRating: deref(r.ContentRating), LeadRating: leadRating(r.LeadSource, r.LeadValue),
 	}
 }
 
@@ -588,7 +590,7 @@ func showItem(r db.ListShowItemsRow) BrowseItem {
 		Quality: qualityLabel(toInt64(r.MaxHeight)), HDR: toInt64(r.HasHdr) == 1, AddedAt: added, IsNew: time.Since(added) < newWindow,
 		TotalSize: toInt64(r.TotalSize), EpisodeCount: r.EpisodeCount, Status: deref(r.Status),
 		LastAirDate: deref(r.LastAirDate), NextAirDate: deref(r.NextAirDate), ContentRating: deref(r.ContentRating),
-		SeasonCount: r.SeasonCount,
+		SeasonCount: r.SeasonCount, LeadRating: leadRating(r.LeadSource, r.LeadValue),
 	}
 }
 

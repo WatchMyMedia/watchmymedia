@@ -23,11 +23,12 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/hwdevice"
 	"watchmymedia/server/internal/library"
-	"watchmymedia/server/internal/lists"
+	"watchmymedia/server/internal/mdblist"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/opensubtitles"
 	"watchmymedia/server/internal/parser"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/ratings"
 	"watchmymedia/server/internal/settings"
 	"watchmymedia/server/internal/subtitles"
 	"watchmymedia/server/internal/tmdb"
@@ -67,6 +68,9 @@ type Settings struct {
 	Storage           *PlaybackCacheLoad       `json:"storage,omitempty" required:"false" doc:"Owned temporary playback storage usage and configured limits. Library files and recordings are excluded."`
 	TrailersYouTube   bool                     `json:"trailersYouTube" required:"false" doc:"Movie pages offer TMDB's trailers, which play from YouTube (on by default). Absent on older servers."`
 	SortSkipArticles  bool                     `json:"sortSkipArticles" required:"false" doc:"Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39."`
+	// RatingsEnabled and RatingsSources are from API level 43.
+	RatingsEnabled bool     `json:"ratingsEnabled" required:"false" doc:"Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43."`
+	RatingsSources []string `json:"ratingsSources" required:"false" nullable:"false" doc:"The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43."`
 	// MDBList's key for lists: write-only, like the TMDB key.
 	ListsMDBListConfigured bool   `json:"listsMdblistConfigured" required:"false" doc:"An MDBList key is stored, so lists can come from MDBList (API level 22)."`
 	ListsMDBListKeyHint    string `json:"listsMdblistKeyHint,omitempty" required:"false" doc:"Last four characters of the stored MDBList key."`
@@ -172,6 +176,9 @@ type UpdateSettingsInput struct {
 		TrailersYouTube *bool `json:"trailersYouTube,omitempty" doc:"List movies' TMDB trailers, which play from YouTube, and let the web app show YouTube's player (on by default)."`
 		// SortSkipArticles takes effect at once: every sort by name reads it.
 		SortSkipArticles *bool `json:"sortSkipArticles,omitempty" required:"false" doc:"Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39)."`
+		// RatingsEnabled and RatingsSources are from API level 43.
+		RatingsEnabled *bool    `json:"ratingsEnabled,omitempty" required:"false" doc:"Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43)."`
+		RatingsSources []string `json:"ratingsSources,omitempty" required:"false" maxItems:"20" doc:"The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43)."`
 		// ListsMDBListKey is checked against MDBList before it is stored.
 		ListsMDBListKey *string `json:"listsMdblistKey,omitempty" required:"false" maxLength:"200" doc:"New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22)."`
 	}
@@ -295,6 +302,13 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 			}
 			if *in.Body.RemoteAdmin && !netguard.Trusted(ctx) {
 				return nil, huma.Error403Forbidden("turn remote admin on from your home network or tailnet")
+			}
+		}
+		// Sources the server doesn't know are refused before anything in
+		// the request is saved.
+		if in.Body.RatingsSources != nil {
+			if err := ratings.Validate(in.Body.RatingsSources); err != nil {
+				return nil, huma.Error422UnprocessableEntity(err.Error())
 			}
 		}
 		protection, err := challengeUpdate(deps, in.Body.Challenge, in.Body.Turnstile)
@@ -459,6 +473,17 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 		}
 		if in.Body.ListsMDBListKey != nil {
 			if err := saveMDBListKey(ctx, deps, *in.Body.ListsMDBListKey); err != nil {
+				return nil, err
+			}
+		}
+		// After the key, so one request can add a key and turn scores on.
+		if in.Body.RatingsSources != nil {
+			if err := saveRatingsSources(ctx, deps, in.Body.RatingsSources); err != nil {
+				return nil, err
+			}
+		}
+		if in.Body.RatingsEnabled != nil {
+			if err := saveRatingsEnabled(ctx, deps, *in.Body.RatingsEnabled); err != nil {
 				return nil, err
 			}
 		}
@@ -751,6 +776,8 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 	s.Activity = activitySettings(ActivityConfig(ctx, deps.Settings))
 	s.TrailersYouTube = deps.Trailers.YouTube()
 	s.SortSkipArticles = deps.Articles.Skip()
+	s.RatingsEnabled = deps.Ratings.Enabled()
+	s.RatingsSources = deps.Ratings.Sources()
 	if deps.Lists != nil {
 		if key := deps.Lists.MDBList().Key(); key != "" {
 			s.ListsMDBListConfigured = true
@@ -1101,7 +1128,7 @@ func saveMDBListKey(ctx context.Context, deps Deps, key string) error {
 	}
 	key = strings.TrimSpace(key)
 	if key != "" {
-		if err := deps.Lists.MDBList().Verify(ctx, key); errors.Is(err, lists.ErrMDBListKey) {
+		if err := deps.Lists.MDBList().Verify(ctx, key); errors.Is(err, mdblist.ErrKey) {
 			return huma.Error422UnprocessableEntity("MDBList refused the key")
 		} else if err != nil {
 			// Not the key's fault: nothing is saved, and trying again may work.
@@ -1113,7 +1140,36 @@ func saveMDBListKey(ctx context.Context, deps Deps, key string) error {
 		return err
 	}
 	deps.Lists.MDBList().SetKey(key)
+	if deps.Ratings != nil {
+		// No key turns review scores off; a new one is tried at once.
+		if err := deps.Ratings.KeyChanged(ctx); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// saveRatingsEnabled turns review scores on or off; on needs a stored
+// MDBList key.
+func saveRatingsEnabled(ctx context.Context, deps Deps, on bool) error {
+	if deps.Ratings == nil {
+		return huma.Error503ServiceUnavailable("review scores are not available")
+	}
+	if err := deps.Ratings.SetEnabled(ctx, on); errors.Is(err, ratings.ErrNoKey) {
+		return huma.Error422UnprocessableEntity("add an MDBList key before turning review scores on")
+	} else if err != nil {
+		return err
+	}
+	return nil
+}
+
+// saveRatingsSources changes the sources shown and their order, checked
+// before anything was saved.
+func saveRatingsSources(ctx context.Context, deps Deps, names []string) error {
+	if deps.Ratings == nil {
+		return huma.Error503ServiceUnavailable("review scores are not available")
+	}
+	return deps.Ratings.SetSources(ctx, names)
 }
 
 // forgetLibraryRows clears a deleted library's screen: everyone's layout

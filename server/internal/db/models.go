@@ -453,6 +453,7 @@ type Movie struct {
 	Crew              string   `json:"crew"`
 	CastCheckedAt     *string  `json:"cast_checked_at"`
 	SortTitle         string   `json:"sort_title"`
+	RatingVotes       *int64   `json:"rating_votes"`
 }
 
 type MovieCast struct {
@@ -851,6 +852,7 @@ type Show struct {
 	Crew             string   `json:"crew"`
 	CastCheckedAt    *string  `json:"cast_checked_at"`
 	SortTitle        string   `json:"sort_title"`
+	RatingVotes      *int64   `json:"rating_votes"`
 }
 
 type ShowCast struct {
@@ -899,6 +901,28 @@ type SubtitleTiming struct {
 	TimingMs  int64  `json:"timing_ms"`
 	FileSize  int64  `json:"file_size"`
 	UpdatedAt string `json:"updated_at"`
+}
+
+type TitleRating struct {
+	MediaType string  `json:"media_type"`
+	TmdbID    int64   `json:"tmdb_id"`
+	Source    string  `json:"source"`
+	Value     float64 `json:"value"`
+	Score     int64   `json:"score"`
+	Votes     int64   `json:"votes"`
+	Url       string  `json:"url"`
+}
+
+type TitleRatingsFetch struct {
+	MediaType     string   `json:"media_type"`
+	TmdbID        int64    `json:"tmdb_id"`
+	FetchedAt     *string  `json:"fetched_at"`
+	NextAt        *string  `json:"next_at"`
+	Missing       int64    `json:"missing"`
+	LeadSource    *string  `json:"lead_source"`
+	LeadValue     *float64 `json:"lead_value"`
+	TmdbFetchedAt *string  `json:"tmdb_fetched_at"`
+	TmdbNextAt    *string  `json:"tmdb_next_at"`
 }
 
 type TmdbCollection struct {

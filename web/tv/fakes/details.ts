@@ -3,6 +3,7 @@ import { setTrailerEmbed } from '../screens/details/trailerPlayer'
 import { FAKE_USER, MOVIE_ITEMS, SHOW_ITEMS } from './data'
 import { FakeServer, json, problem } from './server'
 import { holding, markWatchlisted } from './watchlists'
+import { withRatings } from './ratings'
 
 // The movie and show pages' fictional data:
 // Dead Reckoning Bay with two versions,
@@ -242,6 +243,8 @@ function episodeById(id: number): { showId: number; season: FakeSeason; index: n
 /** `titles` renames pages by id, for a server whose library borrows them under its own names. */
 export function registerDetails(server: FakeServer, mode = '', titles?: ReadonlyMap<number, string>) {
   const named = <T extends { id: number; title: string }>(d: T): T => ({ ...d, title: titles?.get(d.id) ?? d.title })
+  // ?fakes=ratings: review scores on the pages (API level 43).
+  const scored = <T extends { tmdbId?: number }>(kind: 'movie' | 'show', d: T): T => (mode === 'ratings' ? withRatings(kind, d) : d)
   if (mode === 'member') {
     // A member: no Sonarr actions, requests that wait for an admin. Registered before Home's, so its options answer first.
     FAKE_USER.isAdmin = false
@@ -251,7 +254,7 @@ export function registerDetails(server: FakeServer, mode = '', titles?: Readonly
 
   server.route('GET', '/api/movies/:id', ({ params }) => {
     const found = findMovie(Number(params.id))
-    return found ? named(movieDetail(found.item, found.index)) : problem(404, 'no such movie')
+    return found ? scored('movie', named(movieDetail(found.item, found.index))) : problem(404, 'no such movie')
   })
   // A cast member's titles (API level 34): the movies and shows whose cast lists them, with the part they played.
   server.route('GET', '/api/people/:id', ({ params }) => {
@@ -300,7 +303,7 @@ export function registerDetails(server: FakeServer, mode = '', titles?: Readonly
 
   server.route('GET', '/api/shows/:id', ({ params }) => {
     const show = findShow(Number(params.id))
-    return show ? named(showDetail(show)) : problem(404, 'no such show')
+    return show ? scored('show', named(showDetail(show))) : problem(404, 'no such show')
   })
   server.route('GET', '/api/shows/:id/seasons/:number', ({ params }) => {
     const show = findShow(Number(params.id))

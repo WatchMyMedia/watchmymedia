@@ -9,8 +9,8 @@ pages have every setting and detail behind it.
 - [Install, update and back up](install.md): Docker, Unraid, the Debian, Ubuntu and Fedora
   packages, the Mac and Windows apps and the server on its own, where each keeps its files, and
   updates and backups
-- [The library and the web app](library.md): TMDB, scanning, the web app's pages, matching,
-  search and Activity
+- [The library and the web app](library.md): TMDB, review scores from MDBList, scanning, the
+  web app's pages, matching, search and Activity
 - [Apps, casting and downloads](apps.md): getting the apps, how they find and sign in to a
   server, several servers, Chromecast and AirPlay, and offline downloads
 - [Playback and transcoding](playback.md): direct play and transcoding, audio, GPUs, 4K, HDR and

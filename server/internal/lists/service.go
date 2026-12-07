@@ -11,6 +11,7 @@ import (
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/mdblist"
 	"watchmymedia/server/internal/tmdb"
 )
 
@@ -21,7 +22,7 @@ type Options struct {
 	TMDB    *tmdb.Client
 	// MDBList is the client with the admin's key; nil makes one without a
 	// key.
-	MDBList *MDBList
+	MDBList *mdblist.Client
 	Bus     *events.Bus
 	Log     *slog.Logger
 	// Disabled turns every list from an outside service off (lists.enabled
@@ -39,7 +40,7 @@ type Service struct {
 	q        *db.Queries
 	conn     *sql.DB
 	tmdb     *tmdb.Client
-	mdb      *MDBList
+	mdb      *mdblist.Client
 	bus      *events.Bus
 	log      *slog.Logger
 	disabled bool
@@ -75,7 +76,7 @@ func New(opts Options) *Service {
 		opts.Log = slog.Default()
 	}
 	if opts.MDBList == nil {
-		opts.MDBList = NewMDBList("", MDBListOptions{})
+		opts.MDBList = mdblist.New("", mdblist.Options{})
 	}
 	if opts.TMDB == nil {
 		opts.TMDB = tmdb.New("", "")
@@ -98,7 +99,7 @@ func New(opts Options) *Service {
 }
 
 // MDBList is the MDBList client, for the key in Settings.
-func (s *Service) MDBList() *MDBList { return s.mdb }
+func (s *Service) MDBList() *mdblist.Client { return s.mdb }
 
 // Enabled is lists.enabled: whether lists from outside services work.
 func (s *Service) Enabled() bool { return !s.disabled }
@@ -367,7 +368,7 @@ func (s *Service) Fetch(ctx context.Context, id int64) (db.MediaList, error) {
 func (s *Service) fail(ctx context.Context, l db.MediaList, cause error, now time.Time) {
 	failures := l.Failures + 1
 	wait := Backoff(int(failures))
-	if e, ok := errors.AsType[*MDBListLimitError](cause); ok && e.RetryAfter > wait {
+	if e, ok := errors.AsType[*mdblist.LimitError](cause); ok && e.RetryAfter > wait {
 		wait = e.RetryAfter
 	}
 	var next *string
@@ -446,7 +447,8 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case e := <-changes:
 			switch e.Type {
-			case "library.changed", "match.finished", "scan.finished":
+			// ratings.changed: new review scores change cards' leads.
+			case "library.changed", "match.finished", "scan.finished", "ratings.changed":
 				s.libGen.Add(1)
 			}
 			continue

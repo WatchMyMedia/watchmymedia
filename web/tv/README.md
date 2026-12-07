@@ -198,7 +198,11 @@ they did. `?fakes=nextup` is a server at level 40, whose Continue watching
 leads with the next episode of a show and has a New one further along, and
 `?fakes=formats` one at level 41, whose Home titles lead with Movies or TV
 Shows and whose rows of titles take the format chosen in Settings › Home
-rows. `?fakes=soundfail` refuses a sound setting's change and
+rows. `?fakes=ratings` is a server at level 43 with review scores on:
+movie and show pages carry RT, RT Audience, IMDb, Metacritic and, for some
+films, Letterboxd, with titles that have only IMDb's and none (Glass
+Orchard and Lantern Street, Copperline and Northfield Precinct), and
+Home's titles lead with their first score. `?fakes=soundfail` refuses a sound setting's change and
 `?fakes=timingfail` a subtitle timing's. Nothing on the network is asked: every
 other address fails as an unreachable server would. There is no media to play,
 so the player shows its screens over a simulated stream.

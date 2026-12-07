@@ -81,8 +81,10 @@ func searchLibrary(ctx context.Context, deps Deps, typed string, limit int64) (*
 	if err != nil {
 		return nil, err
 	}
-	for _, m := range inOrder(ids, movies, func(m db.Movie) int64 { return m.ID }) {
-		out.Movies = append(out.Movies, movieFromDB(m))
+	for _, m := range inOrder(ids, movies, func(m db.ListMoviesByIDsRow) int64 { return m.Movie.ID }) {
+		it := movieFromDB(m.Movie)
+		it.LeadRating = leadRating(m.LeadSource, m.LeadValue)
+		out.Movies = append(out.Movies, it)
 	}
 
 	if hits, err = searchShowHits(ctx, q, &s, limit); err != nil {
@@ -93,8 +95,10 @@ func searchLibrary(ctx context.Context, deps Deps, typed string, limit int64) (*
 	if err != nil {
 		return nil, err
 	}
-	for _, sh := range inOrder(ids, shows, func(sh db.Show) int64 { return sh.ID }) {
-		out.Shows = append(out.Shows, showFromDB(sh))
+	for _, sh := range inOrder(ids, shows, func(sh db.ListShowsByIDsRow) int64 { return sh.Show.ID }) {
+		it := showFromDB(sh.Show)
+		it.LeadRating = leadRating(sh.LeadSource, sh.LeadValue)
+		out.Shows = append(out.Shows, it)
 	}
 
 	if hits, err = searchEpisodeHits(ctx, q, &s, limit); err != nil {

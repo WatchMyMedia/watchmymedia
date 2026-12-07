@@ -30,6 +30,7 @@ export const TAB_WORDS: Partial<Record<SettingsTab, readonly string[]>> = {
   'live-tv': ['tuner', 'antenna', 'HDHomeRun', 'DVR', 'record'],
   users: ['accounts', 'members'],
   integrations: ['Radarr', 'Sonarr', 'Seerr'],
+  ratings: ['reviews', 'scores', 'Rotten Tomatoes', 'IMDb', 'Metacritic', 'MDBList'],
   plex: ['import'],
   history: ['plays', 'statistics'],
   transcoding: ['GPU', 'encoder', 'hardware', 'ffmpeg'],
@@ -76,6 +77,10 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'lists', id: 'mdblist', name: 'MDBList', heading: 'Sources', words: ['API key'] },
   { tab: 'lists', id: 'household-lists', name: 'The household’s lists', words: ['make a list'] },
   { tab: 'lists', id: 'default-rows', name: 'Default rows', words: ['home rows', 'row format', 'posters', 'wide cards'] },
+
+  { tab: 'ratings', id: 'mdblist-key', name: 'MDBList key', heading: 'MDBList', words: ['API key'] },
+  { tab: 'ratings', id: 'ratings-fetch', name: 'Fetch review scores', heading: 'Review scores', words: ['Rotten Tomatoes', 'RT', 'IMDb', 'Metacritic', 'ratings'] },
+  { tab: 'ratings', id: 'ratings-sources', name: 'Scores to show, in this order', words: ['Rotten Tomatoes', 'IMDb', 'Metacritic', 'Letterboxd', 'Trakt', 'ratings'] },
 
   { tab: 'live-tv', id: 'tuners', name: 'Tuners', words: ['HDHomeRun', 'antenna', 'add a tuner'] },
   { tab: 'live-tv', id: 'who-can-watch', name: 'Who can watch' },

@@ -58,6 +58,7 @@ const PAGES: Record<SettingsTab, string[]> = {
   inbox: ['Inbox.tsx'],
   libraries: ['libraries/Hub.tsx'],
   lists: ['Lists.tsx'],
+  ratings: ['Ratings.tsx'],
   'live-tv': ['liveTV/Hub.tsx'],
   users: ['users/Hub.tsx'],
   integrations: ['integrations/Hub.tsx'],
