@@ -53,8 +53,14 @@ const (
 	// by name ("0"), so The Matrix is listed under T; they are left out
 	// unless it is set.
 	KeySortSkipArticles = "sort.skip_articles"
+	// KeyRatingsEnabled ("1") fetches review scores from MDBList with the
+	// MDBList key and shows them; they are off unless it is set.
+	KeyRatingsEnabled = "ratings.enabled"
+	// KeyRatingsSources are the review score sources shown, in order,
+	// comma separated; unset is ratings.DefaultSources.
+	KeyRatingsSources = "ratings.sources"
 	// KeyListsMDBListKey is the admin's MDBList API key, for lists from
-	// MDBList.
+	// MDBList and review scores.
 	KeyListsMDBListKey = "lists.mdblist.api_key" //nolint:gosec // G101: a setting's name, not its value
 	// KeyLibrariesSeeded ("1") is set once the server has had a library,
 	// after which the configured library folders are never added again.

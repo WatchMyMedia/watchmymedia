@@ -65,10 +65,19 @@ func (q *Queries) ListEpisodeFileRefs(ctx context.Context, ids []int64) ([]ListE
 }
 
 const listMoviesByIDs = `-- name: ListMoviesByIDs :many
-SELECT id, library_id, tmdb_id, imdb_id, title, original_title, year, release_date, overview, tagline, runtime_min, genres, rating, poster_path, backdrop_path, created_at, updated_at, credits, content_rating, trailers, trailers_checked_at, poster_tmdb, poster_source, collection_id, collection_name, related_checked_at, crew, cast_checked_at, sort_title FROM movies WHERE id IN (/*SLICE:ids*/?)
+SELECT m.id, m.library_id, m.tmdb_id, m.imdb_id, m.title, m.original_title, m.year, m.release_date, m.overview, m.tagline, m.runtime_min, m.genres, m.rating, m.poster_path, m.backdrop_path, m.created_at, m.updated_at, m.credits, m.content_rating, m.trailers, m.trailers_checked_at, m.poster_tmdb, m.poster_source, m.collection_id, m.collection_name, m.related_checked_at, m.crew, m.cast_checked_at, m.sort_title, m.rating_votes, rf.lead_source, rf.lead_value FROM movies m
+LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'movie' AND rf.tmdb_id = m.tmdb_id
+WHERE m.id IN (/*SLICE:ids*/?)
 `
 
-func (q *Queries) ListMoviesByIDs(ctx context.Context, ids []int64) ([]Movie, error) {
+type ListMoviesByIDsRow struct {
+	Movie      Movie    `json:"movie"`
+	LeadSource *string  `json:"lead_source"`
+	LeadValue  *float64 `json:"lead_value"`
+}
+
+// Search's movies, with their lead review score.
+func (q *Queries) ListMoviesByIDs(ctx context.Context, ids []int64) ([]ListMoviesByIDsRow, error) {
 	query := listMoviesByIDs
 	var queryParams []interface{}
 	if len(ids) > 0 {
@@ -84,39 +93,42 @@ func (q *Queries) ListMoviesByIDs(ctx context.Context, ids []int64) ([]Movie, er
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Movie{}
+	items := []ListMoviesByIDsRow{}
 	for rows.Next() {
-		var i Movie
+		var i ListMoviesByIDsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.LibraryID,
-			&i.TmdbID,
-			&i.ImdbID,
-			&i.Title,
-			&i.OriginalTitle,
-			&i.Year,
-			&i.ReleaseDate,
-			&i.Overview,
-			&i.Tagline,
-			&i.RuntimeMin,
-			&i.Genres,
-			&i.Rating,
-			&i.PosterPath,
-			&i.BackdropPath,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Credits,
-			&i.ContentRating,
-			&i.Trailers,
-			&i.TrailersCheckedAt,
-			&i.PosterTmdb,
-			&i.PosterSource,
-			&i.CollectionID,
-			&i.CollectionName,
-			&i.RelatedCheckedAt,
-			&i.Crew,
-			&i.CastCheckedAt,
-			&i.SortTitle,
+			&i.Movie.ID,
+			&i.Movie.LibraryID,
+			&i.Movie.TmdbID,
+			&i.Movie.ImdbID,
+			&i.Movie.Title,
+			&i.Movie.OriginalTitle,
+			&i.Movie.Year,
+			&i.Movie.ReleaseDate,
+			&i.Movie.Overview,
+			&i.Movie.Tagline,
+			&i.Movie.RuntimeMin,
+			&i.Movie.Genres,
+			&i.Movie.Rating,
+			&i.Movie.PosterPath,
+			&i.Movie.BackdropPath,
+			&i.Movie.CreatedAt,
+			&i.Movie.UpdatedAt,
+			&i.Movie.Credits,
+			&i.Movie.ContentRating,
+			&i.Movie.Trailers,
+			&i.Movie.TrailersCheckedAt,
+			&i.Movie.PosterTmdb,
+			&i.Movie.PosterSource,
+			&i.Movie.CollectionID,
+			&i.Movie.CollectionName,
+			&i.Movie.RelatedCheckedAt,
+			&i.Movie.Crew,
+			&i.Movie.CastCheckedAt,
+			&i.Movie.SortTitle,
+			&i.Movie.RatingVotes,
+			&i.LeadSource,
+			&i.LeadValue,
 		); err != nil {
 			return nil, err
 		}
@@ -270,10 +282,19 @@ func (q *Queries) ListShowWatchedCountsByIDs(ctx context.Context, arg ListShowWa
 }
 
 const listShowsByIDs = `-- name: ListShowsByIDs :many
-SELECT id, library_id, tmdb_id, title, original_title, year, first_air_date, overview, status, genres, rating, poster_path, backdrop_path, created_at, updated_at, last_air_date, next_air_date, credits, content_rating, poster_tmdb, poster_source, related_checked_at, crew, cast_checked_at, sort_title FROM shows WHERE id IN (/*SLICE:ids*/?)
+SELECT s.id, s.library_id, s.tmdb_id, s.title, s.original_title, s.year, s.first_air_date, s.overview, s.status, s.genres, s.rating, s.poster_path, s.backdrop_path, s.created_at, s.updated_at, s.last_air_date, s.next_air_date, s.credits, s.content_rating, s.poster_tmdb, s.poster_source, s.related_checked_at, s.crew, s.cast_checked_at, s.sort_title, s.rating_votes, rf.lead_source, rf.lead_value FROM shows s
+LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'show' AND rf.tmdb_id = s.tmdb_id
+WHERE s.id IN (/*SLICE:ids*/?)
 `
 
-func (q *Queries) ListShowsByIDs(ctx context.Context, ids []int64) ([]Show, error) {
+type ListShowsByIDsRow struct {
+	Show       Show     `json:"show"`
+	LeadSource *string  `json:"lead_source"`
+	LeadValue  *float64 `json:"lead_value"`
+}
+
+// Search's shows, with their lead review score.
+func (q *Queries) ListShowsByIDs(ctx context.Context, ids []int64) ([]ListShowsByIDsRow, error) {
 	query := listShowsByIDs
 	var queryParams []interface{}
 	if len(ids) > 0 {
@@ -289,35 +310,38 @@ func (q *Queries) ListShowsByIDs(ctx context.Context, ids []int64) ([]Show, erro
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Show{}
+	items := []ListShowsByIDsRow{}
 	for rows.Next() {
-		var i Show
+		var i ListShowsByIDsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.LibraryID,
-			&i.TmdbID,
-			&i.Title,
-			&i.OriginalTitle,
-			&i.Year,
-			&i.FirstAirDate,
-			&i.Overview,
-			&i.Status,
-			&i.Genres,
-			&i.Rating,
-			&i.PosterPath,
-			&i.BackdropPath,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.LastAirDate,
-			&i.NextAirDate,
-			&i.Credits,
-			&i.ContentRating,
-			&i.PosterTmdb,
-			&i.PosterSource,
-			&i.RelatedCheckedAt,
-			&i.Crew,
-			&i.CastCheckedAt,
-			&i.SortTitle,
+			&i.Show.ID,
+			&i.Show.LibraryID,
+			&i.Show.TmdbID,
+			&i.Show.Title,
+			&i.Show.OriginalTitle,
+			&i.Show.Year,
+			&i.Show.FirstAirDate,
+			&i.Show.Overview,
+			&i.Show.Status,
+			&i.Show.Genres,
+			&i.Show.Rating,
+			&i.Show.PosterPath,
+			&i.Show.BackdropPath,
+			&i.Show.CreatedAt,
+			&i.Show.UpdatedAt,
+			&i.Show.LastAirDate,
+			&i.Show.NextAirDate,
+			&i.Show.Credits,
+			&i.Show.ContentRating,
+			&i.Show.PosterTmdb,
+			&i.Show.PosterSource,
+			&i.Show.RelatedCheckedAt,
+			&i.Show.Crew,
+			&i.Show.CastCheckedAt,
+			&i.Show.SortTitle,
+			&i.Show.RatingVotes,
+			&i.LeadSource,
+			&i.LeadValue,
 		); err != nil {
 			return nil, err
 		}

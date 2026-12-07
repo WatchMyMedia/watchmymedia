@@ -100,7 +100,7 @@ describe('Settings › Ratings', () => {
   const soon = new Date(Date.now() + 2 * 3_600_000).toISOString()
   const page = (settings: Partial<Settings>, overview: Partial<Overview> = {}) => {
     qc.setQueryData(settingsQuery.queryKey, { ratingsSources: ['tomatoes', 'imdb'], ...settings } as Settings)
-    qc.setQueryData(ratingSourcesQuery.queryKey, { sources, titles: 3400, titlesWithScores: 3212, nextFetchAt: soon, requestsLeft: 912, ...overview })
+    qc.setQueryData(ratingSourcesQuery.queryKey, { sources, titles: 3400, titlesWithScores: 3212, titlesMissing: 188, fetching: false, nextFetchAt: soon, nextFetchTitles: 21, requestsLeft: 912, requestsPerDay: 1000, ...overview })
     return draw(<RatingsSettings />)
   }
 
@@ -127,9 +127,9 @@ describe('Settings › Ratings', () => {
 
   it('shows how fetching is going while it is on', async () => {
     const words = text(await page({ listsMdblistConfigured: true, ratingsEnabled: true }))
-    expect(words).toContain('Titles with scores 3,212 of 3,400')
-    expect(words).toContain('Next fetch In 2 h')
-    expect(words).toContain('MDBList requests today 912 left')
+    expect(words).toContain('Titles with scores 3,212 of 3,400 · MDBList has none for 188')
+    expect(words).toContain('Next fetch In 2 h, 21 titles due again')
+    expect(words).toContain('MDBList requests today 912 of 1,000 left')
   })
 
   it('lists the chosen scores in order with their counts, the rest under Not shown, and previews the line', async () => {
@@ -143,7 +143,9 @@ describe('Settings › Ratings', () => {
   })
 
   it('says when MDBList’s day is used up or the key was refused', async () => {
-    expect(text(await page({ listsMdblistConfigured: true, ratingsEnabled: true }, { requestsLeft: 0, lastError: 'MDBList’s daily limit is used up' }))).toContain('Waiting for MDBList MDBList’s daily limit is used up Scores are fetched again after midnight UTC.')
-    expect(text(await page({ listsMdblistConfigured: true, listsMdblistKeyRefused: true, ratingsEnabled: true }))).toContain('Key refused MDBList refused the key')
+    expect(text(await page({ listsMdblistConfigured: true, ratingsEnabled: true }, { requestsLeft: 0, lastError: 'MDBList’s daily limit is used up; scores are fetched again after midnight UTC', lastErrorKind: 'limit' }))).toContain('Waiting for MDBList MDBList’s daily limit is used up Scores are fetched again after midnight UTC.')
+    const refused = await page({ listsMdblistConfigured: true, listsMdblistKeyRefused: true, ratingsEnabled: true })
+    expect(text(refused)).toContain('Key refused MDBList refused the key')
+    expect(text(refused)).toContain('Replace the key to carry on. Replace key')
   })
 })

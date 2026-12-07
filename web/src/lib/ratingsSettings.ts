@@ -15,24 +15,24 @@ type Source = components['schemas']['RatingSource']
 
 /**
  * Where review scores stand: no key yet, the key refused, fetching off, out
- * of MDBList's requests for the day, the last fetch failed, titles due now,
- * or on with nothing due.
+ * of MDBList's requests for the day, the last fetch failed, titles being
+ * fetched now, or on with nothing due. The server says which: the key's
+ * state in Settings, and the fetch's in the overview.
  */
 export type RatingsState = 'nokey' | 'refused' | 'off' | 'limit' | 'failed' | 'fetching' | 'on'
 
 export function ratingsState(
   s: Pick<Settings, 'listsMdblistConfigured' | 'listsMdblistKeyRefused' | 'ratingsEnabled'>,
-  o: Pick<Overview, 'nextFetchAt' | 'requestsLeft' | 'lastError'> | undefined,
-  now: number,
+  o: Pick<Overview, 'fetching' | 'lastError' | 'lastErrorKind'> | undefined,
 ): RatingsState {
   const key = mdblistKeyState(s)
   if (key === 'none') return 'nokey'
-  if (key === 'refused') return 'refused'
+  if (key === 'refused' || o?.lastErrorKind === 'refused') return 'refused'
   if (!s.ratingsEnabled) return 'off'
   if (!o) return 'on'
-  if (o.requestsLeft === 0) return 'limit'
+  if (o.lastErrorKind === 'limit') return 'limit'
   if (o.lastError) return 'failed'
-  if (o.nextFetchAt && Date.parse(o.nextFetchAt) <= now) return 'fetching'
+  if (o.fetching) return 'fetching'
   return 'on'
 }
 
@@ -47,15 +47,30 @@ export const RATINGS_PILL: Record<RatingsState, { tone: 'ok' | 'warn' | 'err' | 
   on: { tone: 'ok', label: 'On' },
 }
 
-/** The message at the top of the page when fetching has stopped, and why. */
+/**
+ * The server's reason for a stop, as it words it, in two: what happened and
+ * what it does next ("MDBList's daily limit is used up; scores are fetched
+ * again after midnight UTC").
+ */
+export function stopReason(lastError?: string): { head: string; rest: string } {
+  const t = (lastError ?? '').trim().replace(/\.$/, '')
+  const cut = t.indexOf('; ')
+  return cut < 0 ? { head: t, rest: '' } : { head: t.slice(0, cut), rest: t.slice(cut + 2) }
+}
+
+const KEPT = 'Titles keep the scores they have'
+
+/** The message at the top of the page when fetching has stopped: what happened, in the server's words, and what comes next. */
 export function ratingsBanner(state: RatingsState, lastError?: string): { tone: 'warn' | 'err'; title: string; body: string } | null {
+  const { head, rest } = stopReason(lastError)
+  const next = rest ? `${sentence(rest)} ` : ''
   switch (state) {
     case 'limit':
-      return { tone: 'warn', title: 'MDBList’s daily limit is used up', body: 'Scores are fetched again after midnight UTC. Titles keep the scores they have; lists still refresh, from the requests set aside for them.' }
+      return { tone: 'warn', title: head || 'Waiting for MDBList', body: `${next}${KEPT}; lists still refresh, from the requests set aside for them.` }
     case 'refused':
-      return { tone: 'err', title: 'MDBList refused the key', body: 'It said the key isn’t valid any more. Titles keep the scores they have, and nothing is fetched until MDBList accepts a key. Replace the key to carry on.' }
+      return { tone: 'err', title: head || 'MDBList refused the key', body: `${KEPT}, and nothing is fetched until MDBList accepts a key. Replace the key to carry on.` }
     case 'failed':
-      return { tone: 'warn', title: 'The last fetch didn’t work', body: `${sentence(lastError ?? 'MDBList didn’t answer')} Titles keep the scores they have.` }
+      return { tone: 'warn', title: 'The last fetch didn’t work', body: `${head ? `${sentence(head)} ` : ''}${next}${KEPT}.` }
     default:
       return null
   }
@@ -74,35 +89,43 @@ export function inWords(iso: string, now: number): string {
 
 const capital = (t: string) => (t ? t[0].toUpperCase() + t.slice(1) : t)
 const count = (n: number) => n.toLocaleString('en-US')
+const titleCount = (n: number) => `${count(n)} ${n === 1 ? 'title' : 'titles'}`
 
-/** The lines under the switch while scores are fetched: titles with scores, the last and next fetch, and MDBList's requests left. */
+/**
+ * The lines under the switch while scores are fetched: titles with scores
+ * and those MDBList has none for, the last fetch that worked and how many
+ * titles it fetched, why fetching stopped since (in the server's words),
+ * the next fetch and how many titles it is for, and MDBList's requests left
+ * of the day's. The overview has no time for a failure, so none is given.
+ */
 export function ratingsStatus(state: RatingsState, o: Overview, now: number): { label: string; value: string; tone?: 'warn' | 'err' }[] {
   const fetching = state === 'fetching'
-  const ago = o.lastFetchAt ? relativeTime(o.lastFetchAt, now) : ''
+  const stopped = state === 'limit' || state === 'refused' || state === 'failed'
   const last =
-    !o.lastFetchAt ? { value: 'Not yet' }
-    : state === 'limit' ? { value: `Stopped ${ago}: MDBList’s daily limit is used up`, tone: 'warn' as const }
-    : state === 'refused' ? { value: `Failed ${ago}: MDBList refused the key`, tone: 'err' as const }
-    : state === 'failed' ? { value: `Failed ${ago}`, tone: 'err' as const }
-    : { value: fetching && now - Date.parse(o.lastFetchAt) < 120_000 ? 'Now' : capital(ago) }
+    !o.lastFetchAt ? 'Not yet'
+    : fetching && now - Date.parse(o.lastFetchAt) < 120_000 ? 'Now'
+    : `${capital(relativeTime(o.lastFetchAt, now))}${o.lastFetchTitles ? `, ${titleCount(o.lastFetchTitles)}` : ''}`
+  const why = stopReason(o.lastError).head || (state === 'refused' ? 'MDBList refused the key' : '')
   const next =
     state === 'refused' ? 'Once MDBList accepts a key'
-    : state === 'limit' ? 'After midnight UTC'
     : fetching ? 'Carries on until every title has been asked for'
-    : o.nextFetchAt ? inWords(o.nextFetchAt, now)
+    : o.nextFetchAt ? `${inWords(o.nextFetchAt, now)}${o.nextFetchTitles ? `, ${titleCount(o.nextFetchTitles)} due again` : ''}`
     : '—'
+  const missing = !fetching && o.titlesMissing ? ` · MDBList has none for ${count(o.titlesMissing)}` : ''
+  const left = state === 'refused' || o.requestsLeft == null ? '—' : `${count(o.requestsLeft)}${o.requestsPerDay ? ` of ${count(o.requestsPerDay)}` : ''} left`
   return [
-    { label: 'Titles with scores', value: `${count(o.titlesWithScores)} of ${count(o.titles)}${fetching ? ' so far' : ''}` },
-    { label: 'Last fetch', ...last },
+    { label: 'Titles with scores', value: `${count(o.titlesWithScores)} of ${count(o.titles)}${fetching ? ' so far' : missing}` },
+    { label: 'Last fetch', value: last },
+    ...(stopped && why ? [{ label: 'Stopped', value: why, tone: state === 'refused' ? ('err' as const) : ('warn' as const) }] : []),
     { label: 'Next fetch', value: next },
-    { label: 'MDBList requests today', value: state !== 'refused' && o.requestsLeft != null ? `${count(o.requestsLeft)} left` : '—' },
+    { label: 'MDBList requests today', value: left },
   ]
 }
 
 /** How many titles have a source's score: "2,984 titles", "1,074 titles so far", or "Not fetched yet". */
 export function coverageWords(titles: number, fetching: boolean): string {
   if (titles <= 0) return 'Not fetched yet'
-  return `${count(titles)} ${titles === 1 ? 'title' : 'titles'}${fetching ? ' so far' : ''}`
+  return `${titleCount(titles)}${fetching ? ' so far' : ''}`
 }
 
 /** What a source scores that its name doesn't say. */

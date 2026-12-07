@@ -1,7 +1,7 @@
-// Package mdblisttest is a fake MDBList API for tests: lists a test adds,
-// answered as MDBList answers them, with the key checked and every request
-// counted. Point lists.NewMDBList at its URL with Key. Titles and IDs in
-// tests are fictional.
+// Package mdblisttest is a fake MDBList API for tests: lists and titles'
+// scores a test adds, answered as MDBList answers them, with the key
+// checked, a day's quota counted down and every request counted. Point
+// mdblist.New at its URL with Key. Titles and IDs in tests are fictional.
 package mdblisttest
 
 import (
@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Key is the API key the fake accepts unless SetKey changes it.
@@ -41,21 +43,36 @@ type List struct {
 	Refuse int
 }
 
+// Rating is one source's score in a title's reply. A nil Value is sent
+// as null, as MDBList sends a source it has no score from.
+type Rating struct {
+	Source string
+	Value  *float64
+	Score  int
+	Votes  int
+	URL    string
+}
+
 // Server is a fake MDBList.
 type Server struct {
 	*httptest.Server
 	mu       sync.Mutex
 	key      string
 	lists    []List
-	status   int // answer every request with this status when set
+	titles   map[string]map[int][]Rating // movie or show, then TMDB ID
+	status   int                         // answer every request with this status when set
+	limit    int                         // the day's requests; 0 sends no quota
+	used     int
+	reset    time.Time
 	requests map[string]int
+	batches  map[string][][]int64
 	total    int
 }
 
-// New starts a fake with no lists.
+// New starts a fake with no lists, no titles and no quota.
 func New(t testing.TB) *Server {
 	t.Helper()
-	s := &Server{key: Key, requests: map[string]int{}}
+	s := &Server{key: Key, titles: map[string]map[int][]Rating{"movie": {}, "show": {}}, requests: map[string]int{}, batches: map[string][][]int64{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
@@ -81,8 +98,33 @@ func (s *Server) Add(l List) {
 	s.lists = append(s.lists, l)
 }
 
-// Fail answers every request with status (429 with a Retry-After of an
-// hour) until Fail(0).
+// Title sets a title's scores; kind is movie or show. A title with none
+// is still answered, with an empty ratings list.
+func (s *Server) Title(kind string, tmdbID int, ratings ...Rating) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.titles[kind][tmdbID] = ratings
+}
+
+// Forget makes the fake not have a title, as for one MDBList lacks.
+func (s *Server) Forget(kind string, tmdbID int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.titles[kind], tmdbID)
+}
+
+// Quota gives the account limit requests a day, counted from none used,
+// until reset, when the count starts again. Each reply then carries
+// X-RateLimit-Remaining and X-RateLimit-Reset, and a request past the
+// limit gets 429 "Daily API limit exceeded!".
+func (s *Server) Quota(limit int, reset time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.limit, s.used, s.reset = limit, 0, reset
+}
+
+// Fail answers every request with status until Fail(0). 429 is the
+// day's limit, with a Retry-After of an hour; 503 is a busy MDBList.
 func (s *Server) Fail(status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -103,11 +145,27 @@ func (s *Server) Total() int {
 	return s.total
 }
 
+// Batches are the TMDB IDs each score lookup of kind sent, in order.
+func (s *Server) Batches(kind string) [][]int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.batches[kind])
+}
+
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests[r.URL.Path]++
 	s.total++
 	key, status, all := s.key, s.status, append([]List(nil), s.lists...)
+	over := false
+	if s.limit > 0 {
+		s.used++
+		over = s.used > s.limit
+		w.Header().Set("X-RateLimit-Limit", strconv.Itoa(s.limit))
+		w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(max(0, s.limit-s.used)))
+		w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(s.reset.Unix(), 10))
+	}
+	limit, used := s.limit, s.used
 	s.mu.Unlock()
 	reply := func(code int, v any) {
 		w.Header().Set("Content-Type", "application/json")
@@ -123,6 +181,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		reply(status, map[string]string{"error": http.StatusText(status)})
 		return
 	}
+	if over {
+		reply(http.StatusTooManyRequests, map[string]string{"error": "Daily API limit exceeded!"})
+		return
+	}
 	path := strings.Trim(r.URL.Path, "/")
 	if r.URL.Query().Get("apikey") != key {
 		// MDBList answers an unknown key with 403 on /user and 401 on lists.
@@ -134,7 +196,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "user" {
-		reply(http.StatusOK, map[string]any{"user_id": 3, "username": "tester", "api_requests": 1000, "api_requests_count": s.Total()})
+		if limit == 0 {
+			limit = 1000
+		}
+		reply(http.StatusOK, map[string]any{"user_id": 3, "username": "tester", "api_requests": limit, "api_requests_count": used})
+		return
+	}
+	if kind, ok := strings.CutPrefix(path, "tmdb/"); ok && r.Method == http.MethodPost {
+		s.scores(w, r, kind, reply)
 		return
 	}
 	parts := strings.Split(path, "/")
@@ -165,13 +234,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		reply(http.StatusOK, []any{map[string]any{"id": found.ID, "user_name": found.User, "slug": found.Slug, "name": found.Name, "mediatype": "movie", "items": len(found.Items)}})
 		return
 	}
-	limit, err := strconv.Atoi(r.URL.Query().Get("limit"))
-	if err != nil || limit <= 0 {
-		limit = 1000
+	n, err := strconv.Atoi(r.URL.Query().Get("limit"))
+	if err != nil || n <= 0 {
+		n = 1000
 	}
 	movies, shows := []any{}, []any{}
 	for i, it := range found.Items {
-		if i == limit {
+		if i == n {
 			break
 		}
 		v := map[string]any{"id": it.TMDB, "rank": i + 1, "title": it.Title, "release_year": it.Year, "mediatype": it.MediaType,
@@ -192,4 +261,37 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(http.StatusOK, map[string]any{"movies": movies, "shows": shows})
+}
+
+// scores answers POST /tmdb/{movie,show}/ with {"ids": [...]}: a list of
+// the titles it has, each with its ids and ratings, as Kometa reads them.
+func (s *Server) scores(w http.ResponseWriter, r *http.Request, kind string, reply func(int, any)) {
+	var in struct {
+		IDs []int64 `json:"ids"`
+	}
+	if (kind != "movie" && kind != "show") || json.NewDecoder(r.Body).Decode(&in) != nil {
+		reply(http.StatusBadRequest, map[string]string{"error": "Bad request"})
+		return
+	}
+	s.mu.Lock()
+	s.batches[kind] = append(s.batches[kind], in.IDs)
+	out := []any{}
+	for _, id := range in.IDs {
+		ratings, ok := s.titles[kind][int(id)]
+		if !ok {
+			continue
+		}
+		rs := []any{}
+		for _, rt := range ratings {
+			var v any
+			if rt.Value != nil {
+				v = *rt.Value
+			}
+			rs = append(rs, map[string]any{"source": rt.Source, "value": v, "score": rt.Score, "votes": rt.Votes, "url": rt.URL})
+		}
+		out = append(out, map[string]any{"title": fmt.Sprintf("Title %d", id), "type": kind,
+			"ids": map[string]any{"tmdb": id, "imdb": fmt.Sprintf("tt%07d", id)}, "ratings": rs, "score": 70, "score_average": 70})
+	}
+	s.mu.Unlock()
+	reply(http.StatusOK, out)
 }

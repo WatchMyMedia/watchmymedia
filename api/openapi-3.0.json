@@ -13051,8 +13051,22 @@
       "RatingsOverview": {
         "additionalProperties": false,
         "properties": {
+          "fetching": {
+            "description": "Scores are being fetched now: a fetch is running, or titles are left and the next fetch follows within minutes. False while ratings are off and while a limit or an error holds fetching back.",
+            "type": "boolean"
+          },
           "lastError": {
             "description": "Why the last fetch failed, in words for the admin. Absent after a fetch that worked.",
+            "type": "string"
+          },
+          "lastErrorKind": {
+            "description": "What lastError was, for the next step to offer: refused (MDBList refused the key), limit (the day's requests are used up or down to those kept for lists, or MDBList asked for fewer for a while), unreachable (MDBList couldn't be reached or answered with an error) or other. Absent with lastError.",
+            "enum": [
+              "refused",
+              "limit",
+              "unreachable",
+              "other"
+            ],
             "type": "string"
           },
           "lastFetchAt": {
@@ -13060,13 +13074,28 @@
             "format": "date-time",
             "type": "string"
           },
+          "lastFetchTitles": {
+            "description": "Titles the last fetch brought scores for. Absent before the first.",
+            "format": "int64",
+            "type": "integer"
+          },
           "nextFetchAt": {
             "description": "When the next titles are due. Absent while ratings are off or no MDBList key is stored.",
             "format": "date-time",
             "type": "string"
           },
+          "nextFetchTitles": {
+            "description": "Titles due at nextFetchAt: those never fetched and those due by then. Absent with nextFetchAt.",
+            "format": "int64",
+            "type": "integer"
+          },
           "requestsLeft": {
             "description": "MDBList requests left today on the key's account, as MDBList last said. Lists and scores share them.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "requestsPerDay": {
+            "description": "MDBList requests a day on the key's account, as MDBList last said. Absent until MDBList has said.",
             "format": "int64",
             "type": "integer"
           },
@@ -13082,6 +13111,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "titlesMissing": {
+            "description": "Titles in the libraries MDBList has no entry for; each is asked about again after 30 days.",
+            "format": "int64",
+            "type": "integer"
+          },
           "titlesWithScores": {
             "description": "Of those, the titles with at least one stored score.",
             "format": "int64",
@@ -13091,7 +13125,9 @@
         "required": [
           "sources",
           "titles",
-          "titlesWithScores"
+          "titlesWithScores",
+          "fetching",
+          "titlesMissing"
         ],
         "type": "object"
       },
