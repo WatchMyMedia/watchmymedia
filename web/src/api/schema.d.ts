@@ -8311,6 +8311,11 @@ export interface components {
             /** @description Available and on: marks made here are sent. */
             sending: boolean;
             /**
+             * @description As PlexSendingPerson's, as of the last try: on_hold, the Plex connection needs an admin to reconnect it; needs_pin, their Home profile has a PIN now; access_refused, Plex refused their access; retrying, Plex couldn't be reached. Linked to several Plex servers, the one that needs most doing.
+             * @enum {string}
+             */
+            status: "ready" | "on_hold" | "needs_pin" | "access_refused" | "retrying";
+            /**
              * Format: int64
              * @description Marks queued and not sent yet.
              */

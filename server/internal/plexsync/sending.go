@@ -141,6 +141,7 @@ type MyPlexSending struct {
 	Available bool              `json:"available" doc:"Linked to a Plex person with the admin's switch on. Otherwise there is nothing to show."`
 	On        bool              `json:"on" doc:"The person's own switch: on unless they turned it off. Kept when they are unlinked and linked again."`
 	Sending   bool              `json:"sending" doc:"Available and on: marks made here are sent."`
+	Status    string            `json:"status" enum:"ready,on_hold,needs_pin,access_refused,retrying" doc:"As PlexSendingPerson's, as of the last try: on_hold, the Plex connection needs an admin to reconnect it; needs_pin, their Home profile has a PIN now; access_refused, Plex refused their access; retrying, Plex couldn't be reached. Linked to several Plex servers, the one that needs most doing."`
 	Waiting   int64             `json:"waiting" doc:"Marks queued and not sent yet."`
 	LastWeek  PlexSendCounts    `json:"lastWeek" doc:"What happened to their marks in the last 7 days."`
 	Recent    []PlexSendExample `json:"recent" nullable:"false" doc:"The last 7 days, latest first, at most 10."`
@@ -208,16 +209,7 @@ func (s *Service) Sending(ctx context.Context, id int64) (PlexSending, error) {
 		if err != nil {
 			return PlexSending{}, err
 		}
-		switch {
-		case sendHold(out.Status, c.Problem) != "" && p.Waiting > 0:
-			p.Status = "on_hold"
-		case holds[holdPIN]:
-			p.Status = "needs_pin"
-		case holds[holdRefused]:
-			p.Status = "access_refused"
-		case holds[holdReach]:
-			p.Status = "retrying"
-		}
+		p.Status = personStatus(out.Status, c.Problem, p.Waiting, holds)
 		total, err := s.q.GetPlexSendCounts(ctx, db.GetPlexSendCountsParams{ConnectionID: id, UserID: l.UserID})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return PlexSending{}, err
@@ -244,6 +236,26 @@ func (s *Service) Sending(ctx context.Context, id int64) (PlexSending, error) {
 	}
 	return out, nil
 }
+
+// personStatus is a person's sending status on a connection, from why
+// their waiting rows wait.
+func personStatus(connection, problem string, waiting int64, holds map[string]bool) string {
+	switch {
+	case sendHold(connection, problem) != "" && waiting > 0:
+		return "on_hold"
+	case holds[holdPIN]:
+		return "needs_pin"
+	case holds[holdRefused]:
+		return "access_refused"
+	case holds[holdReach]:
+		return "retrying"
+	}
+	return "ready"
+}
+
+// statusRank orders statuses by how much they need doing, for a person
+// sending to several Plex servers.
+var statusRank = map[string]int{"ready": 0, "retrying": 1, "on_hold": 2, "needs_pin": 3, "access_refused": 4}
 
 // personCounts adds one person's waiting rows and last week's outcomes on
 // a connection, and returns why the waiting ones are held.
@@ -433,18 +445,28 @@ func (s *Service) MySending(ctx context.Context, user int64) (MyPlexSending, err
 	if err != nil {
 		return MyPlexSending{}, err
 	}
-	out := MyPlexSending{On: off == 0, Recent: []PlexSendExample{}}
+	out := MyPlexSending{On: off == 0, Status: "ready", Recent: []PlexSendExample{}}
 	links, err := s.q.ListPlexUserSendLinks(ctx, user)
 	if err != nil {
 		return MyPlexSending{}, err
 	}
 	since := stamp(s.now().Add(-sendWindow))
 	for _, l := range links {
+		var waiting int64
+		holds, err := s.personCounts(ctx, l.ConnectionID, user, since, &waiting, &out.LastWeek)
+		if err != nil {
+			return MyPlexSending{}, err
+		}
+		out.Waiting += waiting
 		if l.SendWatched == 1 {
 			out.Available = true
-		}
-		if _, err := s.personCounts(ctx, l.ConnectionID, user, since, &out.Waiting, &out.LastWeek); err != nil {
-			return MyPlexSending{}, err
+			c, err := s.connection(ctx, l.ConnectionID)
+			if err != nil {
+				return MyPlexSending{}, err
+			}
+			if st := personStatus(s.connectionStatus(ctx, c), c.Problem, waiting, holds); statusRank[st] > statusRank[out.Status] {
+				out.Status = st
+			}
 		}
 		for _, outcome := range sendOutcomes {
 			ex, err := s.examples(ctx, l.ConnectionID, user, outcome, since, 10)

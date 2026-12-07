@@ -455,6 +455,9 @@ func TestPlexDownForADayThenBack(t *testing.T) {
 	if p := s.person(s.admin); p.Status != "retrying" || p.Waiting != 1 {
 		t.Fatalf("person %+v", p)
 	}
+	if got, err := s.svc.MySending(t.Context(), s.admin); err != nil || got.Status != "retrying" {
+		t.Fatalf("mine %+v, %v", got, err)
+	}
 	s.f.Set(func(f *plextest.Fake) { f.Down = 0 })
 	s.sendAt(31 * time.Hour)
 	s.wantRows(s.admin, sendRow{s.ids["beacon"], "done", OutcomeSent, "1:101"})
@@ -757,5 +760,55 @@ func TestSendingIsPaced(t *testing.T) {
 		if gap := at[i].Sub(at[i-1]); gap < 75*time.Millisecond {
 			t.Fatalf("marks %s apart", gap)
 		}
+	}
+}
+
+// Each person sees why their marks wait: a connection that needs an admin,
+// a profile with a PIN, access Plex refused, or Plex out of reach.
+func TestThePersonSeesWhyTheirMarksWait(t *testing.T) {
+	s := sendSetup(t)
+	mine := func(user int64) MyPlexSending {
+		t.Helper()
+		got, err := s.svc.MySending(t.Context(), user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := mine(s.viewer).Status; got != "ready" {
+		t.Fatalf("status %s before anything waits", got)
+	}
+	s.f.Set(func(f *plextest.Fake) {
+		f.HomeXML = strings.Replace(f.HomeXML, `<User id="706" title="Fictional Kid" username="" email="" restricted="1"/>`,
+			`<User id="706" title="Fictional Kid" username="" email="" protected="1" restricted="1"/>`, 1)
+		f.SharesXML = `<MediaContainer></MediaContainer>`
+	})
+	s.mark(s.viewer, watchstate.Movie, s.ids["beacon"])
+	s.mark(s.third, watchstate.Movie, s.ids["beacon"])
+	s.sendAt(3 * time.Minute)
+	if got := mine(s.viewer); got.Status != "access_refused" || got.Waiting != 1 {
+		t.Fatalf("viewer %+v", got)
+	}
+	if got := mine(s.third).Status; got != "needs_pin" {
+		t.Fatalf("third %s", got)
+	}
+	// The connection needing an admin to reconnect it holds everyone's.
+	if _, err := s.conn.ExecContext(t.Context(), `UPDATE plex_connections SET credential_ref = NULL WHERE id = ?`, s.c.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.mark(s.admin, watchstate.Movie, s.ids["copper"])
+	s.sendAt(10 * time.Minute)
+	if got := mine(s.admin).Status; got != "on_hold" {
+		t.Fatalf("admin %s", got)
+	}
+	if p := s.person(s.admin); p.Status != "on_hold" {
+		t.Fatalf("person %+v", p)
+	}
+	if got := mine(s.admin); got.Waiting != 1 || len(s.marks()) != 0 {
+		t.Fatalf("admin %+v after %d marks", got, len(s.marks()))
+	}
+	// Someone not linked has nothing to show.
+	if got := mine(s.who.UserID + 100); got.Available || got.Status != "ready" {
+		t.Fatalf("not linked %+v", got)
 	}
 }
