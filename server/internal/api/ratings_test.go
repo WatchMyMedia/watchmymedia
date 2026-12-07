@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/mdblist/mdblisttest"
 	"watchmymedia/server/internal/ratings"
 )
@@ -16,6 +17,7 @@ import (
 type ratingsEnv struct {
 	*listsEnv
 	job          *ratings.Service
+	bus          *events.Bus
 	movie, show  int64 // Lantern 0 and Harbour 0
 	plain, other int64 // Lantern 1, with no scores, and Harbour 1
 }
@@ -24,8 +26,9 @@ func newRatingsEnv(t *testing.T) *ratingsEnv {
 	t.Helper()
 	e := &ratingsEnv{}
 	e.listsEnv = newListsEnv(t, func(d *Deps) {
-		e.job = ratings.New(ratings.Options{Queries: d.Queries, MDBList: d.Lists.MDBList(), Changed: RatingsChangedPublisher(d.Bus)})
+		e.job = ratings.New(ratings.Options{Queries: d.Queries, MDBList: d.Lists.MDBList(), Changed: RatingsChangedPublisher(d.Bus), Fetched: RatingsFetchedPublisher(d.Bus)})
 		d.Ratings = e.job
+		e.bus = d.Bus
 	})
 	id := func(table string, tmdbID int) int64 {
 		var id int64
@@ -152,7 +155,7 @@ func TestRatingsWithoutKey(t *testing.T) {
 		t.Fatalf("rating sources: %d %s", res.StatusCode, res.Body)
 	}
 	if len(o.Sources) != len(ratings.All()) || o.Sources[0].Source != "tomatoes" || !o.Sources[0].Chosen || o.Sources[0].Label != "RT" ||
-		o.Sources[0].Example != "92%" || o.Titles != 8 || o.NextFetchAt != nil {
+		o.Sources[0].Example.Display != "92%" || o.Sources[0].Example.VotesText != "312 reviews" || o.Sources[0].Note != "" || o.Titles != 8 || o.NextFetchAt != nil {
 		t.Errorf("overview %+v", o)
 	}
 	if res := e.admin(http.MethodPost, fmt.Sprintf("/api/movies/%d/ratings/refresh", e.movie), "", nil); res.StatusCode != http.StatusConflict ||
@@ -173,7 +176,8 @@ func TestRatingsOnAndOff(t *testing.T) {
 	if m := e.moviePage(e.movie); m.Ratings != nil {
 		t.Errorf("ratings before any fetch: %+v", m.Ratings)
 	}
-	if _, err := e.conn.Exec(`UPDATE movies SET rating_votes = 1834 WHERE tmdb_id = 9001`); err != nil {
+	if _, err := e.conn.Exec(`UPDATE movies SET rating = 7.4, rating_votes = 1834 WHERE tmdb_id = 9001;
+		UPDATE movies SET rating = NULL, rating_votes = NULL WHERE tmdb_id = 9002`); err != nil {
 		t.Fatal(err)
 	}
 	e.fetch()
@@ -187,11 +191,13 @@ func TestRatingsOnAndOff(t *testing.T) {
 	if len(m.Ratings) > 0 && m.Ratings[0] != want {
 		t.Errorf("RT on the page %+v", m.Ratings[0])
 	}
-	if m.RatingVotes != 1834 {
-		t.Errorf("ratingVotes %d", m.RatingVotes)
+	tmdbWant := TitleRating{Source: "tmdb", Label: "TMDB", Name: "The Movie Database", Display: "7.4", Spoken: "The Movie Database, 7.4 out of 10",
+		Score: 74, Votes: 1834, VotesText: "1,834 votes"}
+	if m.TMDBRating == nil || *m.TMDBRating != tmdbWant {
+		t.Errorf("tmdbRating %+v", m.TMDBRating)
 	}
-	if p := e.moviePage(e.plain); p.Ratings != nil || p.RatingVotes != 0 {
-		t.Errorf("a title with no scores: %+v, %d", p.Ratings, p.RatingVotes)
+	if p := e.moviePage(e.plain); p.Ratings != nil || p.TMDBRating != nil {
+		t.Errorf("a title with no scores: %+v, %+v", p.Ratings, p.TMDBRating)
 	}
 	if got := labels(e.showPage(e.show).Ratings); !slices.Equal(got, []string{"RT Audience 88%"}) {
 		t.Errorf("show page %v", got)
@@ -234,8 +240,8 @@ func TestRatingsOnAndOff(t *testing.T) {
 	if s, _ := e.settings(`{"ratingsEnabled":false}`); s.RatingsEnabled {
 		t.Error("still on")
 	}
-	if m := e.moviePage(e.movie); m.Ratings != nil || m.RatingVotes != 1834 {
-		t.Errorf("off: ratings %+v, votes %d (TMDB's votes stay)", m.Ratings, m.RatingVotes)
+	if m := e.moviePage(e.movie); m.Ratings != nil || m.TMDBRating == nil || *m.TMDBRating != tmdbWant {
+		t.Errorf("off: ratings %+v, TMDB's %+v (TMDB's stays)", m.Ratings, m.TMDBRating)
 	}
 	if l := e.leads(); len(l) != 0 {
 		t.Errorf("off: leads %v", l)
@@ -331,5 +337,61 @@ func TestRatingsOverview(t *testing.T) {
 		o.NextFetchAt == nil || o.NextFetchTitles < 1 {
 		t.Errorf("after a fetch: missing %d, last fetch %d, a day %d, fetching %v, kind %q, next %v for %d",
 			o.TitlesMissing, o.LastFetchTitles, o.RequestsPerDay, o.Fetching, o.LastErrorKind, o.NextFetchAt, o.NextFetchTitles)
+	}
+}
+
+// eventTypes are the types of the events published while do runs, in order.
+func (e *ratingsEnv) eventTypes(do func()) []string {
+	e.t.Helper()
+	ch, cancel := e.bus.Subscribe()
+	defer cancel()
+	do()
+	var out []string
+	for {
+		select {
+		case ev := <-ch:
+			out = append(out, ev.Type)
+		default:
+			return out
+		}
+	}
+}
+
+// TestRatingsEvents tells clients of new scores with ratings.changed, which
+// the jobs that read library.changed don't, and of every card's lead
+// changing (scores on or off, their order) with library.changed.
+func TestRatingsEvents(t *testing.T) {
+	e := newRatingsEnv(t)
+	got := e.eventTypes(func() { e.settings(fmt.Sprintf(`{"listsMdblistKey":%q,"ratingsEnabled":true}`, mdblisttest.Key)) })
+	if !slices.Contains(got, "library.changed") || slices.Contains(got, RatingsChangedEvent) {
+		t.Errorf("turning scores on published %v", got)
+	}
+	if got := e.eventTypes(e.fetch); !slices.Equal(got, []string{RatingsChangedEvent}) {
+		t.Errorf("a fetch published %v; want ratings.changed alone", got)
+	}
+	if got := e.eventTypes(e.fetch); len(got) != 0 {
+		t.Errorf("a fetch with nothing due published %v", got)
+	}
+	got = e.eventTypes(func() { e.settings(`{"ratingsSources":["imdb","tomatoes"]}`) })
+	if !slices.Contains(got, "library.changed") || slices.Contains(got, RatingsChangedEvent) {
+		t.Errorf("a new order published %v", got)
+	}
+}
+
+// TestRefreshWhilePaused answers Fetch again with the pause's sentence while
+// fetching waits out MDBList's daily limit, and queues nothing.
+func TestRefreshWhilePaused(t *testing.T) {
+	e := newRatingsEnv(t)
+	e.settings(fmt.Sprintf(`{"listsMdblistKey":%q,"ratingsEnabled":true}`, mdblisttest.Key))
+	e.mdb.Fail(http.StatusTooManyRequests)
+	e.fetch()
+	var o RatingsOverview
+	e.admin(http.MethodGet, "/api/rating-sources", "", &o)
+	if o.LastErrorKind != "limit" {
+		t.Fatalf("after a 429: %q (%s)", o.LastError, o.LastErrorKind)
+	}
+	res := e.admin(http.MethodPost, fmt.Sprintf("/api/movies/%d/ratings/refresh", e.movie), "", nil)
+	if res.StatusCode != http.StatusConflict || !strings.Contains(string(res.Body), o.LastError+".") {
+		t.Errorf("Fetch again while paused: %d %s; want 409 %q", res.StatusCode, res.Body, o.LastError+".")
 	}
 }

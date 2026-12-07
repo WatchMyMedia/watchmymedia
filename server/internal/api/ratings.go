@@ -31,12 +31,13 @@ type TitleRating struct {
 
 // RatingSource is one source on Settings › Server › Ratings.
 type RatingSource struct {
-	Source  string `json:"source" example:"tomatoes"`
-	Label   string `json:"label" example:"RT"`
-	Name    string `json:"name" example:"Rotten Tomatoes"`
-	Example string `json:"example" example:"92%" doc:"A score in the source's scale, for the page's preview of a movie's line."`
-	Chosen  bool   `json:"chosen" doc:"Shown on movie and show pages (Settings.ratingsSources)."`
-	Titles  int64  `json:"titles" doc:"Movies and shows in the libraries with a score from this source."`
+	Source  string      `json:"source" example:"tomatoes"`
+	Label   string      `json:"label" example:"RT"`
+	Name    string      `json:"name" example:"Rotten Tomatoes"`
+	Example TitleRating `json:"example" doc:"A score in the source's scale worded in full, as a title's page would have it, for the page's preview of a movie's line."`
+	Note    string      `json:"note,omitempty" required:"false" example:"films only" doc:"What the source scores, when it doesn't score everything: films only for Letterboxd. Absent otherwise."`
+	Chosen  bool        `json:"chosen" doc:"Shown on movie and show pages (Settings.ratingsSources)."`
+	Titles  int64       `json:"titles" doc:"Movies and shows in the libraries with a score from this source."`
 }
 
 // RatingsOverview is what Settings › Server › Ratings shows about the
@@ -90,7 +91,9 @@ func registerRatings(h huma.API, deps Deps) {
 			out.Body.NextFetchTitles = o.NextFetchTitles
 		}
 		for _, src := range o.Sources {
-			out.Body.Sources = append(out.Body.Sources, RatingSource{Source: src.Source, Label: src.Label, Name: src.Name, Example: src.Example, Chosen: src.Chosen, Titles: src.Titles})
+			ex := src.Example
+			out.Body.Sources = append(out.Body.Sources, RatingSource{Source: ex.Source, Label: ex.Label, Name: ex.Name, Example: titleRating(ex),
+				Note: src.Note, Chosen: src.Chosen, Titles: src.Titles})
 		}
 		return out, nil
 	})
@@ -98,7 +101,7 @@ func registerRatings(h huma.API, deps Deps) {
 		huma.Register(h, huma.Operation{
 			OperationID: id, Method: http.MethodPost, Path: Prefix + path, DefaultStatus: http.StatusAccepted,
 			Summary:     "Fetch the " + kind + "'s review scores again, soon",
-			Description: "Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.",
+			Description: "Admin only. The scores arrive in the background, usually within a minute; read the page again for them. 409, with a sentence that says why and what to do, while ratings are off, while MDBList refuses the stored key, and while fetching waits out MDBList's daily limit, the requests kept for lists or an error. From API level 43.",
 			Tags:        []string{"settings"},
 		}, func(ctx context.Context, in *RefreshRatingsInput) (*struct{}, error) {
 			if _, err := requireAdmin(ctx); err != nil {
@@ -119,7 +122,11 @@ func registerRatings(h huma.API, deps Deps) {
 				}
 				tmdbID, released = sh.TmdbID, showReleased(sh)
 			}
-			switch err := deps.Ratings.Refresh(kind, tmdbID, released); {
+			err := deps.Ratings.Refresh(kind, tmdbID, released)
+			paused, isPaused := errors.AsType[*ratings.PausedError](err)
+			switch {
+			case isPaused:
+				return nil, huma.Error409Conflict(paused.Words + ".")
 			case errors.Is(err, ratings.ErrOff):
 				return nil, huma.Error409Conflict("Review scores are off. Turn them on in Settings › Server › Ratings.")
 			case errors.Is(err, ratings.ErrKeyRefused):
@@ -138,6 +145,16 @@ func registerRatings(h huma.API, deps Deps) {
 func titleRating(r ratings.Rating) TitleRating {
 	return TitleRating{Source: r.Source, Label: r.Label, Name: r.Name, Display: r.Display, Spoken: r.Spoken,
 		Score: r.Score, Votes: r.Votes, VotesText: r.VotesText, URL: r.URL}
+}
+
+// tmdbRating is TMDB's own score worded as the review scores are, or nil
+// while the title has none.
+func tmdbRating(rating *float64, votes *int64) *TitleRating {
+	r, ok := ratings.TMDB(deref(rating), deref(votes))
+	if !ok {
+		return nil
+	}
+	return new(titleRating(r))
 }
 
 // leadRating is a card's lead score from the two columns its query reads,
@@ -175,12 +192,31 @@ func showReleased(s db.Show) string {
 }
 
 // RatingsChangedPublisher tells every client to read its screens again
-// when what cards show changed: scores turned on or off, their order, or
-// new scores fetched.
+// when every card's lead changed: scores turned on or off, or their order.
 func RatingsChangedPublisher(bus *events.Bus) func() {
 	return func() {
 		if bus != nil {
 			bus.Publish(events.Event{Type: "library.changed", Data: scanner.LibraryChanged{}})
+		}
+	}
+}
+
+// RatingsChangedEvent is published when a background fetch stored new
+// review scores (API level 43). Clients showing scores, a title's page and
+// cards' leads, read them again; the rest of the library is unchanged, so
+// it isn't library.changed, which every client and job reads as a reason
+// to read everything again.
+const RatingsChangedEvent = "ratings.changed"
+
+// RatingsChanged is ratings.changed's data: none.
+type RatingsChanged struct{}
+
+// RatingsFetchedPublisher tells every client that a fetch stored new
+// review scores.
+func RatingsFetchedPublisher(bus *events.Bus) func() {
+	return func() {
+		if bus != nil {
+			bus.Publish(events.Event{Type: RatingsChangedEvent, Data: RatingsChanged{}})
 		}
 	}
 }

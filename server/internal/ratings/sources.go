@@ -58,8 +58,13 @@ type source struct {
 	votes [2]string
 	// host is the site its pages are on; links elsewhere are dropped.
 	host string
-	// example is a score in its scale, for Settings' preview.
-	example float64
+	// example is a score in its scale, and exampleVotes the reviews or
+	// votes it is from, for Settings' preview.
+	example      float64
+	exampleVotes int64
+	// note is what Settings says about what the source scores, when it
+	// doesn't score everything: Letterboxd scores films only.
+	note string
 }
 
 var (
@@ -73,16 +78,16 @@ var (
 // it has a row here. Rotten Tomatoes is RT in words (no logo, no
 // Tomatometer); every other source is labelled by its own name.
 var sources = []source{
-	{name: "tomatoes", label: "RT", full: "Rotten Tomatoes", top: 100, percent: true, votes: reviews, host: "rottentomatoes.com", example: 92},
-	{name: "popcorn", label: "RT Audience", full: "Rotten Tomatoes Audience", spoken: "Rotten Tomatoes audience", top: 100, percent: true, votes: ratings, host: "rottentomatoes.com", example: 88},
-	{name: "imdb", label: "IMDb", full: "IMDb", top: 10, decimals: 1, votes: votes, host: "imdb.com", example: 7.8},
-	{name: "metacritic", label: "Metacritic", full: "Metacritic", top: 100, votes: reviews, host: "metacritic.com", example: 73},
-	{name: "metacriticuser", label: "Metacritic Users", full: "Metacritic Users", spoken: "Metacritic users", top: 10, decimals: 1, votes: ratings, host: "metacritic.com", example: 8.1},
-	{name: "letterboxd", label: "Letterboxd", full: "Letterboxd", top: 5, decimals: 1, votes: ratings, host: "letterboxd.com", example: 4.1},
-	{name: "trakt", label: "Trakt", full: "Trakt", top: 100, percent: true, votes: votes, host: "trakt.tv", example: 81},
-	{name: "tmdb", label: "TMDB", full: "TMDB", top: 10, decimals: 1, votes: votes, host: "themoviedb.org", example: 7.8},
+	{name: "tomatoes", label: "RT", full: "Rotten Tomatoes", top: 100, percent: true, votes: reviews, host: "rottentomatoes.com", example: 92, exampleVotes: 312},
+	{name: "popcorn", label: "RT Audience", full: "Rotten Tomatoes Audience", spoken: "Rotten Tomatoes audience", top: 100, percent: true, votes: ratings, host: "rottentomatoes.com", example: 88, exampleVotes: 5214},
+	{name: "imdb", label: "IMDb", full: "IMDb", top: 10, decimals: 1, votes: votes, host: "imdb.com", example: 7.8, exampleVotes: 184210},
+	{name: "metacritic", label: "Metacritic", full: "Metacritic", top: 100, votes: reviews, host: "metacritic.com", example: 73, exampleVotes: 52},
+	{name: "metacriticuser", label: "Metacritic Users", full: "Metacritic Users", spoken: "Metacritic users", top: 10, decimals: 1, votes: ratings, host: "metacritic.com", example: 8.1, exampleVotes: 1204},
+	{name: "letterboxd", label: "Letterboxd", full: "Letterboxd", top: 5, decimals: 1, votes: ratings, host: "letterboxd.com", example: 4.1, exampleVotes: 90512, note: "films only"},
+	{name: "trakt", label: "Trakt", full: "Trakt", top: 100, percent: true, votes: votes, host: "trakt.tv", example: 81, exampleVotes: 12840},
+	{name: "tmdb", label: "TMDB", full: "The Movie Database", top: 10, decimals: 1, votes: votes, host: "themoviedb.org", example: 7.8, exampleVotes: 1834},
 	{name: "rogerebert", label: "Roger Ebert", full: "Roger Ebert", top: 4, decimals: 1, outOf: true, host: "rogerebert.com", example: 3.5},
-	{name: "myanimelist", label: "MyAnimeList", full: "MyAnimeList", top: 10, decimals: 1, votes: ratings, host: "myanimelist.net", example: 8.6},
+	{name: "myanimelist", label: "MyAnimeList", full: "MyAnimeList", top: 10, decimals: 1, votes: ratings, host: "myanimelist.net", example: 8.6, exampleVotes: 312455},
 }
 
 // DefaultSources are shown until an admin picks others: Letterboxd and the
@@ -116,13 +121,24 @@ func All() []string {
 	return out
 }
 
-// Describe is name's label, full name and an example score, for Settings.
-func Describe(name string) (label, full, example string, ok bool) {
+// Example is a score of name's worded in full, for Settings' preview, and
+// what the source scores when it doesn't score everything ("films only").
+func Example(name string) (example Rating, note string, ok bool) {
 	s, ok := find(name)
 	if !ok {
-		return "", "", "", false
+		return Rating{}, "", false
 	}
-	return s.label, s.full, s.display(s.example), true
+	example, _ = Format(name, s.example, s.exampleVotes, "")
+	return example, s.note, true
+}
+
+// TMDB is TMDB's own score and vote count worded as the others are; false
+// without a score.
+func TMDB(rating float64, votes int64) (Rating, bool) {
+	if rating <= 0 {
+		return Rating{}, false
+	}
+	return Format("tmdb", rating, votes, "")
 }
 
 // Validate checks an admin's choice of sources: known ones, each once, at

@@ -447,7 +447,8 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case e := <-changes:
 			switch e.Type {
-			case "library.changed", "match.finished", "scan.finished":
+			// ratings.changed: new review scores change cards' leads.
+			case "library.changed", "match.finished", "scan.finished", "ratings.changed":
 				s.libGen.Add(1)
 			}
 			continue

@@ -49,8 +49,9 @@ review scores are off.
 **When scores are fetched.** Every title once, newest first, then again every 2 days in its
 first 60 days, weekly in its first year and monthly after. A title MDBList doesn't have is
 asked about again after 30 days. Opening the page of a title not yet fetched fetches it
-within about a minute, and an admin can fetch a title's scores again from its page. A
-source that stops scoring a title loses its score there at the next fetch. Turning scores
+within about a minute, and an admin can fetch a title's scores again from its page; while
+MDBList's limit, the requests kept for lists or an error holds fetching back, the page says
+so instead. A source that stops scoring a title loses its score there at the next fetch. Turning scores
 off keeps the ones stored, so turning them on again fetches nothing the server already
 has; scores of titles no library holds any more are deleted each week.
 

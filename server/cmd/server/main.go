@@ -269,7 +269,7 @@ func serve() error {
 	go func() { defer close(listsDone); listService.Run(ctx) }()
 	// Review scores come from MDBList while an admin has them on, and
 	// TMDB's own score is refreshed on the same schedule either way.
-	ratingJob := ratings.New(ratings.Options{Queries: queries, MDBList: mdbClient, TMDB: tmdbClient, Changed: api.RatingsChangedPublisher(bus), Log: log})
+	ratingJob := ratings.New(ratings.Options{Queries: queries, MDBList: mdbClient, TMDB: tmdbClient, Changed: api.RatingsChangedPublisher(bus), Fetched: api.RatingsFetchedPublisher(bus), Log: log})
 	if err := ratingJob.Load(ctx); err != nil {
 		log.Warn("review scores: could not read their settings", "err", err)
 	}

@@ -39,7 +39,7 @@ func TestFormat(t *testing.T) {
 		{source: "trakt", value: 81, votes: 950,
 			want: Rating{Source: "trakt", Label: "Trakt", Name: "Trakt", Display: "81%", Spoken: "Trakt, 81 percent", Score: 81, Votes: 950, VotesText: "950 votes"}},
 		{source: "tmdb", value: 7.84, votes: 22000, comment: "rounded to one decimal",
-			want: Rating{Source: "tmdb", Label: "TMDB", Name: "TMDB", Display: "7.8", Spoken: "TMDB, 7.8 out of 10", Score: 78, Votes: 22000, VotesText: "22,000 votes"}},
+			want: Rating{Source: "tmdb", Label: "TMDB", Name: "The Movie Database", Display: "7.8", Spoken: "The Movie Database, 7.8 out of 10", Score: 78, Votes: 22000, VotesText: "22,000 votes"}},
 		{source: "rogerebert", value: 3.5, votes: 1, link: "https://www.rogerebert.com/reviews/a-film", comment: "one critic: no votes",
 			want: Rating{Source: "rogerebert", Label: "Roger Ebert", Name: "Roger Ebert", Display: "3.5/4", Spoken: "Roger Ebert, 3.5 out of 4",
 				Score: 88, URL: "https://www.rogerebert.com/reviews/a-film"}},
@@ -56,18 +56,30 @@ func TestFormat(t *testing.T) {
 	if _, ok := Format("newsite", 5, 10, ""); ok {
 		t.Error("a source the server doesn't word was worded")
 	}
+	tmdbWant := Rating{Source: "tmdb", Label: "TMDB", Name: "The Movie Database", Display: "6.9", Spoken: "The Movie Database, 6.9 out of 10", Score: 69, Votes: 1834, VotesText: "1,834 votes"}
+	if got, ok := TMDB(6.94, 1834); !ok || got != tmdbWant {
+		t.Errorf("TMDB(6.94, 1834) = %+v, %v", got, ok)
+	}
+	if _, ok := TMDB(0, 3); ok {
+		t.Error("TMDB worded a title without a score")
+	}
 }
 
 // TestEverySourceWorded keeps the table whole: every source has a label,
-// a name, a scale and an example that reads back as itself.
+// a name, a scale and an example worded in full, with votes where the
+// source counts them.
 func TestEverySourceWorded(t *testing.T) {
 	for _, s := range sources {
 		if s.label == "" || s.full == "" || s.top <= 0 || s.host == "" || s.example <= 0 || s.example > s.top {
 			t.Errorf("%s is missing a part: %+v", s.name, s)
 		}
-		label, full, example, ok := Describe(s.name)
-		if !ok || label != s.label || full != s.full || example != s.display(s.example) {
-			t.Errorf("Describe(%s) = %q %q %q %v", s.name, label, full, example, ok)
+		if (s.exampleVotes > 0) != (s.votes[0] != "") {
+			t.Errorf("%s's example votes %d; it counts %q", s.name, s.exampleVotes, s.votes)
+		}
+		example, _, ok := Example(s.name)
+		if !ok || example.Label != s.label || example.Name != s.full || example.Display != s.display(s.example) || example.Spoken == "" ||
+			(example.VotesText == "") != (s.exampleVotes == 0) || example.URL != "" {
+			t.Errorf("Example(%s) = %+v, %v", s.name, example, ok)
 		}
 	}
 	for _, n := range DefaultSources {
@@ -75,8 +87,15 @@ func TestEverySourceWorded(t *testing.T) {
 			t.Errorf("default source %s isn't worded", n)
 		}
 	}
-	if label, _, example, _ := Describe("tomatoes"); label != "RT" || example != "92%" {
-		t.Errorf("RT's preview = %s %s", label, example)
+	want := Rating{Source: "tomatoes", Label: "RT", Name: "Rotten Tomatoes", Display: "92%", Spoken: "Rotten Tomatoes, 92 percent", Score: 92, Votes: 312, VotesText: "312 reviews"}
+	if example, note, _ := Example("tomatoes"); example != want || note != "" {
+		t.Errorf("RT's preview = %+v, note %q", example, note)
+	}
+	if _, note, _ := Example("letterboxd"); note != "films only" {
+		t.Errorf("Letterboxd's note %q", note)
+	}
+	if _, _, ok := Example("newsite"); ok {
+		t.Error("an example for a source the server doesn't word")
 	}
 	if !slices.Equal(All()[:4], DefaultSources) {
 		t.Errorf("Settings lists %v first; want the defaults", All()[:4])
