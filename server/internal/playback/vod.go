@@ -68,6 +68,9 @@ const (
 	vodAhead  = 90 * time.Second
 	vodResume = 45 * time.Second
 	vodWait   = 30 * time.Second
+	// vodStopWait is how long the storage watchdog waits for a run it
+	// paused to exit before it measures the session's folder.
+	vodStopWait = 2 * time.Second
 	// vodBudgetShare is the share of the per-session storage limit a VOD
 	// session's pieces may fill. The rest is room for the piece ffmpeg is
 	// writing, the init segments and the playlists, which the storage
@@ -231,6 +234,9 @@ type vodRun struct {
 	done    chan struct{}
 	// exitErr is ffmpeg's failure, set before done closes.
 	exitErr error
+	// stopped is set before done closes when the server stopped ffmpeg
+	// part way, so that its playlist may not list every piece it finished.
+	stopped bool
 	cmd     *ffexec.Cmd
 	// Keep final publication separate from mu: a seek waits for done while
 	// holding vodState.mu. Only the playlist reader and writer exit use this.
@@ -368,6 +374,9 @@ func (v *vodState) startRunLocked(k int) error {
 	if v.run != nil {
 		v.run.cancel()
 		<-v.run.done // do not overlap processes while seeking
+		// Nothing looks at its playlist once it is replaced, so what it
+		// finished after the last look would stay on disk.
+		v.dropUnlistedLocked(v.run)
 	}
 	if !v.m.reserveRun(v.s) {
 		return v.m.tooMany()
@@ -423,8 +432,11 @@ func (v *vodState) startRunLocked(k int) error {
 		}
 		if ctx.Err() != nil {
 			// A run stopped part way leaves the piece it was writing as a
-			// .tmp file, which no playlist lists: it would only take room.
+			// .tmp file, and perhaps its playlist's, which nothing reads:
+			// they would only take room.
+			r.stopped = true
 			tmps, _ := filepath.Glob(filepath.Join(v.s.Dir, fmt.Sprintf("r%d-*.m4s.tmp", r.n)))
+			tmps = append(tmps, filepath.Join(v.s.Dir, fmt.Sprintf("r%d.m3u8.tmp", r.n)))
 			for _, f := range tmps {
 				_ = os.Remove(f)
 			}
@@ -462,6 +474,12 @@ func (v *vodState) watch(r *vodRun) {
 // pieces within the byte budget now, rather than at the run's next look at
 // its playlist. A run that copies can write many pieces between two looks,
 // and the storage watchdog asks for this before it judges the folder.
+//
+// When the run is paused, by this look or an earlier one, catchUp waits up
+// to vodStopWait for ffmpeg to exit and looks once more. ffmpeg goes on
+// writing for a moment after it is told to stop, longer on a busy machine,
+// and the folder measured in that moment holds pieces that the run's last
+// look trims or deletes.
 func (v *vodState) catchUp() {
 	v.mu.Lock()
 	r := v.run
@@ -469,13 +487,23 @@ func (v *vodState) catchUp() {
 	if r == nil {
 		return
 	}
-	finished := false
+	finished := r.finished()
+	if !v.refreshRun(r, finished) || finished {
+		return
+	}
+	v.mu.Lock()
+	stopping := r.paused
+	v.mu.Unlock()
+	if !stopping {
+		return
+	}
+	t := time.NewTimer(vodStopWait)
+	defer t.Stop()
 	select {
 	case <-r.done:
-		finished = true
-	default:
+		v.refreshRun(r, true)
+	case <-t.C:
 	}
-	v.refreshRun(r, finished)
 }
 
 // refreshRun indexes what is new of run r, which must still be the
@@ -489,6 +517,9 @@ func (v *vodState) refreshRun(r *vodRun, finished bool) bool {
 	}
 	listed, init, failed := r.listed, r.init, r.err != nil
 	v.refreshLocked()
+	if finished && r.stopped {
+		v.dropUnlistedLocked(r)
+	}
 	if finished || r.listed != listed || r.init != init || (r.err != nil) != failed {
 		v.notifyLocked()
 	}
@@ -540,6 +571,24 @@ func (v *vodState) fitBudgetLocked(r *vodRun) {
 		r.cancel()
 		v.m.log.Info("playback run paused at the session's byte budget", "session", v.s.ID, "run", r.n, "reached_ms", r.reached/1000,
 			"requested_ms", v.head/1000, "bytes", v.bytes, "byte_budget", v.budget)
+	}
+}
+
+// dropUnlistedLocked deletes the pieces run r, which has ended, finished
+// but the session never indexed: ffmpeg was stopped between finishing a
+// piece and listing it, or the run was replaced before the session looked
+// at its playlist again. Nothing indexes them later, and until the session
+// ended they took room under its storage limit, more with every stop.
+// ffmpeg numbers a run's pieces from 0 in the order it lists them, so they
+// are the ones from r.listed on.
+func (v *vodState) dropUnlistedLocked(r *vodRun) {
+	prefix := fmt.Sprintf("r%d-", r.n)
+	files, _ := filepath.Glob(filepath.Join(v.s.Dir, prefix+"*.m4s"))
+	for _, f := range files {
+		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), prefix), ".m4s"))
+		if err == nil && n >= r.listed {
+			_ = os.Remove(f)
+		}
 	}
 }
 
@@ -752,13 +801,20 @@ func (v *vodState) refreshLocked() {
 	for _, e := range v.newEntriesLocked(r) {
 		path := filepath.Join(v.s.Dir, e.name)
 		p := &vodPiece{start: r.next, file: path, run: r}
-		if st, err := os.Stat(path); err == nil {
+		st, statErr := os.Stat(path)
+		if statErr == nil {
 			p.size = st.Size()
 		}
 		p.end = p.start + int64(math.Round(e.dur*1e6))
 		r.next = p.end
 		r.listed++
 		r.reached = max(r.reached, p.end)
+		if errors.Is(statErr, os.ErrNotExist) {
+			// Deleted as never listed (dropUnlistedLocked), when a look at
+			// the playlist failed: a later run makes it again.
+			r.trimmed = true
+			continue
+		}
 		i := sort.Search(len(v.pieces), func(i int) bool { return v.pieces[i].start >= p.start-tol })
 		if i < len(v.pieces) && v.pieces[i].start <= p.start+tol {
 			_ = os.Remove(path) // already have it from an earlier run

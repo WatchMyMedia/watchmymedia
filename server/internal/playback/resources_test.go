@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -191,10 +192,80 @@ func TestVODStaysWithinTheSessionByteLimit(t *testing.T) {
 		fetch(k)
 		m.checkResources()
 		if err := s.ResourceError(); err != nil {
-			t.Fatalf("segment %d: stopped for storage: %v", k, err)
+			t.Fatalf("segment %d: stopped for storage: %v (%d bytes on disk, limit %d)", k, err, dirBytes(t, s.Dir), limits.MaxSessionBytes)
 		}
 	}
 	settle("at the end")
+}
+
+// A run the server stops part way can leave pieces it finished but never
+// listed, and nothing indexes them later. Once the run has ended they are
+// deleted; the pieces it listed, its init segment and other runs' pieces
+// stay.
+func TestStoppedRunDropsUnlistedPieces(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, name := range []string{"r3-init.mp4", "r3-00000.m4s", "r3-00001.m4s", "r3-00002.m4s", "r3-00003.m4s", "r30-00004.m4s"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("piece"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := &vodRun{n: 3, listed: 2, init: &fmp4Init{}, done: make(chan struct{}), stopped: true}
+	close(r.done)
+	v := &vodState{m: &Manager{log: testLog}, s: &Session{Dir: dir}, run: r}
+	v.refreshRun(r, true)
+	var left []string
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if got, want := strings.Join(left, " "), "r3-00000.m4s r3-00001.m4s r3-init.mp4 r30-00004.m4s"; got != want {
+		t.Errorf("left %s, want %s", got, want)
+	}
+}
+
+// ffmpeg goes on writing for a moment after the server pauses its run, and
+// longer on a busy machine. catchUp, which the storage watchdog calls
+// before it measures a session again, waits for a paused run to end and
+// looks at it once more, so the watchdog does not count pieces that are
+// about to be trimmed or deleted. A run that is not paused is not waited
+// for.
+func TestCatchUpWaitsForAPausedRun(t *testing.T) {
+	t.Parallel()
+	t.Run("paused", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		late := filepath.Join(dir, "r1-00000.m4s") // finished after the pause, never listed
+		if err := os.WriteFile(late, []byte("piece"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r := &vodRun{n: 1, init: &fmp4Init{}, done: make(chan struct{}), paused: true, full: true, stopped: true}
+		v := &vodState{m: &Manager{log: testLog}, s: &Session{Dir: dir}, run: r}
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			close(r.done)
+		}()
+		v.catchUp()
+		if !r.finished() {
+			t.Fatal("catchUp returned before the run ended")
+		}
+		if _, err := os.Stat(late); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the piece the run never listed is still there: %v", err)
+		}
+	})
+	t.Run("running", func(t *testing.T) {
+		t.Parallel()
+		r := &vodRun{n: 1, init: &fmp4Init{}, done: make(chan struct{})}
+		v := &vodState{m: &Manager{log: testLog}, s: &Session{Dir: t.TempDir()}, run: r}
+		start := time.Now()
+		v.catchUp()
+		if d := time.Since(start); d >= vodStopWait/2 {
+			t.Errorf("catchUp waited %v for a run that is going on", d)
+		}
+	})
 }
 
 // Over the cache limit, the watchdog stops the largest sessions until the
