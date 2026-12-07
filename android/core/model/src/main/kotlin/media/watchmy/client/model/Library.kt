@@ -76,6 +76,22 @@ data class BrowseItem(
     val sortTitle: String? = null,
     /** Which servers the title is on, when the device is signed in to several ([Where]). */
     val where: Where = Where.Here,
+    /** The first of the review scores the server's admin chose that the title has, shown in place of [rating] where one score shows; null while the server sends none, as before API level 43. */
+    val leadRating: ReviewScore? = null,
+)
+
+/**
+ * One review site's score as the server words it (API level 43): [label]
+ * "RT" and [display] "92%" as they are drawn, [spoken] "Rotten Tomatoes,
+ * 92 percent" as TalkBack reads it. The app draws what it is sent, so a
+ * source it has never heard of needs no change here.
+ */
+data class ReviewScore(
+    /** MDBList's name for the source ("tomatoes", "imdb"), which tells scores apart. */
+    val source: String,
+    val label: String,
+    val display: String,
+    val spoken: String,
 )
 
 /**
@@ -351,6 +367,8 @@ data class ShowDetail(
     val following: Boolean? = null,
     /** The person's watchlists that hold the show; null from a server below [WATCHLISTS_API_LEVEL], where the page has no Watchlist button. */
     val watchlists: List<Long>? = null,
+    /** The review scores the server's admin chose that the show has, in their order; empty while it sends none, where the page shows [rating]. */
+    val ratings: List<ReviewScore> = emptyList(),
 )
 
 /** One version (file) of a movie or episode. */
@@ -474,6 +492,8 @@ data class MovieDetail(
     val trailers: List<Trailer> = emptyList(),
     /** The person's watchlists that hold the movie; null from a server below [WATCHLISTS_API_LEVEL], where the page has no Watchlist button. */
     val watchlists: List<Long>? = null,
+    /** The review scores the server's admin chose that the movie has, in their order; empty while it sends none, where the page shows [rating]. */
+    val ratings: List<ReviewScore> = emptyList(),
 )
 
 data class SearchResults(val movies: List<BrowseItem>, val shows: List<BrowseItem>, val episodes: List<EpisodeCard>)

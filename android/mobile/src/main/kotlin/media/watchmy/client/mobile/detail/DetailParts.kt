@@ -47,6 +47,8 @@ import media.watchmy.client.mobile.components.BarIconButton
 import media.watchmy.client.mobile.components.CastButton
 import media.watchmy.client.mobile.components.CardAction
 import media.watchmy.client.model.Person
+import media.watchmy.client.model.ReviewScore
+import media.watchmy.client.model.scoresLine
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.rememberTabletLayout
 import media.watchmy.client.ui.WmmColors
@@ -55,6 +57,7 @@ import media.watchmy.client.ui.components.Badge
 import media.watchmy.client.ui.components.BadgeStyle
 import media.watchmy.client.ui.components.WmmIcons
 import androidx.compose.ui.text.buildAnnotatedString
+import media.watchmy.client.ui.components.ReviewScores
 import media.watchmy.client.ui.components.appendRating
 import media.watchmy.client.ui.components.ratingStar
 import media.watchmy.client.mobile.components.MenuPicture
@@ -103,6 +106,9 @@ fun DetailTitle(text: String) {
     )
 }
 
+/** The facts' words under a title, and the review scores' line under them at the same size. */
+private val FactsStyle = TextStyle(fontFamily = Inter, fontSize = 12.sp, lineHeight = 18.sp, color = WmmColors.TextSoft)
+
 /** The facts under a title ("2022– · 3 seasons · 28 episodes"), and its [rating] after them with the star drawn. */
 @Composable
 fun DetailFacts(lines: List<String>, rating: String? = null) {
@@ -114,7 +120,19 @@ fun DetailFacts(lines: List<String>, rating: String? = null) {
             appendRating(rating)
         }
     }
-    Text(text, style = TextStyle(fontFamily = Inter, fontSize = 12.sp, lineHeight = 18.sp, color = WmmColors.TextSoft), inlineContent = ratingStar)
+    Text(text, style = FactsStyle, inlineContent = ratingStar)
+}
+
+/**
+ * The title's review scores on a line of their own under its facts, at
+ * their size ("RT 92% · RT Audience 88% · IMDb 7.8 · Metacritic 73"),
+ * wrapping between scores beside the poster; nothing while it has none, and
+ * the facts keep TMDB's star.
+ */
+@Composable
+fun DetailScores(reviews: List<ReviewScore>, modifier: Modifier = Modifier) {
+    val line = remember(reviews) { scoresLine(reviews) } ?: return
+    ReviewScores(line, FactsStyle, WmmColors.Text, gap = 4.dp, modifier)
 }
 
 /** Outlined tags ("4K", "HEVC"). */

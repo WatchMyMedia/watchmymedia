@@ -105,6 +105,7 @@ internal fun About(
         Column(Modifier.weight(1f)) {
             Text(show.title, style = TvType.Title, color = WmmColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             FactsLine(showFacts(show), Modifier.padding(top = 12.dp))
+            TitleScores(show.ratings, Modifier.padding(top = 10.dp))
             aboutLine(show)?.let { (lead, rest) -> WhenLine(lead, rest, Modifier.padding(top = 10.dp)) }
             Overview(show.overview, lines = 2, Modifier.padding(top = 12.dp), width = 820.dp)
             Spacer(Modifier.height(22.dp))
@@ -149,7 +150,7 @@ internal data class AboutFlags(
 
 internal fun ShowPageViewModel.State.aboutFlags() = AboutFlags(canMarkShow, showWatched, acting, canShowMissing, showMissing, missingSeasons, following)
 
-/** "2021 to now · TV-14 · Drama · 3 seasons · ★ 8.4". */
+/** "2021 to now · TV-14 · Drama · 3 seasons · ★ 8.4", without the star while the show has review scores ([TitleScores]). */
 private fun showFacts(show: ShowDetail): List<Fact> {
     val seasons = show.seasons.count { it.number > 0 }
     val ended = show.status.isEnded()
@@ -158,7 +159,7 @@ private fun showFacts(show: ShowDetail): List<Fact> {
         show.contentRating?.takeIf { it.isNotBlank() }?.let { add(Fact.Tag(it)) }
         show.genres.firstOrNull()?.let { add(Fact.Words(it)) }
         if (seasons > 0) add(Fact.Words(plural(seasons, "season")))
-        formatRating(show.rating)?.let { add(Fact.Score(it)) }
+        formatRating(show.rating, show.ratings)?.let { add(Fact.Score(it)) }
     }
 }
 

@@ -24,6 +24,7 @@
 package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.Credit
+import media.watchmy.client.core.api.models.TitleRating
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -46,6 +47,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param backdropPath
  * @param contentRating US certification from TMDB; empty when it has none.
  * @param imdbId
+ * @param leadRating
  * @param originalTitle
  * @param posterPath Image path; fetch via /api/images/{size}{posterPath}. TMDB's, or a picture an admin chose.
  * @param posterSource Set when an admin chose the poster: another of TMDB's, an upload or a link. Absent for the match's own poster.
@@ -95,6 +97,9 @@ data class Movie (
 
     @SerialName(value = "imdbId")
     val imdbId: kotlin.String? = null,
+
+    @SerialName(value = "leadRating")
+    val leadRating: TitleRating? = null,
 
     @SerialName(value = "originalTitle")
     val originalTitle: kotlin.String? = null,

@@ -52,6 +52,8 @@ import androidx.tv.material3.Text
 import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.Person
+import media.watchmy.client.model.ReviewScore
+import media.watchmy.client.model.scoresLine
 import media.watchmy.client.tv.components.CardRow
 import media.watchmy.client.tv.components.ContentEnd
 import media.watchmy.client.tv.components.ContentStart
@@ -65,6 +67,7 @@ import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.focusMemory
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.Artwork
+import media.watchmy.client.ui.components.ReviewScores
 import media.watchmy.client.ui.components.placeholderColor
 import media.watchmy.client.ui.components.ratingText
 import media.watchmy.client.ui.components.ratingStar
@@ -105,6 +108,19 @@ internal fun FactsLine(facts: List<Fact>, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/**
+ * The title's review scores on a line of their own under its facts
+ * (`.scores`), at their size: each label grey and its number white, a grey
+ * dot between them ("RT 92% · RT Audience 88% · IMDb 7.8 · Metacritic 73").
+ * Nothing while it has none, and the facts keep TMDB's star. Words only: it
+ * takes no focus and opens nothing.
+ */
+@Composable
+internal fun TitleScores(reviews: List<ReviewScore>, modifier: Modifier = Modifier) {
+    val line = remember(reviews) { scoresLine(reviews) } ?: return
+    ReviewScores(line, TvType.Body.copy(color = TvPalette.Muted), WmmColors.Text, gap = 14.dp, modifier)
 }
 
 /**

@@ -14,8 +14,10 @@ data class CardPanel(
     val facts: List<String>,
     /** "4K", "HDR". */
     val tags: List<String> = emptyList(),
-    /** "★ 7.8". */
+    /** "★ 7.8": TMDB's score, while the title has no [lead]. */
     val rating: String? = null,
+    /** "RT 92%": the title's lead review score, in [rating]'s place, the first its page's line shows. */
+    val lead: ScoresLine? = null,
     val overview: String = "",
     val target: CardTarget,
     /** The card's 16:9 picture in the library ([LibraryRepository.imageUrl]), or null. */
@@ -154,7 +156,8 @@ private fun ScreenRow.itemPanel(item: BrowseItem, index: Int, category: String):
         title = item.title,
         facts = facts,
         tags = listOfNotNull(item.quality, "HDR".takeIf { item.hdr }),
-        rating = formatRating(item.rating),
+        rating = formatRating(item.rating, listOfNotNull(item.leadRating)),
+        lead = scoresLine(listOfNotNull(item.leadRating)),
         overview = item.overview,
         target = when (item.kind) {
             ItemKind.Movie -> CardTarget.Film

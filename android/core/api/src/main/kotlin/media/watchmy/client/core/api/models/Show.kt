@@ -24,6 +24,7 @@
 package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.Credit
+import media.watchmy.client.core.api.models.TitleRating
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -47,6 +48,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param contentRating US certification from TMDB; empty when it has none.
  * @param firstAirDate
  * @param lastAirDate
+ * @param leadRating
  * @param nextAirDate
  * @param originalTitle
  * @param posterPath
@@ -100,6 +102,9 @@ data class Show (
 
     @SerialName(value = "lastAirDate")
     val lastAirDate: kotlin.String? = null,
+
+    @SerialName(value = "leadRating")
+    val leadRating: TitleRating? = null,
 
     @SerialName(value = "nextAirDate")
     val nextAirDate: kotlin.String? = null,
