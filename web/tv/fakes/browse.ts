@@ -4,6 +4,7 @@ import { AIRED, continueWatching, HIDDEN, LIBRARIES, MOVIE_ITEMS, SHOW_ITEMS } f
 import { markWatchlisted, watchlistEntries, watchlistList, watchlistLists, watchlistRows } from './watchlists'
 import { homeTitle, inChosenFormats } from './rowFormats'
 import { fakeApiLevel } from './start'
+import { withLeads } from './ratings'
 
 // Home, the libraries, See all and list pages on the fictional server, and
 // what the rail needs: Live TV's capabilities (on, so the rail shows it) and
@@ -321,7 +322,11 @@ export function registerBrowse(server: FakeServer, mode = '') {
   server.route('GET', '/api/libraries/:id', ({ params }) => libraries(mode).find((l) => l.id === Number(params.id)) ?? problem(404, 'no such library'))
   // ?fakes=homeloading: Home never answers, so it shows how it looks while it loads.
   const level = fakeApiLevel(mode)
-  const formatted = (home: HomeData): HomeData => ({ ...home, rows: inChosenFormats(server, level, 'home', home.rows ?? []) })
+  // ?fakes=ratings: each title's lead review score, which Home's panel shows (API level 43).
+  const formatted = (home: HomeData): HomeData => {
+    const rows = inChosenFormats(server, level, 'home', home.rows ?? [])
+    return { ...home, rows: mode === 'ratings' ? withLeads(rows) : rows }
+  }
   server.route('GET', '/api/home', ({ url }) => (mode === 'homeloading' ? new Promise<never>(() => {}) : emptyHome ? EMPTY_HOME : markWatchlisted(formatted(fakeHome(mode, url.searchParams.get('nextUp') === 'true')))))
   // Remove from Continue watching and its Undo (API level 34): the place is kept.
   server.route('PUT', '/api/watch/:type/:id/hidden', ({ params }) => { HIDDEN.add(`${params.type}:${params.id}`); return new Response(null, { status: 204 }) })
