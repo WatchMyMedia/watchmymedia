@@ -16,7 +16,7 @@ export const RATINGS_LEVEL = 43
 
 type Has = 'five' | 'four' | 'imdb' | 'none'
 
-// The titles the pages are checked on: Dead Reckoning Bay and Harbor Lights with the boards' numbers.
+// The titles the pages are checked on, with fixed numbers: Dead Reckoning Bay and Harbor Lights.
 const HAS: Record<number, Has> = { 50_101: 'five', 50_102: 'four', 50_103: 'imdb', 50_104: 'none', 60_201: 'four', 60_202: 'imdb', 60_203: 'none' }
 const NUMBERS: Record<number, [number, number, number, number, number]> = { 50_102: [92, 88, 7.8, 73, 4.1], 60_201: [96, 91, 8.4, 81, 0] }
 
