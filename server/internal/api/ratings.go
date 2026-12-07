@@ -2,10 +2,16 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/ratings"
+	"watchmymedia/server/internal/scanner"
 )
 
 // TitleRating is one review site's score for a movie or a show, as the
@@ -62,7 +68,16 @@ func registerRatings(h huma.API, deps Deps) {
 		if _, err := requireAdmin(ctx); err != nil {
 			return nil, err
 		}
-		return nil, huma.Error501NotImplemented("not built yet")
+		o, err := deps.Ratings.Overview(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := &RatingsOverviewOutput{Body: RatingsOverview{Sources: make([]RatingSource, 0, len(o.Sources)), Titles: o.Titles,
+			TitlesWithScores: o.TitlesWithScores, LastFetchAt: o.LastFetchAt, NextFetchAt: o.NextFetchAt, RequestsLeft: o.RequestsLeft, LastError: o.LastError}}
+		for _, src := range o.Sources {
+			out.Body.Sources = append(out.Body.Sources, RatingSource{Source: src.Source, Label: src.Label, Name: src.Name, Example: src.Example, Chosen: src.Chosen, Titles: src.Titles})
+		}
+		return out, nil
 	})
 	refresh := func(id, path, kind string) {
 		huma.Register(h, huma.Operation{
@@ -70,13 +85,84 @@ func registerRatings(h huma.API, deps Deps) {
 			Summary:     "Fetch the " + kind + "'s review scores again, soon",
 			Description: "Admin only, while ratings are on. The scores arrive in the background, usually within a minute; read the page again for them. From API level 43.",
 			Tags:        []string{"settings"},
-		}, func(ctx context.Context, _ *RefreshRatingsInput) (*struct{}, error) {
+		}, func(ctx context.Context, in *RefreshRatingsInput) (*struct{}, error) {
 			if _, err := requireAdmin(ctx); err != nil {
 				return nil, err
 			}
-			return nil, huma.Error501NotImplemented("not built yet")
+			var tmdbID int64
+			var released string
+			if kind == "movie" {
+				m, err := deps.Queries.GetMovie(ctx, in.ID)
+				if err != nil {
+					return nil, notFound(err, "movie not found")
+				}
+				tmdbID, released = m.TmdbID, movieReleased(m)
+			} else {
+				sh, err := deps.Queries.GetShow(ctx, in.ID)
+				if err != nil {
+					return nil, notFound(err, "show not found")
+				}
+				tmdbID, released = sh.TmdbID, showReleased(sh)
+			}
+			if err := deps.Ratings.Refresh(kind, tmdbID, released); errors.Is(err, ratings.ErrOff) {
+				return nil, huma.Error409Conflict("review scores are off; turn them on in Settings › Ratings first")
+			} else if err != nil {
+				return nil, err
+			}
+			return nil, nil
 		})
 	}
 	refresh("refreshMovieRatings", "/movies/{id}/ratings/refresh", "movie")
 	refresh("refreshShowRatings", "/shows/{id}/ratings/refresh", "show")
+}
+
+// titleRating is a worded score as the API sends it.
+func titleRating(r ratings.Rating) TitleRating {
+	return TitleRating{Source: r.Source, Label: r.Label, Name: r.Name, Display: r.Display, Spoken: r.Spoken,
+		Score: r.Score, Votes: r.Votes, VotesText: r.VotesText, URL: r.URL}
+}
+
+// leadRating is a card's lead score from the two columns its query reads,
+// which are NULL while scores are off.
+func leadRating(source *string, value *float64) *TitleRating {
+	r := ratings.Lead(source, value)
+	if r == nil {
+		return nil
+	}
+	return new(titleRating(*r))
+}
+
+// titleRatings is a title's chosen scores for its page, or nil.
+func titleRatings(ctx context.Context, deps Deps, kind string, tmdbID int64, released string) ([]TitleRating, error) {
+	rs, err := deps.Ratings.ForTitle(ctx, kind, tmdbID, released)
+	if err != nil || len(rs) == 0 {
+		return nil, err
+	}
+	out := make([]TitleRating, len(rs))
+	for i, r := range rs {
+		out[i] = titleRating(r)
+	}
+	return out, nil
+}
+
+// movieReleased and showReleased date a title for how often its scores
+// are fetched: a movie by its release, a show by its latest episode.
+func movieReleased(m db.Movie) string { return deref(m.ReleaseDate) }
+
+func showReleased(s db.Show) string {
+	if d := deref(s.LastAirDate); d != "" {
+		return d
+	}
+	return deref(s.FirstAirDate)
+}
+
+// RatingsChangedPublisher tells every client to read its screens again
+// when what cards show changed: scores turned on or off, their order, or
+// new scores fetched.
+func RatingsChangedPublisher(bus *events.Bus) func() {
+	return func() {
+		if bus != nil {
+			bus.Publish(events.Event{Type: "library.changed", Data: scanner.LibraryChanged{}})
+		}
+	}
 }

@@ -277,9 +277,14 @@ func (c *Client) Verify(ctx context.Context, key string) error {
 // Usage asks /user how many requests the key's account has left today,
 // and keeps the answer as the quota.
 func (c *Client) Usage(ctx context.Context) (Quota, error) {
-	if err := c.Verify(ctx, c.Key()); err != nil {
+	key := c.Key()
+	if err := c.Verify(ctx, key); err != nil {
+		if errors.Is(err, ErrKey) {
+			c.noteKey(key, true)
+		}
 		return Quota{}, err
 	}
+	c.noteKey(key, false)
 	q, _ := c.Quota()
 	return q, nil
 }

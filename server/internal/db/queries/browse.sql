@@ -7,8 +7,10 @@ SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overvie
     MAX(f.added_at) AS added_at,
     MAX(f.height) AS max_height,
     MAX(CASE WHEN f.hdr != '' THEN 1 ELSE 0 END) AS has_hdr,
-    SUM(f.size) AS total_size
+    SUM(f.size) AS total_size,
+    rf.lead_source, rf.lead_value
 FROM movies m
+LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'movie' AND rf.tmdb_id = m.tmdb_id
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
 WHERE m.library_id = ?
 GROUP BY m.id;
@@ -23,8 +25,10 @@ SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overvie
     MAX(f.added_at) AS added_at,
     MAX(f.height) AS max_height,
     MAX(CASE WHEN f.hdr != '' THEN 1 ELSE 0 END) AS has_hdr,
-    SUM(f.size) AS total_size
+    SUM(f.size) AS total_size,
+    rf.lead_source, rf.lead_value
 FROM movies m
+LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'movie' AND rf.tmdb_id = m.tmdb_id
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
 WHERE m.library_id = sqlc.arg(library_id)
   AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
@@ -43,8 +47,10 @@ SELECT m.id, m.library_id, m.tmdb_id, m.title, m.year, m.release_date, m.overvie
     MAX(f.added_at) AS added_at,
     MAX(f.height) AS max_height,
     MAX(CASE WHEN f.hdr != '' THEN 1 ELSE 0 END) AS has_hdr,
-    SUM(f.size) AS total_size
+    SUM(f.size) AS total_size,
+    rf.lead_source, rf.lead_value
 FROM movies m
+LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'movie' AND rf.tmdb_id = m.tmdb_id
 JOIN media_files f ON f.movie_id = m.id AND f.status = 'present'
 WHERE m.library_id = sqlc.arg(library_id) AND m.release_date IS NOT NULL AND m.release_date != ''
   AND (CAST(sqlc.arg(viewer) AS INTEGER) = 0 OR EXISTS (SELECT 1 FROM user_visible_titles v
@@ -60,7 +66,8 @@ WHERE m.library_id = ? AND EXISTS (SELECT 1 FROM media_files f WHERE f.movie_id 
 
 -- name: ListShowItems :many
 -- A library's shows with present episode files, for its grid; as
--- ListMovieItems, without credits.
+-- ListMovieItems, without credits. The lead score is read once a show, after
+-- the files are grouped: a join would look it up for every episode file.
 SELECT s.id, s.library_id, s.tmdb_id, s.title, s.year, s.overview, s.status, s.genres, s.rating, s.poster_path, s.backdrop_path,
     s.last_air_date, s.next_air_date, s.content_rating,
     COUNT(DISTINCT e.id) AS episode_count,
@@ -68,7 +75,9 @@ SELECT s.id, s.library_id, s.tmdb_id, s.title, s.year, s.overview, s.status, s.g
     MAX(f.height) AS max_height,
     MAX(CASE WHEN f.hdr != '' THEN 1 ELSE 0 END) AS has_hdr,
     SUM(f.size) AS total_size,
-    COUNT(DISTINCT CASE WHEN se.number > 0 THEN se.id END) AS season_count
+    COUNT(DISTINCT CASE WHEN se.number > 0 THEN se.id END) AS season_count,
+    (SELECT rf.lead_source FROM title_ratings_fetches rf WHERE rf.media_type = 'show' AND rf.tmdb_id = s.tmdb_id) AS lead_source,
+    (SELECT rf.lead_value FROM title_ratings_fetches rf WHERE rf.media_type = 'show' AND rf.tmdb_id = s.tmdb_id) AS lead_value
 FROM shows s
 JOIN episodes e ON e.show_id = s.id
 JOIN episode_files ef ON ef.episode_id = e.id
@@ -86,8 +95,10 @@ SELECT s.id, s.library_id, s.tmdb_id, s.title, s.year, s.overview, s.status, s.g
     MAX(f.height) AS max_height,
     MAX(CASE WHEN f.hdr != '' THEN 1 ELSE 0 END) AS has_hdr,
     SUM(f.size) AS total_size,
-    COUNT(DISTINCT CASE WHEN se.number > 0 THEN se.id END) AS season_count
+    COUNT(DISTINCT CASE WHEN se.number > 0 THEN se.id END) AS season_count,
+    rf.lead_source, rf.lead_value
 FROM shows s
+LEFT JOIN title_ratings_fetches rf ON rf.media_type = 'show' AND rf.tmdb_id = s.tmdb_id
 JOIN episodes e ON e.show_id = s.id
 JOIN episode_files ef ON ef.episode_id = e.id
 JOIN media_files f ON f.id = ef.media_file_id AND f.status = 'present'

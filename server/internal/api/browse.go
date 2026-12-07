@@ -300,6 +300,10 @@ func registerBrowse(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &GetMovieOutput{Body: MovieDetail{Movie: movieFromDB(row), Files: make([]MediaFileDetail, 0, len(files)), Watchlists: []int64{}, Crew: people.Crew(row.Crew)}}
+		out.Body.RatingVotes = deref(row.RatingVotes)
+		if out.Body.Ratings, err = titleRatings(ctx, deps, "movie", row.TmdbID, movieReleased(row)); err != nil {
+			return nil, err
+		}
 		var maxHeight int64
 		for _, f := range files {
 			// Only present files, as on the season page: one that went
@@ -429,6 +433,10 @@ func registerBrowse(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &GetShowOutput{Body: ShowDetail{Show: showFromDB(row), Seasons: make([]Season, 0, len(seasons)), Watchlists: []int64{}, Crew: people.Crew(row.Crew)}}
+		out.Body.RatingVotes = deref(row.RatingVotes)
+		if out.Body.Ratings, err = titleRatings(ctx, deps, "show", row.TmdbID, showReleased(row)); err != nil {
+			return nil, err
+		}
 		for _, s := range seasons {
 			// Episodes named after files are the season's too, though TMDB's
 			// count leaves them out: "6 of 3" would read as nonsense.

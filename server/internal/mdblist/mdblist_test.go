@@ -18,8 +18,6 @@ func client(url, key string, now func() time.Time) *mdblist.Client {
 	return mdblist.New(key, mdblist.Options{BaseURL: url, Limiter: rate.NewLimiter(rate.Inf, 0), Now: now})
 }
 
-func ptr(v float64) *float64 { return &v }
-
 // A key is checked with /user, and a refused one says so; a redirect to
 // another host is refused, and the key never shows in an error.
 func TestVerify(t *testing.T) {
@@ -57,9 +55,9 @@ func TestScores(t *testing.T) {
 	t.Parallel()
 	fake := mdblisttest.New(t)
 	fake.Title("movie", 11,
-		mdblisttest.Rating{Source: "tomatoes", Value: ptr(92), Score: 92, Votes: 312, URL: "https://www.rottentomatoes.com/m/lantern"},
-		mdblisttest.Rating{Source: "tomatoesaudience", Value: ptr(88), Score: 88, Votes: 5214},
-		mdblisttest.Rating{Source: "imdb", Value: ptr(7.8), Score: 78, Votes: 184210},
+		mdblisttest.Rating{Source: "tomatoes", Value: new(92.0), Score: 92, Votes: 312, URL: "https://www.rottentomatoes.com/m/lantern"},
+		mdblisttest.Rating{Source: "tomatoesaudience", Value: new(88.0), Score: 88, Votes: 5214},
+		mdblisttest.Rating{Source: "imdb", Value: new(7.8), Score: 78, Votes: 184210},
 		mdblisttest.Rating{Source: "metacritic", Score: 0},
 	)
 	fake.Title("movie", 12)

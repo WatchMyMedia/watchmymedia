@@ -703,7 +703,8 @@ func libraryItemsByTMDB(ctx context.Context, deps Deps, entries []lists.Entry, m
 		for _, r := range rows {
 			keep("movie", r.TmdbID, movieItem(db.ListMovieItemsRow{ID: r.ID, LibraryID: r.LibraryID, TmdbID: r.TmdbID, Title: r.Title, Year: r.Year, ReleaseDate: r.ReleaseDate,
 				Overview: r.Overview, RuntimeMin: r.RuntimeMin, Genres: r.Genres, Rating: r.Rating, PosterPath: r.PosterPath, BackdropPath: r.BackdropPath,
-				ContentRating: r.ContentRating, FileCount: r.FileCount, AddedAt: r.AddedAt, MaxHeight: r.MaxHeight, HasHdr: r.HasHdr, TotalSize: r.TotalSize}))
+				ContentRating: r.ContentRating, FileCount: r.FileCount, AddedAt: r.AddedAt, MaxHeight: r.MaxHeight, HasHdr: r.HasHdr, TotalSize: r.TotalSize,
+				LeadSource: r.LeadSource, LeadValue: r.LeadValue}))
 		}
 	}
 	if len(shows) > 0 {
@@ -715,7 +716,7 @@ func libraryItemsByTMDB(ctx context.Context, deps Deps, entries []lists.Entry, m
 			keep("tv", r.TmdbID, showItem(db.ListShowItemsRow{ID: r.ID, LibraryID: r.LibraryID, TmdbID: r.TmdbID, Title: r.Title, Year: r.Year, Overview: r.Overview,
 				Status: r.Status, Genres: r.Genres, Rating: r.Rating, PosterPath: r.PosterPath, BackdropPath: r.BackdropPath, LastAirDate: r.LastAirDate,
 				NextAirDate: r.NextAirDate, ContentRating: r.ContentRating, EpisodeCount: r.EpisodeCount, AddedAt: r.AddedAt, MaxHeight: r.MaxHeight,
-				HasHdr: r.HasHdr, TotalSize: r.TotalSize, SeasonCount: r.SeasonCount}))
+				HasHdr: r.HasHdr, TotalSize: r.TotalSize, SeasonCount: r.SeasonCount, LeadSource: r.LeadSource, LeadValue: r.LeadValue}))
 		}
 	}
 	for k, it := range out {

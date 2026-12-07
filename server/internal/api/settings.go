@@ -28,6 +28,7 @@ import (
 	"watchmymedia/server/internal/opensubtitles"
 	"watchmymedia/server/internal/parser"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/ratings"
 	"watchmymedia/server/internal/settings"
 	"watchmymedia/server/internal/subtitles"
 	"watchmymedia/server/internal/tmdb"
@@ -303,6 +304,13 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 				return nil, huma.Error403Forbidden("turn remote admin on from your home network or tailnet")
 			}
 		}
+		// Sources the server doesn't know are refused before anything in
+		// the request is saved.
+		if in.Body.RatingsSources != nil {
+			if err := ratings.Validate(in.Body.RatingsSources); err != nil {
+				return nil, huma.Error422UnprocessableEntity(err.Error())
+			}
+		}
 		protection, err := challengeUpdate(deps, in.Body.Challenge, in.Body.Turnstile)
 		if err != nil {
 			return nil, err
@@ -465,6 +473,17 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 		}
 		if in.Body.ListsMDBListKey != nil {
 			if err := saveMDBListKey(ctx, deps, *in.Body.ListsMDBListKey); err != nil {
+				return nil, err
+			}
+		}
+		// After the key, so one request can add a key and turn scores on.
+		if in.Body.RatingsSources != nil {
+			if err := saveRatingsSources(ctx, deps, in.Body.RatingsSources); err != nil {
+				return nil, err
+			}
+		}
+		if in.Body.RatingsEnabled != nil {
+			if err := saveRatingsEnabled(ctx, deps, *in.Body.RatingsEnabled); err != nil {
 				return nil, err
 			}
 		}
@@ -757,8 +776,8 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 	s.Activity = activitySettings(ActivityConfig(ctx, deps.Settings))
 	s.TrailersYouTube = deps.Trailers.YouTube()
 	s.SortSkipArticles = deps.Articles.Skip()
-	// Placeholder until the ratings service lands on this branch.
-	s.RatingsSources = []string{"tomatoes", "popcorn", "imdb", "metacritic"}
+	s.RatingsEnabled = deps.Ratings.Enabled()
+	s.RatingsSources = deps.Ratings.Sources()
 	if deps.Lists != nil {
 		if key := deps.Lists.MDBList().Key(); key != "" {
 			s.ListsMDBListConfigured = true
@@ -1121,7 +1140,36 @@ func saveMDBListKey(ctx context.Context, deps Deps, key string) error {
 		return err
 	}
 	deps.Lists.MDBList().SetKey(key)
+	if deps.Ratings != nil {
+		// No key turns review scores off; a new one is tried at once.
+		if err := deps.Ratings.KeyChanged(ctx); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// saveRatingsEnabled turns review scores on or off; on needs a stored
+// MDBList key.
+func saveRatingsEnabled(ctx context.Context, deps Deps, on bool) error {
+	if deps.Ratings == nil {
+		return huma.Error503ServiceUnavailable("review scores are not available")
+	}
+	if err := deps.Ratings.SetEnabled(ctx, on); errors.Is(err, ratings.ErrNoKey) {
+		return huma.Error422UnprocessableEntity("add an MDBList key before turning review scores on")
+	} else if err != nil {
+		return err
+	}
+	return nil
+}
+
+// saveRatingsSources changes the sources shown and their order, checked
+// before anything was saved.
+func saveRatingsSources(ctx context.Context, deps Deps, names []string) error {
+	if deps.Ratings == nil {
+		return huma.Error503ServiceUnavailable("review scores are not available")
+	}
+	return deps.Ratings.SetSources(ctx, names)
 }
 
 // forgetLibraryRows clears a deleted library's screen: everyone's layout
