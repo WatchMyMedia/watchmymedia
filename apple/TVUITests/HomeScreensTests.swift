@@ -208,6 +208,39 @@ final class HomeScreensTests: XCTestCase {
         shot("A long title")
     }
 
+    /// Continue watching emptied with focus in it, one Remove from Continue
+    /// watching at a time: the row stays while focus is on it, then the
+    /// next row becomes the first, under the tab bar, with focus on its
+    /// first card.
+    @MainActor
+    func testARowThatEmptiesWithFocusInItHandsFocusToTheNextRow() {
+        let app = launch(["-fakesRedesign"])
+        XCTAssertTrue(focused(app.homeFirstCard, timeout: 20), "Home opens on its first card")
+        XCTAssertEqual(app.homeFirstRow.identifier, "homeRow-continue")
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "homeRow-"))
+        let next = rows.element(boundBy: 1).identifier
+        let row = app.homeRow("continue")
+        // The menu's items are not buttons to XCUI; Remove is the last.
+        let remove = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Remove from Continue watching")).firstMatch
+        let cards = row.buttons.count
+        XCTAssertGreaterThan(cards, 1)
+        for left in (1...cards).reversed() {
+            XCTAssertTrue(focusIsIn(app, row: "continue", timeout: 5), "focus stays in the row with \(left) cards left")
+            remote.press(.select, forDuration: 1.5)
+            XCTAssertTrue(remove.waitUntilExists(timeout: 5), "a long press offers Remove from Continue watching")
+            for _ in 0..<5 where remove.lookedAt?.hasFocus != true { remote.press(.down) ; _ = eventually(timeout: 1) { remove.lookedAt?.hasFocus == true } }
+            remote.press(.select)
+            XCTAssertTrue(remove.waitUntilGone(timeout: 5), "choosing closes the menu")
+            if left > 1 {
+                XCTAssertTrue(eventually(timeout: 5) { row.buttons.count == left - 1 }, "the card has gone")
+            }
+        }
+        XCTAssertTrue(row.waitUntilGone(timeout: 10), "Continue watching has gone")
+        XCTAssertTrue(eventually(timeout: 10) { app.homeFirstRow.identifier == next }, "the next row is first: \(app.homeFirstRow.identifier)")
+        XCTAssertTrue(focused(app.homeFirstCard), "with focus on its first card: \(app.focusedButton.label)")
+        XCTAssertTrue(tabBar(app, shows: true), "under the tab bar")
+    }
+
     @MainActor
     private func shot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

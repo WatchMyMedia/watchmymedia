@@ -274,9 +274,13 @@ private final class HomeStage {
     /// The row focus is in, which `HomeView` keeps drawing if it empties.
     /// Not watched: reading it must not draw Home again at each move.
     @ObservationIgnored private(set) var inRow: String?
+    /// The places focus is in: one, or none while it is in the tab bar or a
+    /// card's long-press menu (``menuClosed()``).
+    @ObservationIgnored private var holding: Set<TVHomeRows.Place> = []
 
     /// Focus came into a row, or the end.
     func entered(_ place: TVHomeRows.Place) {
+        holding.insert(place)
         if case .row(let id) = place { inRow = id } else { inRow = nil }
         if self.place != place { self.place = place }
         if let awaited, focusWanted?.serial == awaited, focusWanted?.place == place {
@@ -285,9 +289,27 @@ private final class HomeStage {
         }
     }
 
+    /// Focus left a place.
+    func left(_ place: TVHomeRows.Place) {
+        holding.remove(place)
+    }
+
     /// Focus left a row Home kept for it after it emptied.
-    func left(_ row: String) {
+    func released(_ row: String) {
         if inRow == row { inRow = nil }
+    }
+
+    /// Returns once a card's long-press menu has closed and focus is back
+    /// on the card, or after a second and a half. What the menu chose that
+    /// takes the card away (Remove from Continue watching, Mark watched)
+    /// waits for it, so the card goes with focus on it, and the row moves
+    /// focus to the card in its place, or Home to the next row: taken away
+    /// under the menu, the card left focus on nothing to be seen once the
+    /// menu had closed (tvOS 27.2 simulator).
+    func menuClosed() async {
+        for _ in 0..<30 where holding.isEmpty {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     /// The card focused in a row.
@@ -406,7 +428,12 @@ private struct PlaceFocus: ViewModifier {
         content
             .focused($holdsFocus)
             .onChange(of: holdsFocus) { _, holds in
-                if holds { stage.entered(place) } else { left() }
+                if holds {
+                    stage.entered(place)
+                } else {
+                    stage.left(place)
+                    left()
+                }
             }
             .onChange(of: stage.focusWanted) { _, wanted in
                 guard let wanted, wanted.place == place else { return }
@@ -419,16 +446,25 @@ private struct PlaceFocus: ViewModifier {
 private extension TVRowActions {
     /// Home's card actions. A row's See all opens a list's page, or the
     /// library's tab at its grid sorted the row's way,
-    /// for a link Home can open; `leaving` hears of the second first.
-    @MainActor init(_ model: HomeModel, leaving: @escaping () -> Void = {}) {
+    /// for a link Home can open; `leaving` hears of the second first. What
+    /// a card's long-press menu chose that can take the card away waits for
+    /// the menu to close (``HomeStage/menuClosed()``).
+    @MainActor init(_ model: HomeModel, stage: HomeStage, leaving: @escaping () -> Void = {}) {
         self.init(
             open: { model.open($0) },
             openEpisode: { model.open($0) },
             playEpisode: { model.play($0) },
             resume: { model.resume($0) },
             openPage: { model.openPage(of: $0) },
-            setWatched: { await model.setWatched($0, $1) },
-            removeFromContinue: model.canRemoveFromContinueWatching ? { await model.removeFromContinueWatching($0) } : nil,
+            // Chosen from a card's long-press menu: the card may go.
+            setWatched: { target, watched in
+                await stage.menuClosed()
+                await model.setWatched(target, watched)
+            },
+            removeFromContinue: model.canRemoveFromContinueWatching ? { item in
+                await stage.menuClosed()
+                await model.removeFromContinueWatching(item)
+            } : nil,
             otherServers: { row in
                 // Home draws every row whole, so each row filled from the servers ends this way.
                 guard model.isMerged(row) else { return TVRowServers() }
@@ -473,7 +509,7 @@ private struct HomeRowBlock: View {
     @Environment(\.imageLoader) private var imageLoader
 
     var body: some View {
-        TVArrangedRow(row: row, actions: TVRowActions(model, leaving: leaving), home: true, place: spokenPlace,
+        TVArrangedRow(row: row, actions: TVRowActions(model, stage: stage, leaving: leaving), home: true, place: spokenPlace,
                       focusedCard: $focusedCard, focusedChannel: $focusedChannel, restart: restart)
             // Its own height: a horizontal scroll view would take all the height there is.
             .fixedSize(horizontal: false, vertical: true)
@@ -507,7 +543,7 @@ private struct HomeRowBlock: View {
     /// A row Home kept after it emptied, while focus was in it, goes once focus has moved on.
     private func leftFocus() {
         guard row.isEmpty else { return }
-        stage.left(row.id)
+        stage.released(row.id)
         released()
     }
 }

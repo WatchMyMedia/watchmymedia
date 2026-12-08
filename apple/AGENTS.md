@@ -487,7 +487,11 @@ server, and on iPad in both a regular and a compact width.
     from the person while focused). Moving focus from `onChange` of the items comes too late. So
     `ShelfRow` and the grid keep the focused one drawn while it has focus
     (`ShelfRow.drawn`, `LibraryView.gridShown`), move focus to the one now
-    in its place, and only then let it go.
+    in its place, and only then let it go. A card taken away while its
+    long-press menu is up (Remove from Continue watching) left focus on
+    nothing to be seen once the menu closed, with no `onChange` to say so,
+    so Home's menu actions wait for focus to come back to the card first
+    (`HomeStage.menuClosed()`).
   - On Apple TV a row that takes Left and Right itself (the player's
     Subtitle timing: Left is Earlier, Right is Later) is a UIKit view
     (`TimingStepper` in `TV/Screens/Player/PlaybackOptions.swift`): its
