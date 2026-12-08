@@ -1,5 +1,5 @@
 import { FactText } from '../../ui/Marks'
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from '../../../src/api/client'
@@ -134,13 +134,17 @@ function MoveButton({ label, icon, off, onPress }: { label: string; icon: 'chev-
     onMouseDown={(e) => e.preventDefault()} onClick={off ? undefined : onPress}><Icon name={icon}/><Tip place="before">{label}</Tip></button>
 }
 
-/** A row of Home's: its name, and its cards drawn with the kit's Row. */
-function HomeRow({ row, place, base, end }: { row: ScreenRow; place: string; base: Omit<RowContext, 'now'>; end?: ReactNode }) {
+/**
+ * A row of Home's: its name, and its cards drawn with the kit's Row. Drawn
+ * again only when what it is given changes, so moving along the focused row
+ * leaves the others (the slice among them) alone.
+ */
+const HomeRow = memo(function HomeRow({ row, place, base, end }: { row: ScreenRow; place: string; base: Omit<RowContext, 'now'>; end?: ReactNode }) {
   const { cards } = useRowCards(row, base)
   return <div className={`home-row${posterRow(row) ? ' home-row--poster' : ''}`} data-home-row>
     <RowView row={row} cards={cards} place={place} listings={base.listings} end={end} dimPast/>
   </div>
-}
+})
 
 /** Under the last row: the end's name, and what it holds. */
 function EndLine() {
@@ -283,10 +287,11 @@ function HomeRows({ home, rows, base, onShown }: { home: HomeData; rows: readonl
 
   const listings = base.listings
   const next = items[index + 1]
-  const moves = platform.pointer && item.kind === 'row' && <span className="home-moves">
+  // The same buttons while focus moves along the row, so the focused row isn't drawn again for them.
+  const moves = useMemo(() => platform.pointer && item.kind === 'row' && <span className="home-moves">
     <MoveButton label={index === 0 ? 'This is the first row' : 'The row above'} icon="chev-up" off={index === 0} onPress={() => goTo(index - 1)}/>
     <MoveButton label={next?.kind === 'row' ? `The row below: ${headingLine(next.row, listings)}` : 'The end of Home'} icon="chev-down" onPress={() => goTo(index + 1)}/>
-  </span>
+  </span>, [item.kind, index, next, listings, goTo])
   return <div className="home" ref={root} data-wheel-rows onFocus={onFocus}>
     {item.kind === 'row' && <RowWords row={item.row} base={base} at={card?.key === item.key ? card.at : undefined}/>}
     <div className={`home__track${jump ? ' home__track--jump' : ''}`} style={{ transform: `translateY(${rem(trackShift(items, tops, index))})` }}>
