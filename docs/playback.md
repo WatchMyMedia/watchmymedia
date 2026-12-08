@@ -242,6 +242,13 @@ Activity shows what Automatic would have done before anyone picks it. The web pl
 Cast receiver and the Android and Apple apps offer Automatic first in the quality menu, and use it
 until a viewer picks another quality; the apps from their next releases.
 
+A segment can stop arriving part way while the network is otherwise fine, and a player then
+waits 30 to 45 seconds before it asks again, which can empty its buffer and make Automatic step
+down. On macOS and Linux the server resets a playlist's or segment's connection once its bytes
+have stopped reaching the player for 10 seconds, so the player asks again at once; the log says
+`reset a stalled media connection`, with what the system knew about the connection. Direct
+streams and downloads are left alone, since players stop reading those on purpose.
+
 ## Skip Intro and Next Episode
 
 The player offers Skip Intro, Skip Recap and Skip Credits,
