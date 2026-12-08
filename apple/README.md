@@ -692,8 +692,12 @@ server, which doesn't answer and holds three downloads. Add a server finds the O
 one server in use (the cast as people, card counts, the rating filter,
 Remove from Continue watching, recording marks).
 `-fakesSlowServer` makes Den server fail only after 6 s, longer than a
-server is given, and Cabin server take 2.5 s to answer a search, to see
-Search say it is still asking. Without `-fakesServers` the fakes are signed in
+server is given, and Cabin server take 2.5 s to answer (a search, to see
+Search say it is still asking, or Home); on Apple TV `-fakesSlowServer 3.5`
+gives Cabin that many seconds, under the 4 s a server is given, so its
+Continue watching arrives after Home has opened. As the server does for the
+apps' `emptyRows`, the fakes' arranged Home sends each built-in row even
+with nothing in it, for the apps to fill from other servers. Without `-fakesServers` the fakes are signed in
 to one server, signed out of a second and remember a third that is too old.
 
 ## Settings

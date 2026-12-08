@@ -43,7 +43,8 @@ import WMMPlayback
 /// `-fakesServers` signs Sam in to three servers: Living room server (in
 /// use), Cabin server, with a small library of its own, and Den server,
 /// which doesn't answer. `-fakesSlowServer` makes Cabin server take a few
-/// seconds to answer a search from another server.
+/// seconds to answer a search from another server, or Home (its Continue
+/// watching arriving late), and `-fakesSlowServer <seconds>` that long.
 @MainActor
 enum ServicesFactory {
     static func make(arguments: [String]) -> AppServices {
@@ -114,8 +115,9 @@ enum ServicesFactory {
         // The server in use doesn't answer at all: Home's Can't reach.
         if arguments.contains("-fakesUnreachable") { (services.library as? FakeLibraryRepository)?.offline = true }
         (services.library as? FakeLibraryRepository)?.homeShape = FakeHomeShape.from(arguments)
-        if arguments.contains("-fakesSlowServer") {
-            (services.library as? FakeLibraryRepository)?.otherServerDelay = .milliseconds(2500)
+        if let i = arguments.firstIndex(of: "-fakesSlowServer") {
+            let seconds = arguments.indices.contains(i + 1) ? Double(arguments[i + 1]) : nil
+            (services.library as? FakeLibraryRepository)?.otherServerDelay = seconds.map { .milliseconds(Int($0 * 1000)) } ?? .milliseconds(2500)
             // Den server doesn't answer within the time a server is given: screens say they are still asking, then that it didn't.
             (services.library as? FakeLibraryRepository)?.denWaits = .seconds(6)
         }

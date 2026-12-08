@@ -256,7 +256,11 @@ public final class FakeRowsRepository: RowsRepository {
                           seeAll: link(id, .added))
             default: entry.listID.flatMap { listRow($0, screen: screen, home: home) }
             }
-            guard var row, !row.isEmpty else { return nil }
+            // As the server answers the apps' emptyRows: on Home each built-in
+            // row the person shows comes even with nothing in it, for the apps
+            // to fill from their other servers (Continue watching from Cabin
+            // server); a list's row with nothing in the library stays out.
+            guard var row, !row.isEmpty || (screen == .home && entry.listID == nil) else { return nil }
             // A row of titles is drawn in the format chosen for it.
             if let style = entry.style, entry.takesEitherFormat { row.style = style }
             row.typeFirst = typeFirst
