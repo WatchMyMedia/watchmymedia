@@ -480,8 +480,13 @@ that long. A run that starts where the pieces already made end, as when a
 paused run goes on, starts a segment earlier (`runFromLocked`) and its
 copies of the pieces before that point are dropped. Before, a Google TV
 Streamer skipped 0.56 s of audio, and dropped a frame, at about half the
-points where a play's run went on (2026-12-07);
-`TestVODContinuedRunKeepsTheAudio` checks the audio across those points.
+points where a play's run went on (2026-12-07). `TestVODRunFrom` checks
+where runs start, and `TestVODContinuedRunKeepsTheAudio` the audio across a
+point where a paused run goes on. That test sets the pause up
+(`pauseOnBoundary`) rather than waiting for the session to pause: where a
+run pauses, and whether it pauses at all before it reaches the end, depends
+on how fast ffmpeg goes between the session's looks at it, and a first
+version that waited timed out on CI's busy runners.
 
 **Playback files.** Sessions write under
 `<transcode.dir>/watchmymedia-sessions`, the only part of `transcode.dir`
