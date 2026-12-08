@@ -473,6 +473,16 @@ position (`Manager.NoteViewer`). A resume with no start begins 5 s before
 the saved position (`resumePoint` in `internal/api/watch.go`); the saved
 position itself stays exact.
 
+**VOD runs of copied video with converted audio.** The same start rule
+applies when a seekable session starts a new run: its seek sits up to half a
+second past the keyframe (`seekTarget`), so its first piece has no sound for
+that long. A run that starts where the pieces already made end, as when a
+paused run goes on, starts a segment earlier (`runFromLocked`) and its
+copies of the pieces before that point are dropped. Before, a Google TV
+Streamer skipped 0.56 s of audio, and dropped a frame, at about half the
+points where a play's run went on (2026-12-07);
+`TestVODContinuedRunKeepsTheAudio` checks the audio across those points.
+
 **Playback files.** Sessions write under
 `<transcode.dir>/watchmymedia-sessions`, the only part of `transcode.dir`
 the server clears at startup; the folder may be shared (`/tmp`,

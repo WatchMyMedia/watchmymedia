@@ -366,7 +366,9 @@ func (v *vodState) notifyLocked() {
 	v.changed = make(chan struct{})
 }
 
-// startRunLocked starts ffmpeg at segment k, stopping the current run.
+// startRunLocked starts ffmpeg for segment k, stopping the current run. It
+// starts at k, or a segment before when that keeps the audio continuous
+// (runFromLocked).
 func (v *vodState) startRunLocked(k int) error {
 	if v.ctx.Err() != nil {
 		return ErrStopped
@@ -378,6 +380,7 @@ func (v *vodState) startRunLocked(k int) error {
 		// finished after the last look would stay on disk.
 		v.dropUnlistedLocked(v.run)
 	}
+	k = v.runFromLocked(k)
 	if !v.m.reserveRun(v.s) {
 		return v.m.tooMany()
 	}
@@ -645,7 +648,37 @@ func (v *vodState) requested(k int) {
 		v.m.log.Warn("playback run could not go on", "session", v.s.ID, "segment", next, "err", err)
 		return
 	}
-	v.m.log.Info("playback run goes on", "session", v.s.ID, "segment", next, "requested_ms", v.head/1000)
+	v.m.log.Info("playback run goes on", "session", v.s.ID, "segment", v.run.seg, "requested_ms", v.head/1000)
+}
+
+// runFromLocked is the segment a run for segment k starts at. ffmpeg starts
+// copied video at the keyframe at or before its seek, and converted audio on
+// the seek itself, which seekTarget puts up to half a second later. Where the
+// pieces already made end at k's start, as when a paused run goes on there,
+// a run from k would begin its first piece without that stretch of sound,
+// and the player skips it: a Google TV Streamer jumped 0.56 s and dropped a
+// frame at about half the points where a play's run went on. A run one
+// segment earlier has its audio going by k; its copies of the pieces before
+// k are dropped as already made. Where nothing ends at k, as after a seek,
+// or the audio is copied (it starts with the video), the run starts at k.
+func (v *vodState) runFromLocked(k int) int {
+	if k == 0 || !v.spec.Video.Copy || v.spec.Audio.Copy {
+		return k
+	}
+	at, tol := v.bounds[k], vodTolerance.Microseconds()
+	ends := false
+	for _, p := range v.pieces {
+		if p.start >= at-tol && p.start <= at+v.slack() {
+			return k // a run from k makes nothing new before it
+		}
+		if p.end >= at-tol && p.end <= at+tol {
+			ends = true
+		}
+	}
+	if !ends {
+		return k
+	}
+	return k - 1
 }
 
 // seekTarget is where a run for segment k asks ffmpeg to start, in µs.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+	"sort"
 	"testing"
 	"time"
 )
@@ -16,6 +18,66 @@ func runState(s *Session) (paused bool, reached int64, pieces int) {
 		paused, reached = r.paused, r.reached
 	}
 	return paused, reached, len(s.vod.pieces)
+}
+
+// A paused run that goes on keeps converted audio continuous where the two
+// runs meet. ffmpeg starts copied video at the keyframe at or before the
+// seek and converted audio on the seek itself, up to half a second later
+// (seekTarget). A run that went on at the boundary where the last one
+// stopped therefore began its first piece without that half second of
+// sound: a Google TV Streamer skipped 0.56 s of audio, and dropped a frame,
+// at about half the points where a play's run went on (2026-12-07). With a
+// keyframe every 6 s, every pause here falls on a boundary.
+func TestVODContinuedRunKeepsTheAudio(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	src := keyedSample(t, ffmpeg, 120, "expr:eq(mod(n,144),0)")
+	k := NewKeyframes(filepath.Join(filepath.Dir(ffmpeg), "ffprobe"), "", testLog)
+	st, _ := os.Stat(src)
+	keys, err := k.Get(context.Background(), src, st.Size(), "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, codec := range []string{"aac", "eac3"} {
+		t.Run(codec, func(t *testing.T) {
+			m := testManager(t, ffmpeg, "software")
+			m.vodAhead, m.vodResume = 30*time.Second, 12*time.Second
+			s, err := m.Start(context.Background(), Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: src, Mode: ModeAudio, BurnIn: -1,
+				Video: VideoPlan{Codec: "mpeg4", Copy: true, Width: 320, Height: 180}, Audio: AudioPlan{Index: 1, Codec: codec, Channels: 2},
+				VOD: &VODOptions{DurationMs: 120_000, Keyframes: keys, FrameRate: 24}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer m.Stop(s.ID)
+			if s.vod.Segments() != 20 {
+				t.Fatalf("segments = %d, want one per keyframe", s.vod.Segments())
+			}
+			eventually(t, "the run did not pause", func() bool { p, _, _ := runState(s); return p && !s.vod.running() })
+			if _, reached, _ := runState(s); s.vod.bounds[s.vod.segmentAt(reached)] != reached {
+				t.Fatalf("paused at %d ms, not on a boundary", reached/1000)
+			}
+			order := make([]int, s.vod.Segments())
+			for k := range order {
+				order[k] = k
+			}
+			f, _ := fetchAll(t, s, order)
+			if s.vod.runs < 2 {
+				t.Fatalf("runs = %d; the run should have gone on after its pause", s.vod.runs)
+			}
+			pts, _ := packets(t, ffmpeg, f, "v:0")
+			checkContinuous(t, pts, 0, 119.9)
+			audio, _ := packets(t, ffmpeg, f, "a:0")
+			sort.Float64s(audio)
+			if len(audio) == 0 || audio[0] > vodTimeOffset+0.1 || audio[len(audio)-1] < vodTimeOffset+119.8 {
+				t.Fatalf("audio runs %v .. %v", audio[0], audio[len(audio)-1])
+			}
+			for i := 1; i < len(audio); i++ {
+				if d := audio[i] - audio[i-1]; d > 0.1 {
+					t.Errorf("%.3f s without audio at %.3f s", d, audio[i-1]-vodTimeOffset)
+				}
+			}
+		})
+	}
 }
 
 // A run pauses once it is far enough ahead of the player and goes on as
