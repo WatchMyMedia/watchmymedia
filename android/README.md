@@ -570,11 +570,13 @@ arranged rows); a row scrolled along keeps its place.
   `HomeHero.kt`).
 - **Show cards on the TV** (`TitleMarks`, `cardMarks` in `core/model`): a
   round gold count of the episodes left to watch, from two up; a tick when
-  every one is watched; a gold bar while a show is started and not
-  finished. Movie and show cards don't say New anywhere on the TV; a
-  show's episode lists and the guide still do. The Samsung and LG app and
-  the Apple TV app still lead Home with More to watch, which picks by the
-  cases in `web/src/lib/moreToWatch.cases.json`.
+  every one is watched (none for a show with no episode files); a gold bar
+  while a show is started and not finished. TalkBack hears them as words
+  with the card ("1 episode left" too), not the figures. Movie and show
+  cards don't say New anywhere on the TV; a show's episode lists and the
+  guide still do. The Samsung and LG app and the Apple TV app still lead
+  Home with More to watch, which picks by the cases in
+  `web/src/lib/moreToWatch.cases.json`.
 - **Rows empty on this server**: Home keeps the rows it is sent, empty ones
   included (`toRows(keepEmpty = true)`), so another server's titles fill
   them in `mergedWith`; the screens draw only rows with something in them

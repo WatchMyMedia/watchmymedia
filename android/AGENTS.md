@@ -312,7 +312,9 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   width check passes on a layout that collides on a TV. Assert on structure
   instead (which line a thing is on, what it lines up with), as
   `SearchFocusTest` does for Search's key hints, and check the widths on an
-  emulator.
+  emulator. A test class with `@GraphicsMode(GraphicsMode.Mode.NATIVE)`
+  measures text with real fonts: `TitleMarksTest` checks that a count of
+  142 draws a pill, where the default mode drew it as a 40 dp disc.
 - **Passwords in fields.** `rememberModelTextField` keeps its text across
   process death, so password fields use a plain `remember`ed state
   (`ChangePasswordScreen`): a password never outlives the process.

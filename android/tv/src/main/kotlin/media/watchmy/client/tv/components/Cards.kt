@@ -9,7 +9,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import media.watchmy.client.model.BrowseItem
 import media.watchmy.client.model.cardMarks
-import media.watchmy.client.model.plural
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -333,18 +332,22 @@ fun BoxScope.ArtWatched(watched: Boolean, size: Dp = 38.dp) {
  * card means the same on every screen. No card says New.
  */
 @Composable
-fun BoxScope.TitleMarks(item: BrowseItem, tickSize: Dp = 38.dp) {
+fun BoxScope.TitleMarks(item: BrowseItem, modifier: Modifier = Modifier, tickSize: Dp = 38.dp) {
     val marks = item.cardMarks()
-    marks.left?.let { EpisodesLeft(it, Modifier.align(Alignment.TopEnd).padding(10.dp)) }
-    ArtWatched(marks.watched, size = tickSize)
-    ArtProgress(marks.progress)
+    // Drawn for the eye: TalkBack hears the marks as words with the card ([CardMarks.spoken]), "1 episode left" too,
+    // which draws no count, rather than the badge's figures or the tick's own name.
+    Box(modifier.matchParentSize().clearAndSetSemantics { marks.spoken?.let { contentDescription = it } }) {
+        marks.left?.let { EpisodesLeft(it, Modifier.align(Alignment.TopEnd).padding(10.dp)) }
+        ArtWatched(marks.watched, size = tickSize)
+        ArtProgress(marks.progress)
+    }
 }
 
 /**
  * The count of a show's episodes left: dark figures on a gold disc 40
  * across, which grows into a pill for wider numbers and shows the number as
- * it is (142, not 99+), with a shadow so it reads on a light poster. TalkBack
- * hears "6 episodes left", not the figures.
+ * it is (142, not 99+), with a shadow so it reads on a light poster. It says
+ * nothing to TalkBack: the card says "6 episodes left" ([TitleMarks]).
  */
 @Composable
 fun EpisodesLeft(count: Int, modifier: Modifier = Modifier) {
@@ -356,7 +359,7 @@ fun EpisodesLeft(count: Int, modifier: Modifier = Modifier) {
             .height(40.dp)
             .background(WmmColors.Accent, shape)
             .padding(horizontal = 9.dp)
-            .clearAndSetSemantics { contentDescription = plural(count, "episode") + " left" },
+            .clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
         Text(count.toString(), style = TvType.Caption.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"), color = WmmColors.OnAccent, maxLines = 1)
