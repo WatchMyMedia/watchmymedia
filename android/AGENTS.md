@@ -231,6 +231,15 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   `FakeMediaPlayer` throws the same way; with one dispatcher for both, Live
   TV's Automatic heartbeat read the player inside `withContext(io)` unseen.
   Read the player on the main thread, then call the server.
+- **The players' read timeouts.** `mediaHttpClient` waits 45 s for a
+  response to start, since the server may take up to 30 s to make a VOD
+  segment, and then 10 s between bytes of its body (`BodyGapTimeout`, a
+  network interceptor that shortens the body's Okio timeout; OkHttp sets it
+  back for the next request on the connection). A stalled body then fails
+  with a `SocketTimeoutException`, which Media3 retries on a new connection.
+  Keep both waits: with 45 s for every read, one segment stalled part way
+  drained the buffer and Automatic stepped down on 2026-12-07. A paused
+  direct stream isn't timed while the player doesn't read it.
 - **Event playlists' positions.** The server's event playlists of a file or
   a recording are live to Media3. Media3 gives a live
   position within the live window, which moves on each time the server trims
