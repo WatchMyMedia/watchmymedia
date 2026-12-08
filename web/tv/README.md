@@ -185,7 +185,7 @@ instead of an admin; `?fakes=empty`, `scanning` and `unreadable` give Home's
 empty states; `?fakes=pick` has nothing in progress, so Home opens on the
 row after Continue watching, and `?fakes=latecontinue` is `onecard` with
 nothing in progress on Lakeside, so Cabin's Continue watching arrives 2.5 s
-late above where Home opened; `?fakes=longtitle` starts Continue watching
+late above where Home opened; `?fakes=onerow` has one row alone; `?fakes=longtitle` starts Continue watching
 with a title too long for one line, and
 `?fakes=homeloading` never answers for Home; `?fakes=player` makes the player step down in Automatic, stop
 one play for the administrator, fail another and ask Still watching early;

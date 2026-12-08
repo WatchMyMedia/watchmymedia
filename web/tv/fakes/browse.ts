@@ -246,7 +246,7 @@ function homeContinue(mode: string, nextUp: boolean) {
   return [{ ...items[0], title: 'The Lighthouse Keepers of the Northern Strait', subtitle: 'S01E07 What the Water Remembers About Us', seasonNumber: 1, episodeNumber: 7 }, ...items.slice(1)]
 }
 
-/** Home's rows, in the formats chosen in Settings and with titles type first at level 41 (?fakes=formats). */
+/** Home's rows, in the formats chosen in Settings and with titles type first at level 41 (?fakes=formats); one alone with ?fakes=onerow. */
 function fakeHome(mode: string, nextUp = false): HomeData {
   const level = fakeApiLevel(mode)
   const rows: ScreenRow[] = [
@@ -259,7 +259,7 @@ function fakeHome(mode: string, nextUp = false): HomeData {
     listRow(LISTS[0]),
     { id: 'recentlyAddedMovies', style: 'poster', title: homeTitle(level, 'Movies', 'Recently added'), items: recent(MOVIES), seeAll: { kind: 'library', libraryId: 1, sort: 'added' } },
     { id: 'recentlyReleased', style: 'wide', title: homeTitle(level, 'Movies', 'Recently released'), items: [...MOVIES].sort(SORTS.released).slice(0, 12).map(marked), seeAll: { kind: 'library', libraryId: 1, sort: 'released' } },
-  ]
+  ].filter((r) => mode !== 'onerow' || r.id === 'recentlyAddedShows')
   return {
     continueWatching: [], recentlyAddedShows: [], recentlyAired: [], recentlyAddedMovies: [], recentlyReleased: [], rows,
     hero: {
