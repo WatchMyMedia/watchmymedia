@@ -16,6 +16,37 @@ public struct TVHomeRows: Hashable, Sendable {
         case end
     }
 
+    /// Which of Home's places focus is in, as each says when focus comes and
+    /// goes. Focus in the tab bar, a card's long-press menu, the player or a
+    /// page over Home is in none of them.
+    public struct Holding: Hashable, Sendable {
+        /// In the order focus came in: moving from one row to the next, the
+        /// next can say focus has come before the first says it has gone.
+        public private(set) var places: [Place] = []
+
+        public init() {}
+
+        public mutating func entered(_ place: Place) {
+            places.removeAll { $0 == place }
+            places.append(place)
+        }
+
+        public mutating func left(_ place: Place) {
+            places.removeAll { $0 == place }
+        }
+
+        /// Focus is in none of Home's places.
+        public var isEmpty: Bool { places.isEmpty }
+
+        /// The row focus is in: the one Home keeps drawing if it empties
+        /// (``TVHomeRows/init(_:liveTV:keeping:)``). None once focus has
+        /// left it, for the player, the tab bar or another row.
+        public var row: String? {
+            guard case .row(let id)? = places.last else { return nil }
+            return id
+        }
+    }
+
     /// What Menu does on Home.
     public enum Back: Hashable, Sendable {
         /// Focus goes to the first row's first card, scrolled back to its start.
@@ -33,10 +64,12 @@ public struct TVHomeRows: Hashable, Sendable {
     ///   - rows: the rows as the server sent them, in order: the arranged
     ///     rows, or a server's fixed rows below API level 22.
     ///   - liveTV: this TV draws Live TV's row (it has Live TV).
-    ///   - keeping: the row focus is in, drawn even once it has emptied
-    ///     (its last card taken off Continue watching), until focus has moved
-    ///     to its ``replacement(forGone:before:)``: a row taken away with
-    ///     focus in it leaves focus where tvOS chooses.
+    ///   - keeping: the row focus is in (``Holding/row``), drawn even once
+    ///     it has emptied (its last card taken off Continue watching), until
+    ///     focus has moved to its ``replacement(forGone:before:)``: a row
+    ///     taken away with focus in it leaves focus where tvOS chooses. A
+    ///     row that empties while focus is elsewhere (its last title played
+    ///     to the end) isn't drawn.
     public init(_ rows: [ScreenRow], liveTV: Bool, keeping: String? = nil) {
         self.rows = rows.filter { (!$0.isEmpty || $0.id == keeping) && (liveTV || $0.style != .live) }
     }
@@ -117,6 +150,16 @@ public struct TVHomeRows: Hashable, Sendable {
     public func back(from place: Place, atFirstCard: Bool) -> Back {
         guard case .row(let id) = place, isFirst(id), atFirstCard else { return .firstCard }
         return .system
+    }
+
+    /// Where focus goes when Home's rows change from `before` to these (as
+    /// the server sends them, none kept): to the ``replacement(forGone:before:)``
+    /// of the row focus is in, when that row has gone. Nil when it is still
+    /// there, and when focus is in no row: nothing is moved under the
+    /// player, the tab bar or a page over Home.
+    public func focus(afterChangeFrom before: TVHomeRows, holding: Holding) -> Place? {
+        guard let id = holding.row, before.row(id) != nil, row(id) == nil else { return nil }
+        return replacement(forGone: id, before: before)
     }
 
     /// Where focus goes when the row it was in has gone (its last card was

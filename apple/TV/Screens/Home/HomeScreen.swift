@@ -117,10 +117,10 @@ private struct HomeView: View {
 
     /// The row focus is in has gone (its last card taken off Continue
     /// watching, or hidden): the next row comes up into its place, focus on
-    /// its first card, while Home still draws the row focus leaves.
+    /// its first card, while Home still draws the row focus leaves. A row
+    /// that goes while focus is elsewhere (under the player) moves nothing.
     private func rowsChanged(from old: TVHomeRows?, to new: TVHomeRows?) {
-        guard let old, let new, let id = stage.inRow, old.row(id) != nil, new.row(id) == nil,
-              let place = new.replacement(forGone: id, before: old) else { return }
+        guard let old, let new, let place = new.focus(afterChangeFrom: old, holding: stage.holding) else { return }
         stage.focus(place, firstCard: true)
     }
 
@@ -271,17 +271,16 @@ private final class HomeStage {
     private(set) var arrivals = 0
     /// The request still to arrive.
     @ObservationIgnored private var awaited: Int?
+    /// The place focus is in, if any: none while it is in the tab bar, a
+    /// card's long-press menu (``menuClosed()``), the player or a page over
+    /// Home. Not watched: reading it must not draw Home again at each move.
+    @ObservationIgnored private(set) var holding = TVHomeRows.Holding()
     /// The row focus is in, which `HomeView` keeps drawing if it empties.
-    /// Not watched: reading it must not draw Home again at each move.
-    @ObservationIgnored private(set) var inRow: String?
-    /// The places focus is in: one, or none while it is in the tab bar or a
-    /// card's long-press menu (``menuClosed()``).
-    @ObservationIgnored private var holding: Set<TVHomeRows.Place> = []
+    var inRow: String? { holding.row }
 
     /// Focus came into a row, or the end.
     func entered(_ place: TVHomeRows.Place) {
-        holding.insert(place)
-        if case .row(let id) = place { inRow = id } else { inRow = nil }
+        holding.entered(place)
         if self.place != place { self.place = place }
         if let awaited, focusWanted?.serial == awaited, focusWanted?.place == place {
             self.awaited = nil
@@ -291,12 +290,7 @@ private final class HomeStage {
 
     /// Focus left a place.
     func left(_ place: TVHomeRows.Place) {
-        holding.remove(place)
-    }
-
-    /// Focus left a row Home kept for it after it emptied.
-    func released(_ row: String) {
-        if inRow == row { inRow = nil }
+        holding.left(place)
     }
 
     /// Returns once a card's long-press menu has closed and focus is back
@@ -543,7 +537,6 @@ private struct HomeRowBlock: View {
     /// A row Home kept after it emptied, while focus was in it, goes once focus has moved on.
     private func leftFocus() {
         guard row.isEmpty else { return }
-        stage.released(row.id)
         released()
     }
 }

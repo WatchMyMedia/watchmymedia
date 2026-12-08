@@ -103,6 +103,52 @@ import WMMModel
         let kept = TVHomeRows(Self.rows(continuing: []), liveTV: false, keeping: "continue")
         #expect(kept.first?.id == "continue", "drawn while focus is still in it")
         #expect(TVHomeRows(Self.rows(continuing: []), liveTV: false, keeping: "recentlyAddedShows").first?.id == "recentlyAddedShows", "gone once focus has left it")
+
+        var holding = TVHomeRows.Holding()
+        holding.entered(.row("continue"))
+        #expect(after.focus(afterChangeFrom: before, holding: holding) == .row("recentlyAddedShows"), "with focus in it, focus goes to the next row")
+        #expect(before.focus(afterChangeFrom: before, holding: holding) == nil, "a row still there keeps focus")
+    }
+
+    /// The only title in progress played to its end from Continue watching:
+    /// focus left the row for the player while it still had its card, and
+    /// Home's rows come back without it.
+    @Test func aRowThatEmptiesWhileFocusIsElsewhereGoesAndFocusStaysPut() {
+        var holding = TVHomeRows.Holding()
+        holding.entered(.row("continue"))
+        holding.left(.row("continue"))
+        #expect(holding.isEmpty)
+        #expect(holding.row == nil)
+
+        let before = TVHomeRows(Self.rows(), liveTV: false)
+        let after = TVHomeRows(Self.rows(continuing: []), liveTV: false, keeping: holding.row)
+        #expect(after.row("continue") == nil, "nothing in progress: no Continue watching, not even its name")
+        #expect(after.opening == .row("recentlyAddedShows"), "Home's first screen is the next row")
+        #expect(after.focus(afterChangeFrom: before, holding: holding) == nil, "focus isn't moved while it is under the player")
+
+        // From the tab bar, or another row, the same.
+        holding.entered(.row("recentlyAddedShows"))
+        #expect(after.focus(afterChangeFrom: before, holding: holding) == nil)
+    }
+
+    @Test func focusMovingOnHoldsTheRowItReached() {
+        var holding = TVHomeRows.Holding()
+        holding.entered(.row("continue"))
+        holding.entered(.row("recentlyAddedShows"))
+        #expect(holding.row == "recentlyAddedShows", "the next row says focus came before the first says it went")
+        holding.left(.row("continue"))
+        #expect(holding.row == "recentlyAddedShows")
+
+        holding.left(.row("recentlyAddedShows"))
+        holding.entered(.row("continue"))
+        #expect(holding.row == "continue", "or after")
+
+        holding.entered(.end)
+        holding.left(.row("continue"))
+        #expect(holding.row == nil, "on the end's buttons, no row is kept")
+        #expect(!holding.isEmpty)
+        holding.left(.end)
+        #expect(holding.isEmpty, "the tab bar, a card's menu or the player")
     }
 
     @Test func aRowsPlaceIsSpokenNotDrawn() {

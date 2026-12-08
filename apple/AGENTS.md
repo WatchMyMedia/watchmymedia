@@ -358,7 +358,10 @@ server, and on iPad in both a regular and a compact width.
     row appearing above keeps the others' cards, and moving along a row
     redraws that row and the words alone. A row that empties while focus is
     in it stays drawn until focus has left it (`TVHomeRows(keeping:)`), as
-    a card does in `ShelfRow`.
+    a card does in `ShelfRow`. Which row that is comes from each row saying
+    when focus comes and goes (`TVHomeRows.Holding`), never from where
+    focus was last: a row that empties while focus is under the player
+    (its last title played to the end) goes, and focus isn't moved.
   - The simulator tool's BACK is Menu; the UI tests press it with
     `XCUIRemote` (`TVUITests/HomeScreensTests.swift`). Selecting another
     tab from code (a row's See all) sends focus to the tab bar first,
