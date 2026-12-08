@@ -24,7 +24,10 @@ type Score struct {
 	// Score is MDBList's 0-100 for it; nil when it sent none.
 	Score *float64
 	Votes int64
-	URL   string
+	// URL is what MDBList sent as the url when it is text: a path on the
+	// source's site (/m/lantern), not an address. IMDb's is a number,
+	// which is no URL.
+	URL string
 }
 
 // Title is a title's scores by its TMDB ID.
@@ -52,38 +55,41 @@ func (c *Client) Scores(ctx context.Context, kind string, ids []int64) ([]Title,
 	}
 	out := make([]Title, 0, len(raw))
 	for _, r := range raw {
+		// Scalars are read whatever their type, since one surprise, such
+		// as IMDb's url as a number (seen 2026-12-08), would otherwise
+		// lose the whole lookup. The title's id is MDBList's own (469990
+		// beside TMDB's 603), so it is never read as the TMDB ID.
 		var t struct {
 			TMDBID  Int `json:"tmdbid"`
 			TMDBID2 Int `json:"tmdb_id"`
-			ID      Int `json:"id"`
 			IDs     struct {
 				TMDB Int `json:"tmdb"`
 			} `json:"ids"`
 			Ratings []struct {
-				Source string `json:"source"`
+				Source Text   `json:"source"`
 				Value  Number `json:"value"`
 				Score  Number `json:"score"`
 				Votes  Int    `json:"votes"`
-				URL    string `json:"url"`
+				URL    Text   `json:"url"`
 			} `json:"ratings"`
 		}
 		if err := json.Unmarshal(r, &t); err != nil {
 			return nil, fmt.Errorf("%w: decode scores: %w", ErrBadReply, err)
 		}
-		id := int64(firstInt(t.TMDBID, t.TMDBID2, t.IDs.TMDB, t.ID))
+		id := int64(firstInt(t.TMDBID, t.TMDBID2, t.IDs.TMDB))
 		if id <= 0 {
 			continue
 		}
 		title := Title{TMDBID: id, Scores: make([]Score, 0, len(t.Ratings))}
 		for _, s := range t.Ratings {
-			src := strings.ToLower(strings.TrimSpace(s.Source))
+			src := strings.ToLower(strings.TrimSpace(string(s.Source)))
 			if src == "tomatoesaudience" {
 				src = "popcorn"
 			}
 			if src == "" || none(s.Value.V, s.Score.V, int64(s.Votes)) {
 				continue
 			}
-			title.Scores = append(title.Scores, Score{Source: src, Value: s.Value.V, Score: s.Score.V, Votes: max(0, int64(s.Votes)), URL: strings.TrimSpace(s.URL)})
+			title.Scores = append(title.Scores, Score{Source: src, Value: s.Value.V, Score: s.Score.V, Votes: max(0, int64(s.Votes)), URL: strings.TrimSpace(string(s.URL))})
 		}
 		out = append(out, title)
 	}

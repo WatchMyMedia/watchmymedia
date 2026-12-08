@@ -283,7 +283,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 // scores answers POST /tmdb/{movie,show}/ with {"ids": [...]}: a list of
-// the titles it has, each with its ids and ratings, as Kometa reads them.
+// the titles it has, each with its ids and ratings, shaped as MDBList
+// answered one on 2026-12-08.
 func (s *Server) scores(w http.ResponseWriter, r *http.Request, kind string, reply func(int, any)) {
 	var in struct {
 		IDs []int64 `json:"ids"`
@@ -315,9 +316,15 @@ func (s *Server) scores(w http.ResponseWriter, r *http.Request, kind string, rep
 			if rt.Value != nil {
 				v = *rt.Value
 			}
-			rs = append(rs, map[string]any{"source": rt.Source, "value": v, "score": rt.Score, "votes": rt.Votes, "url": rt.URL})
+			// MDBList sends IMDb's url as a number (seen 2026-12-08).
+			var link any = rt.URL
+			if rt.Source == "imdb" && rt.URL == "" {
+				link = 246
+			}
+			rs = append(rs, map[string]any{"source": rt.Source, "value": v, "score": rt.Score, "votes": rt.Votes, "url": link})
 		}
-		out = append(out, map[string]any{"title": fmt.Sprintf("Title %d", id), "type": kind,
+		// id is MDBList's own for the title, not TMDB's.
+		out = append(out, map[string]any{"id": 900000 + id, "title": fmt.Sprintf("Title %d", id), "type": kind,
 			"ids": map[string]any{"tmdb": id, "imdb": fmt.Sprintf("tt%07d", id)}, "ratings": rs, "score": 70, "score_average": 70})
 	}
 	s.mu.Unlock()
