@@ -209,13 +209,18 @@ function HomeRows({ home, rows, base, onShown }: { home: HomeData; rows: readonl
   const [card, setCard] = useState<{ key: string; at: number }>()
   useFocusOnArrival()
 
-  /** Puts focus on an item: a row's card it last had, else its first; the end's Back to the top. */
+  /**
+   * Puts focus on an item: a row's card it last had, or the card now in its
+   * place when a dialog's Remove took it, else its first; the end's Back to
+   * the top.
+   */
   const focusItem = useCallback((i: number) => {
     const el = root.current?.querySelector<HTMLElement>(`[data-home-item="${i}"]`)
     const it = items[i]
     if (!el || !it) return
     const remembered = it.kind === 'row' ? entry?.memory.groups[rowGroup(it.row)] : undefined
-    if (!(remembered && focus.focusId(remembered, el)) && !focus.focusFirst(el.querySelector('[data-home-row]'))) focus.focusFirst(el)
+    if (remembered && focus.focusId(remembered, el)) return
+    if (!focus.focusInPlace(el) && !focus.focusFirst(el.querySelector('[data-home-row]'))) focus.focusFirst(el)
   }, [items, entry, focus])
 
   /** Brings item `i` into the focused place, and focus with it; `start` puts focus on its first card. */

@@ -105,6 +105,8 @@ export class FocusEngine {
   private memory?: FocusMemory
   private restoring?: () => void
   private card?: HeldCard
+  /** The content's card that had focus last, kept while a dialog or the rail has it: one of its actions may take the card away. */
+  private held?: HeldCard
   private readonly watcher: MutationObserver
   private settling?: ReturnType<typeof setTimeout>
 
@@ -131,6 +133,7 @@ export class FocusEngine {
     const id = el.dataset?.focus
     const content = !!id && scopeName(el) === 'content'
     this.card = content ? cardOf(el, id) : undefined
+    if (content) this.held = this.card
     if (!content || !this.memory) return
     remember(this.memory, id, groupsOf(el))
   }
@@ -225,10 +228,30 @@ export class FocusEngine {
     return !!el
   }
 
-  /** Back to the content from the rail: the item it last had, else its first. */
+  /**
+   * Back to the content from the rail or a dialog: the item it last had;
+   * when that card went meanwhile (the dialog's Remove took it), the card
+   * now in its place; else the content's first.
+   */
   focusContent(): boolean {
     const content = this.scope('content')
-    return (this.memory?.last !== undefined && this.focusId(this.memory.last, content)) || this.focusFirst(content)
+    return (this.memory?.last !== undefined && this.focusId(this.memory.last, content)) || this.focusInPlace(content) || this.focusFirst(content)
+  }
+
+  /**
+   * Focuses the card now in the place of the content's last focused card,
+   * when that card went while focus was elsewhere and its row or grid is
+   * still drawn (inside `within`): the next, or the one before when it was
+   * the last. False when there is none.
+   */
+  focusInPlace(within: ParentNode | null): boolean {
+    const card = this.held
+    if (!within || !card || card.el.isConnected || !card.group?.isConnected || !within.contains(card.group)) return false
+    const cards = all(card.group).filter((el) => cellIndex(el) >= 0)
+    const at = cardInPlaceOf(card.index, cards.map(cellIndex))
+    if (at < 0) return false
+    this.focus(cards[at])
+    return true
   }
 
   /** Into the rail: its current section. */

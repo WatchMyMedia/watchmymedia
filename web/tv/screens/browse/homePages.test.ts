@@ -101,6 +101,16 @@ describe('Home in rows', () => {
     expect(itemAt(before, undefined, 0)).toBe(0)
   })
 
+  it('hands the only Continue watching card’s removal to the row after it', () => {
+    // Removing the last title in progress empties Continue watching, which isn't drawn then: focus goes to the
+    // row that comes up into its place, at the top, and Return from there leaves.
+    const after = homeItems([emptyContinue, shows, list])
+    const at = itemAt(after, 'row-continue', 0)
+    expect(after[at].key).toBe('row-recentlyAddedShows')
+    expect(placeAfterChange(after, { key: 'row-continue', at: 0 }, true)).toEqual({ index: 0, start: false, still: false })
+    expect(returnStep(at, 0)).toBe('leave')
+  })
+
   it('opens on a first row that arrives late, before the person has moved', () => {
     // Nothing in progress here: Home opens on Recently added. Another server's Continue watching then fills above it.
     const late = homeItems([continueRow, shows, list])
