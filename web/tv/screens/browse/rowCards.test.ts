@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { airedDay, cardPanel, panelHint } from './cardPanel'
-import { moreToWatch, spacedCode } from '../../../src/lib/moreToWatch'
-import { channelCard, continueCard, holdHint, holdWords, itemActions, itemImage, posterLine, rowCards, rowHeading, rowVariant, seeAllRoute, stripCard, timeLeft, type RowContext } from './rowCards'
+import { airedDay, cardPanel, keysLine } from './cardPanel'
+import { spacedCode } from '../../../src/lib/moreToWatch'
+import { channelCard, continueCard, episodeCard, holdHint, holdWords, itemActions, itemCard, itemImage, posterLine, rowCards, rowHeading, rowVariant, seeAllRoute, timeLeft, type RowContext } from './rowCards'
 import { headingLine, rowCategory } from './homePages'
 import { channel, episode, item, libraries, resume, row } from './testData'
 
@@ -15,7 +15,8 @@ const home = (target: Parameters<typeof seeAllRoute>[0], r: Parameters<typeof se
 describe('a row’s cards', () => {
   it('opens a movie and marks it watched on Hold OK', () => {
     const [card] = rowCards(row({ items: [item({ id: 4, title: 'Glass Orchard', isNew: true })] }), ctx())
-    expect(card).toMatchObject({ key: 'movie4', variant: 'poster', title: 'Glass Orchard', subtitle: 'added yesterday', badges: [{ label: 'New' }] })
+    expect(card).toMatchObject({ key: 'movie4', variant: 'poster', title: 'Glass Orchard', subtitle: 'added yesterday' })
+    expect(card).not.toHaveProperty('badges')
     expect(card.press).toEqual({ kind: 'open', route: { name: 'movie', id: 4 } })
     expect(card.hold).toEqual({ kind: 'watched', movieId: 4, watched: true })
     const [seen] = rowCards(row({ items: [item({ watched: true })] }), ctx())
@@ -89,7 +90,7 @@ describe('a row’s cards', () => {
     // Without listings: Watch a channel, no guide card.
     expect(rowCards(row({ style: 'live' }), ctx({ channels: [on] })).map((c) => c.key)).toEqual(['chc7'])
     expect(channelCard(on, false, NOW).card.live?.now).toBe('Watch live')
-    // The programme it shows, for More to watch's card, which says how long it has left.
+    // The programme it shows.
     expect(channelCard(on, true, NOW).on?.title).toBe('Night Market')
     expect(channelCard(on, false, NOW).on).toBeUndefined()
   })
@@ -137,8 +138,11 @@ describe('the panel over a row screen', () => {
     const cards = rowCards(r, ctx())
     expect(cardPanel(r, cards, 0, ctx())).toEqual({
       kicker: 'Recently added · S03 E07 · added yesterday', title: 'Harbor Lights', facts: ['2022', '27 episodes', 'Drama, Mystery'], score: { score: 7.84 },
-      overview: '', target: 'episode', picture: '/b.jpg', seed: 'Harbor Lights',
+      overview: '', target: 'episode', picture: '/b.jpg', seed: 'Harbor Lights', lead: undefined,
     })
+    // A show leads with the episodes it has left, as its card's count says; its rating after its length.
+    const left = row({ id: 'recentlyAddedShows', items: [item({ kind: 'show', title: 'Hollow Pines', year: 2026, seasonCount: 1, episodeCount: 6, unwatchedCount: 6, contentRating: 'TV-14', genres: ['Drama'] })] })
+    expect(cardPanel(left, rowCards(left, ctx()), 0, ctx())).toMatchObject({ lead: '6 episodes left', facts: ['2026', '1 season', 'TV-14', 'Drama'] })
     expect(cardPanel(r, cards, 5, ctx())).toBeUndefined()
   })
 
@@ -160,11 +164,13 @@ describe('the panel over a row screen', () => {
     const yesterday = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`
     const aired = row({ id: 'recentlyAired', style: 'episode', title: 'Recently aired · Episodes', episodes: [episode({ isNew: true, airDate: yesterday })] })
     expect(cardPanel(aired, rowCards(aired, ctx()), 0, ctx())).toMatchObject({ kicker: 'New episode · aired yesterday', title: 'The Long Dark', facts: ['Harbor Lights', 'S03 E07'] })
-    const cw = row({ id: 'continue', style: 'continue', continue: [resume()] })
-    expect(cardPanel(cw, rowCards(cw, ctx()), 0, ctx())).toMatchObject({ kicker: 'Continue watching · 8 min left', target: 'resume', facts: ['Season 1 · Episode 9 · Low Water', '48 min'] })
+    // Continue watching leads with what is left and when it would end; a next episode with its length.
+    const cw = row({ id: 'continue', style: 'continue', continue: [resume({ contentRating: 'TV-14', overview: 'Low tide.' })] })
+    const panel = cardPanel(cw, rowCards(cw, ctx()), 0, ctx())
+    expect(panel).toMatchObject({ kicker: 'Continue watching', lead: '8 min left', target: 'resume', overview: 'Low tide.' })
+    expect(panel?.facts).toEqual([expect.stringMatching(/^ends \d{1,2}:\d\d\s?[AP]M$/), 'Season 1 · Episode 9 · Low Water', 'TV-14'])
     const next = row({ id: 'continue', style: 'continue', continue: [resume({ subtitle: 'S02E05 Undertow', seasonNumber: 2, episodeNumber: 5, positionMs: 0, durationMs: 44 * 60_000, next: true })] })
-    expect(cardPanel(next, rowCards(next, ctx()), 0, ctx())).toMatchObject({ kicker: 'Continue watching · Next', target: 'next', facts: ['Season 2 · Episode 5 · Undertow', '44 min'] })
-    expect(panelHint('next', undefined, false)).toBe('plays it from the start · Left or Right: more in this row · Down: the next row')
+    expect(cardPanel(next, rowCards(next, ctx()), 0, ctx())).toMatchObject({ kicker: 'Continue watching · Next', lead: '44 min', target: 'next', facts: ['Season 2 · Episode 5 · Undertow'] })
   })
 
   it('says when an episode aired by the calendar, never by the hour', () => {
@@ -185,10 +191,33 @@ describe('the panel over a row screen', () => {
     expect(cardPanel(live, liveCards, 0, ctx({ channels: [channel()], listings: true }))).toMatchObject({ kicker: 'Live TV · 7.1 KLAK', facts: ['No listings'], target: 'channel' })
   })
 
-  it('says what OK and Hold OK do, and that ◀ leaves the first card for the menu', () => {
-    const card = rowCards(row(), ctx())[0]
-    expect(panelHint('movie', card, true)).toBe('opens the movie · hold OK marks it watched · Right: more in this row · Left: the menu · Down: the next row')
-    expect(panelHint('show', undefined, false)).toBe('opens the show · Left or Right: more in this row · Down: the next row')
+  it('tells On now’s programme: its time left in bold, when it runs, what it is and what comes next', () => {
+    const on = channel({ name: 'HRBR', number: '2.1', now: { id: 'p', title: 'Inspector Vane', start: new Date(NOW - 30 * 60_000).toISOString(), end: new Date(NOW + 30 * 60_000).toISOString(), new: true, episodeTitle: 'The Glass Key', description: 'A locked room.' },
+      next: { id: 'q', title: 'Night Ferry', start: new Date(NOW + 30 * 60_000).toISOString(), end: new Date(NOW + 90 * 60_000).toISOString() } })
+    const live = row({ style: 'live', items: undefined })
+    const panel = cardPanel(live, rowCards(live, ctx({ channels: [on], listings: true })), 0, ctx({ channels: [on], listings: true }))
+    expect(panel).toMatchObject({ kicker: 'On now · 2.1 HRBR', live: true, title: 'Inspector Vane', lead: '30 min left', target: 'channel' })
+    expect(panel?.facts[1]).toBe('New episode')
+    expect(panel?.overview).toMatch(/^The Glass Key\. A locked room\. Next: Night Ferry at /)
+  })
+
+  it('says what OK and Hold OK do where OK plays at once, and nowhere else', () => {
+    const cw = row({ id: 'continue', style: 'continue', continue: [resume(), resume({ kind: 'movie', movieId: 4, showId: undefined, title: 'Low Water', positionMs: 0, next: true })] })
+    const [part, film] = rowCards(cw, ctx({ continueMenu: true }))
+    expect(keysLine(cw, part)).toEqual({ ok: 'Resume', hold: 'Go to the episode, or remove it from this row' })
+    expect(keysLine(cw, film)).toEqual({ ok: 'Play', hold: 'Go to the movie, or remove it from this row' })
+    // Below level 34 Hold OK opens the show's page.
+    expect(keysLine(cw, rowCards(cw, ctx())[0])).toEqual({ ok: 'Resume', hold: 'Go to the show' })
+    const on = channel({ now: { id: 'p', title: 'Night Market', start: new Date(NOW - 60_000).toISOString(), end: new Date(NOW + 60_000).toISOString() } })
+    const live = row({ style: 'live', items: undefined })
+    const [tuned, guide] = rowCards(live, ctx({ channels: [on], listings: true, canRecord: true }))
+    expect(keysLine(live, tuned)).toEqual({ ok: 'Watch', hold: 'Record, or see the guide' })
+    expect(keysLine(live, rowCards(live, ctx({ channels: [on], listings: true }))[0])).toEqual({ ok: 'Watch', hold: 'See the guide' })
+    // Without listings there is nothing on to record and no guide: OK alone.
+    expect(keysLine(live, rowCards(live, ctx({ channels: [on], canRecord: true }))[0])).toEqual({ ok: 'Watch', hold: undefined })
+    expect(keysLine(live, guide)).toBeUndefined()
+    // OK opens the title's page everywhere else, which has everything.
+    expect(keysLine(row(), rowCards(row(), ctx())[0])).toBeUndefined()
   })
 })
 
@@ -208,6 +237,7 @@ describe('a Continue watching card', () => {
 
   it('says where you are and what is left', () => {
     expect(continueCard(resume())).toMatchObject({ subtitle: 'S01 E09 · 8 min left', progress: 40 / 48, badges: undefined })
+    expect(continueCard({ ...movie, contentRating: 'R' }).count).toBeUndefined()
     expect(continueCard(movie).subtitle).toBe('1 h left')
   })
 
@@ -216,58 +246,10 @@ describe('a Continue watching card', () => {
     const card = continueCard(next)
     expect(card).toMatchObject({ subtitle: 'Next · S02 E05 · 44 min', progress: undefined, badges: undefined, label: 'Saltmarsh, Next · S02 E05 · 44 min' })
     expect(card.press).toMatchObject({ kind: 'play', request: { fileId: 9, startMs: 0 } })
-    // New in place of Next, and the New badge on its picture.
+    // New in place of Next, and the New badge on its picture, except on Home, where no card says New on its picture.
     expect(continueCard({ ...next, isNew: true })).toMatchObject({ subtitle: 'New · S02 E05 · 44 min', badges: [{ label: 'New', tone: 'gold' }] })
+    expect(continueCard({ ...next, isNew: true }, false, true)).toMatchObject({ subtitle: 'New · S02 E05 · 44 min', badges: undefined })
     expect(continueCard({ ...next, durationMs: 0 }).subtitle).toBe('Next · S02 E05')
-  })
-})
-
-describe('More to watch’s cards', () => {
-  const cont = row({ id: 'continue', style: 'continue', title: 'Continue watching', items: undefined, continue: [resume({ fileId: 31, showId: 31, title: 'Copperline', stillPath: '/still.jpg' })] })
-  const yesterday = new Date(NOW - 86_400_000).toISOString()
-  const shows = row({ id: 'recentlyAddedShows', title: 'Recently added · TV Shows', items: [item({ kind: 'show', id: 7, title: 'Harbor Lights', subtitle: 'S03E07', episodeId: 70, seasonNumber: 3, posterPath: '/p.jpg', backdropPath: '/b.jpg', isNew: true, tmdbId: 607, addedAt: yesterday })] })
-  const aired = row({ id: 'recentlyAired', style: 'episode', title: 'Recently aired · Episodes', items: undefined, episodes: [episode({ showId: 8, showTitle: 'Saltmarsh', fileId: 801, runtimeMin: 48 })] })
-  const list = row({ id: 'list:3', title: 'Weekend list', items: [item({ id: 4, title: 'Paper Moons', year: 2024 })] })
-  const live = row({ id: 'live', style: 'live', title: 'Live TV', items: undefined })
-  const on = channel({ number: '7.1', name: 'KBAY', now: { id: 'p', title: 'The Evening Report', start: new Date(NOW - 12 * 60_000).toISOString(), end: new Date(NOW + 18 * 60_000).toISOString(), categories: [] } })
-  const cards = (c: Partial<RowContext> = {}) => moreToWatch(undefined, [cont, live, shows, aired, list], { live: true }).cards.flatMap((p) => stripCard(p, ctx({ channels: [on], listings: true, menu: true, continueMenu: true, ...c })) ?? [])
-
-  it('labels each card with its row’s name, a red dot before On now, as 16:9 cards keyed by their rows', () => {
-    const all = cards()
-    expect(all.map((c) => c.key)).toEqual(['continue', 'live', 'recentlyAddedShows', 'recentlyAired', 'list:3'])
-    expect(all.map((c) => c.badges)).toEqual([
-      [{ label: 'Continue watching', dot: false }], [{ label: 'On now', dot: true }], [{ label: 'Recently added', dot: false }], [{ label: 'Recently aired', dot: false }], [{ label: 'Weekend list', dot: false }],
-    ])
-    expect(new Set(all.map((c) => c.variant))).toEqual(new Set(['wide']))
-    expect(all[2].label).toBe('Recently added, Harbor Lights, S03 E07 · added yesterday')
-  })
-
-  it('does what the card does in its row, Hold OK included', () => {
-    const [resumes, tunes, show, episodeCard, film] = cards()
-    expect(resumes).toMatchObject({ image: { path: '/still.jpg', size: 'w780' }, press: { kind: 'play', request: { fileId: 31, startMs: 40 * 60_000 } }, hold: { kind: 'continueMenu' } })
-    // The strip's own line, not the row card's: when it would end too, in the TV's time zone.
-    expect(resumes.subtitle).toMatch(/^S01 E09 · 8 min left · ends \d{1,2}:\d\d [AP]M$/)
-    expect(resumes.progress).toBeCloseTo(40 / 48)
-    expect(tunes).toMatchObject({ title: 'The Evening Report', subtitle: '7.1 KBAY · 18 min left', press: { kind: 'play', request: { kind: 'live', channelId: 'c7' } } })
-    expect(tunes.live).toBeUndefined()
-    expect(tunes.progress).toBeUndefined()
-    // A poster's title shows its backdrop on the 16:9 card.
-    expect(show).toMatchObject({ image: { path: '/b.jpg', size: 'w780' }, press: { kind: 'open', route: { name: 'show', id: 7, episodeId: 70 } }, hold: { kind: 'menu' } })
-    expect(show.subtitle).toBe('S03 E07 · added yesterday')
-    expect(episodeCard).toMatchObject({ subtitle: 'S03 E07 · 48 min', press: { kind: 'open', route: { name: 'show', id: 8, episodeId: 70 } }, hold: { kind: 'play' } })
-    expect(film).toMatchObject({ subtitle: '2024', press: { kind: 'open', route: { name: 'movie', id: 4 } } })
-    expect(film.image).toBeUndefined()
-  })
-
-  it('ends a title on another server with the words its row’s card says', () => {
-    const theirs = { ...item({ id: 4, title: 'Paper Moons', year: 2024, runtimeMin: 101 }), oneCard: { server: { id: 'cabin', name: 'Cabin' }, where: 'only' as const } }
-    const [card] = moreToWatch(undefined, [{ ...list, items: [theirs] }]).cards.flatMap((p) => stripCard(p, ctx()) ?? [])
-    expect(card).toMatchObject({ subtitle: '2024 · 1 h 41 min · On Cabin', server: 'cabin', label: 'Weekend list, Paper Moons, 2024 · 1 h 41 min · On Cabin' })
-  })
-
-  it('says which channel when there are no listings, and gives Live TV none without a channel', () => {
-    expect(cards({ listings: false })[1]).toMatchObject({ title: 'KBAY', subtitle: '7.1 · Watch live', badges: [{ label: 'Live TV', dot: true }] })
-    expect(cards({ channels: [] }).map((c) => c.key)).not.toContain('live')
   })
 })
 
@@ -334,14 +316,25 @@ describe('rows of titles as posters or wide cards (API level 41)', () => {
     expect(cardPanel(older, rowCards(older, ctx()), 0, ctx())?.kicker).toBe('Recently added · added yesterday')
   })
 
-  it('names the row on See all, its panel and More to watch by what it is', () => {
+  it('names the row on See all and its panel by what it is', () => {
     const added = row({ id: 'recentlyAddedMovies', title: 'Movies · Recently added', seeAll: { kind: 'library', libraryId: 1, sort: 'added' } })
     const seeAll: RowContext['seeAll'] = (target, r) => { const route = seeAllRoute(target, r, libraries, true); return route && { kind: 'open', route } }
     const cards = rowCards(added, ctx({ seeAll, typeFirst: true }))
     expect(cards[1].press).toMatchObject({ kind: 'open', route: { name: 'seeAll', title: 'Recently added' } })
     expect(cardPanel(added, cards, 1, { ...ctx(), typeFirst: true })).toMatchObject({ kicker: 'Recently added', title: 'See all movies' })
-    const shows = row({ id: 'recentlyAddedShows', title: 'TV Shows · Recently added', items: [item({ kind: 'show', id: 7, title: 'Harbor Lights', backdropPath: '/b.jpg', tmdbId: 607 })] })
-    const [card] = moreToWatch(undefined, [shows], {}).cards.flatMap((p) => stripCard(p, ctx({ typeFirst: true })) ?? [])
-    expect(card.badges).toEqual([{ label: 'Recently added', dot: false }])
+  })
+})
+
+describe('a title’s card in a row', () => {
+  it('says New on no movie or show card, on Home or in a row elsewhere, and keeps an episode’s New outside Home', () => {
+    const r = row({ id: 'recentlyAddedShows', items: [item({ kind: 'show', isNew: true, episodeCount: 8, unwatchedCount: 8 }), item({ id: 2, isNew: true })] })
+    for (const onHome of [true, false]) {
+      const cards = rowCards(r, ctx({ onHome }))
+      expect(cards.flatMap((c) => c.badges ?? [])).toEqual([])
+      expect(cards[0]).toMatchObject({ count: 8, label: expect.stringContaining('8 episodes left') })
+    }
+    expect(itemCard(r, item({ isNew: true })).badges).toBeUndefined()
+    expect(episodeCard(episode({ isNew: true })).badges).toEqual([{ label: 'New', tone: 'gold' }])
+    expect(episodeCard(episode({ isNew: true }), true).badges).toBeUndefined()
   })
 })

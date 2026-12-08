@@ -29,6 +29,7 @@ import {
 } from './libraryView'
 import { keepChoices, keptChoices } from './keptChoices'
 import { itemActions, seeAllRoute, type CardAction, type RowContext } from './rowCards'
+import { titleLabel, titleMarks } from './titleMarks'
 import { RowView } from './RowView'
 import { useWatchlistsOn } from '../watchlists/useWatchlistsOn'
 import './browse.css'
@@ -239,10 +240,11 @@ function GridBody({ library, type, choices, first, focusFirst, onFocused, autoFo
     <Grid key={group} id={group} items={items} itemKey={(_, i) => String(i)} variant="poster" reveal={reveal}
       renderItem={(item, id, i) => {
         const actions = item ? itemActions(item, menu) : {}
+        const marks = item ? titleMarks(item) : { done: false }
         return <div className={`browse-cell${item ? '' : ' browse-slot'}${landing === i ? ' browse-land' : ''}`}>
           <Card id={id} variant="poster" title={item?.title ?? ''} subtitle={item ? gridLine(item) : undefined} image={item && media.imageUrl(item.posterPath, 'w342')}
-            progress={item?.progress} badges={item?.isNew ? [{ label: 'New', tone: 'gold' }] : undefined} done={!!item?.watched && !item.progress}
-            label={item ? [item.title, gridLine(item), item.watched && 'watched'].filter(Boolean).join(', ') : 'Loading'}
+            progress={marks.progress} count={marks.count} done={marks.done}
+            label={item ? titleLabel(item.title, gridLine(item), marks) : 'Loading'}
             onPress={actions.press && (() => run(actions.press))} onHold={actions.hold && (() => run(actions.hold))}/>
         </div>
       }}/>
@@ -299,10 +301,11 @@ function MergedGridBody({ library, choices, grid, focusFirst, onFocused, autoFoc
         const open = press?.kind === 'open' && tag ? { kind: 'open' as const, route: { ...press.route, server: tag.server.id } as typeof press.route } : undefined
         const actions = tag ? { press: open ?? own.press, hold: open ?? own.press } : own
         const line = tag ? [`On ${bareName(tag.server.name)}`, item.year ? String(item.year) : ''].filter(Boolean).join(' · ') : gridLine(item)
+        const marks = titleMarks(item)
         return <div className="browse-cell">
           <Card id={id} variant="poster" title={item.title} subtitle={line} image={mediaFor(tag?.server.id).imageUrl(item.posterPath, 'w342')}
-            progress={item.progress} badges={item.isNew ? [{ label: 'New', tone: 'gold' }] : undefined} done={!!item.watched && !item.progress}
-            label={[item.title, line, item.watched && 'watched'].filter(Boolean).join(', ')}
+            progress={marks.progress} count={marks.count} done={marks.done}
+            label={titleLabel(item.title, line, marks)}
             onPress={actions.press && (() => run(actions.press))} onHold={actions.hold && (() => run(actions.hold))}/>
         </div>
       }}/>

@@ -15,8 +15,11 @@ import { CardMenu } from '../watchlists/CardMenu'
 import { CardActionsContext } from './browseHooks'
 import { itemActions, okWords, type CardAction } from './rowCards'
 import { ContinueMenu } from './ContinueMenu'
+import { MorePanel, type MenuItem } from '../details/DetailParts'
+import { RecordPanel } from '../live/RecordPanel'
 
 type GridAction = Extract<CardAction, { kind: 'grid' }>
+type ChannelAction = Extract<CardAction, { kind: 'channelMenu' }>
 type BrowseItem = components['schemas']['BrowseItem']
 
 /** How long a notice stays at the foot of the screen. */
@@ -44,10 +47,26 @@ function ItemMenu({ item, run, say, onClose }: { item: BrowseItem; run(action: C
 }
 
 /**
+ * An On now card's actions, from Hold OK: Record what is on, where this
+ * person may record, and the guide on this channel, where there are
+ * listings. Record opens the guide's own Record panel.
+ */
+function ChannelMenu({ action, onRecord, onClose }: { action: ChannelAction; onRecord(): void; onClose(): void }) {
+  const nav = useNav()
+  const { channel, programme } = action
+  const items: MenuItem[] = [
+    ...(action.record && programme ? [{ id: 'ch/record', label: 'Record', icon: 'record' as const, onPress: onRecord }] : []),
+    ...(action.guide ? [{ id: 'ch/guide', label: 'See the guide', icon: 'guide' as const, onPress: () => { onClose(); nav.push({ name: 'liveGuide', channelId: channel.id }) } }] : []),
+  ]
+  return <MorePanel kicker={`On now · ${channel.number} ${channel.name}`} title={programme?.title ?? channel.name} items={items} onClose={onClose}/>
+}
+
+/**
  * The browsing screens' card actions: open a page, play, mark a movie
  * watched (the notice says so, or why it couldn't), a library row's See
- * all sorting the grid below it (`onGrid`), a title's actions panel, and a
- * Continue watching card's (Remove from Continue watching).
+ * all sorting the grid below it (`onGrid`), a title's actions panel, a
+ * Continue watching card's (Remove from Continue watching), and an On now
+ * card's (Record, See the guide).
  */
 export function CardActions({ children, onGrid, onRetry }: { children: ReactNode; onGrid?: (action: GridAction) => void; onRetry?: (serverId: string) => void }) {
   const nav = useNav()
@@ -58,6 +77,7 @@ export function CardActions({ children, onGrid, onRetry }: { children: ReactNode
   const [toast, setToast] = useState<{ text: string; n: number }>()
   const [menu, setMenu] = useState<BrowseItem>()
   const [continued, setContinued] = useState<TaggedContinue>()
+  const [channel, setChannel] = useState<{ action: ChannelAction; record: boolean }>()
   // Removing a card takes it off every server that has it (one card across servers); each through its own client.
   const remove = useCallback((item: TaggedContinue, target: ContinueTarget) => {
     const copies = item.copies ?? [{ server: item.oneCard?.server.id ?? session.server.id, target }]
@@ -82,6 +102,7 @@ export function CardActions({ children, onGrid, onRetry }: { children: ReactNode
       case 'grid': onGrid?.(action); break
       case 'menu': setMenu(action.item); break
       case 'continueMenu': setContinued(action.item); break
+      case 'channelMenu': setChannel({ action, record: false }); break
       case 'retryServer': onRetry?.(action.id); break
       case 'notMatched': say('This file isn’t matched to a movie or show yet. An admin can match it on the server’s web page.'); break
       case 'watched':
@@ -97,6 +118,9 @@ export function CardActions({ children, onGrid, onRetry }: { children: ReactNode
     {children}
     {menu && <ItemMenu item={menu} run={run} say={say} onClose={() => setMenu(undefined)}/>}
     {continued && <ContinueMenu item={continued} onRemove={(t) => remove(continued, t)} onClose={() => setContinued(undefined)}/>}
+    {channel && !channel.record && <ChannelMenu action={channel.action} onRecord={() => setChannel({ ...channel, record: true })} onClose={() => setChannel(undefined)}/>}
+    {channel?.record && channel.action.programme && <RecordPanel channel={channel.action.channel} programme={channel.action.programme} onClose={() => setChannel(undefined)}
+      onNote={(text) => showNote(text, 'check')} onWatchRecording={(id, title) => { setChannel(undefined); nav.play({ kind: 'recording', id, startMs: 0, title }) }}/>}
     <Toast toast={toast}/>
   </CardActionsContext.Provider>
 }

@@ -5,7 +5,7 @@ import type { Input } from './input'
 // points. Focus stays the remote's: pointing at something focuses it, so the
 // arrows carry on from where the pointer left; a click presses it, as the
 // browser's own click on a button does; the wheel steps as the arrows would,
-// a card along a row or a row down anything else. Nothing needs the pointer.
+// a card along a row, a row on Home, or down anything else. Nothing needs the pointer.
 
 /** On <html> while the pointer shows: pointer-only controls draw (`.tv-pointer-only`), and rows and grids hold still under it. */
 export const POINTER_CLASS = 'tv-pointer'
@@ -95,8 +95,11 @@ export class PointerInput {
     event.preventDefault()
     if (event.timeStamp - this.wheelAt < WHEEL_MS) return
     this.wheelAt = event.timeStamp
-    const inRow = !!(document.activeElement as HTMLElement | null)?.closest?.('[data-row]')
-    const action = inRow ? (delta > 0 ? 'right' : 'left') : (delta > 0 ? 'down' : 'up')
+    // On a screen that moves a row at a time (Home, `data-wheel-rows`), the wheel moves rows; the arrows at a row's
+    // ends move along it.
+    const active = this.doc.activeElement as HTMLElement | null
+    const along = !!active?.closest?.('[data-row]') && !active.closest('[data-wheel-rows]')
+    const action = along ? (delta > 0 ? 'right' : 'left') : (delta > 0 ? 'down' : 'up')
     this.input.dispatch({ action, repeat: false })
   }
 }

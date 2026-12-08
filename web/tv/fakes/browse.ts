@@ -233,19 +233,20 @@ const ADDED_SHOWS: BrowseItem[] = [
 const FOLLOWED: EpisodeCard[] = AIRED.slice(0, 3).map((e, i) => ({ ...e, episodeId: 5100 + i, episodeNumber: e.episodeNumber + 1, isNew: true, airDate: day(i), title: ['Slack Water', 'The Cartographer', 'Brass Tacks II'][i], fileId: 6100 + i }))
 
 /**
- * Continue watching as Home's first screen leads with it: none with
- * ?fakes=pick (nothing in progress, so the server's pick leads), a first
- * title too long for one line with ?fakes=longtitle, and the next episodes
- * of shows when asked with nextUp (?fakes=nextup, at API level 40).
+ * Continue watching, Home's first row: none with ?fakes=pick and
+ * ?fakes=latecontinue (nothing in progress, so Home opens on the next
+ * row), a first title too long for one
+ * line with ?fakes=longtitle, and the next episodes of shows when asked
+ * with nextUp (?fakes=nextup, at API level 40).
  */
 function homeContinue(mode: string, nextUp: boolean) {
-  if (mode === 'pick') return []
+  if (mode === 'pick' || mode === 'latecontinue') return []
   const items = continueWatching(nextUp)
   if (mode !== 'longtitle' || !items.length) return items
   return [{ ...items[0], title: 'The Lighthouse Keepers of the Northern Strait', subtitle: 'S01E07 What the Water Remembers About Us', seasonNumber: 1, episodeNumber: 7 }, ...items.slice(1)]
 }
 
-/** Home's rows, in the formats chosen in Settings and with titles type first at level 41 (?fakes=formats). */
+/** Home's rows, in the formats chosen in Settings and with titles type first at level 41 (?fakes=formats); one alone with ?fakes=onerow. */
 function fakeHome(mode: string, nextUp = false): HomeData {
   const level = fakeApiLevel(mode)
   const rows: ScreenRow[] = [
@@ -253,12 +254,12 @@ function fakeHome(mode: string, nextUp = false): HomeData {
     { id: 'followed', style: 'episode', title: homeTitle(level, 'TV Shows', 'New from shows you follow', 'New from shows you follow'), episodes: FOLLOWED },
     ...watchlistRows(),
     { id: 'live', style: 'live', title: 'Live TV' },
-    { id: 'recentlyAddedShows', style: 'poster', title: homeTitle(level, 'TV Shows', 'Recently added'), items: ADDED_SHOWS, seeAll: { kind: 'library', libraryId: 2, sort: 'added' } },
+    { id: 'recentlyAddedShows', style: 'poster', title: homeTitle(level, 'TV Shows', 'Recently added'), items: ADDED_SHOWS.map(withCounts), seeAll: { kind: 'library', libraryId: 2, sort: 'added' } },
     { id: 'recentlyAired', style: 'episode', title: homeTitle(level, 'TV Shows', 'Recently aired', 'Recently aired · Episodes'), episodes: AIRED.map((e, i) => ({ ...e, airDate: day(i + 1) })), seeAll: { kind: 'library', libraryId: 2, sort: 'aired' } },
     listRow(LISTS[0]),
     { id: 'recentlyAddedMovies', style: 'poster', title: homeTitle(level, 'Movies', 'Recently added'), items: recent(MOVIES), seeAll: { kind: 'library', libraryId: 1, sort: 'added' } },
     { id: 'recentlyReleased', style: 'wide', title: homeTitle(level, 'Movies', 'Recently released'), items: [...MOVIES].sort(SORTS.released).slice(0, 12).map(marked), seeAll: { kind: 'library', libraryId: 1, sort: 'released' } },
-  ]
+  ].filter((r) => mode !== 'onerow' || r.id === 'recentlyAddedShows')
   return {
     continueWatching: [], recentlyAddedShows: [], recentlyAired: [], recentlyAddedMovies: [], recentlyReleased: [], rows,
     hero: {

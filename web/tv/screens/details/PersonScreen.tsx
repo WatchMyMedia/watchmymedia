@@ -14,6 +14,7 @@ import { VScroll } from '../../ui/VScroll'
 import { problemWords, statusOf } from '../../ui/problemWords'
 import { placeholderTone } from '../../ui/tones'
 import { Picture } from './DetailParts'
+import { titleLabel, titleMarks } from '../browse/titleMarks'
 import { initials } from './detailWords'
 import { personLine, personTitleLine, personTitleRoute } from './personWords'
 import './details.css'
@@ -71,8 +72,9 @@ function PersonPage({ name, profilePath, movies, shows }: { name: string; profil
         const at = personTitleRoute(t)
         const to = at && routeOn(at, source)
         const line = personTitleLine(t)
+        const marks = titleMarks(t)
         return <Card id={focusId} variant="poster" title={t.title} subtitle={line} image={media.imageUrl(t.posterPath, 'w342')}
-          progress={t.progress} done={!!t.watched && !t.progress} label={[t.title, line, t.watched && 'watched'].filter(Boolean).join(', ')}
+          progress={marks.progress} count={marks.count} done={marks.done} label={titleLabel(t.title, line, marks)}
           onPress={to && (() => nav.push(to))}/>
       }}/>
   </div>
