@@ -308,49 +308,64 @@ server, and on iPad in both a regular and a compact width.
   its light reaches (`ArtworkPlaceholder`). The show and movie pages'
   `DetailBackdrop`, the request dialog and the sign-in screens still draw
   theirs at full size.
-- **Home's screens** (`HomeScreen.swift` on both apps): a
+- **Home's screens** (`HomeScreen.swift` on both apps). On iPad a
   vertical `ScrollView` with `.scrollTargetBehavior(.paging)`, each screen
   `.containerRelativeFrame(.vertical)`. A horizontal card row inside a screen
   takes all the height the panel leaves unless it has
   `.fixedSize(horizontal: false, vertical: true)`. On iPad the scroll view
   must `.ignoresSafeArea(edges: .bottom)`: paging steps by the scroll view's
   bounds while the frame leaves out the inset, so the next screen's top shows
-  under the next-row line otherwise. On Apple TV focus moving into a row lands
-  on the card nearest the way it came, whatever `defaultFocus` says, so
-  `ShelfRow` and the Live TV rows move it to the remembered or first card when
-  focus enters (`old == nil` in `onChange(of: focused)`); a container's
-  `.focused($held)` says when focus is inside it and, set, moves focus into
-  it (Back to the top, Menu), and each screen has such a state of its own
-  (`ScreenFocus`). Apple TV's Home opens on its first card that way: when
-  it first has rows at launch, `HomeView` asks the first screen for focus
-  (`openOnFirstCard`): the large card for what was being watched
-  (`HomeLead`), or with no card the first row, which moves it to its first
-  card; reached later (the tab bar, Menu from another tab) focus stays the
-  system's. Under the large card, More to watch (`MoreToWatch` in the Kit,
-  a `ShelfRow` of the rows' own cards with their row's name on them) is
-  part of the first screen: ▼ from the card goes into it, ▼ again to the
-  first row's screen, and Menu from it is the system's. The card's row
-  is a focus section across the screen, or Up from a card to the right of
-  the large one found nothing above it (tvOS 27.2 simulator). Menu from a
-  later screen goes back to the first and from the first is the system's
-  (the tab bar), judged by the screen focus is in (`HomePaging.focusedPage`),
-  not the scroll, which passes every screen on the way up. The screen on
-  view and the screen asked to take focus are in `HomePaging`, an
-  `@Observable` that `HomeView`'s body does not read.
-  That body builds every screen, and its first run after Home loads updates
-  them all at once (135 ms on a tvOS 27.2 simulator, where any other move
-  takes 30), so keep out of it any state a focus move or a page turn
-  changes: one `@FocusState` there for all the screens made the first Down
-  from the tab bar that slow. The Siri Remote in the
-  simulator tool has no Menu key: `TVUITests/HomeScreensTests.swift` checks
-  Menu with `XCUIRemote`. On Apple TV each screen is identified by what it
-  shows (`HomePage`), not its place, and a row's screen (`HomeRowScreen`)
-  holds its own focused card: a row appearing above keeps the others' cards,
-  and moving along a row redraws that screen alone. Selecting another tab
-  from code (a row's See all) sends focus to the tab bar first, which
-  scrolls Home to its first screen, and coming back to Home leaves focus in
-  the tab bar: Home puts a row back itself after Menu (`seeAllLeft`,
-  `Navigator.exitsToHome`; `TVUITests/SeeAllTests.swift`).
+  under the next-row line otherwise.
+  - Apple TV's Home is the rows, one in place at a time: a `VStack` of rows
+    of fixed heights in one `ScrollView`, which `HomeScroller` scrolls
+    (`ScrollPosition.scrollTo(y:)`) to put the focused row's cards at the
+    same height whatever its style, with the next row's name and the top of
+    its cards under it. The numbers are `HomeRowsLayout`'s; which rows, the
+    one Home opens on, what Menu does and which row takes over from one
+    that goes are `TVHomeRows` in the Kit. The rows above the focused one
+    are masked away (`HiddenAbove`) rather than drawn under the words. The
+    tab bar shows over the first row and tvOS hides it once the scroll has
+    left the top; its lockup (`TabBarAccessories`) is the first thing in
+    the scroll, so it goes with the bar. Up from the first row reaches the
+    tabs.
+  - On Apple TV focus moving into a row lands on the card nearest the way
+    it came, whatever `defaultFocus` says, so `ShelfRow` and the Live TV
+    rows move it to the remembered or first card when focus enters
+    (`old == nil` in `onChange(of: focused)`), and a new `restart` sends it
+    to the first. A container's `.focused($held)` says when focus is inside
+    it and, set, moves focus into it: each row and the end have one
+    (`PlaceFocus`), which is how Home opens on its first card
+    (`openOnFirstCard`, when it first has rows at launch; reached later,
+    from the tab bar or Menu on another tab, focus stays the system's),
+    and how Menu and Back to the top go there. A place asked for is
+    entered when focus arrives, as after a press, and the scroll puts it in
+    place again then (`HomeStage.arrivals`): tvOS scrolls the card focus
+    lands on just into view, after any scroll already under way, which left
+    a row asked for from far off (Menu back from a See all's grid) low on
+    the screen (tvOS 27.2 simulator).
+  - Menu from anywhere but the first row's first card goes to that card,
+    and from there is the system's (the tab bar), judged by where focus is
+    (`HomeStage`'s place and the rows focus has moved along), not by the
+    scroll, which passes every row on the way up.
+  - What a focus move changes (the row focus is in, each row's card) is in
+    `HomeStage`, an `@Observable` that `HomeView`'s body does not read;
+    only the words, the backdrop and the scroller do. That body builds
+    every row, and its first run after Home loads updates them all at once
+    (135 ms on a tvOS 27.2 simulator, where any other move takes 30), so
+    keep out of it any state a focus move changes: one `@FocusState` there
+    for all the screens Home had before made the first Down from the tab
+    bar that slow. Each row is identified by its id, not its place, so a
+    row appearing above keeps the others' cards, and moving along a row
+    redraws that row and the words alone. A row that empties while focus is
+    in it stays drawn until focus has left it (`TVHomeRows(keeping:)`), as
+    a card does in `ShelfRow`.
+  - The simulator tool's BACK is Menu; the UI tests press it with
+    `XCUIRemote` (`TVUITests/HomeScreensTests.swift`). Selecting another
+    tab from code (a row's See all) sends focus to the tab bar first,
+    which scrolls Home to its first row, and coming back to Home leaves
+    focus in the tab bar: Home puts focus back in the row itself after
+    Menu (`seeAllLeft`, `Navigator.exitsToHome`;
+    `TVUITests/SeeAllTests.swift`).
 - **Dialogs and focus.**
   - iOS 27's Back is a bare chevron. Hiding it for a labelled Back of your
     own turns off the edge swipe, and on iPad a leading toolbar item goes into
@@ -467,10 +482,9 @@ server, and on iPad in both a regular and a compact width.
     up at the top; `TVUITests/BusyFocusTests.swift`), so a button may disable
     itself while it works.
   - On Apple TV a focused card or poster taken out of the view tree sends
-    focus where tvOS chooses: from a Home row to the large card at the top
-    (the first screen's default focus), and in the library grid to nothing
-    at all (tvOS 27.2 simulator, a title hidden from the person while
-    focused). Moving focus from `onChange` of the items comes too late. So
+    focus where tvOS chooses: from a Home row to the top of Home, and in
+    the library grid to nothing at all (tvOS 27.2 simulator, a title hidden
+    from the person while focused). Moving focus from `onChange` of the items comes too late. So
     `ShelfRow` and the grid keep the focused one drawn while it has focus
     (`ShelfRow.drawn`, `LibraryView.gridShown`), move focus to the one now
     in its place, and only then let it go.

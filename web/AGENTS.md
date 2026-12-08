@@ -166,11 +166,11 @@ the user asks in this conversation; see Authority in the root file.
   row), is picked and worded by `src/lib/moreToWatch.ts` for the Samsung
   and LG app, as Android TV picks it in
   `android/core/model/src/main/kotlin/media/watchmy/client/model/MoreToWatch.kt`
-  and Apple TV in `apple/Kit/Sources/WMMFeatures/Browse/MoreToWatch.swift`.
-  The three are held to one set of cases, `src/lib/moreToWatch.cases.json`,
-  which all three apps' tests read (`src/lib/moreToWatch.test.ts` turns
-  them into the web's types): a change to the rule changes the cases and
-  all three picks together, and starts the Android and Apple jobs too
+  (Apple TV's Home opens on its first row and has no such strip). The two
+  are held to one set of cases, `src/lib/moreToWatch.cases.json`, which
+  both apps' tests read (`src/lib/moreToWatch.test.ts` turns them into the
+  web's types): a change to the rule changes the cases and both picks
+  together, and starts the Android and Apple jobs too
   (`deploy/ci/changes.py`).
 - **Watchlists** are lists of kind `watchlist` (`isWatchlist` in
   `src/lib/mediaLists.ts`), with their own page actions. Every save and
