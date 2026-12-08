@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '../../../src/api/schema'
 import type { ScreenRow } from '../../../src/lib/screenRows'
-import { homePages } from './homePages'
+import { homeItems } from './homePages'
 import { keepOrder, mergeContinue, mergeEpisodes, mergeHomeRows, mergeItems, oneCardWords, rowOrder, withHere, type PeerHome } from './oneCardHome'
 
 type ContinueItem = components['schemas']['ContinueItem']
@@ -102,10 +102,10 @@ describe('rows built the same way on each server', () => {
     ]
     const peer: PeerHome = { server: cabin, home: { continueWatching: [], recentlyAddedShows: [], recentlyAired: [], recentlyAddedMovies: [], recentlyReleased: [], totals: { movies: 0, shows: 0, episodes: 0, files: 0, totalSize: 0 },
       rows: [{ id: 'recentlyAddedMovies', style: 'poster', title: 'Recently added', items: [item(51, 777, 9)] }] } as HomeData }
-    expect(homePages(undefined, rows).map((p) => p.key)).toEqual(['row-list:3', 'end'])
+    expect(homeItems(rows).map((p) => p.key)).toEqual(['row-list:3', 'end'])
     const merged = mergeHomeRows(rows, 'home', [peer], new Map())
     expect(merged[0].items?.map((i) => i.id)).toEqual([51])
-    expect(homePages(undefined, merged).map((p) => p.key)).toEqual(['row-recentlyAddedMovies', 'row-list:3', 'end'])
+    expect(homeItems(merged).map((p) => p.key)).toEqual(['row-recentlyAddedMovies', 'row-list:3', 'end'])
   })
 
   it('words where a card’s title is', () => {

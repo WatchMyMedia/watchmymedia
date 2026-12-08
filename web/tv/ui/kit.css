@@ -203,7 +203,6 @@ button { border: 0; background: none; padding: 0; text-align: inherit; cursor: p
    screen's right edge, so the next one peeks. */
 .tv-row { display: flex; flex-direction: column; gap: 0; width: var(--row-width); }
 .tv-row__head { display: flex; align-items: baseline; justify-content: space-between; gap: 1.5rem; padding-right: var(--safe-x); }
-.tv-row__count { font-size: var(--t-small); color: var(--muted); white-space: nowrap; }
 .tv-row__viewport { position: relative; padding: 3.125rem 0 2rem 1.5rem; margin: -1.25rem 0 -1rem -1.5rem; overflow: hidden; }
 .tv-row__track { display: flex; gap: var(--card-gap); transition: transform 180ms ease-out; will-change: transform; }
 .tv-row__spacer { flex: none; }

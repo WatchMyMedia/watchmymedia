@@ -5,13 +5,19 @@ import { isNextUp, nextUpWord } from '../../../src/lib/nextUp'
 
 type ContinueItem = components['schemas']['ContinueItem']
 
+/** The menu's first item, the page it opens: the episode under way, a next episode's show, or the movie. Home's keys line says it too. */
+export function continueOpenWords(item: Pick<ContinueItem, 'kind' | 'next'>): string {
+  if (item.kind !== 'episode') return 'Go to the movie'
+  return isNextUp(item) ? 'Go to the show' : 'Go to the episode'
+}
+
 /**
  * The menu's words: its kicker, its page's item, the note under it and the
  * note once removed. Removing a next episode takes its show off the row
  * until one of its episodes is played.
  */
 export function continueMenuWords(item: Pick<ContinueItem, 'kind' | 'next' | 'isNew'>): { kicker: string; open: string; note: string; removed: string } {
-  const open = item.kind === 'episode' ? 'Episodes' : 'More info'
+  const open = continueOpenWords(item)
   if (isNextUp(item))
     return {
       kicker: `Continue watching · ${nextUpWord(item)}`,

@@ -1,19 +1,23 @@
 import type { components } from '../../../src/api/schema'
 import type { LiveChannel } from '../../../src/api/liveTV'
 import { formatDate, formatRuntime, plural } from '../../../src/lib/format'
-import { duration, nowAndNext, timeRange } from '../../../src/lib/liveGuide'
+import { duration, nowAndNext, timeOfDay, timeRange } from '../../../src/lib/liveGuide'
 import { isListRow, type ScreenRow } from '../../../src/lib/screenRows'
-import { episodeCode, holdWords, isWatchlistRow, timeLeft, type RowCard } from './rowCards'
+import { episodeCode, isWatchlistRow, type CardAction, type RowCard } from './rowCards'
 import { resumeLine, rowCategory } from './homePages'
-import { nextUpWord } from '../../../src/lib/nextUp'
+import { isNextUp, nextUpWord, remainingMs, timeWords } from '../../../src/lib/nextUp'
+import { endsAt } from '../../../src/lib/endTime'
+import { seasonEpisode } from '../live/guideModel'
+import { continueOpenWords } from './continueWords'
 import { leadFact, type Fact } from '../../../src/lib/score'
 import { bareName } from '../search/crossSearch'
 import { oneCardWords, type OneCardTag } from './oneCardHome'
 
-// What the panel over a Home row screen says about its focused card
-// (Android's CardPanel): a kicker, the title, facts, an overview and what
-// OK does, over the card's picture. No quality: every app says that on the
-// title's page only.
+// What the top of Home says about the focused card (Android's CardPanel):
+// a kicker, the title, its facts led by what matters most for its row,
+// a line or two about it, and on the rows where OK plays, what OK and
+// Hold OK do. It is drawn over the card's picture. No quality: every app
+// says that on the title's page only.
 
 type BrowseItem = components['schemas']['BrowseItem']
 type ContinueItem = components['schemas']['ContinueItem']
@@ -24,8 +28,12 @@ export type PanelTarget = 'movie' | 'show' | 'episode' | 'resume' | 'next' | 'ch
 
 export type CardPanel = {
   kicker: string
+  /** On now: a red dot before the kicker. */
+  live?: boolean
   title: string
-  /** "2022 · 27 episodes · Drama", joined with " · ". */
+  /** The fact the row is about, in bold before the others: "29 min left", "6 episodes left". */
+  lead?: string
+  /** "2022 · 2 seasons · TV-14 · Drama", joined with " · ". */
   facts: string[]
   /** A title's one score at the end of its facts: its lead review score ("RT 92%"), else TMDB's star and number. */
   score?: Fact
@@ -48,14 +56,18 @@ function itemPanel(row: ScreenRow, item: BrowseItem, index: number, card: RowCar
       : [heading, card.subtitle].filter(Boolean).join(' · ')
   const genres = item.genres.slice(0, 2).join(', ')
   const year = item.year ? String(item.year) : ''
-  const facts = item.kind === 'movie' ? [year, formatRuntime(item.runtimeMin ?? 0), genres]
-    : item.kind === 'show' ? [year, item.episodeCount ? plural(item.episodeCount, 'episode') : '', genres]
+  const rated = item.contentRating ?? ''
+  const length = item.seasonCount ? plural(item.seasonCount, 'season') : item.episodeCount ? plural(item.episodeCount, 'episode') : ''
+  const facts = item.kind === 'movie' ? [year, formatRuntime(item.runtimeMin ?? 0), rated, genres]
+    : item.kind === 'show' ? [year, length, rated, genres]
       : [item.fileCount ? plural(item.fileCount, 'file') : '']
   // A title only another server has says so at the end of its facts: "… · On Cabin".
   const on = oneCardWords((item as { oneCard?: OneCardTag }).oneCard, bareName)
   return {
     kicker,
     title: item.title,
+    // A show leads with how many of its episodes are still to watch, as its card's count says.
+    lead: item.kind === 'show' && item.unwatchedCount ? `${plural(item.unwatchedCount, 'episode')} left` : undefined,
     facts: [...facts, on ?? ''].filter(Boolean),
     score: leadFact(item) || undefined,
     overview: item.overview,
@@ -95,15 +107,19 @@ function episodePanel(row: ScreenRow, e: EpisodeCard, typeFirst: boolean | undef
   }
 }
 
-function continuePanel(c: ContinueItem): CardPanel {
-  // A next episode is played from the start: "Continue watching · Next" (or New), its length among the facts.
+function continuePanel(c: ContinueItem, now: number): CardPanel {
+  // A next episode is played from the start: "Continue watching · Next" (or New), led by its length. One under
+  // way leads with what is left, then when it would end if played now.
   const word = nextUpWord(c)
+  const left = remainingMs(c)
+  const ends = !isNextUp(c) && left > 0 ? `ends ${endsAt(left, now)}` : ''
+  const length = c.kind === 'movie' && c.durationMs > 0 && !word ? formatRuntime(Math.round(c.durationMs / 60_000)) : ''
   return {
-    kicker: `Continue watching · ${word || timeLeft(c.durationMs - c.positionMs)}`,
+    kicker: ['Continue watching', word].filter(Boolean).join(' · '),
     title: c.title,
-    facts: [resumeLine(c), c.durationMs > 0 ? formatRuntime(Math.round(c.durationMs / 60_000)) : ''].filter(Boolean),
-    
-    overview: '',
+    lead: timeWords(c),
+    facts: [ends, resumeLine(c), length, c.contentRating ?? ''].filter(Boolean),
+    overview: c.overview ?? '',
     target: word ? 'next' : 'resume',
     picture: c.stillPath ?? c.backdropPath,
     seed: c.title,
@@ -111,16 +127,20 @@ function continuePanel(c: ContinueItem): CardPanel {
 }
 
 function channelPanel(channel: LiveChannel, listings: boolean, now: number): CardPanel {
-  const on = listings ? nowAndNext(channel, now).now : undefined
+  const { now: on, next } = listings ? nowAndNext(channel, now) : { now: undefined, next: undefined }
   const where = `${channel.number} ${channel.name}`
   if (!on) return { kicker: `Live TV · ${where}`, title: channel.name, facts: [listings ? 'No listings' : 'Watch live'], overview: '', target: 'channel', seed: channel.name }
   const start = Date.parse(on.start), end = Date.parse(on.end)
+  // What it is, then what comes after it on this channel.
+  const episode = [seasonEpisode(on), on.episodeTitle].filter(Boolean).join(' · ')
+  const then = next ? `Next: ${next.title} at ${timeOfDay(Date.parse(next.start))}.` : ''
   return {
-    kicker: `On now · ${where} · ${timeRange(start, end)}`,
+    kicker: `On now · ${where}`,
+    live: true,
     title: on.title,
-    facts: [`${duration(end - now)} left`, on.categories?.[0] ?? ''].filter(Boolean),
-    
-    overview: on.description ?? '',
+    lead: `${duration(end - now)} left`,
+    facts: [timeRange(start, end), on.new ? 'New' : on.live ? 'Live' : on.categories?.[0] ?? ''].filter(Boolean),
+    overview: [episode && `${episode}.`, on.description ?? '', then].filter(Boolean).join(' '),
     target: 'channel',
     seed: on.title,
   }
@@ -144,23 +164,44 @@ export function cardPanel(row: ScreenRow, cards: readonly RowCard[], index: numb
     return { kicker, title: card.more.title, facts: detail ? [detail] : [], overview: '', target, seed: kicker }
   }
   switch (row.style) {
-    case 'continue': { const c = row.continue?.[index]; return c && continuePanel(c) }
+    case 'continue': { const c = row.continue?.[index]; return c && continuePanel(c, ctx.now) }
     case 'episode': { const e = row.episodes?.[index]; return e && episodePanel(row, e, ctx.typeFirst) }
     case 'live': { const c = ctx.channels[index]; return c && channelPanel(c, ctx.listings, ctx.now) }
     default: { const i = row.items?.[index]; return i && itemPanel(row, i, index, card, ctx.typeFirst) }
   }
 }
 
-const OK_WORDS: Record<PanelTarget, string> = {
-  movie: 'opens the movie', show: 'opens the show', episode: 'opens the episode', resume: 'resumes', next: 'plays it from the start',
-  channel: 'watches the channel', guide: 'opens the guide', list: 'opens the list', library: 'opens the library', file: 'says it isn’t matched yet',
-}
+/** What OK and Hold OK do, in the keys line under the words. */
+export type KeysLine = { ok: string; hold?: string }
 
 /**
- * The line under the panel: what OK and Hold OK do, and how to move. On the
- * row's first card Left leaves the row for the menu (the board's row start).
+ * The keys line under the words, on the two rows where OK plays at once
+ * (Continue watching and On now): the card's menu, from Hold OK, is the
+ * only way from Home to the title's page and Remove from Continue
+ * watching, so the line says so. None elsewhere: OK opens the title's
+ * page, which has everything. With the pointer it isn't drawn: the card's
+ * More button says it.
  */
-export function panelHint(target: PanelTarget, card: RowCard | undefined, first: boolean): string {
-  const hold = holdWords(card?.hold)
-  return [OK_WORDS[target], hold && `hold OK ${hold}`, first ? 'Right: more in this row · Left: the menu' : 'Left or Right: more in this row', 'Down: the next row'].filter(Boolean).join(' · ')
+export function keysLine(row: Pick<ScreenRow, 'style'>, card: RowCard | undefined): KeysLine | undefined {
+  if (!card || card.tile || (row.style !== 'continue' && row.style !== 'live')) return undefined
+  if (card.more) return undefined
+  const ok = okWord(card.press)
+  return ok ? { ok, hold: holdLine(card.hold) } : undefined
 }
+
+function okWord(action: CardAction | undefined): string | undefined {
+  if (action?.kind !== 'play') return undefined
+  if (action.request.kind === 'live') return 'Watch'
+  return action.request.kind === 'file' && action.request.startMs ? 'Resume' : 'Play'
+}
+
+/** "Go to the episode, or remove it from this row", "Record, or see the guide". */
+function holdLine(action: CardAction | undefined): string | undefined {
+  switch (action?.kind) {
+    case 'continueMenu': return `${continueOpenWords(action.item)}, or remove it from this row`
+    case 'open': return action.route.name === 'movie' ? 'Go to the movie' : action.route.name === 'show' ? (action.route.episodeId !== undefined ? 'Go to the episode' : 'Go to the show') : undefined
+    case 'channelMenu': return action.record && action.guide ? 'Record, or see the guide' : action.record ? 'Record' : 'See the guide'
+    default: return undefined
+  }
+}
+
