@@ -5,6 +5,118 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 2.10.0
+
+Movie and show pages can show review scores beside TMDB's: Rotten Tomatoes (as RT), RT
+Audience, IMDb, Metacritic and others. They come from MDBList with the admin's key and are off
+until an admin turns them on. What people finish watching here can be marked played on their own
+Plex server, for the linked people an admin chooses, and each person can turn that off for
+themselves. A paused play is no longer stopped for storage while its conversion winds down. This
+release changes the server, the web app and every app, but not the Cast receiver.
+
+- This release changes the server's database. Back up before updating: Settings › Backups ›
+  Back up now, or `watchmymedia backup`. Going back to 2.9.1 afterwards needs that backup.
+
+**Review scores**
+
+- An admin turns them on in **Settings › Server › Ratings**. That page now holds the MDBList
+  key, the one MDBList lists already use, and Settings › Lists links to it. While scores are
+  off, nothing about them is sent to MDBList.
+- Each score is a label and a number in the source's own scale, never a logo: "RT 92% · RT
+  Audience 88% · IMDb 7.8 · Metacritic 73". The server words every score, so every app shows a
+  source the same way, and screen readers hear each by its full name: "Rotten Tomatoes, 92
+  percent".
+- Settings › Server › Ratings chooses which sources show and in what order, starting with RT,
+  RT Audience, IMDb and Metacritic, each with a preview in the server's words. It shows how many
+  titles have each score, whether a fetch is under way, when the last and next fetches are,
+  MDBList's requests left today, and when and why the last fetch failed.
+- Movie and show pages put the chosen scores on a line of their own under the facts, in the
+  admin's order. TMDB's ★ leaves the facts while the title has any of them, and stays when it
+  has none. Episodes keep TMDB's score. On TVs the line takes no focus and links nowhere.
+- Where a title shows one score, it shows its first chosen score in place of TMDB's star: in the
+  web app's hover card, list view, search's best match and cards, in the Android tablet's and
+  the iPad's Home panel, and in the Samsung and LG TV app's Home panel. The web's list view
+  heads that column Reviews. Sorting by Rating still sorts by TMDB's score.
+- The web's Details panel lists each score with how many reviews or votes it is from, linked to
+  its page on the source's site, with TMDB's last. Admins get **Fetch scores again** in a
+  title's More menu.
+- In the Android, iPhone, iPad and Apple TV apps, TalkBack and VoiceOver read TMDB's star in the
+  server's words: "The Movie Database, 7.8 out of 10".
+- **When scores are fetched.** The server fetches every title once, newest first. After that it
+  fetches a title again every 2 days in its first 60 days, weekly in its first year and monthly
+  after that, and 30 days later for a title MDBList has no entry for. Opening the page of a
+  title not yet fetched puts it first, and a request asks about up to 100 titles.
+- **How many requests.** Each day, scores use at most half the requests MDBList had left at the
+  day's first fetch, and never the last 200, which are kept for lists. When MDBList fails, the
+  server waits longer between tries, from 5 minutes up to 6 hours.
+- **What MDBList is sent.** The TMDB IDs of the movies and shows in your libraries, with the
+  key, and about once a day the key alone, to read how many requests are left. No titles,
+  files, accounts or what anyone watched, though MDBList does learn which titles your libraries
+  hold.
+- TMDB's own score and its vote count are now refreshed on the same schedule, whether or not
+  review scores are on.
+
+**Sending watched marks to Plex**
+
+- It is off until an admin turns it on for linked people in **Settings › Plex › Send to Plex**.
+  That is three steps: who sends; a check of earlier marks Plex doesn't have yet, numbers first,
+  then send them once or not at all; and what changed.
+- Then, two minutes after a play here reaches the end, or after Mark as watched on a title, a
+  season or a show (including from a device that was offline), the item is marked played on the
+  person's Plex server. Each mark uses that person's own Plex access: the owner's, an invited
+  account's or a Home profile's. Unwatching within those two minutes sends nothing.
+- Nothing is ever marked unwatched in Plex, and marks an import brought here are never sent
+  back.
+- Each mark adds a view in Plex. Mark as watched is skipped when Plex already shows the item
+  watched, while a finished play is sent anyway, and an item only started in Plex counts as
+  unwatched. The server keeps a mark from being sent twice after a lost reply or a restart.
+- Each person can turn sending off for themselves in **Settings › You › Plex**, which wins over
+  the admin's switch. The page names the Plex server and the admin who turned sending on, and
+  shows what was sent.
+- Marks wait while Plex can't be reached, at growing gaps and as long as Plex asks. After seven
+  days they count as couldn't send, and **Send again** queues them once more.
+- A Home profile with a PIN waits as needing its PIN, and no PIN is ever sent. Editions, other
+  episode orders and specials wait as needing a closer match. An item in two linked libraries is
+  marked in both.
+- Changing links warns when it would stop someone's sending. Disconnecting drops marks still
+  waiting; what was sent stays on Plex.
+
+**Fixes**
+
+- A paused play could stop with "stopped for storage" when the server measured its folder while
+  the paused conversion was still writing. The server now waits up to 2 seconds for a paused
+  conversion to stop before measuring. Pieces a stopped or replaced conversion left on disk
+  without listing them are now deleted, rather than counting against the play's storage until it
+  ended. This was seen once, in a Windows test run, and wasn't reproduced.
+
+**Known**
+
+- A movie or show page already open shows new scores when it's opened again. The Android app
+  fetches them then. The iPhone, iPad and Apple TV apps load a title's page or Home again the
+  next time it shows. The web app marks them out of date without fetching them again.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app, the Windows
+  app and the Android app are 2.10.0. The Mac and Windows apps of 2.9.0 offer the update under
+  Check for updates. The iPhone, iPad and Apple TV apps are 2.10.0 once the App Store approves
+  them. The Samsung and LG TV apps' 2.10.0 follows their earlier versions through Samsung's and
+  LG's reviews. The Cast receiver has no changes in this release.
+- Review scores need a 2.10.0 server (API level 43) with an MDBList key and scores turned on.
+  On such a server, apps before 2.10.0 show TMDB's star as before. A 2.10.0 app on an older
+  server shows TMDB's star as before, read as it was.
+- Sending to Plex needs only the server and its web app. No app changes for it.
+- What was tested. Review scores on the server, against a fake MDBList built from MDBList's
+  documents. Sending, against a fake Plex built from what a probe found on Plex Media Server
+  1.43.6 on 2026-12-07: the probe marked a movie and an episode there for the owner, a Home
+  profile and an invited account, each with their own access, and undid each mark afterwards.
+  The web app in Chromium at desktop and phone widths, against test servers. The Samsung and LG
+  TV app in its fake server at 1920×1080. The Android apps on emulators, and the iPhone, iPad
+  and Apple TV apps in simulators, with made-up titles.
+- What wasn't tried: a real MDBList key, so no scores have been fetched from MDBList itself; the
+  server sending marks to a real Plex server; TVs, phones or tablets; and TalkBack or VoiceOver
+  read aloud.
+
 ## 2.9.1
 
 Google Play now installs the Android TV app from a release of its own, apart from phones and
