@@ -3,6 +3,7 @@ import { useHold } from '../app/hooks'
 import { Icon, Tip } from './Icon'
 import { placeholderTone } from './tones'
 import { platform } from '../platform/current'
+import { countClass } from './cardCount'
 
 export type CardVariant = 'poster' | 'wide' | 'episode' | 'continue' | 'live'
 
@@ -28,6 +29,13 @@ export type CardProps = {
 
   /** How far through, 0–1: the gold bar along the bottom. */
   progress?: number
+  /**
+   * A show's episodes left: a round gold count at the top right, a pill for
+   * wider numbers, shown as it is (142, never 99+). Hidden from screen
+   * readers: the card's label says it. Beside the pointer's More, it moves
+   * to More's left.
+   */
+  count?: number
   badges?: CardBadge[]
   /** Watched all the way: a white tick in the corner. */
   done?: boolean
@@ -64,10 +72,11 @@ function PosterOnWide({ src }: { src: string }) {
  * draws the gold ring around the picture and grows it; the title and line
  * under it stay put.
  */
-export function Card({ id, variant, title, subtitle, server, image, fit, progress, badges, done, selected, live, label, onPress, onHold }: CardProps) {
+export function Card({ id, variant, title, subtitle, server, image, fit, progress, count, badges, done, selected, live, label, onPress, onHold }: CardProps) {
   const ref = useRef<HTMLButtonElement>(null)
   useHold(ref, onHold)
   const tone = placeholderTone(title)
+  const more = !!onHold && platform.pointer
   return <button ref={ref} type="button" data-focus={id} className={`tv-card tv-card--${variant}${selected ? ' tv-card--selected' : ''}`} aria-current={selected || undefined} aria-label={label ?? [title, server && `on ${server}`, subtitle].filter(Boolean).join(', ')} onClick={onPress}>
     <span className="tv-card__art" style={{ '--ph-a': tone[0], '--ph-b': tone[1] } as CSSProperties}>
       {live ? <>
@@ -80,6 +89,7 @@ export function Card({ id, variant, title, subtitle, server, image, fit, progres
         {image && (fit === 'poster' && variant !== 'poster' ? <PosterOnWide key={image} src={image}/> : <Picture key={image} src={image}/>)}
       </>}
       {done && <span className="tv-card__done" aria-hidden="true"><Icon name="check"/></span>}
+      {!!count && <span className={countClass(more)} aria-hidden="true">{count}</span>}
       {!!badges?.length && <span className="tv-card__badges">{badges.map((b) => <span key={b.label} className={`tv-badge${b.tone ? ` tv-badge--${b.tone}` : ''}${b.dot ? ' tv-badge--dot' : ''}`}>{b.label}</span>)}</span>}
       {progress !== undefined && progress > 0 && <span className="tv-card__progress"><span style={{ width: `${Math.min(100, Math.round(progress * 100))}%` }}/></span>}
     </span>
@@ -87,7 +97,7 @@ export function Card({ id, variant, title, subtitle, server, image, fit, progres
     {!live && server && <span className="tv-card__server"><Icon name="server"/><span>{server}</span></span>}
     {subtitle && <span className="tv-card__sub">{subtitle}</span>}
     {/* Hold OK's actions for the pointer, on the card under it: a held wheel may not repeat. */}
-    {onHold && platform.pointer && <span className="tv-card__more tv-pointer-only" role="button" aria-label={`More for ${title}`}
+    {more && <span className="tv-card__more tv-pointer-only" role="button" aria-label={`More for ${title}`}
       onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); onHold() }}><Icon name="more"/><Tip place="below">More</Tip></span>}
   </button>
 }
