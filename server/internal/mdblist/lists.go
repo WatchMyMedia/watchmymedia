@@ -152,3 +152,16 @@ func (n *Number) UnmarshalJSON(b []byte) error {
 	}
 	return nil
 }
+
+// Text reads a string MDBList may send as a number or null in its place;
+// "" when it isn't a string. A score's url is one: IMDb's is a number.
+type Text string
+
+func (t *Text) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) != nil {
+		s = ""
+	}
+	*t = Text(s)
+	return nil
+}

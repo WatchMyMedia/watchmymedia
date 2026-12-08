@@ -94,8 +94,9 @@ func TestScores(t *testing.T) {
 	}
 }
 
-// MDBList's reply may name a title's TMDB ID as tmdbid, tmdb_id, ids.tmdb
-// or id, and send numbers as strings.
+// MDBList's reply may name a title's TMDB ID as tmdbid, tmdb_id or
+// ids.tmdb, and send numbers as strings. Its id is MDBList's own, never
+// read as a TMDB ID.
 func TestScoresReadEveryIDField(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +109,7 @@ func TestScoresReadEveryIDField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 4 {
+	if len(got) != 3 {
 		t.Fatalf("titles = %+v", got)
 	}
 	for i, g := range got {
@@ -121,6 +122,59 @@ func TestScoresReadEveryIDField(t *testing.T) {
 	}
 	if s := got[1].Scores[0]; *s.Value != 8.2 || s.Votes != 0 {
 		t.Errorf("letterboxd = %+v", s)
+	}
+}
+
+// A lookup is read as MDBList answered one on 2026-12-08: the title's own
+// MDBList id beside its TMDB ID under ids, IMDb's url a number, the other
+// sources' urls paths on their sites, sources with nothing as nulls, and
+// fields the server doesn't read in every shape. One field of a type the
+// server doesn't expect must not lose the whole lookup.
+func TestScoresReadMDBListsReply(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`[{"id": 469990, "title": "Lantern", "year": 1999, "released": "1999-03-31", "runtime": 136,
+			"budget": null, "score": 82, "score_average": 82, "type": "movie", "updated": "2026-12-08T08:41:23.000Z",
+			"ids": {"imdb": "tt0000011", "trakt": 481, "tmdb": 11, "tvdb": 169, "mal": null, "mdblist": "a2na"},
+			"ratings": [
+				{"source": "imdb", "value": 8.7, "score": 87, "votes": 2298660, "url": 246},
+				{"source": "metacritic", "value": 73, "score": 73, "votes": 36, "url": "/lantern"},
+				{"source": "metacriticuser", "value": null, "score": null, "votes": null, "url": null},
+				{"source": "tomatoes", "value": 83, "score": 83, "votes": 209, "url": "/m/lantern", "fresh": 1},
+				{"source": "popcorn", "value": 85, "score": 85, "votes": 250000, "url": "/m/lantern"},
+				{"source": "tmdb", "value": 82, "score": 82, "votes": 29458, "url": null},
+				{"source": "letterboxd", "value": 8.4, "score": 84, "votes": 3249073, "url": "/film/lantern/"},
+				{"source": "rogerebert", "value": 3.0, "score": null, "votes": null, "url": "lantern-1999"}],
+			"genres": [{"id": 1, "title": "Action"}], "commonsense": true,
+			"commonsense_media": {"common_sense": 15, "common_sense_selection": false}},
+			{"id": 406423, "title": "Harbour", "type": "show", "tvdbid": 81189,
+			"ids": {"imdb": "tt0000012", "tmdb": 12, "tvdb": 81189, "mal": null},
+			"ratings": [{"source": "imdb", "value": 9.5, "score": 95, "votes": 2713040, "url": 27}],
+			"seasons": [{"tmdbid": 3577, "season_number": 0, "tomatofresh": null}]}]`))
+	}))
+	defer srv.Close()
+	got, err := client(srv.URL, "k", nil).Scores(t.Context(), "movie", []int64{11, 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].TMDBID != 11 || got[1].TMDBID != 12 {
+		t.Fatalf("titles = %+v", got)
+	}
+	var sources []string
+	for _, s := range got[0].Scores {
+		sources = append(sources, s.Source)
+	}
+	if strings.Join(sources, ",") != "imdb,metacritic,tomatoes,popcorn,tmdb,letterboxd,rogerebert" {
+		t.Errorf("sources = %v", sources)
+	}
+	if s := got[0].Scores[0]; *s.Value != 8.7 || *s.Score != 87 || s.Votes != 2298660 || s.URL != "" {
+		t.Errorf("IMDb = %+v", s)
+	}
+	if s := got[0].Scores[2]; *s.Value != 83 || s.Votes != 209 || s.URL != "/m/lantern" {
+		t.Errorf("RT = %+v", s)
+	}
+	if s := got[0].Scores[6]; *s.Value != 3 || s.Score != nil || s.Votes != 0 {
+		t.Errorf("Roger Ebert = %+v", s)
 	}
 }
 
