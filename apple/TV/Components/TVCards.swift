@@ -248,6 +248,8 @@ struct ShelfRow<Item: Identifiable, Card: View>: View {
     var place: String?
     var focusedItem: Binding<Item.ID?>?
     var restart = 0
+    /// Between the row's name and its cards: 28 pt, 32 over posters.
+    var cardsTop: CGFloat = 28
     @ViewBuilder var card: (Item) -> Card
 
     @FocusState private var focused: Item.ID?
@@ -288,7 +290,7 @@ struct ShelfRow<Item: Identifiable, Card: View>: View {
                             .rowStartBump(first: item.id == drawn.first?.id) { bumps += 1 }
                     }
                 }
-                .padding(.top, 28)
+                .padding(.top, cardsTop)
                 .padding(.bottom, 40)
             }
             .contentMargins(.horizontal, TVLayout.gutter, for: .scrollContent)

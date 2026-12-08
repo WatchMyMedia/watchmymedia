@@ -97,7 +97,8 @@ struct TVArrangedRow: View {
         case .episode, .wide, .poster:
             let seeAll = actions.seeAll(row)
             let servers = actions.otherServers(row)
-            ShelfRow(title: heading.title, detail: detail, items: shelfCards(seeAll) + ends(servers), place: place, focusedItem: cardKey, restart: restart) { card in
+            ShelfRow(title: heading.title, detail: detail, items: shelfCards(seeAll) + ends(servers), place: place, focusedItem: cardKey, restart: restart,
+                     cardsTop: row.style == .poster ? 32 : 28) { card in
                 switch card {
                 case .item(let item):
                     if row.style == .poster { cards.posterCard(item) } else { cards.wideCard(item, line: row.wideCardLine(item), date: row.wideCardDate(item)) }
