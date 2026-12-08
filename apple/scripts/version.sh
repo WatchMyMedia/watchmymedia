@@ -39,8 +39,8 @@ fi
 major=$((10#${BASH_REMATCH[1]})) minor=$((10#${BASH_REMATCH[2]})) patch=$((10#${BASH_REMATCH[3]}))
 apple_patch=$patch
 pre=${BASH_REMATCH[5]} n=$((10#${BASH_REMATCH[6]:-0}))
-if ((major > 99 || minor > 99 || patch > 999 || n > 29)); then
-  echo "version.sh: $tag is out of range (major ≤ 99, minor ≤ 99, patch ≤ 999, pre-release ≤ 29)" >&2
+if ((major > 99 || minor > 99 || patch > 499 || n > 29)); then
+  echo "version.sh: $tag is out of range (major ≤ 99, minor ≤ 99, patch ≤ 499, pre-release ≤ 29)" >&2
   exit 1
 fi
 apple_major=1

@@ -58,8 +58,8 @@ class VersionTest(unittest.TestCase):
     def test_app_store_version_never_goes_down(self):
         # The tags as released (no v1.0.x patch was cut), then later ones.
         tags = ["v0.5.9", "v1.0.0", "v1.1.0", "v1.2.0", "v1.2.1", "v1.3.0",
-                "v1.3.2", "v1.4.0", "v1.5.0", "v1.6.0", "v1.6.999", "v1.7.0", "v1.7.999", "v1.8.0",
-                "v1.10.0", "v1.99.999", "v2.0.0", "v2.0.1", "v2.1.0", "v2.99.999", "v3.0.0"]
+                "v1.3.2", "v1.4.0", "v1.5.0", "v1.6.0", "v1.6.499", "v1.7.0", "v1.7.499", "v1.8.0",
+                "v1.10.0", "v1.99.499", "v2.0.0", "v2.0.1", "v2.1.0", "v2.99.499", "v3.0.0"]
         numbers = [tuple(int(x) for x in version(t)[0].split(".")) for t in tags]
         self.assertEqual(numbers, sorted(numbers))
 
@@ -71,10 +71,10 @@ class VersionTest(unittest.TestCase):
         self.assertEqual(version("v2.0.0-rc.1"), ("2.0.0", 20000061))
 
     def test_v1_sorts_after_v0(self):
-        self.assertGreater(version("v1.0.0-alpha.1")[1], version("v0.99.999")[1])
+        self.assertGreater(version("v1.0.0-alpha.1")[1], version("v0.99.499")[1])
 
     def test_refuses_what_it_cannot_number(self):
-        for bad in ("v1.2", "dev", "v1.0.0-rc.30", "v100.0.0"):
+        for bad in ("v1.2", "dev", "v1.0.0-rc.30", "v100.0.0", "v2.10.500"):
             with self.subTest(tag=bad), self.assertRaises(ValueError):
                 version(bad)
 

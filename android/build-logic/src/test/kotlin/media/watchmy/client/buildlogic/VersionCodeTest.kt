@@ -20,8 +20,8 @@ class VersionCodeTest {
             "1.0.0-beta", "1.0.0-beta.1", "1.0.0-beta.29",
             "1.0.0-rc", "1.0.0-rc.1", "1.0.0-rc.2", "1.0.0-rc.29",
             "1.0.0",
-            "1.0.1-alpha.1", "1.0.1", "1.0.999",
-            "1.1.0-rc.1", "1.1.0", "1.99.999",
+            "1.0.1-alpha.1", "1.0.1", "1.0.499",
+            "1.1.0-rc.1", "1.1.0", "1.99.499",
             "2.0.0-alpha.1", "2.0.0",
         )
         val codes = tags.map(::versionCodeOf)
@@ -36,29 +36,37 @@ class VersionCodeTest {
     }
 
     @Test fun `the largest version stays inside Play's limit`() {
-        val largest = versionCodeOf("99.99.999")
-        assertEquals(999_999_999, largest)
-        assertTrue(largest < TV_VERSION_CODE_OFFSET)
-        assertEquals(1_999_999_999, tvVersionCodeOf("99.99.999"))
-        assertTrue(tvVersionCodeOf("99.99.999") <= MAX_PLAY_VERSION_CODE)
+        assertEquals(999_949_999, versionCodeOf("99.99.499"))
+        assertEquals(999_999_999, tvVersionCodeOf("99.99.499"))
+        assertTrue(tvVersionCodeOf("99.99.499") <= MAX_PLAY_VERSION_CODE)
         assertEquals(1, versionCodeOf("0.0.0-alpha.1"))
         assertEquals(0, versionCodeOf("0.0.0-alpha"))
     }
 
     @Test fun `the TV bundle's code is the app's plus the offset`() {
-        assertEquals(1_020_900_199, tvVersionCodeOf("2.9.1"))
-        assertEquals(1_010_200_361, tvVersionCodeOf("1.2.3-rc.1"))
+        assertEquals(21_050_199, tvVersionCodeOf("2.10.1"))
+        assertEquals(10_250_361, tvVersionCodeOf("1.2.3-rc.1"))
     }
 
-    @Test fun `TV codes keep the tags' order and sit above every phone code`() {
-        val tags = listOf("0.0.0-alpha", "1.0.0-rc.1", "1.0.0", "2.9.1", "99.99.999")
+    @Test fun `TV codes keep the tags' order and sit above their own release's phone code`() {
+        val tags = listOf("0.0.0-alpha", "1.0.0-rc.1", "1.0.0", "2.9.1", "2.10.1", "2.10.499", "2.11.0-alpha", "99.99.499")
         val tv = tags.map(::tvVersionCodeOf)
         assertEquals(tv.sorted(), tv)
-        assertTrue(tv.min() > versionCodeOf("99.99.999"))
+        tags.forEach { assertTrue(it, tvVersionCodeOf(it) > versionCodeOf(it)) }
+    }
+
+    @Test fun `a TV code never equals a phone code`() {
+        // Each minor's codes split in two: the phone's below 50,000, the TV's from 50,000.
+        val edges = listOf("0.0.0-alpha", "1.2.3-rc.1", "2.10.0", "2.10.499-rc.29", "2.10.499", "99.99.499")
+        edges.forEach { version ->
+            assertTrue(version, versionCodeOf(version) % 100_000 < TV_VERSION_CODE_OFFSET)
+            assertTrue(version, tvVersionCodeOf(version) % 100_000 >= TV_VERSION_CODE_OFFSET)
+        }
+        assertTrue(tvVersionCodeOf("2.10.499") < versionCodeOf("2.11.0-alpha"))
     }
 
     @Test fun `out of range parts are refused`() {
-        listOf("100.0.0", "1.100.0", "1.0.1000", "1.0.0-rc.30", "1.0.0-alpha.30").forEach { version ->
+        listOf("100.0.0", "1.100.0", "1.0.500", "1.0.1000", "1.0.0-rc.30", "1.0.0-alpha.30").forEach { version ->
             assertThrows(version, IllegalArgumentException::class.java) { versionCodeOf(version) }
             assertThrows(version, IllegalArgumentException::class.java) { tvVersionCodeOf(version) }
         }
