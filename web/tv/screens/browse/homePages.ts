@@ -75,6 +75,29 @@ export function sliceOf(items: readonly HomeItem[], index: number): HomeItem | u
   return items[index + 1]
 }
 
+/** Which item had the focus: its key, and where it was among the items then. */
+export type HomePlace = { key: string; at: number }
+
+/**
+ * Where the focus is when Home's rows change under it, as when another
+ * server's rows arrive late or a row empties. `moved` is whether the person
+ * has pressed a key (or used the pointer) since Home opened.
+ *
+ * Until they have, Home stays on its first row: a row that arrives above
+ * it becomes where Home opens, its first card focused (`start`). After,
+ * the focus stays on its item wherever that item now is, or on the item
+ * now in its place when it went. Either way the rows move under it at once
+ * (`still`) rather than sliding, so the focused row stays put on screen.
+ */
+export function placeAfterChange(items: readonly HomeItem[], place: HomePlace, moved: boolean): { index: number; start: boolean; still: boolean } {
+  if (!moved) {
+    const start = items[0].key !== place.key
+    return { index: 0, start, still: start }
+  }
+  const index = itemAt(items, place.key, place.at)
+  return { index, start: false, still: index !== place.at }
+}
+
 /**
  * The rows on screen, which keep their cards' order from now on so another
  * server's late cards join their ends: the focused row and the one whose

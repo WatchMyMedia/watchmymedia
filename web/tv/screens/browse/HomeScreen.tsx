@@ -31,8 +31,8 @@ import { cardPanel, keysLine, type CardPanel, type KeysLine } from './cardPanel'
 import { homeEmpty } from './emptyHome'
 import { useEntryState } from './entryState'
 import {
-  END_EDIT, END_TOP, drawnItems, headingLine, homeIsEmpty, homeItems, itemAt, itemOfFocus, itemStep, longTitle, posterRow, returnStep, rowGroup, rowPlace, rowsShown, totalsLine, trackShift, trackTops,
-  type HomeData, type HomeItem,
+  END_EDIT, END_TOP, drawnItems, headingLine, homeIsEmpty, homeItems, itemOfFocus, itemStep, longTitle, placeAfterChange, posterRow, returnStep, rowGroup, rowPlace, rowsShown,
+  totalsLine, trackShift, trackTops, type HomeData, type HomeItem, type HomePlace,
 } from './homePages'
 import { rowCards, seeAllRoute, type RowCard, type RowContext } from './rowCards'
 import { toneStyle, useFocusOnArrival, useRowCards } from './browseHooks'
@@ -175,6 +175,8 @@ const rem = (px: number) => `${px / 16}rem`
  * and from there to the shell's Leave WatchMyMedia? (on LG, to webOS).
  * With the pointer, round buttons beside the row's name and the wheel move
  * a row up or down, and a click on the next row's slice brings it up.
+ * Rows that change under the focus (another server's arriving late, one
+ * emptied) don't move it: see placeAfterChange.
  */
 function HomeRows({ home, rows, base, onShown }: { home: HomeData; rows: readonly ScreenRow[]; base: Omit<RowContext, 'now'>; onShown?: (rows: readonly ScreenRow[]) => void }) {
   const entry = useEntry()
@@ -186,13 +188,19 @@ function HomeRows({ home, rows, base, onShown }: { home: HomeData; rows: readonl
   // The rows drawn, for each one's place ("Row 2 of 7") that a screen reader hears.
   const drawnRows = useMemo(() => items.flatMap((i) => (i.kind === 'row' ? [i.row] : [])), [items])
   // Which item has focus, kept with Home's entry so coming back from a title finds it; where it was, for when it goes.
-  const [place, setPlace] = useEntryState<{ key: string; at: number }>('home-item', () => {
+  const [place, setPlace] = useEntryState<HomePlace>('home-item', () => {
     const key = itemOfFocus(items, entry?.memory.last) ?? items[0].key
     return { key, at: Math.max(0, items.findIndex((i) => i.key === key)) }
   })
-  const index = itemAt(items, place.key, place.at)
+  // Whether the person has pressed a key or used the pointer since Home opened (coming back to it counts):
+  // until then a row that arrives above the first becomes where Home opens.
+  const [moved, setMoved] = useEntryState<boolean>('home-moved', () => itemOfFocus(items, entry?.memory.last) !== undefined)
+  const after = placeAfterChange(items, place, moved)
+  const index = after.index
   const item = items[index]
   const [jump, setJump] = useState(false)
+  // The rows changed under the focus: they move at once, so the focused row stays where it is on screen.
+  if (after.still && !jump) setJump(true)
   // The focused row's focused card, for its words: as focus moves along the row, else the card the row remembers.
   const [card, setCard] = useState<{ key: string; at: number }>()
   useFocusOnArrival()
@@ -210,13 +218,23 @@ function HomeRows({ home, rows, base, onShown }: { home: HomeData; rows: readonl
   const goTo = useCallback((i: number, start = false) => {
     if (i < 0 || i >= items.length) return
     flushSync(() => {
+      setMoved(true)
       setJump(Math.abs(i - index) > 1)
       setPlace({ key: items[i].key, at: i })
     })
     const row = start ? root.current?.querySelector(`[data-home-item="${i}"] .tv-row`) : undefined
     if (row) row.dispatchEvent(new Event(ROW_START_EVENT))
     else focusItem(i)
-  }, [items, index, setPlace, focusItem])
+  }, [items, index, setPlace, setMoved, focusItem])
+
+  // The first key or pointer move ends Home's waiting on a late first row.
+  useEffect(() => {
+    if (moved) return
+    const kinds = ['keydown', 'mousedown', 'wheel', ...(platform.pointer ? ['mousemove'] : [])]
+    const mark = () => setMoved(true)
+    for (const kind of kinds) window.addEventListener(kind, mark, true)
+    return () => { for (const kind of kinds) window.removeEventListener(kind, mark, true) }
+  }, [moved, setMoved])
 
   useKeys((input) => {
     const active = document.activeElement as HTMLElement | null
@@ -239,6 +257,10 @@ function HomeRows({ home, rows, base, onShown }: { home: HomeData; rows: readonl
   useEffect(() => {
     if (item.key !== place.key || index !== place.at) setPlace({ key: item.key, at: index })
   }, [item, index, place, setPlace])
+  // A row that arrived above the first before the person moved: Home opens on it, on its first card.
+  useEffect(() => {
+    if (after.start) focusItem(0)
+  }, [after.start, focusItem])
   useEffect(() => {
     if (document.activeElement && document.activeElement !== document.body) return
     focusItem(index)

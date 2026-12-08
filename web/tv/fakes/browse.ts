@@ -233,13 +233,14 @@ const ADDED_SHOWS: BrowseItem[] = [
 const FOLLOWED: EpisodeCard[] = AIRED.slice(0, 3).map((e, i) => ({ ...e, episodeId: 5100 + i, episodeNumber: e.episodeNumber + 1, isNew: true, airDate: day(i), title: ['Slack Water', 'The Cartographer', 'Brass Tacks II'][i], fileId: 6100 + i }))
 
 /**
- * Continue watching, Home's first row: none with ?fakes=pick (nothing in
- * progress, so Home opens on the next row), a first title too long for one
+ * Continue watching, Home's first row: none with ?fakes=pick and
+ * ?fakes=latecontinue (nothing in progress, so Home opens on the next
+ * row), a first title too long for one
  * line with ?fakes=longtitle, and the next episodes of shows when asked
  * with nextUp (?fakes=nextup, at API level 40).
  */
 function homeContinue(mode: string, nextUp: boolean) {
-  if (mode === 'pick') return []
+  if (mode === 'pick' || mode === 'latecontinue') return []
   const items = continueWatching(nextUp)
   if (mode !== 'longtitle' || !items.length) return items
   return [{ ...items[0], title: 'The Lighthouse Keepers of the Northern Strait', subtitle: 'S01E07 What the Water Remembers About Us', seasonNumber: 1, episodeNumber: 7 }, ...items.slice(1)]

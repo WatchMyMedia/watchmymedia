@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   END_EDIT, END_TOP, SLICE_TOP, drawnItems, episodeTitleOf, focusedTop, headingLine, homeIsEmpty, homeItems, itemAt, itemOfFocus, itemStep, longTitle,
-  resumeLine, returnStep, rowGroup, rowPlace, rowsShown, sliceOf, totalsLine, trackShift, trackTops,
+  placeAfterChange, resumeLine, returnStep, rowGroup, rowPlace, rowsShown, sliceOf, totalsLine, trackShift, trackTops,
 } from './homePages'
 import { homeDrawable } from '../../../src/lib/moreToWatch'
 import { item, row } from './testData'
@@ -99,6 +99,27 @@ describe('Home in rows', () => {
     // A row that moved is found where it is now.
     expect(itemAt(homeItems([list, continueRow, shows]), 'row-continue', 0)).toBe(1)
     expect(itemAt(before, undefined, 0)).toBe(0)
+  })
+
+  it('opens on a first row that arrives late, before the person has moved', () => {
+    // Nothing in progress here: Home opens on Recently added. Another server's Continue watching then fills above it.
+    const late = homeItems([continueRow, shows, list])
+    expect(placeAfterChange(late, { key: 'row-recentlyAddedShows', at: 0 }, false)).toEqual({ index: 0, start: true, still: true })
+    // Rows arriving below change nothing.
+    expect(placeAfterChange(late, { key: 'row-continue', at: 0 }, false)).toEqual({ index: 0, start: false, still: false })
+  })
+
+  it('keeps focus and the focused row still when a row arrives above it after the person has moved', () => {
+    const late = homeItems([continueRow, shows, list])
+    // Focus on Best of the 1980s, the second row; Continue watching arrives first.
+    const after = placeAfterChange(late, { key: 'row-list:3', at: 1 }, true)
+    expect(after).toEqual({ index: 2, start: false, still: true })
+    // The row stays where it was on screen: its top on the track moved by as much as the track did.
+    const before = homeItems([shows, list])
+    const tops = trackTops(late), was = trackTops(before)
+    expect(tops[after.index] + trackShift(late, tops, after.index)).toBe(was[1] + trackShift(before, was, 1))
+    // A row arriving below it moves nothing.
+    expect(placeAfterChange(homeItems([shows, list, continueRow]), { key: 'row-list:3', at: 1 }, true)).toEqual({ index: 1, start: false, still: false })
   })
 
   it('finds the row a focus id is on', () => {
