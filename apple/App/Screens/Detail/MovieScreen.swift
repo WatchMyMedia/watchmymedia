@@ -93,6 +93,7 @@ private struct MovieView: View {
                         DetailColumnHeader(title: movie.title, backdropURL: url(movie.backdropPath, .w1280), posterURL: url(movie.posterPath, .w342)) {
                             DetailTitle(text: movie.title, size: 30)
                             Text.facts(movie.facts, score: movie.score).scaledFont(14).foregroundStyle(Palette.textSecondary)
+                            PageScoresLine(line: movie.scoresLine, size: 14)
                             AlsoOnLine(text: model.copies?.alsoLine)
                             FlowLayout(spacing: 4) { ForEach(movie.tags, id: \.self) { Tag($0) } }
                         }
@@ -154,6 +155,7 @@ private struct MovieView: View {
                     .scaledFont(13)
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                PageScoresLine(line: movie.scoresLine, size: 13)
                 AlsoOnLine(text: model.copies?.alsoLine)
                 if !movie.tags.isEmpty {
                     FlowLayout(spacing: 4) { ForEach(movie.tags, id: \.self) { Tag($0) } }
@@ -188,6 +190,7 @@ private struct MovieView: View {
                     ForEach(movie.tags, id: \.self) { Tag($0) }
                 }
                 .accessibilityElement(children: .combine)
+                PageScoresLine(line: movie.scoresLine, size: 14)
                 AlsoOnLine(text: model.copies?.alsoLine)
                 if let download = movie.download { StatusLineView(download.line(), fontSize: 13).frame(maxWidth: 440, alignment: .leading) }
                 if !movie.overview.isEmpty { OverviewText(text: movie.overview, lines: 3, size: 15) }

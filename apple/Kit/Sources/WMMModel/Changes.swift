@@ -19,6 +19,12 @@ public enum LibraryChange: Hashable, Sendable {
     /// follows whatever a scan changed, so only screens that show the scan
     /// itself (an empty Home) follow these.
     case scan(libraryID: Int?)
+    /// The server stored new review scores for some titles
+    /// (`ratings.changed`). They arrive a few titles at a time and the event
+    /// doesn't say which, so a screen that shows scores (a title's page, a
+    /// card's lead) loads again the next time it shows, and nothing on
+    /// screen is read again for them.
+    case scores
     /// Anything may have changed: the event stream came back after missing
     /// some, an event couldn't be read, or a change made here (a deleted
     /// episode) whose reach isn't known.
@@ -29,7 +35,7 @@ public enum LibraryChange: Hashable, Sendable {
         switch self {
         case .library(let id): id == nil || libraryID == nil || id == libraryID
         case .unknown: true
-        case .watched, .markedShow, .scan: false
+        case .watched, .markedShow, .scan, .scores: false
         }
     }
 }

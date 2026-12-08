@@ -150,6 +150,8 @@ public final class MovieModel {
         switch change {
         case .watched(.movie, let ids, _): ids.contains(movieID)
         case .watched(.episode, _, _), .markedShow, .scan: false
+        // Its scores line, which the event doesn't say is this movie's.
+        case .scores: true
         case .library, .unknown: change.touches(library: movie?.libraryID)
         }
     }

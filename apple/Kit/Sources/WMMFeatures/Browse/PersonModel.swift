@@ -63,13 +63,17 @@ public final class PersonModel {
     // MARK: Loading
 
     /// Loads the person's titles, then reloads quietly when one of them is
-    /// marked or the library changes, until cancelled.
+    /// marked or the library changes, until cancelled. Its cards show no
+    /// review scores, so new ones load nothing.
     public func run() async {
         await changes.run(
             subscribe: { library.libraryChanges() },
             hasContent: state.value != nil,
             load: { quiet in await load(quiet: quiet) },
-            apply: { _ in await load(quiet: true) }
+            apply: { changes in
+                guard changes != [.scores] else { return }
+                await load(quiet: true)
+            }
         )
     }
 

@@ -709,6 +709,7 @@ private struct AboutShow: View, Equatable {
                 .minimumScaleFactor(0.6)
                 .accessibilityAddTraits(.isHeader)
             FactsLine(parts: facts.before, rating: show.contentRating, after: facts.after, score: show.score)
+            TVScoresLine(line: show.scoresLine)
             if !show.overview.isEmpty {
                 Text(show.overview)
                     .font(.tv(.body))

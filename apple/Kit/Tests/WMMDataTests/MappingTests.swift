@@ -96,6 +96,28 @@ import WMMModel
         #expect(folder.unmatchedPlayRequest == nil, "a folder needs matching first")
     }
 
+    /// The server words a score; the app keeps its words and drops one it
+    /// couldn't draw, and VoiceOver falls back to the words drawn.
+    @Test func aReviewScoreKeepsTheServersWords() throws {
+        let rt = Components.Schemas.TitleRating(display: "92%", label: "RT", name: "Rotten Tomatoes", score: 92, source: "tomatoes",
+                                                spoken: "Rotten Tomatoes, 92 percent", url: "https://example.com/m/x", votes: 312, votesText: "312 reviews")
+        #expect(rt.model == ReviewScore(source: "tomatoes", label: "RT", display: "92%", spoken: "Rotten Tomatoes, 92 percent"))
+        #expect(Components.Schemas.TitleRating(display: "7.8", label: " ", name: "IMDb", score: 78, source: "imdb", spoken: "IMDb, 7.8 out of 10").model == nil)
+        #expect(Components.Schemas.TitleRating(display: "", label: "IMDb", name: "IMDb", score: 78, source: "imdb", spoken: "IMDb, 7.8 out of 10").model == nil)
+        #expect(Components.Schemas.TitleRating(display: "7.8", label: "IMDb", name: "IMDb", score: 78, source: "imdb", spoken: "").model?.spoken == "IMDb 7.8")
+
+        let card = try #require(Components.Schemas.BrowseItem(
+            addedAt: .now, genres: [], hdr: false, id: 5, isNew: false, kind: .movie, leadRating: rt, libraryId: 1,
+            overview: "", rating: 7.1, title: "Dead Reckoning Bay", totalSize: 1, watched: false
+        ).model)
+        #expect(card.leadRating?.label == "RT")
+        #expect(card.rating == 7.1, "TMDB's score stays for sorting and for titles without a lead")
+        let older = try #require(Components.Schemas.BrowseItem(
+            addedAt: .now, genres: [], hdr: false, id: 5, isNew: false, kind: .movie, libraryId: 1, overview: "", title: "Dead Reckoning Bay", totalSize: 1, watched: false
+        ).model)
+        #expect(older.leadRating == nil, "a server below API level 43 sends none")
+    }
+
     @Test func continueWatchingSaysAnUntitledEpisodesNumberOnce() throws {
         func item(_ subtitle: String, kind: String = "episode") throws -> ContinueItem {
             let json = #"{"kind":"\#(kind)","title":"Harbor Lights","subtitle":"\#(subtitle)","seasonNumber":3,"episodeNumber":3,"fileId":1,"positionMs":0,"durationMs":1,"updatedAt":0}"#

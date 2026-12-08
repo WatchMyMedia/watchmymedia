@@ -53,7 +53,7 @@ extension MovieDetail {
     }
 
     /// Facts at Body size, the rating drawn in its box apart: "2024", "1 h 52 min" before it, "Thriller, Mystery" after,
-    /// then the ``score``.
+    /// then the ``score``. The ``scoresLine`` goes under them at the same size, as text that takes no focus.
     public var tvFacts: (before: [String], after: [String]) {
         (
             [year.map(String.init), runtimeMin.map { formatDuration(ms: $0 * 60_000) }].compactMap { $0 },
@@ -283,7 +283,7 @@ extension ShowDetail {
     }
 
     /// About the show's facts at Body size, the rating apart: "2021–", "3 seasons" before it, "Drama, Mystery" after,
-    /// then the ``score``.
+    /// then the ``score``. The ``scoresLine`` goes under them at the same size, as text that takes no focus.
     public var tvFacts: (before: [String], after: [String]) {
         let count = seasons.filter { $0.number > 0 && $0.availableCount > 0 }.count
         let ended = status != nil && !continuing

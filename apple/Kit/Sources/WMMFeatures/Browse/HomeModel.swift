@@ -101,6 +101,8 @@ public final class HomeModel {
     /// back to Home loads nothing unless something changed meanwhile
     /// (``ScreenChanges``). Scans matter only to an empty Home, which says
     /// what the scan is doing; `library.changed` brings what a scan found.
+    /// New review scores load Home again when it next shows: the iPad's row
+    /// panel shows a card's lead score.
     public func run() async {
         await changes.run(
             subscribe: { merge(library.libraryChanges(), unknown: rows?.changes()) },

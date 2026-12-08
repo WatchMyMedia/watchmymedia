@@ -147,7 +147,7 @@ final class ServerEvents {
     /// are dropped before they reach the main actor.
     nonisolated static let handled: Set<String> = [
         "ping", "watch.changed", "library.changed", "scan.started", "scan.finished", "scan.failed",
-        "requests.changed", "problems.changed",
+        "ratings.changed", "requests.changed", "problems.changed",
         "live.favourites.changed", "live.reminders.changed", "live.recordings.changed",
         "rows.changed", "lists.changed", "follows.changed",
     ]
@@ -429,6 +429,10 @@ final class ServerEvents {
         case "scan.started", "scan.finished", "scan.failed":
             received[.library, default: 0] += 1
             notify(.scan(libraryID: Self.decode(ScanEvent.self, event.data)?.libraryId))
+        case "ratings.changed":
+            // A background fetch stored new review scores (API level 43).
+            received[.library, default: 0] += 1
+            notify(.scores)
         case "requests.changed", "problems.changed":
             received[.requests, default: 0] += 1
             notify(.requests)

@@ -308,7 +308,8 @@ public final class LibraryModel {
                 reload = true
             case .library:
                 reload = reload || change.touches(library: libraryID)
-            case .scan:
+            case .scan, .scores:
+                // The grid shows no scores.
                 break
             case .watched(let kind, let ids, let watched):
                 guard kind == own else { continue }

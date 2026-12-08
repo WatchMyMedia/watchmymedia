@@ -286,6 +286,55 @@ struct LibraryRepositoryTests {
         #expect(movie.trailer?.fileID == 77)
     }
 
+    /// Movie and show pages carry the chosen scores in the server's order,
+    /// and a score with nothing to draw is left out rather than failing the page.
+    /// TMDB's own score, which the server words the same way, isn't one of them.
+    @Test func moviesAndShowsCarryTheirReviewScoresInOrder() async throws {
+        let ratings = #"""
+            "ratings": [
+              {"source": "tomatoes", "label": "RT", "name": "Rotten Tomatoes", "display": "92%", "spoken": "Rotten Tomatoes, 92 percent", "score": 92, "votes": 312, "votesText": "312 reviews"},
+              {"source": "imdb", "label": "IMDb", "name": "IMDb", "display": "7.8", "spoken": "IMDb, 7.8 out of 10", "score": 78},
+              {"source": "trakt", "label": "", "name": "Trakt", "display": "81%", "spoken": "Trakt, 81 percent", "score": 81}
+            ],
+            "tmdbRating": {"source": "tmdb", "label": "TMDB", "name": "The Movie Database", "display": "6.9", "spoken": "The Movie Database, 6.9 out of 10", "score": 69, "votes": 1834, "votesText": "1,834 votes"},
+            """#
+        h.router.on("GET /api/movies/21", .json(Fixtures.movie.replacingOccurrences(of: #""tmdbId": 7001,"#, with: #""tmdbId": 7001, "# + ratings)))
+        let movie = try await library.movie(id: 21)
+        #expect(movie.ratings.map(\.label) == ["RT", "IMDb"])
+        #expect(movie.scoresLine?.text == "RT 92% · IMDb 7.8")
+        #expect(movie.score == nil, "TMDB's star leaves the facts")
+
+        h.router.on("GET /api/shows/11", .json(Fixtures.show.replacingOccurrences(of: #""tmdbId": 9001,"#, with: #""tmdbId": 9001, "# + ratings)))
+        let show = try await library.show(id: 11)
+        #expect(show.ratings.map(\.spoken) == ["Rotten Tomatoes, 92 percent", "IMDb, 7.8 out of 10"])
+        #expect(show.tmdbRating?.label == "TMDB", "carried, though the star stays out while there are scores")
+        #expect(show.score == nil)
+    }
+
+    /// TMDB's score as the server words it (tmdbRating) gives a page with no
+    /// review scores its star: its number, and what VoiceOver reads.
+    @Test func aPageWithoutScoresTakesItsStarFromTMDBsWords() async throws {
+        let tmdb = #"""
+            "tmdbRating": {"source": "tmdb", "label": "TMDB", "name": "The Movie Database", "display": "6.9", "spoken": "The Movie Database, 6.9 out of 10", "score": 69, "votes": 1834, "votesText": "1,834 votes"},
+            """#
+        h.router.on("GET /api/movies/21", .json(Fixtures.movie.replacingOccurrences(of: #""tmdbId": 7001,"#, with: #""tmdbId": 7001, "# + tmdb)))
+        let movie = try await library.movie(id: 21)
+        #expect(movie.tmdbRating == ReviewScore(source: "tmdb", label: "TMDB", display: "6.9", spoken: "The Movie Database, 6.9 out of 10"))
+        #expect(movie.ratings.isEmpty)
+        #expect(movie.score?.text == "6.9", "the server's number, not the reply's rating (6.8)")
+        #expect(movie.score?.spoken == "The Movie Database, 6.9 out of 10")
+
+        h.router.on("GET /api/shows/11", .json(Fixtures.show.replacingOccurrences(of: #""tmdbId": 9001,"#, with: #""tmdbId": 9001, "# + tmdb)))
+        let show = try await library.show(id: 11)
+        #expect(show.score?.spoken == "The Movie Database, 6.9 out of 10")
+
+        let blank = tmdb.replacingOccurrences(of: #""display": "6.9""#, with: #""display": """#)
+        h.router.on("GET /api/movies/21", .json(Fixtures.movie.replacingOccurrences(of: #""tmdbId": 7001,"#, with: #""tmdbId": 7001, "# + blank)))
+        let unworded = try await library.movie(id: 21)
+        #expect(unworded.tmdbRating == nil, "nothing to draw: left out")
+        #expect(unworded.score?.spoken == "rated 6.8", "so the star is the reply's rating")
+    }
+
     @Test func theFixtureServersRepliesLeaveTheNewerFieldsAtTheirDefaults() async throws {
         h.router.on("GET /api/home", .json(Fixtures.home))
         let home = try await library.home()
@@ -294,7 +343,14 @@ struct LibraryRepositoryTests {
         #expect(home.hero?.hdr == false)
         #expect(!home.recentlyAired[0].watched)
         h.router.on("GET /api/movies/21", .json(Fixtures.movie))
-        #expect(try await library.movie(id: 21).trailers.isEmpty, "a server before API level 20 lists none")
+        let movie = try await library.movie(id: 21)
+        #expect(movie.trailers.isEmpty, "a server before API level 20 lists none")
+        #expect(movie.ratings.isEmpty, "a server before API level 43 sends no review scores")
+        #expect(movie.tmdbRating == nil, "nor TMDB's score in its words")
+        #expect(movie.score?.text == movie.rating.map { String(format: "%.1f", $0) }, "so the facts keep TMDB's star")
+        #expect(movie.score?.spoken == "rated 6.8")
+        h.router.on("GET /api/shows/11", .json(Fixtures.show))
+        #expect(try await library.show(id: 11).ratings.isEmpty)
     }
 
     @Test func searchMapsAllThreeKindsAndSkipsTheServerForBlankText() async throws {

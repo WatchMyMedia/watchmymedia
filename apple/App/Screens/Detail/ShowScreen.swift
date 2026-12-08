@@ -885,6 +885,7 @@ private struct ShowPageView: View {
                         .foregroundStyle(Palette.text)
                         .accessibilityAddTraits(.isHeader)
                     Text.facts(show.facts, score: show.score).scaledFont(wide ? 14 : 13).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                    PageScoresLine(line: show.scoresLine, size: wide ? 14 : 13)
                     if let pill = show.statusPill { StatusPillView(pill: pill) }
                 }
             }

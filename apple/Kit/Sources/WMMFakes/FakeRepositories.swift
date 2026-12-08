@@ -393,6 +393,9 @@ public final class FakeLibraryRepository: LibraryRepository {
     public var homeShape: FakeHomeShape?
     /// The Movies library holds ``FakeData/largeMovies`` (about 1,200), for measuring the grid (`-fakesLargeLibrary`).
     public var largeLibrary = false
+    /// Review scores on movie and show pages and lead scores on Home's cards
+    /// (``FakeRatings``), as a server with ratings on sends them (`-fakesRatings`).
+    public var ratings = false
     /// Arranged rows: from ``rowsAPILevel``, Home comes as its rows in order.
     public var rows: FakeRowsRepository?
     /// Follows, so a show's page says whether Sam follows it (API level 29).
@@ -599,6 +602,16 @@ public final class FakeLibraryRepository: LibraryRepository {
             home.recentlyAddedMovies = []
             home.recentlyReleased = []
         }
+        if ratings {
+            home.recentlyAddedShows = home.recentlyAddedShows.map(FakeRatings.withLead)
+            home.recentlyAddedMovies = home.recentlyAddedMovies.map(FakeRatings.withLead)
+            home.recentlyReleased = home.recentlyReleased.map(FakeRatings.withLead)
+            home.rows = home.rows?.map { row in
+                var copy = row
+                copy.items = row.items.map(FakeRatings.withLead)
+                return copy
+            }
+        }
         return home
     }
 
@@ -712,6 +725,8 @@ public final class FakeLibraryRepository: LibraryRepository {
             return copy
         }
         if !features.people { show.cast = show.cast.map { Person(name: $0.name, role: $0.role, profilePath: $0.profilePath) } }
+        show.tmdbRating = FakeRatings.tmdb(show.rating)
+        if ratings { show.ratings = FakeRatings.show(id: id) }
         if let follows, follows.available { show.following = follows.following(showID: id) }
         if let watchlists, watchlists.available, let key = show.watchlistTitle?.key { show.watchlists = watchlists.holding(key) }
         return show
@@ -773,6 +788,8 @@ public final class FakeLibraryRepository: LibraryRepository {
         if let mark = marks[.movie(id: id)] {
             movie.watch = mark ? WatchProgress(positionMs: 0, durationMs: (movie.runtimeMin ?? 100) * 60_000, completed: true) : nil
         }
+        movie.tmdbRating = FakeRatings.tmdb(movie.rating)
+        if ratings { movie.ratings = FakeRatings.movie(id: id) }
         if let watchlists, watchlists.available, let key = movie.watchlistTitle?.key { movie.watchlists = watchlists.holding(key) }
         if !features.people {
             movie.cast = movie.cast.map { Person(name: $0.name, role: $0.role, profilePath: $0.profilePath) }

@@ -90,9 +90,13 @@ public struct BrowseItem: Hashable, Sendable, Identifiable {
     /// The server the card is on when it isn't the one in use (one card
     /// across servers): it opens in place from there, and its id is that server's.
     public var server: String?
+    /// The first of the review scores the server's admin chose that the
+    /// title has, shown in ``rating``'s place where one score shows (iPad
+    /// Home's panel); nil while the server sends none, as before API level 43.
+    public var leadRating: ReviewScore?
 
     public init(kind: ItemKind, id: Int, libraryID: Int, title: String, year: Int? = nil, overview: String = "", genres: [String] = [], rating: Double? = nil, posterPath: String? = nil, backdropPath: String? = nil, quality: QualityLabel? = nil, hdr: Bool = false, isNew: Bool = false, subtitle: String? = nil, watched: Bool = false, progress: Double? = nil, episodeCount: Int? = nil, runtimeMin: Int? = nil, releaseDate: String? = nil, fileName: String? = nil, fileCount: Int? = nil, episodeID: Int? = nil, seasonNumber: Int? = nil, tmdbID: Int? = nil, watchlisted: Bool = false,
-                contentRating: String? = nil, unwatchedCount: Int? = nil, newEpisodeCount: Int? = nil, seasonCount: Int? = nil, nextAirDate: String? = nil, lastAirDate: String? = nil, addedAt: Date? = nil, sortTitle: String? = nil) {
+                contentRating: String? = nil, unwatchedCount: Int? = nil, newEpisodeCount: Int? = nil, seasonCount: Int? = nil, nextAirDate: String? = nil, lastAirDate: String? = nil, addedAt: Date? = nil, sortTitle: String? = nil, leadRating: ReviewScore? = nil) {
         self.kind = kind
         self.id = id
         self.libraryID = libraryID
@@ -126,6 +130,30 @@ public struct BrowseItem: Hashable, Sendable, Identifiable {
         self.lastAirDate = lastAirDate
         self.addedAt = addedAt
         self.sortTitle = sortTitle
+        self.leadRating = leadRating
+    }
+}
+
+/// One review site's score as the server words it (API level 43): ``label``
+/// "RT" and ``display`` "92%" as they are drawn, ``spoken`` "Rotten
+/// Tomatoes, 92 percent" as VoiceOver reads it. The apps draw what they are
+/// sent and never word a source or its scale, so a source they have never
+/// heard of needs no change here.
+public struct ReviewScore: Hashable, Sendable {
+    /// MDBList's name for the source ("tomatoes", "imdb"), which tells scores apart.
+    public var source: String
+    /// "RT", "RT Audience", "IMDb": words, never a logo.
+    public var label: String
+    /// "92%", "7.8", "73": in the source's own scale.
+    public var display: String
+    /// "Rotten Tomatoes, 92 percent", "IMDb, 7.8 out of 10".
+    public var spoken: String
+
+    public init(source: String, label: String, display: String, spoken: String) {
+        self.source = source
+        self.label = label
+        self.display = display
+        self.spoken = spoken
     }
 }
 
@@ -621,8 +649,14 @@ public struct ShowDetail: Hashable, Sendable, Identifiable {
     public var following: Bool?
     /// The person's watchlists that hold the show; nil from servers without watchlists.
     public var watchlists: [Int]?
+    /// The review scores the server's admin chose that the show has, in
+    /// their order; empty while it sends none, where the page shows TMDB's.
+    public var ratings: [ReviewScore]
+    /// TMDB's score as the server words it, for the page's star; nil from
+    /// servers below API level 43, where the star shows ``rating``.
+    public var tmdbRating: ReviewScore?
 
-    public init(id: Int, libraryID: Int, title: String, year: Int?, overview: String, status: String?, genres: [String], rating: Double?, posterPath: String?, backdropPath: String?, quality: QualityLabel?, hdr: Bool, seasons: [SeasonSummary], totalEpisodes: Int, episodesOnDisk: Int, totalSizeBytes: Int64, nextAirDate: String?, nextUp: NextUp?, cast: [Person], contentRating: String? = nil, tmdbID: Int? = nil, managedBy: String? = nil, following: Bool? = nil, watchlists: [Int]? = nil) {
+    public init(id: Int, libraryID: Int, title: String, year: Int?, overview: String, status: String?, genres: [String], rating: Double?, posterPath: String?, backdropPath: String?, quality: QualityLabel?, hdr: Bool, seasons: [SeasonSummary], totalEpisodes: Int, episodesOnDisk: Int, totalSizeBytes: Int64, nextAirDate: String?, nextUp: NextUp?, cast: [Person], contentRating: String? = nil, tmdbID: Int? = nil, managedBy: String? = nil, following: Bool? = nil, watchlists: [Int]? = nil, ratings: [ReviewScore] = [], tmdbRating: ReviewScore? = nil) {
         self.id = id
         self.libraryID = libraryID
         self.title = title
@@ -647,6 +681,8 @@ public struct ShowDetail: Hashable, Sendable, Identifiable {
         self.managedBy = managedBy
         self.following = following
         self.watchlists = watchlists
+        self.ratings = ratings
+        self.tmdbRating = tmdbRating
     }
 
     /// Not ended: the server says "Returning Series", "In Production" and so on.
@@ -856,8 +892,14 @@ public struct MovieDetail: Hashable, Sendable, Identifiable {
     /// Its directors, writers, composers and producers, in that order, each
     /// with their job as ``Person/role``; empty from servers below API level 34.
     public var crew: [Person]
+    /// The review scores the server's admin chose that the movie has, in
+    /// their order; empty while it sends none, where the page shows TMDB's.
+    public var ratings: [ReviewScore]
+    /// TMDB's score as the server words it, for the page's star; nil from
+    /// servers below API level 43, where the star shows ``rating``.
+    public var tmdbRating: ReviewScore?
 
-    public init(id: Int, libraryID: Int, title: String, year: Int?, tagline: String?, overview: String, releaseDate: String?, runtimeMin: Int?, genres: [String], rating: Double?, posterPath: String?, backdropPath: String?, quality: QualityLabel?, hdr: Bool, versions: [MediaVersion], cast: [Person], watch: WatchProgress?, contentRating: String? = nil, managedBy: String? = nil, download: QueueDownload? = nil, trailers: [MovieTrailer] = [], tmdbID: Int? = nil, watchlists: [Int]? = nil, crew: [Person] = []) {
+    public init(id: Int, libraryID: Int, title: String, year: Int?, tagline: String?, overview: String, releaseDate: String?, runtimeMin: Int?, genres: [String], rating: Double?, posterPath: String?, backdropPath: String?, quality: QualityLabel?, hdr: Bool, versions: [MediaVersion], cast: [Person], watch: WatchProgress?, contentRating: String? = nil, managedBy: String? = nil, download: QueueDownload? = nil, trailers: [MovieTrailer] = [], tmdbID: Int? = nil, watchlists: [Int]? = nil, crew: [Person] = [], ratings: [ReviewScore] = [], tmdbRating: ReviewScore? = nil) {
         self.id = id
         self.libraryID = libraryID
         self.title = title
@@ -882,6 +924,8 @@ public struct MovieDetail: Hashable, Sendable, Identifiable {
         self.tmdbID = tmdbID
         self.watchlists = watchlists
         self.crew = crew
+        self.ratings = ratings
+        self.tmdbRating = tmdbRating
     }
 
     public var watched: Bool { watch?.completed ?? false }
