@@ -44,33 +44,34 @@ export function RowCardView({ card, id, imageUrl }: { card: RowCard; id: string;
   if (card.tile) return <span className="browse-card"><TileCard id={id} card={card} onPress={press}/></span>
   return <span className="browse-card" data-hint={okWords(card.press)} data-hold={holdHint(card.hold)}>
     {card.more ? <MoreCard id={id} card={card} onPress={press}/>
-      : <Card id={id} variant={card.variant} title={card.title} subtitle={card.subtitle} image={imageUrl} fit={card.image?.fit} progress={card.progress} badges={card.badges} done={card.done} live={card.live}
+      : <Card id={id} variant={card.variant} title={card.title} subtitle={card.subtitle} image={imageUrl} fit={card.image?.fit} progress={card.progress} count={card.count} badges={card.badges} done={card.done} live={card.live}
         label={card.label} onPress={press} onHold={card.hold && (() => run(card.hold))}/>}
   </span>
 }
 
 /**
  * Cards drawn with the kit's Row, each doing what it does on OK and Hold
- * OK, its picture from the server its title is on: a server row's, and
- * Home's More to watch.
+ * OK, its picture from the server its title is on.
  */
-export function CardRow({ id, title, subtitle, counter, variant, cards, dimPast, end }: {
-  id: string; title?: string; subtitle?: string; counter?: string; variant: CardVariant; cards: readonly RowCard[]; dimPast?: boolean; end?: ReactNode
+export function CardRow({ id, title, subtitle, place, variant, cards, dimPast, end }: {
+  id: string; title?: string; subtitle?: string; place?: string; variant: CardVariant; cards: readonly RowCard[]; dimPast?: boolean; end?: ReactNode
 }) {
   const mediaFor = useMediaFor()
-  return <Row id={id} title={title} subtitle={subtitle} counter={counter} variant={variant} items={cards} itemKey={(c) => c.key} dimPast={dimPast} end={end}
+  return <Row id={id} title={title} subtitle={subtitle} place={place} variant={variant} items={cards} itemKey={(c) => c.key} dimPast={dimPast} end={end}
     renderItem={(c, focusId) => <RowCardView card={c} id={focusId} imageUrl={c.image && mediaFor(c.server).imageUrl(c.image.path, c.image.size)}/>}/>
 }
 
 /**
  * A server row drawn with the kit's Row: its heading and the words beside
- * it, the counter ("Row 2 of 7"), and its cards. `onFocusIndex` hears which
- * card has focus (Home's panel follows it).
+ * it, and its cards. `place` ("Row 2 of 7") is for screen readers, `end`
+ * goes at the heading's right, and `onFocusIndex` hears which card has
+ * focus (Home's words follow it).
  */
-export function RowView({ row, cards, counter, listings, onFocusIndex, dimPast }: {
-  row: ScreenRow; cards: readonly RowCard[]; counter?: string; listings: boolean; onFocusIndex?: (index: number) => void
-  /** Dims the cards before the focused one (Home's row screens). */
+export function RowView({ row, cards, place, listings, onFocusIndex, dimPast, end }: {
+  row: ScreenRow; cards: readonly RowCard[]; place?: string; listings: boolean; onFocusIndex?: (index: number) => void
+  /** Dims the cards before the focused one (Home's rows). */
   dimPast?: boolean
+  end?: ReactNode
 }) {
   const now = useNow(row.style === 'live' && listings)
   const [title, small] = rowHeading(row, listings, row.style === 'live' ? timeOfDay(now) : undefined)
@@ -79,6 +80,6 @@ export function RowView({ row, cards, counter, listings, onFocusIndex, dimPast }
     if (cell) onFocusIndex(Number(cell.getAttribute('data-index')))
   })
   return <div className="browse-row" data-home-row onFocus={onFocus}>
-    <CardRow id={rowGroup(row)} title={title} subtitle={small} counter={counter} variant={rowVariant(row)} cards={cards} dimPast={dimPast}/>
+    <CardRow id={rowGroup(row)} title={title} subtitle={small} place={place} variant={rowVariant(row)} cards={cards} dimPast={dimPast} end={end}/>
   </div>
 }

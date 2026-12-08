@@ -29,11 +29,16 @@ export const AWAY_ORIGIN = 'http://203.0.113.20:27587'
  * (?fakes=servers), which answers at its own address with its own sign-ins
  * and, for Cabin, a Home and search of its own.
  */
+/** One card across servers: ?fakes=onecard, and ?fakes=latecontinue, where only Cabin has anything in progress and its Home comes 2.5 s late. */
+function oneCard(mode: string) {
+  return mode === 'onecard' || mode === 'latecontinue'
+}
+
 export function createFakeServer(mode = '', identity: FakeIdentity = LAKESIDE): FakeServer {
   const server = new FakeServer(identity.origin)
   registerStart(server, mode, identity)
   // ?fakes=onecard's Cabin shares titles with Lakeside; ?fakes=servers' has only its own.
-  if (identity.id === CABIN.id) { if (mode === 'onecard') registerCabinOneCard(server); else registerCabin(server) }
+  if (identity.id === CABIN.id) { if (oneCard(mode)) registerCabinOneCard(server, mode === 'latecontinue'); else registerCabin(server) }
   // A title's copies by TMDB id (API level 34), which a TV signed in to several servers asks each of them for.
   if (identity.id === LAKESIDE.id) registerLakesideCopies(server)
   // ?fakes=player plays from its own shows and files, so they answer first there.
@@ -68,18 +73,20 @@ export function createFakeServer(mode = '', identity: FakeIdentity = LAKESIDE): 
  * in: Cabin, signed in, with titles of its own; Den, signed in, which never
  * answers; and Attic, which this TV is signed out of. "onecard" is a TV
  * with Lakeside, Cabin away from home sharing some of Lakeside's titles, and
- * Den, which takes each request and never answers (fakes/onecard.ts).
+ * Den, which takes each request and never answers (fakes/onecard.ts);
+ * "latecontinue" is the same TV with nothing in progress on Lakeside, so
+ * Cabin's Continue watching, 2.5 s late, comes above where Home opened.
  */
 export function installFakes(mode: string, storage: Storage | undefined): string {
   const servers: Pick<FakeServer, 'origin' | 'handle'>[] = [createFakeServer(mode)]
   const day = 86_400_000
   const account = (token: string) => ({ userId: FAKE_USER.id, name: FAKE_USER.name, isAdmin: FAKE_USER.isAdmin, token, sessionId: `${token}-device` })
   const facts = (identity: FakeIdentity) => ({ id: identity.id, name: identity.name, baseUrl: identity.origin, version: 'v1.8.0' })
-  if (mode === 'onecard') {
+  if (oneCard(mode)) {
     // One card across servers: Lakeside here, Cabin away from home with titles of Lakeside's, and Den, which never answers.
     const lakeside = servers[0] as FakeServer
     lakeside.trust(LAKESIDE_TOKEN)
-    const cabin = createFakeServer('onecard', CABIN_AWAY)
+    const cabin = createFakeServer(mode, CABIN_AWAY)
     cabin.trust(CABIN_TOKEN)
     servers.push(cabin, silentServer(DEN_SILENT))
     const store = new ServerStore(storage)

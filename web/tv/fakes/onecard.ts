@@ -150,8 +150,9 @@ function cabinHome(): HomeData {
 const has = (title: string, q: string) => title.toLowerCase().includes(q)
 
 /** Cabin's routes, registered before the shared fakes so they answer first. */
-export function registerCabinOneCard(server: FakeServer) {
-  server.route('GET', '/api/home', () => cabinHome())
+export function registerCabinOneCard(server: FakeServer, late = false) {
+  // Late: within the 4 s a TV waits for another server's Home, after this server's has drawn.
+  server.route('GET', '/api/home', () => (late ? new Promise<HomeData>((done) => setTimeout(() => done(cabinHome()), 2500)) : cabinHome()))
   server.route('GET', '/api/libraries', () => ({ items: [
     { id: 11, type: 'movie', name: 'Films', path: '/srv/media/films', fileCount: CABIN_MOVIES.length, missingCount: 0, pendingCount: 0, unmatchedCount: 0, createdAt: ago(400 * 86_400_000), updatedAt: ago(86_400_000) },
     { id: 12, type: 'tv', name: 'Series', path: '/srv/media/series', fileCount: HL_S3.length, missingCount: 0, pendingCount: 0, unmatchedCount: 0, createdAt: ago(400 * 86_400_000), updatedAt: ago(86_400_000) },

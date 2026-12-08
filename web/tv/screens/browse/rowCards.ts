@@ -5,12 +5,13 @@ import { posterLinks, type CardTarget } from '../../../src/lib/cardLinks'
 import { formatDate, formatRuntime, seCode } from '../../../src/lib/format'
 import type { ImageSize } from '../../../src/lib/images'
 import { nowAndNext, progress, timeRange } from '../../../src/lib/liveGuide'
-import { moreToWatchLine, spacedCode, type MoreToWatchCard } from '../../../src/lib/moreToWatch'
+import { spacedCode } from '../../../src/lib/moreToWatch'
 import { cardLine, isNextUp, nextUpWord, playStart } from '../../../src/lib/nextUp'
 import { resumeLine, rowCategory } from './homePages'
 import { attribution, isListRow, posterSubtitle, seeAllTarget, seeAllWords, titleParts, type ScreenRow, type SeeAllTarget } from '../../../src/lib/screenRows'
 import { watchlistTitle } from '../../../src/lib/watchlists'
 import { bareName } from '../search/crossSearch'
+import { titleMarks } from './titleMarks'
 import { oneCardWords, type OneCardTag, type TaggedContinue, type TaggedEpisode, type TaggedItem } from './oneCardHome'
 import type { PlayRequest, Route } from '../../app/routes'
 import type { CardBadge, CardVariant } from '../../ui/Card'
@@ -36,6 +37,8 @@ export type CardAction =
   | { kind: 'continueMenu'; item: TaggedContinue }
   /** Try again, at the end of a row a server didn't answer for. */
   | { kind: 'retryServer'; id: string }
+  /** A channel's actions on Home: Record what is on (`record`, where this person may record), and See the guide (`guide`, with listings). */
+  | { kind: 'channelMenu'; channel: LiveChannel; programme?: LiveProgramme; record: boolean; guide: boolean }
 
 export type RowCard = {
   /** Unique in the row: the card's focus id is `<row group>/<key>`. */
@@ -49,6 +52,8 @@ export type RowCard = {
    */
   image?: { path: string; size: ImageSize; fit?: 'poster' }
   progress?: number
+  /** A show's episodes left, from two up: the round gold count at the top right (titleMarks). */
+  count?: number
   badges?: CardBadge[]
   /** Watched all the way: the white tick. */
   done?: boolean
@@ -86,6 +91,10 @@ export type RowContext = {
   tail?: (row: ScreenRow) => RowCard[]
   /** Home's built-in titles lead with what the row holds (API level 41): a row's own name is the part after the dot. */
   typeFirst?: boolean
+  /** The cards are Home's: none says New, an episode's and a next episode's included. */
+  onHome?: boolean
+  /** This person may record Live TV: a channel's Hold OK offers Record. */
+  canRecord?: boolean
 }
 
 /** One of the person's watchlists, as a row: a list row with no source, since nothing fetches it. */
@@ -180,6 +189,7 @@ export function itemImage(wide: boolean, item: Pick<BrowseItem, 'posterPath' | '
 export function itemCard(row: Pick<ScreenRow, 'id' | 'style'>, item: TaggedItem, menu = false): RowCard {
   const wide = row.style === 'wide'
   const subtitle = posterLine(row, item)
+  const marks = titleMarks(item)
   const tag = item.oneCard
   // A title only another server has opens in place from it; its actions panel (watchlists, marks) is the current server's, so Hold OK opens it too.
   const actions = tag ? (() => { const a = itemActions(item, false); const open = a.press?.kind === 'open' ? { kind: 'open' as const, route: onServer(a.press.route, tag) } : a.press; return { press: open, hold: open } })() : itemActions(item, menu)
@@ -190,15 +200,16 @@ export function itemCard(row: Pick<ScreenRow, 'id' | 'style'>, item: TaggedItem,
     title: item.title,
     subtitle,
     image: itemImage(wide, item),
-    progress: item.progress,
-    badges: badges(item.isNew),
-    done: !!item.watched && !item.progress,
-    label: spoken(item.title, subtitle, item.watched && 'watched', oneCardWords(tag, bareName)),
+    progress: marks.progress,
+    count: marks.count,
+    done: marks.done,
+    label: spoken(item.title, marks.spoken, subtitle, oneCardWords(tag, bareName)),
     ...actions,
   }
 }
 
-export function continueCard(c: TaggedContinue, menu = false): RowCard {
+/** A Continue watching card. On Home (`onHome`) a next episode that arrived lately says New in its line only, not on its picture. */
+export function continueCard(c: TaggedContinue, menu = false, onHome = false): RowCard {
   // "S02 E04 · 23 min left", "1 h 12 min left": where you are and what is left, whatever the server's own line says;
   // a next episode's "Next · S02 E05 · 44 min", played from the start, with no bar. "· On Cabin" for a title only
   // another server has, "· from Cabin" when Resume plays another server's copy.
@@ -219,7 +230,7 @@ export function continueCard(c: TaggedContinue, menu = false): RowCard {
     title: c.title,
     subtitle,
     image: path ? { path, size: 'w780' } : undefined,
-    badges: badges(nextUpWord(c) === 'New'),
+    badges: badges(!onHome && nextUpWord(c) === 'New'),
     progress: next ? undefined : c.durationMs ? c.positionMs / c.durationMs : 0,
     label: spoken(c.title, subtitle),
     press: { kind: 'play', request: { kind: 'file', fileId: c.fileId, startMs: playStart(c) ?? c.positionMs, title: c.title, subtitle: resumeLine(c) || undefined, backdropPath: c.backdropPath ?? c.stillPath, ...from } },
@@ -227,7 +238,8 @@ export function continueCard(c: TaggedContinue, menu = false): RowCard {
   }
 }
 
-export function episodeCard(e: TaggedEpisode): RowCard {
+/** An episode's card. On Home (`onHome`) it never says New; elsewhere it keeps New while the episode is new. */
+export function episodeCard(e: TaggedEpisode, onHome = false): RowCard {
   const tag = e.oneCard
   const code = episodeCode(e.seasonNumber, e.episodeNumber)
   const subtitle = [code, e.title].filter(Boolean).join(' · ')
@@ -241,7 +253,7 @@ export function episodeCard(e: TaggedEpisode): RowCard {
     title: e.showTitle,
     subtitle,
     image: path ? { path, size: 'w780' } : undefined,
-    badges: badges(e.isNew, e.hasFile ? undefined : { label: 'Not in library' }),
+    badges: badges(!onHome && e.isNew, e.hasFile ? undefined : { label: 'Not in library' }),
     done: !!e.watched,
     label: spoken(e.showTitle, `season ${e.seasonNumber} episode ${e.episodeNumber}`, e.title, e.watched && 'watched'),
     // OK opens the episode on its show, focused on Play; holding OK plays it at once.
@@ -250,8 +262,13 @@ export function episodeCard(e: TaggedEpisode): RowCard {
   }
 }
 
-/** A channel's card, and the programme on it now that the card shows (none without listings, or between programmes). */
-export function channelCard(channel: LiveChannel, listings: boolean, now: number): { card: RowCard; on?: LiveProgramme } {
+/**
+ * A channel's card, and the programme on it now that the card shows (none
+ * without listings, or between programmes). OK watches it; Hold OK offers
+ * Record for what is on, where this person may record (`canRecord`), and
+ * the guide, where there are listings.
+ */
+export function channelCard(channel: LiveChannel, listings: boolean, now: number, canRecord = false): { card: RowCard; on?: LiveProgramme } {
   const { now: on, next } = listings ? nowAndNext(channel, now) : { now: undefined, next: undefined }
   const start = on ? Date.parse(on.start) : 0
   const end = on ? Date.parse(on.end) : 0
@@ -265,6 +282,7 @@ export function channelCard(channel: LiveChannel, listings: boolean, now: number
     progress: on ? progress(on, now) / 100 : undefined,
     label: spoken(`Channel ${channel.number}`, channel.name, on && `${on.title}, until ${timeRange(start, end).split('–')[1]}`),
     press: { kind: 'play', request: { kind: 'live', channelId: channel.id } },
+    hold: listings || (canRecord && on) ? { kind: 'channelMenu', channel, programme: on, record: canRecord && !!on, guide: listings } : undefined,
   } }
 }
 
@@ -291,10 +309,10 @@ export function seeAllCard(row: ScreenRow, ctx: RowContext): RowCard | undefined
 export function rowCards(row: ScreenRow, ctx: RowContext): RowCard[] {
   let cards: RowCard[]
   switch (row.style) {
-    case 'continue': cards = (row.continue ?? []).map((c) => continueCard(c, ctx.continueMenu)); break
-    case 'episode': cards = (row.episodes ?? []).map(episodeCard); break
+    case 'continue': cards = (row.continue ?? []).map((c) => continueCard(c, ctx.continueMenu, ctx.onHome)); break
+    case 'episode': cards = (row.episodes ?? []).map((e) => episodeCard(e, ctx.onHome)); break
     case 'live':
-      cards = ctx.channels.map((c) => channelCard(c, ctx.listings, ctx.now).card)
+      cards = ctx.channels.map((c) => channelCard(c, ctx.listings, ctx.now, ctx.canRecord).card)
       if (ctx.listings) cards.push(GUIDE_CARD)
       return cards
     default: cards = (row.items ?? []).map((i) => itemCard(row, i, ctx.menu))
@@ -302,44 +320,6 @@ export function rowCards(row: ScreenRow, ctx: RowContext): RowCard[] {
   const all = seeAllCard(row, ctx)
   const tail = ctx.tail?.(row) ?? []
   return [...cards, ...tail, ...(all ? [all] : [])]
-}
-
-/**
- * A card of More to watch, on Home's first screen: the card its row draws,
- * as a 16:9 card with its row's name on the picture (a red dot before
- * Live TV's), doing what it does in its row, Hold OK included. A title's
- * line is the strip's own (`moreToWatchLine`: what arrived and when, what
- * is left and when it would end), ending with the server words its row's
- * card says. A poster's title shows its backdrop; Live TV's is the first
- * channel, and says which one, since its number and name aren't on the
- * picture here. None for Live TV without a channel.
- */
-export function stripCard(pick: MoreToWatchCard, ctx: RowContext): RowCard | undefined {
-  const name = pick.row.style === 'live' ? rowHeading(pick.row, ctx.listings)[0] : rowCategory(pick.row, ctx.typeFirst)
-  let card: RowCard
-  switch (pick.kind) {
-    case 'continue': card = continueCard(pick.item, ctx.continueMenu); break
-    case 'episode': card = episodeCard(pick.item); break
-    case 'item': {
-      card = itemCard(pick.row, pick.item, ctx.menu)
-      const path = pick.item.backdropPath
-      card = { ...card, image: path ? { path, size: 'w780' } : undefined }
-      break
-    }
-    case 'live': {
-      const channel = ctx.channels[0]
-      if (!channel) return undefined
-      const { card: live, on } = channelCard(channel, ctx.listings, ctx.now)
-      const station = `${channel.number} ${channel.name}`
-      card = { ...live, live: undefined, progress: undefined, subtitle: on ? `${station} · ${timeLeft(Date.parse(on.end) - ctx.now)}` : `${channel.number} · Watch live` }
-      break
-    }
-  }
-  if (pick.kind !== 'live') {
-    const subtitle = moreToWatchLine(pick, { now: ctx.now }, oneCardWords((pick.item as { oneCard?: OneCardTag }).oneCard, bareName))
-    card = { ...card, subtitle, label: spoken(card.title, subtitle) }
-  }
-  return { ...card, key: pick.key, variant: 'wide', badges: [{ label: name, dot: pick.kind === 'live' }], label: spoken(name, card.label) }
 }
 
 /**
@@ -369,7 +349,7 @@ export function holdWords(action: CardAction | undefined): string | undefined {
     case 'watched': return action.watched ? 'marks it watched' : 'marks it unwatched'
     case 'play': return 'plays it'
     case 'open': return 'opens its page'
-    case 'menu': case 'continueMenu': return 'for its menu'
+    case 'menu': case 'continueMenu': case 'channelMenu': return 'for its menu'
     default: return undefined
   }
 }
@@ -399,7 +379,7 @@ export function holdHint(action: CardAction | undefined): string | undefined {
     case 'watched': return action.watched ? 'Mark watched' : 'Mark unwatched'
     case 'play': return 'Play it'
     case 'open': return 'Its page'
-    case 'menu': case 'continueMenu': return 'Its menu'
+    case 'menu': case 'continueMenu': case 'channelMenu': return 'Its menu'
     default: return undefined
   }
 }
