@@ -171,9 +171,15 @@ final class HomeScreensTests: XCTestCase {
         let edit = app.buttons["editRows"]
         let back = app.buttons["homeBackToTop"]
         remote.press(.down)
-        XCTAssertTrue(eventually(timeout: 10) { edit.lookedAt?.hasFocus == true || back.lookedAt?.hasFocus == true }, "Down reaches the end: \(app.focusedButton.label)")
+        XCTAssertTrue(focused(edit), "Down reaches the end on Edit rows: \(app.focusedButton.label)")
         XCTAssertTrue(visible(back))
-        for _ in 0..<2 where back.lookedAt?.hasFocus != true { app.press(.right, thenWaitForFocusToMove: 3) }
+        // From a card further along, over Back to the top, Down lands on Edit rows all the same.
+        remote.press(.up)
+        XCTAssertTrue(focusIsIn(app, row: "recentlyReleased"), "Up goes back to the last row: \(app.focusedButton.label)")
+        for _ in 0..<3 { app.press(.right, thenWaitForFocusToMove: 3) }
+        remote.press(.down)
+        XCTAssertTrue(focused(edit), "Down from further along lands on Edit rows too: \(app.focusedButton.label)")
+        app.press(.right, thenWaitForFocusToMove: 3)
         XCTAssertTrue(focused(back, timeout: 5), "Back to the top: \(app.focusedButton.label)")
         shot("The end")
 

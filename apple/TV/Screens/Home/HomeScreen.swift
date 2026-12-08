@@ -684,6 +684,13 @@ private struct HomeEnd: View {
     let stage: HomeStage
     let opening: TVHomeRows.Place?
     let editRows: () -> Void
+    @FocusState private var button: EndButton?
+
+    private enum EndButton { case editRows, backToTop }
+
+    /// Where ▼ into the end lands: Edit rows, the first button, wherever on
+    /// the row above focus was.
+    private var firstButton: EndButton { model.canEditRows ? .editRows : .backToTop }
 
     var body: some View {
         let focused = stage.place == .end
@@ -703,14 +710,22 @@ private struct HomeEnd: View {
                 HStack(spacing: 24) {
                     if model.canEditRows {
                         TVEditRowsButton(action: editRows)
+                            .focused($button, equals: .editRows)
                     }
                     Button(HomeEndScreen.backToTop) {
                         if let opening { stage.focus(opening, firstCard: true) }
                     }
                     .buttonStyle(TVButtonStyle())
+                    .focused($button, equals: .backToTop)
                     .accessibilityIdentifier("homeBackToTop")
                 }
                 .padding(.top, 16)
+                .defaultFocus($button, firstButton, priority: .userInitiated)
+                // Focus coming in lands on the button nearest the card it
+                // came from, whatever `defaultFocus` says: move it to the first.
+                .onChange(of: button) { old, new in
+                    if old == nil, new != nil, new != firstButton { button = firstButton }
+                }
                 // Across the width, so Up and Down reach the buttons from anywhere on the row above.
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .focusSection()
