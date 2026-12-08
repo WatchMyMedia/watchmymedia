@@ -5,6 +5,47 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 2.10.1
+
+Review scores now come in from MDBList. In 2.10.0 every fetch failed, and Settings › Server ›
+Ratings said "MDBList's replies couldn't be read". Plays whose sound the server converts, such
+as those with Boost dialogue on, no longer skip half a second of sound every few minutes. This
+release changes only the server. The web app and every app are built from the same code as
+2.10.0 apart from their version, and the Cast receiver has no changes.
+
+- This release doesn't change the server's database, so going back to 2.10.0 needs no backup.
+
+**Fixes**
+
+- Review scores. MDBList sends IMDb's link to a title as a number where the server expected
+  text, so the server couldn't read any of its replies, and each lookup's titles were put off
+  for a day. The server now reads that field whatever it holds. After updating, scores come in
+  by themselves: titles put off in 2.10.0 are asked about again once their day has passed.
+- Converted sound. Plays that copy the picture and convert the sound (Boost dialogue or Reduce
+  loud sounds on, or a file whose sound the device can't play as it is) skipped about half a
+  second of sound, with a dropped frame, every two to three minutes. It happened where the
+  server went on converting after a pause that had stopped exactly between two pieces of the
+  play. The server now starts again one piece earlier there, so the sound runs on unbroken.
+
+**Known**
+
+- Scores don't link to their pages on Rotten Tomatoes, IMDb or the other sites yet, because
+  MDBList sends only part of each page's address.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app, the Windows
+  app, the Android app, and the Samsung and LG TV app are 2.10.1. The Mac and Windows apps of
+  2.10.0 offer the update under Check for updates. The iPhone, iPad and Apple TV apps stay at
+  2.10.0 on the App Store, since 2.10.1's are the same.
+- Google Play's Android TV bundle now numbers its versions just above the phone app's
+  (21,050,199 for 2.10.1) rather than from 1,000,000,000, which left Play too few numbers for
+  later versions.
+- What was tested. Review scores against MDBList's real replies for two movies and a show,
+  through the server's reading, scales and wording, and on test servers against a fake MDBList
+  that now answers as MDBList does. The sound fix on test servers, converting to AAC and to
+  E-AC-3, and not yet on a TV.
+
 ## 2.10.0
 
 Movie and show pages can show review scores beside TMDB's: Rotten Tomatoes (as RT), RT
