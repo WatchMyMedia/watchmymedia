@@ -24,6 +24,8 @@ import media.watchmy.client.model.LiveClockFormat
 import media.watchmy.client.model.LiveRepository
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
+import media.watchmy.client.model.cardCount
+import media.watchmy.client.model.cardKey
 import media.watchmy.client.tv.components.Backdrop
 
 /**
@@ -64,6 +66,10 @@ internal fun homePageAt(keys: List<String>, key: String?, index: Int): Int {
     return if (found >= 0) found else index.coerceIn(0, keys.lastIndex)
 }
 
+/** The focus keys of a row's cards, in order: Live TV's channels ([available]), else the row's titles. */
+internal fun ScreenRow.focusKeys(available: List<LiveChannel>): List<String> =
+    if (style == RowStyle.Live) available.map { "live:${it.id}" } else (0 until cardCount).mapNotNull(::cardKey)
+
 /** What shows under the focused page, where the next row's slice goes. */
 internal sealed interface UnderRow {
     /** The next row's name and the top of its cards. */
@@ -86,6 +92,13 @@ internal fun List<HomePage>.under(index: Int): UnderRow = when (getOrNull(index)
 
 /** Where the focused row ends, whatever its cards: the next row's slice starts a [RowGap] below it, always at one height. */
 internal val FocusedRowEnd = 908.dp
+
+/**
+ * How much closer to its name the next row's slice draws its cards than the
+ * focused row does (21 under it, not 28): its cards don't grow, so they
+ * need no room to, and they start at 1000, 80 above the screen's foot.
+ */
+internal val SliceLift = 7.dp
 
 /** Between one row's block and the next's name. */
 internal val RowGap = 36.dp

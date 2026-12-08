@@ -23,6 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -145,6 +147,12 @@ internal typealias OnFocusItem = (index: Int, key: String) -> Unit
  * Registers the card with [memory] under [key] and reports its focus to [onFocusItem]. [canFocus], read as focus
  * moves: Home's rows other than the focused one don't take focus, so ▶ at a row's end can't land in the row below.
  */
+/** Draws a row's cards [lift] higher than their place, read as they are laid out, so a moving lift composes nothing again. */
+internal fun Modifier.lifted(lift: () -> Dp): Modifier = if (lift === NoLift) this else offset { IntOffset(0, -lift().roundToPx()) }
+
+/** No lift: a row's cards where they are laid out. */
+internal val NoLift: () -> Dp = { 0.dp }
+
 internal fun Modifier.rowCard(memory: FocusMemory, key: String, index: Int, onFocusItem: OnFocusItem?, canFocus: (() -> Boolean)? = null): Modifier =
     (if (canFocus == null) this else focusProperties { this.canFocus = canFocus() })
         .focusMemory(memory, key)
@@ -185,6 +193,8 @@ internal fun TvArrangedRow(
     headingGap: Dp = 10.dp,
     /** The row's list position, where the screen keeps it (Home's, to bring a row back to its start). */
     listState: LazyListState? = null,
+    /** How far up its cards are drawn from their place, read as it is laid out: Home's slice of the next row sits closer to its name. */
+    cardsLift: () -> Dp = NoLift,
     /** Whether its cards take focus now ([rowCard]); null: always. */
     canFocus: (() -> Boolean)? = null,
 ) {
@@ -192,7 +202,7 @@ internal fun TvArrangedRow(
     val spoken = listOfNotNull(title, place).joinToString(", ")
     Column(modifier) {
         SectionHeader(title, small = small, bottom = headingGap, modifier = if (named || place != null) Modifier.semantics(mergeDescendants = true) { heading() } else Modifier)
-        CardRow(Modifier.then(if (named || place != null) Modifier.semantics { contentDescription = spoken } else Modifier), enter = enter, state = listState) {
+        CardRow(Modifier.lifted(cardsLift).then(if (named || place != null) Modifier.semantics { contentDescription = spoken } else Modifier), enter = enter, state = listState) {
             // A card's key in the list is its focus key: one name for it, whichever server it is on.
             if (row.style != RowStyle.Live) {
                 items(row.cardCount, key = { i -> row.cardKey(i)!! }) { i -> RowCard(row, i, library, actions, Modifier.rowCard(memory, row.cardKey(i)!!, i, onFocusItem, canFocus), posterLines, newOnEpisodes) }

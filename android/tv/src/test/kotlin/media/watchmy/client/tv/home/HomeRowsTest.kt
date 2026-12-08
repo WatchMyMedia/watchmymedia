@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.dp
 import media.watchmy.client.model.BrowseItem
 import media.watchmy.client.model.ContinueItem
 import media.watchmy.client.model.HomeData
+import media.watchmy.client.model.Hero
 import media.watchmy.client.model.ItemKind
 import media.watchmy.client.model.LibraryTotals
 import media.watchmy.client.model.LiveChannel
@@ -14,6 +15,8 @@ import media.watchmy.client.model.cardKey
 import media.watchmy.client.model.drawn
 import media.watchmy.client.tv.components.RemoteKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.ZoneOffset
@@ -115,6 +118,26 @@ class HomeRowsTest {
         assertEquals("Play", continueKeys(episode.copy(next = true, positionMs = 0), canRemove = true)[0].does)
         assertEquals("Go to the movie, or remove it from this row", continueKeys(item(1), canRemove = true)[1].does)
         assertEquals("an older server can't remove it", "Go to the movie", continueKeys(item(1), canRemove = false)[1].does)
+    }
+
+    @Test
+    fun `the keys line shows on On now's channels and Continue watching, not on Live TV without listings`() {
+        val channels = listOf(channel)
+        assertEquals(LiveKeys, homeKeys(live, 0, channels, listings = true, canRemove = true))
+        assertEquals("the Full guide card opens a page", emptyList<Any>(), homeKeys(live, 1, channels, listings = true, canRemove = true))
+        assertEquals("Watch a channel: no listings, nothing to record", emptyList<Any>(), homeKeys(live, 0, channels, listings = false, canRemove = true))
+        assertEquals("Resume", homeKeys(cw, 0, channels, listings = true, canRemove = true).first().does)
+        assertEquals("OK opens the page", emptyList<Any>(), homeKeys(shows, 0, channels, listings = true, canRemove = true))
+    }
+
+    @Test
+    fun `with no row to draw Home is empty, whatever the hero`() {
+        val hero = Hero(Hero.Kind.Movie, "New · Movies", "Film 9", "2025", "", null, null, null, 9, null, 9)
+        val emptyRows = home(cw.copy(continueItems = emptyList()), shows.copy(items = emptyList()), live).copy(hero = hero)
+        assertTrue("a hero, but no rows", emptyRows.nothingToDraw(emptyList()))
+        assertFalse("Live TV's row, with a channel to watch", emptyRows.nothingToDraw(listOf(channel)))
+        assertFalse(home(cw).copy(hero = hero).nothingToDraw(emptyList()))
+        assertFalse("an older server's fixed Home shows its hero", emptyRows.copy(rows = null).nothingToDraw(emptyList()))
     }
 
     @Test

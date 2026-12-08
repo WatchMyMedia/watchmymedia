@@ -333,16 +333,18 @@ internal fun TvProgrammeChoices(
  * Home's On now card: the programme's picture, the channel in a dark flag,
  * REC in red while it records, and how far it has got along the
  * bottom; then the title and "48 min left · then Night Ferry". Focus grows
- * the picture, as a card's does. The width is the caller's.
+ * the picture, as a card's does. The width is the caller's; Hold OK does
+ * [onLongClick] (Home's Record and See the guide).
  */
 @Composable
-internal fun TvOnNowCard(channel: LiveChannel, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun TvOnNowCard(channel: LiveChannel, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
     val on = channel.onAt(now)
     val next = channel.nextAt(now)
     // The card reads as one thing; its focus state stays in the semantics it clears, so TalkBack (and the focus tests) see it.
     var isFocused by remember { mutableStateOf(false) }
     FocusableBox(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier.onFocusChanged { isFocused = it.isFocused }.clearAndSetSemantics {
             contentDescription = "${channel.number} ${channel.name}" + (on?.let { ", ${it.title}, ${liveMinutesLeft(now, it.endMs)}" } ?: ", No listings") + ", Watch live"
             focused = isFocused

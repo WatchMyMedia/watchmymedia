@@ -2,8 +2,10 @@ package media.watchmy.client.tv.home
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -37,13 +40,19 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withTimeoutOrNull
 import media.watchmy.client.model.HomeData
 import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.LibraryRepository
@@ -60,7 +69,6 @@ import media.watchmy.client.model.totalsLine
 import media.watchmy.client.tv.components.ContentEnd
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.FocusMemory
-import media.watchmy.client.tv.components.KeyHint
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvPalette
@@ -68,6 +76,7 @@ import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.focusMemory
 import media.watchmy.client.tv.components.stopBringIntoView
 import media.watchmy.client.tv.rows.ElsewhereEnd
+import media.watchmy.client.tv.rows.NoLift
 import media.watchmy.client.tv.rows.OnFocusItem
 import media.watchmy.client.tv.rows.TvArrangedRow
 import media.watchmy.client.tv.rows.TvRowActions
@@ -156,6 +165,11 @@ internal fun ArrangedHomeContent(
     // card of the page showing (the row scrolled back to its start under the card asked for).
     var holder by remember { mutableStateOf<String?>(null) }
     fun mayFocus(key: String): Boolean = holder == key || pagesNow.value.getOrNull(shown.value)?.key == key
+    // Whether a key has been pressed on Home since it opened. Until one is, Home stays where it opens: a row that
+    // arrives above (another server's Continue watching, Live TV's channels) becomes the first, and takes focus.
+    var touched by rememberSaveable { mutableStateOf(false) }
+    // The next move of the track is a jump, not a slide: focus went to the first row by itself.
+    val track = remember { TrackMoves() }
 
     fun firstKey(row: ScreenRow): String? = if (row.style == RowStyle.Live) available.firstOrNull()?.let { "live:${it.id}" } else row.cardKey()
     fun focus(key: String?): Boolean = key != null && runCatching { memory.requester(key).requestFocus() }.getOrDefault(false)
@@ -174,6 +188,11 @@ internal fun ArrangedHomeContent(
         if (!focusPage(page)) pending = PendingFocus(page.key, (pending?.ask ?: 0) + 1)
     }
 
+    /** Puts focus on [card] of [page], asking again over the next frames while the card isn't composed yet. */
+    fun goToCard(page: HomePage, card: String) {
+        if (!focus(card)) pending = PendingFocus(page.key, (pending?.ask ?: 0) + 1, card)
+    }
+
     /** Back's way home: the first row, at its start, on its first card. */
     fun toFirstCard() {
         val first = pagesNow.value.firstOrNull() ?: return
@@ -190,7 +209,7 @@ internal fun ArrangedHomeContent(
         repeat(FOCUS_FRAMES) {
             withFrameNanos { }
             val page = pagesNow.value.firstOrNull { it.key == want.key } ?: return@LaunchedEffect
-            if (focusPage(page)) return@LaunchedEffect
+            if (want.card?.let(::focus) ?: focusPage(page)) return@LaunchedEffect
         }
     }
 
@@ -198,6 +217,8 @@ internal fun ArrangedHomeContent(
         // The card focus had when Home was left, else the first row's first card; a frame later if the row
         // composes its cards a frame after Home.
         val fallback = home.arrangedFirstFocusKey(liveChannels)
+        // Back on Home from a title, on the card left: Home isn't where it opens.
+        if (memory.key != null && memory.key != fallback) touched = true
         repeat(2) {
             withFrameNanos { }
             if (memory.restore(fallback)) return@LaunchedEffect
@@ -212,21 +233,68 @@ internal fun ArrangedHomeContent(
         if (shownKey != null && shownKey != currentKey) goTo(current) else shownIndex = current
     }
 
+    // The card focus had in the row showing has gone from it (Remove from Continue watching, or a reload): focus goes
+    // to the card now in its place, else the one before, with the row scrolled as it was. Worked out as the row's
+    // cards change, before the window hands the lost focus to a card of its own choosing and scrolls the row to it.
+    val showing = pages[current].row
+    val cardKeys = remember(showing, available) { showing?.focusKeys(available).orEmpty() }
+    val heldCards = remember { CardsHeld() }
+    val replacement = remember(showing?.id, cardKeys) {
+        val had = showing?.let { lastFocus[it.id] }
+        heldCards.replacement(showing?.id, cardKeys, had)?.let { (rowId, at) ->
+            val list = listState(rowId)
+            GoneCard(rowId, had.orEmpty(), at, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+        }
+    }
+    LaunchedEffect(replacement) {
+        val gone = replacement ?: return@LaunchedEffect
+        val page = pagesNow.value.firstOrNull { it.row?.id == gone.row } ?: return@LaunchedEffect
+        val card = page.row?.focusKeys(available)?.getOrNull(gone.at) ?: return@LaunchedEffect
+        lastFocus[gone.row] = card
+        focusedAt[gone.row] = gone.at
+        goToCard(page, card)
+        // The card the window gave focus to as this one left asked the row to bring it into view, and the row slid
+        // back to its start under the card asked for. Hold the row where it was while that settles: a scroll of a
+        // lower priority than this one is refused.
+        val list = listState(gone.row)
+        list.scroll(MutatePriority.PreventUserInput) {
+            list.requestScrollToItem(gone.first.coerceAtMost(gone.at), gone.offset)
+            withTimeoutOrNull(HOLD_ROW_MS) { awaitCancellation() }
+        }
+    }
+
+    // Until a key is pressed, focus stays on the first row's first card, whichever row and card that becomes.
+    val firstCard = pages.firstOrNull()?.row?.let(::firstKey)
+    LaunchedEffect(firstCard) {
+        val first = pagesNow.value.firstOrNull()?.row ?: return@LaunchedEffect
+        if (touched || firstCard == null || shownKey == null) return@LaunchedEffect
+        if (shown.value == 0 && (lastFocus[first.id] ?: firstCard) == firstCard) return@LaunchedEffect
+        track.jump = true
+        toFirstCard()
+    }
+
     // Back from anywhere but the first row's first card goes there first, also while the rows are still sliding.
     val awayFromFirst by remember {
-        derivedStateOf { shown.value > 0 || pagesNow.value.firstOrNull()?.row?.let { (focusedAt[it.id] ?: 0) > 0 } == true }
+        derivedStateOf {
+            val first = pagesNow.value.firstOrNull()?.row
+            homeBack(shown.value, first?.let { focusedAt[it.id] } ?: 0) == HomeBack.FirstCard
+        }
     }
 
     val now = rememberLiveNow()
     val format = rememberLiveClockFormat()
     val liveRepository = LocalAppServices.current.live
 
-    // The track: every page's block, one after another, moved so the focused row ends at FocusedRowEnd.
+    // The track: every page's block, one after another, moved so the focused row ends at FocusedRowEnd. It slides
+    // only when focus moves to another row: from where it was drawn, by [slide], eased to nothing. A row that
+    // arrives or goes above the focused one moves the target with the focused row's top, so the rows on screen stay
+    // where they are; so does a jump to the first row that no key asked for.
     val target = trackShift(pages, tops, current).value
-    val shift = remember { Animatable(target) }
+    val slide = remember(currentKey) { Animatable(if (track.jump) 0f else track.drawn()?.minus(target) ?: 0f) }
+    SideEffect { track.moved(target, slide) }
     var settled by remember { mutableIntStateOf(current) }
-    LaunchedEffect(target) {
-        shift.animateTo(target, tween(SLIDE_MS, easing = FastOutSlowInEasing))
+    LaunchedEffect(slide, current) {
+        slide.animateTo(0f, tween(SLIDE_MS, easing = FastOutSlowInEasing))
         settled = current
     }
     val atEnd = pages[current] == HomePage.End
@@ -239,6 +307,7 @@ internal fun ArrangedHomeContent(
             .fillMaxSize()
             .clipToBounds()
             .testTag(TestTags.HOME)
+            .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }
             .onBack(enabled = awayFromFirst) { toFirstCard() }
             // Moving between rows is this screen's to do, never a scroll to bring a card into view.
             .stopBringIntoView()
@@ -248,6 +317,7 @@ internal fun ArrangedHomeContent(
             .focusGroup(),
     ) {
         val row = pages[current].row ?: pages.getOrNull(current - 1)?.row
+        val under = pages.under(current)
         val index = row?.let { focusedAt[it.id] } ?: 0
         val focus = row?.let { r -> remember(r, index, available, now) { r.homeFocusAt(index, available, now, format, home.seeAllType(r)) } }
         // The picture, the rows and the words make way for the end, which fades in over them.
@@ -264,15 +334,17 @@ internal fun ArrangedHomeContent(
                         val height = page.blockHeight()
                         val role = when {
                             i == current -> BlockRole.Focused
-                            i == current + 1 -> BlockRole.Next
+                            (under as? UnderRow.Slice)?.row?.id == page.row.id -> BlockRole.Next
                             else -> BlockRole.Away
                         }
+                        // The slice's cards sit closer to its name than a focused row's, which keep room to grow: eased as it moves up.
+                        val lift = animateDpAsState(if (role == BlockRole.Next) SliceLift else 0.dp, tween(SLIDE_MS, easing = FastOutSlowInEasing), label = "sliceLift")
                         Box(
                             Modifier
-                                .offset { IntOffset(0, (top.value + shift.value).dp.roundToPx()) }
+                                .offset { IntOffset(0, (top.value + target + slide.value).dp.roundToPx()) }
                                 .fillMaxWidth()
                                 // Whole while it ends where the focused row does or lower; gone under the words once it has moved up a row.
-                                .graphicsLayer { alpha = rowAlpha(top.value + shift.value + height.value, FADED_AT, FocusedRowEnd.value) }
+                                .graphicsLayer { alpha = rowAlpha(top.value + target + slide.value + height.value, FADED_AT, FocusedRowEnd.value) }
                                 .then(
                                     when (role) {
                                         BlockRole.Focused -> Modifier
@@ -292,6 +364,7 @@ internal fun ArrangedHomeContent(
                             HomeRow(
                                 page.row, i, rows.size, home, library, memory, actions, requests, liveChannels, liveListings, onWatchLive, onLiveGuide, onOpenLibrary, elsewhere,
                                 polls = i == current,
+                                cardsLift = remember(lift) { { lift.value } },
                                 listState = listState(page.row.id),
                                 canFocus = remember(page.key) { { mayFocus(page.key) } },
                                 onFocusItem = remember(page.row.id) {
@@ -310,11 +383,11 @@ internal fun ArrangedHomeContent(
             val last = pages.lastIndex - 1
             if (last >= 0 && last in window) {
                 val top = tops[last] + pages[last].blockHeight() + RowGap
-                // While the end shows, it says this itself.
-                EndLine(Modifier.offset { IntOffset(0, (top.value + shift.value).dp.roundToPx()) }.then(if (atEnd) Modifier.clearAndSetSemantics { } else Modifier))
+                // Heard only under the last row: the end says this itself, and from further up it is off the screen.
+                EndLine(Modifier.offset { IntOffset(0, (top.value + target + slide.value).dp.roundToPx()) }.then(if (under == UnderRow.EndLine) Modifier else Modifier.clearAndSetSemantics { }))
             }
             if (focus != null) {
-                val keys = remember(focus, row, index) { keysFor(row, index, available, actions.onHideContinue != null) }
+                val keys = remember(focus, row, index) { homeKeys(row, index, available, liveListings, actions.onHideContinue != null) }
                 HomeFocusPanel(focus, Modifier.padding(start = ContentStart, top = WordsTop).width(1000.dp), keys)
             }
         }
@@ -363,12 +436,13 @@ private fun HomeRow(
     canFocus: () -> Boolean,
     onFocusItem: OnFocusItem,
     modifier: Modifier = Modifier,
+    cardsLift: () -> Dp = NoLift,
 ) {
     val place = "row ${index + 1} of $count"
     if (row.style == RowStyle.Live) {
         // Its channels are asked again every half minute while it is the focused row, not from the row above or below.
         if (polls) ShowsLiveChannels()
-        LiveRow(liveChannels, liveListings, memory, onWatchLive, onLiveGuide, modifier, place, onFocusItem, polls = false, canFocus = canFocus, headingGap = 0.dp)
+        LiveRow(liveChannels, liveListings, memory, onWatchLive, onLiveGuide, modifier, place, onFocusItem, polls = false, canFocus = canFocus, headingGap = 0.dp, cardsLift = cardsLift)
     } else {
         // Kept across focus moves, which redraw the words above, so the card's click stays the same one.
         val seeAll = remember(row, home, actions, onOpenLibrary) { tvHomeSeeAll(row, home, requests, actions, onOpenLibrary) }
@@ -382,15 +456,9 @@ private fun HomeRow(
             headingGap = 0.dp,
             listState = listState,
             canFocus = canFocus,
+            cardsLift = cardsLift,
         )
     }
-}
-
-/** The keys line for the card at [index] of [row]: on Continue watching and on a channel on now, where OK plays. */
-private fun keysFor(row: ScreenRow, index: Int, channels: List<LiveChannel>, canRemove: Boolean): List<KeyHint> = when (row.style) {
-    RowStyle.Continue -> row.continueItems.getOrNull(index)?.let { continueKeys(it, canRemove) }.orEmpty()
-    RowStyle.Live -> if (index < channels.size) LiveKeys else emptyList()
-    else -> emptyList()
 }
 
 /** Under the last row, in the next row's place: the end's name, and its two buttons by name. */
@@ -430,8 +498,48 @@ private fun EndScreen(
 
 private enum class BlockRole { Focused, Next, Away }
 
-/** A page asked for before it was composed; [ask] tells one such request from the next. */
-private data class PendingFocus(val key: String, val ask: Int)
+/** A page asked for before it was composed, and the [card] in it if one was; [ask] tells one such request from the next. */
+private data class PendingFocus(val key: String, val ask: Int, val card: String? = null)
+
+/** Where the track was last drawn, and whether its next move jumps rather than slides. */
+private class TrackMoves {
+    private var target: Float? = null
+    private var slide: Animatable<Float, *>? = null
+    var jump = false
+
+    /** The track's place as last drawn, its target then and the part of a slide still to go; null before it was. */
+    fun drawn(): Float? = target?.let { it + (slide?.value ?: 0f) }
+
+    fun moved(target: Float, slide: Animatable<Float, *>) {
+        this.target = target
+        this.slide = slide
+        jump = false
+    }
+}
+
+/** Where focus goes when its card ([left]) has left [row]: the card [at], with the row scrolled to [first] and [offset] as it was. */
+private data class GoneCard(val row: String, val left: String, val at: Int, val first: Int, val offset: Int)
+
+/** The cards of the row showing when last composed, to tell where focus goes when its card leaves the row. */
+internal class CardsHeld {
+    private var row: String? = null
+    private var keys: List<String> = emptyList()
+
+    /**
+     * For the row [row] now holding [keys], with [focused] the card it last had
+     * focus on: when that card was among the row's cards and has gone, the
+     * row and the place focus goes to, the card now in the gone card's place,
+     * else the one before. Null when nothing focused has gone.
+     */
+    fun replacement(row: String?, keys: List<String>, focused: String?): Pair<String, Int>? {
+        val before = if (row != null && row == this.row) this.keys else emptyList()
+        this.row = row
+        this.keys = keys
+        val at = focused?.let(before::indexOf) ?: -1
+        if (row == null || at < 0 || focused in keys || keys.isEmpty()) return null
+        return row to at.coerceAtMost(keys.lastIndex)
+    }
+}
 
 internal const val END_TITLE = "That's everything on Home"
 
@@ -443,6 +551,9 @@ private const val SLIDE_MS = 300
 
 /** Where a row moving up has gone entirely, by where its block ends: under the words. */
 private const val FADED_AT = 512f
+
+/** How long a row is held where it was after its focused card left it. */
+private const val HOLD_ROW_MS = 250L
 
 /** Frames a page asked for is given to compose its cards before focus gives up on it. */
 private const val FOCUS_FRAMES = 10

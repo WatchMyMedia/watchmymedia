@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -90,6 +91,21 @@ class HomeFocusTest {
     }
 
     @Test
+    fun `Hold OK on an On now card offers Record and See the guide`() {
+        press(Key.DirectionDown) // Live TV, as the fakes arrange it.
+        assertTrue("${focused()} is a channel card", focused().endsWith("Watch live"))
+        compose.onNodeWithText("Record, or see the guide", useUnmergedTree = true).assertIsDisplayed()
+        hold()
+        assertEquals("The menu opens on Record", "Record", focusedInPanel())
+        pressInPanel(Key.DirectionDown)
+        assertEquals("See the guide", focusedInPanel())
+        pressInPanel(Key.DirectionCenter)
+        compose.waitUntil(5_000) { runCatching { compose.onNode(isFocused() and hasAnyAncestor(isDialog())).fetchSemanticsNode(); false }.getOrDefault(true) }
+        compose.waitForIdle()
+        assertTrue("The guide opened", compose.onAllNodesWithContentDescription("row 2 of", substring = true, useUnmergedTree = true).fetchSemanticsNodes().none { it.boundsInRoot.height > 0f })
+    }
+
+    @Test
     fun `Right from the rail goes back to the card left, and a run of left stops at the first`() {
         val first = home.continueWatching[0].title
         assertEquals(first, focused())
@@ -146,6 +162,27 @@ class HomeFocusTest {
         back()
         assertEquals("from a later card of the first row too", home.continueWatching[0].title, focused())
         compose.onNode(isFocused()).assertIsDisplayed()
+
+        back()
+        assertTrue("From the first row's first card, Back leaves the app", compose.activity.isFinishing)
+    }
+
+    @Test
+    fun `Removing a row's last card puts focus on the one before, and removing the only card on the next row`() {
+        val titles = home.continueWatching.map { it.title }
+        repeat(titles.size - 1) { press(Key.DirectionRight) }
+        assertEquals(titles.last(), focused())
+        for (left in titles.size - 1 downTo 1) {
+            removeFromContinue()
+            compose.waitUntil(5_000) { runCatching { focused() == titles[left - 1] }.getOrDefault(false) }
+            assertFocusShowing(1)
+            assertFocusWhole()
+        }
+        // Continue watching's only card: the row goes, and the next one moves up into its place, on its first card.
+        removeFromContinue()
+        compose.waitUntil(5_000) { runCatching { focused().endsWith("Watch live") }.getOrDefault(false) }
+        assertFocusShowing(1)
+        compose.onNodeWithText("Continue watching", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -375,6 +412,22 @@ class HomeFocusTest {
     private fun assertFocusShowing(place: Int) {
         compose.onNode(isFocused()).assertIsDisplayed()
         compose.onNodeWithContentDescription("row $place of", substring = true, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** The focused element is wholly on the screen, not cut off at its edge. */
+    private fun assertFocusWhole() {
+        compose.waitForIdle()
+        val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val card = compose.onNode(isFocused()).fetchSemanticsNode().boundsInRoot
+        assertTrue("$card is within $screen", card.left >= screen.left - 1f && card.right <= screen.right + 1f)
+    }
+
+    /** Remove from Continue watching, from the focused card's menu. */
+    private fun removeFromContinue() {
+        hold()
+        pressInPanel(Key.DirectionDown)
+        assertEquals(media.watchmy.client.model.REMOVE_FROM_CONTINUE, focusedInPanel())
+        pressInPanel(Key.DirectionCenter)
     }
 
     /** Hold OK: the key held past a long press. */

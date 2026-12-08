@@ -14,6 +14,9 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.input.key.Key
 import kotlinx.coroutines.runBlocking
 import media.watchmy.client.fake.fakeLatencyMs
 import media.watchmy.client.model.HomeData
@@ -26,6 +29,7 @@ import media.watchmy.client.tv.quietTvFakes
 import media.watchmy.client.tv.rows.TvRowActions
 import media.watchmy.client.ui.LocalAppServices
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -40,6 +44,7 @@ import org.robolectric.annotation.Config
  * while it shows hands focus to the one moving up. Home says which first
  * row it drew, for the skeleton the next load shows.
  */
+@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w960dp-h540dp-land-television-xhdpi")
 class HomeFirstScreenTest {
@@ -70,6 +75,14 @@ class HomeFirstScreenTest {
     /** Where a node's top is, in a 1080p TV's pixels. */
     private fun topOf(node: androidx.compose.ui.semantics.SemanticsNode): Float =
         node.boundsInRoot.top / compose.onRoot().fetchSemanticsNode().boundsInRoot.height * 1080f
+
+    private companion object {
+        /** A few frames: well inside a slide, which takes 300 ms. */
+        const val FRAMES_MS = 64L
+
+        /** Past any slide. */
+        const val SETTLED_MS = 600L
+    }
 
     private fun focusedTitle(): String =
         compose.onNode(isFocused()).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.firstOrNull { it.text.isNotBlank() }?.text.orEmpty()
@@ -118,6 +131,98 @@ class HomeFirstScreenTest {
         val next = rows[1]
         assertEquals("the next row's first card", next.items.firstOrNull()?.title ?: next.episodes.first().showTitle, focusedTitle())
         compose.onNodeWithContentDescription("row 1 of", substring = true, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `before a key is pressed, a Continue watching that arrives late becomes where Home opens, with no slide`() {
+        val cw = full.rows!!.first { it.style == RowStyle.Continue }
+        show(full.copy(rows = full.rows!!.filter { it.style != RowStyle.Continue }))
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { home = full }
+        framesUntil { focusedTitle() == cw.continueItems.first().title }
+        // From the frame focus arrives, the row is where a wide first row's name sits: a slide would start lower.
+        fun nameTop() = topOf(compose.onNodeWithText("Continue watching", useUnmergedTree = true).fetchSemanticsNode())
+        assertEquals(548f, nameTop(), 4f)
+        compose.mainClock.advanceTimeBy(FRAMES_MS)
+        assertEquals(548f, nameTop(), 4f)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun `after a key, a row that arrives or goes above the focused row moves nothing on screen`() {
+        show(full)
+        val count = full.rows!!.drawn(live = false).size
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        val title = focusedTitle()
+        val top = topOf(compose.onNode(isFocused()).fetchSemanticsNode())
+        fun assertStill(what: String) {
+            assertEquals(what, title, focusedTitle())
+            assertEquals(what, top, topOf(compose.onNode(isFocused()).fetchSemanticsNode()), 2f)
+        }
+        fun placed(place: String) = compose.onAllNodesWithContentDescription(place, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        val arrived = full.rows!!.drawn(live = false).first { it.style == RowStyle.Poster }.copy(id = "arrived")
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnIdle { home = full.copy(rows = listOf(arrived) + full.rows!!) }
+        framesUntil { placed("row 3 of ${count + 1}") }
+        assertStill("as a row arrives above")
+        compose.mainClock.advanceTimeBy(FRAMES_MS)
+        assertStill("a few frames after a row arrives above")
+        compose.mainClock.advanceTimeBy(SETTLED_MS)
+        assertStill("once a row has arrived above")
+
+        compose.runOnIdle { home = full.copy(rows = listOf(arrived) + full.rows!!.filter { it.style != RowStyle.Continue }) }
+        framesUntil { placed("row 2 of $count") }
+        assertStill("as a row goes above")
+        compose.mainClock.advanceTimeBy(FRAMES_MS)
+        assertStill("a few frames after a row goes above")
+        compose.mainClock.advanceTimeBy(SETTLED_MS)
+        assertStill("once a row has gone above")
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun `a card that leaves the row hands focus to the one in its place, with the row where it was`() {
+        val cw = full.rows!!.first { it.style == RowStyle.Continue }
+        // Eight cards, so the row has scrolled by the sixth.
+        val items = (cw.continueItems + cw.continueItems.take(3).mapIndexed { i, c -> c.copy(fileId = 9100L + i, title = "Also ${c.title}") })
+        val long = full.copy(rows = full.rows!!.map { if (it.id == cw.id) it.copy(continueItems = items) else it })
+        show(long)
+        repeat(5) { compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }; compose.waitForIdle() }
+        assertEquals(items[5].title, focusedTitle())
+        val place = topLeft()
+
+        compose.runOnIdle { home = long.copy(rows = long.rows!!.map { if (it.id == cw.id) it.copy(continueItems = items - items[5]) else it }) }
+        compose.waitForIdle()
+        assertEquals("the card now in its place", items[6].title, focusedTitle())
+        assertEquals("where the card that left was", place, topLeft())
+
+        // The last card: the one before it, still where it was.
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        assertEquals(items[7].title, focusedTitle())
+        val last = topLeft()
+        compose.runOnIdle { home = long.copy(rows = long.rows!!.map { if (it.id == cw.id) it.copy(continueItems = items - items[5] - items[7]) else it }) }
+        compose.waitForIdle()
+        assertEquals("the one before", items[6].title, focusedTitle())
+        assertTrue("on the screen, left of where the last card was", topLeft().first < last.first && topLeft().first > 0f)
+    }
+
+    /** The focused card's left edge and top, in a 1080p TV's pixels. */
+    private fun topLeft(): Pair<Float, Float> {
+        val node = compose.onNode(isFocused()).fetchSemanticsNode()
+        val scale = 1080f / compose.onRoot().fetchSemanticsNode().boundsInRoot.height
+        return node.boundsInRoot.left * scale to node.boundsInRoot.top * scale
+    }
+
+    /** Moves the stopped clock on a frame at a time until [done], for at most half a second. */
+    private fun framesUntil(done: () -> Boolean) {
+        repeat(30) {
+            if (runCatching(done).getOrDefault(false)) return
+            compose.mainClock.advanceTimeByFrame()
+        }
+        assertTrue("within half a second", done())
     }
 
     @Test

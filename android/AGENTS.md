@@ -193,7 +193,7 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   ▶ was pressed during the slide. The TV's Home is now no pager: it moves
   focus first and the rows slide after it (`ArrangedHomeContent`'s `goTo`),
   with `stopBringIntoView()` above them. Test keys pressed partway through
-  a slide with the test clock stopped, as `HomeFocusTest` does. Four things
+  a slide with the test clock stopped, as `HomeFocusTest` does. Six things
   it taught:
   - Only the focused row's cards take focus (`canFocus` in `rowCard`), so
     ▲ or ▼ during a slide lands on the row arriving. Let the row that still
@@ -211,6 +211,23 @@ Lint warnings that were already on `main` are not yours to fix in passing.
     that stops a run of ◀ at a row's first card (`rowStart`).
   - Back to the first row's first card scrolls that row to its start
     (`requestScrollToItem`) as well as moving focus.
+  - Slide only when focus moves to another row. A row that arrives or goes
+    above the focused one (another server's, Live TV's channels, a reload)
+    moves the focused row's place on the track: animating the track to it
+    dropped the focused row a block and slid it back. The track is drawn at
+    its target plus a slide that starts only when the focused row's key
+    changes (`TrackMoves`). Until a key is pressed, Home stays where it
+    opens instead: a row that arrives first takes focus, without a slide.
+  - When the focused card leaves its row (Remove from Continue watching),
+    the window hands focus to a card of its own choosing, and that card's
+    focus overwrites the row's remembered place. Work out where focus goes
+    (the card now in its place, else the one before) from the row's cards as
+    they were last composed (`CardsHeld`), before that happens. That card
+    also asks the row to bring it into view, which slid the row back to its
+    start under the card asked for, after a scroll requested at once had
+    already landed: hold the row in a `scroll(MutatePriority.PreventUserInput)`
+    for a moment, so the request is refused. Robolectric showed it only with
+    more cards than the fakes' Continue watching has (`HomeFirstScreenTest`).
 - **Dependency verification.** Gradle checks every download against
   `gradle/verification-metadata.xml` (README, "Dependency verification").
   After changing a library, a plugin or the wrapper, run

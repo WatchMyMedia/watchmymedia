@@ -12,6 +12,16 @@ import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.WideCardHeight
 import media.watchmy.client.tv.components.WideCardWidth
 import media.watchmy.client.tv.watchlists.holdFor
+import media.watchmy.client.tv.rows.lifted
+import media.watchmy.client.tv.rows.NoLift
+import media.watchmy.client.ui.components.WmmIcons
+import media.watchmy.client.model.onAt
+import androidx.compose.runtime.rememberUpdatedState
+import media.watchmy.client.tv.live.TvRecordingClash
+import media.watchmy.client.tv.live.rememberTvRecordingActions
+import media.watchmy.client.tv.watchlists.LocalCardMenu
+import media.watchmy.client.tv.watchlists.CardMenuEntry
+import media.watchmy.client.tv.watchlists.CardMenu
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -161,7 +171,7 @@ fun HomeScreen(
             state.home == null && state.error != null -> ErrorState(state.error.orEmpty(), vm::retry, title = "Couldn't load Home")
             state.home != null -> {
                 val home = state.home!!
-                if (home.isEmpty() && liveChannels.isEmpty()) {
+                if (home.nothingToDraw(liveChannels)) {
                     val empty = state.emptyState ?: HomeEmptyState(HomeEmptyState.Kind.Unavailable)
                     val address = server?.server?.baseUrl?.takeIf { user?.isAdmin == true && empty.offersSetup }
                     val focus = remember { FocusRequester() }
@@ -213,6 +223,14 @@ fun HomeScreen(
         Notice(state.message, vm::messageShown)
     }
 }
+
+/**
+ * Whether Home has nothing to draw, and shows its empty state: rows-first
+ * Home, which draws no hero, when no row is drawn, whatever the hero; the
+ * fixed Home of older servers when it has nothing at all.
+ */
+internal fun HomeData.nothingToDraw(liveChannels: List<LiveChannel>): Boolean =
+    if (arranged) rows.orEmpty().drawn(live = liveChannels.any { it.available }).isEmpty() else isEmpty() && liveChannels.isEmpty()
 
 private fun HomeData.isEmpty() =
     hero == null && continueWatching.isEmpty() && recentlyAddedShows.isEmpty() && recentlyAired.isEmpty() && recentlyAddedMovies.isEmpty() && recentlyReleased.isEmpty() &&
@@ -412,7 +430,7 @@ private fun HomeContent(
 
 /**
  * Live TV's row: On now with listings, else Watch a channel. Arranged Home
- * passes [place], [onFocusItem], [canFocus] and [headingGap], as
+ * passes [place], [onFocusItem], [canFocus], [headingGap] and [cardsLift], as
  * [TvArrangedRow] takes them. It polls the channels while composed
  * ([polls]); arranged Home polls only while the row is the focused one.
  */
@@ -429,9 +447,11 @@ internal fun LiveRow(
     polls: Boolean = true,
     canFocus: (() -> Boolean)? = null,
     headingGap: Dp = 10.dp,
+    cardsLift: () -> Dp = NoLift,
 ) {
     if (polls) ShowsLiveChannels()
     val available = liveChannels.filter { it.available }
+    val hold = rememberOnNowHold(onLiveGuide)
     val title = if (liveListings) ON_NOW else LIVE_TV
     // Named with its place for TalkBack, as Home's other rows are ([TvArrangedRow]'s place).
     val heading = if (place != null) Modifier.semantics(mergeDescendants = true) { heading() } else Modifier
@@ -441,9 +461,9 @@ internal fun LiveRow(
         val format = rememberLiveClockFormat()
         Column(modifier) {
             SectionHeader(ON_NOW, small = "$LIVE_TV · ${format.time(now)}", bottom = headingGap, modifier = heading)
-            CardRow(named) {
+            CardRow(named.lifted(cardsLift)) {
                 itemsIndexed(available, key = { _, it -> it.id }) { i, channel ->
-                    TvOnNowCard(channel, now, { onWatchLive(channel) }, Modifier.width(WideCardWidth).rowCard(memory, "live:${channel.id}", i, onFocusItem, canFocus))
+                    TvOnNowCard(channel, now, { onWatchLive(channel) }, Modifier.width(WideCardWidth).rowCard(memory, "live:${channel.id}", i, onFocusItem, canFocus), onLongClick = { hold(channel, now) })
                 }
                 item("guide") {
                     FocusableBox(onClick = onLiveGuide, modifier = Modifier.width(WideCardWidth).height(WideCardHeight).rowCard(memory, "live:guide", available.size, onFocusItem, canFocus), cornerRadius = 14.dp, focusedScale = FocusGrowth.CARD) { focused ->
@@ -457,11 +477,40 @@ internal fun LiveRow(
     } else {
         Column(modifier) {
             SectionHeader(LIVE_TV, small = "Watch a channel", bottom = headingGap, modifier = heading)
-            CardRow(named) {
+            CardRow(named.lifted(cardsLift)) {
                 itemsIndexed(available, key = { _, it -> it.id }) { i, channel ->
-                    LiveChannelCard(channel, { onWatchLive(channel) }, Modifier.width(258.dp).rowCard(memory, "live:${channel.id}", i, onFocusItem, canFocus))
+                    // Without listings there is nothing to record and no guide: a hold does nothing, rather than watch.
+                    LiveChannelCard(channel, { onWatchLive(channel) }, Modifier.width(258.dp).rowCard(memory, "live:${channel.id}", i, onFocusItem, canFocus), onLongClick = {})
                 }
             }
+        }
+    }
+}
+
+/**
+ * What Hold OK does on an On now card: a menu with Record (Stop recording
+ * while it records), where the server records, and See the guide. Without
+ * the session's card menu (a screen on its own in a test), the guide.
+ */
+@Composable
+private fun rememberOnNowHold(onLiveGuide: () -> Unit): (LiveChannel, Long) -> Unit {
+    val menu = LocalCardMenu.current
+    val recorder = rememberTvRecordingActions()
+    val recording by recorder.state.collectAsStateWithLifecycle()
+    recording.clash?.let { TvRecordingClash(it, recorder) }
+    val canRecord = recording.canRecord
+    val guide by rememberUpdatedState(onLiveGuide)
+    return remember(menu, recorder, canRecord) {
+        { channel, now ->
+            val on = channel.onAt(now)
+            val mark = on?.recording?.takeIf { it.active }
+            val record = when {
+                on == null || !canRecord -> null
+                mark != null -> if (mark.canCancel) CardMenuEntry("Stop recording", WmmIcons.Stop) { recorder.cancel(mark.id) } else null
+                else -> CardMenuEntry("Record", WmmIcons.Record) { recorder.record(on) }
+            }
+            val entries = listOfNotNull(record, CardMenuEntry("See the guide", WmmIcons.Guide) { guide() })
+            if (menu == null) guide() else menu.open = CardMenu(on?.title ?: channel.name, "${channel.number} ${channel.name}", entries)
         }
     }
 }

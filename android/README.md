@@ -563,8 +563,12 @@ arranged rows); a row scrolled along keeps its place.
   focused row's cards take focus. Under the last row is the end's name,
   and ▼ shows the end: Edit rows, Back to the top and the totals. Back
   from anywhere but the first row's first card goes there, then leaves.
-  Continue watching's and Live TV's words say what OK and Hold OK do
-  there. Home's skeleton takes the shape of the first row it drew last
+  Continue watching's and On now's words say what OK and Hold OK do
+  there; Hold OK on an On now card offers Record and See the guide. A row
+  that arrives or goes above the focused one moves nothing on screen; until
+  a key is pressed, a row that arrives first takes focus instead. Removing
+  a card puts focus on the card now in its place, else the one before.
+  Home's skeleton takes the shape of the first row it drew last
   (`HomeShape`). Servers before API level 22 get the fixed Home, which
   keeps its large card for what the person was watching (`HomeLead` in
   `HomeHero.kt`).

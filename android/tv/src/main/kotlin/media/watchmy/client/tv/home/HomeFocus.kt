@@ -353,6 +353,17 @@ internal fun continueKeys(item: ContinueItem, canRemove: Boolean): List<KeyHint>
 /** The same for a channel on now. */
 internal val LiveKeys = listOf(KeyHint(RemoteKey.Ok, "Watch"), KeyHint(RemoteKey.HoldOk, "Record, or see the guide"))
 
+/**
+ * The keys line under the words, on the two rows where OK plays: Continue
+ * watching, and On now's channels ([listings]). Live TV without listings,
+ * the Full guide card and every other row have none: OK opens a page there.
+ */
+internal fun homeKeys(row: ScreenRow, index: Int, channels: List<LiveChannel>, listings: Boolean, canRemove: Boolean): List<KeyHint> = when (row.style) {
+    RowStyle.Continue -> row.continueItems.getOrNull(index)?.let { continueKeys(it, canRemove) }.orEmpty()
+    RowStyle.Live -> if (listings && index < channels.size) LiveKeys else emptyList()
+    else -> emptyList()
+}
+
 /** "29 min left · ends 8:41 PM · TV-14": the facts with a dot between them, tags drawn as tags. */
 @Composable
 internal fun FactsLine(facts: List<HomeFact>, modifier: Modifier = Modifier) {
