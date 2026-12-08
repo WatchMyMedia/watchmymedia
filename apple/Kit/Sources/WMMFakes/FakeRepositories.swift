@@ -454,6 +454,20 @@ public final class FakeLibraryRepository: LibraryRepository {
     /// The fake for the server in use, from one for another server.
     private weak var root: FakeLibraryRepository?
 
+    /// Cabin server's Continue watching is empty until
+    /// ``releaseCabinsContinue()`` (`-fakesLateContinue`), so a UI test can
+    /// have it arrive above Home's first row when the test chooses, not
+    /// after a time that a busy runner overruns.
+    public var holdsCabinsContinue = false
+
+    /// Cabin server's Continue watching comes back, and the screens hear that
+    /// something changed, as for a mark on another server: Home asks every
+    /// server again and Cabin's answer now has it.
+    public func releaseCabinsContinue() {
+        holdsCabinsContinue = false
+        changed(.unknown)
+    }
+
     /// How long Den server takes to fail to answer (`-fakesSlowServer`
     /// makes it longer than a server is given, so screens say they are still asking).
     public var denWaits: Duration = .zero
@@ -573,7 +587,7 @@ public final class FakeLibraryRepository: LibraryRepository {
         if onCabin {
             // Cabin's Home comes with its fixed rows, which one card reads by the arranged rows' ids.
             var home = FakeCabin.home()
-            home.continueWatching = shown(home.continueWatching)
+            home.continueWatching = root?.holdsCabinsContinue == true ? [] : shown(home.continueWatching)
             return home
         }
         if firstRun != nil {

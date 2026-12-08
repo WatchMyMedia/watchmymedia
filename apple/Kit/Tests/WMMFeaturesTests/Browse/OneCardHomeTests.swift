@@ -75,6 +75,22 @@ import WMMModel
         #expect(navigator.playing?.startMs == fathoms.positionMs)
     }
 
+    /// `-fakesLateContinue`, for Apple TV's UI tests of a row arriving above
+    /// Home's first: Cabin server answers without its Continue watching
+    /// until it is let go, then Home asks again and it arrives.
+    @Test func cabinsContinueWatchingHeldBackArrivesWhenLetGo() async throws {
+        let library = try #require(services.library as? FakeLibraryRepository)
+        library.holdsCabinsContinue = true
+        let model = HomeModel(library: services.library, auth: services.auth, navigator: navigator, rows: services.rows, servers: services.servers, oneCard: oneCard, clock: clock)
+        let running = Task { await model.run() }
+        defer { running.cancel() }
+        #expect(await eventually { row(model, "recentlyAddedMovies")?.items.contains { $0.server == cabin } == true }, "Cabin server has answered")
+        #expect(row(model, "continue")?.continueItems.contains { $0.server == cabin } != true, "without its Continue watching")
+
+        library.releaseCabinsContinue()
+        #expect(await eventually { row(model, "continue")?.continueItems.contains { $0.server == cabin } == true }, "Home asks again, and it arrives")
+    }
+
     @Test func recentlyAddedIsFilledFromEveryServerOneCardATitle() async throws {
         let model = await home()
         #expect(await eventually { row(model, "recentlyAddedMovies")?.items.contains { $0.server == cabin } == true })

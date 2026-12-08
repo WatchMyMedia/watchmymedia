@@ -701,6 +701,15 @@ didn't start.
   simulator, so read something shown briefly in the look that finds it
   (`wait(until:)` reads one snapshot) and keep it up long enough for a whole
   look (`-liveBannerSeconds 15` for the reminder banner).
+- Don't time something to arrive late from the app's launch in a UI test.
+  On CI's runner XCUITest set up its session 35 s after launching the app,
+  so another server's Continue watching, due 3.5 s after Home, was there
+  at the test's first look. In the run's other test its 3.85 s of waits
+  ran past the 4 s Home gives a server, and the answer was dropped with
+  nothing to ask again. Hold it back in the fakes and have the test let it
+  go with a Darwin notification the app listens for, which presses nothing
+  and moves no focus (`-fakesLateContinue`, `LateContinue` in
+  `TV/Shell/ServicesFactory.swift`).
 - XCUITest's Siri Remote sends a press and its release 4 ms apart, and the
   focus engine repeats an arrow still held after half a second (again at
   0.7 s and 0.86 s, then every 0.1 s). The release waits its turn on the

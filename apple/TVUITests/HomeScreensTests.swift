@@ -248,15 +248,16 @@ final class HomeScreensTests: XCTestCase {
     }
 
     /// Nothing in progress on Living room server, so Home opens on the first
-    /// row there is; Cabin server's Home, with its Continue watching, answers
-    /// 3.5 seconds later, inside the 4 s Home gives another server. Before
-    /// any press Home moves to it, at once.
+    /// row there is. Cabin server's Continue watching is held back
+    /// (`-fakesLateContinue`) until the test lets it arrive; before any
+    /// press Home then moves to it, at once.
     @MainActor
     func testARowArrivingAboveBeforeAnyPressBecomesWhereHomeOpens() {
-        let app = launch(["-fakesServers", "-fakesSlowServer", "3.5", "-fakesHome", "pick"])
+        let app = launch(["-fakesServers", "-fakesLateContinue", "-fakesHome", "pick"])
         XCTAssertTrue(focused(app.homeFirstCard, timeout: 20), "Home opens on its first card")
-        XCTAssertFalse(app.homeRow("continue").exists, "Cabin server hasn't answered yet")
-        XCTAssertTrue(app.homeRow("continue").waitUntilExists(timeout: 20), "Cabin server's Continue watching arrives")
+        XCTAssertFalse(app.homeRow("continue").exists, "Cabin server's Continue watching is held back")
+        letCabinsContinueArrive()
+        XCTAssertTrue(app.homeRow("continue").waitUntilExists(timeout: 15), "Cabin server's Continue watching arrives")
         XCTAssertTrue(eventually(timeout: 5) { app.homeFirstRow.identifier == "homeRow-continue" }, app.homeFirstRow.identifier)
         XCTAssertTrue(focusIsIn(app, row: "continue"), "focus is on its first card: \(app.focusedButton.label)")
         XCTAssertTrue(focused(app.homeFirstCard))
@@ -264,25 +265,36 @@ final class HomeScreensTests: XCTestCase {
         shot("A late Continue watching before any press")
     }
 
-    /// The same, with Right pressed before Cabin server answers: focus stays
-    /// on the card it reached, and its row where it was on the screen.
+    /// The same, with Right pressed before Cabin server's Continue watching
+    /// arrives: focus stays on the card it reached, and its row where it was
+    /// on the screen.
     @MainActor
     func testARowArrivingAboveAfterAPressLeavesFocusAndItsRowWhereTheyAre() {
-        let app = launch(["-fakesServers", "-fakesSlowServer", "3.5", "-fakesHome", "pick"])
+        let app = launch(["-fakesServers", "-fakesLateContinue", "-fakesHome", "pick"])
         XCTAssertTrue(focused(app.homeFirstCard, timeout: 20), "Home opens on its first card")
-        XCTAssertFalse(app.homeRow("continue").exists, "Cabin server hasn't answered yet")
+        XCTAssertFalse(app.homeRow("continue").exists, "Cabin server's Continue watching is held back")
         let first = String(app.homeFirstRow.identifier.dropFirst("homeRow-".count))
         app.press(.right, thenWaitForFocusToMove: 3)
         XCTAssertTrue(focusIsIn(app, row: first))
         let card = app.focusedButton.label
         let row = app.homeRow(first)
         let top = row.frame.minY
-        XCTAssertTrue(app.homeRow("continue").waitUntilExists(timeout: 20), "Cabin server's Continue watching arrives")
+        letCabinsContinueArrive()
+        XCTAssertTrue(app.homeRow("continue").waitUntilExists(timeout: 15), "Cabin server's Continue watching arrives")
         XCTAssertTrue(eventually(timeout: 3) { abs(row.frame.minY - top) < 2 }, "the row stays where it was: \(top) then \(row.frame.minY)")
         XCTAssertFalse(eventually(timeout: 2) { abs(row.frame.minY - top) >= 2 }, "and doesn't move after: \(row.frame.minY)")
         XCTAssertEqual(app.focusedButton.label, card, "focus stays on the card it reached")
         XCTAssertTrue(focusIsIn(app, row: first))
         shot("A late Continue watching after a press")
+    }
+
+    /// Lets Cabin server's Continue watching arrive (`-fakesLateContinue`)
+    /// with a Darwin notification, which presses nothing and moves no focus
+    /// (`LateContinue` in `TV/Shell/ServicesFactory.swift`).
+    @MainActor
+    private func letCabinsContinueArrive() {
+        let name = CFNotificationName("media.watchmy.client.fakes.lateContinue" as CFString)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
     }
 
     @MainActor
