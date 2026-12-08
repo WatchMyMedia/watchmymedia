@@ -42,7 +42,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import media.watchmy.client.model.LIVE_TV
+import media.watchmy.client.model.ON_NOW
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -78,6 +84,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import media.watchmy.client.tv.components.InitialFocus
 import media.watchmy.client.tv.components.ArtBadge
+import media.watchmy.client.tv.components.TitleMarks
+import media.watchmy.client.ui.components.BadgeStyle
 import media.watchmy.client.tv.components.ArtProgress
 import media.watchmy.client.tv.components.ArtWatched
 import media.watchmy.client.tv.components.CardRow
@@ -106,13 +114,14 @@ import media.watchmy.client.tv.live.TvOnNowCard
 import media.watchmy.client.tv.components.FocusableBox
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
-import media.watchmy.client.ui.components.BadgeStyle
 import media.watchmy.client.ui.ReportShown
 import media.watchmy.client.ui.ShowsLiveChannels
 
 /**
- * Home. Arranged (servers that send `rows`): screens, one row each, paged
- * with ▲ ▼ ([ArrangedHomeContent]).
+ * Home. Arranged (servers that send `rows`): the person's rows, one focused
+ * at a time under the words about its card, with the next one's name and
+ * the top of its cards under it; ▲ ▼ move between them
+ * ([ArrangedHomeContent]).
  * Fixed (older servers): the hero,
  * then Continue watching, Recently added shows, Recently aired, Recently
  * added movies and Recently released in one scrolling page, with the
@@ -139,9 +148,9 @@ fun HomeScreen(
     val server by services.servers.current.collectAsStateWithLifecycle()
     val memory = rememberFocusMemory()
     // The first screen Home drew last, which its skeleton takes the shape of while it loads again (after a failure, or
-    // with the screen restored); before any, an older server's fixed Home, else the lead over More to watch.
+    // with the screen restored); before any, an older server's fixed Home, else a first row of wide cards.
     var drawnShape by rememberSaveable { mutableStateOf<HomeShape?>(null) }
-    val shape = drawnShape ?: if (ServerFeatures(server?.server?.apiLevel ?: 0).rows) HomeShape.LeadAndMore else HomeShape.Fixed
+    val shape = drawnShape ?: if (ServerFeatures(server?.server?.apiLevel ?: 0).rows) HomeShape.Rows else HomeShape.Fixed
     // Fully drawn once Home has its rows or has settled on an error: a cold start's time to full display
     // (the startup benchmarks, :baselineprofile).
     ReportDrawnWhen { state.home != null || state.error != null }
@@ -209,11 +218,9 @@ private fun HomeData.isEmpty() =
     hero == null && continueWatching.isEmpty() && recentlyAddedShows.isEmpty() && recentlyAired.isEmpty() && recentlyAddedMovies.isEmpty() && recentlyReleased.isEmpty() &&
         rows.orEmpty().none { it.style != RowStyle.Live && it.hasContent }
 
-/** Arranged Home's first focus: the lead's Resume or Play ([homeLead]), else the first card of the first row drawn. */
+/** Arranged Home's first focus: the first card of the first row drawn (Continue watching's, when anything is in progress). */
 internal fun HomeData.arrangedFirstFocusKey(liveChannels: List<LiveChannel>): String? {
-    val (lead, drawn) = homeLead(hero, rows.orEmpty().drawn(live = liveChannels.any { it.available }))
-    lead?.let { return it.key }
-    val first = drawn.firstOrNull() ?: return null
+    val first = rows.orEmpty().drawn(live = liveChannels.any { it.available }).firstOrNull() ?: return null
     if (first.style == RowStyle.Live) return liveChannels.firstOrNull { it.available }?.let { "live:${it.id}" }
     return first.cardKey()
 }
@@ -333,7 +340,6 @@ private fun HomeContent(
                                     onLongClick = { e.playRequest()?.let(onPlay) ?: onOpenEpisode(e.showId, e.season, e.episodeId) },
                                     modifier = Modifier.focusMemory(memory, "aired:${e.episodeId}"),
                                 ) {
-                                    if (e.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(10.dp), BadgeStyle.Gold)
                                     if (!e.hasFile) ArtBadge("Not in library", Modifier.align(Alignment.TopEnd).padding(10.dp), BadgeStyle.Warn)
                                     ArtBadge(e.codeBadge, Modifier.align(Alignment.BottomStart).padding(10.dp))
                                     ArtWatched(e.watched)
@@ -405,10 +411,10 @@ private fun HomeContent(
 }
 
 /**
- * Live TV's row: On now with listings, else Watch a channel. Home's row
- * screens pass [counter] and [onFocusItem], as [TvArrangedRow] takes them.
- * It polls the channels while composed ([polls]); arranged Home's screens
- * poll only while the row's own screen is the one showing.
+ * Live TV's row: On now with listings, else Watch a channel. Arranged Home
+ * passes [place], [onFocusItem], [canFocus] and [headingGap], as
+ * [TvArrangedRow] takes them. It polls the channels while composed
+ * ([polls]); arranged Home polls only while the row is the focused one.
  */
 @Composable
 internal fun LiveRow(
@@ -418,23 +424,29 @@ internal fun LiveRow(
     onWatchLive: (LiveChannel) -> Unit,
     onLiveGuide: () -> Unit,
     modifier: Modifier = Modifier,
-    counter: String? = null,
+    place: String? = null,
     onFocusItem: OnFocusItem? = null,
     polls: Boolean = true,
+    canFocus: (() -> Boolean)? = null,
+    headingGap: Dp = 10.dp,
 ) {
     if (polls) ShowsLiveChannels()
     val available = liveChannels.filter { it.available }
+    val title = if (liveListings) ON_NOW else LIVE_TV
+    // Named with its place for TalkBack, as Home's other rows are ([TvArrangedRow]'s place).
+    val heading = if (place != null) Modifier.semantics(mergeDescendants = true) { heading() } else Modifier
+    val named = if (place != null) Modifier.semantics { contentDescription = "$title, $place" } else Modifier
     if (liveListings) {
         val now = rememberLiveNow()
         val format = rememberLiveClockFormat()
         Column(modifier) {
-            SectionHeader("On now", small = "Live TV · ${format.time(now)}", trailing = counter)
-            CardRow {
+            SectionHeader(ON_NOW, small = "$LIVE_TV · ${format.time(now)}", bottom = headingGap, modifier = heading)
+            CardRow(named) {
                 itemsIndexed(available, key = { _, it -> it.id }) { i, channel ->
-                    TvOnNowCard(channel, now, { onWatchLive(channel) }, Modifier.width(WideCardWidth).rowCard(memory, "live:${channel.id}", i, onFocusItem))
+                    TvOnNowCard(channel, now, { onWatchLive(channel) }, Modifier.width(WideCardWidth).rowCard(memory, "live:${channel.id}", i, onFocusItem, canFocus))
                 }
                 item("guide") {
-                    FocusableBox(onClick = onLiveGuide, modifier = Modifier.width(WideCardWidth).height(WideCardHeight).rowCard(memory, "live:guide", available.size, onFocusItem), cornerRadius = 14.dp, focusedScale = FocusGrowth.CARD) { focused ->
+                    FocusableBox(onClick = onLiveGuide, modifier = Modifier.width(WideCardWidth).height(WideCardHeight).rowCard(memory, "live:guide", available.size, onFocusItem, canFocus), cornerRadius = 14.dp, focusedScale = FocusGrowth.CARD) { focused ->
                         Box(Modifier.fillMaxSize().background(if (focused) TvPalette.Lift else WmmColors.Surface2, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
                             Text("Full guide", style = inter(22.sp, FontWeight.SemiBold), color = WmmColors.Text)
                         }
@@ -444,10 +456,10 @@ internal fun LiveRow(
         }
     } else {
         Column(modifier) {
-            SectionHeader("Live TV", small = "Watch a channel", trailing = counter)
-            CardRow {
+            SectionHeader(LIVE_TV, small = "Watch a channel", bottom = headingGap, modifier = heading)
+            CardRow(named) {
                 itemsIndexed(available, key = { _, it -> it.id }) { i, channel ->
-                    LiveChannelCard(channel, { onWatchLive(channel) }, Modifier.width(258.dp).rowCard(memory, "live:${channel.id}", i, onFocusItem))
+                    LiveChannelCard(channel, { onWatchLive(channel) }, Modifier.width(258.dp).rowCard(memory, "live:${channel.id}", i, onFocusItem, canFocus))
                 }
             }
         }
@@ -461,7 +473,7 @@ private fun ContinueItem.open(onOpenShow: (Long) -> Unit, onOpenMovie: (Long) ->
     }
 }
 
-/** A 160×240 poster with the New badge, as in Recently added (no quality badge). */
+/** A poster as in Recently added, with a show's count of episodes left and its bar, or a movie's tick and bar ([TitleMarks]). */
 @Composable
 private fun PosterCard(
     item: BrowseItem,
@@ -480,8 +492,6 @@ private fun PosterCard(
         onLongClick = onLongClick,
         modifier = modifier,
     ) {
-        if (item.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(8.dp), BadgeStyle.Gold)
-        ArtWatched(item.watched, size = 24.dp)
-        ArtProgress(item.progress)
+        TitleMarks(item, tickSize = 24.dp)
     }
 }

@@ -507,13 +507,9 @@ library's Movies or TV screen come in the person's order
 Rows are drawn by their style (`poster`, `wide`, `episode`, `continue`,
 `live`); a style the app doesn't know is skipped, and `live` is the app's
 own Live TV row in that place. The tablet keeps Continue beside the hero only
-while it is the first row drawn. The TV leads Home with a screen of its own
-(`HomeLead`): a large card to resume Continue watching's first title, which
-then leaves that row, with Resume (Play for the next episode of a show),
-Go to episode and Remove from Continue watching; the server's pick when
-nothing is in progress. Focus starts on
-Resume (or Play), and the rows follow a screen each; with neither, Home
-opens on its first row. Movies and TV get their rows above the grid.
+while it is the first row drawn. The TV opens Home on its first row, which
+is Continue watching when anything is in progress, with focus on its first
+card (Home, below). Movies and TV get their rows above the grid.
 
 From a server at API level 40 Continue watching also offers the next
 episode of each show the person is watching (`nextUp` on `getHome` and
@@ -553,37 +549,32 @@ arranged rows); a row scrolled along keeps its place.
 - **See all on the TV**: the list row's card, now on
   every row with a `seeAll` link (`TvSeeAll`, `tvHomeSeeAll`,
   `tvLibrarySeeAll` in `tv/rows/TvRows.kt`), as large as the row's artwork
-  as it grows (`RowArtCard`). Home's one row a screen shows its panel
+  as it grows (`RowArtCard`). On Home the words above the row say it too
   ("See all TV shows", "By last aired", `CardTarget.Library`). OK opens TV
   Shows or Movies through the same request, and the screen puts focus on
   the grid's first card under All shows; Back comes back to the card.
-- **More to watch, on the TV**: Home's first screen has the lead (what
-  the person was watching, or the server's pick) under the clock, with one
-  line about it, and under that a card from each row Home has, in the
-  person's order, up to eight (`moreToWatch` in `core/model`): each row's
-  first title that isn't on screen already (the lead, or an earlier card;
-  a show counts once, and a title on several servers too) and can be
-  watched from here (not finished, never an unmatched file), the Live TV
-  row's first channel where it is drawn. The Samsung, LG and Apple TV apps
-  pick by the same rule, and all three run the cases in
-  `web/src/lib/moreToWatch.cases.json` (`MoreToWatchTest`): change the
-  rule there and in all three together. With no cards the lead stands in
-  the middle of the screen, as before; Home's skeleton takes the shape of
-  the first screen it drew last (`HomeShape`). Each card is
-  its row's card (`RowCard` in `tv/rows/TvRows.kt`), 16:9, with the row's
-  name on its picture and its own line under its title, and OK and Hold OK
-  do what they do in the row. The lead stays still while focus is there.
-  ▼ from the lead's buttons goes in, on the card it had; ▲ goes back to the
-  button used last, ▼ to the first row's screen, whose ▲ comes back to the
-  card; Back goes to Resume, then leaves. Focus keys are
-  `strip:<row id>:<card key>` (`ScreenRow.cardKey`, a row card's one key).
-  A row that arrives while Home is showing (Live TV's channels, another
-  server) adds its card at the end, so no card moves; past eight it isn't
-  added. Rows moved or hidden in Edit rows start the strip again. A card
-  that changes while it has the focus (Mark watched, Remove from Continue
-  watching, a reload that makes its title the lead) hands the focus to the
-  card now in its row's place, else the first. Live TV's card doesn't poll
-  the channels; they are asked again when a programme ends.
+- **Home, on the TV** (`ArrangedHomeContent` in `tv/home`): the rows one
+  after another, the focused row low on the screen under words about its
+  focused card and that card's picture, and under it the next row's name
+  with the top of its cards, always at the same height
+  (`trackTops`, `trackShift` and `nameTop` in `HomePages.kt`). ▲ and ▼
+  move focus to the row above or below at once and the rows slide after
+  it, so a key pressed during the slide acts on the row arriving; only the
+  focused row's cards take focus. Under the last row is the end's name,
+  and ▼ shows the end: Edit rows, Back to the top and the totals. Back
+  from anywhere but the first row's first card goes there, then leaves.
+  Continue watching's and Live TV's words say what OK and Hold OK do
+  there. Home's skeleton takes the shape of the first row it drew last
+  (`HomeShape`). Servers before API level 22 get the fixed Home, which
+  keeps its large card for what the person was watching (`HomeLead` in
+  `HomeHero.kt`).
+- **Show cards on the TV** (`TitleMarks`, `cardMarks` in `core/model`): a
+  round gold count of the episodes left to watch, from two up; a tick when
+  every one is watched; a gold bar while a show is started and not
+  finished. Movie and show cards don't say New anywhere on the TV; a
+  show's episode lists and the guide still do. The Samsung and LG app and
+  the Apple TV app still lead Home with More to watch, which picks by the
+  cases in `web/src/lib/moreToWatch.cases.json`.
 - **Rows empty on this server**: Home keeps the rows it is sent, empty ones
   included (`toRows(keepEmpty = true)`), so another server's titles fill
   them in `mergedWith`; the screens draw only rows with something in them

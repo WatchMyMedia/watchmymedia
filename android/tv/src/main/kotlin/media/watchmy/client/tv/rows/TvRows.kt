@@ -1,11 +1,7 @@
 package media.watchmy.client.tv.rows
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.runtime.Immutable
+import androidx.compose.foundation.lazy.LazyListState
 import media.watchmy.client.ui.imageFor
 import androidx.compose.foundation.layout.size
 import media.watchmy.client.tv.components.PosterHeight
@@ -28,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
@@ -69,6 +66,7 @@ import media.watchmy.client.model.seeAllType
 import media.watchmy.client.model.seeAllWords
 import media.watchmy.client.tv.components.ArtBadge
 import media.watchmy.client.tv.components.ArtProgress
+import media.watchmy.client.tv.components.TitleMarks
 import media.watchmy.client.tv.components.ArtWatched
 import media.watchmy.client.tv.components.CardRow
 import media.watchmy.client.tv.components.FocusMemory
@@ -143,18 +141,24 @@ internal fun tvLibrarySeeAll(row: ScreenRow, type: LibraryType, libraryId: Long?
 /** Tells the screen which card of a row has focus: its index in the row and its focus key (Home's panel follows it). */
 internal typealias OnFocusItem = (index: Int, key: String) -> Unit
 
-/** Registers the card with [memory] under [key] and reports its focus to [onFocusItem]. */
-internal fun Modifier.rowCard(memory: FocusMemory, key: String, index: Int, onFocusItem: OnFocusItem?): Modifier =
-    focusMemory(memory, key).then(if (onFocusItem == null) Modifier else Modifier.onFocusChanged { if (it.isFocused) onFocusItem(index, key) })
+/**
+ * Registers the card with [memory] under [key] and reports its focus to [onFocusItem]. [canFocus], read as focus
+ * moves: Home's rows other than the focused one don't take focus, so ▶ at a row's end can't land in the row below.
+ */
+internal fun Modifier.rowCard(memory: FocusMemory, key: String, index: Int, onFocusItem: OnFocusItem?, canFocus: (() -> Boolean)? = null): Modifier =
+    (if (canFocus == null) this else focusProperties { this.canFocus = canFocus() })
+        .focusMemory(memory, key)
+        .then(if (onFocusItem == null) Modifier else Modifier.onFocusChanged { if (it.isFocused) onFocusItem(index, key) })
 
 /**
  * One arranged row on the TV (Home's, or a library's): its heading
  * and the line beside it, then its cards by style, as Home's rows have
  * always looked; a row with somewhere to go ends with a See all card
  * ([seeAll]: a list's page, or its library's grid). The
- * Live TV row is the screen's to draw. Home's row screens pass [counter]
- * ("Row 2 of 7") and [onFocusItem], so the panel above the row follows the
- * focused card. [enter] is the card focus first comes to from outside the
+ * Live TV row is the screen's to draw. Home passes [onFocusItem], so the
+ * words above the row follow the focused card, and [place] ("row 2 of 7"),
+ * which TalkBack says with the row's name though the screen doesn't show
+ * it. [enter] is the card focus first comes to from outside the
  * row ([CardRow]). [named] makes the heading a heading and names the row
  * after it, so TalkBack says which row focus has come into.
  */
@@ -165,7 +169,6 @@ internal fun TvArrangedRow(
     memory: FocusMemory,
     actions: TvRowActions,
     modifier: Modifier = Modifier,
-    counter: String? = null,
     onFocusItem: OnFocusItem? = null,
     seeAll: TvSeeAll? = null,
     enter: FocusRequester = FocusRequester.Default,
@@ -174,43 +177,46 @@ internal fun TvArrangedRow(
     posterLines: Boolean = true,
     /** A merged row's end while another server is still out, or didn't answer ([ElsewhereEnd]). */
     elsewhere: ElsewhereEnd? = null,
+    /** Home's row: said after its name ("row 2 of 7"); it is named as [named] makes a row. */
+    place: String? = null,
+    /** False on Home, where no card says New; elsewhere an episode's card does. */
+    newOnEpisodes: Boolean = true,
+    /** Between the heading and the row's room for its focused card: Home's rows sit their cards closer to the name. */
+    headingGap: Dp = 10.dp,
+    /** The row's list position, where the screen keeps it (Home's, to bring a row back to its start). */
+    listState: LazyListState? = null,
+    /** Whether its cards take focus now ([rowCard]); null: always. */
+    canFocus: (() -> Boolean)? = null,
 ) {
     val (title, small) = row.heading()
+    val spoken = listOfNotNull(title, place).joinToString(", ")
     Column(modifier) {
-        SectionHeader(title, small = small, trailing = counter, modifier = if (named) Modifier.semantics(mergeDescendants = true) { heading() } else Modifier)
-        CardRow(Modifier.then(if (named) Modifier.semantics { contentDescription = title } else Modifier), enter = enter) {
+        SectionHeader(title, small = small, bottom = headingGap, modifier = if (named || place != null) Modifier.semantics(mergeDescendants = true) { heading() } else Modifier)
+        CardRow(Modifier.then(if (named || place != null) Modifier.semantics { contentDescription = spoken } else Modifier), enter = enter, state = listState) {
             // A card's key in the list is its focus key: one name for it, whichever server it is on.
             if (row.style != RowStyle.Live) {
-                items(row.cardCount, key = { i -> row.cardKey(i)!! }) { i -> RowCard(row, i, library, actions, Modifier.rowCard(memory, row.cardKey(i)!!, i, onFocusItem), posterLines) }
+                items(row.cardCount, key = { i -> row.cardKey(i)!! }) { i -> RowCard(row, i, library, actions, Modifier.rowCard(memory, row.cardKey(i)!!, i, onFocusItem, canFocus), posterLines, newOnEpisodes) }
             }
-            if (elsewhere != null) item("elsewhere") { ElsewhereTile(elsewhere, wide = row.style != RowStyle.Poster, modifier = Modifier.rowCard(memory, "${row.id}:elsewhere", row.cardCount, onFocusItem)) }
+            if (elsewhere != null) item("elsewhere") { ElsewhereTile(elsewhere, wide = row.style != RowStyle.Poster, modifier = Modifier.rowCard(memory, "${row.id}:elsewhere", row.cardCount, onFocusItem, canFocus)) }
             if (seeAll != null) {
-                item("see-all") { SeeAllCard(seeAll, wide = row.style != RowStyle.Poster, modifier = Modifier.rowCard(memory, "${row.id}:all", row.cardCount, onFocusItem)) }
+                item("see-all") { SeeAllCard(seeAll, wide = row.style != RowStyle.Poster, modifier = Modifier.rowCard(memory, "${row.id}:all", row.cardCount, onFocusItem, canFocus)) }
             }
         }
     }
 }
 
 /**
- * What a card says where it is shown away from its row, in More to watch:
- * its row's name on its picture ([label], with a red dot for [live]), and
- * its own [line] under its title, as nothing above it speaks for it.
- */
-@Immutable
-internal class StripCard(val label: String, val line: String? = null, val live: Boolean = false)
-
-/**
  * The card at [index] of [row], as the row draws it, with what OK and Hold
- * OK do there. [strip] draws it for More to watch: 16:9 whatever the row's
- * style, with its row's name on the picture and its own line under it.
+ * OK do there. A movie's or show's card carries its [TitleMarks]; an
+ * episode's says New where [newOnEpisodes] (not on Home).
  */
 @Composable
-internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, actions: TvRowActions, modifier: Modifier = Modifier, posterLines: Boolean = true, strip: StripCard? = null) {
+internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, actions: TvRowActions, modifier: Modifier = Modifier, posterLines: Boolean = true, newOnEpisodes: Boolean = true) {
     when (row.style) {
         RowStyle.Continue -> row.continueItems.getOrNull(index)?.let { c ->
             MediaCard(
                 title = c.title,
-                subtitle = strip?.line ?: c.cardSubtitle,
+                subtitle = c.cardSubtitle,
                 imageUrl = library.imageFor(c.where, c.stillPath ?: c.backdropPath, ImageSize.W780),
                 artWidth = WideCardWidth,
                 artHeight = WideCardHeight,
@@ -218,7 +224,6 @@ internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, act
                 onLongClick = continueHold(c, actions),
                 modifier = modifier,
             ) {
-                strip?.let { StripLabel(it) }
                 // The next episode of a show starts from the beginning: no bar.
                 if (!c.next) ArtProgress(c.progress)
             }
@@ -226,7 +231,7 @@ internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, act
         RowStyle.Episode -> row.episodes.getOrNull(index)?.let { e ->
             MediaCard(
                 title = e.showTitle,
-                subtitle = strip?.line ?: e.airedLine(),
+                subtitle = e.airedLine(),
                 imageUrl = library.imageFor(e.where, e.stillPath ?: e.showBackdropPath, ImageSize.W780),
                 artWidth = WideCardWidth,
                 artHeight = WideCardHeight,
@@ -236,34 +241,13 @@ internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, act
                 onLongClick = { e.playRequest()?.let(actions.onPlay) ?: e.openEpisode(actions) },
                 modifier = modifier,
             ) {
-                if (strip != null) {
-                    StripLabel(strip)
-                } else {
-                    if (e.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(10.dp), BadgeStyle.Gold)
-                    if (!e.hasFile) ArtBadge("Not in library", Modifier.align(Alignment.TopEnd).padding(10.dp), BadgeStyle.Warn)
-                    ArtBadge(e.codeBadge, Modifier.align(Alignment.BottomStart).padding(10.dp))
-                }
+                if (newOnEpisodes && e.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(10.dp), BadgeStyle.Gold)
+                if (!e.hasFile) ArtBadge("Not in library", Modifier.align(Alignment.TopEnd).padding(10.dp), BadgeStyle.Warn)
+                ArtBadge(e.codeBadge, Modifier.align(Alignment.BottomStart).padding(10.dp))
                 ArtWatched(e.watched)
             }
         }
         RowStyle.Poster -> row.items.getOrNull(index)?.let { item ->
-            if (strip != null) {
-                // A poster row's title in More to watch is 16:9, as every card there is.
-                MediaCard(
-                    title = item.title,
-                    subtitle = strip.line,
-                    imageUrl = library.imageFor(item.where, item.backdropPath, ImageSize.W780),
-                    artWidth = WideCardWidth,
-                    artHeight = WideCardHeight,
-                    onClick = { item.open(actions.onOpenShow, actions.onOpenMovie, actions.onPlay, actions.onNotMatched, actions.onOpenEpisode) },
-                    onLongClick = holdFor(item, actions.onToggleWatched),
-                    modifier = modifier,
-                ) {
-                    StripLabel(strip)
-                    ArtProgress(item.progress)
-                }
-                return
-            }
             MediaCard(
                 title = item.title,
                 subtitle = if (posterLines) item.lineIn(row) else null,
@@ -275,9 +259,7 @@ internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, act
                 modifier = modifier,
                 subtitleLine = posterLines,
             ) {
-                if (item.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(8.dp), BadgeStyle.Gold)
-                ArtWatched(item.watched)
-                ArtProgress(item.progress)
+                TitleMarks(item)
             }
         }
         RowStyle.Wide -> row.items.getOrNull(index)?.let { m ->
@@ -285,11 +267,10 @@ internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, act
             // under the card what its poster would (on Home, whose row screen says the rest above the row, nothing).
             val releases = row.ofReleases
             val backdrop = library.imageFor(m.where, m.backdropPath, ImageSize.W780)
-            // More to watch draws a title without a backdrop as it always has.
-            val poster = if (backdrop == null && strip == null) library.imageFor(m.where, m.posterPath, ImageSize.W342) else null
+            val poster = if (backdrop == null) library.imageFor(m.where, m.posterPath, ImageSize.W342) else null
             MediaCard(
                 title = m.title,
-                subtitle = strip?.line ?: m.lineIn(row).takeIf { posterLines && !releases },
+                subtitle = m.lineIn(row).takeIf { posterLines && !releases },
                 imageUrl = backdrop,
                 artWidth = WideCardWidth,
                 artHeight = WideCardHeight,
@@ -298,44 +279,23 @@ internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, act
                 modifier = modifier,
             ) {
                 if (poster != null) PosterOnBlur(poster, library.imageFor(m.where, m.posterPath, ImageSize.W92) ?: poster)
-                when {
-                    strip != null -> StripLabel(strip)
-                    releases -> formatDate(m.releaseDate)?.let { ArtBadge(it, Modifier.align(Alignment.BottomStart).padding(10.dp)) }
-                    else -> {
-                        if (m.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(10.dp), BadgeStyle.Gold)
-                        ArtProgress(m.progress)
-                    }
+                if (releases) {
+                    formatDate(m.releaseDate)?.let { ArtBadge(it, Modifier.align(Alignment.BottomStart).padding(10.dp)) }
+                    ArtWatched(m.watched)
+                } else {
+                    TitleMarks(m)
                 }
-                ArtWatched(m.watched)
             }
         }
         RowStyle.Live -> Unit
     }
 }
 
-/** The row's name on a card's picture in More to watch, dark over the picture, at its top-left; a red dot first for Live TV. */
-@Composable
-internal fun BoxScope.StripLabel(card: StripCard) {
-    val shape = RoundedCornerShape(8.dp)
-    Row(
-        Modifier
-            .align(Alignment.TopStart)
-            .padding(10.dp)
-            .background(WmmColors.Ground.copy(alpha = 0.86f), shape)
-            .border(1.dp, WmmColors.Text.copy(alpha = 0.18f), shape)
-            .padding(horizontal = 10.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (card.live) Box(Modifier.size(16.dp).background(WmmColors.Record, CircleShape))
-        Text(card.label, style = TvType.Caption.copy(fontWeight = FontWeight.Bold), color = WmmColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
 /**
- * Hold OK on a Continue watching card: a menu with the title's page and
- * Remove from Continue watching, which keeps the place; with no way to
- * remove it (an older server), the page, as before.
+ * Hold OK on a Continue watching card: a menu with the title's page (the
+ * episode, for one partway through; the show, for its next episode; else
+ * the movie) and Remove from Continue watching, which keeps the place; with
+ * no way to remove it (an older server), the page, as before.
  */
 @Composable
 private fun continueHold(c: ContinueItem, actions: TvRowActions): () -> Unit {
@@ -350,7 +310,7 @@ private fun continueHold(c: ContinueItem, actions: TvRowActions): () -> Unit {
                     c.title,
                     c.remainingLine,
                     listOf(
-                        media.watchmy.client.tv.watchlists.CardMenuEntry(if (c.showId != null) "Go to the show" else "Go to the movie", WmmIcons.Info) { c.openPage(actions) },
+                        media.watchmy.client.tv.watchlists.CardMenuEntry(c.pageWords, WmmIcons.Info) { c.openPage(actions) },
                         media.watchmy.client.tv.watchlists.CardMenuEntry(media.watchmy.client.model.REMOVE_FROM_CONTINUE, WmmIcons.Close) { hide(c) },
                     ),
                 )
@@ -359,18 +319,37 @@ private fun continueHold(c: ContinueItem, actions: TvRowActions): () -> Unit {
     }
 }
 
+/** What Hold OK's menu calls a Continue watching card's page: "Go to the episode", "Go to the show" for a next episode, "Go to the movie". */
+internal val ContinueItem.pageWords: String
+    get() = when {
+        showId == null -> "Go to the movie"
+        next || episodeId == null || season == null -> "Go to the show"
+        else -> "Go to the episode"
+    }
+
 /** An episode card's page: its show with it on top, from the server it is on. */
 private fun media.watchmy.client.model.EpisodeCard.openEpisode(actions: TvRowActions) {
     if (media.watchmy.client.ui.InPlace.open(where.serverId, media.watchmy.client.model.DeepLink.Show(showId, season, episodeId))) return
     actions.onOpenEpisode(showId, season, episodeId)
 }
 
+/** The page [pageWords] names, from the server the title is on: the episode on its show's page, the show, or the movie. */
 private fun ContinueItem.openPage(actions: TvRowActions) {
-    val page = showId?.let { media.watchmy.client.model.DeepLink.Show(it) } ?: movieId?.let { media.watchmy.client.model.DeepLink.Movie(it) }
-    if (page != null && media.watchmy.client.ui.InPlace.open(where.serverId, page)) return
+    val show = showId
+    val movie = movieId
+    val s = season
+    val e = episodeId
+    val episode = !next && show != null && s != null && e != null
+    val page = when {
+        show != null -> if (episode) media.watchmy.client.model.DeepLink.Show(show, s, e) else media.watchmy.client.model.DeepLink.Show(show)
+        movie != null -> media.watchmy.client.model.DeepLink.Movie(movie)
+        else -> return
+    }
+    if (media.watchmy.client.ui.InPlace.open(where.serverId, page)) return
     when {
-        showId != null -> actions.onOpenShow(showId!!)
-        movieId != null -> actions.onOpenMovie(movieId!!)
+        episode -> actions.onOpenEpisode(show, s, e)
+        show != null -> actions.onOpenShow(show)
+        movie != null -> actions.onOpenMovie(movie)
     }
 }
 

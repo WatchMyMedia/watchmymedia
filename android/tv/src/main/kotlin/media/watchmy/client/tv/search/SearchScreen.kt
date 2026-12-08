@@ -89,7 +89,7 @@ import media.watchmy.client.model.codeBadge
 import media.watchmy.client.model.playRequest
 import media.watchmy.client.model.subtitle
 import media.watchmy.client.tv.components.ArtBadge
-import media.watchmy.client.tv.components.ArtProgress
+import media.watchmy.client.tv.components.TitleMarks
 import media.watchmy.client.tv.components.ArtWatched
 import media.watchmy.client.tv.components.CardRow
 import media.watchmy.client.tv.components.ContentStart
@@ -629,11 +629,9 @@ private fun PosterSection(
                     line = serverLine(hit.serverName, several),
                     subtitleLine = several,
                 ) {
-                    if (item.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(8.dp), BadgeStyle.Gold)
                     // A title on several servers is one result: a flag on the poster says where, as the line under 200 px can't hold it.
                     if (hit.several) ServersFlag(hit, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 14.dp))
-                    ArtWatched(item.watched)
-                    ArtProgress(item.progress)
+                    TitleMarks(item)
                 }
             }
         }

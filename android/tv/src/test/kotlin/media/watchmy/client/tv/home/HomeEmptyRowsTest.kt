@@ -2,15 +2,12 @@ package media.watchmy.client.tv.home
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
 import kotlinx.coroutines.runBlocking
 import media.watchmy.client.fake.fakeLatencyMs
 import media.watchmy.client.model.HomeData
@@ -39,10 +36,9 @@ import org.robolectric.annotation.Config
 /**
  * Home keeps the rows the server sends empty, so another server's titles can
  * fill them: a row empty here and filled from another server is drawn, in
- * its place; one empty on every server gives no screen, no count in "Row N
- * of M", no name along the foot and no More to watch card.
+ * its place; one empty on every server is not drawn, not counted in the
+ * place TalkBack hears, and not named under the row before it.
  */
-@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w960dp-h540dp-land-television-xhdpi")
 class HomeEmptyRowsTest {
@@ -69,19 +65,17 @@ class HomeEmptyRowsTest {
     }
 
     @Test
-    fun `a row empty on every server gives no screen, no count, no name along the foot and no card`() {
+    fun `a row empty on every server is not drawn, counted or named under the row before it`() {
         val rows = full.rows!!
         val empty = ScreenRow(RowIds.FOLLOWED, RowStyle.Episode, "New from shows you follow")
-        // Right after Continue watching, so its name would be the foot line of Continue watching's screen.
+        // Right after Continue watching, so its name would be under Continue watching.
         val home = full.copy(rows = rows.take(1) + empty + rows.drop(1))
         show(home)
         val drawn = home.rows!!.drawn(live = false)
         assertFalse(empty in drawn)
-        assertFalse("no card in More to watch", "New from shows you follow" in texts())
-        press(Key.DirectionDown) // More to watch.
-        press(Key.DirectionDown) // Continue watching's screen.
-        assertTrue("counted among the rows drawn", texts().any { it == "Row 1 of ${drawn.size}" })
-        assertFalse("not named along the foot", texts().any { "New from shows you follow" in it })
+        assertTrue("counted among the rows drawn", compose.onAllNodesWithContentDescription("row 1 of ${drawn.size}", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        assertFalse("not named under Continue watching", descriptions().any { "New from shows you follow" in it })
+        assertFalse(texts().any { "New from shows you follow" in it })
     }
 
     @Test
@@ -94,14 +88,18 @@ class HomeEmptyRowsTest {
         val theirs = full.copy(rows = null, continueWatching = listOf(partway))
         val home = here.mergedWith(listOf(cabin to theirs), inOrder = true)
         show(home)
-        assertTrue("Cabin's title in progress leads", partway.title in texts())
-        assertTrue("Resume" in texts())
+        assertTrue("Cabin's title in progress is Continue watching's", partway.title in texts())
+        assertTrue("and what OK does on it", "Resume" in texts())
         assertEquals("srv-cabin", home.rows!!.first { it.style == RowStyle.Continue }.continueItems.single().where.serverId)
     }
 
-    private fun press(key: Key) {
-        compose.onRoot().performKeyInput { pressKey(key) }
-        compose.waitForIdle()
+    /** Every content description on screen: the next row's name is one. */
+    private fun descriptions(): List<String> = buildList {
+        fun walk(n: SemanticsNode) {
+            n.config.getOrNull(SemanticsProperties.ContentDescription)?.let(::addAll)
+            n.children.forEach(::walk)
+        }
+        walk(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode())
     }
 
     /** Every text on screen, including the rows composed beside the one showing. */

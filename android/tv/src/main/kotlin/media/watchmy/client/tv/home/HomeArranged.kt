@@ -1,21 +1,26 @@
 package media.watchmy.client.tv.home
 
-import media.watchmy.client.model.mergedAcrossServers
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,89 +28,84 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.unit.Dp
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.collectLatest
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import media.watchmy.client.model.HomeData
 import media.watchmy.client.model.ImageSize
+import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.LibraryType
 import media.watchmy.client.model.LiveChannel
-import media.watchmy.client.model.MoreToWatch
-import media.watchmy.client.model.MoreToWatchPick
-import media.watchmy.client.model.moreToWatch
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
-import media.watchmy.client.model.headingLine
-import media.watchmy.client.model.pictureUrl
+import media.watchmy.client.model.cardKey
 import media.watchmy.client.model.drawn
+import media.watchmy.client.model.headingLine
+import media.watchmy.client.model.mergedAcrossServers
 import media.watchmy.client.model.seeAllType
+import media.watchmy.client.model.totalsLine
 import media.watchmy.client.tv.components.ContentEnd
-import media.watchmy.client.tv.components.SafeY
+import media.watchmy.client.tv.components.ContentStart
+import media.watchmy.client.tv.components.FocusMemory
+import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
+import media.watchmy.client.tv.components.focusMemory
+import media.watchmy.client.tv.components.stopBringIntoView
+import media.watchmy.client.tv.rows.ElsewhereEnd
 import media.watchmy.client.tv.rows.OnFocusItem
 import media.watchmy.client.tv.rows.TvArrangedRow
 import media.watchmy.client.tv.rows.TvRowActions
-import media.watchmy.client.model.cardKey
 import media.watchmy.client.tv.rows.tvHomeSeeAll
-import media.watchmy.client.model.LibraryRepository
-import media.watchmy.client.model.totalsLine
-import media.watchmy.client.tv.components.ContentStart
-import media.watchmy.client.tv.components.FocusMemory
-import media.watchmy.client.tv.components.TvButton
-import media.watchmy.client.tv.components.focusMemory
-import media.watchmy.client.tv.components.stopBringIntoView
 import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.ShowsLiveChannels
 import media.watchmy.client.ui.TestTags
-import media.watchmy.client.ui.open
 import media.watchmy.client.ui.WmmColors
-import media.watchmy.client.ui.components.rememberLiveNow
-import media.watchmy.client.ui.components.rememberLiveClockFormat
 import media.watchmy.client.ui.components.WmmIcons
+import media.watchmy.client.ui.components.rememberLiveClockFormat
+import media.watchmy.client.ui.components.rememberLiveNow
 import media.watchmy.client.ui.onBack
-import media.watchmy.client.tv.components.HintBar
-import media.watchmy.client.tv.components.KeyHint
-import media.watchmy.client.tv.components.RemoteKey
 
 /**
- * Home in the person's order as screens. The first is the lead ([HomeLead]):
- * a large card to resume what the person was watching, with how long is
- * left and when it ends, or the server's pick when nothing is in progress;
- * focus starts on its Resume (or Play). Under it, More to watch: a card from
- * each row ([moreToWatch]), which ▼ from the lead's buttons goes into, on
- * the card it had; ▲ from there goes back to the button used last, ▼ to the
- * first row's screen, and Back to Resume before Back leaves. Then one row a screen: the focused
- * card's picture fills the screen, with its title, how long is left and when
- * it ends, and two lines about it above the row; the next row's name sits
- * along the foot. The last screen is Edit rows and the totals. ▼ at a row
- * pages down and ▲ pages up (the D-pad pages, never a fling); each row comes
- * back to the card it had focus on; Back from a later screen goes to the
- * first one first.
- * Live TV sits in its place. A row with somewhere to go ends in See all: a
- * list's page, or its library's grid sorted the row's way ([onOpenLibrary]).
+ * Home in the person's rows, from the first screen. It opens on their first
+ * row (Continue watching when anything is in progress), with focus on its
+ * first card. The focused card's picture fills the screen behind the words
+ * about it at the top ([HomeFocusPanel]), which follow focus along the row;
+ * on Continue watching and On now, where OK plays, a keys line says what OK
+ * and Hold OK do. Under the focused row, the next row's name and the top of
+ * its cards show; nothing there takes focus. A focused row always ends at
+ * one height ([FocusedRowEnd]), so that slice stays put whether the row is
+ * posters or wide cards. Under the last row, "That's everything on Home"
+ * names the end, which ▼ goes to: Edit rows, Back to the top and the totals.
  *
- * Focus moves first and the pager follows it: ▼ puts focus on the next
- * row's card at once and the screen slides after, so a key pressed during
- * the slide acts on the row arriving, and the page showing is always the
- * one that holds focus.
+ * ▼ brings the next row up into the focused row's place and ▲ the one
+ * before back, sliding the rows in about 300 ms (not at all with the
+ * system's animations off); a held key's repeats are swallowed. Each row
+ * comes back to the card it had. Back goes to the first row's first card
+ * from anywhere else on Home, and from there leaves as Back does elsewhere.
+ * A row with somewhere to go ends in See all: a list's page, or its
+ * library's grid sorted the row's way ([onOpenLibrary]).
+ *
+ * Focus moves first and the rows follow it: ▼ puts focus on the next row's
+ * card at once and the rows slide after, so a key pressed during the slide
+ * acts on the row arriving. The rows either side of the focused one are
+ * composed for that, and take focus only once they are the focused row.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ArrangedHomeContent(
     home: HomeData,
@@ -118,270 +118,331 @@ internal fun ArrangedHomeContent(
     onLiveGuide: () -> Unit,
     onEditRows: () -> Unit,
     onOpenLibrary: (LibraryType) -> Unit = {},
-    /** Every merged row's end while another server is out or didn't answer: each row is a screen of its own, so each ends with it. */
-    elsewhere: media.watchmy.client.tv.rows.ElsewhereEnd? = null,
+    /** Every merged row's end while another server is out or didn't answer. */
+    elsewhere: ElsewhereEnd? = null,
     /** Hears the shape of Home's first screen as it draws, for the skeleton the next load shows. */
     onFirstScreen: (HomeShape) -> Unit = {},
 ) {
     val live = liveChannels.any { it.available }
     val requests = LocalAppServices.current.browseRequests
-    // The lead leaves Continue watching, which keeps the rest.
-    val (lead, rows) = remember(home, live) { homeLead(home.hero, home.rows.orEmpty().drawn(live)) }
-    // More to watch, from every row Home has, in the person's order (the lead's title is passed over in its own row).
-    // What it gave last is kept while Home is on screen, so a row that answers later (another server's, Live TV once
-    // its channels are in) joins at the end and no card moves; rows moved or hidden in Edit rows start it again.
-    val stripShown = remember { arrayOf<MoreToWatchPick?>(null) }
-    val strip = remember(lead, home, live) {
-        if (lead == null) emptyList() else moreToWatch(lead.title, home.rows.orEmpty(), live, stripShown[0]).also { stripShown[0] = it }.cards
-    }
-    val firstScreen = when {
-        lead == null -> HomeShape.Rows
-        strip.isEmpty() -> HomeShape.Lead
-        else -> HomeShape.LeadAndMore
-    }
+    val rows = remember(home, live) { home.rows.orEmpty().drawn(live) }
+    val pages = remember(rows) { homePages(rows) }
+    val tops = remember(pages) { trackTops(pages) }
+    val rowPages = remember(pages) { pages.withIndex().mapNotNull { (i, page) -> (page as? HomePage.Row)?.let { i to it } } }
+    val available = remember(liveChannels) { liveChannels.filter { it.available } }
+    val firstShape = if (rows.firstOrNull()?.style == RowStyle.Poster) HomeShape.Posters else HomeShape.Rows
     val reportShape by rememberUpdatedState(onFirstScreen)
-    LaunchedEffect(firstScreen) { reportShape(firstScreen) }
-    // The strip's card that had focus last, and the lead's button ▼ left from, for the way back each way.
-    var stripFocus by rememberSaveable { mutableStateOf<String?>(null) }
-    var leadButton by rememberSaveable { mutableStateOf<String?>(null) }
-    var inStrip by remember { mutableStateOf(false) }
-    val pages = remember(lead != null, rows) { homePages(lead != null, rows) }
-    val pager = rememberPagerState { pages.size }
-    val available = liveChannels.filter { it.available }
-    // The card each row last had focus on, by row id, so a page restores it (FocusMemory keeps only the last key overall).
-    // Saved with the screen: after Back from a page, ▲ into a row left scrolled sideways finds its card again.
+    LaunchedEffect(firstShape) { reportShape(firstShape) }
+
+    // The page showing, by key, and its place, for when its row has gone and the next one has moved up into it.
+    // Saved with the screen: coming back from a title, Home is on the row it left.
+    var shownKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var shownIndex by rememberSaveable { mutableIntStateOf(0) }
+    val pagesNow = rememberUpdatedState(pages)
+    // Read as focus moves (a row's cards ask it whether they may take focus) as well as here.
+    val shown = remember { derivedStateOf { homePageAt(pagesNow.value.map(HomePage::key), shownKey, shownIndex) } }
+    val current = shown.value
+    // The card each row last had focus on (row id to card key), and its place in the row for the words above.
+    // Saved with the screen: after Back from a title, ▲ into a row left scrolled sideways finds its card again.
     val lastFocus = rememberSaveable(saver = RowFocusSaver) { mutableStateMapOf<String, String>() }
-    val leadKey = lead?.key
-    // The page Home is on or heading to: the one that holds focus (each page reports it), or one asked for that could not take focus yet.
-    var goal by remember { mutableStateOf<PageGoal?>(null) }
+    val focusedAt = rememberSaveable(saver = RowIndexSaver) { mutableStateMapOf<String, Int>() }
+    // Each row's sideways position, kept while it is off screen, so a row comes back as it was left.
+    val listStates = rememberSaveable(saver = ListStatesSaver) { HashMap<String, LazyListState>() }
+    fun listState(id: String): LazyListState = listStates.getOrPut(id) { LazyListState() }
+    // A page asked for that couldn't take focus yet: it isn't composed until the frame after.
+    var pending by remember { mutableStateOf<PendingFocus?>(null) }
+    // The page that holds focus. Its cards may take focus until focus has left it, as well as the page showing's: a
+    // focused card that may no longer take focus loses it at once, and the window's own focus then lands on the first
+    // card of the page showing (the row scrolled back to its start under the card asked for).
+    var holder by remember { mutableStateOf<String?>(null) }
+    fun mayFocus(key: String): Boolean = holder == key || pagesNow.value.getOrNull(shown.value)?.key == key
 
     fun firstKey(row: ScreenRow): String? = if (row.style == RowStyle.Live) available.firstOrNull()?.let { "live:${it.id}" } else row.cardKey()
     fun focus(key: String?): Boolean = key != null && runCatching { memory.requester(key).requestFocus() }.getOrDefault(false)
 
-    /** More to watch's card it had last, else its first; false with none. */
-    fun focusStrip(): Boolean = strip.isNotEmpty() && (focus(stripFocus) || focus(strip.first().focusKey))
-
-    /**
-     * Puts focus on [page]: the lead's main button (coming up from the first row, [fromBelow], More to watch's card
-     * it left), or the card its row last had, else the row's first. False while the page is not composed.
-     */
-    fun focusPage(page: HomePage, fromBelow: Boolean = false): Boolean = when (page) {
-        HomePage.Lead -> (fromBelow && focusStrip()) || focus(leadKey)
+    /** Puts focus on [page]: the card its row last had, else the row's first; false while it isn't composed. */
+    fun focusPage(page: HomePage): Boolean = when (page) {
         is HomePage.Row -> focus(lastFocus[page.row.id]) || focus(firstKey(page.row))
-        HomePage.End -> focus("end:edit")
+        HomePage.End -> focus(END_EDIT)
     }
 
-    fun ask(page: HomePage) {
-        goal = PageGoal(page.key, focus = true, ask = (goal?.ask ?: 0) + 1)
+    /** Goes to [target]: it becomes the page showing, so its cards may take focus, and then takes it. */
+    fun goTo(target: Int) {
+        val page = pagesNow.value.getOrNull(target) ?: return
+        shownKey = page.key
+        shownIndex = target
+        if (!focusPage(page)) pending = PendingFocus(page.key, (pending?.ask ?: 0) + 1)
     }
 
-    /**
-     * Goes to [target]. Focus moves there at once (the screens either side of the one showing are composed) and the
-     * pager follows it; a page too far away to be composed is scrolled to first and takes focus on arrival. One page
-     * move at a time, unless [interrupting] (Back).
-     */
-    fun pageTo(target: Int, interrupting: Boolean = false, fromBelow: Boolean = false) {
-        if (target !in pages.indices || (pager.isScrollInProgress && !interrupting)) return
-        if (!focusPage(pages[target], fromBelow)) ask(pages[target])
+    /** Back's way home: the first row, at its start, on its first card. */
+    fun toFirstCard() {
+        val first = pagesNow.value.firstOrNull() ?: return
+        first.row?.let { row ->
+            lastFocus.remove(row.id)
+            focusedAt[row.id] = 0
+            listState(row.id).requestScrollToItem(0)
+        }
+        goTo(0)
     }
 
-    val currentPages by rememberUpdatedState(pages)
-    val focusOn by rememberUpdatedState<(HomePage) -> Boolean> { focusPage(it) }
-
-    // The pager follows the goal, whatever set it: ▲ ▼, a focus search, or focus coming back from the rail or a closed page.
-    LaunchedEffect(pager) {
-        snapshotFlow { goal?.let { g -> currentPages.indexOfFirst { it.key == g.key }.takeIf { it >= 0 }?.let { it to g } } }
-            .collectLatest { target ->
-                val (index, wanted) = target ?: return@collectLatest
-                // Nothing else scrolls the pager. Should a scroll be cut short all the same, go again rather than rest between pages.
-                var tries = 0
-                while ((pager.currentPage != index || pager.currentPageOffsetFraction != 0f) && tries++ < SCROLL_TRIES) {
-                    try {
-                        pager.animateScrollToPage(index)
-                    } catch (_: CancellationException) {
-                        currentCoroutineContext().ensureActive()
-                    }
-                }
-                if (wanted.focus) {
-                    // The page composes as it comes into view: its cards may be a frame or two behind.
-                    repeat(FOCUS_FRAMES) {
-                        if (currentPages.getOrNull(index)?.let(focusOn) == true) return@collectLatest
-                        withFrameNanos { }
-                    }
-                }
-            }
+    LaunchedEffect(pending) {
+        val want = pending ?: return@LaunchedEffect
+        repeat(FOCUS_FRAMES) {
+            withFrameNanos { }
+            val page = pagesNow.value.firstOrNull { it.key == want.key } ?: return@LaunchedEffect
+            if (focusPage(page)) return@LaunchedEffect
+        }
     }
 
     LaunchedEffect(Unit) {
-        // The first row's cards compose inside the pager's first page a frame after it: try again once if they weren't there yet.
-        val fallback = home.arrangedFirstFocusKey(liveChannels) ?: liveChannels.firstOrNull { it.available }?.let { "live:${it.id}" }
+        // The card focus had when Home was left, else the first row's first card; a frame later if the row
+        // composes its cards a frame after Home.
+        val fallback = home.arrangedFirstFocusKey(liveChannels)
         repeat(2) {
             withFrameNanos { }
             if (memory.restore(fallback)) return@LaunchedEffect
         }
-        // Neither is there (the remembered card has gone, and the lead is not on the page showing): the page showing takes focus.
-        pages.getOrNull(pager.currentPage)?.let(::ask)
+        goTo(shown.value)
     }
 
-    // The strip can change under focus: Mark watched or Remove from Continue watching on its card, or a quiet reload
-    // that makes the card's title the lead. The focused card leaves with it, and nothing would take focus: the card
-    // now in its row's place takes it, else the first (else the lead's button), a frame later, once it is composed.
-    // Where focus was is read as the strip changes, before the card it was on has gone.
-    val stripBefore = remember { arrayOf<List<MoreToWatch>>(emptyList()) }
-    val focusWas = remember(strip) { Snapshot.withoutReadObservation { stripFocus.takeIf { inStrip } } }
-    LaunchedEffect(strip) {
-        val before = stripBefore[0]
-        stripBefore[0] = strip
-        val was = focusWas
-        if (was == null || strip.any { it.focusKey == was }) return@LaunchedEffect
-        val row = before.firstOrNull { it.focusKey == was }?.row?.id
-        withFrameNanos { }
-        val now = strip.firstOrNull { it.row.id == row } ?: strip.firstOrNull()
-        if (now == null || !focus(now.focusKey)) focus(leadKey)
+    // The row showing has gone (Remove on Continue watching's last title, or a row emptied by a reload): the row now
+    // in its place takes focus, once it is composed.
+    val currentKey = pages[current].key
+    LaunchedEffect(currentKey, current) {
+        if (shownKey != null && shownKey != currentKey) goTo(current) else shownIndex = current
     }
 
-    // After Remove from Continue watching, the next title takes the lead and Remove keeps the focus; with none left,
-    // the first screen (the server's pick, or the first row) takes it.
-    var afterRemove by remember { mutableStateOf(false) }
-    LaunchedEffect(lead, afterRemove) {
-        if (!afterRemove) return@LaunchedEffect
-        withFrameNanos { }
-        afterRemove = false
-        if (memory.focus(LEAD_REMOVE)) return@LaunchedEffect
-        currentPages.firstOrNull()?.let { if (!focusPage(it)) ask(it) }
+    // Back from anywhere but the first row's first card goes there first, also while the rows are still sliding.
+    val awayFromFirst by remember {
+        derivedStateOf { shown.value > 0 || pagesNow.value.firstOrNull()?.row?.let { (focusedAt[it.id] ?: 0) > 0 } == true }
     }
-
-    // Back from a row page goes to the first page before leaving Home, also while the pager is still on its way down.
-    val awayFromTop by remember { derivedStateOf { pager.currentPage > 0 || goal.let { it != null && it.key != currentPages.first().key } } }
 
     val now = rememberLiveNow()
     val format = rememberLiveClockFormat()
     val liveRepository = LocalAppServices.current.live
 
-    @Composable
-    fun RowBlock(row: ScreenRow, modifier: Modifier = Modifier, onFocusIndex: (Int) -> Unit = {}) {
-        val counter = "Row ${rows.indexOf(row) + 1} of ${rows.size}"
-        val onFocusItem: OnFocusItem = { i, key ->
-            lastFocus[row.id] = key
-            onFocusIndex(i)
-        }
-        // Its page polls the channels while it is the one showing, below; composed beside the one showing, it doesn't.
-        if (row.style == RowStyle.Live) LiveRow(liveChannels, liveListings, memory, onWatchLive, onLiveGuide, modifier, counter, onFocusItem, polls = false)
-        else {
-            // Kept across focus moves, which redraw the page, so the card's click stays the same one.
-            val seeAll = remember(row, home, actions, onOpenLibrary) { tvHomeSeeAll(row, home, requests, actions, onOpenLibrary) }
-            TvArrangedRow(row, library, memory, actions, modifier, counter, onFocusItem, seeAll = seeAll, posterLines = false, elsewhere = elsewhere?.takeIf { row.mergedAcrossServers })
-        }
+    // The track: every page's block, one after another, moved so the focused row ends at FocusedRowEnd.
+    val target = trackShift(pages, tops, current).value
+    val shift = remember { Animatable(target) }
+    var settled by remember { mutableIntStateOf(current) }
+    LaunchedEffect(target) {
+        shift.animateTo(target, tween(SLIDE_MS, easing = FastOutSlowInEasing))
+        settled = current
     }
+    val atEnd = pages[current] == HomePage.End
+    val endShown by animateFloatAsState(if (atEnd) 1f else 0f, tween(SLIDE_MS), label = "homeEnd")
+    // The rows composed: the focused one and those either side, and while sliding, the ones it is sliding from.
+    val window = (minOf(current, settled) - 1).coerceAtLeast(0)..(maxOf(current, settled) + 1).coerceAtMost(pages.lastIndex)
 
-    fun nextName(index: Int): String = when (val next = pages.getOrNull(index + 1)) {
-        is HomePage.Row -> next.row.headingLine(liveListings)
-        else -> "End of Home"
-    }
-
-    VerticalPager(
-        state = pager,
-        modifier = Modifier.fillMaxSize().testTag(TestTags.HOME).onBack(enabled = awayFromTop) { pageTo(0, interrupting = true) },
-        beyondViewportPageCount = 1,
-        userScrollEnabled = false,
-        key = { pages[it].key },
-    ) { index ->
-        val page = pages[index]
-        // The page that holds focus is the goal, and a card focused inside it never moves the pager by itself. Not a
-        // focus group: the rail's way back restores the row or the hero button it left, which a group here would hide.
-        Box(Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) goal = PageGoal(page.key, focus = false) }.stopBringIntoView()) {
-            when (page) {
-                HomePage.Lead -> Box(Modifier.fillMaxSize()) {
-                    // ▼ from its buttons goes into More to watch, or with none pages to the first row; ▲ has nowhere to go.
-                    val down = {
-                        leadButton = memory.key
-                        if (!focusStrip()) pageTo(index + 1)
-                    }
-                    val more: (@Composable () -> Unit)? = if (strip.isEmpty()) null else {
-                        {
-                            MoreToWatchStrip(
-                                strip, available, liveListings, library, memory, actions, onWatchLive,
-                                onFocusCard = { stripFocus = it },
-                                modifier = Modifier
-                                    .onFocusChanged { inStrip = it.hasFocus }
-                                    // The lead stays as it is while focus is here; Back goes to Resume before it leaves.
-                                    .onBack(enabled = inStrip) { focus(leadKey) }
-                                    .pageKeys(up = { focus(leadButton) || focus(leadKey) }, down = { pageTo(index + 1) }),
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .testTag(TestTags.HOME)
+            .onBack(enabled = awayFromFirst) { toFirstCard() }
+            // Moving between rows is this screen's to do, never a scroll to bring a card into view.
+            .stopBringIntoView()
+            // A focus target between the rows and the screen's own: without it, the focus properties above Home (the
+            // screen's focusRestorer) were read as the rows' own, and replaced the onExit that stops a run of ◀ at a
+            // row's first card.
+            .focusGroup(),
+    ) {
+        val row = pages[current].row ?: pages.getOrNull(current - 1)?.row
+        val index = row?.let { focusedAt[it.id] } ?: 0
+        val focus = row?.let { r -> remember(r, index, available, now) { r.homeFocusAt(index, available, now, format, home.seeAllType(r)) } }
+        // The picture, the rows and the words make way for the end, which fades in over them.
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - endShown }) {
+            RowBackdrop(focus?.pictureUrl(library, liveRepository, ImageSize.W1280), focus?.seed ?: row?.title.orEmpty())
+            if (row != null) PrefetchNeighbours(row, index, available, library, liveRepository, now, format)
+            // A keyed group for every row, drawn only within the window, so a row is moved, never made again, when the
+            // window moves on or a row above it goes: made again, it dropped the focus its card had. Keep the key first
+            // in the loop's body: with a `continue` before it, the rows were matched by place, not key, and made again.
+            for ((i, page) in rowPages) {
+                key(page.key) {
+                    if (i in window) {
+                        val top = tops[i]
+                        val height = page.blockHeight()
+                        val role = when {
+                            i == current -> BlockRole.Focused
+                            i == current + 1 -> BlockRole.Next
+                            else -> BlockRole.Away
+                        }
+                        Box(
+                            Modifier
+                                .offset { IntOffset(0, (top.value + shift.value).dp.roundToPx()) }
+                                .fillMaxWidth()
+                                // Whole while it ends where the focused row does or lower; gone under the words once it has moved up a row.
+                                .graphicsLayer { alpha = rowAlpha(top.value + shift.value + height.value, FADED_AT, FocusedRowEnd.value) }
+                                .then(
+                                    when (role) {
+                                        BlockRole.Focused -> Modifier
+                                        // The slice reads as the next row's name; its cards are a picture of what is below.
+                                        BlockRole.Next -> Modifier.clearAndSetSemantics { contentDescription = "Next row: " + page.row.headingLine(liveListings) }
+                                        BlockRole.Away -> Modifier.clearAndSetSemantics { }
+                                    },
+                                )
+                                .onFocusChanged {
+                                    if (it.hasFocus) {
+                                        holder = page.key
+                                        shownKey = page.key
+                                        shownIndex = i
+                                    }
+                                },
+                        ) {
+                            HomeRow(
+                                page.row, i, rows.size, home, library, memory, actions, requests, liveChannels, liveListings, onWatchLive, onLiveGuide, onOpenLibrary, elsewhere,
+                                polls = i == current,
+                                listState = listState(page.row.id),
+                                canFocus = remember(page.key) { { mayFocus(page.key) } },
+                                onFocusItem = remember(page.row.id) {
+                                    { at, card ->
+                                        lastFocus[page.row.id] = card
+                                        focusedAt[page.row.id] = at
+                                    }
+                                },
+                                modifier = Modifier.pageKeys(up = { goTo(i - 1) }, down = { goTo(i + 1) }),
                             )
                         }
                     }
-                    lead?.let { LeadScreen(it, home, library, memory, actions, buttons = Modifier.pageKeys(up = null, down = down), onRemoved = { afterRemove = true }, more = more) }
-                    PeekLine(nextName(index), up = false, Modifier.align(Alignment.BottomStart))
                 }
-                is HomePage.Row -> {
-                    val row = page.row
-                    // Live TV's channels are asked again every half minute while its screen shows, not from the screen above.
-                    if (row.style == RowStyle.Live && pager.currentPage == index) ShowsLiveChannels()
-                    var focused by rememberSaveable(row.id) { mutableIntStateOf(0) }
-                    val focus = remember(row, focused, available, now) { row.homeFocusAt(focused, available, now, format, home.seeAllType(row)) }
-                    val place = RowPlace.of(row.style)
-                    Box(Modifier.fillMaxSize()) {
-                        RowBackdrop(focus?.pictureUrl(library, liveRepository, ImageSize.W1280), focus?.seed ?: row.title, posters = row.style == RowStyle.Poster)
-                        if (focus != null) HomeFocusPanel(focus, Modifier.padding(start = ContentStart, top = place.panelTop).width(900.dp))
-                        PrefetchNeighbours(row, focused, available, library, liveRepository, now, format)
-                        Box(Modifier.padding(top = place.rowTop)) {
-                            RowBlock(row, Modifier.pageKeys(up = { pageTo(index - 1, fromBelow = true) }, down = { pageTo(index + 1) })) { focused = it }
+            }
+            // Under the last row, where the next row's name would be: what follows it.
+            val last = pages.lastIndex - 1
+            if (last >= 0 && last in window) {
+                val top = tops[last] + pages[last].blockHeight() + RowGap
+                // While the end shows, it says this itself.
+                EndLine(Modifier.offset { IntOffset(0, (top.value + shift.value).dp.roundToPx()) }.then(if (atEnd) Modifier.clearAndSetSemantics { } else Modifier))
+            }
+            if (focus != null) {
+                val keys = remember(focus, row, index) { keysFor(row, index, available, actions.onHideContinue != null) }
+                HomeFocusPanel(focus, Modifier.padding(start = ContentStart, top = WordsTop).width(1000.dp), keys)
+            }
+        }
+        if (pages.lastIndex in window) {
+            EndScreen(
+                home,
+                memory,
+                canFocus = { mayFocus(HomePage.End.key) },
+                onEditRows = onEditRows,
+                onTop = ::toFirstCard,
+                modifier = Modifier
+                    .graphicsLayer { alpha = endShown }
+                    .then(if (atEnd) Modifier else Modifier.clearAndSetSemantics { })
+                    .onFocusChanged {
+                        if (it.hasFocus) {
+                            holder = HomePage.End.key
+                            shownKey = HomePage.End.key
+                            shownIndex = pages.lastIndex
                         }
-                        if (row.style == RowStyle.Live) LiveKeyHints(Modifier.align(Alignment.BottomEnd))
-                        else PeekLine(nextName(index), up = false, Modifier.align(Alignment.BottomStart))
                     }
-                }
-                HomePage.End -> Box(Modifier.fillMaxSize()) {
-                    Column(Modifier.padding(start = ContentStart, top = 304.dp).width(1100.dp)) {
-                        Text("That's everything on Home", style = TvType.Title, color = WmmColors.Text)
-                        Text("Move, hide and add rows. Your order follows you to every device.", style = TvType.Body, color = WmmColors.TextSoft, modifier = Modifier.padding(top = 20.dp).widthIn(max = 820.dp))
-                        Row(Modifier.padding(top = 32.dp).pageKeys(up = { pageTo(index - 1) }, down = null), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                            TvButton("Edit rows", onEditRows, Modifier.focusMemory(memory, "end:edit"), style = TvButtonStyle.Primary, icon = WmmIcons.Edit, growFrom = TransformOrigin(0f, 0.5f))
-                            TvButton("Back to the top", { pageTo(0) }, Modifier.focusMemory(memory, "end:top"))
-                        }
-                        Text(home.totalsLine(), style = TvType.Second, color = TvPalette.Muted, modifier = Modifier.padding(top = 28.dp))
-                    }
-                    val before = pages.getOrNull(index - 1)?.row?.headingLine(liveListings) ?: "Home"
-                    PeekLine(before, up = true, Modifier.align(Alignment.BottomStart))
-                }
+                    .pageKeys(up = { goTo(pages.lastIndex - 1) }, down = {}),
+            )
+        }
+    }
+}
+
+/** A row on Home's track: Live TV's channels, or a row of titles; named with its [index] for TalkBack. */
+@Composable
+private fun HomeRow(
+    row: ScreenRow,
+    index: Int,
+    count: Int,
+    home: HomeData,
+    library: LibraryRepository,
+    memory: FocusMemory,
+    actions: TvRowActions,
+    requests: media.watchmy.client.model.BrowseRequests,
+    liveChannels: List<LiveChannel>,
+    liveListings: Boolean,
+    onWatchLive: (LiveChannel) -> Unit,
+    onLiveGuide: () -> Unit,
+    onOpenLibrary: (LibraryType) -> Unit,
+    elsewhere: ElsewhereEnd?,
+    polls: Boolean,
+    listState: LazyListState,
+    canFocus: () -> Boolean,
+    onFocusItem: OnFocusItem,
+    modifier: Modifier = Modifier,
+) {
+    val place = "row ${index + 1} of $count"
+    if (row.style == RowStyle.Live) {
+        // Its channels are asked again every half minute while it is the focused row, not from the row above or below.
+        if (polls) ShowsLiveChannels()
+        LiveRow(liveChannels, liveListings, memory, onWatchLive, onLiveGuide, modifier, place, onFocusItem, polls = false, canFocus = canFocus, headingGap = 0.dp)
+    } else {
+        // Kept across focus moves, which redraw the words above, so the card's click stays the same one.
+        val seeAll = remember(row, home, actions, onOpenLibrary) { tvHomeSeeAll(row, home, requests, actions, onOpenLibrary) }
+        TvArrangedRow(
+            row, library, memory, actions, modifier, onFocusItem,
+            seeAll = seeAll,
+            posterLines = false,
+            elsewhere = elsewhere?.takeIf { row.mergedAcrossServers },
+            place = place,
+            newOnEpisodes = false,
+            headingGap = 0.dp,
+            listState = listState,
+            canFocus = canFocus,
+        )
+    }
+}
+
+/** The keys line for the card at [index] of [row]: on Continue watching and on a channel on now, where OK plays. */
+private fun keysFor(row: ScreenRow, index: Int, channels: List<LiveChannel>, canRemove: Boolean): List<KeyHint> = when (row.style) {
+    RowStyle.Continue -> row.continueItems.getOrNull(index)?.let { continueKeys(it, canRemove) }.orEmpty()
+    RowStyle.Live -> if (index < channels.size) LiveKeys else emptyList()
+    else -> emptyList()
+}
+
+/** Under the last row, in the next row's place: the end's name, and its two buttons by name. */
+@Composable
+private fun EndLine(modifier: Modifier = Modifier) {
+    Row(
+        modifier.padding(start = ContentStart, end = ContentEnd).semantics(mergeDescendants = true) { },
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Text(END_TITLE, style = TvType.CardTitle, color = WmmColors.Text, modifier = Modifier.alignByBaseline(), maxLines = 1)
+        Text("Edit rows · Back to the top", style = TvType.Second, color = TvPalette.Muted, modifier = Modifier.alignByBaseline(), maxLines = 1)
+    }
+}
+
+/** The end of Home: what it is, the totals, then Edit rows and Back to the top. */
+@Composable
+private fun EndScreen(
+    home: HomeData,
+    memory: FocusMemory,
+    canFocus: () -> Boolean,
+    onEditRows: () -> Unit,
+    onTop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.fillMaxSize()) {
+        Column(Modifier.padding(start = ContentStart, top = 304.dp).width(1100.dp)) {
+            Text(END_TITLE, style = TvType.Title, color = WmmColors.Text)
+            Text(home.totalsLine(), style = TvType.Body, color = WmmColors.TextSoft, modifier = Modifier.padding(top = 16.dp).widthIn(max = 1000.dp))
+            Row(Modifier.padding(top = 44.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                val focusable = Modifier.focusProperties { this.canFocus = canFocus() }
+                TvButton("Edit rows", onEditRows, focusable.focusMemory(memory, END_EDIT), style = TvButtonStyle.Primary, icon = WmmIcons.Edit, growFrom = TransformOrigin(0f, 0.5f))
+                TvButton("Back to the top", onTop, focusable.focusMemory(memory, "end:top"))
             }
         }
     }
 }
 
-/**
- * Where a row screen puts the focused card's panel and the row under it: a
- * wide row's panel has room for the episode and two lines about it; a poster
- * row is taller, so both sit higher.
- */
-private class RowPlace(val panelTop: Dp, val rowTop: Dp) {
-    companion object {
-        private val Wide = RowPlace(panelTop = 146.dp, rowTop = 570.dp)
-        private val Posters = RowPlace(panelTop = 94.dp, rowTop = 482.dp)
-        private val Live = RowPlace(panelTop = 94.dp, rowTop = 540.dp)
+private enum class BlockRole { Focused, Next, Away }
 
-        fun of(style: RowStyle): RowPlace = when (style) {
-            RowStyle.Poster -> Posters
-            RowStyle.Live -> Live
-            else -> Wide
-        }
-    }
-}
+/** A page asked for before it was composed; [ask] tells one such request from the next. */
+private data class PendingFocus(val key: String, val ask: Int)
 
-/** On the Live row, what OK and Hold OK do, since Hold OK's choices are a shortcut a button doesn't show here. */
-@Composable
-private fun LiveKeyHints(modifier: Modifier = Modifier) {
-    HintBar(listOf(KeyHint(RemoteKey.Ok, "Watch"), KeyHint(RemoteKey.HoldOk, "Record, or see the guide")), modifier.padding(end = ContentEnd, bottom = SafeY))
-}
+internal const val END_TITLE = "That's everything on Home"
 
-/**
- * The page Home's pager goes to. [focus]: put focus on it on arrival, for a page that was not composed when it was
- * asked for; [ask] tells one such request from the next.
- */
-private data class PageGoal(val key: String, val focus: Boolean, val ask: Int = 0)
+/** The end's Edit rows, where focus lands on it. */
+internal const val END_EDIT = "end:edit"
 
-/** Scrolls tried before leaving the pager where it is; nothing else moves it, so one is the rule. */
-private const val SCROLL_TRIES = 3
+/** How long the rows take to slide one row. */
+private const val SLIDE_MS = 300
+
+/** Where a row moving up has gone entirely, by where its block ends: under the words. */
+private const val FADED_AT = 512f
 
 /** Frames a page asked for is given to compose its cards before focus gives up on it. */
 private const val FOCUS_FRAMES = 10
@@ -390,4 +451,18 @@ private const val FOCUS_FRAMES = 10
 private val RowFocusSaver = listSaver<SnapshotStateMap<String, String>, String>(
     save = { map -> map.flatMap { (row, card) -> listOf(row, card) } },
     restore = { saved -> mutableStateMapOf<String, String>().apply { saved.chunked(2).forEach { (row, card) -> put(row, card) } } },
+)
+
+/** Saves each row's focused place (row id to index) with the screen. */
+private val RowIndexSaver = listSaver<SnapshotStateMap<String, Int>, Any>(
+    save = { map -> map.flatMap { (row, at) -> listOf(row, at) } },
+    restore = { saved -> mutableStateMapOf<String, Int>().apply { saved.chunked(2).forEach { (row, at) -> put(row as String, at as Int) } } },
+)
+
+/** Saves each row's sideways position (first item and its offset) with the screen. */
+private val ListStatesSaver = listSaver<HashMap<String, LazyListState>, Any>(
+    save = { map -> map.flatMap { (row, state) -> listOf(row, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset) } },
+    restore = { saved ->
+        HashMap<String, LazyListState>().apply { saved.chunked(3).forEach { (row, at, offset) -> put(row as String, LazyListState(at as Int, offset as Int)) } }
+    },
 )

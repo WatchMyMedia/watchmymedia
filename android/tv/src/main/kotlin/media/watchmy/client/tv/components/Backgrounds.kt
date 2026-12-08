@@ -39,7 +39,7 @@ fun Modifier.radialGlow(color: Color, x: Float, y: Float, width: Dp, height: Dp,
  * [seed]) with a gold glow, faded into the ground from the left and the
  * bottom so text over it stays readable. [leftFade] are (position, alpha)
  * stops of the ground colour from the left edge; [bottomFadeFrom] is where
- * the fade to the ground starts.
+ * the fade to the ground starts, or [bottomFade] its stops from the top.
  */
 @Composable
 fun Backdrop(
@@ -48,6 +48,7 @@ fun Backdrop(
     modifier: Modifier = Modifier,
     leftFade: List<Pair<Float, Float>> = listOf(0f to 0.92f, 0.4f to 0.55f, 0.75f to 0f),
     bottomFadeFrom: Float = 0.4f,
+    bottomFade: List<Pair<Float, Float>>? = null,
     glowX: Float = 0.75f,
     glowY: Float = 0.2f,
 ) {
@@ -59,7 +60,10 @@ fun Backdrop(
                 .fillMaxSize()
                 .radialGlow(WmmColors.Accent.copy(alpha = 0.10f), glowX, glowY, Dp(800f), Dp(380f), stop = 0.6f)
                 .background(Brush.horizontalGradient(*leftFade.map { (p, a) -> p to WmmColors.Ground.copy(alpha = a) }.toTypedArray()))
-                .background(Brush.verticalGradient(bottomFadeFrom to Color.Transparent, 1f to WmmColors.Ground)),
+                .background(
+                    bottomFade?.let { stops -> Brush.verticalGradient(*stops.map { (p, a) -> p to WmmColors.Ground.copy(alpha = a) }.toTypedArray()) }
+                        ?: Brush.verticalGradient(bottomFadeFrom to Color.Transparent, 1f to WmmColors.Ground),
+                ),
         )
     }
 }

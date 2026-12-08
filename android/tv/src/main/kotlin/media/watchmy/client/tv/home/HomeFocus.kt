@@ -55,7 +55,12 @@ import media.watchmy.client.model.plural
 import media.watchmy.client.model.episodesLeftLine
 import media.watchmy.client.model.nextEpisodeLine
 import media.watchmy.client.model.seeAllWords
+import media.watchmy.client.tv.components.HintBar
+import media.watchmy.client.tv.components.KeyHint
 import media.watchmy.client.tv.components.Kicker
+import media.watchmy.client.tv.components.RemoteKey
+import media.watchmy.client.tv.rows.pageWords
+import media.watchmy.client.model.playLabel
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvTag
 import media.watchmy.client.tv.components.TvType
@@ -273,16 +278,17 @@ private fun ScreenRow.seeAllFocus(category: String, libraryType: LibraryType?): 
 }
 
 /**
- * The focused card's panel over a row screen's picture: the kicker, the
+ * The words about the focused card over Home's picture: the kicker, the
  * title at 64, the episode at 34, the facts with time left in white, a
- * progress bar, a grey note, then two lines about it. [short]: the lead over
- * More to watch, which keeps its place under it: one line about it, and a
- * title too long for one line at 64 takes two at 48 instead of that line.
+ * progress bar, a grey note, two lines about it, then on the rows where OK
+ * plays, what OK and Hold OK do ([keys]). A title too long for one line at
+ * 64 takes two at 48, and the lines about it become one, so the rows under
+ * it keep their place.
  */
 @Composable
-internal fun HomeFocusPanel(focus: HomeFocus, modifier: Modifier = Modifier, short: Boolean = false) {
+internal fun HomeFocusPanel(focus: HomeFocus, modifier: Modifier = Modifier, keys: List<KeyHint> = emptyList()) {
     // Found from the title's first layout: one at 64 that doesn't fit is drawn again at 48, over two lines.
-    var long by remember(focus.title, short) { mutableStateOf(false) }
+    var long by remember(focus.title) { mutableStateOf(false) }
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (focus.live) {
@@ -292,15 +298,15 @@ internal fun HomeFocusPanel(focus: HomeFocus, modifier: Modifier = Modifier, sho
         }
         Text(
             focus.title,
-            modifier = Modifier.padding(top = 14.dp),
+            modifier = Modifier.padding(top = 14.dp).widthIn(max = 900.dp),
             style = if (long) TvType.Title else TvType.Display,
             color = WmmColors.Text,
             maxLines = if (long) 2 else 1,
             overflow = TextOverflow.Ellipsis,
-            onTextLayout = { if (short && !long && it.hasVisualOverflow) long = true },
+            onTextLayout = { if (!long && it.hasVisualOverflow) long = true },
         )
         focus.episode?.let {
-            Text(it, modifier = Modifier.padding(top = 10.dp), style = TvType.Heading, color = WmmColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(it, modifier = Modifier.padding(top = 8.dp), style = TvType.Heading, color = WmmColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (focus.facts.isNotEmpty()) FactsLine(focus.facts, Modifier.padding(top = 18.dp))
         focus.progress?.let { p ->
@@ -319,18 +325,33 @@ internal fun HomeFocusPanel(focus: HomeFocus, modifier: Modifier = Modifier, sho
         focus.note?.let {
             Text(it, modifier = Modifier.padding(top = if (focus.progress != null) 16.dp else 10.dp), style = TvType.Second, color = if (focus.live) WmmColors.TextSoft else TvPalette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (focus.overview.isNotBlank() && !long) {
+        if (focus.overview.isNotBlank()) {
             Text(
                 focus.overview,
-                modifier = Modifier.padding(top = if (short) 18.dp else 22.dp).widthIn(max = if (short) 1100.dp else 760.dp),
+                modifier = Modifier.padding(top = 20.dp).widthIn(max = 860.dp),
                 style = TvType.Body,
                 color = WmmColors.TextSoft,
-                maxLines = if (short) 1 else 2,
+                maxLines = if (long) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (keys.isNotEmpty()) HintBar(keys, Modifier.padding(top = 22.dp))
     }
 }
+
+/**
+ * What OK and Hold OK do on a Continue watching card, said under the words
+ * since the card's menu is the only way from Home to its page: "OK Resume ·
+ * Hold OK Go to the episode, or remove it from this row". Without a way to
+ * remove it (an older server), Hold OK opens the page.
+ */
+internal fun continueKeys(item: ContinueItem, canRemove: Boolean): List<KeyHint> = listOf(
+    KeyHint(RemoteKey.Ok, item.playLabel),
+    KeyHint(RemoteKey.HoldOk, if (canRemove) "${item.pageWords}, or remove it from this row" else item.pageWords),
+)
+
+/** The same for a channel on now. */
+internal val LiveKeys = listOf(KeyHint(RemoteKey.Ok, "Watch"), KeyHint(RemoteKey.HoldOk, "Record, or see the guide"))
 
 /** "29 min left · ends 8:41 PM · TV-14": the facts with a dot between them, tags drawn as tags. */
 @Composable

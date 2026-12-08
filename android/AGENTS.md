@@ -125,10 +125,9 @@ Lint warnings that were already on `main` are not yours to fix in passing.
 - **Live TV polling.** The channel list is polled only while a screen that
   shows channels is on screen: such a screen or row calls
   `ShowsLiveChannels()` (core:ui) once. Nothing else polls it. On the TV's
-  Home the Live TV row's screen calls it only while it is the screen
-  showing (the pager composes the screens beside it too), and More to
-  watch's Live TV card doesn't: the list is asked again when a programme
-  ends, which is when that card changes.
+  Home the Live TV row calls it only while it is the focused row: the rows
+  beside it are composed too, and the one under it shows as the next row's
+  name and the top of its cards.
 - **Lifecycle inside a nav destination.** A `LifecycleEventEffect` in a
   NavHost destination follows its back stack entry, not the activity: its
   `ON_STOP` comes when another route covers the entry or Back pops it, as
@@ -187,14 +186,31 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   state (the TV show page's row puts the focused episode on top), remember
   each item's focus modifier and click lambda by its key. Built inline they
   are new on every move, and every visible card draws again.
-- **Pagers the D-pad pages.** A focus change asks every scrolling parent to
-  bring the focused item into view, and a pager answers even under a
-  `BringIntoViewSpec` that says not to scroll: mid-move it settles on a page
-  of its own choosing and cancels whoever was scrolling it. Home's rows
-  arrived without focus that way when ◀ or ▶ was pressed during the slide.
-  Put `stopBringIntoView()` on each page, move focus first and have the pager
-  follow it (`ArrangedHomeContent`'s `goal`), and test keys pressed partway
-  through a slide with the test clock stopped, as `HomeFocusTest` does.
+- **Rows the D-pad slides.** A focus change asks every scrolling parent to
+  bring the focused item into view, and a pager answered even under a
+  `BringIntoViewSpec` that said not to scroll: mid-move it settled on a
+  page of its own choosing, and Home's rows arrived without focus when ◀ or
+  ▶ was pressed during the slide. The TV's Home is now no pager: it moves
+  focus first and the rows slide after it (`ArrangedHomeContent`'s `goTo`),
+  with `stopBringIntoView()` above them. Test keys pressed partway through
+  a slide with the test clock stopped, as `HomeFocusTest` does. Four things
+  it taught:
+  - Only the focused row's cards take focus (`canFocus` in `rowCard`), so
+    ▲ or ▼ during a slide lands on the row arriving. Let the row that still
+    holds focus keep `canFocus` until focus has left it: a focused card
+    that may no longer take focus loses it at once, and the window's own
+    focus then went to the first card of the row asked for, scrolling that
+    row back to its start under the card that was asked for.
+  - Give each composed row a `key` and keep it first in the loop's body.
+    With a `continue` before it, a row was matched by place, not key, and
+    made again when the row above it went or the composed window moved on,
+    and its card lost focus.
+  - Keep a focus target between the rows and the screen (`focusGroup()` on
+    Home). Without one, the focus properties above Home (`TvScaffold`'s
+    `focusRestorer`) were read as the rows' own, and replaced the `onExit`
+    that stops a run of ◀ at a row's first card (`rowStart`).
+  - Back to the first row's first card scrolls that row to its start
+    (`requestScrollToItem`) as well as moving focus.
 - **Dependency verification.** Gradle checks every download against
   `gradle/verification-metadata.xml` (README, "Dependency verification").
   After changing a library, a plugin or the wrapper, run
