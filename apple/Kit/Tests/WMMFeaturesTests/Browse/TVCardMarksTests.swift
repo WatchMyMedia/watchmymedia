@@ -65,6 +65,9 @@ import WMMModel
 
     @Test func aShowFromAServerBelowLevel34HasNeither() {
         #expect(show(left: nil, of: 12) == TVCardMarks(), "no count sent: no badge, no bar")
+        var started = BrowseItem(kind: .show, id: 1, libraryID: 2, title: "Orbital Decay", episodeCount: 12)
+        started.progress = 0.5
+        #expect(TVCardMarks(started) == TVCardMarks(), "no bar from a show's own progress either")
         #expect(show(left: nil, of: 12, watched: true) == TVCardMarks(watched: true), "the tick, as before")
     }
 }

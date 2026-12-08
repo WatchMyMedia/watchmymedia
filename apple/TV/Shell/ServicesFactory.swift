@@ -32,9 +32,9 @@ import WMMPlayback
 /// `-fakesMissingBackdrops <n>` takes the backdrop from the nth card (3 by
 /// default) of each row of titles, leaving a poster drawn in code, and every
 /// picture from the card two after it.
-/// `-fakesHome pick` leaves nothing in progress, so the server's pick takes
-/// Home's large card; `-fakesHome long` gives the title in progress a long
-/// name; `-fakesHome loading` keeps Home loading.
+/// `-fakesHome pick` leaves nothing in progress, so Home opens on the first
+/// row there is; `-fakesHome long` gives the title in progress a long name;
+/// `-fakesHome loading` keeps Home loading.
 /// `-fakesRedesign` puts it at API level 34: the cast as people who open
 /// their titles, a card's counts, the library's totals and rating filter,
 /// and Remove from Continue watching (`-fakesServers` does too).

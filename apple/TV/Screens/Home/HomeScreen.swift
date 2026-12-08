@@ -3,25 +3,23 @@ import WMMFeatures
 import WMMModel
 import WMMUI
 
-/// Home: it opens on what the person was watching, one large card under the
-/// tab bar for the title they are most likely to go back to (the first in
-/// Continue watching), with how much is left and when it would end; with
-/// nothing in progress the server's pick takes the card (``HomeLead``). At
-/// launch focus starts on that card, so one press resumes. Under it, More to
-/// watch has a card from each row (``MoreToWatch``), so the first screen
-/// shows what else is here; ▼ from the large card goes there, ▼ again to the
-/// first row's screen. Then one row a screen: each is a row with the focused
-/// card's words above it and its picture behind them, Continue watching
-/// without the title on the card.
-/// ▼ pages to the next screen, ▲ back; Menu on a later screen returns to the
-/// first, and from there goes to the tab bar. The last screen has Edit rows
-/// and Back to the top. Select on the large card or a Continue watching
-/// card resumes it, on the server's pick or any other card opens its page,
-/// on an On now card watches the channel; Play/Pause plays, and a long
-/// press has the card's menu. The rows come in the person's order from API
-/// level 22, arranged in Settings › Home rows; below it Home's fixed rows
-/// are drawn the same way. File and stream detail is never on Home: it is a press
-/// away, on the title's page.
+/// Home: the person's rows, from the first screen. It opens on the first row
+/// (Continue watching when anything is in progress, else the first row
+/// there is) under the tab bar, with focus on its first card. One row has
+/// the focus at a time, and every focused row ends at the same height: above
+/// it, the focused card's words over its picture; under it, the next row's
+/// name and the top of its cards, so there is plainly more below, and what.
+/// ▼ brings that row up into the same place and ▲ the row before; from the
+/// first row ▲ is the tab bar, which scrolls away below it. After the last
+/// row comes the end: Edit rows, Back to the top and the totals. Menu from
+/// anywhere goes to the first row's first card, and from there is the
+/// system's (the tab bar, then out of the app). The rules for which row is
+/// where are ``TVHomeRows``'s. Select on a Continue watching card resumes
+/// it, on an On now card watches the channel, on any other card opens its
+/// page; Play/Pause plays, and a long press has the card's menu. The rows
+/// come in the person's order from API level 22, arranged in Settings › Home
+/// rows; below it Home's fixed rows are drawn the same way. File and stream
+/// detail is never on Home: it is a press away, on the title's page.
 struct HomeScreen: View {
     @Environment(AppServices.self) private var services
     @Environment(Navigator.self) private var navigator
@@ -37,21 +35,31 @@ private struct HomeView: View {
     @Environment(AppServices.self) private var services
     @Environment(Navigator.self) private var navigator
 
-    /// The screen on view and the screen asked to take focus. `body` reads
-    /// neither, so a focus move or a page turn doesn't draw every screen again.
-    @State private var paging = HomePaging()
+    /// Where focus is on Home, each row's focused card and the place asked
+    /// to take focus. `body` reads none of it, so a focus move doesn't draw
+    /// every row again.
+    @State private var stage = HomeStage()
     @State private var editingRows = false
-    /// The row screen a See all left for its library's tab, and the count of
-    /// Menu's returns to Home then (``Navigator/exitsToHome``): Menu back from
-    /// that grid brings focus back to the row's See all.
-    @State private var seeAllLeft: (page: HomePage, exits: Int)?
+    /// The row a See all left for its library's tab, and the count of Menu's
+    /// returns to Home then (``Navigator/exitsToHome``): Menu back from that
+    /// grid brings focus back to the row's See all.
+    @State private var seeAllLeft: (place: TVHomeRows.Place, exits: Int)?
     /// Home has put focus on its first card once: it opens there, and after
     /// that focus is where the person leaves it.
-    @State private var openedOnRow = false
+    @State private var opened = false
+    /// A row kept on Home after it emptied, while focus was in it, has let
+    /// focus go: Home is drawn again without it.
+    @State private var released = 0
 
     private var liveAvailable: Bool { services.liveTV.capabilities?.available == true }
 
+    /// Home's rows as they are, without one kept for its focus.
+    private var rowsNow: TVHomeRows? {
+        model.state.value.map { TVHomeRows(home: $0, liveTV: liveAvailable) }
+    }
+
     var body: some View {
+        let _ = released
         Group {
             switch model.state {
             case .loading:
@@ -59,11 +67,12 @@ private struct HomeView: View {
             case .failed(let message):
                 HomeProblem(message: message, retry: model.retry)
             case .loaded(let home):
-                let (lead, rows) = HomeLead.split(drawnRows(home), hero: home.hero)
-                if home.isEmpty || (lead == nil && rows.isEmpty) {
+                // `inRow` is read without being watched: a row that empties with focus in it stays until focus moves on.
+                let rows = TVHomeRows(home: home, liveTV: liveAvailable, keeping: stage.inRow)
+                if home.isEmpty || rows.isEmpty {
                     HomeNothingYet(model: model, liveAvailable: liveAvailable)
                 } else {
-                    screens(home, lead: lead, rows: rows)
+                    homeRows(home, rows: rows)
                 }
             }
         }
@@ -71,232 +80,338 @@ private struct HomeView: View {
         .onAppear(perform: backFromSeeAll)
         .onChange(of: navigator.exitsToHome) { backFromSeeAll() }
         .onChange(of: model.state.value != nil, initial: true) { _, loaded in openOnFirstCard(loaded) }
+        .onChange(of: rowsNow) { old, new in rowsChanged(from: old, to: new) }
         .publishesTopShelf(model.state.value)
         .messagePill($model.message)
         .noticeAlert($model.notice)
         .fullScreenCover(isPresented: $editingRows) { TVRowEditor(screen: .home, screenName: "Home") }
     }
 
-    /// The rows Home draws, one a screen: the person's arranged rows, or a
-    /// server's fixed rows below API level 22. The Live TV row only with Live TV.
-    private func drawnRows(_ home: HomeData) -> [ScreenRow] {
-        home.isArranged ? home.drawnRows(liveTV: liveAvailable) : home.fixedRows.filter { $0.style != .live || liveAvailable }
-    }
-
-    /// Once, when Home first has rows at launch: focus goes into the first
-    /// screen, onto the large card (or, with neither something in progress
-    /// nor the server's pick, the first row's first card). Not when Home is
-    /// reached later, from the tab bar or by Menu from another tab (focus is
-    /// then the system's, in the tab bar), and not over a page a link or a
-    /// switch has opened.
+    /// Once, when Home first has rows at launch: focus goes to the first
+    /// row's first card. Not when Home is reached later, from the tab bar or
+    /// by Menu from another tab (focus is then the system's, in the tab bar),
+    /// and not over a page a link or a switch has opened.
     private func openOnFirstCard(_ loaded: Bool) {
-        guard loaded, !openedOnRow else { return }
-        openedOnRow = true
-        guard navigator.tab == .home, navigator.path(for: .home).isEmpty, navigator.exitsToHome == 0 else { return }
+        guard loaded, !opened else { return }
+        opened = true
+        guard navigator.tab == .home, navigator.path(for: .home).isEmpty, navigator.exitsToHome == 0, let opening = rowsNow?.opening else { return }
         Task { @MainActor in
             await Task.yield()
-            paging.focus(.start)
+            stage.focus(opening, firstCard: false)
         }
-    }
-
-    // MARK: One row a screen
-
-    /// The paging screens: the large card, a screen per row, then the end screen.
-    private func screens(_ home: HomeData, lead: HomeLead?, rows: [ScreenRow]) -> some View {
-        HomePager(paging: paging) {
-            screenStack(home, lead: lead, rows: rows)
-        }
-    }
-
-    /// The screens, each identified by what it shows (``HomePage``), not its
-    /// place: a row appearing above another (Live TV once its capabilities
-    /// arrive, Continue watching after a first play) leaves the others' focused
-    /// cards and the screen on view where they were.
-    private func screenStack(_ home: HomeData, lead: HomeLead?, rows: [ScreenRow]) -> some View {
-        VStack(spacing: 0) {
-            if let lead {
-                HomeLeadScreen(lead: lead, rows: home.moreToWatchRows, liveDrawn: liveAvailable,
-                               nextName: rows.first?.screenName ?? HomeEndScreen.name, model: model)
-                    .modifier(ScreenFocus(page: .start, paging: paging))
-                    .id(HomePage.start)
-            }
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                rowScreen(row, index: index, rows: rows, first: lead == nil && index == 0, page: lead == nil && index == 0 ? .start : .row(row.id))
-            }
-            endScreen(home)
-                .id(HomePage.end)
-        }
-        .scrollTargetLayout()
     }
 
     /// Home shows again: after Menu from the grid a row's See all opened, its
-    /// screen comes back with focus in the row, which lands on See all (the
-    /// card it had). Choosing Home in the tab bar leaves focus there, as the
-    /// system does; either way the row is remembered once.
+    /// row comes back with focus, which lands on See all (the card it had).
+    /// Choosing Home in the tab bar leaves focus there, as the system does;
+    /// either way the row is remembered once.
     private func backFromSeeAll() {
         guard navigator.tab == .home, let left = seeAllLeft else { return }
         seeAllLeft = nil
         guard navigator.exitsToHome > left.exits else { return }
         Task { @MainActor in
             await Task.yield()
-            paging.page = left.page
-            paging.focus(left.page)
+            stage.focus(left.place, firstCard: false)
         }
     }
 
-    /// A row's screen, a view of its own: moving along
-    /// its row redraws that screen alone, not the others.
-    private func rowScreen(_ row: ScreenRow, index: Int, rows: [ScreenRow], first: Bool, page: HomePage) -> some View {
-        HomeRowScreen(
-            row: row, first: first,
-            counter: tvRowCounter(index: index, of: rows.count),
-            nextName: rows.indices.contains(index + 1) ? rows[index + 1].screenName : HomeEndScreen.name,
-            index: index,
-            model: model,
-            leaving: { seeAllLeft = (page, navigator.exitsToHome) }
-        )
-        .modifier(ScreenFocus(page: page, paging: paging))
-        .id(page)
+    /// The row focus is in has gone (its last card taken off Continue
+    /// watching, or hidden): the next row comes up into its place, focus on
+    /// its first card, while Home still draws the row focus leaves.
+    private func rowsChanged(from old: TVHomeRows?, to new: TVHomeRows?) {
+        guard let old, let new, let id = stage.inRow, old.row(id) != nil, new.row(id) == nil,
+              let place = new.replacement(forGone: id, before: old) else { return }
+        stage.focus(place, firstCard: true)
     }
 
-    /// The last screen: Edit rows, Back to the top and the totals.
-    private func endScreen(_ home: HomeData) -> some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Text(HomeEndScreen.title)
-                .font(.tv(.title2))
-                .foregroundStyle(Palette.text)
-                .accessibilityAddTraits(.isHeader)
-            Text(HomeEndScreen.message)
-                .font(.tv(.body))
-                .foregroundStyle(Palette.textSecondary)
-                .frame(maxWidth: 860, alignment: .leading)
-            HStack(spacing: 24) {
-                if model.canEditRows {
-                    TVEditRowsButton { editingRows = true }
+    // MARK: The rows
+
+    /// The focused card's picture behind everything, its words at the top,
+    /// and the rows scrolling under them.
+    private func homeRows(_ home: HomeData, rows: TVHomeRows) -> some View {
+        let layout = HomeRowsLayout(rows)
+        return ZStack(alignment: .topLeading) {
+            HomeBackdrop(rows: rows, stage: stage)
+            HomeWords(rows: rows, model: model, stage: stage)
+            HomeScroller(stage: stage, rows: rows, layout: layout) {
+                VStack(alignment: .leading, spacing: 0) {
+                    // The room above the first row, with the lockup beside the tab bar; both scroll away.
+                    TabBarAccessories()
+                        .frame(height: layout.firstTop, alignment: .top)
+                    // Each row by its id, not its place: a row appearing above
+                    // another (Live TV once its capabilities arrive, Continue
+                    // watching after a first play) leaves the others' cards as they were.
+                    ForEach(rows.rows, id: \.id) { row in
+                        HomeRowBlock(row: row, spokenPlace: rows.spokenPlace(of: row.id), model: model, stage: stage,
+                                     leaving: { seeAllLeft = (.row(row.id), navigator.exitsToHome) },
+                                     released: { released += 1 })
+                            .padding(.bottom, HomeRowsLayout.gap)
+                    }
+                    HomeEnd(home: home, model: model, stage: stage, opening: rows.opening) { editingRows = true }
                 }
-                Button(HomeEndScreen.backToTop) { paging.backToTop() }
-                    .buttonStyle(TVButtonStyle())
-                    .accessibilityIdentifier("homeBackToTop")
             }
-            .padding(.top, 16)
-            // Across the width, so Up and Down reach the buttons from anywhere on the row above.
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .focusSection()
-            Text(home.totalsLine())
-                .font(.tv(.caption2))
-                .foregroundStyle(Palette.muted)
-                .padding(.top, 16)
         }
-        .padding(.horizontal, TVLayout.gutter)
-        .padding(.top, 300)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .screen()
-        .modifier(ScreenFocus(page: .end, paging: paging))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("homeEnd")
+        .ignoresSafeArea()
     }
 }
 
-/// One of Home's screens, by what it shows: the first (the large card's, or
-/// with no card the first row's), a later row's, or the end.
-private enum HomePage: Hashable {
-    case start
-    case row(String)
-    case end
+/// Where Home's rows go on the 1920 × 1080 screen. A focused row's name is
+/// higher for posters, which are taller, and On now's 400 pt cards, than
+/// for 16:9 cards, so that every focused row ends at the same height and
+/// the next row's name and the top of its cards are always in one place,
+/// 32 pt under it. Each row is drawn that tall, so ▼ moves the rows up by
+/// the focused one's height and the next comes into its place.
+struct HomeRowsLayout: Equatable {
+    /// A focused row's foot.
+    static let rowFoot: CGFloat = 908
+    /// Between a row's foot and the next row's name.
+    static let gap: CGFloat = 32
+    /// The end's title when it has focus. Under the last row its line is in
+    /// the next row's place, `endLine` above the title.
+    static let endTitle: CGFloat = 300
+    static let endLine: CGFloat = 160
+
+    /// The words above the row: under the tab bar on the first row, higher on the others.
+    static func wordsTop(first: Bool) -> CGFloat { first ? 160 : 96 }
+
+    /// A focused row's name.
+    static func top(_ style: RowStyle) -> CGFloat {
+        switch style {
+        case .poster: 427
+        case .live: 526
+        case .wide, .episode, .continue: 573
+        }
+    }
+
+    /// A row's name, its cards and their words: all a row takes.
+    static func height(_ style: RowStyle) -> CGFloat { rowFoot - top(style) }
+
+    /// The room above the first row.
+    let firstTop: CGFloat
+    /// The scroll to each row with focus, by id, and to the end.
+    private let stops: [String: CGFloat]
+    private let tops: [String: CGFloat]
+    private let firstID: String?
+    private let endStop: CGFloat
+
+    init(_ rows: TVHomeRows) {
+        firstTop = rows.first.map { Self.top($0.style) } ?? 0
+        firstID = rows.first?.id
+        var y = firstTop
+        var stops: [String: CGFloat] = [:]
+        var tops: [String: CGFloat] = [:]
+        for row in rows.rows {
+            let top = Self.top(row.style)
+            stops[row.id] = y - top
+            tops[row.id] = top
+            y += Self.height(row.style) + Self.gap
+        }
+        self.stops = stops
+        self.tops = tops
+        endStop = y - (Self.endTitle - Self.endLine)
+    }
+
+    func stop(_ place: TVHomeRows.Place) -> CGFloat {
+        switch place {
+        case .row(let id): stops[id] ?? 0
+        case .end: endStop
+        }
+    }
+
+    /// Above this the rows are hidden, under the words. Nothing is on the
+    /// first row, which has only the tab bar above it.
+    func hidden(above place: TVHomeRows.Place) -> CGFloat {
+        switch place {
+        case .row(let id): id == firstID ? 0 : (tops[id] ?? 0) - 24
+        case .end: Self.endTitle - 40
+        }
+    }
+
+    /// The end's height: enough below its title for the scroll to reach it.
+    static var endHeight: CGFloat { 1080 - (endTitle - endLine) }
 }
 
-/// Which of Home's screens is on view and which is asked to take focus.
-/// It is kept apart from `HomeView`, whose body builds every screen: only
-/// the pager reads the page and only the screens read the request, so a
-/// focus move or a page turn draws those again and not all of Home.
+/// Where focus is on Home, each row's focused card, and the place asked to
+/// take focus. It is kept apart from `HomeView`, whose body builds every
+/// row: only the small views that draw them read these, so a focus move
+/// draws those again and not all of Home.
 ///
-/// While `HomeView` held both, its body ran again when focus first came in
-/// from the tab bar, and the first such run after Home loads updates every
-/// screen at once: that Down kept the main thread 225 ms, any later move
-/// 30 (tvOS 27.2 simulator, 2026-11-18; 135 of it this, the rest drawing
-/// the backdrops' glow). On CI's slower runner it passed the half second
-/// after which the focus engine repeats an arrow still held, and the
-/// remote's release waits behind the work, so one press went on from Play
-/// to the row below (`TVUITests/SeeAllTests.swift`).
+/// While `HomeView` held the focus of Home's screens, its body ran again
+/// when focus first came in from the tab bar, and the first such run after
+/// Home loads updates every screen at once: that Down kept the main thread
+/// 225 ms, any later move 30 (tvOS 27.2 simulator, 2026-11-18). On CI's
+/// slower runner it passed the half second after which the focus engine
+/// repeats an arrow still held, and the remote's release waits behind the
+/// work, so one press went on from Play to the row below
+/// (`TVUITests/SeeAllTests.swift`).
 @MainActor @Observable
-private final class HomePaging {
-    /// A screen asked to take focus; `serial` makes asking for the same screen again a new value.
+private final class HomeStage {
+    /// A place asked to take focus; `serial` makes asking for the same place again a new value.
     struct FocusRequest: Equatable {
-        var page: HomePage
+        var place: TVHomeRows.Place
+        /// Onto its row's first card, the row scrolled back to its start.
+        var firstCard: Bool
         var serial: Int
     }
 
-    /// The screen on view: one per row, then the end screen.
-    var page: HomePage?
-    /// The screen focus is in, or was in last: Menu goes back to the first
-    /// screen from any other, and from the first is the system's (the tab
-    /// bar). Kept apart from `page`, which follows the scroll and passes the
-    /// screens between on the way back to the top.
-    private(set) var focusedPage: HomePage?
-    /// The screen asked to take focus: Back to the top, Menu, and Menu back from a See all.
+    /// Where focus is, or was last: the row on view, its words and picture.
+    private(set) var place: TVHomeRows.Place?
+    /// Each row's focused card (``BrowseItem/cardID``, ``EpisodeCard/cardKey``,
+    /// ``ContinueItem/cardKey``), or on Live TV's row its channel's id or
+    /// ``TVLiveHomeRow/guideKey``. None yet is the first.
+    private(set) var cards: [String: String] = [:]
+    /// The rows whose focused card is a later one than the first: Menu from there goes to the first.
+    private(set) var along: Set<String> = []
     private(set) var focusWanted: FocusRequest?
+    /// Counts the times focus asked for has arrived, for the scroll to put
+    /// its row in place then: tvOS scrolls the card focus lands on just into
+    /// view, which left a row asked for from far off (Menu back from a See
+    /// all's grid) low on the screen.
+    private(set) var arrivals = 0
+    /// The request still to arrive.
+    @ObservationIgnored private var awaited: Int?
+    /// The row focus is in, which `HomeView` keeps drawing if it empties.
+    /// Not watched: reading it must not draw Home again at each move.
+    @ObservationIgnored private(set) var inRow: String?
 
-    /// Focus moving into another screen pages to it.
-    func focusEntered(_ focused: HomePage) {
-        focusedPage = focused
-        guard focused != page ?? .start else { return }
-        withAnimation(.easeInOut(duration: 0.3)) { page = focused }
+    /// Focus came into a row, or the end.
+    func entered(_ place: TVHomeRows.Place) {
+        if case .row(let id) = place { inRow = id } else { inRow = nil }
+        if self.place != place { self.place = place }
+        if let awaited, focusWanted?.serial == awaited, focusWanted?.place == place {
+            self.awaited = nil
+            arrivals += 1
+        }
     }
 
-    /// Moves focus into a screen.
-    func focus(_ screen: HomePage) {
-        focusWanted = FocusRequest(page: screen, serial: (focusWanted?.serial ?? 0) + 1)
+    /// Focus left a row Home kept for it after it emptied.
+    func left(_ row: String) {
+        if inRow == row { inRow = nil }
     }
 
-    func backToTop() {
-        focusedPage = .start
-        withAnimation(.easeInOut(duration: 0.3)) { page = .start }
-        focus(.start)
+    /// The card focused in a row.
+    func card(_ key: String?, first: Bool, in row: String) {
+        if cards[row] != key { cards[row] = key }
+        if first == along.contains(row) {
+            if first { along.remove(row) } else { along.insert(row) }
+        }
+    }
+
+    /// Moves focus into a place: Menu, Back to the top, a row that went,
+    /// Menu back from a See all. The place is entered once focus is there,
+    /// as for a move with the remote: a row that went is drawn until then.
+    func focus(_ place: TVHomeRows.Place, firstCard: Bool) {
+        if firstCard, case .row(let id) = place { along.remove(id) }
+        let serial = (focusWanted?.serial ?? 0) + 1
+        awaited = serial
+        focusWanted = FocusRequest(place: place, firstCard: firstCard, serial: serial)
+    }
+
+    /// Home was scrolled to its top by the system: focus went to the tab
+    /// bar (or another tab), and the first row is on view.
+    func scrolledToTop(_ opening: TVHomeRows.Place) {
+        if place != nil, place != opening { place = opening }
     }
 }
 
-/// The paging scroll view around Home's screens. The screens are built by
-/// `HomeView` and handed over as a value, so a page turn runs this body and
-/// leaves them as they were.
-private struct HomePager<Screens: View>: View {
-    @Bindable var paging: HomePaging
-    let screens: Screens
+/// The vertical scroll view around Home's rows. It scrolls to the place focus
+/// is in and hides the rows above it under the words. The rows are built by
+/// `HomeView` and handed over as a value, so a move between rows runs this
+/// body and leaves them as they were.
+private struct HomeScroller<Content: View>: View {
+    let stage: HomeStage
+    let rows: TVHomeRows
+    let layout: HomeRowsLayout
+    let content: Content
+    @State private var position = ScrollPosition(y: 0)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(paging: HomePaging, @ViewBuilder screens: () -> Screens) {
-        self.paging = paging
-        self.screens = screens()
+    init(stage: HomeStage, rows: TVHomeRows, layout: HomeRowsLayout, @ViewBuilder content: () -> Content) {
+        self.stage = stage
+        self.rows = rows
+        self.layout = layout
+        self.content = content()
     }
 
     var body: some View {
-        let atTop = (paging.focusedPage ?? .start) == .start
+        let place = stage.place ?? rows.opening ?? .end
         ScrollView(.vertical) {
-            screens
+            content
         }
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $paging.page)
+        .scrollPosition($position)
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
-        .ignoresSafeArea()
-        // Menu on a row screen goes back to the first screen; from there it is the system's.
-        .onExitCommand(perform: atTop ? nil : { paging.backToTop() })
+        .mask(alignment: .top) {
+            HiddenAbove(top: layout.hidden(above: place))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: layout.hidden(above: place))
+        }
+        .onChange(of: place) { _, place in scroll(to: place, animated: true) }
+        .onChange(of: stage.arrivals) { scroll(to: stage.place ?? rows.opening ?? .end, animated: true) }
+        // A row came or went above: the focused one stays where it is.
+        .onChange(of: layout) { scroll(to: place, animated: false) }
+        .onScrollGeometryChange(for: Bool.self, of: { geometry in geometry.contentOffset.y + geometry.contentInsets.top < 1 }, action: { _, atTop in
+            if atTop, let opening = rows.opening { stage.scrolledToTop(opening) }
+        })
+        // Menu goes to the first row's first card; from there it is the system's.
+        .onExitCommand(perform: menuIsTheSystems(place) ? nil : { backToFirstCard() })
+    }
+
+    private func scroll(to place: TVHomeRows.Place, animated: Bool) {
+        let y = layout.stop(place)
+        if animated, !reduceMotion {
+            withAnimation(.easeInOut(duration: 0.3)) { position.scrollTo(y: y) }
+        } else {
+            position.scrollTo(y: y)
+        }
+    }
+
+    private func menuIsTheSystems(_ place: TVHomeRows.Place) -> Bool {
+        var atFirstCard = false
+        if case .row(let id) = place { atFirstCard = !stage.along.contains(id) }
+        return rows.back(from: place, atFirstCard: atFirstCard) == .system
+    }
+
+    private func backToFirstCard() {
+        guard let opening = rows.opening else { return }
+        stage.focus(opening, firstCard: true)
     }
 }
 
-/// One of Home's screens holding focus, with a focus state of its own: it
-/// says when focus comes into the screen, and moves focus into it when asked.
-private struct ScreenFocus: ViewModifier {
-    let page: HomePage
-    let paging: HomePaging
+/// What hides the rows above the focused one: nothing above `top`, fading in over 24 pt.
+private struct HiddenAbove: View {
+    let top: CGFloat
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: max(0, top - 24))
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                .frame(height: top > 0 ? 24 : 0)
+            Color.black
+        }
+    }
+}
+
+/// A row, or the end, with a focus state of its own: it says when focus
+/// comes in or leaves, and moves focus in when asked, first to the row's
+/// first card where asked.
+private struct PlaceFocus: ViewModifier {
+    let place: TVHomeRows.Place
+    let stage: HomeStage
+    var restart: Binding<Int>?
+    var left: () -> Void = {}
     @FocusState private var holdsFocus: Bool
 
     func body(content: Content) -> some View {
         content
             .focused($holdsFocus)
             .onChange(of: holdsFocus) { _, holds in
-                if holds { paging.focusEntered(page) }
+                if holds { stage.entered(place) } else { left() }
             }
-            .onChange(of: paging.focusWanted) { _, wanted in
-                if wanted?.page == page { holdsFocus = true }
+            .onChange(of: stage.focusWanted) { _, wanted in
+                guard let wanted, wanted.place == place else { return }
+                if wanted.firstCard { restart?.wrappedValue += 1 }
+                holdsFocus = true
             }
     }
 }
@@ -315,7 +430,7 @@ private extension TVRowActions {
             setWatched: { await model.setWatched($0, $1) },
             removeFromContinue: model.canRemoveFromContinueWatching ? { await model.removeFromContinueWatching($0) } : nil,
             otherServers: { row in
-                // Every Home row is a screen of its own here, so each row filled from the servers ends this way.
+                // Home draws every row whole, so each row filled from the servers ends this way.
                 guard model.isMerged(row) else { return TVRowServers() }
                 let failed: [(server: CardServer, line: String, retry: () -> Void)] = model.unanswered.map { failed in
                     let server = failed.server
@@ -335,358 +450,259 @@ private extension TVRowActions {
     }
 }
 
-/// A row's screen: the focused card's picture behind the screen, its words
-/// above the row, then the row and the next row's name.
-/// It holds its row's focused card itself, so moving
-/// along the row redraws this screen and not every screen on Home; the card
-/// actions are made here, from the model, for the same reason.
-private struct HomeRowScreen: View {
+/// One of Home's rows, a view of its own: it holds its focused card, so
+/// moving along the row redraws this row alone, and says which it is to the
+/// words and the picture. The card actions are made here, from the model,
+/// for the same reason. It is as tall as the layout gives its kind of row.
+private struct HomeRowBlock: View {
     let row: ScreenRow
-    /// The first screen, under the tab bar.
-    let first: Bool
-    let counter: String
-    let nextName: String
-    let index: Int
+    /// "Row 2 of 7", said with the row's name.
+    let spokenPlace: String?
     let model: HomeModel
+    let stage: HomeStage
     /// The row's See all is leaving Home for its library's tab.
     let leaving: () -> Void
-    /// The focused card's key (``BrowseItem/cardID``, ``EpisodeCard/cardKey``, ``ContinueItem/cardKey``).
+    /// Focus has left this row after it emptied: Home can let it go.
+    let released: () -> Void
     @State private var focusedCard: String?
     /// The Live TV row's focused channel, or ``TVLiveHomeRow/guideKey``.
     @State private var focusedChannel: String?
+    /// Bumped to send focus back to the first card.
+    @State private var restart = 0
     @Environment(AppServices.self) private var services
     @Environment(\.imageLoader) private var imageLoader
 
     var body: some View {
-        let backdrop = picture()
-        let focusWords = words()
-        ZStack(alignment: .topLeading) {
-            if let backdrop { ScreenBackdrop(url: backdrop.pictureURL ?? url(backdrop.picturePath, .w1280, on: backdrop.server), seed: backdrop.seed) }
-            VStack(alignment: .leading, spacing: 0) {
-                if let focusWords {
-                    TVFocusPanel(words: focusWords)
-                        .padding(.horizontal, TVLayout.gutter)
-                        .padding(.top, first ? 212 : 96)
-                        .accessibilityIdentifier("homeFocusPanel-\(row.id)")
+        TVArrangedRow(row: row, actions: TVRowActions(model, leaving: leaving), home: true, place: spokenPlace,
+                      focusedCard: $focusedCard, focusedChannel: $focusedChannel, restart: restart)
+            // Its own height: a horizontal scroll view would take all the height there is.
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: HomeRowsLayout.height(row.style), alignment: .top)
+            // Across the screen, so ▲ and ▼ reach the row from any card of the row above or below.
+            .focusSection()
+            .modifier(PlaceFocus(place: .row(row.id), stage: stage, restart: $restart, left: leftFocus))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("homeRow-\(row.id)")
+            .onChange(of: focusedCard) { report() }
+            .onChange(of: focusedChannel) { report() }
+            // The cards either side are fetched ahead, so ◀ ▶ does not flash the placeholder.
+            .task(id: focusedCard) {
+                for neighbour in RowPanel.neighbours(for: row, card: focusedCard) {
+                    await Artwork.prefetch(neighbour.pictureURL ?? services.library.imageURL(neighbour.picturePath, size: .w1280, on: neighbour.server),
+                                           maxPixel: 1920, loader: imageLoader)
                 }
-                Spacer(minLength: 24)
-                TVArrangedRow(row: row, actions: TVRowActions(model, leaving: leaving), counter: counter, focusedCard: $focusedCard, focusedChannel: $focusedChannel)
-                    // Its own height: a horizontal scroll view would take all the screen left over the words.
-                    .fixedSize(horizontal: false, vertical: true)
-                NextRowLine(name: nextName, identifier: "homeNextRow-\(index)")
             }
-            .padding(.bottom, TVLayout.safeBottom)
-            if first { TabBarAccessories() }
+    }
+
+    private func report() {
+        guard row.style == .live else {
+            stage.card(focusedCard, first: row.isFirstCard(focusedCard), in: row.id)
+            return
         }
-        .screen()
-        // The cards either side are fetched ahead, so ◀ ▶ does not flash the placeholder.
-        .task(id: focusedCard) {
-            for neighbour in RowPanel.neighbours(for: row, card: focusedCard) {
-                await Artwork.prefetch(neighbour.pictureURL ?? url(neighbour.picturePath, .w1280, on: neighbour.server), maxPixel: 1920, loader: imageLoader)
-            }
+        let first = focusedChannel == nil || focusedChannel == services.liveTV.channels.first(where: \.available)?.id
+        stage.card(focusedChannel, first: first, in: row.id)
+    }
+
+    /// A row Home kept after it emptied, while focus was in it, goes once focus has moved on.
+    private func leftFocus() {
+        guard row.isEmpty else { return }
+        stage.left(row.id)
+        released()
+    }
+}
+
+/// The focused card's words, over the rows at the top left: under the tab
+/// bar on the first row, higher on the others, and cut to the room above
+/// the focused row.
+private struct HomeWords: View {
+    let rows: TVHomeRows
+    let model: HomeModel
+    let stage: HomeStage
+    @Environment(AppServices.self) private var services
+
+    var body: some View {
+        if case .row(let id) = stage.place ?? rows.opening ?? .end, let row = rows.row(id), let words = words(for: row) {
+            let top = HomeRowsLayout.wordsTop(first: rows.isFirst(id))
+            HomeWordsPanel(words: words, about: rows.wordsHaveAbout(id))
+                .frame(maxHeight: HomeRowsLayout.top(row.style) - 24 - top, alignment: .topLeading)
+                .padding(.leading, TVLayout.gutter)
+                .padding(.top, top)
+                .accessibilityIdentifier("homeWords")
         }
     }
 
-    private func url(_ path: String?, _ size: ImageSize, on server: String? = nil) -> URL? {
-        services.library.imageURL(path, size: size, on: server)
-    }
-
-    /// The focused channel on the Live TV row, the first with nothing focused yet; nil on Guide.
-    private func liveChannel() -> LiveChannel? {
-        guard focusedChannel != TVLiveHomeRow.guideKey else { return nil }
-        let channels = services.liveTV.channels.filter(\.available)
-        return channels.first(where: { $0.id == focusedChannel }) ?? channels.first
-    }
-
-    /// The picture behind the screen: the focused card's, or its programme's on the Live TV row.
-    private func picture() -> RowPanel? {
-        guard row.style == .live else { return RowPanel.panel(for: row, card: focusedCard) }
-        if focusedChannel == TVLiveHomeRow.guideKey { return nil }
-        return liveChannel().map { RowPanel(channel: $0, now: .now) }
-    }
-
-    /// The words above the row for the focused card; on the Live TV row, the focused channel's programme.
-    private func words() -> TVFocusWords? {
+    /// The focused card's words; on the Live TV row, the focused channel's programme.
+    private func words(for row: ScreenRow) -> TVFocusWords? {
+        let key = stage.cards[row.id]
         guard row.style == .live else {
             // A card from another server says so in its facts: "On Cabin", "from Cabin".
-            var words = TVFocusWords.words(for: row, card: focusedCard)
-            if let line = model.whereLine(row: row, card: focusedCard) { words?.facts.append(line) }
+            var words = TVFocusWords.words(for: row, card: key)
+            if let line = model.whereLine(row: row, card: key) { words?.facts.append(line) }
             return words
         }
-        if focusedChannel == TVLiveHomeRow.guideKey { return .fullGuide }
-        return liveChannel().map { TVFocusWords(channel: $0, now: .now) }
+        if key == TVLiveHomeRow.guideKey { return .fullGuide }
+        return services.homeChannel(key).map { TVFocusWords(channel: $0, now: .now) }
     }
 }
 
-/// Home's first screen: one large card for what the person was watching (or
-/// the server's pick), its words beside it, More to watch under them, and
-/// the next row's name at the foot. Up from the card is the tab bar, Down
-/// More to watch; Up from there is the card, Down the first row's screen.
-/// The card and its words stay as they are while focus moves along More to
-/// watch: each of its cards says what it is itself. Focus starts on the card
-/// at launch.
-private struct HomeLeadScreen: View {
-    let lead: HomeLead
-    /// Every row Home has (``HomeData/moreToWatchRows``), for More to watch.
-    let rows: [ScreenRow]
-    /// Home draws Live TV's row, so More to watch has its card.
-    let liveDrawn: Bool
-    let nextName: String
-    let model: HomeModel
-    @Environment(AppServices.self) private var services
-    /// More to watch as it was, so its cards stay put while Home's rows do
-    /// and a row that fills in later joins at the end.
-    @State private var strip: MoreToWatch.Strip?
-
-    /// A 16:9 card, small enough that More to watch fits under it.
-    static let cardWidth: CGFloat = 720
-    static let cardHeight: CGFloat = 405
-    /// Below the tab bar, with room for the card to grow when focused.
-    static let top: CGFloat = 160
-
-    var body: some View {
-        let words = TVFocusWords(lead: lead)
-        let cards = moreToWatch
-        ZStack(alignment: .topLeading) {
-            LeadBackdrop(url: url(.w780), seed: lead.seed)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: TVLayout.gutter) {
-                    card(words)
-                    // Two lines about it beside the card; they give way first, then a long title shrinks.
-                    ViewThatFits(in: .vertical) {
-                        LeadWords(words: words, whereLine: whereLine, overviewLines: 2)
-                        LeadWords(words: words, whereLine: whereLine, overviewLines: 0)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: Self.cardHeight, alignment: .topLeading)
-                }
-                .padding(.horizontal, TVLayout.gutter)
-                // Across the screen, so Up from any card in More to watch reaches the large card.
-                .focusSection()
-                .padding(.top, Self.top)
-                Spacer(minLength: 0)
-                if !cards.isEmpty {
-                    MoreToWatchStrip(cards: cards, model: model)
-                        // Its own height: a horizontal scroll view would take all the screen left over.
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                NextRowLine(name: nextName, identifier: "homeNextRow-lead")
-            }
-            .padding(.bottom, TVLayout.safeBottom)
-            TabBarAccessories()
-        }
-        .screen()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("homeLead")
-        .onChange(of: MoreToWatch.Strip(rows: rows, cards: cards), initial: true) { _, now in strip = now }
-    }
-
-    /// One card from each row, built from the rows Home has and the first
-    /// channel Live TV's row shows (read here, so a channel's update redraws
-    /// this screen alone).
-    private var moreToWatch: [MoreToWatchCard] {
-        let live = services.liveTV
-        return MoreToWatch.cards(lead: lead, rows: rows, live: liveDrawn ? live.channels.first(where: \.available) : nil,
-                                 liveTitle: liveRowTitle(live.capabilities), before: strip)
-    }
-
-    private func url(_ size: ImageSize) -> URL? {
-        services.library.imageURL(lead.picturePath, size: size, on: lead.server)
-    }
-
-    /// "On Cabin" or "from Cabin" for a title in progress on another server.
-    private var whereLine: String? {
-        if case .resume(let item) = lead { return model.whereLine(item) }
-        return nil
-    }
-
-    @ViewBuilder private func card(_ words: TVFocusWords) -> some View {
-        let label = LeadCard(url: url(.w1280), seed: lead.seed, title: words.title, progress: lead.progress)
-        switch lead {
-        case .resume(let item):
-            Button { model.resume(item) } label: { label }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(words.accessibilityLabel)
-                .accessibilityHint(item.playHint)
-                .accessibilityIdentifier("homeLeadCard")
-                .playPauseCard(.card(item)) { model.resume(item) }
-                // Play first for the next episode, Resume for one partway through.
-                .contextMenu { TVContinueMenu(item: item, actions: TVRowActions(model)) }
-        case .pick(let hero):
-            let play = hero.playRequest(episodes: model.state.value?.allEpisodes ?? [])
-            Button { model.openHero() } label: { label }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(words.accessibilityLabel)
-                .accessibilityIdentifier("homeLeadCard")
-                .playPauseCard(play.map(CardPlayPause.play) ?? .select) { model.openHero() }
-                .contextMenu {
-                    if play != nil {
-                        Button { model.playHero() } label: { Label("Play", systemImage: Symbol.play.name) }
-                    }
-                    if hero.pageRoute != nil {
-                        Button { model.openHero() } label: { Label(hero.pageLabel, systemImage: Symbol.info.name) }
-                    }
-                }
-        }
-    }
-}
-
-/// More to watch: a card from each of Home's rows, with its row's name on
-/// it, under the large card. Each card is its row's card and does what it
-/// does there: Continue watching resumes, On now watches the channel, the
-/// rest open their page; Play/Pause and a long press as in the row. It holds
-/// its own focus (``ShelfRow``), so moving along it redraws the strip alone,
-/// and coming back into it lands on the card it left.
-private struct MoreToWatchStrip: View {
-    let cards: [MoreToWatchCard]
-    let model: HomeModel
-    @Environment(AppServices.self) private var services
-    @Environment(Navigator.self) private var navigator
-
-    var body: some View {
-        let row = TVRowCards(actions: TVRowActions(model), library: services.library)
-        ShelfRow(title: MoreToWatch.heading, items: cards) { card in
-            let line = model.line(of: card)
-            strip(card, line: line, row)
-                .accessibilityLabel(card.accessibilityLabel(line: line))
-                .accessibilityIdentifier("homeMore-\(card.rowID)")
-        }
-    }
-
-    /// The card, with its line: what it is, and for a title on another server the words its row's card has.
-    @ViewBuilder private func strip(_ card: MoreToWatchCard, line: String, _ row: TVRowCards) -> some View {
-        let tag = CardTag(text: card.label, live: card.live)
-        switch card.title {
-        case .continuing(let item):
-            row.continueCard(item, tag: tag, line: line)
-        case .item(let item):
-            row.wideCard(item, tag: tag, line: line)
-        case .episode(let episode):
-            row.episodeCard(episode, tag: tag, line: line)
-        case .channel(let channel):
-            Button { navigator.playLive(.init(channel: channel)) } label: {
-                TimelineView(.periodic(from: .now, by: 30)) { context in
-                    TVLiveOnNowCard(channel: channel, now: context.date, width: TVCardWidth.wide, tag: tag, tagLine: model.line(of: card, now: context.date))
-                }
-            }
-            .buttonStyle(TVLiveCardButtonStyle())
-            .playPauseCard(.card(channel)) { navigator.playLive(.init(channel: channel)) }
-        }
-    }
-}
-
-/// The large card's picture, how far along in gold across its foot, and the
-/// system's lift when focused, a little less than a small card's so it stays
-/// clear of the words beside it.
-private struct LeadCard: View {
-    let url: URL?
-    let seed: String
-    let title: String
-    let progress: Double?
-    @Environment(\.isFocused) private var focused
-    @Environment(\.displayScale) private var scale
-
-    var body: some View {
-        let width = HomeLeadScreen.cardWidth, height = HomeLeadScreen.cardHeight
-        Artwork(url: url, seed: seed, maxPixel: cardPixels(width: width, height: height, scale: scale, lift: 1.05))
-            .frame(width: width, height: height)
-            .overlay { if url == nil { PlaceholderTitle(title: title) } }
-            .overlay(alignment: .bottom) {
-                if let progress, progress > 0 {
-                    TVProgressBar(progress: progress, height: 10).padding(.horizontal, 48).padding(.bottom, 30)
-                }
-            }
-            .overlay { FocusSheen(focused: focused) }
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            .focusLift(focused, scale: 1.05)
-            .accessibilityHidden(true)
-    }
-}
-
-/// Beside the large card: why it is there ("Continue watching", "New
-/// episode · aired yesterday") in gold, the title, the episode, how long is
-/// left in gold and when it would end, the rating, and two lines about it.
-/// Not focusable, and nothing that looks like a control.
-private struct LeadWords: View {
+/// The focused card's words: its kicker, the title, the episode, its facts
+/// (time left in gold, when it ends, the rating), two lines about it and
+/// what is next on a channel. A title too long for its line takes two a
+/// size smaller, with one line about it. They change at once with the
+/// focus. VoiceOver reads them as one element. No key legend: Select,
+/// Play/Pause and the long press are the system's, and the card shows where
+/// Select goes.
+private struct HomeWordsPanel: View {
     let words: TVFocusWords
-    let whereLine: String?
-    /// Lines about it: two, or none where a long title needs the room.
-    var overviewLines = 2
+    /// A line about the title: not over a row of posters first under the tab bar.
+    let about: Bool
+    private static let width: CGFloat = 1100
 
     var body: some View {
-        let parts = words.facts + [whereLine].compactMap { $0 }
+        ViewThatFits(in: .horizontal) {
+            panel(aboutLines: 2) {
+                Text(words.title).font(.tv(.title1)).tracking(-1.5).lineLimit(1)
+            }
+            panel(aboutLines: 1) {
+                Text(words.title).font(.tv(.title2)).lineLimit(2).frame(maxWidth: 1000, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: Self.width, alignment: .topLeading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(shown.accessibilityLabel)
+    }
+
+    /// The words as drawn: without the line about the title where it isn't shown.
+    private var shown: TVFocusWords {
+        var shown = words
+        if !about { shown.overview = "" }
+        return shown
+    }
+
+    private func panel(aboutLines: Int, @ViewBuilder title: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let kicker = words.kicker { TVKicker(text: kicker) }
-            // A title that doesn't fit a line takes two, a size smaller, rather than losing its end.
-            ViewThatFits(in: .horizontal) {
-                Text(words.title).font(.tv(.title2)).lineLimit(1)
-                Text(words.title).font(.tv(.title3)).lineLimit(2).minimumScaleFactor(0.8)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let kicker = words.kicker {
+                TVKicker(text: kicker, color: words.live ? Palette.text : Palette.gold, live: words.live)
+                    .frame(maxWidth: Self.width, alignment: .leading)
             }
-            .foregroundStyle(Palette.text)
+            title().foregroundStyle(Palette.text)
             if let subtitle = words.subtitle {
-                Text(subtitle).font(.tv(.headline)).foregroundStyle(Palette.textSecondary).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(subtitle).font(.tv(.headline)).foregroundStyle(Palette.textSecondary).lineLimit(1)
+                    .frame(maxWidth: Self.width, alignment: .leading)
             }
-            // The rating goes first when the line doesn't fit, then the facts after the lead.
-            ViewThatFits(in: .horizontal) {
-                FactsLine(lead: words.lead, parts: parts, rating: words.rating)
-                FactsLine(lead: words.lead, parts: parts)
-                FactsLine(lead: words.lead, parts: Array(parts.prefix(1)))
+            if words.lead != nil || !words.facts.isEmpty || words.rating != nil || !words.after.isEmpty {
+                FactsLine(lead: words.lead, parts: words.facts, rating: words.rating, after: words.after)
+                    .frame(maxWidth: Self.width, alignment: .leading)
+                    .padding(.top, 8)
             }
-            .padding(.top, 4)
-            if overviewLines > 0 && !words.overview.isEmpty {
+            if about, !words.overview.isEmpty {
                 Text(words.overview)
                     .font(.tv(.body))
                     .foregroundStyle(Palette.textSecondary)
-                    .lineLimit(overviewLines)
-                    .padding(.top, 8)
+                    .lineLimit(aboutLines)
+                    .frame(maxWidth: 860, alignment: .leading)
+                    .padding(.top, 6)
+                    // The first to give way when the row below needs the room.
+                    .layoutPriority(-1)
+            }
+            if let next = words.next {
+                Text(next).font(.tv(.caption1)).foregroundStyle(Palette.muted).lineLimit(1)
+                    .frame(maxWidth: Self.width, alignment: .leading)
             }
         }
-        .accessibilityHidden(true)
     }
 }
 
-/// Behind the large card: its picture, blurred and darkened, so the screen
-/// takes its colour while the card stays the one picture to look at, faded
-/// to the ground by the middle of the screen so More to watch sits on plain
-/// ground. Small to decode and blurred on the GPU.
-private struct LeadBackdrop: View {
-    let url: URL?
-    let seed: String
+/// The focused card's picture behind the whole screen, or its programme's
+/// on the Live TV row; nothing behind the end.
+private struct HomeBackdrop: View {
+    let rows: TVHomeRows
+    let stage: HomeStage
+    @Environment(AppServices.self) private var services
 
     var body: some View {
-        CrossfadeArtwork(url: url, seed: seed, maxPixel: 780)
-            .frame(width: 1920, height: 1080)
-            .blur(radius: 70, opaque: true)
-            .overlay(Palette.ground.opacity(0.7))
-            .overlay(LinearGradient(stops: [.init(color: Palette.ground.opacity(0), location: 0.3), .init(color: Palette.ground.opacity(0.88), location: 0.5), .init(color: Palette.ground, location: 0.6)], startPoint: .top, endPoint: .bottom))
-            .clipped()
-            .accessibilityHidden(true)
-    }
-}
-
-/// The next row's name at the foot of the screen, with a chevron: where ▼ goes.
-private struct NextRowLine: View {
-    let name: String
-    let identifier: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "chevron.down").font(.tv(.caption2, .semibold))
-            Text(name).lineLimit(1)
+        if case .row(let id) = stage.place ?? rows.opening ?? .end, let row = rows.row(id), let picture = picture(for: row) {
+            ScreenBackdrop(url: picture.pictureURL ?? services.library.imageURL(picture.picturePath, size: .w1280, on: picture.server), seed: picture.seed)
         }
-        .font(.tv(.caption1))
-        .foregroundStyle(Palette.muted)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    }
+
+    private func picture(for row: ScreenRow) -> RowPanel? {
+        let key = stage.cards[row.id]
+        guard row.style == .live else { return RowPanel.panel(for: row, card: key) }
+        if key == TVLiveHomeRow.guideKey { return nil }
+        return services.homeChannel(key).map { RowPanel(channel: $0, now: .now) }
+    }
+}
+
+private extension AppServices {
+    /// The Live TV row's focused channel, the first with nothing focused yet; nil on Guide.
+    @MainActor func homeChannel(_ key: String?) -> LiveChannel? {
+        guard key != TVLiveHomeRow.guideKey else { return nil }
+        let channels = liveTV.channels.filter(\.available)
+        return channels.first { $0.id == key } ?? channels.first
+    }
+}
+
+/// After the last row: its line, "That's everything on Home" and the
+/// buttons that follow, in the next row's place; with focus, the end: the
+/// title, Edit rows and Back to the top, and the totals. The buttons are
+/// below the screen until then, in the scroll, where ▼ from the last row
+/// finds them.
+private struct HomeEnd: View {
+    let home: HomeData
+    let model: HomeModel
+    let stage: HomeStage
+    let opening: TVHomeRows.Place?
+    let editRows: () -> Void
+
+    var body: some View {
+        let focused = stage.place == .end
+        ZStack(alignment: .topLeading) {
+            RowHeading(title: HomeEndScreen.title, detail: HomeEndScreen.buttonsLine(canEditRows: model.canEditRows))
+                .opacity(focused ? 0 : 1)
+                .accessibilityHidden(focused)
+            VStack(alignment: .leading, spacing: 24) {
+                Text(HomeEndScreen.title)
+                    .font(.tv(.title2))
+                    .foregroundStyle(Palette.text)
+                    .accessibilityAddTraits(.isHeader)
+                Text(HomeEndScreen.message)
+                    .font(.tv(.body))
+                    .foregroundStyle(Palette.textSecondary)
+                    .frame(maxWidth: 860, alignment: .leading)
+                HStack(spacing: 24) {
+                    if model.canEditRows {
+                        TVEditRowsButton(action: editRows)
+                    }
+                    Button(HomeEndScreen.backToTop) {
+                        if let opening { stage.focus(opening, firstCard: true) }
+                    }
+                    .buttonStyle(TVButtonStyle())
+                    .accessibilityIdentifier("homeBackToTop")
+                }
+                .padding(.top, 16)
+                // Across the width, so Up and Down reach the buttons from anywhere on the row above.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
+                Text(home.totalsLine())
+                    .font(.tv(.caption2))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.top, 16)
+            }
+            .padding(.top, HomeRowsLayout.endLine)
+        }
         .padding(.horizontal, TVLayout.gutter)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(nextRowLabel(name))
-        .accessibilityIdentifier(identifier)
+        .frame(maxWidth: .infinity, minHeight: HomeRowsLayout.endHeight, alignment: .topLeading)
+        .focusSection()
+        .modifier(PlaceFocus(place: .end, stage: stage))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("homeEnd")
     }
 }
 
 /// The focused card's picture behind the whole screen, darkened at the left
-/// for the words and at the foot for the row.
+/// for the words and at the foot for the rows.
 private struct ScreenBackdrop: View {
     let url: URL?
     let seed: String
@@ -722,102 +738,42 @@ private struct BackdropGlow: View {
     }
 }
 
-private extension View {
-    /// One of Home's screens: the height of the screen, the width of it, and a
-    /// focus section of its own so ▲ and ▼ move between screens.
-    func screen() -> some View {
-        frame(maxWidth: .infinity, alignment: .topLeading)
-            .containerRelativeFrame(.vertical)
-            .clipped()
-            .focusSection()
-    }
-}
-
-/// Above a row: the focused card's kicker, title, the episode under it, its
-/// facts (time left in gold, when it ends, the rating), two lines about it
-/// and what is next on a channel. VoiceOver reads it as one element, before
-/// the row. No key legend: where Select goes is the card's to show.
-private struct TVFocusPanel: View {
-    let words: TVFocusWords
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let kicker = words.kicker {
-                TVKicker(text: kicker, color: words.live ? Palette.text : Palette.gold, live: words.live)
-            }
-            Text(words.title)
-                .font(.tv(.title1))
-                .tracking(-1.5)
-                .foregroundStyle(Palette.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            if let subtitle = words.subtitle {
-                Text(subtitle).font(.tv(.headline)).foregroundStyle(Palette.textSecondary).lineLimit(1)
-            }
-            if words.lead != nil || !words.facts.isEmpty || words.rating != nil || !words.after.isEmpty {
-                FactsLine(lead: words.lead, parts: words.facts, rating: words.rating, after: words.after)
-                    .padding(.top, 4)
-            }
-            if !words.overview.isEmpty {
-                Text(words.overview)
-                    .font(.tv(.body))
-                    .foregroundStyle(Palette.textSecondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: 860, alignment: .leading)
-                    // The first to give way when the row below needs the room.
-                    .layoutPriority(-1)
-            }
-            if let next = words.next {
-                Text(next).font(.tv(.caption1)).foregroundStyle(Palette.muted).lineLimit(1)
-            }
-        }
-        .frame(maxWidth: 1100, alignment: .leading)
-        .animation(.easeOut(duration: 0.15), value: words.title)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(words.accessibilityLabel)
-    }
-}
-
-/// Home while it loads: shapes where the large card, its words and More to
-/// watch will be, so nothing jumps when they arrive, and which server it is
-/// asking at the foot. Nothing here takes focus, so focus stays on the Home
-/// tab and Back still works.
+/// Home while it loads: shapes where the words, the first row's name and
+/// its cards will be, so nothing jumps when they arrive, and which server it
+/// is asking, where the next row's name will be. Nothing here takes focus,
+/// so focus stays on the Home tab and Back still works.
 private struct HomeLoading: View {
     @Environment(AppServices.self) private var services
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: TVLayout.gutter) {
-                    Skeleton(width: HomeLeadScreen.cardWidth, height: HomeLeadScreen.cardHeight)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Skeleton(width: 240, height: 28)
-                        Skeleton(width: 520, height: 60).padding(.top, 16)
-                        Skeleton(width: 420, height: 38).padding(.top, 16)
-                        Skeleton(width: 360, height: 32).padding(.top, 16)
-                    }
-                }
-                Skeleton(width: 240, height: 36).padding(.top, 41)
-                // Five and the next cut by the screen's edge, as the strip will be.
+                Skeleton(width: 640, height: 76)
+                Skeleton(width: 420, height: 38).padding(.top, 20)
+                Skeleton(width: 520, height: 30).padding(.top, 22)
+                Skeleton(width: 820, height: 28).padding(.top, 28)
+                Skeleton(width: 600, height: 28).padding(.top, 12)
+            }
+            .padding(.top, HomeRowsLayout.wordsTop(first: true))
+            VStack(alignment: .leading, spacing: 0) {
+                Skeleton(width: 300, height: 34)
+                // Five and the next cut by the screen's edge, as the row will be.
                 HStack(spacing: TVLayout.cardSpacing) {
                     ForEach(0..<6, id: \.self) { _ in Skeleton(width: TVCardWidth.wide, height: 180) }
                 }
-                .padding(.top, 28)
+                .padding(.top, 33)
                 .frame(width: 1920 - TVLayout.gutter, alignment: .leading)
                 .clipped()
-                Spacer(minLength: 0)
-                Text(TVHomeWords.loading(serverName: services.servers.current?.server.name))
-                    .font(.tv(.caption1))
-                    .foregroundStyle(Palette.muted)
-                    .frame(minHeight: 44)
             }
-            .padding(.leading, TVLayout.gutter)
-            .padding(.top, HomeLeadScreen.top)
-            .padding(.bottom, TVLayout.safeBottom)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            TabBarAccessories()
+            .padding(.top, HomeRowsLayout.top(.continue))
+            Text(TVHomeWords.loading(serverName: services.servers.current?.server.name))
+                .font(.tv(.caption1))
+                .foregroundStyle(Palette.muted)
+                .padding(.top, HomeRowsLayout.rowFoot + HomeRowsLayout.gap + 4)
         }
+        .padding(.leading, TVLayout.gutter)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .overlay(alignment: .topLeading) { TabBarAccessories() }
         .ignoresSafeArea()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading Home")
@@ -835,6 +791,7 @@ private struct HomeLoading: View {
         }
     }
 }
+
 
 /// A Home state with words and buttons at the left of the screen, under the
 /// tab bar: the server didn't answer, or it has nothing yet. It opens with

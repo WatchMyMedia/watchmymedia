@@ -445,27 +445,20 @@ struct TVRatingBox: View {
 }
 
 /// A label on artwork: "New" (gold), "Not in library" and "Won't record"
-/// (orange), and the row a More to watch card comes from, with a live
-/// programme's red dot before it.
+/// (orange), a channel's number and name.
 struct TVBadge: View {
     let text: String
     var style: Badge.Style = .plain
     var size: CGFloat = TVText.caption2.rawValue
-    var live = false
 
-    init(_ text: String, style: Badge.Style = .plain, size: CGFloat = TVText.caption2.rawValue, live: Bool = false) {
+    init(_ text: String, style: Badge.Style = .plain, size: CGFloat = TVText.caption2.rawValue) {
         self.text = text
         self.style = style
         self.size = size
-        self.live = live
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            // A shape, not an Image: a focused borderless button enlarges an Image in its label.
-            if live { Circle().fill(Color(hex: 0xFF4A3D)).frame(width: 12, height: 12) }
-            Text(text)
-        }
+        Text(text)
             .font(.system(size: size, weight: .bold))
             .lineLimit(1)
             .padding(.horizontal, 12)
@@ -505,21 +498,22 @@ struct TVTag: View {
     }
 }
 
-/// A row's heading, "Continue watching", with a muted line or count after it
-/// ("1 of 7" on Home's screens, a list's "18 of 50").
+/// A row's heading, "Continue watching", with a muted line after it (a
+/// list's "18 of 50"). On Home, `place` ("Row 2 of 7") is said with it and
+/// not drawn: the next row in sight shows there is more.
 struct RowHeading: View {
     let title: String
     var detail: String?
-    var counter: String?
+    var place: String?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 18) {
             Text(title).font(.tv(.callout)).foregroundStyle(Palette.text).lineLimit(1)
             if let detail { Text(detail).font(.tv(.caption1)).foregroundStyle(Palette.muted).lineLimit(1) }
-            if let counter { Text(counter).font(.tv(.caption1)).foregroundStyle(Palette.muted).lineLimit(1) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(place ?? "")
     }
 }
 

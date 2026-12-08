@@ -317,4 +317,10 @@ public enum HomeEndScreen {
     public static let backToTop = "Back to the top"
     /// The next-row line on the last row screen.
     public static let name = "End of Home"
+
+    /// Apple TV: what is under the last row, after the title: the buttons
+    /// that follow, "Edit rows · Back to the top".
+    public static func buttonsLine(canEditRows: Bool) -> String {
+        canEditRows ? "\(editRows) · \(backToTop)" : backToTop
+    }
 }

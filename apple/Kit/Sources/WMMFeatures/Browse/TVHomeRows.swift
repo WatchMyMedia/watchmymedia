@@ -33,15 +33,19 @@ public struct TVHomeRows: Hashable, Sendable {
     ///   - rows: the rows as the server sent them, in order: the arranged
     ///     rows, or a server's fixed rows below API level 22.
     ///   - liveTV: this TV draws Live TV's row (it has Live TV).
-    public init(_ rows: [ScreenRow], liveTV: Bool) {
-        self.rows = rows.filter { !$0.isEmpty && (liveTV || $0.style != .live) }
+    ///   - keeping: the row focus is in, drawn even once it has emptied
+    ///     (its last card taken off Continue watching), until focus has moved
+    ///     to its ``replacement(forGone:before:)``: a row taken away with
+    ///     focus in it leaves focus where tvOS chooses.
+    public init(_ rows: [ScreenRow], liveTV: Bool, keeping: String? = nil) {
+        self.rows = rows.filter { (!$0.isEmpty || $0.id == keeping) && (liveTV || $0.style != .live) }
     }
 
     /// Home's rows: the person's arranged rows, or a server's fixed rows
     /// below API level 22, drawn the same way. The server's pick (the hero)
     /// is for the phones and tablets: the TV draws only rows.
-    public init(home: HomeData, liveTV: Bool) {
-        self.init(home.isArranged ? home.rows ?? [] : home.fixedRows, liveTV: liveTV)
+    public init(home: HomeData, liveTV: Bool, keeping: String? = nil) {
+        self.init(home.isArranged ? home.rows ?? [] : home.fixedRows, liveTV: liveTV, keeping: keeping)
     }
 
     /// No row to draw: Home says it has nothing yet.

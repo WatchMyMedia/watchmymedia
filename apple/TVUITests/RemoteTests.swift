@@ -56,7 +56,7 @@ final class RemoteTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["Go to show"].exists, "and Go to show")
         remote.press(.menu)
         XCTAssertTrue(mark.waitUntilGone(timeout: 5), "Menu closes the menu")
-        XCTAssertTrue(app.homeFirstScreen.exists, "and stays on Home")
+        XCTAssertTrue(app.homeFirstRow.exists, "and stays on Home")
     }
 
     @MainActor
@@ -83,7 +83,7 @@ final class RemoteTests: XCTestCase {
         XCTAssertTrue(focused(play), "Select goes back up to Play")
         XCTAssertNil(app.staticTexts["Playing"].exists ? true : nil, "and never plays")
         remote.press(.menu)
-        XCTAssertTrue(app.homeFirstScreen.waitUntilExists(timeout: 10), "Menu leaves the show in one step, for Home")
+        XCTAssertTrue(app.homeFirstRow.waitUntilExists(timeout: 10), "Menu leaves the show in one step, for Home")
     }
 
     @MainActor
@@ -193,7 +193,7 @@ final class RemoteTests: XCTestCase {
         XCTAssertTrue(sort.waitUntilExists(timeout: 10), "Menu goes back to the Movies grid")
         remote.press(.down)
         remote.press(.menu)
-        XCTAssertTrue(app.homeFirstScreen.waitUntilExists(timeout: 10), "Menu at the grid goes to Home")
+        XCTAssertTrue(app.homeFirstRow.waitUntilExists(timeout: 10), "Menu at the grid goes to Home")
     }
 
     @MainActor
@@ -201,6 +201,6 @@ final class RemoteTests: XCTestCase {
         let app = launch(["-open", "watchmymedia://play/9101"])
         XCTAssertTrue(app.staticTexts["Playing"].waitUntilExists(timeout: 15) || app.staticTexts["Paused"].exists, "the player is up")
         remote.press(.menu)
-        XCTAssertTrue(app.homeFirstScreen.waitUntilExists(timeout: 10), "Menu leaves the player for Home")
+        XCTAssertTrue(app.homeFirstRow.waitUntilExists(timeout: 10), "Menu leaves the player for Home")
     }
 }

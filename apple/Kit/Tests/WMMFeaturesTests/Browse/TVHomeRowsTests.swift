@@ -72,6 +72,9 @@ import WMMModel
 
         let one = TVHomeRows([ScreenRow(id: "recentlyAddedMovies", style: .wide, title: "Movies", items: [Self.film])], liveTV: false)
         #expect(one.isFirst("recentlyAddedMovies") && one.isLast("recentlyAddedMovies"), "one row: the first, with the end's line under it")
+
+        #expect(HomeEndScreen.buttonsLine(canEditRows: true) == "Edit rows · Back to the top", "the line names the buttons that follow")
+        #expect(HomeEndScreen.buttonsLine(canEditRows: false) == "Back to the top")
     }
 
     @Test func menuGoesToTheFirstRowsFirstCardThenIsTheSystems() {
@@ -96,6 +99,10 @@ import WMMModel
 
         let none = TVHomeRows([], liveTV: false)
         #expect(none.replacement(forGone: "continue", before: before) == nil, "no row left: Home has nothing yet")
+
+        let kept = TVHomeRows(Self.rows(continuing: []), liveTV: false, keeping: "continue")
+        #expect(kept.first?.id == "continue", "drawn while focus is still in it")
+        #expect(TVHomeRows(Self.rows(continuing: []), liveTV: false, keeping: "recentlyAddedShows").first?.id == "recentlyAddedShows", "gone once focus has left it")
     }
 
     @Test func aRowsPlaceIsSpokenNotDrawn() {

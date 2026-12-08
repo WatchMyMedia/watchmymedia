@@ -15,8 +15,8 @@ import WMMModel
 /// a half-watched episode doesn't move it (its card in Continue watching
 /// says that). The count and the bar come from ``BrowseItem/unwatchedCount``
 /// and ``BrowseItem/episodeCount``, which servers send from API level 34; an
-/// older server sends no count, and the card draws neither. A movie keeps
-/// the tick or its bar, as before.
+/// older server sends no count, and the card draws neither (its tick
+/// stays). A movie keeps the tick or its bar, as before.
 public struct TVCardMarks: Hashable, Sendable {
     /// The episodes left, in the round badge: two or more, else nil.
     public var count: Int?
@@ -38,11 +38,16 @@ public struct TVCardMarks: Hashable, Sendable {
     }
 
     public init(_ item: BrowseItem) {
-        guard item.kind == .show, let left = item.unwatchedCount.map({ max($0, 0) }) else {
-            // A movie, an unmatched file, or a show from a server below API
-            // level 34: the tick, or a film's place, as before.
+        guard item.kind == .show else {
+            // A movie or an unmatched file: the tick, or its place, as before.
             let place = item.progress.flatMap { $0 > 0 && !item.watched ? min($0, 1) : nil }
             self.init(watched: item.watched, progress: place)
+            return
+        }
+        guard let left = item.unwatchedCount.map({ max($0, 0) }) else {
+            // A show from a server below API level 34: the tick, and no bar,
+            // which only the count could make a share of episodes.
+            self.init(watched: item.watched)
             return
         }
         let episodes = item.episodeCount ?? 0
