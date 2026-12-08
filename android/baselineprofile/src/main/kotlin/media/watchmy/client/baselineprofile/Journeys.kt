@@ -351,20 +351,20 @@ private fun MacrobenchmarkScope.press(times: Int, key: () -> Unit) = repeat(time
 /** How long each key's slide is given to finish, with room for a busy emulator. */
 private const val SETTLE_MS = 500L
 
-/** Home with the remote: from the hero down to Continue watching, along it, down the rows and back up. */
+/** Home with the remote: along Continue watching, where it opens, down the rows and back up. */
 fun MacrobenchmarkScope.tvHome() {
     // The first key may only take the screen out of touch mode, so the counts allow one spare.
-    press(1) { device.pressDPadDown() }
-    press(4) { device.pressDPadRight() }
+    press(5) { device.pressDPadRight() }
     press(3) { device.pressDPadDown() }
-    press(5) { device.pressDPadUp() }
+    press(4) { device.pressDPadUp() }
 }
 
 /** The rail to a section [below] Home (1 is TV Shows, 3 is Live TV), from Home. */
 private fun MacrobenchmarkScope.tvRailTo(below: Int, arrived: BySelector) {
     for (attempt in 1..2) {
-        // Left along the hero's buttons opens the rail on Home (more Lefts stay there); the sections are below it.
-        press(3) { device.pressDPadLeft() }
+        // Left back along the row, and once more from its first card, opens the rail on Home (more Lefts stay there):
+        // the presses are further apart than a run, which stops at the first card. The sections are below Home.
+        press(8) { device.pressDPadLeft() }
         press(below) { device.pressDPadDown() }
         device.pressDPadCenter()
         if (device.wait(Until.hasObject(arrived), 5_000) == true) return

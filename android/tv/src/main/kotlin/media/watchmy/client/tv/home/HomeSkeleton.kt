@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import media.watchmy.client.tv.components.CardGap
+import media.watchmy.client.tv.components.PosterHeight
+import media.watchmy.client.tv.components.PosterWidth
 import media.watchmy.client.tv.components.ContentEnd
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.SafeY
@@ -43,14 +45,11 @@ private val WideLines = listOf(230.dp to 160.dp, 190.dp to 120.dp, 250.dp to 150
 
 /** Which first screen Home's skeleton stands in for: the one Home drew last, else what the server's level makes likely. */
 enum class HomeShape {
-    /** The lead under the clock and More to watch under it: arranged Home's usual first screen. */
-    LeadAndMore,
-
-    /** The lead on its own in the middle of the screen: no row had a card for More to watch. */
-    Lead,
-
-    /** No lead (nothing in progress and no pick): Home opens on its first row's screen. */
+    /** The first row in wide cards under the words about its first card: arranged Home's usual first screen. */
     Rows,
+
+    /** The same with a row of posters first, which sits higher. */
+    Posters,
 
     /** An older server's fixed Home: the hero, then its rows in one scrolling page. */
     Fixed,
@@ -58,14 +57,14 @@ enum class HomeShape {
 
 /**
  * Home loading on the TV, in the shape of its first screen ([shape]): a dim
- * backdrop, and the lead's lines and buttons with More to watch's heading
- * and five 16:9 cards under them, or the lead alone, or the first row's
- * panel and cards, or the fixed Home's hero and two rows, in place of a
- * spinner, beside the rail, and along the foot which server it is getting
- * Home from ([serverName]). TalkBack hears "Loading Home".
+ * backdrop, the words' lines and the first row's name and cards under them
+ * where the first row sits (wide cards, or posters higher up), or the fixed
+ * Home's hero and two rows, in place of a spinner, beside the rail, and
+ * along the foot which server it is getting Home from ([serverName]).
+ * TalkBack hears "Loading Home".
  */
 @Composable
-fun HomeSkeleton(modifier: Modifier = Modifier, sheen: Sheen = rememberSheen(1_800), serverName: String? = null, shape: HomeShape = HomeShape.LeadAndMore) {
+fun HomeSkeleton(modifier: Modifier = Modifier, sheen: Sheen = rememberSheen(1_800), serverName: String? = null, shape: HomeShape = HomeShape.Rows) {
     Box(modifier.fillMaxSize().clipToBounds().loadingSemantics("Loading Home")) {
         Box(
             Modifier
@@ -79,31 +78,24 @@ fun HomeSkeleton(modifier: Modifier = Modifier, sheen: Sheen = rememberSheen(1_8
                 },
         )
         when (shape) {
-            HomeShape.LeadAndMore -> {
-                LeadLines(sheen, SafeY + 36.dp, short = true)
-                SkeletonRow(sheen, heading = 240.dp, Modifier.padding(start = ContentStart, top = 560.dp)) {
-                    repeat(5) { Box(Modifier.size(WideCardWidth, WideCardHeight).skeletonBlock(sheen, RoundedCornerShape(14.dp))) }
-                }
-            }
-            HomeShape.Lead -> LeadLines(sheen, LeadTop, short = false)
-            HomeShape.Rows -> {
-                // A row screen's panel over its picture, and its wide cards under it.
-                Column(Modifier.padding(start = ContentStart, top = 146.dp).width(900.dp)) {
-                    Box(Modifier.skeletonLine(sheen, 300.dp, 22.dp))
-                    Box(Modifier.padding(top = 20.dp).skeletonLine(sheen, 620.dp, 64.dp, SkeletonColors.Block, radius = 12.dp))
-                    Box(Modifier.padding(top = 24.dp).skeletonLine(sheen, 520.dp, 26.dp))
-                    Box(Modifier.padding(top = 30.dp).skeletonLine(sheen, 760.dp, 22.dp))
-                    Box(Modifier.padding(top = 12.dp).skeletonLine(sheen, 600.dp, 22.dp))
-                }
-                SkeletonRow(sheen, heading = 300.dp, Modifier.padding(start = ContentStart, top = 570.dp)) {
-                    repeat(5) { Box(Modifier.size(WideCardWidth, WideCardHeight).skeletonBlock(sheen, RoundedCornerShape(14.dp))) }
+            HomeShape.Rows, HomeShape.Posters -> {
+                val posters = shape == HomeShape.Posters
+                WordsLines(sheen, short = posters)
+                // The row's name where the focused row's sits, and its cards running off the right edge.
+                Column(Modifier.padding(start = ContentStart, top = if (posters) 452.dp else 548.dp)) {
+                    Box(Modifier.skeletonLine(sheen, 280.dp, 30.dp, radius = 10.dp))
+                    Row(Modifier.padding(top = 33.dp).wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(CardGap)) {
+                        repeat(if (posters) 8 else 5) {
+                            Box(Modifier.size(if (posters) PosterWidth else WideCardWidth, if (posters) PosterHeight else WideCardHeight).skeletonBlock(sheen, RoundedCornerShape(14.dp)))
+                        }
+                    }
                 }
             }
             HomeShape.Fixed -> FixedLines(sheen)
         }
         serverName?.let {
             Text(
-                "Getting your Home from $it…",
+                if (shape == HomeShape.Fixed) "Getting your Home from $it…" else "Getting your rows from $it…",
                 style = TvType.Second,
                 color = TvPalette.Muted,
                 maxLines = 1,
@@ -113,20 +105,16 @@ fun HomeSkeleton(modifier: Modifier = Modifier, sheen: Sheen = rememberSheen(1_8
     }
 }
 
-/** The lead's lines and buttons from [top]: over More to watch ([short]) one line about it, else two. */
+/** The words' lines from where they start: the kicker, the title, the episode, the facts and the lines about it; one over posters. */
 @Composable
-private fun LeadLines(sheen: Sheen, top: Dp, short: Boolean) {
-    Column(Modifier.padding(start = ContentStart, top = top).width(900.dp)) {
-        Box(Modifier.skeletonLine(sheen, 300.dp, 22.dp))
-        Box(Modifier.padding(top = 20.dp).skeletonLine(sheen, 620.dp, 64.dp, SkeletonColors.Block, radius = 12.dp))
-        Box(Modifier.padding(top = 16.dp).skeletonLine(sheen, 420.dp, 30.dp))
-        Box(Modifier.padding(top = 24.dp).skeletonLine(sheen, 520.dp, 26.dp))
-        Box(Modifier.padding(top = 30.dp).skeletonLine(sheen, 760.dp, 22.dp))
-        if (!short) Box(Modifier.padding(top = 12.dp).skeletonLine(sheen, 600.dp, 22.dp))
-        Row(Modifier.padding(top = 36.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            Box(Modifier.skeletonLine(sheen, 200.dp, 72.dp, SkeletonColors.Brand, radius = 16.dp))
-            Box(Modifier.skeletonLine(sheen, 250.dp, 72.dp, SkeletonColors.Block, radius = 16.dp))
-        }
+private fun WordsLines(sheen: Sheen, short: Boolean) {
+    Column(Modifier.padding(start = ContentStart, top = WordsTop).width(1000.dp)) {
+        Box(Modifier.skeletonLine(sheen, 300.dp, 26.dp))
+        Box(Modifier.padding(top = 18.dp).skeletonLine(sheen, 620.dp, 64.dp, SkeletonColors.Block, radius = 12.dp))
+        Box(Modifier.padding(top = 14.dp).skeletonLine(sheen, 420.dp, 34.dp))
+        Box(Modifier.padding(top = 22.dp).skeletonLine(sheen, 520.dp, 30.dp))
+        Box(Modifier.padding(top = if (short) 24.dp else 40.dp).skeletonLine(sheen, 760.dp, 26.dp))
+        if (!short) Box(Modifier.padding(top = 14.dp).skeletonLine(sheen, 560.dp, 26.dp))
     }
 }
 

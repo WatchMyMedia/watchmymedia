@@ -2,8 +2,8 @@ import { drawable, type ScreenRow } from './screenRows'
 
 // What the Samsung and LG TV app's Home keeps from More to watch, the strip of
 // one card from each row that it no longer draws: which rows Home draws, and
-// how a TV writes an episode's code. The Android TV and Apple TV apps' own
-// pick is held to the cases in moreToWatch.cases.json beside this file.
+// how a TV writes an episode's code. Apple TV's own pick is held to the
+// cases in moreToWatch.cases.json beside this file.
 
 /**
  * Whether a TV's Home draws a row: what the web draws, and Live TV's row

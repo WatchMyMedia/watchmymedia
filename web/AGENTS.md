@@ -163,14 +163,13 @@ the user asks in this conversation; see Authority in the root file.
   `related`, apart from the details', so refetching a page's details doesn't
   work the rows out again.
 - **More to watch**, the strip of one card from each row under the TV
-  Home's lead, is Android TV's
-  (`android/core/model/src/main/kotlin/media/watchmy/client/model/MoreToWatch.kt`)
-  and Apple TV's (`apple/Kit/Sources/WMMFeatures/Browse/MoreToWatch.swift`).
-  The Samsung and LG app's Home is rows from its first screen and draws no
-  strip; `src/lib/moreToWatch.ts` keeps only what that app still reads
-  (which rows a TV's Home draws, an episode's spaced code). The two apps'
-  picks are held to one set of cases, `src/lib/moreToWatch.cases.json`,
-  which stays here: a change to it starts the Android and Apple jobs
+  Home's lead, is Apple TV's alone
+  (`apple/Kit/Sources/WMMFeatures/Browse/MoreToWatch.swift`). Android TV's
+  and the Samsung and LG app's Home are rows from their first screen and
+  draw no strip; `src/lib/moreToWatch.ts` keeps only what the Samsung and
+  LG app still reads (which rows a TV's Home draws, an episode's spaced
+  code). Apple TV's pick is held to `src/lib/moreToWatch.cases.json`,
+  which stays here: a change to it starts the Apple job
   (`deploy/ci/changes.py`).
 - **Watchlists** are lists of kind `watchlist` (`isWatchlist` in
   `src/lib/mediaLists.ts`), with their own page actions. Every save and

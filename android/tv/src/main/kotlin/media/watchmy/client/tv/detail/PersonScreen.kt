@@ -41,8 +41,7 @@ import media.watchmy.client.model.PersonTitle
 import media.watchmy.client.model.plural
 import media.watchmy.client.presentation.Load
 import media.watchmy.client.presentation.person.PersonViewModel
-import media.watchmy.client.tv.components.ArtProgress
-import media.watchmy.client.tv.components.ArtWatched
+import media.watchmy.client.tv.components.TitleMarks
 import media.watchmy.client.tv.components.CardRow
 import media.watchmy.client.tv.components.ContentEnd
 import media.watchmy.client.tv.components.ContentStart
@@ -188,8 +187,7 @@ private fun PersonTitles(
                         onClick = { if (t.item.kind == ItemKind.Movie) onOpenMovie(t.item.id) else onOpenShow(t.item.id) },
                         modifier = Modifier.focusMemory(memory, key).onFocused { focused = t },
                     ) {
-                        ArtWatched(t.item.watched)
-                        ArtProgress(t.item.progress)
+                        TitleMarks(t.item)
                     }
                 }
             }

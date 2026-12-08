@@ -56,9 +56,7 @@ import media.watchmy.client.model.BrowseItem
 import media.watchmy.client.model.BrowseRequest
 import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.LibraryType
-import media.watchmy.client.tv.components.ArtBadge
-import media.watchmy.client.tv.components.ArtProgress
-import media.watchmy.client.tv.components.ArtWatched
+import media.watchmy.client.tv.components.TitleMarks
 import media.watchmy.client.tv.components.ContentEnd
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.EmptyState
@@ -79,7 +77,6 @@ import media.watchmy.client.model.PlayRequest
 import media.watchmy.client.ui.rememberNotMatchedNotice
 import media.watchmy.client.ui.open
 import media.watchmy.client.ui.WmmColors
-import media.watchmy.client.ui.components.BadgeStyle
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.model.drawn
 import media.watchmy.client.model.formatCount
@@ -452,7 +449,7 @@ private suspend fun focusSoon(memory: media.watchmy.client.tv.components.FocusMe
     return false
 }
 
-/** A poster (`.card.p`): its title under it, the New flag, the watched tick and progress (no quality badge); the line above the grid says the rest. */
+/** A poster (`.card.p`): its title under it and its [TitleMarks] (no quality badge); the line above the grid says the rest. */
 @Composable
 private fun GridCard(item: BrowseItem, imageUrl: String?, onClick: () -> Unit, onLongClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     MediaCard(
@@ -466,12 +463,7 @@ private fun GridCard(item: BrowseItem, imageUrl: String?, onClick: () -> Unit, o
         modifier = modifier,
         subtitleLine = false,
     ) {
-        if (item.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(10.dp), BadgeStyle.Gold)
-        // A show partway through says how many episodes are left ("4 left"), where the server counts them.
-        val left = item.unwatchedCount?.takeIf { item.kind == media.watchmy.client.model.ItemKind.Show && it > 0 && !item.watched }
-        if (left != null) ArtBadge("$left left", Modifier.align(Alignment.TopEnd).padding(10.dp))
-        ArtWatched(item.watched)
-        ArtProgress(item.progress)
+        TitleMarks(item)
     }
 }
 

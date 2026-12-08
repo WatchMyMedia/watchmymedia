@@ -25,14 +25,16 @@ import media.watchmy.client.ui.WmmColors
 
 /**
  * A channel as a tile, for a server without listings: its number large and
- * its name under it. OK watches it. One that can't play stays focusable, so
- * its explanation can be read, and says so.
+ * its name under it. OK watches it; Hold OK does [onLongClick] (on Home,
+ * nothing, so a hold doesn't watch). One that can't play stays focusable,
+ * so its explanation can be read, and says so.
  */
 @Composable
-fun LiveChannelCard(channel: LiveChannel, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun LiveChannelCard(channel: LiveChannel, onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
     val shape = RoundedCornerShape(18.dp)
     FocusableBox(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier.height(150.dp).semantics {
             contentDescription = "${channel.number} ${channel.name}, ${if (channel.available) "Watch live" else "Unavailable"}"
         },

@@ -1,7 +1,5 @@
 package media.watchmy.client.tv.live
 
-import media.watchmy.client.tv.rows.StripCard
-import media.watchmy.client.tv.rows.StripLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -335,19 +333,20 @@ internal fun TvProgrammeChoices(
  * Home's On now card: the programme's picture, the channel in a dark flag,
  * REC in red while it records, and how far it has got along the
  * bottom; then the title and "48 min left · then Night Ferry". Focus grows
- * the picture, as a card's does. The width is the caller's. [strip]: in
- * More to watch, its row's name on the picture.
+ * the picture, as a card's does. The width is the caller's; Hold OK does
+ * [onLongClick] (Home's Record and See the guide).
  */
 @Composable
-internal fun TvOnNowCard(channel: LiveChannel, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier, strip: StripCard? = null) {
+internal fun TvOnNowCard(channel: LiveChannel, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
     val on = channel.onAt(now)
     val next = channel.nextAt(now)
     // The card reads as one thing; its focus state stays in the semantics it clears, so TalkBack (and the focus tests) see it.
     var isFocused by remember { mutableStateOf(false) }
     FocusableBox(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier.onFocusChanged { isFocused = it.isFocused }.clearAndSetSemantics {
-            contentDescription = (strip?.let { "${it.label}: " } ?: "") + "${channel.number} ${channel.name}" + (on?.let { ", ${it.title}, ${liveMinutesLeft(now, it.endMs)}" } ?: ", No listings") + ", Watch live"
+            contentDescription = "${channel.number} ${channel.name}" + (on?.let { ", ${it.title}, ${liveMinutesLeft(now, it.endMs)}" } ?: ", No listings") + ", Watch live"
             focused = isFocused
         },
         cornerRadius = 14.dp,
@@ -358,9 +357,7 @@ internal fun TvOnNowCard(channel: LiveChannel, now: Long, onClick: () -> Unit, m
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))) {
                     ProgrammePicture(on, channel, Modifier.fillMaxWidth())
                     PictureFlag("${channel.number} ${channel.name}", Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 16.dp))
-                    // In More to watch its row's name takes the corner, and REC the other.
-                    strip?.let { StripLabel(it) }
-                    if (on?.recording?.glyph == RecordingGlyph.Rec) PictureFlag("REC", Modifier.align(if (strip != null) Alignment.TopEnd else Alignment.TopStart).padding(10.dp), rec = true, spoken = "Recording")
+                    if (on?.recording?.glyph == RecordingGlyph.Rec) PictureFlag("REC", Modifier.align(Alignment.TopStart).padding(10.dp), rec = true, spoken = "Recording")
                     if (on != null) LiveProgress(on.progressAt(now), Modifier.align(Alignment.BottomStart).fillMaxWidth(), height = 8.dp, track = WmmColors.Ground.copy(alpha = .62f))
                 }
             }
