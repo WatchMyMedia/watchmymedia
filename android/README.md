@@ -578,9 +578,8 @@ arranged rows); a row scrolled along keeps its place.
   while a show is started and not finished. TalkBack hears them as words
   with the card ("1 episode left" too), not the figures. Movie and show
   cards don't say New anywhere on the TV; a show's episode lists and the
-  guide still do. The Samsung and LG app and the Apple TV app still lead
-  Home with More to watch, which picks by the cases in
-  `web/src/lib/moreToWatch.cases.json`.
+  guide still do. The Apple TV app still leads Home with More to watch,
+  which picks by the cases in `web/src/lib/moreToWatch.cases.json`.
 - **Rows empty on this server**: Home keeps the rows it is sent, empty ones
   included (`toRows(keepEmpty = true)`), so another server's titles fill
   them in `mergedWith`; the screens draw only rows with something in them
