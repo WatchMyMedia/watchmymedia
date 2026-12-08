@@ -97,7 +97,7 @@ export class PointerInput {
     this.wheelAt = event.timeStamp
     // On a screen that moves a row at a time (Home, `data-wheel-rows`), the wheel moves rows; the arrows at a row's
     // ends move along it.
-    const active = document.activeElement as HTMLElement | null
+    const active = this.doc.activeElement as HTMLElement | null
     const along = !!active?.closest?.('[data-row]') && !active.closest('[data-wheel-rows]')
     const action = along ? (delta > 0 ? 'right' : 'left') : (delta > 0 ? 'down' : 'up')
     this.input.dispatch({ action, repeat: false })
