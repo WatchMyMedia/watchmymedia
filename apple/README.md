@@ -485,7 +485,11 @@ a row of posters first under the tab bar), and under it the next row's name
 and the top of its cards. ▼ moves the next row into place and the tab bar
 scrolls away; Menu goes to the first row's first card, and from there to
 the tab bar. After the last row comes the end: That's everything on Home,
-Edit rows and Back to the top, with ▼ landing on Edit rows. A show's card,
+Edit rows and Back to the top, with ▼ landing on Edit rows. Until a key is
+pressed, a row that comes or goes above (another server's Continue
+watching answering late, Live TV's channels, a reload) moves Home to its new
+first row's first card at once; after one, focus and its row stay where
+they are on the screen. A show's card,
 on Home and everywhere else on the TV (the libraries, lists and
 watchlists, Search, a person, More like this), has a gold count of the
 episodes left, from two up, a tick when all are watched, and a bar of the

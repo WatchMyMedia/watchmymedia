@@ -97,7 +97,7 @@ private struct HomeView: View {
         guard navigator.tab == .home, navigator.path(for: .home).isEmpty, navigator.exitsToHome == 0, let opening = rowsNow?.opening else { return }
         Task { @MainActor in
             await Task.yield()
-            stage.focus(opening, firstCard: false)
+            stage.open(opening)
         }
     }
 
@@ -115,13 +115,23 @@ private struct HomeView: View {
         }
     }
 
-    /// The row focus is in has gone (its last card taken off Continue
-    /// watching, or hidden): the next row comes up into its place, focus on
-    /// its first card, while Home still draws the row focus leaves. A row
-    /// that goes while focus is elsewhere (under the player) moves nothing.
+    /// Home's rows changed. Before any key has been pressed, a row that
+    /// came or went above (Continue watching from another server answering
+    /// late, Live TV's channels, a reload that emptied the first row) makes
+    /// Home open again on its new first row's first card, at once.
+    /// After one, focus stays where it is and its row keeps its place on
+    /// the screen (`HomeScroller`), unless the row focus is in has gone (its
+    /// last card taken off Continue watching, or hidden): the next row comes
+    /// up into its place, focus on its first card, while Home still draws
+    /// the row focus leaves. A row that goes while focus is elsewhere (under
+    /// the player) moves nothing.
     private func rowsChanged(from old: TVHomeRows?, to new: TVHomeRows?) {
-        guard let old, let new, let place = new.focus(afterChangeFrom: old, holding: stage.holding) else { return }
-        stage.focus(place, firstCard: true)
+        guard let old, let new else { return }
+        if stage.untouched.isUntouched {
+            if let opening = new.reopening(from: old, untouched: true) { stage.open(opening) }
+        } else if let place = new.focus(afterChangeFrom: old, holding: stage.holding) {
+            stage.focus(place, firstCard: true)
+        }
     }
 
     // MARK: The rows
@@ -277,9 +287,14 @@ private final class HomeStage {
     @ObservationIgnored private(set) var holding = TVHomeRows.Holding()
     /// The row focus is in, which `HomeView` keeps drawing if it empties.
     var inRow: String? { holding.row }
+    /// Home is as it opened, with no key pressed since: a row that comes or
+    /// goes above moves it to its new first row, and its own moves aren't
+    /// animated. Not watched, as `holding`.
+    @ObservationIgnored private(set) var untouched = TVHomeRows.Untouched()
 
     /// Focus came into a row, or the end.
     func entered(_ place: TVHomeRows.Place) {
+        untouched.entered(place)
         holding.entered(place)
         if self.place != place { self.place = place }
         if let awaited, focusWanted?.serial == awaited, focusWanted?.place == place {
@@ -290,6 +305,7 @@ private final class HomeStage {
 
     /// Focus left a place.
     func left(_ place: TVHomeRows.Place) {
+        untouched.left(place)
         holding.left(place)
     }
 
@@ -308,6 +324,7 @@ private final class HomeStage {
 
     /// The card focused in a row.
     func card(_ key: String?, first: Bool, in row: String) {
+        if !first { untouched.movedAlong() }
         if cards[row] != key { cards[row] = key }
         if first == along.contains(row) {
             if first { along.remove(row) } else { along.insert(row) }
@@ -322,6 +339,14 @@ private final class HomeStage {
         let serial = (focusWanted?.serial ?? 0) + 1
         awaited = serial
         focusWanted = FocusRequest(place: place, firstCard: firstCard, serial: serial)
+    }
+
+    /// Home puts focus on the first card of its first row: as it opens, and
+    /// again when a row that comes or goes above makes another row the first
+    /// before any key has been pressed.
+    func open(_ place: TVHomeRows.Place) {
+        untouched.homeFocused(place)
+        focus(place, firstCard: true)
     }
 
     /// Home was scrolled to its top by the system: focus went to the tab
@@ -360,12 +385,14 @@ private struct HomeScroller<Content: View>: View {
         .scrollClipDisabled()
         .mask(alignment: .top) {
             HiddenAbove(top: layout.hidden(above: place))
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: layout.hidden(above: place))
+                .animation(reduceMotion || stage.untouched.isUntouched ? nil : .easeInOut(duration: 0.3), value: layout.hidden(above: place))
         }
-        .onChange(of: place) { _, place in scroll(to: place, animated: true) }
-        .onChange(of: stage.arrivals) { scroll(to: stage.place ?? rows.opening ?? .end, animated: true) }
-        // A row came or went above: the focused one stays where it is.
-        .onChange(of: layout) { scroll(to: place, animated: false) }
+        // Home's own moves before any press (opening, and again on a new first row) are at once.
+        .onChange(of: place) { _, place in scroll(to: place, animated: !stage.untouched.isUntouched) }
+        .onChange(of: stage.arrivals) { scroll(to: stage.place ?? rows.opening ?? .end, animated: !stage.untouched.isUntouched) }
+        // A row came or went above: the focused one stays where it is, or
+        // before any press Home shows its new first row, where focus is going.
+        .onChange(of: layout) { scroll(to: stage.untouched.isUntouched ? rows.opening ?? place : place, animated: false) }
         .onScrollGeometryChange(for: Bool.self, of: { geometry in geometry.contentOffset.y + geometry.contentInsets.top < 1 }, action: { _, atTop in
             if atTop, let opening = rows.opening { stage.scrolledToTop(opening) }
         })

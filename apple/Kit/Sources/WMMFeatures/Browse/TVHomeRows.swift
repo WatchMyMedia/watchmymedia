@@ -47,6 +47,44 @@ public struct TVHomeRows: Hashable, Sendable {
         }
     }
 
+    /// Whether Home is still as it opened: focus on the first card Home put
+    /// it on, with no key pressed since. While it is, a row that comes or
+    /// goes above (Continue watching from another server that answered late,
+    /// Live TV's channels, a reload that emptied the first row) moves Home to
+    /// its new first row (``reopening(from:untouched:)``). Once a key has
+    /// been pressed, focus stays where it is and its row keeps its place on
+    /// the screen.
+    public struct Untouched: Hashable, Sendable {
+        public private(set) var isUntouched = false
+        /// The place Home put focus in.
+        private var at: Place?
+
+        public init() {}
+
+        /// Home put focus on the first card of `place`: as it opened, or
+        /// opening again on a new first row.
+        public mutating func homeFocused(_ place: Place) {
+            isUntouched = true
+            at = place
+        }
+
+        /// Focus came into `place`: anywhere but where Home put it took a press.
+        public mutating func entered(_ place: Place) {
+            if place != at { isUntouched = false }
+        }
+
+        /// Focus left `place`: from where Home put it (for another row, the
+        /// tab bar, a card's menu or the player), it took a press.
+        public mutating func left(_ place: Place) {
+            if place == at { isUntouched = false }
+        }
+
+        /// Focus moved along a row past its first card.
+        public mutating func movedAlong() {
+            isUntouched = false
+        }
+    }
+
     /// What Menu does on Home.
     public enum Back: Hashable, Sendable {
         /// Focus goes to the first row's first card, scrolled back to its start.
@@ -160,6 +198,15 @@ public struct TVHomeRows: Hashable, Sendable {
     public func focus(afterChangeFrom before: TVHomeRows, holding: Holding) -> Place? {
         guard let id = holding.row, before.row(id) != nil, row(id) == nil else { return nil }
         return replacement(forGone: id, before: before)
+    }
+
+    /// Where Home moves focus when its rows change from `before` to these
+    /// while it is ``Untouched``: its new first row, on its first card, when
+    /// that is another row. Nil when the first row is the same, and once a
+    /// key has been pressed.
+    public func reopening(from before: TVHomeRows, untouched: Bool) -> Place? {
+        guard untouched, let opening, opening != before.opening else { return nil }
+        return opening
     }
 
     /// Where focus goes when the row it was in has gone (its last card was

@@ -131,6 +131,77 @@ import WMMModel
         #expect(after.focus(afterChangeFrom: before, holding: holding) == nil)
     }
 
+    /// Home opened on Recently added (nothing in progress here), and another
+    /// server's Continue watching answered late.
+    @Test func aRowArrivingAboveBeforeAnyPressBecomesWhereHomeOpens() {
+        let before = TVHomeRows(Self.rows(continuing: []), liveTV: false)
+        let after = TVHomeRows(Self.rows(), liveTV: false)
+        var untouched = TVHomeRows.Untouched()
+        untouched.homeFocused(before.opening!)
+        untouched.entered(.row("recentlyAddedShows"))
+        #expect(untouched.isUntouched)
+        #expect(after.reopening(from: before, untouched: untouched.isUntouched) == .row("continue"))
+
+        // Home moves focus there itself: still no press.
+        untouched.homeFocused(.row("continue"))
+        untouched.left(.row("recentlyAddedShows"))
+        untouched.entered(.row("continue"))
+        #expect(untouched.isUntouched, "Home's own move isn't a press")
+        #expect(after.reopening(from: after, untouched: true) == nil, "the same first row: nothing to do")
+    }
+
+    @Test func aRowArrivingAboveAfterAPressLeavesFocusWhereItIs() {
+        let before = TVHomeRows(Self.rows(continuing: []), liveTV: false)
+        let after = TVHomeRows(Self.rows(), liveTV: false)
+        var along = TVHomeRows.Untouched()
+        along.homeFocused(.row("recentlyAddedShows"))
+        along.entered(.row("recentlyAddedShows"))
+        along.movedAlong()
+        #expect(!along.isUntouched, "Right along the row")
+        #expect(after.reopening(from: before, untouched: along.isUntouched) == nil)
+        var holding = TVHomeRows.Holding()
+        holding.entered(.row("recentlyAddedShows"))
+        #expect(after.focus(afterChangeFrom: before, holding: holding) == nil, "its row is still there: focus stays on it")
+
+        var down = TVHomeRows.Untouched()
+        down.homeFocused(.row("recentlyAddedShows"))
+        down.entered(.row("recentlyAddedShows"))
+        down.entered(.row("recentlyAired"))
+        #expect(!down.isUntouched, "Down to the next row")
+
+        var away = TVHomeRows.Untouched()
+        away.homeFocused(.row("recentlyAddedShows"))
+        away.entered(.row("recentlyAddedShows"))
+        away.left(.row("recentlyAddedShows"))
+        #expect(!away.isUntouched, "Up to the tab bar, Select into the player, or a long press")
+
+        #expect(!TVHomeRows.Untouched().isUntouched, "Home reached from the tab bar didn't put focus anywhere")
+    }
+
+    /// Live TV first in the person's order, its channels arriving after Home opened.
+    @Test func liveTVsChannelsArrivingAboveFollowTheSameRule() {
+        var rows = Self.rows(continuing: [])
+        rows.swapAt(0, 1)
+        let before = TVHomeRows(rows, liveTV: false)
+        let after = TVHomeRows(rows, liveTV: true)
+        #expect(before.opening == .row("recentlyAddedShows"))
+        #expect(after.reopening(from: before, untouched: true) == .row("live"), "before a press: Home opens on Live TV")
+        #expect(after.reopening(from: before, untouched: false) == nil, "after one: focus stays")
+    }
+
+    /// A reload that empties the first row: before a press Home moves to the
+    /// next row; after one, a row emptied above the focused row moves nothing.
+    @Test func aReloadThatEmptiesARowAboveFollowsTheSameRule() {
+        let before = TVHomeRows(Self.rows(), liveTV: false)
+        let after = TVHomeRows(Self.rows(continuing: []), liveTV: false)
+        #expect(after.reopening(from: before, untouched: true) == .row("recentlyAddedShows"))
+
+        var holding = TVHomeRows.Holding()
+        holding.entered(.row("recentlyAired"))
+        #expect(after.reopening(from: before, untouched: false) == nil)
+        #expect(after.focus(afterChangeFrom: before, holding: holding) == nil, "focus stays on Recently aired")
+    }
+
     @Test func focusMovingOnHoldsTheRowItReached() {
         var holding = TVHomeRows.Holding()
         holding.entered(.row("continue"))

@@ -343,6 +343,13 @@ server, and on iPad in both a regular and a compact width.
     lands on just into view, after any scroll already under way, which left
     a row asked for from far off (Menu back from a See all's grid) low on
     the screen (tvOS 27.2 simulator).
+  - Until a key is pressed, Home is as it opened (`TVHomeRows.Untouched`,
+    kept from the same reports of focus coming and going, and a card
+    along a row): a row that comes or goes above makes Home open again on
+    its new first row (`TVHomeRows.reopening(from:untouched:)`), and
+    Home's own moves then are not animated. After a press, `HomeScroller`
+    scrolls without animation when the rows change, so the focused row
+    stays where it was on the screen.
   - Menu from anywhere but the first row's first card goes to that card,
     and from there is the system's (the tab bar), judged by where focus is
     (`HomeStage`'s place and the rows focus has moved along), not by the
