@@ -159,7 +159,7 @@ export const RelatedSection = memo(function RelatedSection({ row, hint }: { row:
   const cards = row.items.map(titleCard)
   return <div className="dt-related" data-vitem data-zone={`related/${row.id}`}>
     <Row id={`related/${row.id}`} title={row.title} subtitle={row.subtitle} variant="poster" items={cards} itemKey={(c) => c.key}
-      renderItem={(c, id) => <Card id={id} variant="poster" title={c.title} subtitle={c.subtitle} image={media.imageUrl(c.posterPath, 'w342')} badges={c.badges} done={c.done}
+      renderItem={(c, id) => <Card id={id} variant="poster" title={c.title} subtitle={c.subtitle} image={media.imageUrl(c.posterPath, 'w342')} count={c.count} done={c.done}
         progress={c.progress} label={c.label} onPress={() => nav.push(routeOn(c.route, source))}/>}/>
     {hint}
   </div>

@@ -1,5 +1,5 @@
 import { FactText } from '../../ui/Marks'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from '../../../src/api/client'
@@ -8,47 +8,42 @@ import type { PeerServer } from '../../session/peers'
 import { chosenCopies, titleKey } from '../../session/chosenCopies'
 import { serverHeading } from '../details/copies'
 import { COPY_MS, useSlow, within } from '../details/useCopies'
-import { MERGED_ROWS, mergeHomeRows, notOnHome, oneCardWords, rowOrder, stillAskingHome, withHere, type OneCardTag, type PeerHome, type TaggedContinue } from './oneCardHome'
+import { MERGED_ROWS, mergeHomeRows, notOnHome, rowOrder, stillAskingHome, withHere, type PeerHome, type TaggedContinue } from './oneCardHome'
 import { movieCopiesQuery, showCopiesQuery } from '../../../src/api/copies'
-import { bareName } from '../search/crossSearch'
 import type { components } from '../../../src/api/schema'
-import type { Fact } from '../../../src/lib/score'
 import { librariesQuery, liveTVCapabilitiesQuery, liveTVChannelsQuery, tvHomeAsk, tvHomeQuery } from '../../../src/api/queries'
 import type { LiveChannel } from '../../../src/api/liveTV'
 import { showListings } from '../../../src/lib/liveGuide'
-import type { MoreToWatchCard, MoreToWatchStrip } from '../../../src/lib/moreToWatch'
+import { canRecord } from '../../../src/lib/liveRecordings'
 import { homeRows, type ScreenRow } from '../../../src/lib/screenRows'
 import { scopeName } from '../../app/focus'
-import { useBack, useEntry, useFocus, useKeys, useLevel34, useMediaFor, useMediaUrls, useNav, useNextUp, usePeers, useRowFormats, useSession } from '../../app/hooks'
+import { useBack, useEntry, useFocus, useKeys, useLevel34, useMediaUrls, useNav, useNextUp, usePeers, useRowFormats, useSession } from '../../app/hooks'
 import { from40 } from '../../session/features'
 import { Button } from '../../ui/Button'
 import { Icon, Tip } from '../../ui/Icon'
-import { ProblemScreen, Skeleton, SkeletonRow, SkeletonText } from '../../ui/States'
+import { Hint } from '../../ui/Keys'
+import { ROW_START_EVENT } from '../../ui/Row'
+import { ProblemScreen, Skeleton } from '../../ui/States'
 import { platform } from '../../platform/current'
 import { problemWords } from '../../ui/problemWords'
 import { CardActions } from './CardActions'
-import { cardPanel } from './cardPanel'
+import { cardPanel, keysLine, type CardPanel, type KeysLine } from './cardPanel'
 import { homeEmpty } from './emptyHome'
 import { useEntryState } from './entryState'
 import {
-  END_EDIT, END_TOP, HERO_OPEN, HERO_PLAY, HERO_RESTART, STRIP, endKicker, headingLine, homeIsEmpty, homePages, longTitle, pageOfFocus, pageStep, peekLine, resumeHero, resumeLine, rowCounter, rowGroup, rowsHeldBy, sameStrip, totalsLine,
-  type HomeData, type HomePage,
+  END_EDIT, END_TOP, drawnItems, headingLine, homeIsEmpty, homeItems, itemOfFocus, itemStep, longTitle, placeAfterChange, posterRow, returnStep, rowGroup, rowPlace, rowsShown, sliceOf,
+  totalsLine, trackShift, trackTops, type HomeData, type HomeItem, type HomePlace,
 } from './homePages'
-import { episodeCode, seeAllRoute, stripCard, type RowCard, type RowContext } from './rowCards'
-import { toneStyle, useCardActions, useFocusOnArrival, useRowCards } from './browseHooks'
-import { CardRow, RowView } from './RowView'
+import { rowCards, seeAllRoute, type RowCard, type RowContext } from './rowCards'
+import { toneStyle, useFocusOnArrival, useRowCards } from './browseHooks'
+import { RowView } from './RowView'
 import { useWatchlistsOn } from '../watchlists/useWatchlistsOn'
 import { useApp } from '../../app/hooks'
 import { Clock } from '../../ui/Clock'
-import { endsAtWords, leftWords } from '../../ui/timeWords'
-import { isNextUp, nextUpWord, playStart, playWord, remainingMs, timeWords } from '../../../src/lib/nextUp'
 import { useNow } from '../live/clock'
 import './browse.css'
 
-type Hero = components['schemas']['HomeHero']
-type ContinueItem = components['schemas']['ContinueItem']
-
-/** Live TV for Home's row: the channels that can be watched, and whether the server has listings. */
+/** Live TV for Home's row: the channels that can be watched, whether the server has listings, and whether this person may record. */
 function useLive() {
   const session = useSession()
   const capabilities = useQuery(liveTVCapabilitiesQuery)
@@ -59,154 +54,45 @@ function useLive() {
   return {
     channels: available as readonly LiveChannel[],
     listings: showListings(session.server.apiLevel, capabilities.data),
+    canRecord: canRecord(session.server.apiLevel, capabilities.data),
     pending: capabilities.isPending || (on && channels.isPending),
   }
 }
 
-/**
- * The focused card's picture over the top of the screen, faded into the
- * ground; its tone while it loads or without one. On the first screen it is
- * ground by the middle, so More to watch sits on plain ground.
- */
-function Backdrop({ url, seed, short, first }: { url?: string; seed: string; short?: boolean; first?: boolean }) {
-  return <div className={`home-backdrop${short ? ' home-backdrop--short' : ''}${first ? ' home-backdrop--first' : ''}`} style={toneStyle(seed)} aria-hidden="true">
+/** The focused card's picture over the top of the screen, faded into the ground at the left and the foot; its tone while it loads or without one. */
+function Backdrop({ url, seed }: { url?: string; seed: string }) {
+  return <div className="home-backdrop" style={toneStyle(seed)} aria-hidden="true">
     {url && <img key={url} className="home-backdrop__img" src={url} alt="" decoding="async" draggable={false}/>}
     <span className="home-backdrop__fade"/>
   </div>
 }
 
-/** "2026 · 1 season · TV-14 · Drama", then the title's one score: its lead review score, or TMDB's. */
-function Facts({ facts, score }: { facts: string[]; score?: Fact }) {
-  const parts: ReactNode[] = []
-  if (facts.length) parts.push(<span key="f" className="home-facts__text">{facts.join(' · ')}</span>)
-  if (score) parts.push(<FactText key="r" fact={score}/>)
-  return <p className="home-facts">
-    {parts.flatMap((p, i) => (i ? [<span key={`s${i}`} className="home-facts__sep">·</span>, p] : [p]))}
-  </p>
-}
-
-/** The hero's play, from Home's episode cards when it is one of them (for the player's line under the title). */
-function heroPlay(hero: Hero, rows: readonly ScreenRow[]) {
-  if (!hero.fileId) return undefined
-  const episode = hero.episodeId ? rows.flatMap((r) => r.episodes ?? []).find((e) => e.episodeId === hero.episodeId) : undefined
-  const subtitle = episode ? `${episodeCode(episode.seasonNumber, episode.episodeNumber)} · ${episode.title}` : hero.kind === 'episode' ? hero.facts : undefined
-  return { kind: 'file' as const, fileId: hero.fileId, title: hero.title, subtitle, backdropPath: hero.backdropPath }
-}
-
-/** The server's pick, when nothing is in progress: a kicker, the title, its facts, a line about it and Play. A long title takes the line's place. */
-function PickHero({ hero, rows }: { hero: Hero; rows: readonly ScreenRow[] }) {
-  const nav = useNav()
-  const media = useMediaUrls()
-  const play = heroPlay(hero, rows)
-  const open = hero.kind === 'episode' && hero.showId && hero.episodeId ? { label: 'Episodes', route: { name: 'show' as const, id: hero.showId, episodeId: hero.episodeId } }
-    : hero.showId ? { label: 'Episodes', route: { name: 'show' as const, id: hero.showId } }
-      : hero.movieId ? { label: 'More info', route: { name: 'movie' as const, id: hero.movieId } } : undefined
-  return <>
-    <Backdrop url={media.imageUrl(hero.backdropPath, 'w1280')} seed={hero.title} first/>
-    <section className="home-hero" aria-label={hero.kicker || hero.title}>
-      {hero.kicker && <p className="tv-kicker">{hero.kicker}</p>}
-      <LeadTitle title={hero.title}/>
-      <Facts facts={[hero.facts, hero.contentRating ?? ''].filter(Boolean)}/>
-      {hero.overview && !longTitle(hero.title) && <p className="home-hero__overview">{hero.overview}</p>}
-      <div className="tv-actions home-hero__actions" data-group="home/hero">
-        {play && <Button id={HERO_PLAY} variant="primary" icon="play" autoFocus onPress={() => nav.play(play)}>Play</Button>}
-        {open && <Button id={HERO_OPEN} variant={play ? 'glass' : 'primary'} autoFocus={!play} onPress={() => nav.push(open.route)}>{open.label}</Button>}
-      </div>
-    </section>
-  </>
-}
-
-/** The lead's title: one line at the display size, or two at the title size when it is long. */
-function LeadTitle({ title }: { title: string }) {
-  return <h1 className={`home-hero__title${longTitle(title) ? ' home-hero__title--long' : ''}`}>{title}</h1>
-}
-
 /**
- * What you were watching, when something is in progress: where you are,
- * how much is left and when it would end, with Resume focused, From the start,
- * and the show's episodes or the movie's page. The next episode of a show
- * says how long it is, with Play focused and no From the start: it plays
- * from the start.
+ * The focused card's words at the top of the screen: the kicker (with
+ * Live's dot on On now), the title (two lines a size down when it is long),
+ * the fact the row is about in bold before the others, a line or two about
+ * it, and on the rows where OK plays at once, what OK and Hold OK do. The
+ * pointer has the card's More button instead, so the keys line hides while
+ * it shows.
  */
-function ResumeHero({ item }: { item: TaggedContinue }) {
-  const nav = useNav()
-  const media = useMediaFor()(item.oneCard?.server.id)
-  const { run } = useCardActions()
-  // Hold OK on Resume opens the card's actions, as it does on the row's cards (API level 34).
-  const menu = useLevel34() ? () => run({ kind: 'continueMenu', item }) : undefined
-  const now = useNow()
-  // "2026 · from Cabin": the hero says when Resume plays another server's copy, or a title only it has.
-  const line = [resumeLine(item), oneCardWords(item.oneCard, bareName) ?? ''].filter(Boolean).join(' · ')
-  const next = isNextUp(item)
-  const left = remainingMs(item)
-  const fraction = item.durationMs ? Math.min(1, item.positionMs / item.durationMs) : 0
-  const picture = item.backdropPath ?? item.stillPath
-  // From another server: Resume plays from there, and a title only it has opens in place.
-  const from = item.oneCard ? { server: item.oneCard.server.id } : {}
-  const only = item.oneCard?.where === 'only' ? from : {}
-  const request = { kind: 'file' as const, fileId: item.fileId, title: item.title, subtitle: resumeLine(item) || undefined, backdropPath: picture, ...from }
-  const here = item.oneCard?.here
-  const open = here?.showId ? { label: 'Episodes', route: { name: 'show' as const, id: here.showId } }
-    : here?.movieId ? { label: 'More info', route: { name: 'movie' as const, id: here.movieId } }
-      : item.showId ? { label: 'Episodes', route: { name: 'show' as const, id: item.showId, episodeId: item.episodeId, ...only } }
-        : item.movieId ? { label: 'More info', route: { name: 'movie' as const, id: item.movieId, ...only } } : undefined
-  return <>
-    <Backdrop url={media.imageUrl(picture, 'w1280')} seed={item.title} first/>
-    <section className="home-hero" aria-label="Pick up where you left off">
-      <p className="tv-kicker">{['Continue watching', nextUpWord(item)].filter(Boolean).join(' · ')}</p>
-      <LeadTitle title={item.title}/>
-      {line && <p className="home-hero__line">{line}</p>}
-      {item.durationMs > 0 && <div className="home-hero__progress">
-        {!next && <span className="tv-bar home-hero__bar" role="img" aria-label={`${Math.round(item.positionMs / 60_000)} of ${Math.round(item.durationMs / 60_000)} minutes watched`}><i style={{ width: `${Math.round(fraction * 100)}%` }}/></span>}
-        <b>{next ? timeWords(item) : leftWords(left)}</b><span className="tv-muted">{endsAtWords(now, left)}</span>
-      </div>}
-      <div className="tv-actions home-hero__actions" data-group="home/hero">
-        <Button id={HERO_PLAY} variant="primary" icon="play" autoFocus onPress={() => nav.play({ ...request, startMs: playStart(item) ?? item.positionMs })} onHold={menu}>{playWord(item)}</Button>
-        {!next && <Button id={HERO_RESTART} variant="glass" icon="restart" onPress={() => nav.play({ ...request, startMs: 0 })}>From the start</Button>}
-        {open && <Button id={HERO_OPEN} variant="glass" onPress={() => nav.push(open.route)}>{open.label}</Button>}
-      </div>
-    </section>
-  </>
+function Words({ panel, keys }: { panel: CardPanel; keys?: KeysLine }) {
+  const long = longTitle(panel.title)
+  const parts: ReactNode[] = []
+  if (panel.lead) parts.push(<b key="l" className="home-facts__lead">{panel.lead}</b>)
+  if (panel.facts.length) parts.push(<span key="f" className="home-facts__text">{panel.facts.join(' · ')}</span>)
+  if (panel.score) parts.push(<FactText key="r" fact={panel.score}/>)
+  return <section className="home-words" aria-live="polite">
+    <p className="tv-kicker home-words__kicker">{panel.live && <span className="home-words__dot" aria-hidden="true"/>}{panel.kicker}</p>
+    <h1 className={`home-words__title${long ? ' home-words__title--long' : ''}`}>{panel.title}</h1>
+    {parts.length > 0 && <p className="home-facts">{parts.flatMap((p, i) => (i ? [<span key={`s${i}`} className="home-facts__sep">·</span>, p] : [p]))}</p>}
+    {panel.overview && <p className={`home-words__about${long ? ' home-words__about--one' : ''}`}>{panel.overview}</p>}
+    {keys && <p className="home-keys"><Hint keys="ok">{keys.ok}</Hint>{keys.hold && <Hint keys="hold-ok">{keys.hold}</Hint>}</p>}
+  </section>
 }
 
-function Peek({ text, up }: { text: string; up: boolean }) {
-  return <div className={`home-peek${up ? ' home-peek--up' : ''}`} aria-label={up ? 'Row before' : 'Next row'}>
-    <Icon name="chev-down"/><span>{text}</span>
-  </div>
-}
-
-/** A row screen: the focused card's picture, kicker, title, facts and overview over the row, and what OK does. */
-function RowPage({ row, rows, base, autoFocus }: { row: ScreenRow; rows: readonly ScreenRow[]; base: Omit<RowContext, 'now'>; autoFocus: boolean }) {
-  const media = useMediaUrls()
-  const { cards, now } = useRowCards(row, base)
-  const remembered = useEntry()?.memory.groups[rowGroup(row)]
-  const [focused, setFocused] = useState(() => Math.max(0, cards.findIndex((c) => `${rowGroup(row)}/${c.key}` === remembered)))
-  const at = Math.min(focused, cards.length - 1)
-  const panel = cardPanel(row, cards, at, { channels: base.channels, listings: base.listings, now, typeFirst: base.typeFirst })
-  // The pictures either side, so moving along the row doesn't show the tone first.
-  useEffect(() => {
-    for (const i of [at - 1, at + 1]) {
-      const path = cardPicture(row, cards, i)
-      const url = path && media.imageUrl(path, 'w1280')
-      if (url) new Image().src = url
-    }
-  }, [row, cards, at, media])
-  return <>
-    <Backdrop url={panel?.picture ? media.imageUrl(panel.picture, 'w1280') : undefined} seed={panel?.seed ?? row.title}/>
-    {panel && <section className="home-panel" aria-live="polite">
-      <p className="tv-kicker home-kicker">{panel.kicker}</p>
-      <h1 className="home-panel__title">{panel.title}</h1>
-      {(panel.facts.length > 0 || panel.score) && <Facts facts={panel.facts} score={panel.score}/>}
-      {panel.overview && <p className="home-panel__overview">{panel.overview}</p>}
-    </section>}
-    <div className="home-page-row" data-autofocus={autoFocus || undefined}>
-      <RowView row={row} cards={cards} counter={rowCounter(rows, row)} listings={base.listings} onFocusIndex={setFocused} dimPast/>
-    </div>
-  </>
-}
-
+/** The picture a card's words are drawn over, for loading the ones either side early. */
 function cardPicture(row: ScreenRow, cards: readonly RowCard[], index: number): string | undefined {
-  if (!cards[index] || cards[index].more) return undefined
+  if (!cards[index] || cards[index].more || cards[index].tile) return undefined
   switch (row.style) {
     case 'continue': { const c = row.continue?.[index]; return c?.stillPath ?? c?.backdropPath }
     case 'episode': { const e = row.episodes?.[index]; return e?.stillPath ?? e?.showBackdropPath }
@@ -216,31 +102,60 @@ function cardPicture(row: ScreenRow, cards: readonly RowCard[], index: number): 
 }
 
 /**
- * More to watch, under the lead: a card from each of Home's rows, each
- * doing what it does in its row. The lead holds still while focus is here.
- * ▼ goes on to the first row's screen; the pointer has a button for it
- * beside the heading, and the row's arrows.
+ * The top of the screen for the focused row: its focused card's picture and
+ * words, following focus along the row (`at`); before focus is in it, the
+ * card the row remembers.
  */
-function Strip({ picks, base, down, onDown }: { picks: readonly MoreToWatchCard[]; base: Omit<RowContext, 'now'>; down?: string; onDown(): void }) {
-  // The minute clock the lead reads too: a card's "ends 8:24 PM" and Live TV's time left move on with it.
+function RowWords({ row, base, at }: { row: ScreenRow; base: Omit<RowContext, 'now'>; at?: number }) {
+  const media = useMediaUrls()
+  const remembered = useEntry()?.memory.groups[rowGroup(row)]
+  // The minute clock: "ends 8:24 PM" and On now's time left move on with it.
   const now = useNow()
-  const cards = useMemo(() => picks.flatMap((p) => stripCard(p, { ...base, now }) ?? []), [picks, base, now])
-  const end = platform.pointer && down ? <button type="button" className="home-strip__down tv-pointer-only" aria-label={`Down to the first row: ${down}`} tabIndex={-1}
-    onMouseDown={(e) => e.preventDefault()} onClick={onDown}><Icon name="chev-down"/><Tip place="before">Down to the first row</Tip></button> : undefined
-  return <div className="home-strip" data-home-row data-home-strip>
-    <CardRow id={STRIP} title="More to watch" variant="wide" cards={cards} end={end}/>
-  </div>
+  const cards = useMemo(() => rowCards(row, { ...base, now }), [row, base, now])
+  const index = Math.max(0, Math.min(at ?? cards.findIndex((c) => `${rowGroup(row)}/${c.key}` === remembered), cards.length - 1))
+  const panel = cardPanel(row, cards, index, { channels: base.channels, listings: base.listings, now, typeFirst: base.typeFirst })
+  // The pictures either side, so moving along the row doesn't show the tone first.
+  useEffect(() => {
+    for (const i of [index - 1, index + 1]) {
+      const path = cardPicture(row, cards, i)
+      const url = path && media.imageUrl(path, 'w1280')
+      if (url) new Image().src = url
+    }
+  }, [row, cards, index, media])
+  return <>
+    <Backdrop url={panel?.picture ? media.imageUrl(panel.picture, 'w1280') : undefined} seed={panel?.seed ?? row.title}/>
+    {panel && <Words panel={panel} keys={keysLine(row, cards[index])}/>}
+  </>
 }
 
-/** The server a card's ids are from, when it is another server's title. */
-const serverOf = (card: object) => (card as { oneCard?: OneCardTag }).oneCard?.server.id
+/** One of the pointer's round buttons beside the focused row's name, which move a row up or down. They never take focus. */
+function MoveButton({ label, icon, off, onPress }: { label: string; icon: 'chev-up' | 'chev-down'; off?: boolean; onPress(): void }) {
+  return <button type="button" className="home-move tv-pointer-only" aria-label={label} aria-disabled={off || undefined} tabIndex={-1}
+    onMouseDown={(e) => e.preventDefault()} onClick={off ? undefined : onPress}><Icon name={icon}/><Tip place="before">{label}</Tip></button>
+}
 
-/** The last screen: Back to the top focused, Edit rows, and what the library holds in titles. */
-function EndPage({ home, rows, onTop }: { home: HomeData; rows: readonly ScreenRow[]; onTop(): void }) {
+/**
+ * A row of Home's: its name, and its cards drawn with the kit's Row. Drawn
+ * again only when what it is given changes, so moving along the focused row
+ * leaves the others (the slice among them) alone.
+ */
+const HomeRow = memo(function HomeRow({ row, place, base, end }: { row: ScreenRow; place: string; base: Omit<RowContext, 'now'>; end?: ReactNode }) {
+  const { cards } = useRowCards(row, base)
+  return <div className={`home-row${posterRow(row) ? ' home-row--poster' : ''}`} data-home-row>
+    <RowView row={row} cards={cards} place={place} listings={base.listings} end={end} dimPast/>
+  </div>
+})
+
+/** Under the last row: the end's name, and what it holds. */
+function EndLine() {
+  return <h2 className="tv-h2 home-end-line">That’s everything on Home<small>Back to the top · Edit rows</small></h2>
+}
+
+/** The end: Back to the top focused, Edit rows, and what the library holds in titles. */
+function EndPage({ home, onTop }: { home: HomeData; onTop(): void }) {
   const nav = useNav()
   const totals = totalsLine(home)
-  return <section className="home-end">
-    {rows.length > 0 && <p className="tv-kicker">{endKicker(rows)}</p>}
+  return <section className="home-end" aria-label="The end of Home">
     <h1 className="home-end__title">That’s everything on Home</h1>
     {totals && <p className="home-end__body">{totals}</p>}
     <div className="tv-actions">
@@ -250,162 +165,172 @@ function EndPage({ home, rows, onTop }: { home: HomeData; rows: readonly ScreenR
   </section>
 }
 
-/** How long a page takes to slide; a jump of more than one page doesn't slide. */
-const PAGE_MS = 320
+const rem = (px: number) => `${px / 16}rem`
 
 /**
- * Home one row a screen: ▲ ▼ page, focus moving first
- * and the screen sliding after, so a key pressed during the slide acts on
- * the row arriving. A held key's repeats are swallowed, so they can't skip
- * screens. Only the page showing and the ones either side are drawn, and
- * only the one showing takes focus. The first page is the lead with More to
- * watch under it, one screen: ▼ from the lead goes into the strip and ▼
- * again to the first row's screen. Return from the strip goes to the lead,
- * from a row page to the first page's lead, and from the lead to the
- * shell's Leave WatchMyMedia? (on LG, to webOS).
+ * Home in rows, from the first screen: the focused row's name and cards
+ * under its focused card's picture and words, and under it the next row's
+ * name and the top of its cards, always at the same height. ▲ ▼ bring the
+ * row before or after into the focused row's place, focus moving first and
+ * the rows sliding after, so a key pressed during the slide acts on the row
+ * arriving; a held key's repeats are swallowed. Only the focused row and
+ * the ones beside it are drawn, and only the focused one takes focus. After
+ * the last row comes the end. Return goes to the first row's first card,
+ * and from there to the shell's Leave WatchMyMedia? (on LG, to webOS).
+ * With the pointer, round buttons beside the row's name and the wheel move
+ * a row up or down, and a click on the next row's slice brings it up.
+ * Rows that change under the focus (another server's arriving late, one
+ * emptied) don't move it: see placeAfterChange.
  */
-function HomePager({ home, resume, rows, base, onShown }: { home: HomeData; resume?: ContinueItem; rows: readonly ScreenRow[]; base: Omit<RowContext, 'now'>; onShown?: (rows: readonly ScreenRow[]) => void }) {
+function HomeRows({ home, rows, base, onShown }: { home: HomeData; rows: readonly ScreenRow[]; base: Omit<RowContext, 'now'>; onShown?: (rows: readonly ScreenRow[]) => void }) {
   const entry = useEntry()
   const focus = useFocus()
   const root = useRef<HTMLDivElement>(null)
-  const lead = resume ?? home.hero
   const live = base.channels.length > 0
-  // The strip on screen: while Home's rows are the same, its cards keep their places and a row that answers late
-  // adds its card after them. Kept with Home's entry, so coming back from a title finds it as it was.
-  const [before, setBefore] = useEntryState<MoreToWatchStrip | undefined>('home-strip', undefined)
-  const pages = useMemo(() => homePages(lead, rows, { live, before, serverOf }), [lead, rows, live, before])
-  const strip = pages[0]?.kind === 'start' ? pages[0].strip : undefined
-  if (strip && !sameStrip(before, strip)) setBefore(strip)
-  // The rows drawn, each on a screen of its own: what the counters and the last page count.
-  const drawnRows = useMemo(() => pages.flatMap((p) => (p.kind === 'row' ? [p.row] : [])), [pages])
-  const [pageKey, setPageKey] = useEntryState<string>('home-page', () => pageOfFocus(pages, entry?.memory.last) ?? pages[0].key)
-  const index = Math.max(0, pages.findIndex((p) => p.key === pageKey))
+  const items = useMemo(() => homeItems(rows, live), [rows, live])
+  const tops = useMemo(() => trackTops(items), [items])
+  // The rows drawn, for each one's place ("Row 2 of 7") that a screen reader hears.
+  const drawnRows = useMemo(() => items.flatMap((i) => (i.kind === 'row' ? [i.row] : [])), [items])
+  // Which item has focus, kept with Home's entry so coming back from a title finds it; where it was, for when it goes.
+  const [place, setPlace] = useEntryState<HomePlace>('home-item', () => {
+    const key = itemOfFocus(items, entry?.memory.last) ?? items[0].key
+    return { key, at: Math.max(0, items.findIndex((i) => i.key === key)) }
+  })
+  // Whether the person has pressed a key or used the pointer since Home opened (coming back to it counts):
+  // until then a row that arrives above the first becomes where Home opens.
+  const [moved, setMoved] = useEntryState<boolean>('home-moved', () => itemOfFocus(items, entry?.memory.last) !== undefined)
+  const after = placeAfterChange(items, place, moved)
+  const index = after.index
+  const item = items[index]
   const [jump, setJump] = useState(false)
+  // The rows changed under the focus: they move at once, so the focused row stays where it is on screen.
+  if (after.still && !jump) setJump(true)
+  // The focused row's focused card, for its words: as focus moves along the row, else the card the row remembers.
+  const [card, setCard] = useState<{ key: string; at: number }>()
   useFocusOnArrival()
 
-  /** Puts focus in More to watch on the first page `pageEl`: on the card it last had, else its first. False without one. */
-  const focusStrip = useCallback((pageEl: Element | null | undefined) => {
-    const stripEl = pageEl?.querySelector<HTMLElement>('[data-home-strip]')
-    const remembered = entry?.memory.groups[STRIP]
-    return !!stripEl && (!!(remembered && focus.focusId(remembered, stripEl)) || focus.focusFirst(stripEl))
-  }, [entry, focus])
-
   /**
-   * Puts focus on a page: a row's card it last had, else its first, else
-   * its first button. On the first page, the strip's card it last had, else
-   * its first; the lead's Resume (or Play) when asked for or without a strip.
+   * Puts focus on an item: a row's card it last had, or the card now in its
+   * place when a dialog's Remove took it, else its first; the end's Back to
+   * the top.
    */
-  const focusPage = useCallback((i: number, toLead = false) => {
-    const el = root.current?.querySelector<HTMLElement>(`[data-home-page="${i}"]`)
-    if (!el) return
-    const page = pages[i]
-    if (page.kind === 'start') {
-      if (!toLead && focusStrip(el)) return
-      if (!focus.focusFirst(el.querySelector('.home-hero'))) focus.focusFirst(el)
-      return
-    }
-    const remembered = page.kind === 'row' ? entry?.memory.groups[rowGroup(page.row)] : undefined
-    const row = el.querySelector<HTMLElement>('[data-home-row]')
-    if (!(remembered && focus.focusId(remembered, el)) && !(row && focus.focusFirst(row))) focus.focusFirst(el)
-  }, [pages, entry, focus, focusStrip])
+  const focusItem = useCallback((i: number) => {
+    const el = root.current?.querySelector<HTMLElement>(`[data-home-item="${i}"]`)
+    const it = items[i]
+    if (!el || !it) return
+    const remembered = it.kind === 'row' ? entry?.memory.groups[rowGroup(it.row)] : undefined
+    if (remembered && focus.focusId(remembered, el)) return
+    if (!focus.focusInPlace(el) && !focus.focusFirst(el.querySelector('[data-home-row]'))) focus.focusFirst(el)
+  }, [items, entry, focus])
 
-  const goTo = useCallback((i: number, toLead = false) => {
-    if (i < 0 || i >= pages.length) return
+  /** Brings item `i` into the focused place, and focus with it; `start` puts focus on its first card. */
+  const goTo = useCallback((i: number, start = false) => {
+    if (i < 0 || i >= items.length) return
     flushSync(() => {
+      setMoved(true)
       setJump(Math.abs(i - index) > 1)
-      setPageKey(pages[i].key)
+      setPlace({ key: items[i].key, at: i })
     })
-    focusPage(i, toLead)
-  }, [pages, index, setPageKey, focusPage])
+    const row = start ? root.current?.querySelector(`[data-home-item="${i}"] .tv-row`) : undefined
+    if (row) row.dispatchEvent(new Event(ROW_START_EVENT))
+    else focusItem(i)
+  }, [items, index, setPlace, setMoved, focusItem])
 
-  const inStrip = () => !!(document.activeElement as HTMLElement | null)?.closest('[data-home-strip]')
+  // The first key or pointer move ends Home's waiting on a late first row.
+  useEffect(() => {
+    if (moved) return
+    const kinds = ['keydown', 'mousedown', 'wheel', ...(platform.pointer ? ['mousemove'] : [])]
+    const mark = () => setMoved(true)
+    for (const kind of kinds) window.addEventListener(kind, mark, true)
+    return () => { for (const kind of kinds) window.removeEventListener(kind, mark, true) }
+  }, [moved, setMoved])
 
   useKeys((input) => {
     const active = document.activeElement as HTMLElement | null
-    if (scopeName(active) !== 'content') return false
-    // ▶ past the hero's last button stays there, rather than dropping into the row below.
-    if (input.action === 'right' && active?.closest('.home-hero') && !active.nextElementSibling) return true
-    if (input.action !== 'up' && input.action !== 'down') return false
-    const pageEl = active?.closest<HTMLElement>('[data-home-page]')
-    const at = Number(pageEl?.dataset.homePage ?? index)
-    const page = pages[at]
-    // The first page's lead and strip are one screen. ▲ from the lead stays: it is the top. ▲ from the strip goes
-    // to the lead's button it last had (its group remembers it). ▼ from the lead goes into the strip on the card it
-    // last had, else its first (not the card nearest the button); ▼ from the strip, to the first row's screen.
-    if (page?.kind === 'start' && input.action === 'up') return !inStrip()
-    if (page?.kind === 'start' && !inStrip() && focusStrip(pageEl)) return true
-    const next = pageStep(pages.length, at, input.action)
+    if (scopeName(active) !== 'content' || (input.action !== 'up' && input.action !== 'down')) return false
+    const at = Number(active?.closest<HTMLElement>('[data-home-item]')?.dataset.homeItem ?? index)
+    const next = itemStep(items.length, at, input.action)
     if (next !== undefined && !input.repeat) goTo(next)
     return true
   })
   useBack(() => {
-    if (index > 0) { goTo(0, true); return true }
-    if (pages[0].kind !== 'start' || !inStrip()) return false
-    focusPage(0, true)
+    const active = document.activeElement as HTMLElement | null
+    const at = Number(active?.closest<HTMLElement>('[data-index]')?.dataset.index ?? 0)
+    if (returnStep(index, at) === 'leave') return false
+    goTo(0, true)
     return true
   })
 
+  // A row that went (its last card left it, or it was hidden elsewhere) gives its place to the item now there:
+  // the next row comes up into it, and focus with it when it had it.
   useEffect(() => {
-    if (!jump) return
-    const timer = setTimeout(() => setJump(false), PAGE_MS)
-    return () => clearTimeout(timer)
-  }, [jump])
-  // Another server answering late can change Home's pages (its Continue watching can change what leads):
-  // when what had focus went with them, focus goes to the page Home is on, the first page's lead.
+    if (item.key !== place.key || index !== place.at) setPlace({ key: item.key, at: index })
+  }, [item, index, place, setPlace])
+  // A row that arrived above the first before the person moved: Home opens on it, on its first card.
+  useEffect(() => {
+    if (after.start) focusItem(0)
+  }, [after.start, focusItem])
   useEffect(() => {
     if (document.activeElement && document.activeElement !== document.body) return
-    focusPage(index, true)
-  }, [pages, index, focusPage])
-  // The rows the page showing holds in their order from now on: another server's late cards join their ends.
-  const shown = pages[index]
-  const shownRows = useMemo(() => rowsHeldBy(shown), [shown])
+    focusItem(index)
+  }, [items, index, focusItem])
+  useEffect(() => {
+    if (!jump) return
+    const timer = setTimeout(() => setJump(false), SLIDE_MS)
+    return () => clearTimeout(timer)
+  }, [jump])
+  // The rows on screen keep their cards' order from now on: another server's late cards join their ends.
+  const shownRows = useMemo(() => rowsShown(items, index), [items, index])
   useEffect(() => { onShown?.(shownRows) }, [onShown, shownRows])
 
+  const onFocus = (e: FocusEvent) => {
+    const el = e.target as HTMLElement
+    const at = Number(el.closest<HTMLElement>('[data-home-item]')?.dataset.homeItem)
+    const cell = el.closest<HTMLElement>('[data-index]')
+    if (items[at] && cell) setCard({ key: items[at].key, at: Number(cell.dataset.index) })
+  }
+
   const listings = base.listings
-  const drawn = pages.map((page, i) => ({ page, i })).filter(({ i }) => Math.abs(i - index) <= 1)
-  return <div className="home" ref={root}>
-    <div className={`home__track${jump ? ' home__track--jump' : ''}`} style={{ transform: `translateY(calc(${-index} * 67.5rem))` }}>
-      {drawn.map(({ page, i }) => {
-        const peek = peekLine(pages, i, listings)
-        const next = pages[i + 1]
-        return <section key={page.key} className="home__page" data-home-page={i} inert={i !== index} style={{ top: `calc(${i} * 67.5rem)` }}>
-          <Page page={page} home={home} resume={resume} rows={drawnRows} base={base} first={i === 0} onTop={() => goTo(0, true)}
-            down={next?.kind === 'row' ? headingLine(next.row, listings) : undefined} onDown={() => goTo(i + 1)}/>
-          <Peek text={peek.text} up={peek.up}/>
-        </section>
+  const next = sliceOf(items, index)
+  // The same buttons while focus moves along the row, so the focused row isn't drawn again for them.
+  const moves = useMemo(() => platform.pointer && item.kind === 'row' && <span className="home-moves">
+    <MoveButton label={index === 0 ? 'This is the first row' : 'The row above'} icon="chev-up" off={index === 0} onPress={() => goTo(index - 1)}/>
+    <MoveButton label={next?.kind === 'row' ? `The row below: ${headingLine(next.row, listings)}` : 'The end of Home'} icon="chev-down" onPress={() => goTo(index + 1)}/>
+  </span>, [item.kind, index, next, listings, goTo])
+  return <div className="home" ref={root} data-wheel-rows onFocus={onFocus}>
+    {item.kind === 'row' && <RowWords row={item.row} base={base} at={card?.key === item.key ? card.at : undefined}/>}
+    <div className={`home__track${jump ? ' home__track--jump' : ''}`} style={{ transform: `translateY(${rem(trackShift(items, tops, index))})` }}>
+      {drawnItems(items.length, index).map((i) => {
+        const it: HomeItem = items[i]
+        return <div key={it.key} className={`home-item${i < index ? ' home-item--gone' : ''}${i > index ? ' home-item--slice' : ''}`} data-home-item={i} inert={i !== index} style={{ top: rem(tops[i]) }}>
+          {it.kind === 'row' ? <HomeRow row={it.row} place={rowPlace(drawnRows, it.row)} base={base} end={i === index ? moves : undefined}/>
+            : i === index ? <EndPage home={home} onTop={() => goTo(0, true)}/> : <EndLine/>}
+        </div>
       })}
     </div>
+    {platform.pointer && next && <div className="home-slice-hit" aria-hidden="true" onClick={() => goTo(index + 1)}/>}
   </div>
 }
 
-function Page({ page, home, resume, rows, base, first, onTop, down, onDown }: {
-  page: HomePage; home: HomeData; resume?: ContinueItem; rows: readonly ScreenRow[]; base: Omit<RowContext, 'now'>; first: boolean; onTop(): void
-  /** The next row's name, for the strip's way down. */
-  down?: string
-  onDown(): void
-}) {
-  switch (page.kind) {
-    case 'start': return <>
-      {resume ? <ResumeHero item={resume}/> : home.hero && <PickHero hero={home.hero} rows={rows}/>}
-      {page.strip.cards.length > 0 && <Strip picks={page.strip.cards} base={base} down={down} onDown={onDown}/>}
-    </>
-    case 'row': return <RowPage row={page.row} rows={rows} base={base} autoFocus={first}/>
-    case 'end': return <EndPage home={home} rows={rows} onTop={onTop}/>
-  }
-}
+/** How long the rows take to slide; a jump of more than one row doesn't slide. */
+const SLIDE_MS = 300
 
-/** Loading: the lead's lines and buttons, More to watch's cards, and who it is waiting for at the foot. Focus waits on the menu meanwhile. */
+/** Loading: the shapes of the words and the first row, and who it is waiting for under them. Focus waits on the menu meanwhile. */
 function HomeSkeleton() {
   const session = useSession()
   return <div className="home home-skeleton" aria-busy="true">
-    <div className="home-hero">
-      <SkeletonText width="16.25rem"/>
+    <div className="home-skeleton__words" aria-hidden="true">
+      <Skeleton width="16.25rem" height="1.625rem"/>
       <Skeleton width="40rem" height="4.5rem"/>
-      <Skeleton width="32.5rem" height="2rem" radius="1rem"/>
-      <div className="tv-actions home-hero__actions" aria-hidden="true"><Skeleton width="13.125rem" height="var(--button-h)" radius="2.375rem"/><Skeleton width="11.875rem" height="var(--button-h)" radius="2.375rem"/></div>
+      <Skeleton width="32.5rem" height="2rem"/>
+      <Skeleton width="51.25rem" height="1.875rem"/>
+      <Skeleton width="37.5rem" height="1.875rem"/>
     </div>
-    <div className="home-strip" aria-hidden="true"><SkeletonRow variant="wide" count={5}/></div>
-    <p className="home-skeleton__wait" role="status"><span className="tv-spinner tv-spinner--big" aria-hidden="true"/>Getting Home from {session.server.name}…</p>
+    <div className="home-skeleton__row" aria-hidden="true">
+      <Skeleton width="20rem" height="2.375rem"/>
+      <div className="home-skeleton__cards">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} width="var(--wide-w)" height="var(--wide-h)"/>)}</div>
+    </div>
+    <p className="home-skeleton__wait" role="status"><span className="tv-spinner" aria-hidden="true"/>Getting your rows from {session.server.name}…</p>
   </div>
 }
 
@@ -429,12 +354,6 @@ const NO_PEERS: PeerServer[] = []
 const peerHomeKey = (id: string) => ['peer', id, 'home', 'arranged']
 
 /**
- * Home (route `home`): the server's rows in the person's order
- * (`GET /api/home?arranged=true`), one a screen, with the hero first and
- * Edit rows last; Live TV's row where the person put it. Rows refresh as
- * the server's events invalidate Home.
- */
-/**
  * Every other signed-in server's Home, for one card across servers (API
  * level 34): asked at once, each through its own client after the identity
  * check, with search's 4 s; a server below level 34 is left out without a
@@ -446,7 +365,7 @@ function usePeerHomes(on: boolean) {
   const asked = on ? peers : NO_PEERS
   const queryClient = useQueryClient()
   // One answer for every server, which useQueries keeps the same objects while nothing in it changed: the rows
-  // merged from it, More to watch and its cards are then worked out again only when a server's Home did.
+  // merged from it and their cards are then worked out again only when a server's Home did.
   const { homes, pending, failed } = useQueries({
     queries: asked.map((peer) => ({
       queryKey: peerHomeKey(peer.id),
@@ -471,6 +390,12 @@ function usePeerHomes(on: boolean) {
   return { homes, slow, failed, retry }
 }
 
+/**
+ * Home (route `home`): the server's rows in the person's order
+ * (`GET /api/home?arranged=true`) with Live TV's where the person put it,
+ * merged from every signed-in server, then the end with Edit rows. Rows
+ * refresh as the server's events invalidate Home.
+ */
 export function HomeScreen() {
   const home = useQuery(tvHomeQuery(useNextUp()))
   const libraries = useQuery(librariesQuery)
@@ -485,7 +410,7 @@ export function HomeScreen() {
   const base = useMemo<Omit<RowContext, 'now'>>(() => {
     const refs = libs ?? []
     return {
-      libraries: refs, channels: live.channels, listings: live.listings, menu, continueMenu, typeFirst,
+      libraries: refs, channels: live.channels, listings: live.listings, menu, continueMenu, typeFirst, onHome: true, canRecord: live.canRecord,
       seeAll: (target, row) => { const route = seeAllRoute(target, row, refs, typeFirst); return route && { kind: 'open', route } },
       // Every row filled from every server ends with who is still being asked, or who didn't answer.
       tail: (row) => !MERGED_ROWS.has(row.id) ? [] : [
@@ -494,9 +419,9 @@ export function HomeScreen() {
           tile: { kind: 'retry' as const, text: notOnHome(f.name) }, press: { kind: 'retryServer' as const, id: f.id } })),
       ],
     }
-  }, [libs, live.channels, live.listings, menu, continueMenu, typeFirst, slow, failed])
+  }, [libs, live.channels, live.listings, live.canRecord, menu, continueMenu, typeFirst, slow, failed])
   // Every row the server sent, the empty ones too: a row empty here can be filled from the other servers. The rows
-  // this TV draws are picked after the merge (homePages).
+  // this TV draws are picked after the merge (homeItems).
   const own = useMemo(() => (home.data ? homeRows(home.data) : []), [home.data])
   // Rows on screen keep their order (`frozen`), so a server that answers late adds to their ends.
   const [frozen, setFrozen] = useState<ReadonlyMap<string, string[]>>(() => new Map())
@@ -518,7 +443,8 @@ export function HomeScreen() {
     }),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [merged, hereKey])
-  // Continue watching keeps its order once Home is up, whatever page shows: its first title is the lead.
+  // Continue watching keeps its order once Home is up, whichever row has focus: it is where Home opens, and
+  // where Return goes.
   const onShown = useCallback((shown: readonly ScreenRow[]) => {
     const continued = rows.find((r) => r.style === 'continue')
     const add = [...shown, continued].flatMap((r) => {
@@ -529,7 +455,6 @@ export function HomeScreen() {
     if (add.length) setFrozen((was) => new Map([...was, ...add]))
   }, [rows, currentId, frozen])
 
-  const resume = useMemo(() => resumeHero(rows), [rows])
   // Try again leaves the row while the server is asked again: focus goes to the card before it first.
   const focus = useFocus()
   const retryServer = (id: string) => {
@@ -543,8 +468,8 @@ export function HomeScreen() {
       const words = problemWords(home.error)
       return <ProblemScreen title={`Couldn’t load Home. ${words.title}`} actions={[{ id: 'home/retry', label: 'Try again', onPress: () => void home.refetch() }]}>{words.body}</ProblemScreen>
     }
-    if (homeIsEmpty(home.data, rows, live.channels.length > 0)) return <EmptyHome libraries={libs} liveTV={live.channels.length > 0} onRetry={() => { void home.refetch(); void libraries.refetch() }}/>
-    return <CardActions onRetry={retryServer}><HomePager home={home.data} resume={resume?.item} rows={resume?.rows ?? rows} base={base} onShown={onShown}/></CardActions>
+    if (homeIsEmpty(rows, live.channels.length > 0)) return <EmptyHome libraries={libs} liveTV={live.channels.length > 0} onRetry={() => { void home.refetch(); void libraries.refetch() }}/>
+    return <CardActions onRetry={retryServer}><HomeRows home={home.data} rows={rows} base={base} onShown={onShown}/></CardActions>
   })()
   return <>{body}<Clock/></>
 }

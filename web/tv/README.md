@@ -79,11 +79,12 @@ Built on 2026-11-19 and checked in the browser preview; the first TV session (be
 
 The screens:
 
-- Home, one row a screen: first what you were watching (or the server's
-  pick) with More to watch under it, a card from each row in your order
-  with a line of its own ("2 new episodes · added today", "S02 E04 · 12 min
-  left · ends 8:24 PM"), then each row on a screen of its own, Edit rows and the totals; Movies and TV Shows with their rows, sort, filters, chips, the
-  eight-poster grid and the A–Z strip; See all and list pages.
+- Home in rows from its first screen: your rows in your order, Continue
+  watching first when anything is in progress, the focused card's picture
+  and words above its row and the next row's name and the top of its cards
+  under it, then the end with Edit rows and the totals; a show's card counts
+  the episodes left. Movies and TV Shows with their rows, sort, filters,
+  chips, the eight-poster grid and the A–Z strip; See all and list pages.
 - The movie page (versions, tracks, cast, the collection and More like this,
   Report a problem) and the one show page (the episode on top and its
   versions, season tabs with each season's choices on Hold OK, missing
@@ -136,10 +137,11 @@ LG TV**, so everything below that a TV decides is a claim to check there.
   after in the live player, Left on the Last channel, and Go to channel is a
   button there and in the guide, its pad taking focus.
 - **The Magic Remote's pointer**: pointing focuses, a click presses, the
-  wheel steps through a row or down a page, and while the pointer shows,
-  rows have arrows at their ends, a focused card has a More button (its
-  Hold OK actions), and the player and the guide over the live
-  picture have a Back button.
+  wheel steps through a row or down a page (on Home, a row up or down), and
+  while the pointer shows, rows have arrows at their ends, a focused card has
+  a More button (its Hold OK actions), Home's focused row has buttons beside
+  its name that move a row up or down and a click on the next row brings it
+  up, and the player and the guide over the live picture have a Back button.
 - **The TV's own calls** (`platform/lg/webos.ts`), made through the system
   objects webOSTV.js wraps rather than a copy of LG's library: the model and
   webOS version for Settings › About and the devices list, whether it shows
@@ -180,8 +182,11 @@ answers, for one card across servers (search, Home, Movies and TV Shows, a
 title's versions on each server); `?fakes=old`, `?fakes=setup` and
 `?fakes=expire` show the start problems. `?fakes=member` signs in a member
 instead of an admin; `?fakes=empty`, `scanning` and `unreadable` give Home's
-empty states; `?fakes=pick` has nothing in progress, so the server's pick
-leads Home, `?fakes=longtitle` leads with a title too long for one line, and
+empty states; `?fakes=pick` has nothing in progress, so Home opens on the
+row after Continue watching, and `?fakes=latecontinue` is `onecard` with
+nothing in progress on Lakeside, so Cabin's Continue watching arrives 2.5 s
+late above where Home opened; `?fakes=onerow` has one row alone; `?fakes=longtitle` starts Continue watching
+with a title too long for one line, and
 `?fakes=homeloading` never answers for Home; `?fakes=player` makes the player step down in Automatic, stop
 one play for the administrator, fail another and ask Still watching early;
 `?fakes=nolistings` and `?fakes=notv` give Live TV without listings and

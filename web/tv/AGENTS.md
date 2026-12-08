@@ -125,7 +125,7 @@ checks and tests see Samsung's.
   format and a server below 41, which refuses fields it doesn't know, is
   sent none. Home's built-in titles lead with what the row holds ("Movies ·
   Recently added"): headings draw the parts as sent, and the places that
-  name a row alone (the panel's kicker, More to watch's label, See all's
+  name a row alone (Home's kicker over the focused card, See all's
   title) take the part after the dot, the part before it below 41
   (`rowCategory` in `screens/browse/homePages.ts`). A card's line and the
   kicker follow the row, not the card's shape: the release date only in
@@ -180,8 +180,8 @@ puts focus back where it was. From a screen, `useNav()` gives `push`,
 
 Return goes, in order: an open modal (Dialog, SidePanel) closes; an overlay
 (a Banner's dismiss, the open rail) takes it; the screen's own `useBack`
-handler (newest first); then the stack pops; at Home, "Leave WatchMyMedia?"
-(Stay focused). The start screens cancel what is under way, then ask before
+handler (newest first); then the stack pops; at Home, the first row's first
+card, and from there "Leave WatchMyMedia?" (Stay focused). The start screens cancel what is under way, then ask before
 leaving.
 
 ### Focus and keys
@@ -228,13 +228,14 @@ A remote that points (`platform.pointer`, LG's Magic Remote) is
 pointer over a `data-focus` element focuses it (`FocusEngine.pointAt`, only
 in the newest modal while there is one), a click presses it as a browser's
 click does, a click on nothing leaves focus where it was, and the wheel
-steps as the arrows would (a card along a row, a row elsewhere). Only a
+steps as the arrows would (a card along a row, a row elsewhere; inside
+`data-wheel-rows`, as on Home, always a row). Only a
 pointer that moved counts, so a row sliding under a still pointer focuses
 nothing. While it shows, `<html>` has `tv-pointer`: rows and grids hold
 still while the focused card is in view (`rowWindow`'s and `gridWindow`'s
 `keep`), and what only a pointer needs draws (`.tv-pointer-only`): a row's
-arrows, a card's More (its Hold OK), the player's Back and the Back of
-the guide over the live picture. None of them takes focus, and nothing needs the pointer.
+arrows, a card's More (its Hold OK), Home's buttons that move a row up or
+down, the player's Back and the Back of the guide over the live picture. None of them takes focus, and nothing needs the pointer.
 `usePointerMove` lets a player bring up its controls when it moves.
 
 Keys are named actions from one table (`app/keys.ts`): `up`, `down`,
@@ -356,6 +357,35 @@ together but this list, which stays on the TV.
   among cards (Search's Try again) needs its own ▲ ▼ rule; don't rely on
   geometry to reach one.
 
+### Home
+
+Home (`screens/browse/HomeScreen.tsx`, its rules in `homePages.ts`) is the
+person's rows from the first screen, in their order, then the end (Back to
+the top, Edit rows and the totals). It opens on the first row drawn:
+Continue watching when anything is in progress, unless the person moved
+it; a row with nothing in it isn't drawn, and the server's pick (`hero`)
+never is. The focused card's picture and words (`cardPanel.ts`) fill the
+top and follow focus along the row; on Continue watching and On now, where
+OK plays at once, a keys line says what OK and Hold OK do (`keysLine`),
+hidden while the pointer shows. The focused row's name is at 548 px (a row
+of posters at 407, so both end at 908) and the next row's name and the top
+of its cards are always at 940 (`trackTops`, `trackShift`). ▲ ▼ move a row,
+focus first and the rows sliding after, a held key's repeats swallowed;
+only the focused row and those beside it are drawn, and only the focused
+one takes focus. Return goes to the first row's first card, then on to the
+shell. A row that empties while it has focus gives its place to the row
+after it (`itemAt`). With the pointer, the round buttons beside the row's
+name and the wheel move a row, and a click on the next row's slice brings
+it up. On now's Hold OK offers Record and See the guide (`CardActions`).
+
+Every movie and show card takes its marks from `titleMarks`
+(`screens/browse/titleMarks.ts`): a movie's bar while part watched and its
+tick once watched; a show's count of episodes left from two up, a bar for
+the share of its episodes watched while it is started and not finished,
+and the tick once every one is. No movie or show card says New, and no
+card on Home does; episode cards elsewhere keep theirs. A server below API
+level 34 sends no counts, so its shows get neither count nor bar.
+
 ### The kit
 
 `ui/` components, all keyed by `id` (their `data-focus`):
@@ -380,14 +410,17 @@ together but this list, which stays on the TV.
   character doing a picture's job (▲ ▼ in a hint, ⌫ on a key, ★ before a
   score) fails `typedIcons.test.ts`, held to the web's cases.
 - `Card` in `poster`, `wide`, `episode`, `continue` and `live`, with
-  `progress`, `badges` (New, in words), `done` (the white watched tick),
+  `progress`, `count` (a show's episodes left, a round gold count at the top
+  right that moves left of the pointer's More), `badges` (words on the
+  picture), `done` (the white watched tick),
   `selected` (a gold bar above it), `image` (with `fit` poster, a poster
   on a wide card for a title with no backdrop: at the left, over a
   darkened, blurred copy of itself, never cropped), `onPress`, `onHold`, and
   `server` for a title on another server (a line under the title). The
   `.tv-person` styles draw a cast member's round card.
-- `Row` (title, counter, `items`, `itemKey`, `variant`, `renderItem(item,
-  focusId)`, `dimPast`): moved with a transform, the card before the focused
+- `Row` (title, `place` for a screen reader ("Row 2 of 7"), `end` at the
+  heading's right, `items`, `itemKey`, `variant`, `renderItem(item,
+  focusId)`, `dimPast`; `ROW_START_EVENT` takes it back to its first card): moved with a transform, the card before the focused
   one in view, only the cards near the view drawn; four 16:9 cards or six
   posters fit beside the rail, the next peeking. `Grid`: rows of 6 posters
   or 4 wide cards, only the rows near the focus drawn, `onLoadMore` near the

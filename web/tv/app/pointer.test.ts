@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { gridWindow, rowWindow } from './focusRules'
-import { RepeatPace } from './input'
+import { RepeatPace, type Input } from './input'
+import { PointerInput, WHEEL_MS } from './pointer'
 
 describe('a remote that points', () => {
   it('holds a row still while the pointer focuses cards in view, and moves it for one out of view', () => {
@@ -37,5 +38,38 @@ describe('held keys', () => {
   it('takes every repeat when the TV’s own pace is the one the app was tuned for', () => {
     const pace = new RepeatPace(0)
     expect([0, 1, 2].map((at) => pace.take(press(true), at))).toEqual([true, true, true])
+  })
+})
+
+describe('the pointer’s wheel', () => {
+  /** A page whose focused element sits inside the given places (`[data-row]`, `[data-wheel-rows]`), and the wheel's handler on it. */
+  function page(inside: string[]) {
+    const handlers = new Map<string, (e: unknown) => void>()
+    const active = { closest: (selector: string) => (inside.includes(selector) ? {} : null) }
+    const doc = { activeElement: active, addEventListener: (kind: string, fn: (e: unknown) => void) => handlers.set(kind, fn), removeEventListener() {} }
+    const sent: string[] = []
+    const input = { dispatch: (i: { action: string }) => { sent.push(i.action); return true } } as unknown as Input
+    new PointerInput(input, doc as unknown as Document)
+    let at = 0
+    const roll = (deltaY: number, deltaX = 0, gap = WHEEL_MS) => { at += gap; handlers.get('wheel')!({ deltaY, deltaX, timeStamp: at, preventDefault() {} }) }
+    return { roll, sent }
+  }
+
+  it('moves along a row on most screens', () => {
+    const { roll, sent } = page(['[data-row]'])
+    roll(120); roll(-120)
+    expect(sent).toEqual(['right', 'left'])
+  })
+
+  it('moves a row up or down on a screen that moves a row at a time, from a card in a row', () => {
+    const { roll, sent } = page(['[data-row]', '[data-wheel-rows]'])
+    roll(120); roll(-120); roll(0, 90)
+    expect(sent).toEqual(['down', 'up', 'down'])
+  })
+
+  it('moves down anything else, and takes one step at most in its pace', () => {
+    const { roll, sent } = page([])
+    roll(120); roll(120, 0, WHEEL_MS / 2); roll(0); roll(-120, 0, WHEEL_MS / 2)
+    expect(sent).toEqual(['down', 'up'])
   })
 })

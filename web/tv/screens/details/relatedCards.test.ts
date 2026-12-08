@@ -20,9 +20,10 @@ describe('related rows', () => {
     expect(relatedPosterRows(undefined)).toEqual([])
   })
 
-  it('makes a card that opens the title, with New, the watched tick and progress', () => {
-    expect(titleCard(item({ isNew: true }))).toMatchObject({ key: 'movie120', subtitle: '2017 · Thriller', badges: [{ label: 'New', tone: 'gold' }], route: { name: 'movie', id: 120 } })
-    expect(titleCard(item({ isNew: true, watched: true }))).toMatchObject({ badges: [], done: true, label: 'Dead Reckoning, 2017 · Thriller, watched' })
+  it('makes a card that opens the title, with the watched tick and progress, and never New', () => {
+    expect(titleCard(item({ isNew: true }))).toMatchObject({ key: 'movie120', subtitle: '2017 · Thriller', done: false, route: { name: 'movie', id: 120 } })
+    expect(titleCard(item({ isNew: true }))).not.toHaveProperty('badges')
+    expect(titleCard(item({ isNew: true, watched: true }))).toMatchObject({ done: true, label: 'Dead Reckoning, 2017 · Thriller, watched' })
     expect(titleCard(item({ progress: 0.4 }))).toMatchObject({ progress: 0.4, label: 'Dead Reckoning, 2017 · Thriller, partly watched' })
     expect(titleCard(item({ kind: 'show', id: 205 })).route).toEqual({ name: 'show', id: 205 })
   })

@@ -11,6 +11,7 @@ import { toneStyle, useCardActions } from './browseHooks'
 import { gridLine } from './libraryView'
 import { entryCard, entryLabel, missingLine, type EntryCard } from './listPage'
 import { itemActions, okWords } from './rowCards'
+import { titleMarks } from './titleMarks'
 
 // A list page's titles, a watchlist's among them: the library's cards, the
 // missing and not found ones, and a title's actions from Hold OK.
@@ -60,9 +61,10 @@ export function EntryView({ id, entry, ranked = true, watchlist = false, menu = 
   const actionsPanel = menu && entryTitle(entry) ? () => onMenu(entry) : undefined
   if (card.kind === 'library' && item) {
     const actions = itemActions(item)
+    const marks = titleMarks(item)
     return <span className="browse-card" data-hint={card.hint} data-hold={card.hold}>
-      <Card id={id} variant="poster" title={item.title} subtitle={gridLine(item)} image={media.imageUrl(item.posterPath, 'w342')} progress={item.progress}
-        badges={ranked ? [{ label: String(entry.rank) }] : undefined} done={!!item.watched} label={entryLabel(entry, card, ranked)}
+      <Card id={id} variant="poster" title={item.title} subtitle={gridLine(item)} image={media.imageUrl(item.posterPath, 'w342')} progress={marks.progress} count={marks.count}
+        badges={ranked ? [{ label: String(entry.rank) }] : undefined} done={marks.done} label={entryLabel(entry, card, ranked)}
         onPress={actions.press && (() => run(actions.press))} onHold={actionsPanel ?? (actions.hold && (() => run(actions.hold)))}/>
     </span>
   }

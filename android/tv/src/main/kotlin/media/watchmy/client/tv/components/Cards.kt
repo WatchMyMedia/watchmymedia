@@ -1,6 +1,14 @@
 package media.watchmy.client.tv.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import media.watchmy.client.model.BrowseItem
+import media.watchmy.client.model.cardMarks
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -310,10 +318,52 @@ fun BoxScope.ArtProgress(progress: Float?) {
     if (progress != null && progress > 0f) ProgressStrip(progress, Modifier.align(Alignment.BottomCenter), height = 8.dp)
 }
 
-/** The watched check in the bottom-right corner. */
+/** The watched check in the top-right corner. */
 @Composable
 fun BoxScope.ArtWatched(watched: Boolean, size: Dp = 38.dp) {
     if (watched) WatchedCheck(Modifier.align(Alignment.TopEnd).padding(10.dp), size = size)
+}
+
+/**
+ * A movie's or show's marks on its card's picture ([cardMarks]): a show's
+ * episodes left, from two up, in a round gold count at the top right; the
+ * watched tick there once none are; and a gold bar along the bottom for how
+ * far along it is. Every movie and show card on the TV draws these, so a
+ * card means the same on every screen. No card says New.
+ */
+@Composable
+fun BoxScope.TitleMarks(item: BrowseItem, modifier: Modifier = Modifier, tickSize: Dp = 38.dp) {
+    val marks = item.cardMarks()
+    // Drawn for the eye: TalkBack hears the marks as words with the card ([CardMarks.spoken]), "1 episode left" too,
+    // which draws no count, rather than the badge's figures or the tick's own name.
+    Box(modifier.matchParentSize().clearAndSetSemantics { marks.spoken?.let { contentDescription = it } }) {
+        marks.left?.let { EpisodesLeft(it, Modifier.align(Alignment.TopEnd).padding(10.dp)) }
+        ArtWatched(marks.watched, size = tickSize)
+        ArtProgress(marks.progress)
+    }
+}
+
+/**
+ * The count of a show's episodes left: dark figures on a gold disc 40
+ * across, which grows into a pill for wider numbers and shows the number as
+ * it is (142, not 99+), with a shadow so it reads on a light poster. It says
+ * nothing to TalkBack: the card says "6 episodes left" ([TitleMarks]).
+ */
+@Composable
+fun EpisodesLeft(count: Int, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        modifier
+            .shadow(8.dp, shape)
+            .defaultMinSize(minWidth = 40.dp)
+            .height(40.dp)
+            .background(WmmColors.Accent, shape)
+            .padding(horizontal = 9.dp)
+            .clearAndSetSemantics { },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(count.toString(), style = TvType.Caption.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"), color = WmmColors.OnAccent, maxLines = 1)
+    }
 }
 
 /**
@@ -328,13 +378,20 @@ fun BoxScope.ArtWatched(watched: Boolean, size: Dp = 38.dp) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CardRow(modifier: Modifier = Modifier, start: Dp = ContentStart, enter: FocusRequester = FocusRequester.Default, content: LazyListScope.() -> Unit) {
+fun CardRow(
+    modifier: Modifier = Modifier,
+    start: Dp = ContentStart,
+    enter: FocusRequester = FocusRequester.Default,
+    state: LazyListState? = null,
+    content: LazyListScope.() -> Unit,
+) {
     val density = LocalDensity.current
     val leading = with(density) { RowInset.toPx() }
     val trailing = with(density) { (ContentEnd + RowInset).toPx() }
     val gap = with(density) { CardGap.toPx() }
     val spec = remember(leading, gap, trailing) { KeylineSpec(leading, gap, trailing) }
-    val list = rememberLazyListState()
+    val own = rememberLazyListState()
+    val list = state ?: own
     var hasFocus by remember { mutableStateOf(false) }
     val progress = animateFloatAsState(if (hasFocus) 1f else 0f, tween(220), label = "rowFocus")
     val rowFocus = remember(progress, list) { CardRowFocus(progress, list) }
@@ -389,14 +446,13 @@ private fun HoldFocusedCard(row: CardRowFocus, leading: Float, trailing: Float, 
 
 /**
  * A row heading (`.rowh`): "Recently added" at 28 with a grey "TV Shows"
- * beside it, and [trailing] ("Row 2 of 7") beside that, all on one line.
+ * beside it on one line, [bottom] above what follows.
  */
 @Composable
-fun SectionHeader(title: String, modifier: Modifier = Modifier, small: String? = null, start: Dp = ContentStart, trailing: String? = null) {
-    Row(modifier.padding(start = start, end = ContentEnd, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+fun SectionHeader(title: String, modifier: Modifier = Modifier, small: String? = null, start: Dp = ContentStart, bottom: Dp = 10.dp) {
+    Row(modifier.padding(start = start, end = ContentEnd, bottom = bottom), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Text(title, style = TvType.CardTitle, color = WmmColors.Text, modifier = Modifier.alignByBaseline(), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (small != null) Text(small, style = TvType.Second, color = TvPalette.Muted, modifier = Modifier.alignByBaseline(), maxLines = 1)
-        if (trailing != null) Text(trailing, style = TvType.Second, color = TvPalette.Muted, maxLines = 1, modifier = Modifier.alignByBaseline())
     }
 }
 

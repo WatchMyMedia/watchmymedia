@@ -84,9 +84,7 @@ import media.watchmy.client.model.sourceLine
 import media.watchmy.client.model.summaryLine
 import media.watchmy.client.presentation.Load
 import media.watchmy.client.presentation.rows.MediaListViewModel
-import media.watchmy.client.tv.components.ArtBadge
-import media.watchmy.client.tv.components.ArtProgress
-import media.watchmy.client.tv.components.ArtWatched
+import media.watchmy.client.tv.components.TitleMarks
 import media.watchmy.client.tv.components.Backdrop
 import media.watchmy.client.tv.components.ContentEnd
 import media.watchmy.client.tv.components.ContentStart
@@ -244,8 +242,7 @@ fun ListPageTv(
                                     modifier = watch,
                                 ) {
                                     if (!watchlist) RankBadge(entry.rank)
-                                    ArtWatched(item.watched)
-                                    ArtProgress(item.progress)
+                                    TitleMarks(item)
                                 }
                             } else {
                                 MissingCardTv(

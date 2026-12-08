@@ -512,7 +512,7 @@ class LiveTVScreenTest {
             compose.onNodeWithText("No listings for this channel").assertExists()
             compose.runOnIdle { runBlocking { base.auth.signIn("Alex", "password") } }
             // Home again, with focus on its first row's card.
-            compose.onNodeWithText("Row 1 of ", substring = true, useUnmergedTree = true).assertExists()
+            compose.onNodeWithContentDescription("row 1 of", substring = true, useUnmergedTree = true).assertExists()
             compose.onNode(isFocused()).assertExists()
             assertEquals(1, controllers.single().releases)
             compose.onNodeWithContentDescription("Live TV").performClick()
@@ -521,7 +521,7 @@ class LiveTVScreenTest {
             // Another server this TV is signed in to.
             compose.runOnIdle { runBlocking { base.servers.switchTo(Cabin.id) } }
             // Home again, with focus on its first row's card.
-            compose.onNodeWithText("Row 1 of ", substring = true, useUnmergedTree = true).assertExists()
+            compose.onNodeWithContentDescription("row 1 of", substring = true, useUnmergedTree = true).assertExists()
             compose.onNode(isFocused()).assertExists()
             assertEquals(2, controllers.size)
             assertEquals(1, controllers.last().releases)

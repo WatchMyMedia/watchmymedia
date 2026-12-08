@@ -71,7 +71,7 @@ val ScreenRow.cardCount: Int
  * The card at [index] within its row, told from the row's others whichever
  * server it is on (two servers' ids can be the same number): a file partway
  * through, an episode, or a title. It is the card's focus key on the TV, its
- * key in the row's list and in More to watch. Continue watching's are those
+ * key in the row's list. Continue watching's are those
  * Home has always used. Null past the row's end, and for Live TV, whose
  * cards are its channels.
  */
@@ -82,7 +82,13 @@ fun ScreenRow.cardKey(index: Int = 0): String? = when (style) {
     RowStyle.Live -> null
 }
 
-/** "Recently added · TV Shows": the row's name along the bottom edge of the screen before it. */
+/** Live TV's row with listings, and what is on now. */
+const val ON_NOW = "On now"
+
+/** Live TV, the row without listings and the section. */
+const val LIVE_TV = "Live TV"
+
+/** "Recently added · TV Shows": the row's name in a line, as TalkBack hears the next row's on the TV's Home. */
 fun ScreenRow.headingLine(liveListings: Boolean): String {
     if (style == RowStyle.Live) return if (liveListings) "$LIVE_TV · $ON_NOW" else LIVE_TV
     val (title, small) = heading()

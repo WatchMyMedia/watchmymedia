@@ -17,6 +17,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -67,12 +68,12 @@ class ServersTvTest {
         assertHomeOpened()
     }
 
-    /** Home has opened, with focus on its lead's Resume (or Play), or on its first row's card when it has no lead. */
+    /** Home has opened, with focus on its first row's card. */
     private fun assertHomeOpened() {
         compose.onNode(isFocused()).assertIsDisplayed()
         val at = focused()
-        assertTrue("$at is the lead or a card, not the rail", at !in listOf("Home", "Search", "Movies", "TV Shows", "Live TV", "Settings"))
-        if (at !in listOf("Resume", "Play")) compose.onNodeWithText("Row 1 of ", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        assertTrue("$at is a card, not the rail", at !in listOf("Home", "Search", "Movies", "TV Shows", "Live TV", "Settings"))
+        compose.onNodeWithContentDescription("row 1 of", substring = true, useUnmergedTree = true).assertIsDisplayed()
     }
 
     /** ◀ to the rail, then down to the account button at its foot. */

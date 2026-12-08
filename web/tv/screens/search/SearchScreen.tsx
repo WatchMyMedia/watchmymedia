@@ -22,6 +22,7 @@ import { keepSearch, keptSearch, searchScope } from './keptSearch'
 import { Keyboard } from './OnScreenKeyboard'
 import { readRecent, recentScope, rememberSearch } from './recentSearches'
 import { ResultsRow } from './ResultsRow'
+import { titleMarks } from '../browse/titleMarks'
 import {
   askButton, askingAgain, ASK_LINE, bestMatch, continueItems, didNotAnswer, emptyWords, episodeSub, kindLine, leftOutLine, liveAction, liveLine, liveWhen, noMatchWords,
   notInLibrary, placeIn, requestableAction, requestableSub, requestBadge, stillAsking,
@@ -330,10 +331,15 @@ export function SearchScreen() {
     used()
     nav.push(t.kind === 'show' ? { name: 'show', id: t.tagged.item.id, ...on(t.tagged) } : { name: 'movie', id: t.tagged.item.id, ...on(t.tagged) })
   }
+  // A show says how many of its episodes are left, as everywhere on the TV; a movie's result marks nothing.
   const titleCard = (t: Title, id: string) => {
     const item = t.tagged.item
-    return <Card id={id} variant="poster" title={item.title} server={serversLine(t.tagged, session.server.name)} subtitle={kindLine(t.kind, t.kind === 'show' ? { year: item.year, episodeCount: (item as Show).episodeCount } : { year: item.year })}
-      image={mediaOf(t.tagged)?.imageUrl(item.posterPath, 'w342')} onPress={() => openTitle(t)}/>
+    const marks = t.kind === 'show' ? titleMarks({ kind: 'show', ...t.tagged.item }) : undefined
+    const line = kindLine(t.kind, t.kind === 'show' ? { year: item.year, episodeCount: (item as Show).episodeCount } : { year: item.year })
+    const server = serversLine(t.tagged, session.server.name)
+    return <Card id={id} variant="poster" title={item.title} server={server} subtitle={line}
+      image={mediaOf(t.tagged)?.imageUrl(item.posterPath, 'w342')} progress={marks?.progress} count={marks?.count} done={marks?.done}
+      label={marks?.spoken ? [item.title, server && (server.startsWith('On ') ? server.toLowerCase() : `on ${server}`), line, marks.spoken].filter(Boolean).join(', ') : undefined} onPress={() => openTitle(t)}/>
   }
   const episodeCard = (t: Tagged<SearchEpisode>, id: string) => {
     const e = t.item

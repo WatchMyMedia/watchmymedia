@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { useGroupMemory } from '../app/hooks'
 import { rowWindow } from '../app/focusRules'
 import { ROW_STOP_EVENT } from '../app/input'
@@ -13,8 +14,8 @@ export type RowProps<T> = {
   id: string
   title?: string
   subtitle?: string
-  /** "Row 1 of 7", at the right of the title. */
-  counter?: string
+  /** Where the row is ("Row 2 of 7"), which a screen reader hears after its name. */
+  place?: string
   items: readonly T[]
   itemKey(item: T, index: number): string
   /** The cards' kind: their width and how many fit across. */
@@ -23,9 +24,12 @@ export type RowProps<T> = {
   renderItem(item: T, focusId: string, index: number): ReactNode
   /** Dims the cards before the focused one, as Home's row screens do. */
   dimPast?: boolean
-  /** Drawn at the right of the heading (Home's More to watch: the pointer's way down to the rows). */
+  /** Drawn at the right of the heading (Home's buttons for the pointer that move a row up or down). */
   end?: ReactNode
 }
+
+/** Sent to a row's section: it goes back to its first card, which takes focus (Home's Return). */
+export const ROW_START_EVENT = 'tv-row-start'
 
 function indexOf(target: EventTarget) {
   const cell = (target as HTMLElement).closest?.('[data-index]')
@@ -39,7 +43,7 @@ function indexOf(target: EventTarget) {
  * rail. The track moves with a transform and draws only the cards near the
  * view. Coming back to the screen, the row starts at the card it remembers.
  */
-export function Row<T>({ id, title, subtitle, counter, items, itemKey, variant, renderItem, dimPast, end }: RowProps<T>) {
+export function Row<T>({ id, title, subtitle, place, items, itemKey, variant, renderItem, dimPast, end }: RowProps<T>) {
   const remembered = useGroupMemory(id)
   const [focus, setFocus] = useState(() => Math.max(0, items.findIndex((item, i) => `${id}/${itemKey(item, i)}` === remembered)))
   // Where the row was when the pointer moved focus: it holds still there while the card is in view.
@@ -62,6 +66,18 @@ export function Row<T>({ id, title, subtitle, counter, items, itemKey, variant, 
     return () => { el.removeEventListener(ROW_STOP_EVENT, give); el.removeEventListener('animationend', done) }
   }, [])
 
+  // Back to the first card: the row draws only the cards near its view, so it moves first, then focuses it.
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const toStart = () => {
+      flushSync(() => { setKept(undefined); setFocus(0) })
+      el.querySelector<HTMLElement>('[data-index="0"] [data-focus]')?.focus({ preventScroll: true })
+    }
+    el.addEventListener(ROW_START_EVENT, toStart)
+    return () => el.removeEventListener(ROW_START_EVENT, toStart)
+  }, [])
+
   const onFocus = (e: FocusEvent) => {
     const i = indexOf(e.target)
     if (i >= 0 && i !== focus) { setKept(pointerShown() ? start : undefined); setFocus(i) }
@@ -73,13 +89,13 @@ export function Row<T>({ id, title, subtitle, counter, items, itemKey, variant, 
   }
   const cell = variant === 'poster' ? 'var(--poster-w)' : 'var(--wide-w)'
   const step = `(var(--cell-w) + var(--card-gap))`
-  return <section ref={ref} className="tv-row" data-group={id} aria-label={title}>
-    {(title || counter) && <div className="tv-row__head">
-      {title && <h2 className="tv-h2">{title}{subtitle && <small>{subtitle}</small>}</h2>}
-      {counter && <span className="tv-row__count">{counter}</span>}
+  return <section ref={ref} className="tv-row" data-group={id} aria-label={[title, place].filter(Boolean).join(', ') || undefined}>
+    {title && <div className="tv-row__head">
+      <h2 className="tv-h2">{title}{subtitle && <small>{subtitle}</small>}</h2>
       {end}
     </div>}
-    <div className="tv-row__viewport" data-clip>
+    {/* data-moved: the row has moved along, so a card is off its left edge (Home shows the pointer's left arrow only then). */}
+    <div className="tv-row__viewport" data-clip data-moved={start > 0 || undefined}>
       <div className="tv-row__track" data-row onFocus={onFocus} style={{ '--cell-w': cell, transform: `translateX(calc(${-start} * ${step}))` } as CSSProperties}>
         {from > 0 && <span className="tv-row__spacer" style={{ width: `calc(${from} * ${step} - var(--card-gap))` }}/>}
         {items.slice(from, to).map((item, k) => {
