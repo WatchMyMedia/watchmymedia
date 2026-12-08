@@ -10,8 +10,9 @@ workflow puts the section on the GitHub release. A pre-release such as
 Review scores now come in from MDBList. In 2.10.0 every fetch failed, and Settings › Server ›
 Ratings said "MDBList's replies couldn't be read". Plays whose sound the server converts, such
 as those with Boost dialogue on, no longer skip half a second of sound every few minutes. This
-release changes only the server. The web app and every app are built from the same code as
-2.10.0 apart from their version, and the Cast receiver has no changes.
+release changes only the server, so only the server and what carries it were built: the Docker
+image, the Linux packages, and the Mac and Windows apps. Every other app stays at 2.10.0, and
+the Cast receiver has no changes.
 
 - This release doesn't change the server's database, so going back to 2.10.0 needs no backup.
 
@@ -34,12 +35,12 @@ release changes only the server. The web app and every app are built from the sa
 
 **Versions**
 
-- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app, the Windows
-  app, the Android app, and the Samsung and LG TV app are 2.10.1. The Mac and Windows apps of
-  2.10.0 offer the update under Check for updates. The iPhone, iPad and Apple TV apps stay at
-  2.10.0 on the App Store, since 2.10.1's are the same.
-- Google Play's Android TV bundle now numbers its versions just above the phone app's
-  (21,050,199 for 2.10.1) rather than from 1,000,000,000, which left Play too few numbers for
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 2.10.1. The Mac and Windows apps of 2.10.0 offer the update under Check for
+  updates. The Android, iPhone, iPad and Apple TV apps and the Samsung and LG TV app stay at
+  2.10.0, which works with a 2.10.1 server as it did with 2.10.0.
+- From the Android app's next release, Google Play's Android TV bundle numbers its versions
+  just above the phone app's rather than from 1,000,000,000, which left Play too few numbers for
   later versions.
 - What was tested. Review scores against MDBList's real replies for two movies and a show,
   through the server's reading, scales and wording, and on test servers against a fake MDBList
