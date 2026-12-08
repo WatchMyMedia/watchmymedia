@@ -247,7 +247,7 @@ jobs:
         run: go clean -testcache
       - name: Test the packages with macOS code
         working-directory: server
-        run: go test -skip 'Speed$' ./internal/ffexec ./internal/scanner ./internal/playback ./internal/livetv ./internal/livetv/dvr
+        run: go test -skip 'Speed$' ./internal/ffexec ./internal/scanner ./internal/playback ./internal/livetv ./internal/livetv/dvr ./internal/stallreset
       # GitHub's Macs are virtual machines, so say in the log whether the
       # VideoToolbox tests ran here or skipped for want of the hardware.
       - name: Report which VideoToolbox tests ran

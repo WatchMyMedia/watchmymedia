@@ -47,6 +47,7 @@ Under `internal/`:
 | `playback` | Direct play, remux and transcode decisions, bounded event and VOD HLS sessions, owned temporary-storage accounting, hardware encoders, Automatic quality's policy (`auto.go`) |
 | `streamtest` | Test-only aggregate/per-viewer HTTP media shaper for `cmd/livetvfixture`; never wire it into the production server. `make streaming-check` runs the isolated F0/F1 harness. |
 | `upload` | Production remote media upload accounting, start reservations, bounded response pacing and download priority. The API middleware covers old/anonymous media routes too; `streamtest` remains fixture-only. |
+| `stallreset` | Resets the connection of a response whose bytes stop reaching the client, read from the kernel's counters (`TCP_INFO` and `SIOCOUTQ` on Linux, `TCP_CONNECTION_INFO` on macOS; nothing on Windows). `internal/api`'s `resetStalledMedia` uses it for file playback's and Live TV's playlists and segments |
 | `ffexec` | Runs every ffmpeg and ffprobe: its own process group, killed with the server, the end of stderr kept |
 | `activity` | Plays now, history and statistics, with hand-written SQL tuned by `make bench` |
 | `auth`, `challenge`, `turnstile`, `recaptcha`, `netguard` | Accounts, device sessions and pairing; sign-in protection, the bot check before a password is tried: `challenge` holds the `Provider` interface, the shared errors, the siteverify client both providers embed (`Verifier`: what is sent, how a reply decides a token, no redirects), and `Gate`, the one place that knows which check is on (at most one: saving one's keys clears the other's in one write), with Google's monthly count (`Meter`); `turnstile` (Cloudflare) and `recaptcha` (Google's v2 checkbox, whose "Over free quota" reply is refused though it says the token passed) configure it with their endpoint, words and codes; the real client address behind trusted proxies (`netguard.ClientIP`), and where admin and setup work |
@@ -619,6 +620,26 @@ waits on timers runs in a synctest bubble on an in-memory server
 - `internal/auth`'s `TestMain` lowers the Argon2 cost of new hashes; only
   `TestPasswordHashing` uses the real parameters.
 
+**Stalled media.** A playlist or segment whose bytes sit unacknowledged
+for 10 s has its connection reset (`resetStalledMedia`,
+`internal/stallreset`), so the player asks again at once instead of
+waiting out its read timeout (45 s on Android) while its buffer runs down
+and Automatic quality steps down. A Google TV Streamer on wired Ethernet
+did that on 2026-12-07 with a segment that was already made. The watch
+reads the kernel's counters, because a body smaller than the send buffer
+leaves the handler at once and stalls after; the response then waits,
+after its handler, until the client has acknowledged all of it. It needs
+the connection in the request's context (`ConnContext:
+stallreset.WithConn` in `cmd/server`; tests set it on their
+`httptest` server), and watches nothing without it. Watch only responses
+that clients read to the end as fast as they arrive: players stop
+reading a direct stream on purpose when their buffer is full, and a
+system may pause an offline download in the background, so `/stream` and
+`/offline/` are not watched. Tests of a stall dial with a small receive
+buffer and read nothing (`stalledClient`); macOS takes about 300 KiB
+whatever the buffer is set to, so size the body from the server's send
+buffer as the tests do.
+
 **Events.** Clients' event streams subscribe with `Bus.Stream`, filtered to
 the user, which closes the channel when the stream falls behind so the
 client reconnects and refetches; the server's own loops use `Bus.Subscribe`.
@@ -653,6 +674,12 @@ as no row, so a "no" found after the context ended counts as a failed read.
   media it waits for. Quicker starts log the same at debug level. Each step
   runs from the previous mark (`playback.MarkStart`), so a step that waited
   on a busy drive or a lock shows as the long one.
+- `reset a stalled media connection` (warning) names a playlist or
+  segment whose bytes stopped reaching the player for 10 s, with what the
+  kernel said: on Linux the retransmission timeout, zero-window probes and
+  the client's receive window (`client_window` 0 is a client that stopped
+  taking data), on macOS the same window, the round trip and the bytes
+  sent again. The player asks again on a new connection.
 - Behind a reverse proxy on the same machine, every client arrives from
   127.0.0.1 unless `network.trusted_proxies` is set, so addresses in the log
   can't tell clients apart there. A trusted proxy must send

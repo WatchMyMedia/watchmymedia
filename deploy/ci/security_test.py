@@ -157,7 +157,7 @@ class WorkflowIsolationTest(unittest.TestCase):
                 self.assertIn(marker, server)
                 self.assertNotIn(marker, mac)
         self.assertIn("go test -skip 'Speed$' ./internal/ffexec ./internal/scanner ./internal/playback "
-                      "./internal/livetv ./internal/livetv/dvr\n", mac)
+                      "./internal/livetv ./internal/livetv/dvr ./internal/stallreset\n", mac)
         self.assertIn('go test -race -short ./internal/ffexec', mac)
         self.assertIn("go test -race -short -run 'Watch' ./internal/scanner", mac)
         self.assertIn('deploy/macos/fetch-ffmpeg.sh arm64', mac)

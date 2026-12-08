@@ -238,6 +238,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Recoverer)
 	r.Use(deps.Net.Middleware)
+	r.Use(resetStalledMedia(deps.Log, stalledMediaAfter))
 	r.Use(apiCORS(deps.Cast))
 	r.Use(sameOrigin(castTrusted(deps.Cast)))
 	r.Use(securityHeaders(deps.HSTS, deps.Challenge, deps.Cast.Enabled && deps.Cast.AppID != "", deps.Trailers.YouTube))

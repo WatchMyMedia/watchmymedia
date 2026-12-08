@@ -59,6 +59,7 @@ import (
 	"watchmymedia/server/internal/segments"
 	"watchmymedia/server/internal/settings"
 	"watchmymedia/server/internal/sidecars"
+	"watchmymedia/server/internal/stallreset"
 	onlinesubs "watchmymedia/server/internal/subtitles"
 	"watchmymedia/server/internal/tmdb"
 	"watchmymedia/server/internal/trailers"
@@ -529,6 +530,10 @@ func serve() error {
 		Addr:        net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
 		Handler:     router,
 		BaseContext: func(net.Listener) context.Context { return baseCtx },
+		// Playback's playlists and segments watch their connection and
+		// reset it when their bytes stop reaching the player
+		// (internal/api's resetStalledMedia).
+		ConnContext: stallreset.WithConn,
 		// Only the header read and idle keep-alive connections are bounded.
 		// Whole-request/response timeouts would cut off long media streams,
 		// so those stay unset; without IdleTimeout an idle connection, and
