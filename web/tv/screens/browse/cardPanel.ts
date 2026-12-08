@@ -139,7 +139,7 @@ function channelPanel(channel: LiveChannel, listings: boolean, now: number): Car
     live: true,
     title: on.title,
     lead: `${duration(end - now)} left`,
-    facts: [timeRange(start, end), on.new ? 'New' : on.live ? 'Live' : on.categories?.[0] ?? ''].filter(Boolean),
+    facts: [timeRange(start, end), on.new ? 'New episode' : on.live ? 'Live' : on.categories?.[0] ?? ''].filter(Boolean),
     overview: [episode && `${episode}.`, on.description ?? '', then].filter(Boolean).join(' '),
     target: 'channel',
     seed: on.title,

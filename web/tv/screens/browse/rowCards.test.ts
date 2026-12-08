@@ -197,7 +197,7 @@ describe('the panel over a row screen', () => {
     const live = row({ style: 'live', items: undefined })
     const panel = cardPanel(live, rowCards(live, ctx({ channels: [on], listings: true })), 0, ctx({ channels: [on], listings: true }))
     expect(panel).toMatchObject({ kicker: 'On now · 2.1 HRBR', live: true, title: 'Inspector Vane', lead: '30 min left', target: 'channel' })
-    expect(panel?.facts[1]).toBe('New')
+    expect(panel?.facts[1]).toBe('New episode')
     expect(panel?.overview).toMatch(/^The Glass Key\. A locked room\. Next: Night Ferry at /)
   })
 
