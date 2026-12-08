@@ -31,7 +31,7 @@ import { cardPanel, keysLine, type CardPanel, type KeysLine } from './cardPanel'
 import { homeEmpty } from './emptyHome'
 import { useEntryState } from './entryState'
 import {
-  END_EDIT, END_TOP, drawnItems, headingLine, homeIsEmpty, homeItems, itemOfFocus, itemStep, longTitle, placeAfterChange, posterRow, returnStep, rowGroup, rowPlace, rowsShown,
+  END_EDIT, END_TOP, drawnItems, headingLine, homeIsEmpty, homeItems, itemOfFocus, itemStep, longTitle, placeAfterChange, posterRow, returnStep, rowGroup, rowPlace, rowsShown, sliceOf,
   totalsLine, trackShift, trackTops, type HomeData, type HomeItem, type HomePlace,
 } from './homePages'
 import { rowCards, seeAllRoute, type RowCard, type RowContext } from './rowCards'
@@ -286,7 +286,7 @@ function HomeRows({ home, rows, base, onShown }: { home: HomeData; rows: readonl
   }
 
   const listings = base.listings
-  const next = items[index + 1]
+  const next = sliceOf(items, index)
   // The same buttons while focus moves along the row, so the focused row isn't drawn again for them.
   const moves = useMemo(() => platform.pointer && item.kind === 'row' && <span className="home-moves">
     <MoveButton label={index === 0 ? 'This is the first row' : 'The row above'} icon="chev-up" off={index === 0} onPress={() => goTo(index - 1)}/>

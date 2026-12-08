@@ -22,6 +22,11 @@
 /* Only the focused row has arrows: the next row's slice shows its name and the top of its cards alone. */
 .tv-pointer .home-item[inert] .tv-row__arrow { display: none; }
 .home-row--poster { --cell-h: var(--poster-h); }
+/* The next row's slice has its cards 64 px under its name, where a focused row has 68, so 76 px of them show;
+   they ease into place as the row comes up. */
+.home-item .tv-row__viewport { transition: transform 300ms cubic-bezier(.2, .8, .2, 1); }
+.home-item--slice .tv-row__viewport { transform: translateY(-.25rem); }
+.home__track--jump .tv-row__viewport { transition: none; }
 /* Over the next row's slice: a click brings it up, and pointing at it moves nothing. */
 .home-slice-hit { position: absolute; left: var(--content-left); right: 0; top: 58.75rem; bottom: 0; z-index: 4; cursor: pointer; }
 /* Under the last row, the end's name in the slice's place. */
@@ -67,7 +72,7 @@
 .home-address { font-size: var(--t-body); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: reduce) {
-  .home__track, .home-item { transition: none; }
+  .home__track, .home-item, .home-item .tv-row__viewport { transition: none; }
 }
 
 /* A row's last card: See all, or Live TV's Full guide. */

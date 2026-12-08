@@ -140,7 +140,11 @@ export function itemOfFocus(items: readonly HomeItem[], id: string | undefined):
 
 // Where things sit, in the boards' pixels at 1920×1080 (a rem is 16 of them).
 
-/** The next row's name, always here: its cards start 64 px below it, so about 76 px of them show. */
+/**
+ * The next row's name, always here. Its cards start 64 px below it, at
+ * 1004, so 76 px of them show; a focused row's start 68 px below its name,
+ * and the slice's close up by 4 px (`.home-item--slice` in browse.css).
+ */
 export const SLICE_TOP = 940
 /** Where the end's words start when it has the focus. */
 const END_TOP_PX = 330
