@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { titleMarks } from './titleMarks'
+import { titleLabel, titleMarks } from './titleMarks'
 import { countClass } from '../../ui/cardCount'
 import { titleCard } from '../details/relatedCards'
 import { item } from './testData'
@@ -37,5 +37,23 @@ describe('a title’s marks on the TV', () => {
   it('puts the count left of LG’s More button on the card under the pointer', () => {
     expect(countClass(false)).toBe('tv-card__count')
     expect(countClass(true)).toBe('tv-card__count tv-card__count--more')
+  })
+})
+
+describe('what a screen reader hears for a title’s card', () => {
+  it('says what is left once, whether the line under the poster says it or not', () => {
+    const show = titleMarks({ kind: 'show', unwatchedCount: 4, episodeCount: 10 })
+    // The libraries' grid: its line already says how many are left.
+    expect(titleLabel('Northfield Prep', '4 left to watch', show)).toBe('Northfield Prep, 4 left to watch')
+    expect(titleLabel('Northfield Prep', '3 left · next Friday', show)).toBe('Northfield Prep, 3 left · next Friday')
+    // A line that doesn't: the count is said after it.
+    expect(titleLabel('Northfield Prep', '2019 · 24 episodes', show)).toBe('Northfield Prep, 2019 · 24 episodes, 4 episodes left')
+    expect(titleLabel('Northfield Prep', undefined, show)).toBe('Northfield Prep, 4 episodes left')
+  })
+
+  it('says watched once', () => {
+    const all = titleMarks({ kind: 'show', unwatchedCount: 0, episodeCount: 10 })
+    expect(titleLabel('Northfield Prep', 'All watched', all)).toBe('Northfield Prep, All watched')
+    expect(titleLabel('Low Water', '2024 · 1 h 52 min', titleMarks({ kind: 'movie', watched: true }))).toBe('Low Water, 2024 · 1 h 52 min, watched')
   })
 })

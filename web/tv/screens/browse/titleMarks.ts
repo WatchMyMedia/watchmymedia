@@ -43,3 +43,13 @@ export function titleMarks(item: TitleFacts): TitleMarks {
   const started = of !== undefined && of > left
   return { count: left >= 2 ? left : undefined, progress: started ? (of - left) / of : undefined, done: false, spoken: `${plural(left, 'episode')} left` }
 }
+
+/**
+ * What a screen reader hears for a title's card: its title, its line, and
+ * what is left or watched, unless the line says it already ("4 left to
+ * watch", "3 left · next Friday", "All watched"), so it is said once.
+ */
+export function titleLabel(title: string, line: string | undefined, marks: Pick<TitleMarks, 'spoken'>): string {
+  const said = !!line && (/\bleft\b/.test(line) || /\bwatched\b/i.test(line))
+  return [title, line, said ? undefined : marks.spoken].filter(Boolean).join(', ')
+}

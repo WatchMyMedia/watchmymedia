@@ -29,7 +29,7 @@ import {
 } from './libraryView'
 import { keepChoices, keptChoices } from './keptChoices'
 import { itemActions, seeAllRoute, type CardAction, type RowContext } from './rowCards'
-import { titleMarks } from './titleMarks'
+import { titleLabel, titleMarks } from './titleMarks'
 import { RowView } from './RowView'
 import { useWatchlistsOn } from '../watchlists/useWatchlistsOn'
 import './browse.css'
@@ -244,7 +244,7 @@ function GridBody({ library, type, choices, first, focusFirst, onFocused, autoFo
         return <div className={`browse-cell${item ? '' : ' browse-slot'}${landing === i ? ' browse-land' : ''}`}>
           <Card id={id} variant="poster" title={item?.title ?? ''} subtitle={item ? gridLine(item) : undefined} image={item && media.imageUrl(item.posterPath, 'w342')}
             progress={marks.progress} count={marks.count} done={marks.done}
-            label={item ? [item.title, gridLine(item), marks.spoken].filter(Boolean).join(', ') : 'Loading'}
+            label={item ? titleLabel(item.title, gridLine(item), marks) : 'Loading'}
             onPress={actions.press && (() => run(actions.press))} onHold={actions.hold && (() => run(actions.hold))}/>
         </div>
       }}/>
@@ -305,7 +305,7 @@ function MergedGridBody({ library, choices, grid, focusFirst, onFocused, autoFoc
         return <div className="browse-cell">
           <Card id={id} variant="poster" title={item.title} subtitle={line} image={mediaFor(tag?.server.id).imageUrl(item.posterPath, 'w342')}
             progress={marks.progress} count={marks.count} done={marks.done}
-            label={[item.title, line, marks.spoken].filter(Boolean).join(', ')}
+            label={titleLabel(item.title, line, marks)}
             onPress={actions.press && (() => run(actions.press))} onHold={actions.hold && (() => run(actions.hold))}/>
         </div>
       }}/>
