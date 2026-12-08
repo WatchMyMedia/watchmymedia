@@ -98,7 +98,9 @@ not be checked, and leave tagging an rc to the user.
 Version numbers come from the tag everywhere: `apple/scripts/version.sh` for
 Apple and the Mac app, `versionCodeOf` in `android/build-logic` (`VersionCode.kt`) for
 Android, using the same build number so pre-releases sort before their
-release. From `v2.0.0` the iPhone, iPad and Apple TV apps' version is the
+release. Both refuse a tag past major 99, minor 99, patch 499 or pre-release
+29, so `make release-tag` refuses it too. Android's TV bundle adds 50,000 to
+the build number, into the codes patches above 499 would take. From `v2.0.0` the iPhone, iPad and Apple TV apps' version is the
 tag's own (`v2.0.0` is 2.0.0). Through v1 it stayed on 1.x: `v0.M.P`
 is 1.M.P, `v1.0.0` is 1.6.0, `v1.3.0` to `v1.5.0` are 1.(M + 4).P, `v1.6.P`
 is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
