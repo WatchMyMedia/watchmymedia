@@ -5,6 +5,84 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.0.0
+
+Home on the TV apps is rows from its first screen. Android TV, Apple TV and the Samsung and LG
+TV app open Home on Continue watching with its first card in focus, the focused title's picture
+and words at the top of the screen, and the top of the next row in sight under it. The large
+card to resume and More to watch are gone. A show's card counts the episodes left to watch and
+carries a bar once it is started, in place of New. Plays no longer drop in quality when one
+piece of the video stops arriving part way: the server resets that connection after 10
+seconds, and the Android app asks again by itself after 10 seconds rather than 45. This release
+changes the server, the Android app, the Apple TV app and the Samsung and LG TV app. The iPhone
+and iPad app stays at 2.10.0, and the Cast receiver has no changes.
+
+- This release doesn't change the server's database, so going back to 2.10.1 needs no backup.
+
+**Home on the TVs**
+
+- Home opens on the person's first row: Continue watching when anything is in progress, else
+  the first row there is, with focus on its first card. The server's pick no longer leads Home
+  on the TVs.
+- The top of the screen belongs to the focused card: its picture behind, and over it what it
+  is, its facts and a line about it. It follows the focus along the row.
+- Under the focused row, the next row's name and the top of its cards always show, so it is
+  plain there is more below and what it is. Down brings that row up into the same place, and
+  up brings the one before back. Each row remembers its card.
+- Back from anywhere on Home goes to the first card of the first row, and from there does what
+  it did before.
+- On Continue watching, Hold OK (a long press on Apple TV, More on LG) offers Go to the episode
+  or the show, and Remove from Continue watching. On On now it offers Record and See the guide.
+  Android TV and the Samsung and LG app say so under the words on those two rows.
+- After the last row comes "That's everything on Home", with Edit rows and Back to the top. The
+  count of rows and the line naming the next row are gone; screen readers still hear a row's
+  place.
+- A row that arrives late, from another server or Live TV, takes its place among the rows.
+  Before any key is pressed, Home moves to it if it comes first. After that, the focus and the
+  rows on screen stay where they are.
+- On LG with the Magic Remote, More sits on the card under the pointer, a row has arrows to move
+  along it, the wheel moves between rows, and a click on the next row's slice brings it up.
+
+**Show cards on the TVs**
+
+- A show's card has a round gold count of the episodes left to watch at its top right, from two
+  up, and the tick once every episode is watched. One left, or a show of one episode, has no
+  count.
+- A show that is started and not finished has a gold bar along its bottom for the share of its
+  episodes watched.
+- This is on every show card on the TVs: Home, the libraries, search, More like this, lists and
+  a person's titles. Screen readers hear "6 episodes left" or "Watched" with the title. It needs
+  a server from 2.2.0 (API level 34); an older one's show cards have no count and no bar.
+- No card on Home has the New tag on the TVs, and no movie card has it anywhere on them. A show
+  page's episodes and the Live TV guide keep New, and so do the phone, tablet and web apps.
+
+**Fixes**
+
+- Plays that stepped down in quality on a network with nothing wrong with it. Now and then one
+  piece of a play stopped part way: the device got about a second of a six-second piece the
+  server had already made, then waited 45 seconds while its buffer ran down, and Automatic
+  quality read that as a slow link. The server now resets a connection whose piece has stopped
+  moving for 10 seconds, so every player asks again at once on a new connection. This covers
+  file playback and Live TV, not direct streams or downloads, and logs each reset as "reset a
+  stalled media connection". The server on Windows doesn't watch for this yet.
+- The Android app also asks again for a piece that stops for 10 seconds once it has started
+  coming, rather than after 45, so it recovers by itself from older servers too.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.0.0. The Mac and Windows apps of 2.10.1 offer the update under Check for
+  updates.
+- The Android app (phone, tablet and Android TV), the Apple TV app and the Samsung and LG TV app
+  are 3.0.0, and work with older servers as 2.10.0 did. Google Play's Android TV bundle is
+  numbered just above the phone app's, as 2.10.1 said it would be.
+- The iPhone and iPad app stays at 2.10.0, which works with a 3.0.0 server as it did with
+  2.10.1. The Cast receiver has no changes.
+- What was tested. Home on the TVs on each app's emulator or simulator with test data, and the
+  LG app in LG's webOS Simulator, not yet on a TV with its remote. The server's reset with real
+  connections on macOS and Linux test machines, and the Android app's timeout against a test
+  server; neither against a real stall, which can't be made on demand.
+
 ## 2.10.1
 
 Review scores now come in from MDBList. In 2.10.0 every fetch failed, and Settings › Server ›
