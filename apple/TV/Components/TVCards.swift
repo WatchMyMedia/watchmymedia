@@ -13,9 +13,10 @@ func cardPixels(width: CGFloat, height: CGFloat, scale: CGFloat, lift: CGFloat =
     (max(width, height) * scale * lift).rounded()
 }
 
-/// A 2:3 poster (Home's rows, the grids, Search): the New badge, the watched
-/// check or how far it was watched, then the title and a line. No quality
-/// badge: the file's detail is a press away on the title's page. Focused,
+/// A 2:3 poster (Home's rows, the grids, Search, More like this): a show's
+/// episodes left, the watched check or how far along (``TVCardMarks``),
+/// then the title and a line. No New and no quality badge: the file's
+/// detail is a press away on the title's page. Focused,
 /// the artwork lifts and catches the light and the text moves down out of
 /// its way. Where the screen's words are the focused card's (Home's rows,
 /// the grid), `caption` is false and the poster carries no words of its
@@ -49,16 +50,50 @@ struct PosterCard: View {
         }
         .frame(width: width, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([item.title, server, line ?? item.gridSubtitle, item.watched ? "Watched" : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([item.title, server, line ?? item.gridSubtitle, TVCardMarks(item).spoken].compactMap { $0 }.joined(separator: ", "))
     }
 
-    @ViewBuilder private var badges: some View {
-        if item.isNew { TVBadge("New", style: .gold).pinned(.topLeading) }
-        if item.watched {
+    private var badges: some View { CardMarks(marks: TVCardMarks(item)) }
+}
+
+/// What a show or movie card carries on its picture (``TVCardMarks``): at the
+/// top right a show's episodes left in a round gold badge, or the tick; along
+/// the bottom, how far along in gold. The badge is silent to VoiceOver: the
+/// card says "6 episodes left" after its title.
+struct CardMarks: View {
+    let marks: TVCardMarks
+
+    var body: some View {
+        if marks.watched {
             WatchedCheck(size: 40).pinned(.topTrailing)
-        } else if let progress = item.progress, progress > 0 {
-            TVProgressBar(progress: progress).pinned(.bottom, padding: 14)
+        } else if let count = marks.count {
+            EpisodesLeftBadge(count: count).pinned(.topTrailing)
         }
+        if let progress = marks.progress {
+            // A show's bar is its share of episodes watched, which the card says in words.
+            TVProgressBar(progress: progress).pinned(.bottom, padding: 14).accessibilityHidden(marks.episodesLeft != nil)
+        }
+    }
+}
+
+/// A show's episodes left: dark figures on a round gold disc, 44 pt across,
+/// growing into a pill for wider numbers (142, as it is). Its 24 pt figures
+/// are a point over tvOS's smallest style, the size the design gives them.
+/// A shadow keeps it apart from a light poster.
+struct EpisodesLeftBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text(count, format: .number.grouping(.never))
+            .font(.system(size: 24, weight: .bold).monospacedDigit())
+            .foregroundStyle(Palette.ground)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 10)
+            .frame(minWidth: 44, minHeight: 44, maxHeight: 44)
+            .background(Palette.gold, in: Capsule())
+            .shadow(color: .black.opacity(0.55), radius: 5, y: 2)
+            .accessibilityHidden(true)
     }
 }
 
@@ -77,6 +112,8 @@ struct WideCard<Overlay: View>: View {
     var missing = false
     /// The server the card's title is on, when that isn't the one in use (a search result).
     var server: String?
+    /// Said after its words where its picture shows it silently: a show's "4 episodes left".
+    var spoken: String?
     @ViewBuilder var overlay: () -> Overlay
     @Environment(\.isFocused) private var focused
     @Environment(\.displayScale) private var scale
@@ -101,6 +138,7 @@ struct WideCard<Overlay: View>: View {
         }
         .frame(width: width, alignment: .leading)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(spoken ?? "")
     }
 }
 
@@ -199,15 +237,19 @@ struct TVProgressBar: View {
 /// row lands where the person left it. It shows where it
 /// starts (``RowStartScrolling``): the card before the focused one stays in
 /// view, and Left on the first card bumps the row. `focusedItem`
-/// tells the screen which card has focus, for the row screens' panel;
-/// `counter` is "Row 2 of 7" at the heading's right.
+/// tells the screen which card has focus, for Home's words above the row;
+/// `place` is "Row 2 of 7", said with the heading and not drawn; a new
+/// `restart` sends focus (and the card remembered) back to the first card.
 struct ShelfRow<Item: Identifiable, Card: View>: View {
     let title: String
     var detail: String?
     let items: [Item]
     var spacing: CGFloat = TVLayout.cardSpacing
-    var counter: String?
+    var place: String?
     var focusedItem: Binding<Item.ID?>?
+    var restart = 0
+    /// Between the row's name and its cards: 28 pt, 32 over posters.
+    var cardsTop: CGFloat = 28
     @ViewBuilder var card: (Item) -> Card
 
     @FocusState private var focused: Item.ID?
@@ -237,7 +279,7 @@ struct ShelfRow<Item: Identifiable, Card: View>: View {
     var body: some View {
         let drawn = drawn
         VStack(alignment: .leading, spacing: 0) {
-            RowHeading(title: title, detail: detail, counter: counter)
+            RowHeading(title: title, detail: detail, place: place)
                 .padding(.horizontal, TVLayout.gutter)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: spacing) {
@@ -248,7 +290,7 @@ struct ShelfRow<Item: Identifiable, Card: View>: View {
                             .rowStartBump(first: item.id == drawn.first?.id) { bumps += 1 }
                     }
                 }
-                .padding(.top, 28)
+                .padding(.top, cardsTop)
                 .padding(.bottom, 40)
             }
             .contentMargins(.horizontal, TVLayout.gutter, for: .scrollContent)
@@ -268,6 +310,12 @@ struct ShelfRow<Item: Identifiable, Card: View>: View {
                 remembered = id
                 focusedItem?.wrappedValue = id
                 kept = items.firstIndex(where: { $0.id == id }).map { Kept(index: $0, item: items[$0]) } ?? kept
+            }
+            // Menu on Home: back to the first card, focused at once when the row has focus.
+            .onChange(of: restart) {
+                guard let first = items.first?.id else { return }
+                remembered = first
+                if focused != nil { focused = first }
             }
             // The focused card left the row: focus moves to the card now in
             // its place, or the last, and the card it left goes with it.

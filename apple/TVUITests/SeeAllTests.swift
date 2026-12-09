@@ -2,7 +2,7 @@ import XCTest
 
 /// A Home row's See all on Apple TV, on the fakes with
 /// arranged rows: Recently aired ends in a card that says where it goes; with
-/// it focused the panel stays on the row's last episode; Select opens TV
+/// it focused the words stay on the row's last episode; Select opens TV
 /// Shows (already visited, so its grid is alive) sorted Last aired with focus
 /// in the grid, below the tab's own rows; Menu goes back to Home with focus
 /// on the card. A poster row's card (Recently added · TV Shows) fits its
@@ -27,18 +27,20 @@ final class SeeAllTests: XCTestCase {
         app.press(.down, thenWaitForFocusToMove: 5)
         XCTAssertFalse(app.tabBars.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists, "focus is in TV Shows")
         remote.press(.menu)
-        let lead = app.homeFirstCard
-        XCTAssertTrue(lead.waitUntilExists(timeout: 15), "Home shows its large card")
+        let first = app.homeFirstCard
+        XCTAssertTrue(first.waitUntilExists(timeout: 15), "Home shows its first row")
         XCTAssertTrue(app.waitForFocusedButton(timeout: 15) { _ in true }, "the tab bar has focus")
         remote.press(.down)
-        XCTAssertTrue(lead.waitForFocus(), "Down from the tab bar lands on the large card")
+        XCTAssertTrue(first.waitForFocus(), "Down from the tab bar lands on the first row's first card")
 
-        // Recently aired is the fourth row, under the card and More to watch: Continue watching, Recently added · TV Shows and a list come first.
-        let panel = app.descendants(matching: .any)["homeFocusPanel-recentlyAired"]
-        for _ in 0..<5 { app.press(.down, thenWaitForFocusToMove: 5) }
-        XCTAssertTrue(eventually(timeout: 10) { panel.exists && app.windows.firstMatch.frame.contains(panel.frame) }, "Down pages to Recently aired")
+        // Recently aired is the fourth row: Continue watching, Recently added · TV Shows and a list come first.
+        let panel = app.homeWords
+        let row = app.homeRow("recentlyAired")
+        let inRow = row.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        for _ in 0..<3 { app.press(.down, thenWaitForFocusToMove: 5) }
+        XCTAssertTrue(inRow.waitUntilExists(timeout: 10), "Down moves Recently aired into place: \(app.focusedButton.label)")
 
-        // ▶ to the row's end: See all comes after the last episode, and the panel stays on that episode.
+        // ▶ to the row's end: See all comes after the last episode, and the words stay on that episode.
         let card = app.buttons["See all TV shows, by last aired"]
         var lastEpisode = panel.lookedAt?.label ?? ""
         for _ in 0..<12 where card.lookedAt?.hasFocus != true {
@@ -48,8 +50,8 @@ final class SeeAllTests: XCTestCase {
         XCTAssertTrue(card.waitForFocus(timeout: 5), "the row ends in See all")
         XCTAssertFalse(lastEpisode.isEmpty)
         XCTAssertFalse(eventually(timeout: 1.5) { panel.lookedAt?.label != lastEpisode },
-                       "the panel stays on the last episode: \(panel.label), was \(lastEpisode)")
-        shot("Recently aired ends in See all; the panel stays on the last episode")
+                       "the words stay on the last episode: \(panel.label), was \(lastEpisode)")
+        shot("Recently aired ends in See all; the words stay on the last episode")
 
         remote.press(.select)
         XCTAssertTrue(sort.waitUntilExists(timeout: 10), "TV Shows opens")
@@ -64,8 +66,10 @@ final class SeeAllTests: XCTestCase {
 
         remote.press(.menu)
         XCTAssertTrue(card.waitForFocus(timeout: 10), "Menu goes back to Home with focus on See all: \(app.focusedButton.label)")
-        XCTAssertTrue(eventually(timeout: 5) { panel.exists && app.windows.firstMatch.frame.contains(panel.frame) }, "on Recently aired's screen")
-        XCTAssertTrue(panel.waitForLabel(containing: lastEpisode, timeout: 5), "the panel still on the last episode: \(panel.label)")
+        // The row's frame runs on past the screen's right edge with its cards, so its top is what places it:
+        // a row of 16:9 cards in place starts at 573 pt; tvOS's own scroll to the card left it at 655.
+        XCTAssertTrue(eventually(timeout: 5) { row.exists && row.frame.minY > 0 && row.frame.minY < 600 }, "Recently aired is in place: \(row.frame)")
+        XCTAssertTrue(panel.waitForLabel(containing: lastEpisode, timeout: 5), "the words still on the last episode: \(panel.label)")
         shot("Menu: back on Recently aired, See all focused")
 
         // Up past the list row to Recently added · TV Shows, a poster row, and along it to its card.

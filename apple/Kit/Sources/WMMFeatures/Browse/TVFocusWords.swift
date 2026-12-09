@@ -115,9 +115,12 @@ extension TVFocusWords {
 
     /// A Continue watching card: where the viewer was, how long is left and
     /// when it would end; the next episode leads with "Next episode" (or
-    /// "New episode"), then its length and when it would end.
+    /// "New episode"), then its length and when it would end. Then the
+    /// rating and two lines about it. No kicker: the row's name under the
+    /// words says Continue watching.
     public init(continuing item: ContinueItem, now: Date = .now, clock: LiveClock = .device) {
-        self.init(title: item.title, subtitle: item.kind == .movie ? nil : item.subtitle, lead: item.leadLine, facts: item.focusFacts(now: now, clock: clock))
+        self.init(title: item.title, subtitle: item.kind == .movie ? nil : item.subtitle, lead: item.leadLine, facts: item.focusFacts(now: now, clock: clock),
+                  rating: item.contentRating, overview: item.overview ?? "")
     }
 
     /// A channel in the On now row: the programme, how long is left, its
@@ -151,9 +154,6 @@ extension ContinueItem {
     }
 }
 
-/// "1 of 7", beside the row's heading on Apple TV's Home: `index` counts the drawn rows from 0.
-public func tvRowCounter(index: Int, of total: Int) -> String { "\(index + 1) of \(total)" }
-
 /// What Apple TV's Home says when it has nothing to show: the server didn't
 /// answer, or it has nothing yet.
 public enum TVHomeWords {
@@ -162,9 +162,9 @@ public enum TVHomeWords {
     public static let checkAgain = "Check again"
     public static let watchLiveTV = "Watch live TV"
 
-    /// At the foot while Home loads: "Getting your Home from Living room server…".
+    /// At the foot while Home loads, where the next row's name will be: "Getting your rows from Living room server…".
     public static func loading(serverName: String?) -> String {
-        "Getting your Home from \(serverName ?? "the server")…"
+        "Getting your rows from \(serverName ?? "the server")…"
     }
 
     /// The failure is the server not answering (``APIError`` with no status says so).

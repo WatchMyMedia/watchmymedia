@@ -32,9 +32,9 @@ import WMMPlayback
 /// `-fakesMissingBackdrops <n>` takes the backdrop from the nth card (3 by
 /// default) of each row of titles, leaving a poster drawn in code, and every
 /// picture from the card two after it.
-/// `-fakesHome pick` leaves nothing in progress, so the server's pick takes
-/// Home's large card; `-fakesHome long` gives the title in progress a long
-/// name; `-fakesHome loading` keeps Home loading.
+/// `-fakesHome pick` leaves nothing in progress, so Home opens on the first
+/// row there is; `-fakesHome long` gives the title in progress a long name;
+/// `-fakesHome loading` keeps Home loading.
 /// `-fakesRedesign` puts it at API level 34: the cast as people who open
 /// their titles, a card's counts, the library's totals and rating filter,
 /// and Remove from Continue watching (`-fakesServers` does too).
@@ -43,7 +43,9 @@ import WMMPlayback
 /// `-fakesServers` signs Sam in to three servers: Living room server (in
 /// use), Cabin server, with a small library of its own, and Den server,
 /// which doesn't answer. `-fakesSlowServer` makes Cabin server take a few
-/// seconds to answer a search from another server.
+/// seconds to answer a search from another server. `-fakesLateContinue`
+/// holds Cabin server's Continue watching back until a UI test posts
+/// ``LateContinue/name``.
 @MainActor
 enum ServicesFactory {
     static func make(arguments: [String]) -> AppServices {
@@ -119,6 +121,10 @@ enum ServicesFactory {
             // Den server doesn't answer within the time a server is given: screens say they are still asking, then that it didn't.
             (services.library as? FakeLibraryRepository)?.denWaits = .seconds(6)
         }
+        if arguments.contains("-fakesLateContinue"), let library = services.library as? FakeLibraryRepository {
+            library.holdsCabinsContinue = true
+            LateContinue.listen { library.releaseCabinsContinue() }
+        }
         if arguments.contains("-fakesOneWatchlist") { (services.watchlists as? FakeWatchlistsRepository)?.keepOnlyFirst() }
         if let i = arguments.firstIndex(of: "-fakesAudioLanguages"), arguments.indices.contains(i + 1), !arguments[i + 1].hasPrefix("-") {
             (services.preferences as? FakePreferencesRepository)?.seedLanguages(arguments[i + 1].split(separator: ",").map(String.init))
@@ -127,3 +133,23 @@ enum ServicesFactory {
     }
     #endif
 }
+
+#if DEBUG
+/// How a UI test lets Cabin server's Continue watching arrive on the fakes
+/// (`-fakesLateContinue`): it posts a Darwin notification, which reaches
+/// the app without a press or a focus move, at the moment the test chooses
+/// (`TVUITests/HomeScreensTests.swift`).
+@MainActor
+enum LateContinue {
+    /// The notification's name; the UI tests post the same string.
+    static let name = "media.watchmy.client.fakes.lateContinue"
+    private static var release: (@MainActor () -> Void)?
+
+    static func listen(_ release: @escaping @MainActor () -> Void) {
+        self.release = release
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            Task { @MainActor in LateContinue.release?() }
+        }, name as CFString, nil, .deliverImmediately)
+    }
+}
+#endif

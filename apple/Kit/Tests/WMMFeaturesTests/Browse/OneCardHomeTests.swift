@@ -75,6 +75,22 @@ import WMMModel
         #expect(navigator.playing?.startMs == fathoms.positionMs)
     }
 
+    /// `-fakesLateContinue`, for Apple TV's UI tests of a row arriving above
+    /// Home's first: Cabin server answers without its Continue watching
+    /// until it is let go, then Home asks again and it arrives.
+    @Test func cabinsContinueWatchingHeldBackArrivesWhenLetGo() async throws {
+        let library = try #require(services.library as? FakeLibraryRepository)
+        library.holdsCabinsContinue = true
+        let model = HomeModel(library: services.library, auth: services.auth, navigator: navigator, rows: services.rows, servers: services.servers, oneCard: oneCard, clock: clock)
+        let running = Task { await model.run() }
+        defer { running.cancel() }
+        #expect(await eventually { row(model, "recentlyAddedMovies")?.items.contains { $0.server == cabin } == true }, "Cabin server has answered")
+        #expect(row(model, "continue")?.continueItems.contains { $0.server == cabin } != true, "without its Continue watching")
+
+        library.releaseCabinsContinue()
+        #expect(await eventually { row(model, "continue")?.continueItems.contains { $0.server == cabin } == true }, "Home asks again, and it arrives")
+    }
+
     @Test func recentlyAddedIsFilledFromEveryServerOneCardATitle() async throws {
         let model = await home()
         #expect(await eventually { row(model, "recentlyAddedMovies")?.items.contains { $0.server == cabin } == true })
@@ -85,28 +101,6 @@ import WMMModel
         #expect(model.whereLine(choir) == "On Cabin")
         model.open(choir)
         #expect(navigator.path(for: .home) == [.onServer(cabin, .movie(id: 804))], "opened in place, from Cabin server")
-    }
-
-    /// The review of 2026-11-29: More to watch's card of another server's
-    /// title said nothing of the server, where its row's card does.
-    @Test func moreToWatchsCardsOfAnotherServersTitlesSayWhereAsTheirRowsCardsDo() async throws {
-        let model = await home()
-        #expect(await eventually { row(model, "recentlyAddedMovies")?.items.contains { $0.title == "The Harbor Choir" } == true })
-        let movies = try #require(row(model, "recentlyAddedMovies"))
-        let choir = try #require(movies.items.first { $0.title == "The Harbor Choir" })
-        let card = MoreToWatchCard(row: movies, label: "Recently added", title: .item(choir))
-        #expect(model.line(of: card) == card.line() + " · On Cabin")
-        #expect(model.line(of: card).hasSuffix(try #require(model.whereLine(row: movies, card: choir.cardID))), "the words its row's card has")
-
-        let continuing = try #require(row(model, "continue"))
-        let fathoms = try #require(continuing.continueItems.first { $0.title == "Ninety Fathoms" })
-        #expect(await eventually { model.whereLine(fathoms) == "from Cabin" })
-        let now = Date()
-        #expect(model.line(of: MoreToWatchCard(row: continuing, label: "Continue watching", title: .continuing(fathoms)), now: now).hasSuffix(" · from Cabin"))
-
-        let here = try #require(movies.items.first { $0.server == nil })
-        let mine = MoreToWatchCard(row: movies, label: "Recently added", title: .item(here))
-        #expect(model.line(of: mine) == mine.line(), "the server in use's title says nothing more")
     }
 
     /// The server leaves out of an arranged Home a built-in row with nothing
@@ -138,13 +132,10 @@ import WMMModel
         let drawn = merged.drawnRows(liveTV: false)
         #expect(drawn.map(\.id) == ["continue", "recentlyAddedMovies"], "Continue watching, from Cabin; Recently aired is empty everywhere")
         #expect(drawn.first?.continueItems.map(\.server) == [cabin])
-        #expect(tvRowCounter(index: 1, of: drawn.count) == "2 of 2", "an empty row is counted nowhere")
-        #expect(HomeLead.split(drawn, hero: nil).lead == .resume(try #require(drawn.first?.continueItems.first)))
-
-        // More to watch gets every row, the empty one too, and has no card from it.
-        let cards = MoreToWatch.cards(lead: HomeLead.split(drawn, hero: nil).lead, rows: merged.moreToWatchRows)
-        #expect(merged.moreToWatchRows.map(\.id) == ["recentlyAddedMovies", "recentlyAired"], "the lead's row went with its one title")
-        #expect(cards.map(\.rowID) == ["recentlyAddedMovies"])
+        let tv = TVHomeRows(home: merged, liveTV: false)
+        #expect(tv.rows.map(\.id) == drawn.map(\.id), "Apple TV draws the same rows")
+        #expect(tv.spokenPlace(of: "recentlyAddedMovies") == "Row 2 of 2", "an empty row is counted nowhere")
+        #expect(tv.opening == .row("continue"), "Home opens on Cabin's title in progress")
         #expect(home([ScreenRow(id: "recentlyAired", style: .episode, title: "Recently aired · Episodes")]).isEmpty, "a Home of empty rows has nothing yet")
     }
 

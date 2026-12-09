@@ -19,7 +19,7 @@ final class PlayPauseCardTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-fakes"] + arguments
         app.launch()
-        XCTAssertTrue(app.homeFirstScreen.waitUntilExists(timeout: 15), "Home shows its first row")
+        XCTAssertTrue(app.homeFirstRow.waitUntilExists(timeout: 15), "Home shows its first row")
         return app
     }
 
@@ -56,7 +56,7 @@ final class PlayPauseCardTests: XCTestCase {
         remote.press(.playPause)
         XCTAssertTrue(playerIsUp(app), "Play/Pause resumes it")
         remote.press(.menu)
-        XCTAssertTrue(app.homeFirstScreen.waitUntilExists(timeout: 10), "Menu leaves the player for Home")
+        XCTAssertTrue(app.homeFirstRow.waitUntilExists(timeout: 10), "Menu leaves the player for Home")
     }
 
     @MainActor

@@ -1,18 +1,26 @@
 import XCTest
 
-/// Home on the fakes with arranged rows: it opens on one large card for the
-/// title most likely to be resumed, with its words beside it and More to
-/// watch under them, a card from each row; ▼ goes into More to watch, ▼
-/// again pages to Continue watching, which holds the rest, then one row a
-/// screen, whose words follow the focused card; the row that comes back
-/// restores its card; Menu returns to the first screen, and so does the last
-/// screen's Back to the top; Menu on the first screen goes to the tab bar.
-/// Runs in `make apple-tv-test-sim`.
+/// Home on the fakes with arranged rows, one row in place at a time: it
+/// opens on the first row's first card under the tab bar, the focused card's
+/// words above the row and the next row's name at the screen's foot. ▼ moves
+/// the next row into place and the tab bar scrolls away; ▲ comes back, to
+/// the card each row had, and from the first row reaches the tab bar. Menu
+/// from anywhere goes to the first row's first card, then is the system's.
+/// The last row has the end's line under it, and the end's Back to the top
+/// returns to the first card. Runs in `make apple-tv-test-sim`.
 final class HomeScreensTests: XCTestCase {
     @MainActor private var remote: XCUIRemote { XCUIRemote.shared }
 
     override func setUp() async throws {
         continueAfterFailure = false
+    }
+
+    @MainActor
+    private func launch(_ arguments: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fakes", "-fakesRows"] + arguments
+        app.launch()
+        return app
     }
 
     /// Waits until `element` has focus.
@@ -27,183 +35,266 @@ final class HomeScreensTests: XCTestCase {
         eventually(timeout: timeout) { element.exists && XCUIApplication().windows.firstMatch.frame.contains(element.frame) }
     }
 
-    /// Waits until the panel above the row speaks of `title`.
+    /// Waits until the words over the rows speak of `title`.
     @MainActor
-    private func panelSays(_ panel: XCUIElement, _ title: String, timeout: TimeInterval = 10) -> Bool {
-        panel.waitForLabel(containing: title, timeout: timeout)
+    private func wordsSay(_ app: XCUIApplication, _ title: String, timeout: TimeInterval = 10) -> Bool {
+        app.homeWords.waitForLabel(containing: title, timeout: timeout)
     }
 
-    /// Home opens on the large card, which says where you were and when it
-    /// would end, and the last screen's Back to the top returns there.
+    /// Waits until a card in Home's row `id` has focus.
     @MainActor
-    func testHomeOpensOnTheLargeCardAndBackToTheTopReturnsThere() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-fakes", "-fakesRows"]
-        app.launch()
-        let card = app.homeFirstCard
-        XCTAssertTrue(focused(card, timeout: 20), "Home opens on the large card: \(app.focusedButton.label)")
-        XCTAssertTrue(card.label.hasPrefix("Continue watching. The Quiet Meridian. S02 E04 · Drift. 23 min left, Ends at"),
-                      "it says where you were and when it ends: \(card.label)")
-        XCTAssertTrue(visible(app.descendants(matching: .any)["homeNextRow-lead"]), "the next row is named at its foot")
-        XCTAssertFalse(app.buttons["Play"].exists, "no hero with buttons: the card is the one thing to press")
+    private func focusIsIn(_ app: XCUIApplication, row id: String, timeout: TimeInterval = 10) -> Bool {
+        app.homeRow(id).buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.waitUntilExists(timeout: timeout)
+    }
 
-        // Down through the card, More to watch and the seven rows to the last screen's buttons.
+    /// Waits until the tab bar shows over the first row (`shows`), or has
+    /// scrolled away with it.
+    @MainActor
+    private func tabBar(_ app: XCUIApplication, shows: Bool, timeout: TimeInterval = 10) -> Bool {
+        let window = app.windows.firstMatch.frame
+        return eventually(timeout: timeout) {
+            let bar = app.tabBars.firstMatch
+            let onScreen = bar.exists && bar.frame.height > 0 && bar.frame.minY >= window.minY && window.intersects(bar.frame)
+            return onScreen == shows
+        }
+    }
+
+    /// Waits until a tab has focus.
+    @MainActor
+    private func tabBarHasFocus(_ app: XCUIApplication, timeout: TimeInterval = 10) -> Bool {
+        eventually(timeout: timeout) { app.tabBars.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists }
+    }
+
+    /// Home opens on Continue watching's first card under the tab bar, with
+    /// its words above the row and the next row's name at the foot; no
+    /// large card, no hero buttons, no More to watch.
+    @MainActor
+    func testHomeOpensOnTheFirstRowsFirstCardUnderTheTabBar() {
+        let app = launch()
+        let card = app.homeFirstCard
+        XCTAssertTrue(focused(card, timeout: 20), "Home opens on its first card: \(app.focusedButton.label)")
+        XCTAssertEqual(app.homeFirstRow.identifier, "homeRow-continue", "Continue watching is the first row")
+        XCTAssertTrue(card.label.contains("The Quiet Meridian"), "its first card: \(card.label)")
+        XCTAssertTrue(wordsSay(app, "The Quiet Meridian"), "the words are the focused card's: \(app.homeWords.label)")
+        XCTAssertTrue(app.homeWords.label.contains("23 min left"), "where you were: \(app.homeWords.label)")
+        XCTAssertTrue(tabBar(app, shows: true), "the tab bar shows over the first row")
+
+        let window = app.windows.firstMatch.frame
+        let next = app.homeRow("recentlyAddedShows")
+        XCTAssertTrue(eventually(timeout: 5) { next.exists && next.frame.minY > window.height * 0.8 && next.frame.minY < window.maxY },
+                      "the next row starts at the screen's foot: \(next.frame)")
+        XCTAssertFalse(app.buttons["Play"].exists, "no hero with buttons: the card is the one thing to press")
+        XCTAssertFalse(app.staticTexts["More to watch"].exists)
+        shot("Home as it opens")
+    }
+
+    /// ▼ moves each row into place and the tab bar scrolls away; a row
+    /// that comes back has the card it had; ▲ from the first row reaches
+    /// the tab bar.
+    @MainActor
+    func testDownMovesTheNextRowIntoPlaceAndUpComesBack() {
+        let app = launch()
+        XCTAssertTrue(focused(app.homeFirstCard, timeout: 20), "Home opens on its first card")
+
+        remote.press(.down)
+        XCTAssertTrue(focusIsIn(app, row: "recentlyAddedShows"), "Down goes to the next row: \(app.focusedButton.label)")
+        XCTAssertTrue(wordsSay(app, "Harbor Lights"), "on its first card: \(app.homeWords.label)")
+        XCTAssertTrue(tabBar(app, shows: false), "the tab bar has scrolled away")
+        let row = app.homeRow("recentlyAddedShows")
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(eventually(timeout: 5) { row.frame.minY > window.minY && row.frame.minY < window.midY }, "the row is in place: \(row.frame)")
+        shot("Down: posters in place, the tab bar gone")
+
+        app.press(.right, thenWaitForFocusToMove: 3)
+        XCTAssertTrue(wordsSay(app, "The Quiet Meridian"), "▶ moves the words to the next card: \(app.homeWords.label)")
+        app.press(.right, thenWaitForFocusToMove: 3)
+        XCTAssertTrue(wordsSay(app, "Saltmarsh"), app.homeWords.label)
+
+        remote.press(.down)
+        XCTAssertTrue(focusIsIn(app, row: "list:9001"), "Down again goes to the list row: \(app.focusedButton.label)")
+        remote.press(.up)
+        XCTAssertTrue(focusIsIn(app, row: "recentlyAddedShows"))
+        XCTAssertTrue(wordsSay(app, "Saltmarsh"), "the row that comes back has the card it had: \(app.homeWords.label)")
+
+        remote.press(.up)
+        XCTAssertTrue(focused(app.homeFirstCard), "Up returns to the first row: \(app.focusedButton.label)")
+        XCTAssertTrue(tabBar(app, shows: true), "under the tab bar again")
+        remote.press(.up)
+        XCTAssertTrue(tabBarHasFocus(app), "Up from the first row reaches the tab bar: \(app.focusedButton.label)")
+    }
+
+    /// Menu from a later row, and from along the first row, goes to the
+    /// first row's first card; from there it is the system's (the tab bar).
+    @MainActor
+    func testMenuGoesToTheFirstCardThenToTheTabBar() {
+        let app = launch()
+        let card = app.homeFirstCard
+        XCTAssertTrue(focused(card, timeout: 20), "Home opens on its first card")
+
+        remote.press(.down)
+        XCTAssertTrue(focusIsIn(app, row: "recentlyAddedShows"))
+        remote.press(.down)
+        XCTAssertTrue(focusIsIn(app, row: "list:9001"))
+        app.press(.right, thenWaitForFocusToMove: 3)
+        remote.press(.menu)
+        XCTAssertTrue(focused(card), "Menu from a later row goes to the first card: \(app.focusedButton.label)")
+        XCTAssertTrue(tabBar(app, shows: true), "under the tab bar")
+
+        app.press(.right, thenWaitForFocusToMove: 3)
+        app.press(.right, thenWaitForFocusToMove: 3)
+        XCTAssertTrue(wordsSay(app, "Saltmarsh"), "two cards along the first row: \(app.homeWords.label), focus on \(app.focusedButton.label)")
+        remote.press(.menu)
+        XCTAssertTrue(focused(card), "Menu from along the first row goes to its first card: \(app.focusedButton.label)")
+
+        remote.press(.menu)
+        XCTAssertTrue(tabBarHasFocus(app), "Menu on the first card goes to the tab bar: \(app.focusedButton.label)")
+    }
+
+    /// The last row has the end's line under it; ▼ reaches the end, whose
+    /// Back to the top returns to the first card under the tab bar.
+    @MainActor
+    func testTheLastRowShowsTheEndAndBackToTheTopReturnsToTheFirstCard() {
+        let app = launch()
+        let card = app.homeFirstCard
+        XCTAssertTrue(focused(card, timeout: 20), "Home opens on its first card")
+        let last = app.homeRow("recentlyReleased")
+        let lastHasFocus = last.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        for _ in 0..<10 where !lastHasFocus.exists { app.press(.down, thenWaitForFocusToMove: 5) }
+        XCTAssertTrue(focusIsIn(app, row: "recentlyReleased"), "Down reaches the last row: \(app.focusedButton.label)")
+        // The line is read as one element with the buttons after it, ahead of the end's own title.
+        let line = app.descendants(matching: .any)["homeEnd"].descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "That's everything on Home")).firstMatch
+        XCTAssertTrue(visible(line), "the end's line shows under the last row: \(line.frame)")
+        XCTAssertTrue(line.label.contains("Back to the top"), line.label)
+        shot("The last row, the end's line under it")
+
         let edit = app.buttons["editRows"]
         let back = app.buttons["homeBackToTop"]
-        for _ in 0..<12 where edit.lookedAt?.hasFocus != true && back.lookedAt?.hasFocus != true {
-            app.press(.down, thenWaitForFocusToMove: 5)
-        }
-        XCTAssertTrue(visible(back), "Down reaches the last screen: \(app.focusedButton.label)")
-        for _ in 0..<2 where back.lookedAt?.hasFocus != true { app.press(.right, thenWaitForFocusToMove: 3) }
-        XCTAssertTrue(focused(back, timeout: 5), "Right from Edit rows reaches Back to the top: \(app.focusedButton.label)")
+        remote.press(.down)
+        XCTAssertTrue(focused(edit), "Down reaches the end on Edit rows: \(app.focusedButton.label)")
+        XCTAssertTrue(visible(back))
+        // From a card further along, over Back to the top, Down lands on Edit rows all the same.
+        remote.press(.up)
+        XCTAssertTrue(focusIsIn(app, row: "recentlyReleased"), "Up goes back to the last row: \(app.focusedButton.label)")
+        for _ in 0..<3 { app.press(.right, thenWaitForFocusToMove: 3) }
+        remote.press(.down)
+        XCTAssertTrue(focused(edit), "Down from further along lands on Edit rows too: \(app.focusedButton.label)")
+        app.press(.right, thenWaitForFocusToMove: 3)
+        XCTAssertTrue(focused(back, timeout: 5), "Back to the top: \(app.focusedButton.label)")
+        shot("The end")
 
         remote.press(.select)
-        XCTAssertTrue(focused(card), "Back to the top returns to the first screen, on its card: \(app.focusedButton.label)")
-        XCTAssertTrue(visible(app.homeFirstScreen))
-
-        // Menu on the first screen goes to the tab bar.
-        remote.press(.menu)
-        XCTAssertTrue(eventually(timeout: 10) { app.tabBars.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists },
-                      "Menu on the first screen goes to the tab bar: \(app.focusedButton.label)")
+        XCTAssertTrue(focused(card), "Back to the top returns to the first card: \(app.focusedButton.label)")
+        XCTAssertTrue(tabBar(app, shows: true), "under the tab bar")
     }
 
-    @MainActor
-    func testDownPagesToContinueWatchingWhosePanelFollowsFocusAndMenuReturnsToTheCard() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-fakes", "-fakesRows"]
-        app.launch()
-        let card = app.homeFirstCard
-        XCTAssertTrue(focused(card, timeout: 20), "Home opens on the large card: \(app.focusedButton.label)")
-        // Every screen is laid out (the screens are a VStack), so the others' panels exist off screen.
-        let panel = app.descendants(matching: .any)["homeFocusPanel-continue"]
-        XCTAssertFalse(app.windows.firstMatch.frame.contains(panel.frame), "Continue watching's words are on its own screen")
-
-        remote.press(.down)
-        XCTAssertTrue(focused(app.buttons["homeMore-continue"]), "Down from the card goes into More to watch: \(app.focusedButton.label)")
-        remote.press(.down)
-        XCTAssertTrue(visible(panel), "Down again pages to Continue watching")
-        XCTAssertTrue(visible(app.staticTexts["1 of 7"]), "the rows are counted without the card")
-        XCTAssertTrue(panelSays(panel, "Dead Reckoning Bay"), "the row starts after the title on the card: \(panel.label)")
-        XCTAssertFalse(panel.label.contains("The Quiet Meridian"), "the title on the card isn't in the row again: \(panel.label)")
-        XCTAssertFalse(app.windows.firstMatch.frame.contains(app.homeFirstScreen.frame), "the first screen has gone")
-
-        remote.press(.right)
-        XCTAssertTrue(panelSays(panel, "Saltmarsh"), "▶ moves the words to the next card: \(panel.label)")
-
-        remote.press(.menu)
-        XCTAssertTrue(focused(card), "Menu on a row screen returns to the first screen, on its card")
-        XCTAssertTrue(visible(app.homeFirstScreen))
-
-        remote.press(.down)
-        XCTAssertTrue(focused(app.buttons["homeMore-continue"]))
-        remote.press(.down)
-        XCTAssertTrue(visible(panel))
-        XCTAssertTrue(panelSays(panel, "Saltmarsh"), "the row that comes back restores the card it had focus on: \(panel.label)")
-
-        remote.press(.down)
-        let next = app.descendants(matching: .any)["homeFocusPanel-recentlyAddedShows"]
-        XCTAssertTrue(visible(next), "Down again pages to the next row")
-        XCTAssertTrue(visible(app.staticTexts["2 of 7"]))
-        XCTAssertTrue(panelSays(next, "Recently added · S03 E07 · added today. Harbor Lights"), "the words are the first card's: \(next.label)")
-        XCTAssertFalse(next.label.contains("4K") || next.label.contains("HDR"), "no format on Home: \(next.label)")
-    }
-    /// More to watch: under the large card, a card from each row in the
-    /// person's order, labelled with its row's name, never the large card's
-    /// title. The large card and its words stay as they are while focus moves
-    /// along it; Up goes back to the large card, and Down from it again lands
-    /// on the card it left. Down, Down reaches the first row's screen, Up
-    /// comes back to that card, and Menu goes to the tab bar from anywhere on
-    /// the first screen.
-    @MainActor
-    func testMoreToWatchIsOneCardARowUnderTheLargeCardAndDownDownMenuWalksIt() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-fakes", "-fakesRows"]
-        app.launch()
-        let card = app.homeFirstCard
-        XCTAssertTrue(focused(card, timeout: 20), "Home opens on the large card: \(app.focusedButton.label)")
-        let leadLabel = card.label
-        // The rows' order on the fakes: Continue watching, Recently added · TV Shows, a list, Recently aired, Recently added · Movies…
-        let strip = ["continue", "recentlyAddedShows", "list:9001", "recentlyAired", "recentlyAddedMovies"].map { app.buttons["homeMore-\($0)"] }
-        XCTAssertTrue(strip.allSatisfy { $0.waitUntilExists(timeout: 10) }, "a card from each row")
-        XCTAssertTrue(eventually(timeout: 5) { zip(strip, strip.dropFirst()).allSatisfy { $0.frame.minX < $1.frame.minX } }, "in the person's order")
-        XCTAssertTrue(strip[0].label.hasPrefix("Continue watching: Dead Reckoning Bay"), "Continue watching's next title, not the large card's: \(strip[0].label)")
-        XCTAssertTrue(strip[1].label.hasPrefix("Recently added: Harbor Lights"), strip[1].label)
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "homeMore-", "The Quiet Meridian")).firstMatch.exists,
-                       "the large card's title isn't repeated")
-        XCTAssertTrue(visible(app.staticTexts["More to watch"]))
-        shot("Home's first screen, focus on the large card")
-
-        remote.press(.down)
-        XCTAssertTrue(focused(strip[0]), "Down from the large card goes into More to watch, on its first card: \(app.focusedButton.label)")
-        XCTAssertTrue(visible(app.homeFirstScreen), "on the first screen still")
-        shot("More to watch, focus on its first card")
-
-        for target in strip[1...3] { app.press(.right, thenWaitForFocusToMove: 3); XCTAssertTrue(focused(target, timeout: 5)) }
-        XCTAssertEqual(card.label, leadLabel, "the large card stays as it was")
-        shot("More to watch, focus four cards along")
-
-        remote.press(.up)
-        XCTAssertTrue(focused(card), "Up goes back to the large card")
-        remote.press(.down)
-        XCTAssertTrue(focused(strip[3]), "Down again lands on the card it left: \(app.focusedButton.label)")
-
-        remote.press(.down)
-        let panel = app.descendants(matching: .any)["homeFocusPanel-continue"]
-        XCTAssertTrue(visible(panel), "Down, Down reaches the first row's screen")
-        XCTAssertFalse(app.windows.firstMatch.frame.contains(app.homeFirstScreen.frame), "the first screen has gone")
-        remote.press(.up)
-        XCTAssertTrue(focused(strip[3]), "Up comes back to the card it left: \(app.focusedButton.label)")
-        XCTAssertTrue(visible(app.homeFirstScreen))
-
-        remote.press(.menu)
-        XCTAssertTrue(eventually(timeout: 10) { app.tabBars.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists },
-                      "Menu from More to watch goes to the tab bar: \(app.focusedButton.label)")
-    }
-
-    /// Down, Down, Menu: the first row's screen, then Menu back to the large card.
-    @MainActor
-    func testDownDownMenuComesBackToTheLargeCard() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-fakes", "-fakesRows"]
-        app.launch()
-        let card = app.homeFirstCard
-        XCTAssertTrue(focused(card, timeout: 20), "Home opens on the large card")
-        remote.press(.down)
-        XCTAssertTrue(focused(app.buttons["homeMore-continue"]))
-        remote.press(.down)
-        XCTAssertTrue(visible(app.descendants(matching: .any)["homeFocusPanel-continue"]))
-        remote.press(.menu)
-        XCTAssertTrue(focused(card), "Menu on the first row's screen returns to the large card: \(app.focusedButton.label)")
-        XCTAssertTrue(visible(app.homeFirstScreen))
-    }
-
-    /// Home's first screen in its other states, for a look: nothing in
-    /// progress (the server's pick leads, with no Continue watching card),
-    /// still loading, and a long title, whose words give way so More to
-    /// watch keeps its place.
+    /// Home's other first screens: nothing in progress opens on the first
+    /// row there is, here posters, which have no line about the title under
+    /// the tab bar; still loading; and a long title.
     @MainActor
     func testTheFirstScreensOtherStates() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-fakes", "-fakesRows", "-fakesHome", "pick"]
-        app.launch()
-        XCTAssertTrue(focused(app.homeFirstCard, timeout: 20), "the server's pick takes the large card")
-        XCTAssertFalse(app.buttons["homeMore-continue"].exists, "nothing in progress, no Continue watching card")
-        XCTAssertTrue(app.buttons["homeMore-recentlyAddedShows"].waitUntilExists(timeout: 5))
-        shot("Nothing in progress: the server's pick")
+        var app = launch(["-fakesHome", "pick"])
+        XCTAssertTrue(focused(app.homeFirstCard, timeout: 20), "Home opens on its first card")
+        XCTAssertEqual(app.homeFirstRow.identifier, "homeRow-recentlyAddedShows", "nothing in progress: the first row there is")
+        XCTAssertFalse(app.homeRow("continue").exists, "no Continue watching")
+        XCTAssertTrue(wordsSay(app, "Harbor Lights"))
+        XCTAssertFalse(app.homeWords.label.contains("A storm closes the harbour"), "posters first: no line about the title: \(app.homeWords.label)")
+        shot("Nothing in progress: posters first")
         app.terminate()
 
-        app.launchArguments = ["-fakes", "-fakesRows", "-fakesHome", "loading"]
-        app.launch()
+        app = launch(["-fakesHome", "loading"])
         XCTAssertTrue(app.descendants(matching: .any)["homeLoading"].waitUntilExists(timeout: 20))
         shot("Loading")
         app.terminate()
 
-        app.launchArguments = ["-fakes", "-fakesRows", "-fakesHome", "long"]
-        app.launch()
+        app = launch(["-fakesHome", "long"])
         XCTAssertTrue(focused(app.homeFirstCard, timeout: 20))
-        XCTAssertTrue(app.homeFirstCard.label.contains("The Lighthouse Keepers of the Northern Strait"), app.homeFirstCard.label)
-        XCTAssertTrue(visible(app.buttons["homeMore-continue"]), "More to watch keeps its place")
+        XCTAssertTrue(wordsSay(app, "The Lighthouse Keepers of the Northern Strait"), app.homeWords.label)
+        XCTAssertTrue(visible(app.homeFirstCard), "the row keeps its place under a long title")
         shot("A long title")
+    }
+
+    /// Continue watching emptied with focus in it, one Remove from Continue
+    /// watching at a time: the row stays while focus is on it, then the
+    /// next row becomes the first, under the tab bar, with focus on its
+    /// first card.
+    @MainActor
+    func testARowThatEmptiesWithFocusInItHandsFocusToTheNextRow() {
+        let app = launch(["-fakesRedesign"])
+        XCTAssertTrue(focused(app.homeFirstCard, timeout: 20), "Home opens on its first card")
+        XCTAssertEqual(app.homeFirstRow.identifier, "homeRow-continue")
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "homeRow-"))
+        let next = rows.element(boundBy: 1).identifier
+        let row = app.homeRow("continue")
+        // The menu's items are not buttons to XCUI; Remove is the last.
+        let remove = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Remove from Continue watching")).firstMatch
+        let cards = row.buttons.count
+        XCTAssertGreaterThan(cards, 1)
+        for left in (1...cards).reversed() {
+            XCTAssertTrue(focusIsIn(app, row: "continue", timeout: 5), "focus stays in the row with \(left) cards left")
+            remote.press(.select, forDuration: 1.5)
+            XCTAssertTrue(remove.waitUntilExists(timeout: 5), "a long press offers Remove from Continue watching")
+            for _ in 0..<5 where remove.lookedAt?.hasFocus != true { remote.press(.down) ; _ = eventually(timeout: 1) { remove.lookedAt?.hasFocus == true } }
+            remote.press(.select)
+            XCTAssertTrue(remove.waitUntilGone(timeout: 5), "choosing closes the menu")
+            if left > 1 {
+                XCTAssertTrue(eventually(timeout: 5) { row.buttons.count == left - 1 }, "the card has gone")
+            }
+        }
+        XCTAssertTrue(row.waitUntilGone(timeout: 10), "Continue watching has gone")
+        XCTAssertTrue(eventually(timeout: 10) { app.homeFirstRow.identifier == next }, "the next row is first: \(app.homeFirstRow.identifier)")
+        XCTAssertTrue(focused(app.homeFirstCard), "with focus on its first card: \(app.focusedButton.label)")
+        XCTAssertTrue(tabBar(app, shows: true), "under the tab bar")
+    }
+
+    /// Nothing in progress on Living room server, so Home opens on the first
+    /// row there is. Cabin server's Continue watching is held back
+    /// (`-fakesLateContinue`) until the test lets it arrive; before any
+    /// press Home then moves to it, at once.
+    @MainActor
+    func testARowArrivingAboveBeforeAnyPressBecomesWhereHomeOpens() {
+        let app = launch(["-fakesServers", "-fakesLateContinue", "-fakesHome", "pick"])
+        XCTAssertTrue(focused(app.homeFirstCard, timeout: 20), "Home opens on its first card")
+        XCTAssertFalse(app.homeRow("continue").exists, "Cabin server's Continue watching is held back")
+        letCabinsContinueArrive()
+        XCTAssertTrue(app.homeRow("continue").waitUntilExists(timeout: 15), "Cabin server's Continue watching arrives")
+        XCTAssertTrue(eventually(timeout: 5) { app.homeFirstRow.identifier == "homeRow-continue" }, app.homeFirstRow.identifier)
+        XCTAssertTrue(focusIsIn(app, row: "continue"), "focus is on its first card: \(app.focusedButton.label)")
+        XCTAssertTrue(focused(app.homeFirstCard))
+        XCTAssertTrue(tabBar(app, shows: true), "under the tab bar")
+        shot("A late Continue watching before any press")
+    }
+
+    /// The same, with Right pressed before Cabin server's Continue watching
+    /// arrives: focus stays on the card it reached, and its row where it was
+    /// on the screen.
+    @MainActor
+    func testARowArrivingAboveAfterAPressLeavesFocusAndItsRowWhereTheyAre() {
+        let app = launch(["-fakesServers", "-fakesLateContinue", "-fakesHome", "pick"])
+        XCTAssertTrue(focused(app.homeFirstCard, timeout: 20), "Home opens on its first card")
+        XCTAssertFalse(app.homeRow("continue").exists, "Cabin server's Continue watching is held back")
+        let first = String(app.homeFirstRow.identifier.dropFirst("homeRow-".count))
+        app.press(.right, thenWaitForFocusToMove: 3)
+        XCTAssertTrue(focusIsIn(app, row: first))
+        let card = app.focusedButton.label
+        let row = app.homeRow(first)
+        let top = row.frame.minY
+        letCabinsContinueArrive()
+        XCTAssertTrue(app.homeRow("continue").waitUntilExists(timeout: 15), "Cabin server's Continue watching arrives")
+        XCTAssertTrue(eventually(timeout: 3) { abs(row.frame.minY - top) < 2 }, "the row stays where it was: \(top) then \(row.frame.minY)")
+        XCTAssertFalse(eventually(timeout: 2) { abs(row.frame.minY - top) >= 2 }, "and doesn't move after: \(row.frame.minY)")
+        XCTAssertEqual(app.focusedButton.label, card, "focus stays on the card it reached")
+        XCTAssertTrue(focusIsIn(app, row: first))
+        shot("A late Continue watching after a press")
+    }
+
+    /// Lets Cabin server's Continue watching arrive (`-fakesLateContinue`)
+    /// with a Darwin notification, which presses nothing and moves no focus
+    /// (`LateContinue` in `TV/Shell/ServicesFactory.swift`).
+    @MainActor
+    private func letCabinsContinueArrive() {
+        let name = CFNotificationName("media.watchmy.client.fakes.lateContinue" as CFString)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
     }
 
     @MainActor
@@ -214,48 +305,44 @@ final class HomeScreensTests: XCTestCase {
         add(attachment)
     }
 
-    /// Where a row starts: moving back along a row,
-    /// the card before the focused one stays whole on screen, so the 2nd card
-    /// never sits where the 1st does; Left on the 1st card keeps focus there.
+    /// Where a row starts: moving back along a row, the card before the
+    /// focused one stays whole on screen, so the 2nd card never sits where
+    /// the 1st does; Left on the 1st card keeps focus there.
     @MainActor
     func testMovingBackAlongARowKeepsTheCardBeforeInViewAndStopsAtTheFirst() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-fakes", "-fakesRows"]
-        app.launch()
-        XCTAssertTrue(focused(app.homeFirstCard, timeout: 20), "Home opens on its large card")
+        let app = launch()
+        XCTAssertTrue(focused(app.homeFirstCard, timeout: 20), "Home opens on its first card")
         let window = app.windows.firstMatch.frame
-        let panel = app.descendants(matching: .any)["homeFocusPanel-recentlyAddedShows"]
-        // Down to Recently added's screen, however many presses the way there takes: the way down is the other test's to check.
-        for _ in 0..<7 where !(panel.exists && window.contains(panel.frame)) { app.press(.down, thenWaitForFocusToMove: 3) }
-        XCTAssertTrue(visible(panel), "Recently added's screen shows")
-        XCTAssertTrue(panelSays(panel, "Harbor Lights"))
+        remote.press(.down)
+        XCTAssertTrue(focusIsIn(app, row: "recentlyAddedShows"), "Recently added is in place")
+        XCTAssertTrue(wordsSay(app, "Harbor Lights"))
 
-        // Every screen is laid out, so a title matches cards on other screens too: take the one in this row.
+        // A title can have a card in other rows too: take the one in this row.
+        let row = app.homeRow("recentlyAddedShows")
         func card(_ title: String) -> CGRect {
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).allElementsBoundByIndex
-                .map(\.frame).first { window.intersects($0) && $0.minY > window.midY - 100 } ?? .null
+            row.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch.frame
         }
         // To the row's end, which scrolls it, then back to its 3rd card.
         func focusedIs(_ prefix: String) -> Bool { app.focusedButton.lookedAt?.label.hasPrefix(prefix) == true }
         for _ in 0..<20 where !focusedIs("See all") { app.press(.right, thenWaitForFocusToMove: 3) }
         XCTAssertTrue(focusedIs("See all"), "focus reached the row's end")
         for _ in 0..<20 where !focusedIs("Saltmarsh") { app.press(.left, thenWaitForFocusToMove: 3) }
-        XCTAssertTrue(panelSays(panel, "Saltmarsh"), "focus is back on the 3rd card: \(panel.label)")
+        XCTAssertTrue(wordsSay(app, "Saltmarsh"), "focus is back on the 3rd card: \(app.homeWords.label)")
         XCTAssertTrue(eventually(timeout: 3) { card("The Quiet Meridian").minX >= window.minX }, "the 2nd card is whole on screen: \(card("The Quiet Meridian"))")
         XCTAssertLessThan(card("Harbor Lights").minX, window.minX, "the 1st is past the edge, so the row still goes on")
 
         app.press(.left, thenWaitForFocusToMove: 3)
-        XCTAssertTrue(panelSays(panel, "The Quiet Meridian"))
+        XCTAssertTrue(wordsSay(app, "The Quiet Meridian"))
         XCTAssertTrue(eventually(timeout: 3) { card("Harbor Lights").minX >= window.minX }, "the 1st card comes whole into view: \(card("Harbor Lights"))")
         let second = card("The Quiet Meridian").minX
 
         app.press(.left, thenWaitForFocusToMove: 3)
-        XCTAssertTrue(panelSays(panel, "Harbor Lights"))
+        XCTAssertTrue(wordsSay(app, "Harbor Lights"))
         XCTAssertLessThan(card("Harbor Lights").minX + 50, second, "the 1st card's place isn't the one the 2nd had: the row has reached its start")
 
         remote.press(.left)
         remote.press(.left)
-        XCTAssertTrue(panelSays(panel, "Harbor Lights"), "Left on the first card keeps focus there")
-        XCTAssertTrue(visible(panel), "and on this screen")
+        XCTAssertTrue(wordsSay(app, "Harbor Lights"), "Left on the first card keeps focus there")
+        XCTAssertTrue(focusIsIn(app, row: "recentlyAddedShows"), "and in this row")
     }
 }

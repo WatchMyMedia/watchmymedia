@@ -81,18 +81,31 @@ extension XCUIElement {
 }
 
 extension XCUIApplication {
-    /// Home's first screen on the fakes: the large card for what was being
-    /// watched, and its words.
+    /// Home's first row: Continue watching on the fakes, or with nothing in
+    /// progress the first row there is. The rows are drawn top to bottom,
+    /// so the first `homeRow-` in the tree is the first row.
     @MainActor
-    var homeFirstScreen: XCUIElement {
-        descendants(matching: .any)["homeLead"]
+    var homeFirstRow: XCUIElement {
+        descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "homeRow-")).firstMatch
     }
 
-    /// The large card Home opens on: on the fakes, the first title in
-    /// Continue watching (The Quiet Meridian, S02 E04).
+    /// The card Home opens on, the first row's first: on the fakes, the
+    /// first title in Continue watching (The Quiet Meridian, S02 E04).
     @MainActor
     var homeFirstCard: XCUIElement {
-        buttons["homeLeadCard"]
+        homeFirstRow.buttons.firstMatch
+    }
+
+    /// Home's row `id` ("continue", "recentlyAired", "list:9001").
+    @MainActor
+    func homeRow(_ id: String) -> XCUIElement {
+        descendants(matching: .any)["homeRow-\(id)"]
+    }
+
+    /// The focused card's words over Home's rows, read as one element.
+    @MainActor
+    var homeWords: XCUIElement {
+        descendants(matching: .any)["homeWords"]
     }
 
     /// The button with focus, found again at each look.

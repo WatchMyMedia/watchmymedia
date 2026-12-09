@@ -22,9 +22,9 @@ struct TVRowActions {
     var seeAll: (ScreenRow) -> TVRowSeeAll? = { _ in nil }
 }
 
-/// Continue watching's long press, on a row's card and Home's large card
-/// alike: Resume (Play for the next episode), Mark watched, the title's
-/// page, and Remove from Continue watching where the server offers it.
+/// Continue watching's long press on a card: Resume (Play for the next
+/// episode), Mark watched, the title's page, and Remove from Continue
+/// watching where the server offers it.
 struct TVContinueMenu: View {
     let item: ContinueItem
     let actions: TVRowActions
@@ -62,29 +62,33 @@ struct TVRowSeeAll {
 /// drawn by its style with Home's cards, or the app's Live TV row in the
 /// `live` slot. A list row has its line beside its name ("18 of 50 · From
 /// TMDB"). A poster, 16:9 or episode row with a See all (a list, or a
-/// built-in row's library) ends in a See all card. On
-/// Home's screens `counter` is "Row 2 of 7",
+/// built-in row's library) ends in a See all card. On Home (`home`) no
+/// card says New, `place` ("Row 2 of 7") is said with the heading,
 /// `focusedCard` receives the focused card's key (``BrowseItem/cardID``,
-/// ``EpisodeCard/cardKey``, ``ContinueItem/cardKey``) and `focusedChannel`
-/// the Live TV row's focused channel.
+/// ``EpisodeCard/cardKey``, ``ContinueItem/cardKey``), `focusedChannel`
+/// the Live TV row's focused channel, and a new `restart` sends focus back
+/// to the row's first card.
 struct TVArrangedRow: View {
     let row: ScreenRow
     let actions: TVRowActions
-    var counter: String?
+    var home = false
+    var place: String?
     var focusedCard: Binding<String?>?
     var focusedChannel: Binding<String?>?
+    var restart = 0
     @Environment(AppServices.self) private var services
 
     var body: some View {
         let heading = row.heading
         let detail = row.subtitle ?? heading.detail
-        let cards = TVRowCards(actions: actions, library: services.library)
+        let cards = TVRowCards(actions: actions, library: services.library, home: home)
         switch row.style {
         case .live:
-            TVLiveHomeRow(counter: counter, focusedChannel: focusedChannel)
+            TVLiveHomeRow(place: place, focusedChannel: focusedChannel, restart: restart)
         case .continue:
             let servers = actions.otherServers(row)
-            ShelfRow(title: heading.title, detail: detail, items: row.continueItems.map(ShelfCard.continuing) + ends(servers), counter: counter, focusedItem: cardKey) { card in
+            ShelfRow(title: heading.title, detail: detail, items: row.continueItems.map(ShelfCard.continuing) + ends(servers), place: place, focusedItem: cardKey,
+                     restart: restart) { card in
                 switch card {
                 case .continuing(let item): cards.continueCard(item)
                 default: serverEnd(card, servers: servers, poster: false)
@@ -93,7 +97,8 @@ struct TVArrangedRow: View {
         case .episode, .wide, .poster:
             let seeAll = actions.seeAll(row)
             let servers = actions.otherServers(row)
-            ShelfRow(title: heading.title, detail: detail, items: shelfCards(seeAll) + ends(servers), counter: counter, focusedItem: cardKey) { card in
+            ShelfRow(title: heading.title, detail: detail, items: shelfCards(seeAll) + ends(servers), place: place, focusedItem: cardKey, restart: restart,
+                     cardsTop: row.style == .poster ? 32 : 28) { card in
                 switch card {
                 case .item(let item):
                     if row.style == .poster { cards.posterCard(item) } else { cards.wideCard(item, line: row.wideCardLine(item), date: row.wideCardDate(item)) }
@@ -149,14 +154,14 @@ struct TVArrangedRow: View {
 }
 
 /// A row's cards on Apple TV, as Home's rows and the libraries' draw them,
-/// with what Select, Play/Pause and a long press do on each. More to watch
-/// draws the same cards, so each does what it does in its row, with the
-/// row's name on it (`tag`) and a line under its title in place of the
-/// row's badges.
+/// with what Select, Play/Pause and a long press do on each. A show or movie
+/// card carries ``TVCardMarks`` and never New; an episode card outside Home
+/// keeps its New, and on Home (`home`) has none.
 @MainActor
 struct TVRowCards {
     let actions: TVRowActions
     let library: any LibraryRepository
+    var home = false
 
     private func url(_ path: String?, _ size: ImageSize, on server: String? = nil) -> URL? {
         library.imageURL(path, size: size, on: server)
@@ -172,25 +177,16 @@ struct TVRowCards {
         .contextMenu { watchMenu(item) }
     }
 
-    /// A title's 16:9 card. In a row, `date` is on the picture in Recently
-    /// released and `line` is what a poster in the row says
-    /// (``ScreenRow/wideCardDate(_:)``, ``ScreenRow/wideCardLine(_:)``); in
-    /// More to watch, `tag` names its row and `line` says what it is.
-    func wideCard(_ item: BrowseItem, tag: CardTag? = nil, line: String? = nil, date: String? = nil) -> some View {
-        Button { actions.open(item) } label: {
+    /// A title's 16:9 card: `date` is on the picture in Recently released
+    /// and `line` is what a poster in the row says
+    /// (``ScreenRow/wideCardDate(_:)``, ``ScreenRow/wideCardLine(_:)``).
+    func wideCard(_ item: BrowseItem, line: String? = nil, date: String? = nil) -> some View {
+        let marks = TVCardMarks(item)
+        return Button { actions.open(item) } label: {
             WideCard(title: item.title, line: line, imageURL: url(item.backdropPath, .w780, on: item.server),
-                     posterURL: url(item.posterPath, .w500, on: item.server), seed: item.title) {
-                if let tag {
-                    tag.badge
-                } else {
-                    if item.isNew { TVBadge("New", style: .gold).pinned(.topLeading) }
-                    if let date { TVBadge(date).pinned(.bottomLeading) }
-                    if item.watched {
-                        WatchedCheck(size: 40).pinned(.topTrailing)
-                    } else if let progress = item.progress, progress > 0 {
-                        TVProgressBar(progress: progress).pinned(.bottom, padding: 14)
-                    }
-                }
+                     posterURL: url(item.posterPath, .w500, on: item.server), seed: item.title, spoken: marks.episodesLeft) {
+                if let date { TVBadge(date).pinned(.bottomLeading) }
+                CardMarks(marks: marks)
             }
         }
         .buttonStyle(.borderless)
@@ -199,10 +195,9 @@ struct TVRowCards {
     }
 
     /// A Continue watching card: the next episode's has no bar and plays from the start.
-    func continueCard(_ item: ContinueItem, tag: CardTag? = nil, line: String? = nil) -> some View {
+    func continueCard(_ item: ContinueItem) -> some View {
         Button { actions.resume(item) } label: {
-            WideCard(title: item.title, line: line ?? item.remainingLine, imageURL: url(item.stillPath ?? item.backdropPath, .w780, on: item.server), seed: item.title) {
-                tag?.badge
+            WideCard(title: item.title, line: item.remainingLine, imageURL: url(item.stillPath ?? item.backdropPath, .w780, on: item.server), seed: item.title) {
                 if let progress = item.shownProgress { TVProgressBar(progress: progress).pinned(.bottom, padding: 14) }
             }
         }
@@ -212,20 +207,17 @@ struct TVRowCards {
         .contextMenu { TVContinueMenu(item: item, actions: actions) }
     }
 
-    func episodeCard(_ episode: EpisodeCard, tag: CardTag? = nil, line: String? = nil) -> some View {
+    /// An episode's 16:9 card: New outside Home only.
+    func episodeCard(_ episode: EpisodeCard) -> some View {
         Button { actions.openEpisode(episode) } label: {
-            WideCard(title: episode.showTitle, line: line ?? episode.airedLine(), imageURL: url(episode.stillPath ?? episode.showBackdropPath, .w780, on: episode.server), seed: episode.showTitle) {
-                if let tag {
-                    tag.badge
-                } else {
-                    if episode.isNew { TVBadge("New", style: .gold).pinned(.topLeading) }
-                    if !episode.hasFile {
-                        TVBadge(notInLibraryBadge, style: .warning).pinned(.topTrailing)
-                    } else if episode.watched {
-                        WatchedCheck(size: 40).pinned(.topTrailing)
-                    }
-                    TVBadge(episode.codeBadge).pinned(.bottomLeading)
+            WideCard(title: episode.showTitle, line: episode.airedLine(), imageURL: url(episode.stillPath ?? episode.showBackdropPath, .w780, on: episode.server), seed: episode.showTitle) {
+                if episode.isNew && !home { TVBadge("New", style: .gold).pinned(.topLeading) }
+                if !episode.hasFile {
+                    TVBadge(notInLibraryBadge, style: .warning).pinned(.topTrailing)
+                } else if episode.watched {
+                    WatchedCheck(size: 40).pinned(.topTrailing)
                 }
+                TVBadge(episode.codeBadge).pinned(.bottomLeading)
             }
         }
         .buttonStyle(.borderless)
@@ -246,15 +238,6 @@ struct TVRowCards {
             WatchToggleButton(watched: item.watched) { await actions.setWatched(target, $0) }
         }
     }
-}
-
-/// The row a More to watch card comes from, on its top left: "Continue
-/// watching", "Recently added", a list's name, or "On now" with a red dot.
-struct CardTag {
-    let text: String
-    var live = false
-
-    @MainActor var badge: some View { TVBadge(text, live: live).pinned(.topLeading) }
 }
 
 /// A card in a row: an item, an episode, or the row's See all at its end.

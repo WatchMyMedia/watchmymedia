@@ -54,9 +54,6 @@ class RulesTest(unittest.TestCase):
                 (['brand/export/android/play-store-icon-512.png'], {'samsung'}),
                 (['deploy/lg/package.py', 'brand/export/webos/icon-80.png'], {'lg'}),
                 (['web/src/lib/play/rules.ts'], {'web', 'docker', 'samsung', 'lg'}),
-                # More to watch's cases, which Android's and the Apple Kit's
-                # tests read too.
-                (['web/src/lib/moreToWatch.cases.json'], {'web', 'docker', 'samsung', 'lg', 'android', 'apple'}),
                 (['web/src/lib/moreToWatch.ts'], {'web', 'docker', 'samsung', 'lg'}),
                 # Search settings' cases, which Android's and the Apple Kit's
                 # tests read too.

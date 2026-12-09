@@ -539,17 +539,6 @@ extension HomeData {
     /// nothing without Live TV.
     public var fixedRows: [ScreenRow] { everyFixedRow.filter { !$0.isEmpty } }
 
-    /// The rows More to watch is picked from: every row Home has under the
-    /// lead, in the person's order, as the server sent them (the arranged
-    /// rows, or below API level 22 the fixed rows, empty ones included), Live
-    /// TV's whether or not this device draws it yet. More to watch is kept
-    /// steady by their ids (``MoreToWatch/Strip``), so a row that fills in
-    /// later changes none of them and joins the strip at the end.
-    /// Continue watching is without the lead's title (``HomeLead/split(_:hero:)``),
-    /// and gone when that was all: a second title started brings it back,
-    /// and the strip starts again with its card first.
-    public var moreToWatchRows: [ScreenRow] { HomeLead.split(rows ?? everyFixedRow, hero: hero).rows }
-
     private var everyFixedRow: [ScreenRow] {
         [
             ScreenRow(id: "continue", style: .continue, title: continueWatchingTitle, continueItems: continueWatching),

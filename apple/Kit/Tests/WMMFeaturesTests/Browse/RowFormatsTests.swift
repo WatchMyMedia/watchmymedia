@@ -240,16 +240,6 @@ import WMMModel
         #expect(!ScreenRow(id: "recentlyAddedMovies", style: .wide, title: "x").isRecentlyReleased)
     }
 
-    @Test func moreToWatchLabelsACardWithItsRowsCategory() async throws {
-        let services = fakes()
-        let model = HomeModel(library: services.library, auth: services.auth, navigator: Navigator(), rows: services.rows)
-        await model.retry()
-        let rows = try #require(model.state.value?.rows)
-        let cards = MoreToWatch.cards(lead: nil, rows: rows)
-        let added = try #require(cards.first { $0.rowID == "recentlyAddedShows" })
-        #expect(added.label == "Recently added", "not the type the heading leads with")
-    }
-
     // MARK: The fakes
 
     @Test func theFakesCanLeaveACardWithAPosterAndNoBackdrop() async throws {

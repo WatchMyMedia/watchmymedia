@@ -10,9 +10,9 @@ public enum FakeFirstRunState: String, Sendable {
 }
 
 /// How Home's first screen looks on the fakes, for screenshots and UI tests
-/// (`-fakesHome pick|long|loading`): nothing in progress, so the server's
-/// pick takes the large card; a title in progress with a long name; or Home
-/// still on its way.
+/// (`-fakesHome pick|long|loading`): nothing in progress, so no Continue
+/// watching (Apple TV opens on the first row there is); a title in progress
+/// with a long name; or Home still on its way.
 public enum FakeHomeShape: String, Sendable {
     case pick, long, loading
 

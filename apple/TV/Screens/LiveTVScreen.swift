@@ -188,13 +188,15 @@ struct TVLiveChannelCard: View {
 
 /// Channels remain reachable on Home even if file-library loading fails or
 /// there are no files: with listings, the On now row; without, the
-/// channels. On Home's screens `counter` is "7 of 7" and `focusedChannel`
+/// channels. On Home `place` ("Row 7 of 7") is said with its heading, a
+/// new `restart` sends focus back to its first channel, and `focusedChannel`
 /// receives the focused channel's id, or ``TVLiveHomeRow/guideKey`` on the
 /// All channels or Guide card.
 struct TVLiveHomeRow: View {
     private enum Focus: Hashable { case channel(String), all }
-    var counter: String?
+    var place: String?
     var focusedChannel: Binding<String?>?
+    var restart = 0
     @Environment(AppServices.self) private var services
     @Environment(Navigator.self) private var navigator
     @FocusState private var focused: Focus?
@@ -208,10 +210,10 @@ struct TVLiveHomeRow: View {
 
     var body: some View {
         if services.liveTV.capabilities?.listings == true {
-            TVLiveOnNowRow(counter: counter, focusedChannel: focusedChannel)
+            TVLiveOnNowRow(place: place, focusedChannel: focusedChannel, restart: restart)
         } else if services.liveTV.capabilities?.available == true {
             VStack(alignment: .leading, spacing: 0) {
-                RowHeading(title: liveRowTitle(services.liveTV.capabilities), counter: counter)
+                RowHeading(title: liveRowTitle(services.liveTV.capabilities), place: place)
                     .padding(.horizontal, TVLayout.gutter)
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: TVLayout.cardSpacing) {
@@ -252,6 +254,11 @@ struct TVLiveHomeRow: View {
                     remembered = value
                     if case .channel(let id) = value { focusedChannel?.wrappedValue = id } else { focusedChannel?.wrappedValue = Self.guideKey }
                 }
+                .onChange(of: restart) {
+                    let first: Focus = channels.first.map { .channel($0.id) } ?? .all
+                    remembered = first
+                    if focused != nil { focused = first }
+                }
             }
         }
     }
@@ -284,8 +291,9 @@ private struct LiveGuideTile: View {
 /// ends; then Guide. The words above the row are Home's.
 private struct TVLiveOnNowRow: View {
     private enum Focus: Hashable { case channel(String), guide }
-    var counter: String?
+    var place: String?
     var focusedChannel: Binding<String?>?
+    var restart = 0
     @Environment(AppServices.self) private var services
     @Environment(Navigator.self) private var navigator
     @Environment(LiveExtrasStore.self) private var extras
@@ -298,7 +306,7 @@ private struct TVLiveOnNowRow: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 0) {
-                RowHeading(title: liveRowTitle(services.liveTV.capabilities), counter: counter)
+                RowHeading(title: liveRowTitle(services.liveTV.capabilities), place: place)
                     .padding(.horizontal, TVLayout.gutter)
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: TVLayout.cardSpacing) {
@@ -339,6 +347,12 @@ private struct TVLiveOnNowRow: View {
                     remembered = value
                     if case .channel(let id) = value { focusedChannel?.wrappedValue = id } else { focusedChannel?.wrappedValue = TVLiveHomeRow.guideKey }
                 }
+                // Menu on Home: back to the first channel.
+                .onChange(of: restart) {
+                    let first: Focus = channels.first.map { .channel($0.id) } ?? .guide
+                    remembered = first
+                    if focused != nil { focused = first }
+                }
             }
         }
         .task { await LiveSchedule.follow(services.liveTV) }
@@ -359,10 +373,6 @@ struct TVLiveOnNowCard: View {
     /// In the player's Channels panel while a reminder is due: the card is the reminded programme, first.
     var reminder: LiveReminder?
     var reminderProgramme: LiveProgramme?
-    /// In More to watch: the row's name in place of the channel's, and the
-    /// channel with the time left in place of when it ends.
-    var tag: CardTag?
-    var tagLine: String?
     @Environment(\.isFocused) private var focused
 
     var body: some View {
@@ -401,9 +411,7 @@ struct TVLiveOnNowCard: View {
         return VStack(alignment: .leading, spacing: 0) {
             LivePictureView(programme: programme, channel: channel)
                 .frame(width: width, height: (width * 9 / 16).rounded())
-                .overlay(alignment: .topLeading) {
-                    if let tag { tag.badge } else { TVBadge("\(channel.number) \(channel.name)").padding(12) }
-                }
+                .overlay(alignment: .topLeading) { TVBadge("\(channel.number) \(channel.name)").padding(12) }
                 .overlay(alignment: .topTrailing) {
                     if watching == true { TVBadge("Watching", style: .gold).padding(12) }
                 }
@@ -413,11 +421,11 @@ struct TVLiveOnNowCard: View {
                 .overlay { FocusSheen(focused: focused) }
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .focusLift(focused)
-            CardCaption(title: programme?.title ?? channel.name, line: tagLine ?? line(programme), focused: focused)
+            CardCaption(title: programme?.title ?? channel.name, line: line(programme), focused: focused)
         }
         .frame(width: width, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel((tag.map { "\($0.text): " } ?? "") + "\(channel.number) \(channel.name)\(watching == true ? ", watching" : ""), \(programme.map { "\($0.title), \(liveTimeLeft($0, now: now))" } ?? liveNoListings)"
+        .accessibilityLabel("\(channel.number) \(channel.name)\(watching == true ? ", watching" : ""), \(programme.map { "\($0.title), \(liveTimeLeft($0, now: now))" } ?? liveNoListings)"
             + (nextReminded ? channel.programme(after: now).map { ". Next, \($0.title) at \(LiveClock.device.time($0.start)), reminder set" } ?? "" : ""))
         .accessibilityHint(liveWatchesLiveHint)
     }

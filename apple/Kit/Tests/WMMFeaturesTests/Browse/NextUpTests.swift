@@ -67,22 +67,14 @@ import WMMModel
         #expect(new.lead == "New episode")
     }
 
-    @Test func theLargeCardLeadsWithItHasNoBarAndPlaysFromTheStart() {
-        let next = Self.next()
-        let lead = HomeLead.resume(next)
-        #expect(lead.progress == nil)
-        #expect(lead.picturePath == next.stillPath)
-        let words = TVFocusWords(lead: lead, now: evening, clock: us)
-        #expect(words.lead == "Next episode")
-        #expect(words.facts.map(plain) == ["51 min", "Ends at 10:09 PM"])
-        #expect(HomeLead.resume(resume).progress == resume.progress)
-    }
-
-    @Test func aNextEpisodeFirstInTheRowLeadsHome() {
+    @Test func aNextEpisodeFirstInContinueWatchingIsWhereHomeOpensWithNoBar() throws {
         var home = FakeData.home(now: testToday)
         home.continueWatching = [Self.next()] + home.continueWatching
-        let (lead, _) = HomeLead.split(home.fixedRows, hero: home.hero)
-        #expect(lead == .resume(Self.next()))
+        let first = try #require(TVHomeRows(home: home, liveTV: false).first)
+        #expect(first.id == "continue")
+        #expect(first.continueItems.first == Self.next(), "its first card, which has focus")
+        #expect(Self.next().shownProgress == nil, "no bar: it plays from the start")
+        #expect(resume.shownProgress == resume.progress)
     }
 
     // MARK: iPad
@@ -95,14 +87,6 @@ import WMMModel
         #expect(panel.buttons.map(\.label) == ["Play", "Go to show"])
         let new = try #require(RowPanel.panel(for: ScreenRow(id: "continue", style: .continue, title: continueWatchingTitle, continueItems: [Self.next(isNew: true)]), card: nil))
         #expect(new.kicker == "Continue watching · New · 51 min")
-    }
-
-    // MARK: More to watch
-
-    @Test func moreToWatchSaysItAsTheCardDoes() {
-        let row = ScreenRow(id: "continue", style: .continue, title: continueWatchingTitle, continueItems: [Self.next()])
-        let card = MoreToWatchCard(row: row, label: continueWatchingTitle, title: .continuing(Self.next()))
-        #expect(card.line(now: evening, clock: us) == "Next · S02 E05 · 51 min", "no ends, as on the card")
     }
 
     // MARK: Top Shelf

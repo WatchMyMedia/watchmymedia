@@ -474,30 +474,32 @@ are made on the web.
 
 `-fakes -fakesRows` puts the fakes' server at level 22: Home has two list rows
 and Trending this week waits in Add a row; Movies has Best of 2026, whose last
-MDBList fetch failed. On iPad and Apple TV an arranged Home is drawn one row a
-screen (`-fakesRows` is needed to see it). On Apple TV Home's first screen
-is one large card for the title most likely to be resumed, the first in
-Continue watching, with time left and "Ends at" beside it (the server's
-pick when nothing is in progress; `HomeLead`), and Home opens with focus on
-it. Under it, More to watch has a card from each row Home draws, in the
-person's order, labelled with its row's name and doing what it does there
-(`MoreToWatch`: never the large card's title or one an earlier card shows,
-nothing finished and no unmatched file, eight at most; while Home's rows
-stay the same the cards keep their places and their titles, and a row that
-fills in later, such as Live TV's channels, joins at the end; when the rows
-change, Continue watching coming back too, it starts again in the person's
-order). Each card's line says what it is as the other TV apps word it
-("S02 E04 · 12 min left · ends 8:24 PM", "Out Nov 21 · 1 h 48 min"), and a
-title on another server ends with the words its row's card has ("On
-Cabin", `HomeModel.line(of:)`). The Samsung, LG and Android TV apps pick
-and word them by the same rule, and `MoreToWatchTests` runs the cases they
-share, `web/src/lib/moreToWatch.cases.json`, through the Kit's code:
-change the rule there and in all three together. `-fakesHome pick`, `long` or
-`loading` shows the first screen with nothing in progress, with a long
-title, or still loading. Every screen after it is a row with the focused card's words above it
-(`TVFocusWords`: what it is, time left and "Ends at", never the file's
-format), Continue watching without the title on the card, and a server
-below level 22 has its fixed rows drawn the same way. `-editRows` opens Home rows at launch and `-addRow` its
+MDBList fetch failed. On iPad an arranged Home is drawn one row a
+screen (`-fakesRows` is needed to see it). On Apple TV Home is the rows,
+one in place at a time (`TVHomeRows`): it opens with focus on the first
+row's first card, the first row being Continue watching when anything is in
+progress and otherwise the first row there is, under the tab bar. Above the
+focused row are its card's words (`TVFocusWords`: what it is, time left and
+"Ends at", two lines about it, never the file's format; no line about it over
+a row of posters first under the tab bar), and under it the next row's name
+and the top of its cards. ▼ moves the next row into place and the tab bar
+scrolls away; Menu goes to the first row's first card, and from there to
+the tab bar. After the last row comes the end: That's everything on Home,
+Edit rows and Back to the top, with ▼ landing on Edit rows. Until a key is
+pressed, a row that comes or goes above (another server's Continue
+watching answering late, Live TV's channels, a reload) moves Home to its new
+first row's first card at once; after one, focus and its row stay where
+they are on the screen. A show's card,
+on Home and everywhere else on the TV (the libraries, lists and
+watchlists, Search, a person, More like this), has a gold count of the
+episodes left, from two up, a tick when all are watched, and a bar of the
+share watched while it is started (`TVCardMarks`, from API level 34; an
+older server's show card has neither). No card on Home and no poster
+says New; an episode's card does outside Home.
+`-fakesRowFormats` gives the fakes those counts. `-fakesHome pick`, `long`
+or `loading` shows Home with nothing in progress, with a long title, or
+still loading. A server below level 22 has its fixed rows drawn the same
+way. `-editRows` opens Home rows at launch and `-addRow` its
 Add a row; `-open watchmymedia://lists/9001` opens Top rated science fiction
 (with titles to request) and `lists/9002` Rainy Sunday films (an import with a
 title not found). On Apple TV, `-tab settings -homeRowsSettings` opens Home
@@ -695,7 +697,15 @@ one server in use (the cast as people, card counts, the rating filter,
 Remove from Continue watching, recording marks).
 `-fakesSlowServer` makes Den server fail only after 6 s, longer than a
 server is given, and Cabin server take 2.5 s to answer a search, to see
-Search say it is still asking. Without `-fakesServers` the fakes are signed in
+Search say it is still asking. On Apple TV `-fakesLateContinue` holds Cabin
+server's Continue watching back until a UI test posts a Darwin notification
+(`LateContinue` in `TV/Shell/ServicesFactory.swift`), so it arrives above
+Home's first row when the test chooses. A delay from launch didn't do on
+CI's runner: Cabin answered before the test first looked, or its 3.85 s of
+waits ran past the 4 s a server is given and its answer was dropped, with
+nothing to ask again. As the server does for the apps'
+`emptyRows`, the fakes' arranged Home sends each built-in row even with
+nothing in it, for the apps to fill from other servers. Without `-fakesServers` the fakes are signed in
 to one server, signed out of a second and remember a third that is too old.
 
 ## Settings

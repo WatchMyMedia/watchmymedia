@@ -141,7 +141,7 @@ private struct TVMediaListView: View {
             }
             .buttonStyle(.borderless)
             .playPauseCard(.card(item)) { model.open(entry) }
-            .accessibilityLabel(entry.accessibilityLine(ranked: ranked))
+            .accessibilityLabel([entry.accessibilityLine(ranked: ranked), TVCardMarks(item).spoken].compactMap { $0 }.joined(separator: ", "))
             .contextMenu {
                 watchlistItem(entry)
                 if let target = item.watchTarget {
@@ -241,9 +241,11 @@ private struct TVMediaListView: View {
 }
 
 /// A title's card: the 2:3 artwork with the rank, then the title and its line.
-/// A missing title is dimmed, with Request, Requested, Downloading or Not in
-/// your library under it; one TMDB couldn't find is a dashed box, Not found.
-/// No format on the picture: that is on the title's page.
+/// A title in the library carries what every poster on the TV does
+/// (``TVCardMarks``: a show's episodes left, the tick, how far along) and
+/// no New. A missing title is dimmed, with Request, Requested, Downloading
+/// or Not in your library under it; one TMDB couldn't find is a dashed box,
+/// Not found. No format on the picture: that is on the title's page.
 private struct EntryFace: View {
     let entry: MediaListEntry
     let imageURL: URL?
@@ -283,13 +285,7 @@ private struct EntryFace: View {
         if let item = entry.item {
             Artwork(url: imageURL, seed: item.title, maxPixel: cardPixels(width: width, height: width * 1.5, scale: scale))
                 .overlay { if imageURL == nil { PlaceholderTitle(title: item.title) } }
-                .overlay {
-                    if item.watched {
-                        WatchedCheck(size: 40).pinned(.topTrailing)
-                    } else if let progress = item.progress, progress > 0 {
-                        TVProgressBar(progress: progress).pinned(.bottom, padding: 14)
-                    }
-                }
+                .overlay { CardMarks(marks: TVCardMarks(item)) }
         } else if !entry.found {
             RoundedRectangle(cornerRadius: 14)
                 .fill(Palette.surface)

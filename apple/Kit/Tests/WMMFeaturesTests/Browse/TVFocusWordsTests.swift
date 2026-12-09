@@ -24,7 +24,8 @@ import WMMModel
         #expect(words.subtitle == "S02 E04 · Drift")
         #expect(words.lead == "23 min left")
         #expect(words.facts.map(plain) == ["Ends at 9:41 PM"])
-        #expect(plain(words.accessibilityLabel) == "The Quiet Meridian. S02 E04 · Drift. 23 min left, Ends at 9:41 PM")
+        #expect(words.rating == "TV-14")
+        #expect(plain(words.accessibilityLabel)?.hasPrefix("The Quiet Meridian. S02 E04 · Drift. 23 min left, Ends at 9:41 PM, Rated TV-14") == true, "\(words.accessibilityLabel)")
     }
 
     @Test func aMovieCardHasNoQualityTagsAndAFilmPartwaySaysTimeLeft() throws {
@@ -73,10 +74,6 @@ import WMMModel
         #expect(bare.title == "LKSD")
         #expect(bare.facts == ["No listings"])
     }
-
-    @Test func theCounterIsShort() {
-        #expect(tvRowCounter(index: 0, of: 7) == "1 of 7")
-    }
 }
 
 /// Home's states on Apple TV: which server didn't answer, and what to try.
@@ -99,7 +96,7 @@ import WMMModel
     }
 
     @Test func whileItLoadsHomeNamesTheServerItIsAsking() {
-        #expect(TVHomeWords.loading(serverName: "Harbour House") == "Getting your Home from Harbour House…")
-        #expect(TVHomeWords.loading(serverName: nil) == "Getting your Home from the server…")
+        #expect(TVHomeWords.loading(serverName: "Harbour House") == "Getting your rows from Harbour House…")
+        #expect(TVHomeWords.loading(serverName: nil) == "Getting your rows from the server…")
     }
 }

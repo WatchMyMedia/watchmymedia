@@ -116,7 +116,7 @@ final class ServersTests: XCTestCase {
         XCTAssertTrue(panel.waitUntilGone(timeout: 10), "Menu closes Servers")
         XCTAssertTrue(eventually(timeout: 10) { self.focusedTab(app).lookedAt?.label == "Home" },
                       "and focus is back in the tab bar, on Home: \(app.focusedButton.label)")
-        XCTAssertTrue(app.homeFirstScreen.waitUntilExists(timeout: 10), "Home is showing")
+        XCTAssertTrue(app.homeFirstRow.waitUntilExists(timeout: 10), "Home is showing")
         // Right along the tabs shows it again; Left leaves it, as any tab.
         XCTAssertTrue(move(.right, to: account, in: app, presses: 8))
         XCTAssertTrue(panel.waitUntilExists(timeout: 10))
@@ -342,7 +342,7 @@ final class ServersTests: XCTestCase {
         remote.press(.select)
         XCTAssertTrue(home.waitUntilGone(timeout: 10))
         XCTAssertTrue(accountTab(app, on: "Living room server").waitUntilExists(timeout: 15), "Home, on the server signed in to again")
-        XCTAssertTrue(app.homeFirstScreen.waitUntilExists(timeout: 15), "Living room server's Home")
+        XCTAssertTrue(app.homeFirstRow.waitUntilExists(timeout: 15), "Living room server's Home")
     }
 
     @MainActor
