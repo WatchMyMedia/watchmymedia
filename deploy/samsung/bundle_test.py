@@ -1,4 +1,4 @@
-"""The check that a built Samsung TV app loads in the TV's Chromium 108."""
+"""The check that a built Samsung TV app loads in the Chromium 85 of the oldest TVs it is for, 2022's."""
 import importlib.util
 import pathlib
 import subprocess
@@ -35,14 +35,28 @@ class PageTest(unittest.TestCase):
 
 
 class ScriptTest(unittest.TestCase):
-    def test_what_chrome_108_has_passes(self):
-        script = ('(function(){const a=[3,1,2];a.at(-1);a.findLast(Boolean);Object.hasOwn(a,"x");structuredClone(a);'
-                  '"x".replaceAll("x","y");a.sort();a.reverse();a.splice(0,1);new Set(a).has(1);'
-                  'const union={},o={difference:1};o.difference;union.size})()')
+    def test_what_chrome_85_has_passes(self):
+        # at() too: web/tv/fills.ts adds it, and the app's own classes have methods of that name.
+        script = ('(function(){const a=[3,1,2];a.at(-1);"x".replaceAll("x","y");Promise.any([]);new WeakRef(a);a.flat();'
+                  'Object.fromEntries([]);queueMicrotask(f);new Intl.DisplayNames(["en"],{type:"language"});'
+                  'crypto.getRandomValues(b);a.sort();a.reverse();a.splice(0,1);new Set(a).has(1);'
+                  'const union={},o={difference:1};o.difference;union.size;e.textContent=""})()')
         self.assertEqual([], bundle.script_problems(script))
 
-    def test_each_method_newer_than_chrome_108_fails(self):
+    def test_what_chrome_108_has_passes_at_lgs_floor(self):
+        script = '(function(){const a=[3,1,2];a.findLast(Boolean);Object.hasOwn(a,"x");structuredClone(a);e.replaceChildren()})()'
+        self.assertEqual([], bundle.script_problems(script, floor=108))
+        self.assertEqual(['uses .findLast(, from Chrome 97', 'uses .replaceChildren(, from Chrome 86',
+                          'uses Object.hasOwn, from Chrome 93', 'uses structuredClone(, from Chrome 98'],
+                         bundle.script_problems(script))
+
+    def test_each_method_newer_than_chrome_85_fails(self):
         for script, use, version in (
+                ('root.replaceChildren()', '.replaceChildren(', 86), ('new Intl.Segmenter("en")', 'Intl.Segmenter', 87),
+                ('crypto.randomUUID()', 'crypto.randomUUID', 92), ('Object.hasOwn(a,"x")', 'Object.hasOwn', 93),
+                ('a.findLast(f)', '.findLast(', 97), ('a.findLastIndex(f)', '.findLastIndex(', 97),
+                ('structuredClone(a)', 'structuredClone(', 98), ('s.throwIfAborted()', '.throwIfAborted(', 100),
+                ('AbortSignal.timeout(5e3)', 'AbortSignal.timeout', 103), ('AbortSignal.any([a,b])', 'AbortSignal.any', 116),
                 ('a.toSorted()', '.toSorted', 110), ('a?.toReversed()', '.toReversed', 110),
                 ('a.toSpliced(0,1)', '.toSpliced', 110), ('s.isWellFormed()', '.isWellFormed', 111),
                 ('s.toWellFormed()', '.toWellFormed', 111), ('Object.groupBy(a,f)', 'Object.groupBy', 117),
@@ -61,14 +75,37 @@ class ScriptTest(unittest.TestCase):
 
 
 class StyleTest(unittest.TestCase):
-    def test_what_chrome_108_has_passes(self):
+    def test_what_chrome_85_has_passes(self):
+        style = ('@charset "utf-8";:root{color-scheme:dark;--accent:#ffb612;--focus-scale:1.05}'
+                 'a{color:rgb(1 2 3/.5);top:0;right:0;bottom:0;left:var(--x);box-shadow:inset 0 0 0 1px red;gap:1rem;'
+                 'width:clamp(1rem,2vw,3rem);height:100vh;transform:translateX(2rem) scale(1.05);overflow:hidden}'
+                 '.x:not(.y):focus-within{outline:0}@media (min-aspect-ratio:16/9){a{color:red}}'
+                 '@supports not (translate:0){a{margin-left:0}}@property --x{syntax:"<length>";inherits:false;initial-value:0}'
+                 '@keyframes k{0%{margin-left:0}30%{margin-left:2rem}to{margin-left:0}}'
+                 '.y{color:#d58679;color:lab(64.3% 30.07 20.47)}')
+        self.assertEqual([], bundle.style_problems(style))
+
+    def test_what_is_newer_than_chrome_85_fails(self):
+        for style, use, version in (
+                ('a:focus-visible{outline:0}', ':focus-visible', 86), ('a{position:absolute;inset:0 var(--x) 0 0}', 'inset', 87),
+                ('a{inset-inline-start:0}', 'inset-inline-start', 87), (':is(a,b){color:red}', ':is(', 88),
+                ('a.b:where(.c){color:red}', ':where(', 88), ('a{width:18rem; aspect-ratio: 16 / 9}', 'aspect-ratio', 88),
+                ('a{overflow:clip}', 'overflow:clip', 90), ('a{overflow-x: clip}', 'overflow-x: clip', 90),
+                ('input{accent-color:red}', 'accent-color', 93), ('@layer base{a{color:red}}', '@layer', 99),
+                ('@keyframes k{0%{translate:0}}', 'translate', 104), ('a{rotate:1deg}', 'rotate', 104),
+                ('a{scale:1.1}', 'scale', 104), ('a:has(>b){color:red}', ':has(', 105),
+                ('@container (min-width:1px){a{color:red}}', '@container', 105), ('a{height:100dvh}', 'dvh', 108)):
+            with self.subTest(style=style):
+                self.assertEqual([f'uses {use}, from Chrome {version}'], bundle.style_problems(style))
+
+    def test_what_chrome_108_has_passes_at_lgs_floor(self):
         style = ('@charset "utf-8";@layer base,app;:root{color-scheme:dark;--accent:#ffb612}a{color:rgb(1 2 3/.5)}'
                  '@media (min-width:1px){a{color:red}@supports (display:grid){b{display:grid}}}'
                  '@keyframes k{from{opacity:0}50%{opacity:.5}to{opacity:1}}@font-face{font-family:x;src:url(x.woff2)}'
                  '@page{margin:1cm;@top-left{content:"x"}}@layer app{c{color:#fff}}.x:has(>b){color:#000}'
                  # The build writes a colour oklch() named twice, and Chrome 108 keeps the first.
                  '.y{color:#d58679;color:lab(64.3% 30.07 20.47)}')
-        self.assertEqual([], bundle.style_problems(style))
+        self.assertEqual([], bundle.style_problems(style, floor=108))
 
     def test_colour_functions_newer_than_chrome_108_fail(self):
         for value, use, version in (('color-mix(in srgb,var(--accent),red)', 'color-mix(', 111),
@@ -132,7 +169,7 @@ class AppTest(unittest.TestCase):
         result = self.run_script(app)
         self.assertEqual(1, result.returncode)
         self.assertIn(f'{app}: assets/index-a1.js uses .toSorted, from Chrome 110\n', result.stderr)
-        self.assertIn('3 problems: the TV runs Chromium 108 from file://.', result.stderr)
+        self.assertIn('3 problems: the oldest TVs it is for run Chromium 85 from file://.', result.stderr)
 
     def test_a_folder_that_is_not_there_says_to_build_first(self):
         result = self.run_script(pathlib.Path(tempfile.gettempdir()) / 'no-such-dist-tizen')

@@ -2,9 +2,9 @@
 """Check that the built LG TV app loads on the TV and packages for LG's store.
 
 The LG app is the same packaged web app as Samsung's, for the Chromium 108
-of webOS 24, so it gets Samsung's checks (../samsung/bundle.py: one classic
-script and one stylesheet, nothing newer than Chrome 108, nothing file://
-refuses). Then LG's own package files (pnpm check:webos in web/, and CI's lg
+of webOS 24, so it gets Samsung's checks at that floor (../samsung/bundle.py:
+one classic script and one stylesheet, nothing newer than Chrome 108, nothing
+file:// refuses). Then LG's own package files (pnpm check:webos in web/, and CI's lg
 job), failing when:
 
   - appinfo.json is missing, isn't JSON, or lacks what LG requires: the id
@@ -27,6 +27,8 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 APP_ID = 'media.watchmy.client'
 ICONS = {'icon': 80, 'largeIcon': 130}
+# webOS 24's engine, the oldest the LG app is for.
+FLOOR = 108
 
 
 def _samsung():
@@ -80,7 +82,7 @@ def appinfo_problems(app):
 
 def problems(app):
     """What keeps the app in this folder from loading on an LG TV or packaging for LG's store."""
-    return _samsung().problems(app, package=('appinfo.json', 'icon.png', 'largeIcon.png')) + appinfo_problems(app)
+    return _samsung().problems(app, package=('appinfo.json', 'icon.png', 'largeIcon.png'), floor=FLOOR) + appinfo_problems(app)
 
 
 def main(argv):

@@ -96,7 +96,7 @@
 .browse-pill__gap { width: .5rem; }
 
 /* Libraries: the rows, Edit rows, then the grid with Filter and Sort, in one vertical scroll. */
-.library { position: absolute; inset: 0 0 0 var(--content-left); }
+.library { position: absolute; top: 0; right: 0; bottom: 0; left: var(--content-left); }
 .library > .tv-vscroll { padding-right: 0; }
 .library-head { padding-top: 3.125rem; display: flex; flex-direction: column; gap: .375rem; padding-right: var(--safe-x); }
 .library-title { font-size: var(--t-title); font-weight: 700; letter-spacing: -.01em; line-height: 1.12; }

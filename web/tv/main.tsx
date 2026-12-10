@@ -1,3 +1,4 @@
+import './fills'
 import { createRoot } from 'react-dom/client'
 import { App } from './app/App'
 import { Input } from './app/input'
@@ -24,7 +25,7 @@ function closed(title: string, message: string) {
   document.documentElement.classList.remove('playing-surface')
   // Text only; never a native error or an address with a token.
   const root = document.getElementById('root')!
-  root.replaceChildren()
+  root.textContent = ''
   const section = document.createElement('section')
   section.className = 'tv-boot'
   const inner = document.createElement('div')

@@ -1,8 +1,9 @@
 /* The Samsung TV app's tokens, from the web's @theme (src/index.css) and the
    Samsung TV boards. Sizes are in rem at 16px for a 1920px-wide
    screen (1rem = 100vw / 120), so the boards' pixels divide by 16 and the
-   layout scales to 1280px or 3840px alike. Plain CSS for Chromium 108: no
-   color-mix, oklch, nesting or :has.
+   layout scales to 1280px or 3840px alike. Plain CSS for Chromium 85, 2022
+   Samsung TVs': no color-mix, oklch, nesting, :has, :is, @layer,
+   aspect-ratio or an inset holding a var().
 
    Read from the couch: text and controls stay inside the safe area (96px at
    the sides, 54px top and bottom) while pictures run to the edges; six type

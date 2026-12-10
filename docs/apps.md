@@ -70,13 +70,14 @@ apps installed in it: open the Developer Mode app and extend the session before 
 
 ### Installing on a Samsung TV
 
-For 2024 and later Samsung TVs, until the app is in Samsung's store. A Samsung TV installs
+For 2022 and later Samsung TVs, until the app is in Samsung's store. A Samsung TV installs
 only an app signed with a certificate that names that TV, so each release has the app
 unsigned, `WatchMyMedia-<version>-samsung-tv-unsigned.zip`, for you to sign with your own.
 It takes Samsung's Tizen Studio and a free Samsung account:
 
-1. **Developer Mode on the TV.** Open Apps, then its settings (the gear), and enter 1 2 3 4 5
-   with the remote's number pad, or SmartThings' remote with its number pad on. Switch
+1. **Developer Mode on the TV.** Open Apps and enter 1 2 3 4 5 with the remote's number pad,
+   or SmartThings' remote with its number pad on; on 2024 and later TVs, open the Apps
+   screen's settings (the gear) first and enter it there. Switch
    Developer mode on, enter your computer's address as the Host PC IP, and restart the TV
    fully: hold the power button until the logo shows.
 2. **A Samsung certificate.** Install Tizen Studio (the IDE: the command-line-only SDK has
