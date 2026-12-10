@@ -76,6 +76,10 @@ type fmp4Init struct {
 	// Audio is the first audio track's ID (0 when there is none).
 	Audio  uint32
 	Tracks map[uint32]fmp4Track
+	// Fragmented is set when the moov has its mvex, which ffmpeg writes
+	// after every track: an init segment for fragments has one, and one
+	// that ffmpeg stopped writing part way does not.
+	Fragmented bool
 }
 
 type fmp4Track struct {
@@ -118,6 +122,9 @@ func parseInit(b []byte) (fmp4Init, error) {
 		return out, err
 	}
 	for _, trak := range kids {
+		if trak.typ == "mvex" {
+			out.Fragmented = true
+		}
 		if trak.typ != "trak" {
 			continue
 		}
