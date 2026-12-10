@@ -3,9 +3,9 @@ import Testing
 @testable import WMMPlayback
 import WMMModel
 
-/// A player that sits buffering with plenty in hand and doesn't move, with
-/// no error to retry on: a seek where it is, then a new load, then an error
-/// that Play retries (android/core/playback/.../StuckPlayerTest.kt).
+/// A player that waits with plenty in hand and doesn't move, with no error
+/// to retry on: a seek where it is, then a new load, then an error that Play
+/// retries (android/core/playback/.../StuckPlayerTest.kt).
 @MainActor
 @Suite struct StuckPlayerTests {
     let h = Harness()
@@ -119,6 +119,60 @@ import WMMModel
         await h.advance(5 * stuckMs)
         #expect(h.player.seeks.isEmpty)
         #expect(h.gateway.decisions.count == 1)
+    }
+
+    /// Goes between buffering and ready for `ms` without moving, as the
+    /// Android app's player did about four times a second once its sound had
+    /// run out, with 16 s in hand.
+    private func flicker(_ ms: Int, readyMs: Int = 20, bufferingMs: Int = 220) async {
+        var elapsed = 0
+        while elapsed < ms {
+            h.player.ready()
+            await h.advance(readyMs)
+            h.player.buffer()
+            await h.advance(bufferingMs)
+            elapsed += readyMs + bufferingMs
+        }
+    }
+
+    @Test func aPlayerGoingBetweenBufferingAndReadyWithoutMovingIsStuck() async {
+        await playThenStick()
+        h.player.frozen = true
+        await flicker(stuckMs - 1_000)
+        #expect(h.player.seeks.isEmpty)
+        await flicker(1_500)
+        #expect(h.player.seeks == [20_000])
+        #expect(h.gateway.decisions.count == 1)
+    }
+
+    @Test func aFlickeringPlayerStillStuckAfterTheSeekLoadsTheStreamAgain() async {
+        await playThenStick()
+        h.player.frozen = true
+        await flicker(stuckMs + 500)
+        await flicker(stuckMs + 500)
+        #expect(h.player.seeks.count == 1)
+        #expect(h.gateway.decisions.count == 2)
+        #expect(h.gateway.decisions.last?.startMs == 20_000)
+    }
+
+    @Test func aPlayerGoingBetweenBufferingAndReadyThatMovesIsNotStuck() async {
+        // Short rebuffers on a slow link: each stretch of ready plays on.
+        await playThenStick()
+        await flicker(5 * stuckMs, readyMs: 1_000, bufferingMs: 500)
+        #expect(h.player.seeks.isEmpty)
+        #expect(h.gateway.decisions.count == 1)
+    }
+
+    @Test func aPlayerHeldWhileReadyWithoutBufferingIsNotStuck() async {
+        // Ready and not moving, never buffering: playback held for a moment.
+        await h.start(PlayRequest(fileID: 1, startMs: 0, title: "Lighthouse"), decision())
+        await h.advance(20_000)
+        h.player.frozen = true
+        await h.run()
+        await h.advance(5 * stuckMs)
+        #expect(h.player.seeks.isEmpty)
+        #expect(h.gateway.decisions.count == 1)
+        #expect(h.state.status == .playing)
     }
 
     @Test func aPlayerThatMovesWhileBufferingIsNotStuck() async {

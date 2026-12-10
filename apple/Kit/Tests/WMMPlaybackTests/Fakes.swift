@@ -197,7 +197,16 @@ final class FakeMediaPlayer: MediaPlayer {
 
     var avPlayer: AVPlayer? { nil }
 
-    var positionMs: Int { phase == .ready && playWhenReady ? anchorPos + (clock.elapsedMs - anchorAt) : anchorPos }
+    /// A player that doesn't move even when ready: its sound has run out, or playback is held.
+    var frozen = false {
+        willSet {
+            anchorPos = positionMs
+            anchorAt = clock.elapsedMs
+        }
+        didSet { listener?.changed() }
+    }
+
+    var positionMs: Int { phase == .ready && playWhenReady && !frozen ? anchorPos + (clock.elapsedMs - anchorAt) : anchorPos }
 
     var bufferedPositionMs: Int { positionMs + bufferAheadMs }
 
