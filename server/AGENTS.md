@@ -489,6 +489,27 @@ run pauses, and whether it pauses at all before it reaches the end, depends
 on how fast ffmpeg goes between the session's looks at it, and a first
 version that waited timed out on CI's busy runners.
 
+A seeked run's first piece is partial (`vodPiece.partial`): it doesn't count
+as already made when the next run picks where to start, and another run's
+whole copy of it takes its place. Two things about ffmpeg decide where a
+copy run can start. It backs a seek off by 3/23 s (130 ms) when the video
+has B-frames and the container isn't seeked by presentation time, as
+Matroska isn't, so a target closer than that to a keyframe lands one
+keyframe early. And it can't write an AC-3 or E-AC-3 track into the init
+segment until the first piece has some of that audio: when the first piece
+has none, the init it writes stops part way, with no `mvex` and no start for
+the audio. Players refuse that init, and as a later run's it put the run's
+audio at the start of the file, so a Google TV Streamer froze with the
+picture buffered and no sound (2026-12-10). Both happen when a short gap
+follows the segment's keyframe, as at a scene cut a few frames on, so
+`seekTarget` starts the run at the latest keyframe before it with a long
+enough gap (`runGap`), and `refreshLocked` fails a run whose init has no
+`mvex` rather than serve it. `TestVODShortGapAfterKeyframe` covers both with
+E-AC-3 and B-frames, and `TestVODWholePieceReplacesPartial` the partial
+piece. To see an init ffmpeg didn't finish, the log says "unusable init
+segment: ffmpeg did not finish it"; before, it was only "init segment
+differs from the first run's".
+
 **Playback files.** Sessions write under
 `<transcode.dir>/watchmymedia-sessions`, the only part of `transcode.dir`
 the server clears at startup; the folder may be shared (`/tmp`,

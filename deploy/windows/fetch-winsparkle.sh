@@ -15,7 +15,26 @@ if [[ ! -f $archive ]] || [[ $(checksum "$archive") != "$sha" ]]; then
  [[ $(checksum "$archive.tmp") == "$sha" ]] || { echo "WinSparkle checksum mismatch" >&2; exit 1; }
  mv "$archive.tmp" "$archive"
 fi
-unzip -p "$archive" "WinSparkle-$version/x64/Release/WinSparkle.dll" > "$out/WinSparkle.dll"
-unzip -p "$archive" "WinSparkle-$version/COPYING" > "$out/WINSPARKLE-LICENSE.txt"
-unzip -p "$archive" "WinSparkle-$version/COPYING.expat" >> "$out/WINSPARKLE-LICENSE.txt"
+# With unzip, or on Windows without it with Windows' own tar, which is
+# bsdtar and reads zip archives. Git for Windows 2.56.1.windows.2, on
+# GitHub's Windows images from 2026-12-07, has no unzip, and the tar it does
+# have is GNU tar, which can't.
+unzip_to() { # archive dir member...
+ local a=$1 d=$2
+ shift 2
+ if command -v unzip >/dev/null 2>&1; then
+  unzip -o -q "$a" "$@" -d "$d"
+ elif command -v cygpath >/dev/null 2>&1; then
+  "$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32/tar.exe" -xf "$a" -C "$d" "$@"
+ else
+  echo "$0: unzip is needed to unpack $a" >&2
+  return 1
+ fi
+}
+pkg=WinSparkle-$version
+rm -rf "$out/$pkg"
+unzip_to "$archive" "$out" "$pkg/x64/Release/WinSparkle.dll" "$pkg/COPYING" "$pkg/COPYING.expat"
+cp "$out/$pkg/x64/Release/WinSparkle.dll" "$out/WinSparkle.dll"
+cat "$out/$pkg/COPYING" "$out/$pkg/COPYING.expat" > "$out/WINSPARKLE-LICENSE.txt"
+rm -rf "${out:?}/$pkg"
 printf '%s\n' "$version" > "$out/WINSPARKLE-VERSION"
