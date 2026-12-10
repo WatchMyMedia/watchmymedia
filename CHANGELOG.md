@@ -5,6 +5,35 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.0.1
+
+The Samsung TV app now runs on 2022 and 2023 Samsung TVs as well as 2024 and later ones. It was
+built for the web engine 2024 TVs started with, which 2022 TVs never get, so it wouldn't install
+on them. This release changes only the Samsung and LG TV app, so only it was built: the server
+and every other app stay at 3.0.0 (the iPhone and iPad app at 2.10.0), and the Cast receiver has
+no changes.
+
+**Samsung TVs**
+
+- The app installs on Samsung TVs from 2022 on, which run Tizen 6.5, and on 2023 ones, which run
+  Tizen 7.0 until they take Samsung's OS upgrade. Before, it asked for Tizen 8.0, a 2024 TV.
+- On those TVs, Movies, Live TV's Scheduled, Series and Reminders lists, the posters of
+  Watchlists, a channel's picture in Live TV and the next episode's picture in the player keep
+  their places and sizes, and a row still nudges when you reach its end. Nothing changes on 2024
+  and later TVs.
+- Installing it yourself: the guide to signing the app with your own certificate covers 2022 and
+  later TVs, where Developer Mode's 1 2 3 4 5 goes on the Apps screen itself.
+
+**Versions**
+
+- The Samsung and LG TV app is 3.0.1 and works with older servers as 3.0.0 did. The LG app is
+  still for 2024 and later LG TVs (webOS 24), and nothing in it changes that a viewer would see.
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac and Windows apps,
+  the Android app and the Apple TV app stay at 3.0.0, and the iPhone and iPad app at 2.10.0.
+- What was tested. The app with test data in a desktop browser, with every method newer than 2022
+  TVs' web engine taken away: each screen it opens to, with no errors, and the lists and pictures
+  that moved measured in place. Not yet on a 2022 or 2023 TV.
+
 ## 3.0.0
 
 Home on the TV apps is rows from its first screen. Android TV, Apple TV and the Samsung and LG
