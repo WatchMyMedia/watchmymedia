@@ -54,6 +54,10 @@ thumbprint, and keep the timestamp, EKU and root checks. Run
 `signing-smoke.ps1` is for disposable hosted Windows. Never sign CI-only builds.
 
 `deploy/windows/fetch-winsparkle.sh` pins the official updater DLL and licences.
+It and `deploy/macos/fetch-ffmpeg.sh` unpack zip archives with `unzip` where
+there is one and Windows' own `tar.exe` (bsdtar) where not: Git for Windows
+2.56.1.windows.2, on GitHub's Windows images from 2026-12-07, has no `unzip`,
+and its own `tar` can't read zip.
 The update integration is dormant without a compiled HTTPS feed and Ed25519 public
 key; release builds compile both. Keep the secure DLL lookup and signature
 requirement. `deploy/release/publish.sh` writes the Windows update feed from
