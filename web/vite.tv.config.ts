@@ -7,15 +7,18 @@ import { fileURLToPath } from 'node:url'
 // `--mode lg`. Each build resolves tv/platform/current.ts to that make's
 // folder, takes its package files from that folder's public/, and writes its
 // own dist folder.
-type Make = { outDir: string; icons: Record<string, string>; html?: (html: string) => string; scriptKb: number }
+type Make = { outDir: string; target: string; icons: Record<string, string>; html?: (html: string) => string; scriptKb: number }
 
 const MAKES: Record<string, Make> = {
-  // Samsung's signing steps and CI's artifact read dist-tizen/.
-  samsung: { outDir: '../dist-tizen', icons: { 'icon.png': '../brand/export/android/play-store-icon-512.png' }, scriptKb: 900 },
+  // Samsung's signing steps and CI's artifact read dist-tizen/. Chromium 85 is
+  // the engine of 2022 Samsung TVs (Tizen 6.5), which never get a newer one.
+  samsung: { outDir: '../dist-tizen', target: 'chrome85', icons: { 'icon.png': '../brand/export/android/play-store-icon-512.png' }, scriptKb: 900 },
   // appinfo.json names an 80 px icon and a 130 px largeIcon. LG plays through
   // the page's video element: AVPlay's <object> plane is Samsung's alone.
   lg: {
     outDir: '../dist-webos',
+    // webOS 24's engine.
+    target: 'chrome108',
     icons: { 'icon.png': '../brand/export/webos/icon-80.png', 'largeIcon.png': '../brand/export/webos/icon-130.png' },
     html: (html) => html.replace(/\s*<object id="av-player"[^>]*><\/object>/, ''),
     // hls.js, with alternate audio, adds about 570 kB.
@@ -63,7 +66,7 @@ export default defineConfig(({ mode }) => {
       transformIndexHtml: { order: 'post', handler: (html) => html.replace(/<script type="module"/g, '<script defer').replace(/ crossorigin(?=[\s>])/g, '') },
     }],
     build: {
-      outDir: make.outDir, emptyOutDir: true, target: 'chrome108', cssTarget: 'chrome108', sourcemap: false,
+      outDir: make.outDir, emptyOutDir: true, target: make.target, cssTarget: make.target, sourcemap: false,
       // One deliberate script (Samsung's about 900 kB, 280 kB gzipped, read from the
       // TV's own storage): warn only if it grows well past that. Launch time is measured on the TV.
       chunkSizeWarningLimit: make.scriptKb,

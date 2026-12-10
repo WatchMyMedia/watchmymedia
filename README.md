@@ -116,7 +116,7 @@ accounts and what you watch stay on your own computer.
 | Apple TV | tvOS 18 or later | [App Store](https://apps.apple.com/app/watchmymedia/id6828975407) |
 | Android phones and tablets, Android TV and Google TV | Android 8.0 or later | [Google Play](https://play.google.com/store/apps/details?id=media.watchmy.client), or the APK on each [release](https://github.com/WatchMyMedia/watchmymedia/releases) ([how](docs/apps.md#installing-the-apk-yourself)) |
 | Fire TV | | The APK on each [release](https://github.com/WatchMyMedia/watchmymedia/releases) ([how](docs/apps.md#installing-the-apk-yourself)) |
-| Samsung TVs | 2024 or later | The unsigned app on each [release](https://github.com/WatchMyMedia/watchmymedia/releases), signed with your own certificate ([how](docs/apps.md#installing-on-a-samsung-tv)) |
+| Samsung TVs | 2022 or later | The unsigned app on each [release](https://github.com/WatchMyMedia/watchmymedia/releases), signed with your own certificate ([how](docs/apps.md#installing-on-a-samsung-tv)) |
 | LG TVs | 2024 or later (webOS 24) | The `.ipk` on each [release](https://github.com/WatchMyMedia/watchmymedia/releases), in Developer Mode ([how](docs/apps.md#installing-on-an-lg-tv)) |
 | Chromecast and AirPlay devices | | Cast from a browser or the apps |
 

@@ -1,6 +1,6 @@
 /* Live TV. Sizes are the
    boards' pixels ÷ 16; colours are the kit's tokens. Plain CSS for
-   Chromium 108. */
+   Chromium 85. */
 
 /* ------------------------------------------------------------ shared */
 .live-dot { width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; flex: none; }
@@ -283,13 +283,13 @@
 .live-start { display: block; }
 .live-card { display: block; }
 .live-card--off .tv-card__art { opacity: var(--off-opacity); }
-.live-sched { position: absolute; inset: 0 var(--safe-x) 0 0; display: flex; flex-direction: column; }
+.live-sched { position: absolute; top: 0; right: var(--safe-x); bottom: 0; left: 0; display: flex; flex-direction: column; }
 .live-clash { flex: none; align-items: center; gap: 1.75rem; padding: 1.5rem 1.75rem; }
 .live-clash__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .375rem; }
 .live-clash__text b { font-size: var(--t-body); font-weight: 600; }
 .live-clash__text span { font-size: var(--t-label); color: var(--muted); }
 .live-sched__list { flex: 1; min-height: 0; margin-top: .75rem; }
-.live-sched__list--series { position: absolute; inset: 0 var(--safe-x) 0 0; margin-top: 0; }
+.live-sched__list--series { position: absolute; top: 0; right: var(--safe-x); bottom: 0; left: 0; margin-top: 0; }
 .live-sched__head { margin: 1.375rem 0 .375rem 0; font-size: var(--t-label); font-weight: 500; color: var(--muted); }
 .live-sched__day:first-child .live-sched__head { margin-top: .5rem; }
 .live-srow__time { width: 9.375rem; flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -298,7 +298,7 @@
 .live-show__row { display: flex; align-items: center; gap: 1rem; }
 .live-show__row .live-show__ep { flex: 1 1 auto; width: auto; min-width: 0; }
 .tv-panel__body > .tv-vscroll { flex: 1; min-height: 0; height: auto; }
-.live-reminders { position: absolute; inset: 0 var(--safe-x) 0 0; display: flex; flex-direction: column; gap: .75rem; }
+.live-reminders { position: absolute; top: 0; right: var(--safe-x); bottom: 0; left: 0; display: flex; flex-direction: column; gap: .75rem; }
 .live-reminders__lede { font-size: var(--t-label); color: var(--muted); }
 .live-reminders__list { flex: 1; min-height: 0; }
 .live-req { display: flex; align-items: center; gap: 1rem; margin-bottom: .5rem; }

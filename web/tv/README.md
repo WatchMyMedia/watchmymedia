@@ -7,10 +7,13 @@ make has its own build, package and store listing.
 
 ## Samsung
 
-The Samsung TV app: a packaged Tizen web app for 2024 and later Samsung TVs,
-playing with Samsung's AVPlay. It is built for Chromium 108, the engine those
-TVs shipped with; the first test TV, a 2024 QN90D, has since been updated to
-Tizen 9.0 with Chrome 120. It matches the Android TV app's features, Live TV
+The Samsung TV app: a packaged Tizen web app for 2022 and later Samsung TVs,
+playing with Samsung's AVPlay. It is built for Chromium 85, the engine of
+2022 TVs (Tizen 6.5), which never get a newer one; 2023 TVs start at
+Chromium 94 and 2024 TVs at 108, and those from 2023 on take OS upgrades. The
+first test TV, a 2024 QN90D, has since been updated to Tizen 9.0 with Chrome
+120. What Chromium 85 lacks is either left out (`pnpm check:tizen` says
+what) or added by [`fills.ts`](fills.ts), which `main.tsx` imports first. It matches the Android TV app's features, Live TV
 included.
 It needs a server at API level 32 or newer (WatchMyMedia 1.8.0). It has
 been signed with a Samsung certificate and run on that TV (below). Its first
@@ -70,7 +73,7 @@ Built on 2026-11-19 and checked in the browser preview; the first TV session (be
 - The data layer: the web app's own queries and event table over a bearer
   client per session, a fresh cache per server and account, media tokens
   for pictures, and live updates over `GET /api/events`.
-- The kit the screens are built from, in plain CSS for Chromium 108.
+- The kit the screens are built from, in plain CSS for Chromium 85.
 - The player engine in [`player/`](player/README.md): the AVPlay adapter
   with tracks, live streams and backgrounding; one conservative QN90D-class
   profile; the file, recording and trailer player (heartbeats, directives,
@@ -285,8 +288,8 @@ to ignored `web/dist-tizen/`, as one classic deferred script with no
 `crossorigin` attributes. The package loads from `file://`, where module scripts
 can be refused: in desktop Chrome the earlier module build ran nothing from
 `file://`, while this one starts. `pnpm dev:tizen` still serves modules. `pnpm check:tizen`
-then fails a build that Chromium 108 can't load: a missing file, a module script,
-or JS or CSS newer than Chrome 108 that the build leaves as written
+then fails a build that Chromium 85 can't load: a missing file, a module script,
+or JS or CSS newer than Chrome 85 that the build leaves as written
 ([deploy/samsung/bundle.py](../../deploy/samsung/bundle.py)). CI's `samsung` job lints,
 tests, builds and checks the app, and keeps the unsigned build as an artifact; the
 core build and the live test stay local. The optional core build writes to ignored
@@ -368,8 +371,8 @@ when it runs out, apps installed in it are removed.
 Done on 2026-11-20 with a 2024 QN90D. In order:
 
 1. **Developer Mode on the TV.** On 2024 and later TVs the code goes in the
-   Apps screen's own settings (its gear), not the Apps screen itself: open
-   Apps, then its settings, and enter 1 2 3 4 5 with the remote's 123 number
+   Apps screen's own settings (its gear), not the Apps screen itself, where
+   older TVs take it: open Apps, then its settings, and enter 1 2 3 4 5 with the remote's 123 number
    pad, or SmartThings' remote with its number pad on. Switch Developer mode
    on, enter this computer's address as the Host PC IP, and restart the TV
    fully (hold the power button until the logo shows). Port 26101 opens about

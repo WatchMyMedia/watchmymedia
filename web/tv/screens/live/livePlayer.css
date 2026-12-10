@@ -23,7 +23,7 @@
 
 /* The banner on its own, at the foot */
 .lp-banner { position: absolute; left: var(--safe-x); right: var(--safe-x); bottom: var(--safe-y); z-index: 2; display: flex; align-items: flex-end; gap: 2rem; }
-.lp-banner__pic { position: relative; width: 18rem; aspect-ratio: 16 / 9; flex: none; border-radius: var(--radius); overflow: hidden; background: linear-gradient(160deg, var(--ph-a, var(--surface-3)), var(--ph-b, var(--ground-deep))); }
+.lp-banner__pic { position: relative; width: 18rem; height: 10.125rem; flex: none; border-radius: var(--radius); overflow: hidden; background: linear-gradient(160deg, var(--ph-a, var(--surface-3)), var(--ph-b, var(--ground-deep))); }
 .lp-banner__pic > * { width: 100%; height: 100%; }
 .lp-banner__plain { display: grid; place-items: center; padding: 0 1.25rem; text-align: center; font-size: var(--t-label); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; line-height: 1.15; color: rgba(255, 255, 255, .86); }
 .lp-banner__body { flex: 1; min-width: 0; }

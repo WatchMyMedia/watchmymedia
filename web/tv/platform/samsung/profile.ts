@@ -4,7 +4,7 @@ import type { DeviceProfiles } from '../../player'
 import type { Profile } from '../../player/api'
 
 /**
- * What a 2024 QN90D-class Samsung TV (Tizen 8, AVPlay) plays, in the form
+ * What a 2022 or later Samsung TV (Tizen 6.5 and later, AVPlay) plays, in the form
  * the server's playback request takes. Conservative on purpose: each claim
  * below is still to be confirmed in the QN90D session,
  * and one that fails there comes out rather than being worked around.

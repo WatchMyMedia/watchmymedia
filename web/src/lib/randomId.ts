@@ -3,8 +3,8 @@
  * `crypto.randomUUID` only to secure contexts (HTTPS, or http on localhost),
  * and people open the server on a plain `http://` LAN address too, where it
  * is missing and every play failed with "crypto.randomUUID is not a
- * function". `getRandomValues` works in every context, and on the TVs'
- * Chromium 108.
+ * function". `getRandomValues` works in every context, and on the oldest
+ * TVs' Chromium 85.
  */
 export function randomId(random: Pick<Crypto, 'getRandomValues'> = crypto): string {
   const bytes = random.getRandomValues(new Uint8Array(16))

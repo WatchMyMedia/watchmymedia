@@ -54,7 +54,9 @@
 .wls-tile--new[aria-disabled="true"] { opacity: .55; }
 .wls-tile__limit { font-size: var(--t-small); font-weight: 500; color: var(--muted); text-align: center; }
 .wls-posters { display: flex; gap: .75rem; margin-bottom: .875rem; }
-.wls-poster { position: relative; flex: 1; aspect-ratio: 2 / 3; border-radius: .625rem; overflow: hidden; background: linear-gradient(165deg, var(--ph-a, var(--surface-2)), var(--ph-b, var(--surface-2))); }
+.wls-poster { position: relative; flex: 1; border-radius: .625rem; overflow: hidden; background: linear-gradient(165deg, var(--ph-a, var(--surface-2)), var(--ph-b, var(--surface-2))); }
+/* 2:3 from the poster's own width; aspect-ratio is Chrome 88. */
+.wls-poster::before { content: ""; display: block; padding-top: 150%; }
 .wls-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .wls-poster--none { background: var(--surface-3); }
 .wls-tile__name { font-size: 1.625rem; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

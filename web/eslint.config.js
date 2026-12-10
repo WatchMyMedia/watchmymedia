@@ -22,7 +22,7 @@ export default defineConfig([
   },
   {
     // The web app is opened on plain http:// LAN addresses, which are not
-    // secure contexts, and the TVs run Chromium 108.
+    // secure contexts, and the oldest TVs run Chromium 85.
     files: ['src/**/*.{ts,tsx}', 'tv/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-properties': ['error', {

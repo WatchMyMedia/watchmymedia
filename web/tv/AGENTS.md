@@ -3,7 +3,7 @@
 Read the root and `web/AGENTS.md` first. This is the TV client for makes of
 TV that run packaged web apps: one app, built once for each make, to match
 the Android TV app's features, Live TV included. Samsung's is a packaged
-Tizen web app for Chromium 108 that plays with Samsung's AVPlay; LG's is a
+Tizen web app for Chromium 85 (2022 TVs) that plays with Samsung's AVPlay; LG's is a
 packaged webOS web app for the Chromium 108 of webOS 24 that plays through
 its video element, with hls.js for HLS, and answers the Magic Remote's
 pointer. It is its own entry, not the browser app or the Cast receiver.
@@ -61,12 +61,18 @@ checks and tests see Samsung's.
 - **Never log or show** session tokens, pairing secrets, media tokens, full
   media URLs or certificates. Only a media token ever goes in an address, and
   only for the server's media routes on the signed-in server (`session/media.ts`).
-- **Chromium 108 is the floor**: no `crypto.randomUUID` (use `getRandomValues`,
-  as `session/device.ts` does, or `randomId` from `../src/lib/randomId.ts`;
-  `pnpm lint` refuses `crypto.randomUUID`), `toSorted`,
-  `Promise.withResolvers`, `AbortSignal.any` or other later APIs; no CSS
-  `color-mix`, `oklch`, nesting or `:has`. Tailwind v4's CSS is beyond it, so
-  this app is plain CSS. `pnpm check:tizen` catches some of this, not all.
+- **Chromium 85 is the floor** for Samsung, the engine of 2022 TVs (LG's is
+  webOS 24's Chromium 108): no `crypto.randomUUID` (use `getRandomValues`, as
+  `session/device.ts` does, or `randomId` from `../src/lib/randomId.ts`;
+  `pnpm lint` refuses `crypto.randomUUID`), `replaceChildren`,
+  `structuredClone`, `Object.hasOwn`, `findLast`, `toSorted`,
+  `Promise.withResolvers`, `AbortSignal.timeout` or other later APIs, unless
+  `fills.ts` adds it (it adds `at`); no CSS `inset` holding a `var()`,
+  `aspect-ratio` (give a height, or a `::before` with a padding-top), `:is`,
+  `:where`, `:has`, `@layer`, the `translate`, `rotate` and `scale`
+  properties, `color-mix`, `oklch` or nesting. Tailwind v4's CSS is beyond
+  it, so this app is plain CSS. `pnpm check:tizen` catches some of this, not
+  all.
 - **Logic outside React**, tested with Vitest: rules that decide something go
   in a `.ts` file with a test beside it, as the web's `../src/lib/` does.
   Reuse `../src/lib/` (clock, images, screenRows, browseOptions, liveTV, the
@@ -564,12 +570,16 @@ version, `disableBackHistoryAPI` and `handlesRelaunch`, and an 80 px
 
 `pnpm check:tizen` (`deploy/samsung/bundle.py`) reads `../dist-tizen/`: one
 classic script and one stylesheet, `config.xml` and `icon.png`, no module script
-or `crossorigin`, and no JS or CSS newer than Chrome 108 that the build leaves
-as written (`toSorted` and the other copying array methods, `Object.groupBy`,
-`Promise.withResolvers`, `Array.fromAsync`, the new `Set` methods,
-`color-mix()`, `oklch()`, `light-dark()`, nested rules). The build lowers
-syntax, never the browser's methods, so a library update can break this too.
-Add an API to its lists when one newer than Chrome 108 turns up.
+or `crossorigin`, and no JS or CSS newer than Chrome 85 that the build leaves
+as written (`replaceChildren`, `structuredClone`, `Object.hasOwn`, `findLast`,
+`toSorted` and the other copying array methods, `Object.groupBy`,
+`Promise.withResolvers`, `Array.fromAsync`, the new `Set` methods, `inset`,
+`aspect-ratio`, `:is()`, `:has()`, `@layer`, the single transform properties,
+`color-mix()`, `oklch()`, `light-dark()`, nested rules). `pnpm check:webos`
+runs the same checks at LG's Chromium 108. The build lowers syntax, never the
+browser's methods, so a library update can break this too. Add an API to the
+lists when one newer than Chrome 85 turns up, or to `fills.ts` when the app
+needs it.
 
 Signing, installing on a TV (Samsung's Developer Mode or LG's), and anything
 in either store are separate steps the user takes or approves (README);
