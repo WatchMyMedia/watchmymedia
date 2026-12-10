@@ -5,6 +5,61 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.0.3
+
+Plays that copy the picture and convert the sound no longer freeze, or skip half a second of
+sound, where the server starts converting again part way through a film. It happened most in
+films encoded the way Blu-rays are, with Boost dialogue on or on a TV that can't play the
+file's sound as it is: the picture stopped once the sound ran out, and only leaving the player
+and going back got it going. The Android, iPhone, iPad and Apple TV apps also now get a stuck
+play going again by themselves, which that Streamer's app didn't manage. This
+release changes the server, the Android app and the Apple apps, so only those were built: the
+Samsung and LG TV app stays at 3.0.1, and the Cast receiver has no changes. There is no 3.0.2;
+that number went to a test build of the Android app.
+
+- This release doesn't change the server's database, so going back to 3.0.0 needs no backup.
+
+**Fixes**
+
+- Converted sound where the server starts again. Once a play is far enough ahead, the server
+  pauses converting and later starts again from a little before where the viewer is. Where a
+  scene cut came a few frames after that point, the converter started one step early and put no
+  sound in its first piece. With the sound converted to Dolby Digital or Dolby Digital Plus, it
+  then couldn't finish describing the stream, and the server placed the sound that followed at
+  the very start of the film. A Google TV Streamer froze at each such point, about once a
+  minute. The server now starts from an earlier point where the converter lands cleanly, and
+  stops a conversion whose description wasn't finished rather than send it.
+- Half a second of sound after a seek. The first piece the server makes after a seek has sound
+  only from half a second in. When the play went on into that piece from the one before, it
+  could still be the copy sent, and the sound skipped. The server now makes the piece whole
+  again and sends that copy.
+- Stuck plays on Android, iPhone, iPad and Apple TV. The apps watch for a play that should be
+  moving and isn't, with 10 seconds or more loaded, and after 10 seconds seek where it is, then
+  load the stream again, then say so and offer to try again. A player that kept switching
+  between waiting and playing without moving, as the Streamer's did, started that count over
+  each time, so nothing happened. The count now runs through those switches.
+- 4K streams on Android. A 4K stream at about 70 Mbit/s filled the Android player's usual
+  allowance with 17 seconds of picture, and when its sound ran out first, the player waited for
+  sound it had stopped loading. A stream that does that now goes on loading, up to half the
+  memory the app is given, until the play ends.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.0.3. The Mac and Windows apps of 3.0.0 offer the update under Check for
+  updates.
+- The Android app (phone, tablet and Android TV), the iPhone and iPad app and the Apple TV app
+  are 3.0.3, and work with older servers as 3.0.0 did. Besides the fix for stuck plays, the
+  iPhone and iPad app has nothing new since 2.10.0.
+- The Samsung and LG TV app stays at 3.0.1 and the Cast receiver has no changes; both get the
+  sound fixes from a 3.0.3 server.
+- What was tested. The freeze was traced through a server's log to the points where it started
+  converting again, then made to happen on test servers with the FFmpeg the releases ship and a
+  test film with scene cuts just after those points. Read at a TV's pace, 14 of 29 pieces had
+  their sound misplaced or missing before the fix and none after. The apps' recovery with their
+  tests, and the Android app on an emulator; not on a TV with a real stall, which can't be made
+  on demand.
+
 ## 3.0.1
 
 The Samsung TV app now runs on 2022 and 2023 Samsung TVs as well as 2024 and later ones. It was
