@@ -12,10 +12,10 @@ sound, where the server starts converting again part way through a film. It happ
 films encoded the way Blu-rays are, with Boost dialogue on or on a TV that can't play the
 file's sound as it is: the picture stopped once the sound ran out, and only leaving the player
 and going back got it going. The Android, iPhone, iPad and Apple TV apps also now get a stuck
-play going again by themselves, which that Streamer's app didn't manage. This
-release changes the server, the Android app and the Apple apps, so only those were built: the
-Samsung and LG TV app stays at 3.0.1, and the Cast receiver has no changes. There is no 3.0.2;
-that number went to a test build of the Android app.
+play going again by themselves, which the Android TV app that froze didn't manage. This release
+changes the server, the Android app and the Apple apps, so only those were built: the Samsung
+and LG TV app stays at 3.0.1, and the Cast receiver has no changes. There is no 3.0.2; that
+number went to a test build of the Android app.
 
 - This release doesn't change the server's database, so going back to 3.0.0 needs no backup.
 
