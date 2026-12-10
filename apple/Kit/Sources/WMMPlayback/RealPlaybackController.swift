@@ -362,7 +362,9 @@ public final class RealPlaybackController: PlaybackController {
         var everReady = false
         /// The load playing has been ready at least once: buffering from here on is a stall, not its start.
         var loadReady = false
-        /// How long the player has sat buffering with plenty in hand, at `stuckAtMs` (player time), and not moved.
+        /// How long the player has waited with plenty in hand and not moved
+        /// from `stuckAtMs` (player time): since it went to buffering,
+        /// through any moments it called itself ready without moving.
         var stuckForMs = 0
         var stuckAtMs = 0
         /// Steps taken to get a stuck player going (``unstick(_:_:)``) since it last played on for a while.
@@ -890,17 +892,27 @@ public final class RealPlaybackController: PlaybackController {
         return codec
     }
 
-    /// Whether the player has sat buffering for ``stuckMs`` with at least
+    /// Whether the player has waited for ``stuckMs`` with at least
     /// ``stuckBufferMs`` in hand and its position not moving: waiting on
     /// nothing it is fetching, so it won't get going by itself, and no error
     /// comes to retry on. A load that hasn't been ready yet is starting, and a
     /// slow decoder still moves. Over AirPlay the other screen fetches the
     /// stream, so what this device has in hand says nothing.
+    ///
+    /// A stuck player need not sit buffering. The Android app's player, its
+    /// sound run out (2026-12-10), went between buffering and ready about
+    /// four times a second, and the ticks that found it ready started the
+    /// count again, so it never got going. The wait starts buffering and goes
+    /// on through moments of ready in which the position stays within
+    /// ``stuckMoveMs`` of where it stopped. A player that is ready without
+    /// ever buffering (playback held for a moment) is not counted.
     func stuck(_ v: Viewing, _ p: any MediaPlayer, _ status: PlayerStatus, _ dtMs: Int) -> Bool {
         let pos = p.positionMs
-        let waiting = status == .buffering && !v.loading && v.loadReady && p.playWhenReady && !p.externalPlaybackActive &&
-            p.phase == .buffering && p.bufferedPositionMs - pos >= stuckBufferMs
-        guard waiting, pos == v.stuckAtMs else {
+        let buffering = status == .buffering && p.phase == .buffering
+        let flickering = status == .playing && v.stuckForMs > 0
+        let waiting = (buffering || flickering) && !v.loading && v.loadReady && p.playWhenReady && !p.externalPlaybackActive &&
+            p.bufferedPositionMs - pos >= stuckBufferMs
+        guard waiting, abs(pos - v.stuckAtMs) < stuckMoveMs else {
             v.stuckForMs = 0
             v.stuckAtMs = pos
             return false
@@ -989,7 +1001,8 @@ public final class RealPlaybackController: PlaybackController {
         // stopped early: Recording and Go to now go, and the length is where it ended.
         if ended, d.growing != nil, v.grownMs == nil { v.grownMs = pos }
         if status == .playing && v.recoveries > 0 && now - v.recoveredAt >= recoveryResetMs { v.recoveries = 0 }
-        if status == .playing && v.unsticks > 0 && now - v.unstuckAt >= recoveryResetMs { v.unsticks = 0 }
+        // A moment of ready inside a stuck wait is not playing on.
+        if status == .playing && v.stuckForMs == 0 && v.unsticks > 0 && now - v.unstuckAt >= recoveryResetMs { v.unsticks = 0 }
         let stuck = self.stuck(v, p, status, dtMs)
 
         var forceBeat = false

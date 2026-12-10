@@ -53,11 +53,16 @@ let tickMs = 250
 let maxRecoveries = 2
 let recoveryResetMs = 60_000
 
-/// Buffering this long without moving, with at least ``stuckBufferMs`` in
+/// Waiting this long without moving, with at least ``stuckBufferMs`` in
 /// hand, is a stuck player: with that much loaded ahead and nothing moving
 /// for so long, it is not waiting on the network.
 let stuckMs = 10_000
 let stuckBufferMs = 10_000
+
+/// How far a waiting player may move and still count as not moving: a
+/// moment of ready may move it a few milliseconds, and playing moves it
+/// this far in half a second.
+let stuckMoveMs = 500
 
 /// What a player that stayed stuck after a new load says; Play tries again.
 let stuckMessage = "Playback stopped and didn’t start again."
