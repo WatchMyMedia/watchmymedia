@@ -273,6 +273,18 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   Keep both waits: with 45 s for every read, one segment stalled part way
   drained the buffer and Automatic stepped down on 2026-12-07. A paused
   direct stream isn't timed while the player doesn't read it.
+- **A stream whose sound runs out first.** Media3's byte target holds only
+  17 s of a 68 Mbps 4K stream, and on 2026-12-10 a Google TV Streamer sat
+  there with its passthrough sound run dry and 16 s of picture in hand,
+  going between buffering and ready four times a second. `ExoMediaPlayer`
+  loads through `StarvedLoadControl`, around Media3's `DefaultLoadControl`:
+  once a stream rebuffers with 10 s in hand, it loads past the target up to
+  half the heap (at most Media3's largest target) for the rest of that
+  stream. The wrapper forwards each `LoadControl` call by hand, since
+  Kotlin's `by` skips an interface's Java default methods and Media3's
+  defaults throw. The controller's stuck check counts that flicker as one
+  wait: once it has found the player buffering, ticks of ready that leave
+  the position where it stopped go on counting.
 - **Event playlists' positions.** The server's event playlists of a file or
   a recording are live to Media3. Media3 gives a live
   position within the live window, which moves on each time the server trims

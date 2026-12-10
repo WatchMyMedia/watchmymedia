@@ -236,8 +236,12 @@ class FakeMediaPlayer(private val clock: Clock) : MediaPlayer {
     private var anchorPos = 0L
     private var anchorAt = 0L
 
+    /** A player that doesn't move even when ready: its sound has run out, or playback is held. */
+    var frozen = false
+        set(value) = change { field = value }
+
     override val positionMs: Long
-        get() = if (phase == PlayerPhase.Ready && playWhenReady) anchorPos + (clock.elapsedMs() - anchorAt) else anchorPos
+        get() = if (phase == PlayerPhase.Ready && playWhenReady && !frozen) anchorPos + (clock.elapsedMs() - anchorAt) else anchorPos
 
     override val bufferedPositionMs: Long get() = positionMs + bufferAheadMs
 

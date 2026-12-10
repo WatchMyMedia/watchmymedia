@@ -91,10 +91,16 @@ class ExoMediaPlayer(
             }))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
+            .setLoadControl(
+                StarvedLoadControl(
+                    DefaultLoadControl.Builder()
+                        .apply { if (options.backBufferMs > 0) setBackBuffer(options.backBufferMs, true) }
+                        .build(),
+                ),
+            )
             .apply {
                 // The TV switches the display mode itself (Match frame rate); Media3 asking the surface for a rate too would switch twice.
                 if (options.appMatchesFrameRate) setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
-                if (options.backBufferMs > 0) setLoadControl(DefaultLoadControl.Builder().setBackBuffer(options.backBufferMs, true).build())
             }
             .build()
         exo.addListener(object : Player.Listener {
