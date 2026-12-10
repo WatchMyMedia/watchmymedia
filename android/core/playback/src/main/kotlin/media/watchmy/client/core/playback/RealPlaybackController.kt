@@ -281,7 +281,11 @@ class RealPlaybackController(
         /** The load playing has been ready at least once: buffering from here on is a stall, not its start. */
         var loadReady = false
 
-        /** How long the player has sat buffering with plenty in hand, at [stuckAtMs] (player time), and not moved. */
+        /**
+         * How long the player has waited with plenty in hand and not moved
+         * from [stuckAtMs] (player time): since it went to buffering, through
+         * any moments it called itself ready without moving.
+         */
         var stuckMs = 0L
         var stuckAtMs = 0L
 
@@ -1332,18 +1336,29 @@ class RealPlaybackController(
     }
 
     /**
-     * Whether the player has sat buffering for [STUCK_MS] with at least
+     * Whether the player has waited for [STUCK_MS] with at least
      * [STUCK_BUFFER_MS] in hand and its position not moving: waiting on
      * nothing it is fetching, so it won't get going by itself. Media3 1.11
      * did that after two quick seeks on a passthrough audio track (a Dolby
      * bitstream to a TV or receiver), until the app left the player. A load
      * that hasn't been ready yet is starting, and a slow decoder still moves.
+     *
+     * A stuck player need not sit buffering. On a Google TV Streamer whose
+     * passthrough sound had run out (2026-12-10), Media3 went between
+     * buffering and ready about four times a second, and the ticks that
+     * found it ready started the count again, so it never got going. The
+     * wait starts buffering and goes on through moments of ready in which
+     * the position stays within [STUCK_MOVE_MS] of where it stopped. A
+     * player that is ready without ever buffering (playback held for a
+     * moment, as for the Assistant) is not counted.
      */
     private fun stuck(v: Viewing, p: MediaPlayer, status: PlayerStatus, dtMs: Long): Boolean {
         val pos = p.positionMs
-        val waiting = status == PlayerStatus.Buffering && !v.loading && v.loadReady && p.playWhenReady &&
-            p.phase == PlayerPhase.Buffering && p.bufferedPositionMs - pos >= STUCK_BUFFER_MS
-        if (!waiting || pos != v.stuckAtMs) {
+        val buffering = status == PlayerStatus.Buffering && p.phase == PlayerPhase.Buffering
+        val flickering = status == PlayerStatus.Playing && v.stuckMs > 0
+        val waiting = (buffering || flickering) && !v.loading && v.loadReady && p.playWhenReady &&
+            p.bufferedPositionMs - pos >= STUCK_BUFFER_MS
+        if (!waiting || abs(pos - v.stuckAtMs) >= STUCK_MOVE_MS) {
             v.stuckMs = 0
             v.stuckAtMs = pos
             return false
@@ -1419,7 +1434,8 @@ class RealPlaybackController(
         }
         val ended = status == PlayerStatus.Ended
         if (status == PlayerStatus.Playing && v.recoveries > 0 && now - v.recoveredAt >= RECOVERY_RESET_MS) v.recoveries = 0
-        if (status == PlayerStatus.Playing && v.unsticks > 0 && now - v.unstuckAt >= RECOVERY_RESET_MS) v.unsticks = 0
+        // A moment of ready inside a stuck wait is not playing on.
+        if (status == PlayerStatus.Playing && v.stuckMs == 0L && v.unsticks > 0 && now - v.unstuckAt >= RECOVERY_RESET_MS) v.unsticks = 0
         val stuck = stuck(v, p, status, dtMs)
 
         var forceBeat = false
