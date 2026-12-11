@@ -44,6 +44,10 @@ and LG TV app at 3.0.1, and the Cast receiver has no changes.
   there. The server now starts again from the point in the index before, so the sound is under
   way by the time it reaches the scene cut, and keeps away from that point for the rest of the
   play.
+- Pieces converted twice. When the server finished converting part of a film, it took a moment
+  to note the last pieces it had made. A player asking for one of them in that moment had the
+  server convert it again and wait for that, though it was already on disk. The server now
+  notes them first.
 - The server is built with Go 1.27.5, which fixes security issues in Go's HTTP, form and JSON
   libraries.
 
@@ -66,9 +70,10 @@ and LG TV app at 3.0.1, and the Cast receiver has no changes.
   converted cases were also run by hand with a Mac's hardware converter, and on a 10-bit film
   with 5.1 sound. The failed resume was made to happen with a test film that has one scene cut
   taken out of its index and its sound converted to Dolby Digital Plus, at a seek and where a
-  conversion goes on, and it plays through with the fix. The two fixes were run together as
-  well. Not tried: the two films themselves, MP4 files and broadcast recordings, or a TV
-  playing from a 3.0.4 server.
+  conversion goes on, and it plays through with the fix. The pieces converted twice were caught
+  on a busy test runner and made to happen every time in a test that holds the server back
+  while a conversion ends. The fixes were run together as well. Not tried: the two films
+  themselves, MP4 files and broadcast recordings, or a TV playing from a 3.0.4 server.
 
 ## 3.0.3
 
