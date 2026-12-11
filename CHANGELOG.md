@@ -5,6 +5,71 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.0.4
+
+Films no longer repeat a line of dialogue every minute or two when the server converts the
+picture and sends the sound as it is. Wherever the server starts converting again part way
+through, the sound now carries on exactly, with nothing skipped or sent twice, whichever of the
+picture and the sound it converts. An episode that stalled or would not resume at some points,
+with "unusable init segment", now plays through. This release changes only the server, so only
+the server was built: the Android, iPhone, iPad and Apple TV apps stay at 3.0.3, the Samsung
+and LG TV app at 3.0.1, and the Cast receiver has no changes.
+
+- This release doesn't change the server's database, so going back to 3.0.3 needs no backup.
+
+**Fixes**
+
+- Repeated dialogue where the server starts converting again. Once a play is far enough ahead,
+  the server pauses converting and later goes on from where it stopped. In most MKV films the
+  converter begins reading at the scene cut before that point. It trimmed a converted picture
+  back to the right place, but sound sent as it is in the file stayed where the reading began,
+  so the first piece after each restart opened with sound the viewer had just heard. On a
+  Google TV Streamer, a Dolby Vision film with Dolby Digital Plus sound repeated two seconds of
+  dialogue about every 86 seconds. The server now goes on from one piece earlier and leaves that
+  first piece out, so what it sends carries on from exactly where the last piece ended.
+- Small skips and repeats in the other mixes. The same restart was a little out in every other
+  mix of copied and converted picture and sound, with Boost dialogue on or off: up to a tenth
+  of a second of converted sound skipped or sent twice, about half a second skipped where a
+  seek back played into pieces made earlier, and with both copied, three frames of picture
+  missing. Every mix now goes on from one piece earlier, and converted sound is cut on the same
+  frame boundaries each time the server starts, so pieces from different starts fit together.
+- Plays that stalled or would not resume at some points. A file's index lists the points its
+  picture can start from, and some MKV files have more of them at scene cuts, which the index
+  leaves out. With the picture sent as it is and the sound converted to Dolby Digital or Dolby
+  Digital Plus, as Boost dialogue does for a TV that takes surround, a scene cut within half a
+  second after the point the server began converting from left the first piece with no sound,
+  and since 3.0.3 the server stops such a conversion rather than send its sound misplaced. A
+  resume there failed every time with "unusable init segment", because every try began at the
+  same point, and a play that reached such a point as the server went on converting stalled
+  there. The server now starts again from the point in the index before, so the sound is under
+  way by the time it reaches the scene cut, and keeps away from that point for the rest of the
+  play.
+- The server is built with Go 1.27.5, which fixes security issues in Go's HTTP, form and JSON
+  libraries.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.0.4. The Mac and Windows apps of 3.0.3 offer the update under Check for
+  updates.
+- The Android app (phone, tablet and Android TV), the iPhone and iPad app and the Apple TV app
+  stay at 3.0.3, and the Samsung and LG TV app at 3.0.1. The Cast receiver has no changes. All
+  of them get these fixes from a 3.0.4 server.
+- What was tested. The repeat was traced on a Google TV Streamer: its log had the sound jump
+  back two seconds 19 times, each where the server's log shows it starting to convert again,
+  and each piece the server made there opened with two seconds of sound from before its
+  picture. It was then made to happen on test servers with the FFmpeg the releases ship, on
+  test films with and without frames stored out of order, in every mix of copied and converted
+  picture and sound (AAC, Dolby Digital Plus and FLAC), read in the order a player gets it,
+  both where a paused conversion goes on and where a seek back plays into earlier pieces. 32 of
+  36 cases had sound or picture skipped or sent twice before the fix and none after. The
+  converted cases were also run by hand with a Mac's hardware converter, and on a 10-bit film
+  with 5.1 sound. The failed resume was made to happen with a test film that has one scene cut
+  taken out of its index and its sound converted to Dolby Digital Plus, at a seek and where a
+  conversion goes on, and it plays through with the fix. The two fixes were run together as
+  well. Not tried: the two films themselves, MP4 files and broadcast recordings, or a TV
+  playing from a 3.0.4 server.
+
 ## 3.0.3
 
 Plays that copy the picture and convert the sound no longer freeze, or skip half a second of
