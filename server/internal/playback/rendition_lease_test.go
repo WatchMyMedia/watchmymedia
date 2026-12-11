@@ -138,7 +138,10 @@ func TestSharedRenditionLeaseEndsOnLastViewerShutdownOrStoragePressure(t *testin
 		t.Run(reason, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				m := NewManager("unused", t.TempDir(), Capabilities{}, time.Minute, 2, testLog)
-				defer m.StopAll()
+				defer func() {
+					m.StopAll()
+					waitRemoved(m)
+				}()
 				first, peer := leasedTestVOD(t, m, 1), leasedTestVOD(t, m, 2)
 				produce := func(work context.Context) ([]byte, error) {
 					select {

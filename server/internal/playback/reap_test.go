@@ -52,9 +52,36 @@ func registered(m *Manager, id string) bool {
 	return ok
 }
 
+// waitRemoved waits, in a synctest bubble, until the folders of every
+// session the manager stopped are removed or given up on. Neither Stop nor
+// Run waits for that. A folder that can't be removed at once, as happens
+// on Windows while something else has a file in it open, is tried again
+// after a sleep, and time in a bubble moves only while its test runs: a
+// test that returns first fails with "blocked goroutines remain".
+func waitRemoved(m *Manager) {
+	for {
+		m.mu.Lock()
+		n := len(m.removing)
+		m.mu.Unlock()
+		if n == 0 {
+			return
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// eventuallyLimit is how long eventually waits. Most of what tests wait
+// for is ffmpeg converting: a run that pauses 36 s ahead took over 5 s on
+// a Windows runner busy with the package's other tests. A test that passes
+// stops waiting as soon as the condition holds, so the limit only sets how
+// long a real failure takes to show.
+const eventuallyLimit = 30 * time.Second
+
+// eventually waits until ok holds, and fails the test with what if it
+// doesn't within eventuallyLimit.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); !ok(); {
+	for deadline := time.Now().Add(eventuallyLimit); !ok(); {
 		if time.Now().After(deadline) {
 			t.Fatal(what)
 		}
@@ -164,5 +191,6 @@ func TestRunReapsOnItsTicker(t *testing.T) {
 		default:
 			t.Error("Run returned before the session stopped")
 		}
+		waitRemoved(m)
 	})
 }

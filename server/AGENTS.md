@@ -210,7 +210,9 @@ SQLite plans joins without statistics, and a plan that looks fine after
   main test step and run those tests in a step of their own, one package at
   a time. Beside the other packages on a three-core runner,
   `TestHistorySpeed` went over its budget (PR #16, 2026-11-12) though alone
-  it has six times the room.
+  it has six times the room. A budget named otherwise runs in the main step:
+  `TestHomeSpeedDuringPlexImport` did, and went over on a busy Windows
+  runner (2026-12-11); it is `TestPlexImportHomeSpeed` now.
 
 **A library's folders.** A library reads one or more folders
 (`library_folders`); `libraries.path` is its first, kept in step by
@@ -655,6 +657,19 @@ waits on timers runs in a synctest bubble on an in-memory server
   synctest package for code driven by timers (the watcher's debouncer,
   coalesced scans), or wait on an event or channel; give code that compares
   real file dates an injectable clock (the scanner's `now` and `after`).
+- A synctest bubble's clock moves only while its test runs: a goroutine
+  still sleeping when the test returns fails it with "blocked goroutines
+  remain". Neither `Manager.Stop` nor `Run` waits for a stopped playback
+  session's folder, and Windows can refuse the first removal, which is tried
+  again 2 s later, so a bubble test in `internal/playback` that stops
+  sessions calls `waitRemoved` before it returns. And a bubble runs its
+  goroutines for real: work the test means to catch still running can finish
+  between two of the test's own steps on a busy runner, so hold it on a
+  channel, as the scanner's fake prober does with `gate`.
+- `eventually` in `internal/playback` waits up to `eventuallyLimit` (30 s).
+  What it waits for is mostly ffmpeg converting or starting, which took over
+  5 s on Windows runners busy with the package's other tests; wait with it,
+  not with a loop of your own with a shorter deadline.
 - The server offers an adaptive family (`Manager.StartVODLadder`) only when
   this machine's encoder was fast enough: the first segment in a fifth of its
   length with four slots (`ladderPreparationReady`), inside the ladder's
