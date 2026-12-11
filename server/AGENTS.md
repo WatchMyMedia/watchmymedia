@@ -210,7 +210,9 @@ SQLite plans joins without statistics, and a plan that looks fine after
   main test step and run those tests in a step of their own, one package at
   a time. Beside the other packages on a three-core runner,
   `TestHistorySpeed` went over its budget (PR #16, 2026-11-12) though alone
-  it has six times the room.
+  it has six times the room. A budget named otherwise runs in the main step:
+  `TestHomeSpeedDuringPlexImport` did, and went over on a busy Windows
+  runner (2026-12-11); it is `TestPlexImportHomeSpeed` now.
 
 **A library's folders.** A library reads one or more folders
 (`library_folders`); `libraries.path` is its first, kept in step by
@@ -544,6 +546,22 @@ piece. To see an init ffmpeg didn't finish, the log says "unusable init
 segment: ffmpeg did not finish it"; before, it was only "init segment
 differs from the first run's".
 
+A file's index doesn't list every keyframe ffmpeg cuts a piece at. An MKV
+made from a streaming service's episode listed one every 2 s in its Cues and
+had others at scene cuts, which ffmpeg finds in the video itself; a run's
+pieces that end off the listed times show them. `seekTarget` can't see a
+short gap after a keyframe like that, so a run whose init comes out
+unfinished starts again from the keyframe before (`startEarlierLocked`, at
+most `vodStartTries` times in a row), and the session remembers where it
+failed (`noStart`) for its later runs. The run fails with "unusable init
+segment" only when no keyframe within `vodRunBack` is left to start at.
+Before, a play resumed at such a keyframe failed every time it was tried,
+and so did each run that went on at one, about one in seventeen in that
+episode (2026-12-10); the log now says "playback run's first piece had no
+audio; started again from the keyframe before".
+`TestVODUnlistedKeyframeAfterStart` covers a seek and a run that goes on,
+with a sample whose Cues have a keyframe taken out (`unlistKeyframes`).
+
 **Playback files.** Sessions write under
 `<transcode.dir>/watchmymedia-sessions`, the only part of `transcode.dir`
 the server clears at startup; the folder may be shared (`/tmp`,
@@ -655,6 +673,19 @@ waits on timers runs in a synctest bubble on an in-memory server
   synctest package for code driven by timers (the watcher's debouncer,
   coalesced scans), or wait on an event or channel; give code that compares
   real file dates an injectable clock (the scanner's `now` and `after`).
+- A synctest bubble's clock moves only while its test runs: a goroutine
+  still sleeping when the test returns fails it with "blocked goroutines
+  remain". Neither `Manager.Stop` nor `Run` waits for a stopped playback
+  session's folder, and Windows can refuse the first removal, which is tried
+  again 2 s later, so a bubble test in `internal/playback` that stops
+  sessions calls `waitRemoved` before it returns. And a bubble runs its
+  goroutines for real: work the test means to catch still running can finish
+  between two of the test's own steps on a busy runner, so hold it on a
+  channel, as the scanner's fake prober does with `gate`.
+- `eventually` in `internal/playback` waits up to `eventuallyLimit` (30 s).
+  What it waits for is mostly ffmpeg converting or starting, which took over
+  5 s on Windows runners busy with the package's other tests; wait with it,
+  not with a loop of your own with a shorter deadline.
 - The server offers an adaptive family (`Manager.StartVODLadder`) only when
   this machine's encoder was fast enough: the first segment in a fifth of its
   length with four slots (`ladderPreparationReady`), inside the ladder's

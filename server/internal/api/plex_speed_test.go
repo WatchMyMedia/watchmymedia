@@ -13,10 +13,14 @@ import (
 	"watchmymedia/server/internal/watchstate"
 )
 
-// TestHomeSpeedDuringPlexImport exercises the browser's real Home request burst
+// TestPlexImportHomeSpeed exercises the browser's real Home request burst
 // while the same database accepts import batches. Reading must not wait for a
 // background write transaction, and importing must not overwhelm page latency.
-func TestHomeSpeedDuringPlexImport(t *testing.T) {
+// Its name ends in Speed so that CI runs it with the other speed budgets, one
+// package at a time, and not beside every package's tests: as
+// TestHomeSpeedDuringPlexImport it ran in the main step and failed its
+// budget on a busy Windows runner.
+func TestPlexImportHomeSpeed(t *testing.T) {
 	if testing.Short() || raceEnabled {
 		t.Skip("seeds a large library; timing budgets require an uninstrumented run")
 	}

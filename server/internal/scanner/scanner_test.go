@@ -19,13 +19,21 @@ import (
 	"watchmymedia/server/internal/probe"
 )
 
-type fakeProber struct{ n atomic.Int64 }
+type fakeProber struct {
+	n atomic.Int64
+	// gate, when set before a scan starts, holds every probe until it is
+	// closed, so a test can act while a scan is still running.
+	gate chan struct{}
+}
 
 // calls is how many files were probed; workers probe concurrently.
 func (f *fakeProber) calls() int { return int(f.n.Load()) }
 
 func (f *fakeProber) Probe(_ context.Context, file string) (*probe.MediaInfo, error) {
 	f.n.Add(1)
+	if f.gate != nil {
+		<-f.gate
+	}
 	if filepath.Base(file) == "corrupt.mkv" {
 		return nil, errors.New("ffprobe: Invalid data found")
 	}
@@ -192,9 +200,14 @@ func TestRequestCoalesces(t *testing.T) {
 		ch, cancel := s.bus.Subscribe()
 		defer cancel()
 
+		// The first scan holds at its probe until every request is in.
+		// Without that, a scan of one file could finish between two
+		// requests on a busy machine, and the rest made a third scan.
+		fp.gate = make(chan struct{})
 		for range 5 {
 			s.Request(lib.ID)
 		}
+		close(fp.gate)
 		// Every scan has finished and nothing is left to run.
 		synctest.Wait()
 		finished := 0
