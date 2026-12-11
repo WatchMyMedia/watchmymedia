@@ -238,7 +238,7 @@ func TestVODRequestIndexesAFinishedRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer m.Stop(s.ID)
+	defer func() { m.Stop(s.ID); waitRemoved(m) }()
 	v := s.vod
 	v.mu.Lock()
 	last := v.Segments() - 1

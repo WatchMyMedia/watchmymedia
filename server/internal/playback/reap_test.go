@@ -66,7 +66,7 @@ func waitRemoved(m *Manager) {
 		if n == 0 {
 			return
 		}
-		time.Sleep(time.Second)
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 
