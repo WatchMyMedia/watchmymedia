@@ -474,25 +474,59 @@ position (`Manager.NoteViewer`). A resume with no start begins 5 s before
 the saved position (`resumePoint` in `internal/api/watch.go`); the saved
 position itself stays exact.
 
-**VOD runs of copied video with converted audio.** The same start rule
-applies when a seekable session starts a new run: its seek sits up to half a
-second past the keyframe (`seekTarget`), so its first piece has no sound for
-that long. A run that starts where the pieces already made end, as when a
-paused run goes on, starts a segment earlier (`runFromLocked`) and its
-copies of the pieces before that point are dropped. Before, a Google TV
-Streamer skipped 0.56 s of audio, and dropped a frame, at about half the
-points where a play's run went on (2026-12-07). `TestVODRunFrom` checks
-where runs start, and `TestVODContinuedRunKeepsTheAudio` the audio across a
-point where a paused run goes on. That test sets the pause up
-(`pauseOnBoundary`) rather than waiting for the session to pause: where a
-run pauses, and whether it pauses at all before it reaches the end, depends
-on how fast ffmpeg goes between the session's looks at it, and a first
-version that waited timed out on CI's busy runners.
+**Where VOD runs meet.** A seekable session's ffmpeg run pauses once it is
+far enough ahead of the player and a new run goes on from there, about
+every minute and a half of a play. A seeked run's first piece doesn't
+continue the piece before it, whatever is copied or converted, because
+ffmpeg starts each stream where its seek left it:
+
+- copied video with converted audio: the seek sits up to half a second past
+  the keyframe (`seekTarget`), so the first piece has no sound for that
+  long;
+- converted video with copied audio: the video is cut on the seek, and the
+  audio comes from the keyframe ffmpeg seeked the file to, which in a
+  Matroska file with B-frames is the keyframe before, 2 s early in a film
+  with a keyframe every 2 s;
+- both converted: the audio starts 50 to 85 ms into the piece;
+- both copied: the frames stored after the keyframe and shown before it
+  come with times moved onto the keyframe's, and are not shown.
+
+So a run that starts where the pieces already made end, as when a paused
+run goes on, starts a segment earlier (`runFromLocked`), in every mode, and
+its copies of the pieces before that point are dropped: the pieces then
+meet where two of the run's own would. That only works because every run
+puts the same frames in the same pieces. Copied streams are the file's own
+frames. Converted audio is cut to start on a frame boundary counted in
+samples from the start of the file (`AudioPlan.frameGrid`, an `atrim` at
+the end of `-af`, with FLAC's frame size pinned), so every run cuts the
+same frames; without it each run cut its own, and the pieces met up to a
+frame out, 5 to 19 ms. The cut needs the track's sample rate
+(`AudioPlan.sourceRate`, from the probe): a test's plan has to set it to
+run what the server runs. A track with frames longer than `vodAudioLead`,
+or one that starts after zero and off a boundary in a run from the start of
+the file, is still up to a frame out where that run's pieces meet
+another's.
+
+Before, a Google TV Streamer skipped 0.56 s of audio, and dropped a frame,
+at about half the points where a run of copied video and converted audio
+went on (2026-12-07), and repeated 2 s of dialogue at every one, about
+every 86 s, with converted video and copied E-AC-3 (2026-12-10).
+`TestVODRunFrom` checks where runs start, and `TestVODRunJunctions` what a
+player is sent across a point where a paused run goes on and where a play
+is taken back a segment, for every mix of copied and converted video and
+audio: it reads the audio in the order it is sent (`checkAudioFollows`),
+because sorting it first, as `checkCovered` does, hides sound sent twice.
+Those tests set the pause up (`pauseOnBoundary`) rather than waiting for
+the session to pause: where a run pauses, and whether it pauses at all
+before it reaches the end, depends on how fast ffmpeg goes between the
+session's looks at it, and a first version that waited timed out on CI's
+busy runners.
 
 A seeked run's first piece is partial (`vodPiece.partial`): it doesn't count
-as already made when the next run picks where to start, and another run's
-whole copy of it takes its place. Two things about ffmpeg decide where a
-copy run can start. It backs a seek off by 3/23 s (130 ms) when the video
+as already made when the next run picks where to start, another run's
+whole copy of it takes its place, and a run that starts before it drops it
+to make it again (`dropPartialAheadLocked`). Two things about ffmpeg decide
+where a copy run can start. It backs a seek off by 3/23 s (130 ms) when the video
 has B-frames and the container isn't seeked by presentation time, as
 Matroska isn't, so a target closer than that to a keyframe lands one
 keyframe early. And it can't write an AC-3 or E-AC-3 track into the init

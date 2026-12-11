@@ -157,6 +157,62 @@ func TestAudioEncodeArgs(t *testing.T) {
 	}
 }
 
+// A VOD run's converted audio is cut to start on a frame boundary counted
+// from the start of the file, after the effects, so that every run of a
+// play cuts the same frames; FLAC is told the frame size the boundary
+// assumes. A track whose sample rate is not known is left as it was.
+func TestVODAudioEncodeArgs(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		plan    AudioPlan
+		startMs int64
+		copied  bool
+		args    string
+	}{
+		{"from the start", AudioPlan{Codec: "aac", Channels: 2, sourceRate: 48_000}, 0, true,
+			"-af aresample=48000,atrim=start_pts=0 -c:a aac -b:a 192k -ac 2"},
+		// 30.485 s is 1428.98 AAC frames of 1024 samples: the 1429th.
+		{"copied video", AudioPlan{Codec: "aac", Channels: 2, sourceRate: 48_000}, 30_485, true,
+			"-af aresample=48000,atrim=start_pts=1463296 -c:a aac -b:a 192k -ac 2"},
+		// On a boundary already: 953 E-AC-3 frames of 1536 samples.
+		{"copied video, on a frame", AudioPlan{Codec: "eac3", Channels: 6, sourceRate: 48_000}, 30_496, true,
+			"-af aresample=48000,atrim=start_pts=1463808 -c:a eac3 -b:a 640k -ac 6"},
+		// Converted video: the first boundary 125 ms after the start.
+		{"converted video", AudioPlan{Codec: "eac3", Channels: 6, sourceRate: 48_000}, 30_000, false,
+			"-af aresample=48000,atrim=start_pts=1446912 -c:a eac3 -b:a 640k -ac 6"},
+		{"FLAC", AudioPlan{Codec: "flac", Channels: 8, sourceRate: 48_000}, 30_000, false,
+			"-af aresample=48000,atrim=start_pts=1446912 -c:a flac -frame_size:a 4608 -ac 8"},
+		{"FLAC at 96 kHz", AudioPlan{Codec: "flac", Channels: 2, sourceRate: 96_000}, 6_000, true,
+			"-af aresample=96000,atrim=start_pts=581632 -c:a flac -frame_size:a 8192 -ac 2"},
+		// The encoders' own rates: 96 kHz becomes 48 kHz for E-AC-3.
+		{"a rate the encoder does not take", AudioPlan{Codec: "eac3", Channels: 6, sourceRate: 96_000}, 6_000, true,
+			"-af aresample=48000,atrim=start_pts=288768 -c:a eac3 -b:a 640k -ac 6"},
+		{"44.1 kHz", AudioPlan{Codec: "aac", Channels: 2, sourceRate: 44_100}, 6_000, true,
+			"-af aresample=44100,atrim=start_pts=265216 -c:a aac -b:a 192k -ac 2"},
+		{"rate not known", AudioPlan{Codec: "aac", Channels: 2}, 30_000, true, "-c:a aac -b:a 192k -ac 2"},
+	} {
+		if got := strings.Join(vodAudioEncodeArgs(c.plan, c.startMs, c.copied), " "); got != c.args {
+			t.Errorf("%s: args %q, want %q", c.name, got, c.args)
+		}
+	}
+	// The effects come first: the cut is the last thing before the encoder.
+	plan := AudioPlan{Codec: "aac", Channels: 2, sourceRate: 48_000, Effects: AudioEffects{Loudness: "medium"},
+		sourceLayout: "stereo", sourceChannels: 2}
+	chain := plan.effectsFilter()
+	if chain == "" {
+		t.Fatal("no effects chain")
+	}
+	if got, want := vodAudioEncodeArgs(plan, 6_000, true)[1], chain+",aresample=48000,atrim=start_pts=288768"; got != want {
+		t.Errorf("with effects: -af %q, want %q", got, want)
+	}
+	for _, c := range []struct{ rate, want int }{{48_000, 4608}, {44_100, 4608}, {96_000, 8192}, {192_000, 16384}, {32_000, 2304}, {8_000, 576}} {
+		if got := flacBlockSize(c.rate); got != c.want {
+			t.Errorf("FLAC's frame at %d Hz = %d, want %d", c.rate, got, c.want)
+		}
+	}
+}
+
 // Each target, written by the ffmpeg on PATH into the session's fMP4, has
 // the codec, channels and (for FLAC) bit depth asked for.
 func TestConvertedAudioSessions(t *testing.T) {

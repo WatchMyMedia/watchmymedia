@@ -1334,9 +1334,12 @@ func (m *Manager) args(spec Spec, dir string) []string {
 
 	// --- audio ---
 	a = append(a, "-map", fmt.Sprintf("0:%d", spec.Audio.Index))
-	if spec.Audio.Copy {
+	switch {
+	case spec.Audio.Copy:
 		a = append(a, "-c:a", "copy")
-	} else {
+	case spec.VOD != nil:
+		a = append(a, vodAudioEncodeArgs(spec.Audio, spec.StartMs, spec.Video.Copy)...)
+	default:
 		a = append(a, audioEncodeArgs(spec.Audio)...)
 	}
 	a = append(a, "-sn")
