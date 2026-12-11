@@ -678,10 +678,13 @@ waits on timers runs in a synctest bubble on an in-memory server
   remain". Neither `Manager.Stop` nor `Run` waits for a stopped playback
   session's folder, and Windows can refuse the first removal, which is tried
   again 2 s later, so a bubble test in `internal/playback` that stops
-  sessions calls `waitRemoved` before it returns. And a bubble runs its
-  goroutines for real: work the test means to catch still running can finish
-  between two of the test's own steps on a busy runner, so hold it on a
-  channel, as the scanner's fake prober does with `gate`.
+  sessions calls `waitRemoved` before it returns. So does a test that stops
+  a session whose ffmpeg may still be converting, before its `t.TempDir`
+  goes: removing the folder while ffmpeg still writes into it fails with
+  "directory not empty" (the junction test on Linux, 2026-12-11). And a
+  bubble runs its goroutines for real: work the test means to catch still
+  running can finish between two of the test's own steps on a busy runner,
+  so hold it on a channel, as the scanner's fake prober does with `gate`.
 - `eventually` in `internal/playback` waits up to `eventuallyLimit` (30 s).
   What it waits for is mostly ffmpeg converting or starting, which took over
   5 s on Windows runners busy with the package's other tests; wait with it,

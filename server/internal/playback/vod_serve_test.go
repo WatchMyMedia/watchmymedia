@@ -217,3 +217,48 @@ func TestPatchMoofShortTfdt(t *testing.T) {
 		t.Errorf("version 0: %v, % x", err, moof[len(moof)-4:])
 	}
 }
+
+// A request that comes after a run has ended, but before the run's watcher
+// has indexed its last pieces, gets them rather than a new run for a
+// segment already made. On a busy runner a play's run went on, made the
+// rest of the file, and a third run started for its last segment
+// (2026-12-11). The test holds the session's lock while the run ends, so
+// that its watcher can't index the pieces first.
+func TestVODRequestIndexesAFinishedRun(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	// Long enough that ffmpeg is still converting when Start returns, at
+	// its first segment, and the lock is taken.
+	src := keyedSampleAt(t, ffmpeg, "24", 180, "expr:eq(mod(n,48),0)")
+	m := testManager(t, ffmpeg, "software")
+	m.vodAhead = time.Hour
+	spec := vodTranscodeSpec(src)
+	spec.VOD.DurationMs = 180_000
+	s, err := m.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { m.Stop(s.ID); waitRemoved(m) }()
+	v := s.vod
+	v.mu.Lock()
+	last := v.Segments() - 1
+	if _, ok := v.chainLocked(last); ok {
+		v.mu.Unlock()
+		t.Skip("the run had made and indexed the whole file before the lock was taken")
+	}
+	<-v.run.done // its watcher waits for the lock
+	restarted := false
+	chain, _, err := v.tryChainLocked(last, &restarted)
+	runs := v.runs
+	v.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chain == nil {
+		t.Fatal("the last segment was not served from the run that made it")
+	}
+	v.unpin(chain)
+	if runs != 1 {
+		t.Errorf("%d runs; the first made the whole file", runs)
+	}
+}

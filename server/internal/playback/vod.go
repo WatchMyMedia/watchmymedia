@@ -1370,7 +1370,22 @@ func (v *vodState) waitChain(ctx context.Context, k int) ([]*vodPiece, error) {
 func (v *vodState) tryChain(k int, restarted *bool) ([]*vodPiece, <-chan struct{}, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if chain, ok := v.chainLocked(k); ok {
+	return v.tryChainLocked(k, restarted)
+}
+
+func (v *vodState) tryChainLocked(k int, restarted *bool) ([]*vodPiece, <-chan struct{}, error) {
+	chain, ok := v.chainLocked(k)
+	if r := v.run; !ok && r != nil && r.finished() {
+		// A run's watcher indexes its last pieces once it sees the run
+		// end, a moment after ffmpeg exits. A request in that moment took
+		// the run for one that had ended without making this segment, and
+		// started converting it again although it was on disk: a busy test
+		// runner caught it at a play's last segment (2026-12-11). Index
+		// them first.
+		v.refreshLocked()
+		chain, ok = v.chainLocked(k)
+	}
+	if ok {
 		for _, p := range chain {
 			p.pins++
 		}

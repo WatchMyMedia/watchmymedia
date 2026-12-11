@@ -158,7 +158,9 @@ func TestVODRunJunctions(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					t.Cleanup(func() { m.Stop(s.ID) })
+					// A run may still be converting: wait for the server to remove
+					// its folder, or t.TempDir's cleanup races ffmpeg's last writes.
+					t.Cleanup(func() { m.Stop(s.ID); waitRemoved(m) })
 					return s
 				}
 				runs := func(s *Session) int {
