@@ -208,12 +208,16 @@ type AudioPlan struct {
 	sourceLayout   string
 	sourceChannels int
 	filters        AudioFilters
+	// sourceRate is a converted track's source sample rate, Hz, or 0 when
+	// it is not known: what a VOD run needs to start its audio on a frame
+	// boundary every run shares (frameGrid).
+	sourceRate int
 }
 
 // AsAAC is the same track converted to AAC at channels, keeping its
 // effects: what an adaptive family's shared audio is.
 func (p AudioPlan) AsAAC(channels int) AudioPlan {
-	return AudioPlan{Index: p.Index, Codec: "aac", Channels: channels, Effects: p.Effects, sourceLayout: p.sourceLayout, sourceChannels: p.sourceChannels, filters: p.filters}
+	return AudioPlan{Index: p.Index, Codec: "aac", Channels: channels, Effects: p.Effects, sourceLayout: p.sourceLayout, sourceChannels: p.sourceChannels, filters: p.filters, sourceRate: p.sourceRate}
 }
 
 // effectsFilter is the plan's -af chain, empty without effects.
