@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"watchmymedia/server/internal/probe"
 )
@@ -75,7 +76,7 @@ func audioTarget(a probe.AudioStream, p Profile, videoCopied, noFLAC bool) Audio
 		}
 		return c
 	}
-	plan := AudioPlan{Index: a.Index}
+	plan := AudioPlan{Index: a.Index, sourceRate: a.SampleRate}
 	if lossless(a) && has(p.AudioCodecs, "flac") && videoCopied && p.MaxBitrate == 0 && !noFLAC {
 		if c := within(pcmMax, maxFLACChannels); c == n || c >= 6 {
 			plan.Codec, plan.Channels = "flac", c
@@ -166,8 +167,28 @@ func channelLayout(channels int) string {
 // audioEncodeArgs are ffmpeg's arguments for a converted track: the
 // effects' filters first, when the person has one on.
 func audioEncodeArgs(plan AudioPlan) []string {
+	return audioArgs(plan, plan.effectsFilter(), 0)
+}
+
+// vodAudioEncodeArgs are audioEncodeArgs for a VOD run that starts at
+// startMs of the file, with its video copied or converted: after the
+// effects, the audio is cut to start on a frame boundary every run shares
+// (frameGrid), and the encoder is told the frame size the boundary assumes.
+func vodAudioEncodeArgs(plan AudioPlan, startMs int64, videoCopied bool) []string {
+	chain := plan.effectsFilter()
+	cut, frame := plan.frameGrid(startMs, videoCopied)
+	if cut != "" {
+		if chain != "" {
+			chain += ","
+		}
+		chain += cut
+	}
+	return audioArgs(plan, chain, frame)
+}
+
+func audioArgs(plan AudioPlan, chain string, flacFrame int) []string {
 	var a []string
-	if chain := plan.effectsFilter(); chain != "" {
+	if chain != "" {
 		a = append(a, "-af", chain)
 	}
 	switch plan.Codec {
@@ -175,6 +196,9 @@ func audioEncodeArgs(plan AudioPlan) []string {
 		// Sample format and depth follow the source: TrueHD and DTS-HD MA
 		// decode to 24-bit s32, which FLAC keeps, downmixed or not.
 		a = append(a, "-c:a", "flac")
+		if flacFrame > 0 {
+			a = append(a, "-frame_size:a", strconv.Itoa(flacFrame))
+		}
 	case "eac3", "ac3":
 		a = append(a, "-c:a", plan.Codec, "-b:a", strconv.FormatInt(dolbyBitrate/1000, 10)+"k")
 	default:
@@ -188,4 +212,127 @@ func audioEncodeArgs(plan AudioPlan) []string {
 		a = append(a, "-ac", strconv.Itoa(plan.Channels))
 	}
 	return a
+}
+
+// frameGrid is the filter that starts a VOD run's converted audio on a
+// frame boundary, for a run that starts at startMs of the file, and the
+// frame size FLAC is to be given (0 for the other codecs, whose frames have
+// one size). It is empty when the source's sample rate is not known.
+//
+// An encoder cuts its frames from the first sample it is given, so two runs
+// that start at different places cut the same sound into different frames,
+// and where a player goes from one run's pieces to the other's (runFromLocked)
+// the last frame of one and the first of the other overlap or leave a gap
+// of up to a frame: 5 to 19 ms, measured with AAC and E-AC-3. A player
+// that counts samples does not see it. It plays the frames one after the
+// other, so its clock moves away from the video's by that much at every
+// such place, a run going on every minute and a half, until it is 200 ms
+// out and jumps back.
+//
+// So every run's audio starts on a multiple of the frame size, counted in
+// samples from the start of the file. Runs then cut the same frames, and
+// their pieces meet on a frame boundary. The filter comes last, after the
+// effects and a conversion to the rate the encoder takes, so that nothing
+// after it moves the first sample.
+//
+// With copied video the boundary is the first at or after the run's start,
+// which seekTarget has put on one already. With converted video it is the
+// first one vodAudioLead after: ffmpeg starts reading at a keyframe, and
+// when that is the run's own start, as in a file without B-frames with a
+// keyframe there, the first audio frame it reads may begin a little after
+// it. The run's audio must not start later than the boundary, or it starts
+// between two. A run from the start of the file drops only what lies
+// before zero: a track that starts after zero there, off a boundary, is
+// still up to a frame out where that run's pieces meet another's.
+func (p AudioPlan) frameGrid(startMs int64, videoCopied bool) (filter string, flacFrame int) {
+	rate, frame, ok := p.frames()
+	if !ok {
+		return "", 0
+	}
+	if p.Codec == "flac" {
+		flacFrame = int(frame)
+	}
+	first := int64(0)
+	if startMs > 0 {
+		if !videoCopied {
+			startMs += vodAudioLead.Milliseconds()
+		}
+		per := 1000 * frame
+		first = (startMs*rate + per - 1) / per * frame
+	}
+	return fmt.Sprintf("aresample=%d,atrim=start_pts=%d", rate, first), flacFrame
+}
+
+// vodAudioLead is how long after its start a run with converted video
+// begins its converted audio (frameGrid): longer than one frame of the
+// source's audio, which is at most 104 ms for the codecs films come in
+// (FLAC's 4608 samples at 44.1 kHz).
+const vodAudioLead = 125 * time.Millisecond
+
+// frames is the sample rate a converted track is encoded at and how many
+// samples one of its frames holds; ok is false when the track is copied or
+// its source's sample rate is not known.
+func (p AudioPlan) frames() (rate, frame int64, ok bool) {
+	if p.Copy || p.sourceRate <= 0 {
+		return 0, 0, false
+	}
+	r := encoderRate(p.Codec, p.sourceRate)
+	switch p.Codec {
+	case "eac3", "ac3":
+		return int64(r), 1536, true
+	case "flac":
+		return int64(r), int64(flacBlockSize(r)), true
+	}
+	return int64(r), 1024, true // AAC
+}
+
+// frameAtOrBefore is the latest frame boundary (frameGrid) at or before us,
+// in µs of file time rounded down; ok is false without a known frame size.
+func (p AudioPlan) frameAtOrBefore(us int64) (at int64, ok bool) {
+	rate, frame, ok := p.frames()
+	if !ok || us <= 0 {
+		return 0, false
+	}
+	samples := us * rate / 1_000_000 / frame * frame
+	return samples * 1_000_000 / rate, true
+}
+
+// The sample rates ffmpeg's encoders take.
+var (
+	dolbyRates = []int{48_000, 44_100, 32_000}
+	aacRates   = []int{96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000, 7_350}
+)
+
+// encoderRate is the sample rate a converted track is encoded at: the
+// source's where the encoder takes it, else the nearest it does.
+func encoderRate(codec string, source int) int {
+	var rates []int
+	switch codec {
+	case "flac":
+		return source
+	case "eac3", "ac3":
+		rates = dolbyRates
+	default:
+		rates = aacRates
+	}
+	best := rates[0]
+	for _, r := range rates {
+		if max(r-source, source-r) < max(best-source, source-best) {
+			best = r
+		}
+	}
+	return best
+}
+
+// flacBlockSize is the frame size ffmpeg's FLAC encoder picks for a sample
+// rate at its default compression level: the largest standard block of at
+// most 105 ms.
+func flacBlockSize(rate int) int {
+	size := 192
+	for _, b := range []int{576, 1152, 2304, 4608, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768} {
+		if b <= rate*105/1000 && b > size {
+			size = b
+		}
+	}
+	return size
 }

@@ -119,7 +119,8 @@ func TestVODContinuedRunKeepsTheAudio(t *testing.T) {
 }
 
 // A run starts a segment early only where the pieces already made end at
-// its segment's start, the video is copied and the audio converted.
+// its segment's start, whether the video and the audio are copied or
+// converted.
 func TestVODRunFrom(t *testing.T) {
 	t.Parallel()
 	const sec = int64(time.Second / time.Microsecond)
@@ -132,6 +133,9 @@ func TestVODRunFrom(t *testing.T) {
 		return append(ps, more...)
 	}
 	converted := Spec{Video: VideoPlan{Codec: "mpeg4", Copy: true}, Audio: AudioPlan{Codec: "aac"}}
+	bothCopied := Spec{Video: VideoPlan{Codec: "mpeg4", Copy: true}, Audio: AudioPlan{Copy: true}}
+	bothConverted := Spec{Video: VideoPlan{Codec: "h264"}, Audio: AudioPlan{Codec: "aac"}}
+	videoConverted := Spec{Video: VideoPlan{Codec: "h264"}, Audio: AudioPlan{Copy: true}}
 	for _, c := range []struct {
 		name    string
 		spec    Spec
@@ -151,8 +155,19 @@ func TestVODRunFrom(t *testing.T) {
 			run: &vodRun{startUs: 12 * sec, audioFrom: 12*sec + 438_000}}), 2, 1},
 		{"a whole piece there", converted, made(0, 2, &vodPiece{start: 12 * sec, end: 18 * sec,
 			run: &vodRun{startUs: 6 * sec, audioFrom: 6*sec + 438_000}}), 2, 2},
-		{"copied audio", Spec{Video: VideoPlan{Codec: "mpeg4", Copy: true}, Audio: AudioPlan{Copy: true}}, made(0, 2), 2, 2},
-		{"converted video", Spec{Video: VideoPlan{Codec: "h264"}, Audio: AudioPlan{Codec: "aac"}}, made(0, 2), 2, 2},
+		{"both copied", bothCopied, made(0, 2), 2, 1},
+		{"both copied, a seek past the pieces", bothCopied, made(0, 1), 2, 2},
+		{"both copied, a seeked run's first piece there", bothCopied, made(0, 2, &vodPiece{start: 12 * sec, end: 18 * sec,
+			run: &vodRun{startUs: 12 * sec, audioFrom: 12 * sec, ragged: true}}), 2, 1},
+		{"both converted", bothConverted, made(0, 2), 2, 1},
+		{"converted video, copied audio", videoConverted, made(0, 2), 2, 1},
+		{"converted video, a seek past the pieces", videoConverted, made(0, 1), 2, 2},
+		// A seeked run with converted video starts its first piece's audio
+		// where ffmpeg seeked the file to, not where the piece before ends.
+		{"converted video, a seeked run's first piece there", videoConverted, made(0, 2, &vodPiece{start: 12 * sec, end: 18 * sec,
+			run: &vodRun{startUs: 12 * sec, audioFrom: 10 * sec, ragged: true}}), 2, 1},
+		{"converted video, a seeked run's second piece there", videoConverted, made(0, 2, &vodPiece{start: 12 * sec, end: 18 * sec,
+			run: &vodRun{startUs: 6 * sec, audioFrom: 4 * sec, ragged: true}}), 2, 2},
 	} {
 		v := &vodState{spec: c.spec, opts: VODOptions{FrameRate: 24}, bounds: bounds, pieces: c.pieces}
 		if got := v.runFromLocked(c.k); got != c.want {
@@ -180,6 +195,7 @@ func TestVODSeekTarget(t *testing.T) {
 	keys = append(keys, 42_100*ms, 48_000*ms)
 	bounds := []int64{0, 876 * ms, 6_000 * ms, 12_000 * ms, 18_000 * ms, 24_000 * ms, 30_000 * ms, 42_000 * ms, 48_000 * ms}
 	copied := Spec{Video: VideoPlan{Codec: "hevc", Copy: true}, Audio: AudioPlan{Codec: "eac3"}}
+	onFrames := Spec{Video: VideoPlan{Codec: "hevc", Copy: true}, Audio: AudioPlan{Codec: "eac3", sourceRate: 48_000}}
 	for _, c := range []struct {
 		name string
 		spec Spec
@@ -203,6 +219,13 @@ func TestVODSeekTarget(t *testing.T) {
 		{"and at the one before", copied, 24, 2, []int64{6_000, 5_124}, 900 * ms, 1_400 * ms},
 		{"a short gap, and a run failed before it", copied, 24, 3, []int64{11_124}, 6_876 * ms, 7_376 * ms},
 		{"runs failed at every keyframe near", copied, 24, 6, []int64{30_000, 24_400, 24_000, 23_600}, 30_000 * ms, 30_500 * ms},
+		// With the audio's sample rate known, the frame boundary before:
+		// E-AC-3's frames are 32 ms at 48 kHz.
+		{"on an audio frame", onFrames, 24, 2, nil, 6_000 * ms, 6_432 * ms},
+		{"on an audio frame, half a second at most", onFrames, 24, 6, nil, 30_000 * ms, 30_496 * ms},
+		// 24.2 s is 200 ms past the keyframe; the boundary before it,
+		// 24.192 s, still clears ffmpeg's back-off.
+		{"on an audio frame, a short gap", onFrames, 60, 5, nil, 24_000 * ms, 24_192 * ms},
 	} {
 		v := &vodState{spec: c.spec, opts: VODOptions{FrameRate: c.fps, Keyframes: keys}, bounds: bounds}
 		for _, at := range c.failed {
@@ -386,7 +409,7 @@ func TestVODUnlistedKeyframeAfterStart(t *testing.T) {
 		m := testManager(t, ffmpeg, "software")
 		m.vodAhead = time.Hour
 		s, err := m.Start(context.Background(), Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: src, Mode: ModeAudio, BurnIn: -1, StartMs: startMs,
-			Video: VideoPlan{Codec: "mpeg4", Copy: true, Width: 320, Height: 180}, Audio: AudioPlan{Index: 1, Codec: "eac3", Channels: 2},
+			Video: VideoPlan{Codec: "mpeg4", Copy: true, Width: 320, Height: 180}, Audio: AudioPlan{Index: 1, Codec: "eac3", Channels: 2, sourceRate: 48_000},
 			VOD: &VODOptions{DurationMs: 60_000, Keyframes: keys, FrameRate: 24}})
 		if err != nil {
 			t.Fatal(err)
@@ -414,6 +437,7 @@ func TestVODUnlistedKeyframeAfterStart(t *testing.T) {
 		f, _ := fetchAll(t, s, order)
 		checkCovered(t, ffmpeg, f, "v:0", 0, 60)
 		checkCovered(t, ffmpeg, f, "a:0", 0, 60)
+		checkAudioFollows(t, ffmpeg, f, 0.05, 59.9)
 	})
 }
 

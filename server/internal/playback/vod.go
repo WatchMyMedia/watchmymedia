@@ -85,6 +85,9 @@ const (
 	// vodStartTries is how many times a run whose first piece came without
 	// its audio starts again from an earlier keyframe (startEarlierLocked).
 	vodStartTries = 3
+	// vodSeekClear is how far past its first keyframe a copy run's seek
+	// must stay: ffmpeg's 130 ms back-off (seekTarget), with room to spare.
+	vodSeekClear = 150 * time.Millisecond
 	// vodPartialGuard is how long before its keyframe a piece's audio may
 	// begin: the video's reorder delay, a few frames, with room to spare.
 	// A piece whose run began its audio later than that is partial.
@@ -272,6 +275,15 @@ type vodRun struct {
 	// run's first keyframe (seekTarget). It is zero until the init is read,
 	// and for a run without audio.
 	audioFrom int64
+	// ragged is set for a seeked run: its first piece does not continue
+	// the piece before it (partial). ffmpeg starts each stream where its
+	// seek left it, not where a run playing through would have cut it:
+	// copied video without the frames that are stored after the keyframe
+	// and shown before it, converted video on the seek with copied audio
+	// from the keyframe ffmpeg seeked the file to, up to a whole keyframe
+	// interval early, and converted audio a little after the seek
+	// (AudioPlan.frameGrid).
+	ragged bool
 	// trimmed is set once pieces this run made have been deleted, so it
 	// no longer holds everything from where it started.
 	trimmed bool
@@ -320,13 +332,22 @@ type vodPiece struct {
 	size    int64
 }
 
-// partial reports whether the piece lacks the start of its audio: its run
-// began its audio after the piece's own audio begins, as in a seeked run's
-// first piece. Another run's copy of the piece, from a run whose audio was
+// partial reports whether the piece does not continue the piece before it,
+// so that a player going from one to the other skips sound or hears it
+// twice, or drops frames. A seeked run's first piece is one (vodRun.ragged).
+// With copied video and converted audio, whose audio starts on the seek
+// target after the piece's keyframe, so is every piece that starts before
+// that or just after. Another run's copy of the piece, from a run that was
 // going by then, is whole.
 func (p *vodPiece) partial() bool {
 	r := p.run
-	return r != nil && r.audioFrom > max(p.start-vodPartialGuard.Microseconds(), r.startUs+vodTolerance.Microseconds())
+	if r == nil {
+		return false
+	}
+	if r.ragged && p.start <= r.startUs+vodTolerance.Microseconds() {
+		return true
+	}
+	return r.audioFrom > max(p.start-vodPartialGuard.Microseconds(), r.startUs+vodTolerance.Microseconds())
 }
 
 // joinedSegment is a segment as served, kept for the next request for it.
@@ -417,6 +438,7 @@ func (v *vodState) startRunLocked(k int) error {
 	if !v.m.reserveRun(v.s) {
 		return v.m.tooMany()
 	}
+	v.dropPartialAheadLocked(k)
 	defer v.s.starting.Store(false)
 	release, err := v.m.processes.acquire(v.ctx)
 	if err != nil {
@@ -428,6 +450,7 @@ func (v *vodState) startRunLocked(k int) error {
 	r := &vodRun{n: v.runs, seg: k, from: from, startUs: v.bounds[k], next: v.bounds[k], done: make(chan struct{})}
 	spec := v.spec
 	spec.StartMs = target / 1000
+	r.ragged = spec.StartMs > 0
 	spec.run = r.n
 	args := v.m.args(spec, v.s.Dir)
 	ctx, cancel := context.WithCancel(v.ctx)
@@ -690,22 +713,39 @@ func (v *vodState) requested(k int) {
 	v.m.log.Info("playback run goes on", "session", v.s.ID, "segment", v.run.seg, "requested_ms", v.head/1000)
 }
 
-// runFromLocked is the segment a run for segment k starts at. ffmpeg starts
-// copied video at the keyframe at or before its seek, and converted audio on
-// the seek itself, which seekTarget puts up to half a second later. Where the
-// pieces already made end at k's start, as when a paused run goes on there,
-// a run from k would begin its first piece without that stretch of sound,
-// and the player skips it: a Google TV Streamer jumped 0.56 s and dropped a
-// frame at about half the points where a play's run went on. A run one
-// segment earlier has its audio going by k; its copies of the pieces before
-// k are dropped as already made. Where nothing ends at k, as after a seek,
-// or the audio is copied (it starts with the video), the run starts at k.
-// A piece already made at k counts only when whole: a seeked run's first
-// piece lacks the start of its audio too, and the earlier run's copy takes
-// its place (refreshLocked). Without that, a run that went on at k after
-// another had started there kept the first one's gap (2026-12-10).
+// runFromLocked is the segment a run for segment k starts at: k, or the
+// segment before where the pieces already made end at k's start, as when a
+// paused run goes on there. A seeked run's first piece does not continue
+// the piece before it (partial), and a player going from one to the other
+// skips sound, hears it twice or drops frames. The run's later pieces do
+// continue each other, and they continue an earlier run's pieces as well,
+// because every run puts the same frames in the same pieces: copied
+// streams are the file's own frames, converted video has its keyframes at
+// the same times, and converted audio is cut into the same frames by every
+// run (AudioPlan.frameGrid). So the run starts a segment early, its copy of
+// that segment is dropped as already made, and the pieces meet where two
+// of its own would.
+//
+// What a run from k did instead, where a play's run went on. With copied
+// video and converted audio, whose audio starts on the seek target after
+// the keyframe (seekTarget), a Google TV Streamer skipped 0.56 s and
+// dropped a frame at about half of them (2026-12-07). With converted video
+// and copied audio, ffmpeg cut the video on the seek and started the audio
+// at the keyframe it had seeked the file to, 2 s earlier in a film with a
+// keyframe every 2 s, and the Streamer repeated those 2 s every time,
+// about every 86 s (2026-12-10). With both converted, 50 to 85 ms of sound
+// were missing. With both copied, the frames stored after the keyframe and
+// shown before it, two in a test file with B-frames, came with times
+// ffmpeg had moved onto the keyframe's, and were not shown.
+//
+// Where nothing ends at k, as after a seek, the run starts at k: the player
+// starts there, and plays nothing before it. A piece already made at k
+// counts only when whole: a seeked run's first piece is partial, and this
+// run's copy takes its place (refreshLocked). Without that, a run that went
+// on at k after another had started there kept the first one's gap
+// (2026-12-10).
 func (v *vodState) runFromLocked(k int) int {
-	if k == 0 || !v.spec.Video.Copy || v.spec.Audio.Copy {
+	if k == 0 {
 		return k
 	}
 	at, tol := v.bounds[k], vodTolerance.Microseconds()
@@ -722,6 +762,27 @@ func (v *vodState) runFromLocked(k int) int {
 		return k
 	}
 	return k - 1
+}
+
+// dropPartialAheadLocked deletes the partial pieces after segment k's
+// start, where a run is about to start: it makes them again, whole, as it
+// passes. Left there, a request finds the old piece before the run reaches
+// it, and the player goes into it from the run's piece before: a play that
+// started in the middle of the film and was then taken back a little
+// skipped or repeated sound where it had started.
+func (v *vodState) dropPartialAheadLocked(k int) {
+	after := v.bounds[k] + v.slack()
+	kept := v.pieces[:0]
+	for _, p := range v.pieces {
+		if p.start > after && p.partial() {
+			v.dropLocked(p)
+			v.joined = nil
+			continue
+		}
+		kept = append(kept, p)
+	}
+	clear(v.pieces[len(kept):])
+	v.pieces = kept
 }
 
 // seekTarget is where a run for segment k starts: from, the keyframe its
@@ -758,7 +819,7 @@ func (v *vodState) seekTarget(k int) (from, target int64) {
 		// or failing that the one with the longest.
 		for j := i - 1; j >= 0 && keys[j] >= t-vodRunBack.Microseconds(); j-- {
 			if keys[j] >= t || v.noStart[keys[j]] {
-				continue // the segment's own keyframe: from already
+				continue // the segment's own keyframe (from already), or one a run failed at
 			}
 			if g := keys[j+1] - keys[j]; g > gap {
 				from, gap = keys[j], g
@@ -774,7 +835,15 @@ func (v *vodState) seekTarget(k int) (from, target int64) {
 	if from <= 0 {
 		return 0, 0
 	}
-	return from, from + min(gap/2, 500_000)
+	target = from + min(gap/2, 500_000)
+	// Converted audio starts on a frame boundary every run shares
+	// (AudioPlan.frameGrid): the one before the target, so that the audio
+	// starts no later than it did, unless that is too close to the keyframe
+	// for ffmpeg's back-off.
+	if at, ok := v.spec.Audio.frameAtOrBefore(target); ok && at >= from+vodSeekClear.Microseconds() {
+		return from, at
+	}
+	return from, target
 }
 
 // runGap is the shortest gap after a keyframe that a copy run can start
