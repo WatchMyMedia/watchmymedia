@@ -10,10 +10,10 @@ workflow puts the section on the GitHub release. A pre-release such as
 Films no longer repeat a line of dialogue every minute or two when the server converts the
 picture and sends the sound as it is. Wherever the server starts converting again part way
 through, the sound now carries on exactly, with nothing skipped or sent twice, whichever of the
-picture and the sound it converts. An episode that would not resume at some points, with
-"unusable init segment", now does. This release changes only the server, so only the server was
-built: the Android, iPhone, iPad and Apple TV apps stay at 3.0.3, the Samsung and LG TV app at
-3.0.1, and the Cast receiver has no changes.
+picture and the sound it converts. An episode that stalled or would not resume at some points,
+with "unusable init segment", now plays through. This release changes only the server, so only
+the server was built: the Android, iPhone, iPad and Apple TV apps stay at 3.0.3, the Samsung
+and LG TV app at 3.0.1, and the Cast receiver has no changes.
 
 - This release doesn't change the server's database, so going back to 3.0.3 needs no backup.
 
@@ -33,13 +33,17 @@ built: the Android, iPhone, iPad and Apple TV apps stay at 3.0.3, the Samsung an
   seek back played into pieces made earlier, and with both copied, three frames of picture
   missing. Every mix now goes on from one piece earlier, and converted sound is cut on the same
   frame boundaries each time the server starts, so pieces from different starts fit together.
-- Plays that would not resume at some points. Some MKV files have scene cuts that their index
-  leaves out. Where one came within half a second after the point the server began converting
-  from, the first piece had no converted sound, and since 3.0.3 the server stops such a
-  conversion rather than send its sound misplaced. A resume there failed every time with
-  "unusable init segment", because every try began at the same point. The server now starts
-  again from the scene cut before, where the sound is under way by the time it reaches the cut
-  the index leaves out, and keeps away from that point for the rest of the play.
+- Plays that stalled or would not resume at some points. A file's index lists the points its
+  picture can start from, and some MKV files have more of them at scene cuts, which the index
+  leaves out. With the picture sent as it is and the sound converted to Dolby Digital or Dolby
+  Digital Plus, as Boost dialogue does for a TV that takes surround, a scene cut within half a
+  second after the point the server began converting from left the first piece with no sound,
+  and since 3.0.3 the server stops such a conversion rather than send its sound misplaced. A
+  resume there failed every time with "unusable init segment", because every try began at the
+  same point, and a play that reached such a point as the server went on converting stalled
+  there. The server now starts again from the point in the index before, so the sound is under
+  way by the time it reaches the scene cut, and keeps away from that point for the rest of the
+  play.
 - The server is built with Go 1.27.5, which fixes security issues in Go's HTTP, form and JSON
   libraries.
 
@@ -60,10 +64,11 @@ built: the Android, iPhone, iPad and Apple TV apps stay at 3.0.3, the Samsung an
   both where a paused conversion goes on and where a seek back plays into earlier pieces. 32 of
   36 cases had sound or picture skipped or sent twice before the fix and none after. The
   converted cases were also run by hand with a Mac's hardware converter, and on a 10-bit film
-  with 5.1 sound. The resume that failed was made to happen with a test film that has a scene
-  cut taken out of its index, at a seek and where a conversion goes on, and it plays through
-  with the fix. The two fixes were run together as well. Not tried: the two films themselves,
-  MP4 files and broadcast recordings, or a TV playing from a 3.0.4 server.
+  with 5.1 sound. The failed resume was made to happen with a test film that has one scene cut
+  taken out of its index and its sound converted to Dolby Digital Plus, at a seek and where a
+  conversion goes on, and it plays through with the fix. The two fixes were run together as
+  well. Not tried: the two films themselves, MP4 files and broadcast recordings, or a TV
+  playing from a 3.0.4 server.
 
 ## 3.0.3
 
