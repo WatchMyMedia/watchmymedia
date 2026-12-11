@@ -162,7 +162,8 @@ jobs:
         run: go clean -testcache
       # The speed budgets (Test...Speed) time queries against the wall clock,
       # so they run in a step of their own, one package at a time, rather
-      # than beside the other packages on the runner's cores.
+      # than beside the other packages on the runner's cores. A budget whose
+      # name doesn't end in Speed runs in the Test step instead, so name it so.
       - name: Test
         working-directory: server
         run: go test -skip 'Speed$' ./...

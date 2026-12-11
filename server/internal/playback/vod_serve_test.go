@@ -71,7 +71,7 @@ func TestVODStopWhileWaiting(t *testing.T) {
 		errc <- err
 	}()
 	var s *Session
-	for deadline := time.Now().Add(5 * time.Second); s == nil || !s.vod.running(); {
+	for deadline := time.Now().Add(eventuallyLimit); s == nil || !s.vod.running(); {
 		if time.Now().After(deadline) {
 			t.Fatal("ffmpeg did not start")
 		}
