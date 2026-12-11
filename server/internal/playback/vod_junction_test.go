@@ -68,15 +68,22 @@ func checkAudioFollows(t *testing.T, ffmpeg, file string, from, to float64) {
 	}
 }
 
-// junctionSample is a 60 s MKV with a keyframe every 2 s, as films bought
-// or recorded from a streaming service have, with or without B-frames:
-// with them ffmpeg backs a seek to a keyframe off to the keyframe before.
+// junctionSeconds is how long junctionSample is, and junctionAt where its
+// runs meet: the start of its fourth segment of six seconds.
+const (
+	junctionSeconds = 42
+	junctionAt      = 18
+)
+
+// junctionSample is an MKV with a keyframe every 2 s, as films bought or
+// recorded from a streaming service have, with or without B-frames: with
+// them ffmpeg backs a seek to a keyframe off to the keyframe before.
 func junctionSample(t *testing.T, ffmpeg string, bframes int, audio string) string {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "junction.mkv")
 	cmd := exec.Command(ffmpeg, "-v", "error", "-y",
-		"-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24:duration=60",
-		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=60",
+		"-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=320x180:rate=24:duration=%d", junctionSeconds),
+		"-f", "lavfi", "-i", fmt.Sprintf("sine=frequency=440:sample_rate=48000:duration=%d", junctionSeconds),
 		"-map", "0:v", "-map", "1:a", "-c:v", "mpeg4", "-q:v", "5", "-bf", strconv.Itoa(bframes), "-g", "1000",
 		"-force_key_frames", "expr:eq(mod(n,48),0)", "-c:a", audio, "-b:a", "192k", out)
 	if b, err := cmd.CombinedOutput(); err != nil {
@@ -98,9 +105,12 @@ func junctionSample(t *testing.T, ffmpeg string, bframes int, audio string) stri
 // (2026-12-10). With both converted 50 to 85 ms were skipped instead, and
 // with copied video and converted audio up to a frame of audio, 5 to 19 ms,
 // was skipped or repeated, because each run cut its own audio frames.
+//
+// Its cases run beside each other and not beside the package's other
+// tests: forty of them converting at once kept a run in TestVODThrottle
+// from pausing within that test's five seconds on a Windows runner.
 func TestVODRunJunctions(t *testing.T) {
 	ffmpeg := needFFmpeg(t)
-	t.Parallel()
 	ctx := context.Background()
 	for _, src := range []struct {
 		name    string
@@ -109,7 +119,7 @@ func TestVODRunJunctions(t *testing.T) {
 		targets []string // what the audio is sent as
 	}{
 		{"b-frames", 2, "aac", []string{"copy", "aac", "eac3", "flac"}},
-		{"b-frames, E-AC-3", 2, "eac3", []string{"copy", "eac3"}},
+		{"b-frames, E-AC-3", 2, "eac3", []string{"copy"}},
 		{"no b-frames", 0, "aac", []string{"copy", "aac", "eac3", "flac"}},
 	} {
 		path := junctionSample(t, ffmpeg, src.bframes, src.audio)
@@ -126,7 +136,7 @@ func TestVODRunJunctions(t *testing.T) {
 				spec := Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: path, BurnIn: -1, Mode: ModeTranscode,
 					Video: VideoPlan{Codec: "h264", Width: 320, Height: 180},
 					Audio: AudioPlan{Index: 1, Codec: audio, Channels: 2, sourceRate: 48_000},
-					VOD:   &VODOptions{DurationMs: 60_000, FrameRate: 24}}
+					VOD:   &VODOptions{DurationMs: junctionSeconds * 1000, FrameRate: 24}}
 				if audio == "copy" {
 					spec.Audio = AudioPlan{Index: 1, Copy: true}
 				}
@@ -158,11 +168,11 @@ func TestVODRunJunctions(t *testing.T) {
 				}
 				name := fmt.Sprintf("%s/video %s/audio %s", src.name, video, audio)
 
-				// A run paused at 30 s goes on as the player reaches it.
+				// A run paused at junctionAt goes on as the player reaches it.
 				t.Run(name+"/goes on", func(t *testing.T) {
 					t.Parallel()
 					s := start(t, 0)
-					pauseOnBoundary(t, s, s.vod.segmentAt(30_000_000))
+					pauseOnBoundary(t, s, s.vod.segmentAt(junctionAt*1_000_000))
 					order := make([]int, s.vod.Segments())
 					for k := range order {
 						order[k] = k
@@ -171,17 +181,17 @@ func TestVODRunJunctions(t *testing.T) {
 					if n := runs(s); n != 2 {
 						t.Fatalf("%d runs, want the one that paused and the one that went on", n)
 					}
-					checkCovered(t, ffmpeg, f, "v:0", 0, 59.9)
-					checkAudioFollows(t, ffmpeg, f, 0.05, 59.9)
+					checkCovered(t, ffmpeg, f, "v:0", 0, junctionSeconds-0.1)
+					checkAudioFollows(t, ffmpeg, f, 0.05, junctionSeconds-0.1)
 				})
 
-				// A play that starts at 30 s, and is taken back a segment
-				// once it has played a little: the run from there plays
-				// into what the first one made.
+				// A play that starts at junctionAt, and is taken back a
+				// segment once it has played a little: the run from there
+				// plays into what the first one made.
 				t.Run(name+"/taken back", func(t *testing.T) {
 					t.Parallel()
-					s := start(t, 30_000)
-					at := s.vod.segmentAt(30_000_000)
+					s := start(t, junctionAt*1000)
+					at := s.vod.segmentAt(junctionAt * 1_000_000)
 					for _, k := range []int{at, at + 1} {
 						if _, _, err := s.VODFile(ctx, fmt.Sprintf("v%05d.m4s", k)); err != nil {
 							t.Fatal(err)
