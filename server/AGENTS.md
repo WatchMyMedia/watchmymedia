@@ -510,6 +510,22 @@ piece. To see an init ffmpeg didn't finish, the log says "unusable init
 segment: ffmpeg did not finish it"; before, it was only "init segment
 differs from the first run's".
 
+A file's index doesn't list every keyframe ffmpeg cuts a piece at. An MKV
+made from a streaming service's episode listed one every 2 s in its Cues and
+had others at scene cuts, which ffmpeg finds in the video itself; a run's
+pieces that end off the listed times show them. `seekTarget` can't see a
+short gap after a keyframe like that, so a run whose init comes out
+unfinished starts again from the keyframe before (`startEarlierLocked`, at
+most `vodStartTries` times in a row), and the session remembers where it
+failed (`noStart`) for its later runs. The run fails with "unusable init
+segment" only when no keyframe within `vodRunBack` is left to start at.
+Before, a play resumed at such a keyframe failed every time it was tried,
+and so did each run that went on at one, about one in seventeen in that
+episode (2026-12-10); the log now says "playback run's first piece had no
+audio; started again from the keyframe before".
+`TestVODUnlistedKeyframeAfterStart` covers a seek and a run that goes on,
+with a sample whose Cues have a keyframe taken out (`unlistKeyframes`).
+
 **Playback files.** Sessions write under
 `<transcode.dir>/watchmymedia-sessions`, the only part of `transcode.dir`
 the server clears at startup; the folder may be shared (`/tmp`,

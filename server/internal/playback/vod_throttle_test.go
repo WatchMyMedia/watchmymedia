@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -184,22 +185,34 @@ func TestVODSeekTarget(t *testing.T) {
 		spec Spec
 		fps  float64
 		k    int
-		want int64
+		// failed are the keyframes runs have failed to start at, ms.
+		failed     []int64
+		from, want int64
 	}{
-		{"the first segment", copied, 24, 0, 0},
-		{"back to the start of the file", copied, 24, 1, 0},
-		{"a long gap", copied, 24, 2, 6_438 * ms},
-		{"a short gap", copied, 24, 3, 11_562 * ms},
-		{"two short gaps", copied, 24, 4, 17_562 * ms},
-		{"400 ms at 24 fps", copied, 24, 5, 19_500 * ms},
-		{"400 ms at 60 fps", copied, 60, 5, 24_200 * ms},
-		{"half a second at most", copied, 24, 6, 30_500 * ms},
-		{"no long gap within ten seconds", copied, 24, 7, 41_900 * ms},
-		{"transcoded", Spec{Video: VideoPlan{Codec: "h264"}, Audio: AudioPlan{Codec: "aac"}}, 24, 3, 12_000 * ms},
+		{"the first segment", copied, 24, 0, nil, 0, 0},
+		{"back to the start of the file", copied, 24, 1, nil, 0, 0},
+		{"a long gap", copied, 24, 2, nil, 6_000 * ms, 6_438 * ms},
+		{"a short gap", copied, 24, 3, nil, 11_124 * ms, 11_562 * ms},
+		{"two short gaps", copied, 24, 4, nil, 17_124 * ms, 17_562 * ms},
+		{"400 ms at 24 fps", copied, 24, 5, nil, 19_000 * ms, 19_500 * ms},
+		{"400 ms at 60 fps", copied, 60, 5, nil, 24_000 * ms, 24_200 * ms},
+		{"half a second at most", copied, 24, 6, nil, 30_000 * ms, 30_500 * ms},
+		{"no long gap within ten seconds", copied, 24, 7, nil, 41_800 * ms, 41_900 * ms},
+		{"transcoded", Spec{Video: VideoPlan{Codec: "h264"}, Audio: AudioPlan{Codec: "aac"}}, 24, 3, nil, 12_000 * ms, 12_000 * ms},
+		{"a run failed at the segment's keyframe", copied, 24, 2, []int64{6_000}, 5_124 * ms, 5_562 * ms},
+		{"and at the one before", copied, 24, 2, []int64{6_000, 5_124}, 900 * ms, 1_400 * ms},
+		{"a short gap, and a run failed before it", copied, 24, 3, []int64{11_124}, 6_876 * ms, 7_376 * ms},
+		{"runs failed at every keyframe near", copied, 24, 6, []int64{30_000, 24_400, 24_000, 23_600}, 30_000 * ms, 30_500 * ms},
 	} {
 		v := &vodState{spec: c.spec, opts: VODOptions{FrameRate: c.fps, Keyframes: keys}, bounds: bounds}
-		if got := v.seekTarget(c.k); got != c.want {
-			t.Errorf("%s: segment %d's run seeks to %d ms, want %d", c.name, c.k, got/ms, c.want/ms)
+		for _, at := range c.failed {
+			if v.noStart == nil {
+				v.noStart = map[int64]bool{}
+			}
+			v.noStart[at*ms] = true
+		}
+		if from, got := v.seekTarget(c.k); from != c.from || got != c.want {
+			t.Errorf("%s: segment %d's run starts at %d ms and seeks to %d ms, want %d and %d", c.name, c.k, from/ms, got/ms, c.from/ms, c.want/ms)
 		}
 	}
 }
@@ -285,6 +298,115 @@ func TestVODShortGapAfterKeyframe(t *testing.T) {
 		t.Parallel()
 		s := start(t, 0)
 		pauseOnBoundary(t, s, 5)
+		order := make([]int, s.vod.Segments())
+		for k := range order {
+			order[k] = k
+		}
+		f, _ := fetchAll(t, s, order)
+		checkCovered(t, ffmpeg, f, "v:0", 0, 60)
+		checkCovered(t, ffmpeg, f, "a:0", 0, 60)
+	})
+}
+
+// unlistKeyframes takes keyframes out of an MKV's Cues index and leaves the
+// frames as they are: the CuePoint of each time drop picks, in milliseconds,
+// becomes a Void element of the same size. Files muxed from a stream whose
+// container marked only some of its keyframes are like that: the index
+// lists one every two seconds, and ffmpeg finds the others, at scene cuts,
+// in the video itself.
+func unlistKeyframes(t *testing.T, path string, drop func(ms int64) bool) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := bytes.LastIndex(b, []byte{0x1C, 0x53, 0xBB, 0x6B})
+	if at < 0 {
+		t.Fatal("no Cues index")
+	}
+	cues, err := readElem(bytes.NewReader(b[at:]))
+	if err != nil || cues.id != mkvCues || cues.size < 0 || int64(at)+cues.dataStart+cues.size > int64(len(b)) {
+		t.Fatalf("Cues index not read: %v", err)
+	}
+	body := b[int64(at)+cues.dataStart : int64(at)+cues.dataStart+cues.size]
+	elems, bodies, err := children(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dropped, next := 0, int64(0)
+	for i, e := range elems {
+		id := next // an element's ID starts where the one before it ended
+		next = e.dataStart + e.size
+		if e.id != mkvCuePoint {
+			continue
+		}
+		ks, kb, err := children(bodies[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for j, k := range ks {
+			if k.id == mkvCueTime && drop(mkvUint(kb[j])) {
+				body[id] = 0xEC // Void
+				dropped++
+			}
+		}
+	}
+	if dropped == 0 {
+		t.Fatal("no keyframe taken out of the Cues index")
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A keyframe the file's index does not list, a few frames after one it
+// does, cuts a run's first piece short like a listed one (see
+// TestVODShortGapAfterKeyframe), but the session cannot know to start
+// elsewhere: ffmpeg cut the piece before the converted audio began, left
+// the init segment unfinished, and the play failed with "unusable init
+// segment" every time it was resumed there. A streaming service's episode
+// in an MKV, with Boost dialogue on, did at 24:44 and wherever a paused run
+// went on at such a keyframe (2026-12-10). The run starts again from the
+// keyframe before.
+func TestVODUnlistedKeyframeAfterStart(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	src := bframedSample(t, ffmpeg, 60, "expr:eq(mod(n,144),0)+eq(n,723)")
+	unlistKeyframes(t, src, func(ms int64) bool { return ms%6000 != 0 })
+	k := NewKeyframes(filepath.Join(filepath.Dir(ffmpeg), "ffprobe"), "", testLog)
+	st, _ := os.Stat(src)
+	keys, err := k.Get(context.Background(), src, st.Size(), "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 10 {
+		t.Fatalf("the index lists %d keyframes, want the 10 six seconds apart: %v", len(keys), keys)
+	}
+	start := func(t *testing.T, startMs int64) *Session {
+		m := testManager(t, ffmpeg, "software")
+		m.vodAhead = time.Hour
+		s, err := m.Start(context.Background(), Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: src, Mode: ModeAudio, BurnIn: -1, StartMs: startMs,
+			Video: VideoPlan{Codec: "mpeg4", Copy: true, Width: 320, Height: 180}, Audio: AudioPlan{Index: 1, Codec: "eac3", Channels: 2},
+			VOD: &VODOptions{DurationMs: 60_000, Keyframes: keys, FrameRate: 24}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { m.Stop(s.ID) })
+		return s
+	}
+	t.Run("seek", func(t *testing.T) {
+		t.Parallel()
+		s := start(t, 30_000)
+		f, _ := fetchAll(t, s, []int{5, 6, 7, 8, 9})
+		checkCovered(t, ffmpeg, f, "v:0", 30, 60)
+		checkCovered(t, ffmpeg, f, "a:0", 30, 60)
+	})
+	t.Run("goes on", func(t *testing.T) {
+		t.Parallel()
+		s := start(t, 0)
+		// Paused a segment past the keyframe, so the run that goes on
+		// starts at it (runFromLocked).
+		pauseOnBoundary(t, s, 6)
 		order := make([]int, s.vod.Segments())
 		for k := range order {
 			order[k] = k
