@@ -80,13 +80,29 @@ export function splitSends(sends: string): { what: string; more?: string } {
 /** The provider by name, for "Anthropic didn’t answer". */
 export function providerWords(name: string | undefined): string {
   // Pages put it inside a sentence; one that starts with it capitalises it.
-  return name || 'the AI service'
+  return name ? ownModelWords(name) : 'the AI service'
 }
 
 /** The provider's name for a key, from its code when the server sends no name. */
 export function providerName(code: string | undefined, name?: string): string {
-  if (name) return name
-  return ({ anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', compatible: 'your own model' } as Record<string, string>)[code ?? ''] ?? (code || 'the provider')
+  if (name) return ownModelWords(name)
+  return ({ anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', compatible: SERVER_OWN_MODEL } as Record<string, string>)[code ?? ''] ?? (code || 'the provider')
+}
+
+/**
+ * A model at an address an admin runs. Only the server's key goes there, so
+ * to everyone who reads about it, a viewer on the server's key included, it is
+ * this server's own model, never theirs.
+ */
+export const SERVER_OWN_MODEL = 'this server’s own model'
+
+/**
+ * The server's words with that model named so: servers before the name changed
+ * say "your own model", later ones "this server's own model" with a straight
+ * apostrophe, and either reads the same here, capital where it starts a sentence.
+ */
+export function ownModelWords(text: string): string {
+  return text.replace(/\b(?:your|this server['’]s) own model\b/gi, (m) => (m[0] === 'Y' || m[0] === 'T' ? capital(SERVER_OWN_MODEL) : SERVER_OWN_MODEL))
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -202,12 +218,12 @@ export type FailureWhere = 'answer' | 'recap' | 'explain' | 'ask' | 'match' | 't
  * the server's own words, or a general line.
  */
 export function failureCause(f: AIFailure, where: FailureWhere): string {
-  // A sentence starts with it, and a model of one's own is "your own model".
+  // A sentence starts with it.
   const p = capital(providerWords(f.providerName))
   switch (f.reason) {
     case 'provider':
       // The server says what happened (out of time, unreachable, an answer it couldn't use); the words here are for a server that doesn't.
-      if (f.detail?.trim()) return asSentence(f.detail)
+      if (f.detail?.trim()) return asSentence(ownModelWords(f.detail))
       return where === 'answer' ? `${p} didn’t reply in time.` : where === 'ask' ? `${p} didn’t answer in time.` : `${p} didn’t answer.`
     case 'key-refused':
       return f.whose === 'own' ? `${p} refused your key.` : `${p} refused the key in use.`
@@ -217,7 +233,7 @@ export function failureCause(f: AIFailure, where: FailureWhere): string {
       if (f.whose === 'server' && f.until) return `The server’s key has reached its limit until ${dayWords(f.until)}.`
       return f.until ? `Answers are paused until ${dayWords(f.until)}.` : 'The key’s limit has been reached.'
     default:
-      return f.detail ? sentenceOf(f.detail) : 'It didn’t work.'
+      return f.detail ? sentenceOf(ownModelWords(f.detail)) : 'It didn’t work.'
   }
 }
 

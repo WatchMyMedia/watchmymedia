@@ -1,6 +1,6 @@
 import type { FlowStep } from '../flowSteps'
 import type { AIKey, AIKeyCheck, AILimit, AIPerson, AIPersonUse, AIShare, AIUse, AIUseRow, MyAI, ServerAI, ServerAIKeyWithModel, TurnOnAIBody } from '../../api/ai'
-import { capital, dayOrDateWords, dayWords, dollars, featureName, FEATURE_WORDS, isFeature, millions, monthWords, nameList, partOfDayWords, providerName, roughDollars, tokens, whenWords, type AIState, type Feature } from './words'
+import { capital, dayOrDateWords, dayWords, dollars, featureName, FEATURE_WORDS, isFeature, millions, monthWords, nameList, ownModelWords, partOfDayWords, providerName, roughDollars, tokens, whenWords, type AIState, type Feature } from './words'
 
 // The words of Settings › You › AI and Settings › Server › AI, from the
 // server's replies. Names come from the server (the admin's, the people's,
@@ -373,7 +373,7 @@ export function keyProblem(check: { problem?: string; provider: string; provider
         retry: 'Try again',
       }
     default:
-      return { title: 'Couldn’t check this key', body: check.detail ? `Nothing was saved. ${check.detail}` : 'Nothing was saved. Try again.', retry: 'Try again' }
+      return { title: 'Couldn’t check this key', body: check.detail ? `Nothing was saved. ${ownModelWords(check.detail)}` : 'Nothing was saved. Try again.', retry: 'Try again' }
   }
 }
 

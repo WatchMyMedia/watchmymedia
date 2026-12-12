@@ -358,7 +358,9 @@ the user asks in this conversation; see Authority in the root file.
   (`hasFeature` in `src/lib/ai/words.ts`), so with AI off, as it is by
   default, no page changes. Numbers the server gives (how many titles
   Tonight sends) are read from its reply, and a server that gives none gets
-  words without a number.
+  words without a number. A model at an address holds only the server's
+  key, so every page calls it "this server's own model", whatever the
+  server's words call it (`ownModelWords`).
   The calls and query options are `src/api/ai.ts` (the TV app can read
   them), the words `src/lib/ai/`, the pieces `src/components/ai/`. Every
   key starts with `ai`. An answer that costs a call (Ask, a question in the
