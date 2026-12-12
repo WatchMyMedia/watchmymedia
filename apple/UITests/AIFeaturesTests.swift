@@ -1,0 +1,243 @@
+import XCTest
+import UIKit
+
+/// The AI features on the fakes at API level 44 (`-fakesAI own|server|none|off`):
+/// Settings › You › AI and adding a key, Ask in search, Recap on a show's
+/// page, the player's questions and Tonight on Home, each in its states.
+/// A key starting "bad" is refused; any other works (`FakeAIRepository`).
+final class AIFeaturesTests: XCTestCase {
+    override func setUp() async throws { continueAfterFailure = false }
+
+    @MainActor
+    private func launch(_ arguments: [String]) -> XCUIApplication {
+        XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-fakes"] + arguments
+        app.launch()
+        return app
+    }
+
+    /// Anything with that identifier: a switch, a button or a group.
+    @MainActor
+    private func any(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    /// Scrolls the page up until `element` is on screen, a few swipes at most.
+    @MainActor
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        for _ in 0..<6 {
+            if element.exists, element.isHittable { return true }
+            app.swipeUp()
+        }
+        return element.exists
+    }
+
+    /// Types into a field once it has the keyboard; a tap that lands first would type nowhere.
+    @MainActor
+    private func type(_ text: String, into field: XCUIElement) {
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in (field.value(forKey: "hasKeyboardFocus") as? Bool) == true }, object: nil)
+        if XCTWaiter().wait(for: [focused], timeout: 3) != .completed { field.tap() }
+        field.typeText(text)
+    }
+
+    // MARK: Settings › You › AI
+
+    @MainActor
+    func testYourOwnKeyIsShownWithTheSwitchesInTheBoardsOrder() {
+        let app = launch(["-fakesAI", "own", "-tab", "settings", "-settingsPage", "ai"])
+        XCTAssertTrue(any(app, "ai-key").waitForExistence(timeout: 20), "the key in use is yours")
+        XCTAssertTrue(app.buttons["ai-replace-key"].exists)
+        XCTAssertTrue(app.buttons["ai-remove-key"].exists)
+        let switches = ["scene", "recap", "ask", "tonight"].map { any(app, "ai-switch-\($0)") }
+        XCTAssertTrue(reveal(switches[3], in: app), "each feature has its switch")
+        let ys = switches.map(\.frame.minY)
+        XCTAssertEqual(ys, ys.sorted(), "scene, recap, ask, tonight")
+    }
+
+    @MainActor
+    func testOnTheServersKeyYouCanAddYourOwn() {
+        let app = launch(["-fakesAI", "server", "-tab", "settings", "-settingsPage", "ai"])
+        XCTAssertTrue(any(app, "ai-server-key").waitForExistence(timeout: 20), "whose key is in use")
+        XCTAssertTrue(app.buttons["ai-add-key"].exists)
+        XCTAssertFalse(any(app, "ai-key").exists)
+    }
+
+    @MainActor
+    func testAddingAKeyRefusesABadOneInPlaceThenSavesAGoodOne() {
+        let app = launch(["-fakesAI", "none", "-tab", "settings", "-settingsPage", "ai"])
+        let add = app.buttons["ai-add-key"]
+        XCTAssertTrue(add.waitForExistence(timeout: 20), "no key yet: Add your key")
+        add.tap()
+        let field = app.secureTextFields["ai-key-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        type("bad-test-0000", into: field)
+        app.buttons["ai-check-key"].tap()
+        XCTAssertTrue(any(app, "task-problem").waitForExistence(timeout: 10), "a refused key is said in place")
+        XCTAssertFalse(app.buttons["ai-save-key"].exists, "nothing to save")
+
+        field.tap()
+        field.press(forDuration: 1.2)
+        if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        type("test-key-0001", into: field)
+        app.buttons["ai-check-key"].tap()
+        let save = app.buttons["ai-save-key"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "a working key goes on to its model")
+        save.tap()
+        XCTAssertTrue(any(app, "ai-key-saved").waitForExistence(timeout: 10))
+        app.buttons["ai-key-done"].tap()
+        XCTAssertTrue(any(app, "ai-key").waitForExistence(timeout: 10), "your key is the one in use now")
+    }
+
+    @MainActor
+    func testWithAIOffSettingsHasNoAIPage() {
+        let app = launch(["-fakesAI", "off", "-tab", "settings"])
+        XCTAssertTrue(app.buttons["settings-playback"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["settings-ai"].exists, "absent, not greyed")
+    }
+
+    // MARK: Ask in search
+
+    @MainActor
+    func testAQuestionIsOfferedAsAskAndItsFiltersComeOff() {
+        let app = launch(["-fakesAI", "own", "-tab", "search", "-search", "short comedies from the 90s I haven't seen"])
+        let offer = app.buttons["ask-offer"]
+        XCTAssertTrue(offer.waitForExistence(timeout: 20), "the words read as a question")
+        offer.tap()
+        XCTAssertTrue(any(app, "ask-results-heading").waitForExistence(timeout: 10))
+        XCTAssertTrue(any(app, "ask-made-by").exists)
+        let chips = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'ask-chip-' AND isEnabled == true"))
+        let before = chips.count
+        XCTAssertGreaterThan(before, 0, "filters that can be taken off")
+        chips.element(boundBy: 0).tap()
+        XCTAssertTrue(eventually { chips.count == before - 1 }, "a filter comes off")
+    }
+
+    @MainActor
+    func testAQuestionItCantReadOrThatFindsNothingSaysSo() {
+        let unclear = launch(["-fakesAI", "own", "-tab", "search", "-search", "something unclear about the sea"])
+        XCTAssertTrue(unclear.buttons["ask-offer"].waitForExistence(timeout: 20))
+        unclear.buttons["ask-offer"].tap()
+        XCTAssertTrue(any(unclear, "ask-unclear").waitForExistence(timeout: 10))
+        unclear.terminate()
+
+        let nothing = launch(["-fakesAI", "own", "-tab", "search", "-search", "films with nothing in them at all"])
+        XCTAssertTrue(nothing.buttons["ask-offer"].waitForExistence(timeout: 20))
+        nothing.buttons["ask-offer"].tap()
+        XCTAssertTrue(any(nothing, "ask-none").waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testWithoutAskSearchIsAsItWas() {
+        let app = launch(["-fakesAI", "off", "-tab", "search", "-search", "short comedies from the 90s I haven't seen"])
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["ask-offer"].waitForExistence(timeout: 3))
+    }
+
+    // MARK: Recap
+
+    @MainActor
+    func testRecapBesideResumeOpensTheStorySoFar() {
+        let app = launch(["-fakesAI", "own", "-open", "watchmymedia://shows/100"])
+        let recap = app.buttons["recap-button"]
+        XCTAssertTrue(recap.waitForExistence(timeout: 20), "the show was last watched weeks ago")
+        XCTAssertTrue(any(app, "recap-last-watched").exists)
+        recap.tap()
+        XCTAssertTrue(any(app, "recap-story").waitForExistence(timeout: 10))
+        XCTAssertTrue(any(app, "recap-made-by").exists)
+        app.buttons["recap-close"].tap()
+        XCTAssertTrue(any(app, "recap-story").waitForNonExistence(timeout: 5))
+        recap.tap()
+        XCTAssertTrue(any(app, "recap-story").waitForExistence(timeout: 5), "made once, shown again without a call")
+    }
+
+    @MainActor
+    func testARecapBeingMadeSaysSo() {
+        let app = launch(["-fakesAI", "own", "-fakesRecapMaking", "-open", "watchmymedia://shows/100"])
+        let recap = app.buttons["recap-button"]
+        XCTAssertTrue(recap.waitForExistence(timeout: 20))
+        recap.tap()
+        XCTAssertTrue(any(app, "recap-making").waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testARecapThatFailedSaysWhyWithTryAgain() {
+        let app = launch(["-fakesAI", "own", "-fakesAIFails", "provider", "-open", "watchmymedia://shows/100"])
+        let recap = app.buttons["recap-button"]
+        XCTAssertTrue(recap.waitForExistence(timeout: 20))
+        recap.tap()
+        XCTAssertTrue(any(app, "recap-failed").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["recap-try-again"].exists)
+    }
+
+    @MainActor
+    func testWithoutRecapTheShowPageIsAsItWas() {
+        let app = launch(["-fakesAI", "off", "-open", "watchmymedia://shows/100"])
+        XCTAssertTrue(any(app, "about-the-show").waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["recap-button"].exists)
+    }
+
+    // MARK: The player
+
+    @MainActor
+    func testAQuestionPausesAndTheAnswerHasResume() {
+        let app = launch(["-fakesAI", "own", "-open", "watchmymedia://play/9101", "-playerKeepControls"])
+        let who = app.buttons["scene-question-who"]
+        XCTAssertTrue(who.waitForExistence(timeout: 20), "the questions are along the top with the controls")
+        who.tap()
+        XCTAssertTrue(any(app, "scene-person-1").waitForExistence(timeout: 10), "who is in the scene, numbered")
+        XCTAssertTrue(any(app, "scene-made-by").exists)
+        let resume = app.buttons["scene-resume"]
+        XCTAssertTrue(resume.exists)
+        resume.tap()
+        XCTAssertTrue(any(app, "scene-answer").waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testAnAnswerThatCouldntBeMadeSaysWhyInPlace() {
+        let app = launch(["-fakesAI", "own", "-fakesAIFails", "limit", "-open", "watchmymedia://play/9101", "-playerKeepControls"])
+        let who = app.buttons["scene-question-who"]
+        XCTAssertTrue(who.waitForExistence(timeout: 20))
+        who.tap()
+        XCTAssertTrue(any(app, "scene-failed").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["scene-resume"].exists, "Resume is still there")
+    }
+
+    @MainActor
+    func testWithoutQuestionsThePlayerIsAsItWas() {
+        let app = launch(["-fakesAI", "off", "-open", "watchmymedia://play/9101", "-playerKeepControls"])
+        XCTAssertTrue(app.buttons["player-play-pause"].firstMatch.waitForExistence(timeout: 20), "the controls are up")
+        XCTAssertFalse(app.buttons["scene-question-who"].waitForExistence(timeout: 3))
+    }
+
+    // MARK: Tonight on Home
+
+    @MainActor
+    func testTonightIsARowSayingWhoPickedIt() {
+        let app = launch(["-fakesAI", "own", "-tab", "home"])
+        let madeBy = any(app, "tonight-made-by")
+        XCTAssertTrue(madeBy.waitForExistence(timeout: 20) || reveal(madeBy, in: app), "Tonight is one of Home's rows")
+    }
+
+    @MainActor
+    func testTonightsOfferGoesWithNotNow() {
+        let app = launch(["-fakesAI", "own", "-fakesTonight", "offer", "-tab", "home"])
+        let offer = any(app, "tonight-offer")
+        XCTAssertTrue(offer.waitForExistence(timeout: 20) || reveal(offer, in: app), "offered once, on Home")
+        XCTAssertTrue(app.buttons["tonight-turn-on"].exists)
+        app.buttons["tonight-not-now"].tap()
+        XCTAssertTrue(offer.waitForNonExistence(timeout: 10))
+    }
+}
+
+/// Asks `condition` every quarter second until it holds or ten seconds pass.
+@MainActor
+private func eventually(timeout: TimeInterval = 10, _ condition: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(timeout)
+    while Date() < end {
+        if condition() { return true }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+    }
+    return condition()
+}
