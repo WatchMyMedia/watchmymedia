@@ -531,6 +531,7 @@ func TestMoveKnowsEveryColumnThatNamesATitle(t *testing.T) {
 		"history_items.library_id":            "MoveLibraryHistory",
 		"library_folders.library_id":          "MoveLibraryFolder",
 		"match_overrides.library_id":          "CopyMatchOverrides",
+		"match_runs.library_id":               "stays: a Find matches run is the library's it ran on, and a proposal whose files moved is refused",
 		"media_files.library_id":              "MoveLibraryFiles, UnlinkFilesForOtherType",
 		"media_files.movie_id":                "FoldMovieFiles",
 		"media_files.extra_of":                "FoldMovieFiles",

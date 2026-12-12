@@ -157,6 +157,7 @@ export const ASKS_PASSWORD_AWAY: readonly { words: string; operations: readonly 
   { words: 'Turning admin settings away from home off', operations: ['updateSettings'] },
   { words: 'The remote upload limit', operations: ['updateSettings'] },
   { words: 'Backing up now, or downloading a backup', operations: ['createBackup', 'prepareBackupDownload', 'downloadBackup'] },
+  { words: 'Turning AI features on, and adding, replacing or removing the server’s AI key', operations: ['turnOnAI', 'saveServerAIKey', 'removeServerAIKey'] },
 ]
 
 /** The remote admin switch was refused. */

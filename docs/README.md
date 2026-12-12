@@ -19,6 +19,10 @@ pages have every setting and detail behind it.
   subtitle timing, where each is on every app, and how they work with the device's own caption
   settings
 - [Live TV and recording](live-tv.md): HDHomeRun tuners, listings, sharing tuners and recordings
+- [AI features](ai.md): turning them on with a key from Anthropic, OpenAI, Google or a model you
+  run yourself, whose key each person uses, the monthly limit, what each feature sends, and
+  Fix matches, Why a play stuttered, Ask the library, Recap, Tonight and Questions while
+  watching
 - [Plex, Radarr, Sonarr and Seerr](integrations.md): importing watch history from Plex, and
   requests and file management through Radarr, Sonarr and Seerr
 - [Watching away from home](remote-access.md): Tailscale, a reverse proxy with Caddy, and SWAG

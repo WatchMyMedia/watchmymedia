@@ -22,12 +22,13 @@ SELECT * FROM media_lists ORDER BY id;
 
 -- name: CountOwnedMediaLists :one
 -- A person's lists, against the lists' limit, which leaves watchlists out:
--- they have their own.
-SELECT COUNT(*) FROM media_lists WHERE owner_id = ? AND source_kind != 'watchlist';
+-- they have their own. A Tonight row's list isn't one they made either.
+SELECT COUNT(*) FROM media_lists WHERE owner_id = ? AND source_kind NOT IN ('watchlist', 'tonight');
 
 -- name: CountMediaLists :one
--- The server's lists, against its limit, leaving watchlists out.
-SELECT COUNT(*) FROM media_lists WHERE source_kind != 'watchlist';
+-- The server's lists, against its limit, leaving watchlists and Tonight
+-- rows out.
+SELECT COUNT(*) FROM media_lists WHERE source_kind NOT IN ('watchlist', 'tonight');
 
 -- name: UpdateMediaList :one
 UPDATE media_lists

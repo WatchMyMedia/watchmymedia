@@ -691,6 +691,7 @@ type SeasonApply struct {
 // remember, each rule is stored for the folder its files share, so files
 // added there later follow it.
 func (m *Matcher) ApplySeasons(ctx context.Context, lib db.Library, lineUps []SeasonApply, remember bool) (GroupResult, error) {
+	ctx = m.batch(ctx)
 	var res GroupResult
 	if lib.Type != library.TypeTV {
 		return res, fmt.Errorf("unsupported library type %q", lib.Type)

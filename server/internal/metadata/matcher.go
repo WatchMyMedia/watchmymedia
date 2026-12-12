@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -115,6 +116,10 @@ type Matcher struct {
 	// hints says which movie or show Radarr or Sonarr has a file's folder
 	// as; nil without them.
 	hints atomic.Pointer[Hints]
+
+	// changes keeps the record of match changes (changes.go); nil keeps
+	// none.
+	changes atomic.Pointer[ChangeLog]
 }
 
 // Hints returns the TMDB ID (or, failing that, the TVDB ID) of the movie or
@@ -373,6 +378,9 @@ func (m *Matcher) matchLibrary(ctx context.Context, lib db.Library, rematch, ann
 	if !m.Configured() {
 		return MatchFinished{}, tmdb.ErrNoAPIKey
 	}
+	// The run is one decision of the server's, a change for each show or
+	// movie it matched files to.
+	ctx = m.batch(ctx)
 	start := time.Now()
 	var files []db.MediaFile
 	var err error
@@ -517,6 +525,16 @@ func (m *Matcher) matchFile(ctx context.Context, lib db.Library, f db.MediaFile)
 	// A match a person chose for the folder comes first, then an ID written
 	// in the names or known to Radarr or Sonarr, then a search by title.
 	override := m.folderOverride(ctx, lib, f)
+	// The record of changes tells the server's own matches from a
+	// person's, and a match by what a person remembered for the folder (a
+	// show or a line-up) from the server's own search.
+	if m.changeLog() != nil {
+		ruled := override != nil
+		if !ruled && lib.Type == library.TypeTV {
+			_, ruled = m.seasonRule(ctx, lib, f, guess)
+		}
+		ctx = byServer(ctx, ruled)
+	}
 	if override == nil {
 		if h := m.hints.Load(); h != nil && guess.TMDBID == 0 && guess.TVDBID == 0 && guess.IMDBID == "" {
 			guess.TMDBID, guess.TVDBID = (*h)(lib, f.Path)
@@ -654,8 +672,18 @@ func (m *Matcher) record(ctx context.Context, fileID int64, status string, movie
 		episodeIDs = was
 	}
 	// One transaction: a failure part way must not leave a file matched with
-	// its old episodes gone and only some of the new ones linked.
+	// its old episodes gone and only some of the new ones linked. The record
+	// of changes is written in it too, with what the file was before.
+	changes := m.changeLog()
 	err = m.write(ctx, func(q *db.Queries) error {
+		var before FileMatch
+		if changes != nil {
+			b, err := fileMatch(ctx, q, fileID)
+			if err != nil {
+				return err
+			}
+			before = b
+		}
 		if err := q.SetMediaFileMatch(ctx, db.SetMediaFileMatchParams{
 			MatchStatus: status, MovieID: movieID, MatchCandidates: cand, MatchError: errMsg,
 			MatchedAt: matchedAt, MatchLocked: lockedInt, ID: fileID,
@@ -676,8 +704,18 @@ func (m *Matcher) record(ctx context.Context, fileID int64, status string, movie
 				return err
 			}
 		}
-		return recordArrivals(ctx, q, fileID, episodeIDs)
+		if err := recordArrivals(ctx, q, fileID, episodeIDs); err != nil {
+			return err
+		}
+		if changes == nil {
+			return nil
+		}
+		after := FileMatch{Status: status, Locked: locked, MovieID: movieID, EpisodeIDs: slices.Sorted(slices.Values(episodeIDs))}
+		return changes.Record(ctx, q, FileChange{FileID: fileID, Before: before, After: after, Server: serverOf(ctx)})
 	})
+	if changes != nil {
+		changes.Done(ctx, fileID, err == nil)
+	}
 	if err != nil || len(was) == 0 {
 		return err
 	}
@@ -1103,6 +1141,7 @@ func (m *Matcher) Search(ctx context.Context, libraryType, query string, year *i
 // the match so automatic runs leave it alone. For shows, season and
 // episodes default to what the file name says.
 func (m *Matcher) Apply(ctx context.Context, lib db.Library, f db.MediaFile, tmdbID int, season *int, episodes []int) error {
+	ctx = m.batch(ctx)
 	lib, _ = m.rooted(ctx, lib, []db.MediaFile{f})
 	switch lib.Type {
 	case library.TypeMovie:

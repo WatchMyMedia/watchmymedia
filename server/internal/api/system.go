@@ -250,8 +250,27 @@ type HealthOutput struct {
 // worded by the server; BrowseItem.leadRating, and Movie and Show's on
 // search results, for where one score is shown; MovieDetail.ratingVotes and
 // ShowDetail.ratingVotes, TMDB's vote count; getRatingSources for Settings,
-// and refreshMovieRatings and refreshShowRatings for admins.
-const APILevel = 43
+// and refreshMovieRatings and refreshShowRatings for admins. 44: AI
+// features, off until an admin turns them on, on a key the admin or each
+// person enters. getAI, and user.ai on getMe and getAuthStatus while they
+// are on, say which features the signed-in person has and why not; an app
+// shows a feature's entry point only when it is available there. A person's
+// own key and switches (getMyAI and the /me/ai routes) and, for admins, the
+// server's key, switches, people, limit and use (getServerAI and the
+// /settings/ai routes, getUserAI, setUserAI). For admins: the record of
+// match changes and its undo, the server's checks of matched files, the
+// evidence for a file or folder, Find matches and its proposals, and a
+// play's log lines with explainPlay. For everyone the admin allows:
+// askLibrary and filterLibrary, with listLibraryItems' filters by length,
+// cast, several genres, a range of years and filter watched; a show's recap
+// (getShowRecap, makeShowRecap, reportShowRecap); Tonight (getTonight,
+// setTonight, ScreenRow.tonight and BrowseItem.reason); and askAboutScene
+// with the frame its answer is about. Events ai.changed, match.run.changed,
+// recap.changed and tonight.changed. A feature the person can't use is
+// refused with problem type ai-unavailable; a call that failed is in the
+// reply as a failure; and an operation the server declares without doing it
+// yet answers 501 with problem type not-built.
+const APILevel = 44
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

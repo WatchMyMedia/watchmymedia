@@ -88,6 +88,8 @@ type BrowseItem struct {
 
 	FileName    string `json:"fileName,omitempty" doc:"Unmatched: the file's path in the library, or the folder for a group of files."`
 	LibraryType string `json:"libraryType,omitempty" enum:",movie,tv" doc:"Unmatched: the library's type, for the link to its Unmatched view."`
+	// Reason is from API level 44.
+	Reason string `json:"reason,omitempty" required:"false" doc:"A Tonight pick: why it was picked for the person, at most 14 words, as plain text made by AI. A wide card's words are the reason; a poster shows it when focused. Absent elsewhere."`
 }
 
 // AddedShow is what a recently added show's card stands for.
@@ -203,16 +205,24 @@ type ItemsInput struct {
 	ID     int64  `path:"id" doc:"Library ID."`
 	Sort   string `query:"sort" enum:"title,added,year,rating,released,runtime,aired" default:"title"`
 	Order  string `query:"order" enum:",asc,desc" required:"false" doc:"Ascending or descending; absent for the sort's own direction: A to Z for title, the most or newest first for the rest. \"Shortest first\" is sort=runtime&order=asc. From API level 34."`
-	Filter string `query:"filter" enum:",continuing,ended,4k,hdr,unwatched,inProgress,following" required:"false" doc:"inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34."`
+	Filter string `query:"filter" enum:",continuing,ended,4k,hdr,unwatched,inProgress,following,watched" required:"false" doc:"inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34. watched (movies the person finished, shows with every available episode finished) is from API level 44."`
 	// Filters, ContentRating and Collection are from API level 34.
-	Filters       []string `query:"filters" enum:"continuing,ended,4k,hdr,unwatched,inProgress,following" required:"false" doc:"More filters, comma separated, all of which an item must meet, with filter as one more. From API level 34."`
+	Filters       []string `query:"filters" enum:"continuing,ended,4k,hdr,unwatched,inProgress,following,watched" required:"false" doc:"More filters, comma separated, all of which an item must meet, with filter as one more. From API level 34."`
 	ContentRating []string `query:"contentRating" required:"false" doc:"Ratings to keep, comma separated, as facets.contentRatings lists them: TMDB's US certification, or unrated. From API level 34."`
 	Collection    int64    `query:"collection" required:"false" doc:"Movies: only those of this TMDB collection, as listLibraryCollections lists them. From API level 34."`
 	Genre         string   `query:"genre" required:"false"`
 	Decade        int      `query:"decade" required:"false" doc:"e.g. 1990"`
 	Q             string   `query:"q" required:"false" doc:"Title contains."`
-	Limit         int64    `query:"limit" default:"100" minimum:"1" maximum:"1000"`
-	Offset        int64    `query:"offset" default:"0" minimum:"0"`
+	// RuntimeMin, RuntimeMax, People, Genres, YearFrom and YearTo are from
+	// API level 44 (library_filters.go).
+	RuntimeMin int      `query:"runtimeMin" minimum:"0" required:"false" doc:"Only items at least this many minutes long: a movie's length, a show's usual episode. From API level 44."`
+	RuntimeMax int      `query:"runtimeMax" minimum:"0" required:"false" doc:"Only items at most this many minutes long. From API level 44."`
+	People     []int64  `query:"people" required:"false" doc:"TMDB person IDs, comma separated: only items with all of them in the billed cast. From API level 44."`
+	Genres     []string `query:"genres" required:"false" doc:"Genres, comma separated, all of which an item must have, with genre as one more. From API level 44."`
+	YearFrom   int      `query:"yearFrom" minimum:"0" required:"false" doc:"Only items released in this year or after. From API level 44."`
+	YearTo     int      `query:"yearTo" minimum:"0" required:"false" doc:"Only items released in this year or before. From API level 44."`
+	Limit      int64    `query:"limit" default:"100" minimum:"1" maximum:"1000"`
+	Offset     int64    `query:"offset" default:"0" minimum:"0"`
 }
 
 type ItemFacets struct {
@@ -303,6 +313,9 @@ func registerRows(h huma.API, deps Deps) {
 		totals := totalsOf(items, unmatched, fc.followed, monthStart(time.Now()))
 		items = append(items, unmatched...)
 		facets := facetsOf(items)
+		if items, err = filterItemsMore(ctx, deps, lib, in, items); err != nil {
+			return nil, err
+		}
 		items, genreCounts, ratingCounts := filterItemsWith(items, in, fc)
 		order, err := loadTitleOrder(ctx, deps)
 		if err != nil {

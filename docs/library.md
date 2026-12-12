@@ -143,6 +143,12 @@ and episode the first file is and see what every file becomes first. The choice 
 for the folder, so later episodes of that season match on their own. Matching is done on the
 web; the apps have no screen for it.
 
+Each library also has **Changes**, every change to what a file is matched to, with who or what
+made it and an undo, and **Check matches**, the server's own check of matched files against
+their episode's title, air date and length (a movie's date alone). With AI on, **Find matches**
+proposes matches for the Unmatched view, which an admin applies. All three are described in
+[AI features](ai.md#changes-undo-and-check-matches); Changes and Check matches work without AI.
+
 Until then, an episode whose show is found but whose season or episode TMDB doesn't list yet
 still plays: it appears on the show's page in its place, named after its file, in every app,
 with resume and watched marks like any other. It stays in the Unmatched view and is looked
@@ -207,6 +213,10 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   addresses.
 - **Downloads**: what is downloading to phones and tablets now, and every download kept, with
   Revoke (see [Offline downloads](apps.md#offline-downloads)).
+
+Each play also keeps its own lines from the server's log, cleaned of addresses, paths and
+names, for as long as Activity keeps the play; with AI on, an admin can ask why it stalled
+([A play's log](ai.md#activity-a-plays-log-and-why-a-play-stuttered)).
 
 The Activity API also reports complete server-prepared ranges and lead for HLS
 plays, even when a short ffmpeg run ends before its first progress update.

@@ -360,6 +360,7 @@ func registerAuth(h huma.API, deps Deps) {
 		out.Body.SetupRequired = need
 		if u, ok := auth.UserFrom(ctx); ok {
 			u.MaxQuality = access.From(ctx).MaxQuality()
+			u.AI = aiStatusFor(ctx, deps, u)
 			out.Body.User = &u
 			confirmed, ok := deps.Auth.Confirmation(u)
 			if ok {
@@ -601,6 +602,7 @@ func registerAuth(h huma.API, deps Deps) {
 			return nil, err
 		}
 		u.MaxQuality = access.From(ctx).MaxQuality()
+		u.AI = aiStatusFor(ctx, deps, u)
 		return &struct{ Body auth.User }{Body: u}, nil
 	})
 
@@ -729,6 +731,11 @@ func registerAuth(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, notFound(err, "user not found")
 		}
+		// The person's own AI key goes first: whoever sets a password for
+		// an account must not gain its key with it.
+		if err := forgetAIKey(ctx, deps, in.ID); err != nil {
+			return nil, err
+		}
 		removed, err := deps.Auth.ResetPassword(ctx, in.ID, in.Body.Password, in.Body.RemovePasskeys)
 		if err != nil {
 			return nil, inputError(err)
@@ -812,6 +819,9 @@ func registerAuth(h huma.API, deps Deps) {
 		if _, err := deps.Queries.GetUser(ctx, in.ID); err != nil {
 			return nil, notFound(err, "user not found")
 		}
+		if err := forgetAIKey(ctx, deps, in.ID); err != nil {
+			return nil, err
+		}
 		if err := deps.Auth.DeleteUser(ctx, in.ID); err != nil {
 			return nil, err
 		}
@@ -865,8 +875,8 @@ func exemptPath(p string) bool {
 }
 
 // mediaPath lists routes players fetch directly, where the token may ride
-// in the query string: streams, sessions, subtitles, artwork and seek
-// thumbnail sheets. Offline download routes are not among them: only their
+// in the query string: streams, sessions, subtitles, artwork, seek
+// thumbnail sheets and the frame an answer while watching is about. Offline download routes are not among them: only their
 // own offline tokens (offlineRoute) and sessions open those.
 func mediaPath(p string) bool {
 	if strings.HasPrefix(p, Prefix+"/offline/") {
@@ -874,5 +884,5 @@ func mediaPath(p string) bool {
 	}
 	return liveMediaPath(p) || strings.HasSuffix(p, "/stream") || strings.HasPrefix(p, Prefix+"/playback/") ||
 		(strings.Contains(p, "/subtitles/") && (strings.HasSuffix(p, ".vtt") || strings.HasSuffix(p, ".ass"))) ||
-		strings.HasPrefix(p, Prefix+"/images/") || strings.HasPrefix(p, art.Path) || isTrickplaySheet(p)
+		strings.HasPrefix(p, Prefix+"/images/") || strings.HasPrefix(p, art.Path) || isTrickplaySheet(p) || isSceneFrame(p)
 }

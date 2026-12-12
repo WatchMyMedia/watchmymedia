@@ -29,6 +29,111 @@ type ActivityMonthly struct {
 	PlayedMs   int64  `json:"played_ms"`
 }
 
+type AiAccess struct {
+	UserID int64  `json:"user_id"`
+	Access string `json:"access"`
+}
+
+type AiCall struct {
+	ID               int64  `json:"id"`
+	At               string `json:"at"`
+	UserID           *int64 `json:"user_id"`
+	Whose            string `json:"whose"`
+	Feature          string `json:"feature"`
+	Provider         string `json:"provider"`
+	Model            string `json:"model"`
+	InputTokens      int64  `json:"input_tokens"`
+	OutputTokens     int64  `json:"output_tokens"`
+	CacheReadTokens  int64  `json:"cache_read_tokens"`
+	CacheWriteTokens int64  `json:"cache_write_tokens"`
+	Outcome          string `json:"outcome"`
+	DurationMs       int64  `json:"duration_ms"`
+	Run              string `json:"run"`
+}
+
+type AiFeatureSwitch struct {
+	Feature string `json:"feature"`
+	Enabled int64  `json:"enabled"`
+}
+
+type AiKey struct {
+	ID         int64  `json:"id"`
+	Whose      string `json:"whose"`
+	UserID     *int64 `json:"user_id"`
+	KeyRef     string `json:"key_ref"`
+	Provider   string `json:"provider"`
+	Model      string `json:"model"`
+	ModelName  string `json:"model_name"`
+	Pictures   int64  `json:"pictures"`
+	Forms      int64  `json:"forms"`
+	Last4      string `json:"last4"`
+	Address    string `json:"address"`
+	AddedAt    string `json:"added_at"`
+	LastUsedAt string `json:"last_used_at"`
+	RefusedAt  string `json:"refused_at"`
+	Refusal    string `json:"refusal"`
+}
+
+type AiRecap struct {
+	ShowTmdbID    int64  `json:"show_tmdb_id"`
+	SeasonNumber  int64  `json:"season_number"`
+	EpisodeNumber int64  `json:"episode_number"`
+	Language      string `json:"language"`
+	Story         string `json:"story"`
+	LastTime      string `json:"last_time"`
+	Summaries     int64  `json:"summaries"`
+	MadeAt        string `json:"made_at"`
+}
+
+type AiSetting struct {
+	ID             int64  `json:"id"`
+	Enabled        int64  `json:"enabled"`
+	TurnedOnAt     string `json:"turned_on_at"`
+	OwnKeys        int64  `json:"own_keys"`
+	MonthlyTokens  int64  `json:"monthly_tokens"`
+	SharePercent   int64  `json:"share_percent"`
+	LimitReachedAt string `json:"limit_reached_at"`
+}
+
+type AiTonight struct {
+	UserID    int64   `json:"user_id"`
+	Answered  int64   `json:"answered"`
+	ListID    *int64  `json:"list_id"`
+	Day       string  `json:"day"`
+	Evening   int64   `json:"evening"`
+	PickedAt  *string `json:"picked_at"`
+	Shortlist int64   `json:"shortlist"`
+	Finished  int64   `json:"finished"`
+	TriedDay  string  `json:"tried_day"`
+	Failure   *string `json:"failure"`
+}
+
+type AiTonightAsk struct {
+	UserID     int64  `json:"user_id"`
+	Rank       int64  `json:"rank"`
+	MediaType  string `json:"media_type"`
+	TmdbID     int64  `json:"tmdb_id"`
+	Title      string `json:"title"`
+	Year       int64  `json:"year"`
+	Overview   string `json:"overview"`
+	PosterPath string `json:"poster_path"`
+	Reason     string `json:"reason"`
+}
+
+type AiTonightPick struct {
+	UserID    int64  `json:"user_id"`
+	Rank      int64  `json:"rank"`
+	MediaType string `json:"media_type"`
+	TmdbID    int64  `json:"tmdb_id"`
+	Reason    string `json:"reason"`
+}
+
+type AiUserSwitch struct {
+	UserID  int64  `json:"user_id"`
+	Feature string `json:"feature"`
+	Enabled int64  `json:"enabled"`
+}
+
 type AudioFingerprint struct {
 	MediaFileID int64  `json:"media_file_id"`
 	Region      string `json:"region"`
@@ -333,11 +438,82 @@ type LiveTvSource struct {
 	LastError   string `json:"last_error"`
 }
 
+type MatchChange struct {
+	ID       int64   `json:"id"`
+	At       string  `json:"at"`
+	ByKind   string  `json:"by_kind"`
+	UserID   *int64  `json:"user_id"`
+	UserName string  `json:"user_name"`
+	Whose    string  `json:"whose"`
+	RunID    *int64  `json:"run_id"`
+	Batch    string  `json:"batch"`
+	GroupKey string  `json:"group_key"`
+	Undoes   *int64  `json:"undoes"`
+	UndoneAt *string `json:"undone_at"`
+	UndoneBy *string `json:"undone_by"`
+}
+
+type MatchChangeFile struct {
+	ChangeID    int64  `json:"change_id"`
+	MediaFileID int64  `json:"media_file_id"`
+	BeforeJson  string `json:"before_json"`
+	AfterJson   string `json:"after_json"`
+}
+
+type MatchChangeMark struct {
+	ChangeID    int64  `json:"change_id"`
+	MediaFileID int64  `json:"media_file_id"`
+	UserID      int64  `json:"user_id"`
+	ItemType    string `json:"item_type"`
+	FromItem    int64  `json:"from_item"`
+	ToItem      int64  `json:"to_item"`
+}
+
+type MatchCheck struct {
+	MediaFileID int64   `json:"media_file_id"`
+	Failures    string  `json:"failures"`
+	CheckedAt   string  `json:"checked_at"`
+	AcceptedAt  *string `json:"accepted_at"`
+}
+
 type MatchOverride struct {
 	LibraryID int64  `json:"library_id"`
 	Folder    string `json:"folder"`
 	TmdbID    int64  `json:"tmdb_id"`
 	CreatedAt string `json:"created_at"`
+}
+
+type MatchProposal struct {
+	ID       int64  `json:"id"`
+	RunID    int64  `json:"run_id"`
+	Position int64  `json:"position"`
+	Verdict  string `json:"verdict"`
+	State    string `json:"state"`
+	Body     string `json:"body"`
+	ChangeID *int64 `json:"change_id"`
+}
+
+type MatchRun struct {
+	ID           int64    `json:"id"`
+	LibraryID    int64    `json:"library_id"`
+	Scope        string   `json:"scope"`
+	State        string   `json:"state"`
+	StartedAt    string   `json:"started_at"`
+	FinishedAt   *string  `json:"finished_at"`
+	UserID       *int64   `json:"user_id"`
+	UserName     string   `json:"user_name"`
+	KeyJson      *string  `json:"key_json"`
+	Files        int64    `json:"files"`
+	GroupCount   int64    `json:"group_count"`
+	GroupsDone   int64    `json:"groups_done"`
+	CurrentGroup *string  `json:"current_group"`
+	Tokens       int64    `json:"tokens"`
+	CostUsd      *float64 `json:"cost_usd"`
+	Failure      *string  `json:"failure"`
+	Discarded    int64    `json:"discarded"`
+	AppliedAt    *string  `json:"applied_at"`
+	AppliedBy    *string  `json:"applied_by"`
+	UndoneAt     *string  `json:"undone_at"`
 }
 
 type MediaFile struct {
@@ -573,6 +749,29 @@ type Play struct {
 	GroupPlayedMs   int64   `json:"group_played_ms"`
 	GroupCount      int64   `json:"group_count"`
 	Auto            string  `json:"auto"`
+}
+
+type PlayExplanation struct {
+	PlayID int64  `json:"play_id"`
+	Body   string `json:"body"`
+	MadeAt string `json:"made_at"`
+}
+
+type PlayLogLine struct {
+	Play  string  `json:"play"`
+	N     int64   `json:"n"`
+	At    string  `json:"at"`
+	Level int64   `json:"level"`
+	Area  string  `json:"area"`
+	Line  string  `json:"line"`
+	Data  *string `json:"data"`
+}
+
+type PlayLogPlay struct {
+	Play      string `json:"play"`
+	StartedAt string `json:"started_at"`
+	NextN     int64  `json:"next_n"`
+	Kept      int64  `json:"kept"`
 }
 
 type PlexConnection struct {

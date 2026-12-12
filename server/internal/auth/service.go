@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"watchmymedia/server/internal/ai"
 	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/netguard"
@@ -129,6 +130,9 @@ type User struct {
 	// MaxQuality is filled in where apps read it (getMe, the auth status),
 	// so the quality menu stops where the server would cap a play anyway.
 	MaxQuality string `json:"maxQuality,omitempty" required:"false" doc:"The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any."`
+	// AI is filled in where apps read it (getMe, the auth status) while AI
+	// features are on for the server.
+	AI *ai.Status `json:"ai,omitempty" required:"false" doc:"Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then."`
 }
 
 type Service struct {

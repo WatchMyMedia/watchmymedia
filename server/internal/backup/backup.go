@@ -3,7 +3,9 @@
 // downloaded from online providers (each cost a download from the day's
 // quota). Artwork and converted subtitles are left out since they can be
 // made again, and so are the Plex connection's grants
-// (plexsync.CredentialsDir): a restored server connects Plex again. Nor do
+// (plexsync.CredentialsDir): a restored server connects Plex again. The AI
+// keys (keystore.Dir), the server's and each person's own, are left out
+// too: after a restore each is added again by whoever it belongs to. Nor do
 // archives keep signed-in sessions or the media token key: after a restore
 // everyone signs in again.
 package backup
@@ -113,6 +115,10 @@ func Write(ctx context.Context, conn *sql.DB, dataDir, configFile string, w io.W
 //   - The Plex grants stay out of the archive, so the copy must not refer to
 //     them or have sync on: restoring it leaves the connection waiting for a
 //     new sign-in.
+//   - The AI keys stay out of the archive too, so the copy keeps no record
+//     of them: not where a person's key is from, its model or its last four
+//     characters. The switches, each person's access, the limit and the
+//     counts stay.
 //   - Signed-in sessions and the media token key. Media, cast and offline
 //     tokens are signed with the key over the SHA-256 of a session's token,
 //     which is exactly what sessions.token_hash holds, so an archive with
@@ -123,6 +129,7 @@ func Write(ctx context.Context, conn *sql.DB, dataDir, configFile string, w io.W
 //     hashes stay so they can.
 var scrubbed = []string{
 	`UPDATE plex_connections SET credential_ref = NULL, sync_enabled = 0, problem = 'restored_from_backup'`,
+	`DELETE FROM ai_keys`,
 	`DELETE FROM sessions`,
 	`DELETE FROM settings WHERE key = '` + settings.KeyMediaTokenKey + `'`,
 }

@@ -37,7 +37,7 @@ type sessionsChanged struct{}
 // adminEvents reach admins only, whoever they are published to: scan and
 // match progress name the file being read, and a file's path names its
 // title, which a person with limits may not be able to see.
-var adminEvents = map[string]bool{"scan.progress": true, "match.progress": true}
+var adminEvents = map[string]bool{"scan.progress": true, "match.progress": true, MatchRunChangedEvent: true}
 
 func publishSessionsChanged(deps Deps, userID int64) {
 	if deps.Bus != nil {
@@ -101,6 +101,15 @@ func registerEvents(h huma.API, deps Deps) {
 		// A fetch stored new review scores: pages and cards' leads may
 		// differ (API level 43).
 		RatingsChangedEvent: RatingsChanged{},
+		// AI features (API level 44). What a person has of them changed:
+		// to everyone, or to one person's own devices. A Find matches run
+		// moved on: to admins. A show's recap is ready or failed: to the
+		// people waiting for it. A person's Tonight row has new picks or
+		// was turned on or off: to their own devices.
+		AIChangedEvent:       AIChanged{},
+		MatchRunChangedEvent: MatchRunChanged{},
+		RecapChangedEvent:    RecapChanged{},
+		TonightChangedEvent:  TonightChanged{},
 	}, func(ctx context.Context, _ *struct{}, send sse.Sender) {
 		if deps.Bus == nil {
 			return

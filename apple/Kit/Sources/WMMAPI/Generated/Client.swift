@@ -2576,6 +2576,48 @@ public struct Client: APIProtocol {
                     in: &request,
                     style: .form,
                     explode: false,
+                    name: "runtimeMin",
+                    value: input.query.runtimeMin
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: false,
+                    name: "runtimeMax",
+                    value: input.query.runtimeMax
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: false,
+                    name: "people",
+                    value: input.query.people
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: false,
+                    name: "genres",
+                    value: input.query.genres
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: false,
+                    name: "yearFrom",
+                    value: input.query.yearFrom
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: false,
+                    name: "yearTo",
+                    value: input.query.yearTo
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: false,
                     name: "limit",
                     value: input.query.limit
                 )

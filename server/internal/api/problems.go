@@ -59,6 +59,11 @@ const (
 	// signInCheckOverQuotaType: 503, Google's free checks for the month
 	// are used up.
 	signInCheckOverQuotaType = problemBase + "sign-in-check-over-quota"
+
+	// aiUnavailableType: 403, the AI feature asked for isn't available to
+	// this person (AI off, the feature off, no access, no key, a model
+	// that can't do it): read getAI again and leave its entry point out.
+	aiUnavailableType = problemBase + "ai-unavailable"
 )
 
 // problem is a refusal with status, problem type typ and detail, as huma's
