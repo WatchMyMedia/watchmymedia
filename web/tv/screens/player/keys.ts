@@ -20,17 +20,22 @@ export function overlayOf(state: Pick<FilePlaybackState, 'adminStop' | 'phase' |
   return 'none'
 }
 
-/** Where focus is while nothing is over the video: nowhere (the controls hidden), Skip, the scrubber or a button. */
-export type Area = 'root' | 'skip' | 'scrubber' | 'buttons'
+/** Where focus is while nothing is over the video: nowhere (the controls hidden), Skip, the scrubber, a button, or a question about the scene. */
+export type Area = 'root' | 'skip' | 'scrubber' | 'buttons' | 'questions'
 
 export const SKIP_ID = 'skip'
 export const SCRUBBER_ID = 'scrubber'
 export const PLAY_PAUSE_ID = 'playPause'
+/** The questions about the scene at the top (API level 44): `scene/who`, `scene/happened`, `scene/missed`. */
+export const QUESTION_PREFIX = 'scene/'
+/** A question's focus id at the top of the player. */
+export const questionId = (question: string) => `${QUESTION_PREFIX}${question}`
 
 export function areaOf(focusId: string | undefined): Area {
   if (!focusId) return 'root'
   if (focusId === SKIP_ID) return 'skip'
   if (focusId === SCRUBBER_ID) return 'scrubber'
+  if (focusId.startsWith(QUESTION_PREFIX)) return 'questions'
   return 'buttons'
 }
 
@@ -40,8 +45,10 @@ export type KeyAction =
   /** Kept, so it neither moves focus nor clicks. */
   | { kind: 'swallow' }
   | { kind: 'show' }
-  /** From the bar, ▼ goes to Play/Pause. */
+  /** From the bar, ▼ goes to Play/Pause; from the questions, back to the control ▲ left. */
   | { kind: 'toControls' }
+  /** From the controls, ▲ goes up to the questions about the scene. */
+  | { kind: 'toQuestions' }
   | { kind: 'seek'; direction: 1 | -1 }
   | { kind: 'toggle' }
   | { kind: 'play' }
@@ -51,7 +58,11 @@ export type KeyAction =
   | { kind: 'keepWatching' }
   | { kind: 'leave' }
 
-export type KeyContext = { overlay: Overlay; controls: boolean; area: Area; hasNext: boolean; hasPrevious: boolean }
+export type KeyContext = {
+  overlay: Overlay; controls: boolean; area: Area; hasNext: boolean; hasPrevious: boolean
+  /** The questions about the scene are drawn above the controls. */
+  questions?: boolean
+}
 
 const PASS: KeyAction = { kind: 'pass' }
 const SWALLOW: KeyAction = { kind: 'swallow' }
@@ -62,7 +73,9 @@ const seek = (forward: boolean): KeyAction => ({ kind: 'seek', direction: forwar
  * the button row, where they move along it; OK plays or pauses unless a
  * control has focus; with the controls hidden ▲ ▼ only bring them back, and
  * with them showing ▲ ▼ stop in the button row (▼ from the bar goes to
- * Play/Pause), so nothing but the row is a stop. An
+ * Play/Pause), so nothing but the row is a stop. Where the questions about
+ * the scene are drawn, ▲ from the bar or the buttons goes up to them, ◀ ▶
+ * move along them and ▼ comes back down. An
  * overlay keeps the arrows and OK for its own buttons; Play/Pause still
  * works under the card and a panel, ⏪ ⏩ under the card.
  */
@@ -75,16 +88,18 @@ export function routeKey(action: Action, c: KeyContext): KeyAction {
   }
   switch (action) {
     case 'left': case 'right':
-      if (overlay !== 'none' || (c.controls && c.area === 'buttons')) return PASS
+      if (overlay !== 'none' || (c.controls && (c.area === 'buttons' || c.area === 'questions'))) return PASS
       return seek(action === 'right')
     case 'up': case 'down':
       if (overlay !== 'none') return PASS
       if (!c.controls) return { kind: 'show' }
+      if (c.area === 'questions') return action === 'down' ? { kind: 'toControls' } : SWALLOW
+      if (action === 'up' && c.questions && (c.area === 'buttons' || c.area === 'scrubber')) return { kind: 'toQuestions' }
       if (c.area === 'buttons') return SWALLOW
       if (c.area === 'scrubber') return action === 'down' ? { kind: 'toControls' } : SWALLOW
       return PASS
     case 'ok':
-      return overlay !== 'none' || c.area === 'skip' || c.area === 'buttons' ? PASS : { kind: 'toggle' }
+      return overlay !== 'none' || c.area === 'skip' || c.area === 'buttons' || c.area === 'questions' ? PASS : { kind: 'toggle' }
     case 'hold':
       return PASS
     case 'playPause': return { kind: 'toggle' }

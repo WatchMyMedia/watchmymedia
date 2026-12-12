@@ -27,6 +27,12 @@ describe('limits saved for this person (library.changed with no library)', () =>
   })
 })
 
+describe('the AI features changed (ai.changed)', () => {
+  it('reads auth/me again, which says which AI features the person has; the shared table refetches the AI replies', () => {
+    expect(invalidated('ai.changed', {})).toEqual([[...ME_KEY]])
+  })
+})
+
 describe('who is signed in (auth/me)', () => {
   function source(apiLevel: number, maxQuality?: string) {
     const asked: string[] = []

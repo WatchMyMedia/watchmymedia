@@ -71,6 +71,9 @@ button { border: 0; background: none; padding: 0; text-align: inherit; cursor: p
 .tv-btn--glass { background: var(--quiet-glass); }
 .tv-btn--danger { background: var(--danger); border-color: var(--danger-line); color: #fff; }
 .tv-btn--busy { cursor: default; }
+/* A button that stands out without being the main one (Recap after two weeks away): a gold ring inside the pill. */
+.tv-btn--out { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.tv-btn--out svg { color: var(--accent); }
 .tv-btn--icon { position: relative; width: var(--button-h); padding: 0; }
 .tv-btn:focus { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); transform: scale(var(--grow-button)); box-shadow: var(--focus-shadow); }
 .tv-btn.tv-pressed { transform: scale(1); }

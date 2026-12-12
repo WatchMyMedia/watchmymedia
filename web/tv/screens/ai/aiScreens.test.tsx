@@ -1,0 +1,240 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { askQuery, myAIQuery, sceneQuery, type AIStatus, type SceneAnswer, type SceneAsk } from '../../../src/api/ai'
+import { ApiError } from '../../../src/api/client'
+import { askAnswer, myAI, NOW, recap, sceneAnswer, status, tonightRow } from '../../../src/lib/ai/standIns'
+import { ME_KEY } from '../../session/viewer'
+import { AskResults } from '../search/AskResults'
+import { AIPane } from '../settings/AIPane'
+import { row } from '../browse/testData'
+import { RecapPanel } from './RecapPanel'
+import { ScenePanel, SceneRow } from './Scene'
+import { TonightOfferRow, TonightOfferWords } from './TonightOffer'
+import type { RecapState } from './useRecap'
+
+// The AI features' TV screens in each state, drawn from the stand-in
+// replies put in the cache first. Nothing is fetched and nothing is sent.
+// The parts that need a TV (focus, keys, the media token, the side panel's
+// portal) are stood in for; the words, the order and what has focus first
+// are the screens' own.
+
+const fake = vi.hoisted(() => ({
+  session: { server: { id: 'srv-1', name: 'Lantern House', apiLevel: 44 }, isAdmin: false, api: {}, media: {} },
+}))
+
+vi.mock('../../app/hooks', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../app/hooks')>()
+  const focus = { focusFirst: () => false, focusId: () => false, focus: () => {}, find: () => null }
+  return {
+    ...real,
+    useSession: () => fake.session,
+    useKeys: () => {},
+    useBack: () => {},
+    useHold: () => {},
+    useFocus: () => focus,
+    useGroupMemory: () => undefined,
+    useMediaUrls: () => ({ mediaUrl: (p?: string | null) => (p ? `https://media.test${p}?access_token=m` : undefined), imageUrl: (p?: string | null) => (p ? `https://media.test/img${p}` : undefined) }),
+  }
+})
+vi.mock('../../ui/Overlays', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../ui/Overlays')>()),
+  SidePanel: ({ title, children, className }: { title: string; children: ReactNode; className?: string }) => <aside aria-label={title} className={className}><h2>{title}</h2>{children}</aside>,
+}))
+vi.mock('../live/clock', () => ({ useNow: () => Date.UTC(2026, 11, 11, 20) }))
+
+let qc: QueryClient
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  fake.session.isAdmin = false
+  fake.session.server.apiLevel = 44
+})
+
+const person = (ai?: AIStatus) => qc.setQueryData(ME_KEY, { id: 2, name: 'Sam', isAdmin: false, ...(ai ? { ai } : {}) } as never)
+
+function draw(node: ReactNode) {
+  const html = renderToStaticMarkup(<QueryClientProvider client={qc}>{node}</QueryClientProvider>)
+  const words = html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
+  return { html, words }
+}
+
+/** The focus ids drawn, in order, and the one marked to take focus first. */
+const focusIds = (html: string) => [...html.matchAll(/data-focus="([^"]+)"/g)].map((m) => m[1])
+const firstFocus = (html: string) => /data-focus="([^"]+)"[^>]*data-autofocus="true"/.exec(html)?.[1]
+
+const unavailable = () => new ApiError(new Response(null, { status: 403 }), { type: 'https://watchmy.media/problems/ai-unavailable', detail: 'Off for you.' })
+const failedWith = (options: { queryKey: readonly unknown[] }, error: Error) =>
+  qc.getQueryCache().build(qc, options as never).setState({ status: 'error', error, fetchStatus: 'idle', data: undefined })
+
+describe('Settings › AI', () => {
+  it('draws nothing while the server’s AI is off, or below API level 44', () => {
+    person(status('off'))
+    expect(draw(<AIPane first={false}/>).html).toBe('')
+    person(status('server'))
+    fake.session.server.apiLevel = 43
+    expect(draw(<AIPane first={false}/>).html).toBe('')
+  })
+
+  it('on the server’s key: whose key, the switches nearest the picture first, the share used, and where to add a key', () => {
+    person(status('server'))
+    qc.setQueryData(myAIQuery.queryKey, myAI('server'))
+    const { html, words } = draw(<AIPane first/>)
+    expect(words).toMatch(/^On for you, using this server’s Anthropic key\./)
+    expect(focusIds(html)).toEqual(['pane/ai/switch/scene', 'pane/ai/switch/recap', 'pane/ai/switch/ask', 'pane/ai/switch/tonight'])
+    expect(firstFocus(html)).toBe('pane/ai/switch/scene')
+    expect(words).toContain('38% of your share used')
+    expect(words).toContain('Add a key of your own on the web or your phone')
+    // A key is never typed on a TV: there is no field and no button for one.
+    expect(html).not.toMatch(/<input|Add your key/)
+  })
+
+  it('with a refused key, says so first; kept out, says why and draws no switch', () => {
+    person(status('failing'))
+    qc.setQueryData(myAIQuery.queryKey, myAI('failing'))
+    const failing = draw(<AIPane first={false}/>)
+    expect(failing.html).toContain('role="alert"')
+    expect(failing.words).toContain('Anthropic refused your key')
+    expect(failing.words).toContain('Refused')
+    person(status('noaccess'))
+    qc.setQueryData(myAIQuery.queryKey, myAI('noaccess'))
+    const kept = draw(<AIPane first={false}/>)
+    expect(kept.words).toContain('Robin has turned AI features off for your account')
+    expect(focusIds(kept.html)).toEqual([])
+  })
+})
+
+describe('Ask in Search', () => {
+  const QUESTION = 'a funny movie under two hours that nobody here has seen'
+  const ask = (node?: Partial<Parameters<typeof AskResults>[0]>) =>
+    draw(<AskResults question={QUESTION} onEdited={() => {}} onOpen={() => {}} onRequest={() => {}} onSearchTitles={() => {}} {...node}/>)
+
+  it('while it reads the question, says so', () => {
+    expect(ask().words).toContain('Reading your question…')
+  })
+
+  it('shows the filters it read, each one to take off, the line that AI made them, and the titles', () => {
+    qc.setQueryData(askQuery(QUESTION).queryKey, askAnswer('results'))
+    const { html, words } = ask()
+    expect(words).toContain('Read as')
+    expect(focusIds(html).filter((id) => id.startsWith('search/ask/chip/'))).toEqual(['search/ask/chip/kind', 'search/ask/chip/genres', 'search/ask/chip/length'])
+    expect(words).toContain('AI turned your words into these filters.')
+    expect(words).toContain('The Lighthouse Keeper’s Cat')
+  })
+
+  it('when nothing fits, offers to widen it; when it couldn’t be read, offers to ask again', () => {
+    qc.setQueryData(askQuery(QUESTION).queryKey, askAnswer('none'))
+    expect(focusIds(ask().html)).toContain('search/ask/widen/length')
+    qc.setQueryData(askQuery(QUESTION).queryKey, askAnswer('unclear'))
+    expect(focusIds(ask().html)).toContain('search/ask/again')
+  })
+
+  it('draws a refusal in place, with no server words, and says when Ask went away', () => {
+    failedWith(askQuery(QUESTION), unavailable())
+    const { words } = ask()
+    expect(words).toContain('Couldn’t turn that into a search')
+    expect(words).toContain('Ask the library isn’t on for you any more. Nothing was sent.')
+    expect(words).not.toContain('Off for you.')
+  })
+})
+
+describe('Recap on a show’s page', () => {
+  const state = (over: Partial<RecapState>): RecapState => ({ offered: true, recap: recap('ready'), open: true, making: false, error: undefined, show: () => {}, close: () => {}, retry: () => {}, ...over })
+
+  it('ready: the story up to the place, last time, the made-by line, and Resume focused', () => {
+    const { html, words } = draw(<RecapPanel recap={state({})} resume="Resume S3 E7" onResume={() => {}}/>)
+    expect(words).toContain('The story so far')
+    expect(words).toContain('Up to Season 3, Episode 6')
+    expect(words).toContain('Last time · Slack Water')
+    expect(words).toContain('Nothing after your place was sent. It could still be wrong.')
+    expect(firstFocus(html)).toBe('recap/resume')
+  })
+
+  it('while it is made, says from what; when it failed, says why with Try again focused', () => {
+    expect(draw(<RecapPanel recap={state({ recap: recap('making'), making: true })} resume="Resume S3 E7" onResume={() => {}}/>).html).toContain('tv-spinner')
+    const failed = draw(<RecapPanel recap={state({ recap: recap('failed') })} resume="Resume S3 E7" onResume={() => {}}/>)
+    expect(failed.words).toContain('Anthropic')
+    expect(firstFocus(failed.html)).toBe('recap/again')
+    const gone = draw(<RecapPanel recap={state({ error: unavailable() })} resume="Resume S3 E7" onResume={() => {}}/>)
+    expect(gone.words).toContain('Recap isn’t on for you any more. Nothing was sent.')
+    expect(focusIds(gone.html)).not.toContain('recap/again')
+  })
+})
+
+describe('Tonight’s offer on Home', () => {
+  it('says what it does and sends, with Turn on Tonight and Not now', () => {
+    person(status('server'))
+    const offer = row({ id: 'tonight', style: 'offer', title: 'Tonight', items: undefined, tonight: tonightRow('offer') })
+    const words = draw(<TonightOfferWords row={offer}/>).words
+    expect(words).toContain('Tonight · not turned on')
+    expect(words).toContain('150')
+    const { html } = draw(<TonightOfferRow row={offer}/>)
+    expect(focusIds(html)).toEqual(['row/tonight/on', 'row/tonight/off'])
+    expect(draw(<TonightOfferRow row={offer}/>).words).toContain('Turn on Tonight Not now')
+  })
+})
+
+describe('questions while watching', () => {
+  const asked = (over: Partial<SceneAsk> = {}): SceneAsk => ({ question: 'who', positionMs: 1_420_000, n: 0, ...over })
+  const panel = (ask: SceneAsk, answer?: SceneAnswer) => {
+    person(status('server'))
+    if (answer) qc.setQueryData(sceneQuery(12, ask, {}).queryKey, answer)
+    return draw(<ScenePanel fileId={12} ask={ask} episodeId={306} onAsk={() => {}} onAgain={() => {}} onResume={() => {}} onClose={() => {}} onKey={() => false}/>)
+  }
+
+  it('offers the three questions at the top, the first with the spark, and says the keys only while one has focus', () => {
+    const row = draw(<SceneRow focused={false} onAsk={() => {}}/>)
+    expect(focusIds(row.html)).toEqual(['scene/who', 'scene/happened', 'scene/missed'])
+    expect(row.words).toBe('Who is in this scene? What just happened? What have I missed?')
+    expect(row.html.match(/<svg/g)).toHaveLength(1)
+    expect(draw(<SceneRow focused onAsk={() => {}}/>).words).toContain('Ask. The picture pauses while you read. Back to the controls')
+  })
+
+  it('while it asks: the frame to come, what it reads, and Resume focused', () => {
+    const { html, words } = panel(asked())
+    expect(words).toContain('Looking at this frame, the subtitles up to 23:40 and the cast. Paused while you wait.')
+    expect(html).toContain('class="ai-frame"')
+    expect(firstFocus(html)).toBe('answer/resume')
+  })
+
+  it('who: the frame with the numbers, each person by character and actor, the made-by line, Resume and the next question', () => {
+    const { html, words } = panel(asked(), sceneAnswer('answer'))
+    expect(html).toContain('src="https://media.test/api/files/12/frames/1420000.jpg?access_token=m"')
+    expect(words).toContain('Maren Voss · Ines Calder')
+    expect(words).toContain('The woman in the yellow oilskin at the chart table. Tobias called her by name a moment ago. The harbour pilot.')
+    expect(words).toContain('Made by AI from this frame, the subtitles up to 23:40, 6 earlier episodes’ summaries and the cast list. Nothing after this moment was sent. It can be wrong.')
+    expect(focusIds(html)).toEqual(['answer/resume', 'answer/happened'])
+    expect(firstFocus(html)).toBe('answer/resume')
+  })
+
+  it('unsure: its first sentence in bold, why it had less to go on, and the cast', () => {
+    const { html, words } = panel(asked(), sceneAnswer('unsure'))
+    expect(html).toContain('<b>Two people are in the shot, and I can’t tell you which characters they are.</b>')
+    expect(words).toContain('Less to go on for this file')
+    expect(words).toContain('In this episode Ines Calder as Maren Voss · Okon Bassey as Tobias Voss')
+  })
+
+  it('at the limit: until when, and the own-key line with no button for a key', () => {
+    const { html, words } = panel(asked(), sceneAnswer('failed', { failure: { reason: 'limit', whose: 'server', until: '2027-01-01T00:00:00Z' } }))
+    expect(words).toContain('Answers are paused until')
+    expect(words).toContain('Add one in Settings › You › AI, on the web or your phone.')
+    expect(focusIds(html)).toEqual(['answer/resume'])
+  })
+
+  it('failed: the server’s whole sentences, the place kept, and Ask again', () => {
+    const { html, words } = panel(asked(), sceneAnswer('failed', { failure: { reason: 'provider', providerName: 'Anthropic', detail: 'Anthropic is busy. Try again in a minute.' } }))
+    expect(words).toContain('Couldn’t get an answer')
+    expect(words).toContain('Anthropic is busy. Try again in a minute. Your place is kept at 23:40.')
+    expect(focusIds(html)).toEqual(['answer/resume', 'answer/again'])
+  })
+
+  it('taken away: says so, asks nothing again, and keeps Resume', () => {
+    person(status('server'))
+    failedWith(sceneQuery(12, asked(), {}), unavailable())
+    const { html, words } = draw(<ScenePanel fileId={12} ask={asked()} onAsk={() => {}} onAgain={() => {}} onResume={() => {}} onClose={() => {}} onKey={() => false}/>)
+    expect(words).toContain('Questions while watching aren’t on for you any more. Nothing was sent.')
+    expect(focusIds(html)).toEqual(['answer/resume'])
+  })
+})

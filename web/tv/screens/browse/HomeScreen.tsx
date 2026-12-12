@@ -1,3 +1,5 @@
+import { TonightOfferRow, TonightOfferWords } from '../ai/TonightOffer'
+import { useFeature } from '../ai/useAI'
 import { FactText } from '../../ui/Marks'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
@@ -82,7 +84,7 @@ function Words({ panel, keys }: { panel: CardPanel; keys?: KeysLine }) {
   if (panel.facts.length) parts.push(<span key="f" className="home-facts__text">{panel.facts.join(' · ')}</span>)
   if (panel.score) parts.push(<FactText key="r" fact={panel.score}/>)
   return <section className="home-words" aria-live="polite">
-    <p className="tv-kicker home-words__kicker">{panel.live && <span className="home-words__dot" aria-hidden="true"/>}{panel.kicker}</p>
+    <p className={`tv-kicker home-words__kicker${panel.ai ? ' home-words__kicker--ai' : ''}`}>{panel.live && <span className="home-words__dot" aria-hidden="true"/>}{panel.ai && <Icon name="ai"/>}{panel.kicker}</p>
     <h1 className={`home-words__title${long ? ' home-words__title--long' : ''}`}>{panel.title}</h1>
     {parts.length > 0 && <p className="home-facts">{parts.flatMap((p, i) => (i ? [<span key={`s${i}`} className="home-facts__sep">·</span>, p] : [p]))}</p>}
     {panel.overview && <p className={`home-words__about${long ? ' home-words__about--one' : ''}`}>{panel.overview}</p>}
@@ -187,7 +189,9 @@ function HomeRows({ home, rows, base, onShown }: { home: HomeData; rows: readonl
   const focus = useFocus()
   const root = useRef<HTMLDivElement>(null)
   const live = base.channels.length > 0
-  const items = useMemo(() => homeItems(rows, live), [rows, live])
+  // Tonight's offer (API level 44) shows only while the server says Tonight is the person's.
+  const tonight = useFeature('tonight')
+  const items = useMemo(() => homeItems(rows, live, tonight), [rows, live, tonight])
   const tops = useMemo(() => trackTops(items), [items])
   // The rows drawn, for each one's place ("Row 2 of 7") that a screen reader hears.
   const drawnRows = useMemo(() => items.flatMap((i) => (i.kind === 'row' ? [i.row] : [])), [items])
@@ -295,15 +299,17 @@ function HomeRows({ home, rows, base, onShown }: { home: HomeData; rows: readonl
   // The same buttons while focus moves along the row, so the focused row isn't drawn again for them.
   const moves = useMemo(() => platform.pointer && item.kind === 'row' && <span className="home-moves">
     <MoveButton label={index === 0 ? 'This is the first row' : 'The row above'} icon="chev-up" off={index === 0} onPress={() => goTo(index - 1)}/>
-    <MoveButton label={next?.kind === 'row' ? `The row below: ${headingLine(next.row, listings)}` : 'The end of Home'} icon="chev-down" onPress={() => goTo(index + 1)}/>
+    <MoveButton label={next && next.kind !== 'end' ? `The row below: ${headingLine(next.row, listings)}` : 'The end of Home'} icon="chev-down" onPress={() => goTo(index + 1)}/>
   </span>, [item.kind, index, next, listings, goTo])
   return <div className="home" ref={root} data-wheel-rows onFocus={onFocus}>
     {item.kind === 'row' && <RowWords row={item.row} base={base} at={card?.key === item.key ? card.at : undefined}/>}
+    {item.kind === 'tonight' && <TonightOfferWords row={item.row}/>}
     <div className={`home__track${jump ? ' home__track--jump' : ''}`} style={{ transform: `translateY(${rem(trackShift(items, tops, index))})` }}>
       {drawnItems(items.length, index).map((i) => {
         const it: HomeItem = items[i]
         return <div key={it.key} className={`home-item${i < index ? ' home-item--gone' : ''}${i > index ? ' home-item--slice' : ''}`} data-home-item={i} inert={i !== index} style={{ top: rem(tops[i]) }}>
           {it.kind === 'row' ? <HomeRow row={it.row} place={rowPlace(drawnRows, it.row)} base={base} end={i === index ? moves : undefined}/>
+            : it.kind === 'tonight' ? <TonightOfferRow row={it.row}/>
             : i === index ? <EndPage home={home} onTop={() => goTo(0, true)}/> : <EndLine/>}
         </div>
       })}

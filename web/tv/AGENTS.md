@@ -57,7 +57,10 @@ checks and tests see Samsung's.
   missing is added to `../src/api/` for both apps.
 - **No server text on screen.** `ApiError.message` carries the server's
   `detail`, which can name paths or tokens. Words come from
-  `ui/problemWords.ts` (by kind and status) or the screen's own copy.
+  `ui/problemWords.ts` (by kind and status) or the screen's own copy. The
+  one exception is an AI reply's `failure.detail`, which the server writes
+  as whole sentences for a page to show and which never holds a key: it
+  goes through the web's `failureCause` (AI features, below).
 - **Never log or show** session tokens, pairing secrets, media tokens, full
   media URLs or certificates. Only a media token ever goes in an address, and
   only for the server's media routes on the signed-in server (`session/media.ts`).
@@ -504,6 +507,69 @@ can't load behind the old one as on the web.
 The Last channel is kept on the TV per server and person
 (`screens/live/lastChannel.ts`), and only a channel that played counts. The player route takes a `PlayRequest`; `nav.play(...)`
 opens it.
+
+### AI features
+
+From API level 44 (`from44` in `session/features.ts`), while an admin has
+turned AI on. `useAIStatus()` (`screens/ai/useAI.ts`) reads `user.ai` from
+the auth/me the shell already loads, and is undefined below 44 or while AI
+is off; an entry point shows only for a feature the server says is the
+person's (`useFeature`), never greyed. With AI off nothing on any screen
+changes. `ai.changed` reads auth/me again (`session/viewer.ts`); the shared
+event table refetches the replies. A 403 `ai-unavailable` reads it again too
+(`useAIRefused`), so the entry point goes. The calls, query options and
+words are the web's (`../src/api/ai.ts`, `../src/lib/ai/`); `screens/ai/`
+holds the TV's own words (`aiWords.ts`) and pieces.
+
+- **An answer costs a call.** Ask and a question in the player are asked
+  once: their queries are static, and the TV adds `retry: false` and
+  `retryOnMount: false`, so a redraw, a reconnect, coming back or a refusal
+  drawn again never asks again. Ask's answer, and what it became as filters
+  came off (which asks the library, never the AI), are kept with the Search
+  (`screens/search/askState.ts`). The player's answer is kept only while its
+  panel is open.
+- **No key is ever typed on a TV.** Settings › AI says whose key is used and
+  where to add one (Settings › You › AI on the web or a phone).
+- **Current server only**: Recap and questions in the player are offered
+  for the signed-in server's titles, not a title playing from another
+  server, whose AI status this TV doesn't read.
+- **Failures are drawn in place**: the limit, a refused key, the provider
+  failing or declining, unsure answers, each in the panel or row it belongs
+  to, with Ask again or Try again where another call could help.
+- The answer's frame is a media route (`/api/files/{id}/frames/{ms}.jpg`,
+  in `session/media.ts`'s list), so it is loaded with the media token.
+
+Where focus goes:
+
+- **Settings**: the AI group sits after Notifications. Its pane is the four
+  switches in the TV's order (questions in the player, Recap, Ask, Tonight),
+  each saved at once; the key in use and where to add one take no focus.
+- **Search**: Ask's offer is the first group of the results column: Ask,
+  then Search titles for these words (which turns the offer down for those
+  words and focuses the first result); ◀ from either goes back to the
+  keyboard. Once answered, the column is the filters (OK takes one off; ◀
+  to the keyboard), the titles, the ways to widen, Ask again and the plain
+  matches, and focus lands on the first of the titles, a way to widen, Ask
+  again, the plain matches, then the filters. A keystroke brings the plain
+  results back; the same words again show the kept answer.
+- **A show's page**: Recap comes after Play and the copies in the top
+  buttons, ringed gold after 14 days. OK opens the story at the side with
+  Resume focused (Try again first when it failed); Return or Close goes back
+  to Recap.
+- **Home**: Tonight's picks are a row like any other, each card's words its
+  reason, and the focused pick's words say AI picked it. Its offer takes the
+  row's place: Turn on Tonight focused, then Not now; ▲ ▼ move between rows
+  as ever.
+- **The player**: with the controls showing, ▲ from the buttons or the bar
+  goes to the three questions at the top (to the one asked last, else the
+  first), ◀ ▶ move along them, and ▼ goes back to the control ▲ left. OK
+  pauses and opens the answer at the right with Resume focused and the next
+  question beside it. When the answer is longer than the panel, its words
+  are a stop above Resume: ▲ reaches them, ▲ ▼ move them, and ▼ at their end
+  goes back to Resume. Resume, or the remote's Play, plays on and hides the
+  controls; Return closes the answer and leaves the picture paused, with
+  focus on the question. LG's pointer clicks the questions and the panel's
+  buttons, and its wheel moves the answer's words.
 
 ### Fakes
 

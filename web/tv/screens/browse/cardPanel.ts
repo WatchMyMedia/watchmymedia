@@ -12,6 +12,7 @@ import { continueOpenWords } from './continueWords'
 import { leadFact, type Fact } from '../../../src/lib/score'
 import { bareName } from '../search/crossSearch'
 import { oneCardWords, type OneCardTag } from './oneCardHome'
+import { TONIGHT_KICKER } from '../ai/aiWords'
 
 // What the top of Home says about the focused card (Android's CardPanel):
 // a kicker, the title, its facts led by what matters most for its row,
@@ -28,6 +29,8 @@ export type PanelTarget = 'movie' | 'show' | 'episode' | 'resume' | 'next' | 'ch
 
 export type CardPanel = {
   kicker: string
+  /** A Tonight pick: the spark before the kicker, as made by AI. */
+  ai?: boolean
   /** On now: a red dot before the kicker. */
   live?: boolean
   title: string
@@ -46,6 +49,7 @@ export type CardPanel = {
 }
 
 function itemPanel(row: ScreenRow, item: BrowseItem, index: number, card: RowCard, typeFirst: boolean | undefined): CardPanel {
+  if (row.tonight && item.reason) return tonightPanel(item)
   const heading = rowCategory(row, typeFirst)
   const released = formatDate(item.releaseDate)
   // The kicker follows the row, posters or wide cards alike. A watchlist's row is in the order titles were saved,
@@ -72,6 +76,27 @@ function itemPanel(row: ScreenRow, item: BrowseItem, index: number, card: RowCar
     score: leadFact(item) || undefined,
     overview: item.overview,
     target: item.kind === 'movie' ? 'movie' : item.kind === 'show' ? (item.episodeId !== undefined ? 'episode' : 'show') : 'file',
+    picture: item.backdropPath,
+    seed: item.title,
+  }
+}
+
+/**
+ * A Tonight pick (API level 44): "Tonight · picked for you by AI" with the
+ * spark, its facts with what it is ("2025 · Movie · 1 h 58 min · PG-13"),
+ * and its reason as the line about it.
+ */
+function tonightPanel(item: BrowseItem): CardPanel {
+  const what = item.kind === 'movie' ? 'Movie' : item.kind === 'show' ? 'TV show' : ''
+  const length = item.kind === 'movie' ? formatRuntime(item.runtimeMin ?? 0) : item.seasonCount ? plural(item.seasonCount, 'season') : ''
+  return {
+    kicker: TONIGHT_KICKER,
+    ai: true,
+    title: item.title,
+    facts: [item.year ? String(item.year) : '', what, length, item.contentRating ?? ''].filter(Boolean),
+    score: leadFact(item) || undefined,
+    overview: item.reason ?? item.overview,
+    target: item.kind === 'movie' ? 'movie' : item.kind === 'show' ? 'show' : 'file',
     picture: item.backdropPath,
     seed: item.title,
   }

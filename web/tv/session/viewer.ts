@@ -40,9 +40,12 @@ export function meOn(source: Source): UseQueryOptions<Me | null, Error, Me | nul
  * pages; a library's grid and rows, its files, a cast member's titles,
  * search, the copies found by TMDB id, Live TV's capabilities (their own
  * switch), whether they may request (not with a rating limit) and their
- * highest quality are this.
+ * highest quality are this. An `ai.changed` reads auth/me again too, for
+ * the AI features it lists (API level 44).
  */
 export function invalidateEverythingTheySee(qc: QueryClient, event: string, data: unknown) {
+  // A key, a switch or the server's AI changed: which AI features the person has is in auth/me.
+  if (event === 'ai.changed') { void qc.invalidateQueries({ queryKey: ME_KEY }); return }
   if (event !== 'library.changed') return
   const id = (data as { libraryId?: unknown } | null)?.libraryId
   if (typeof id === 'number' && id > 0) return

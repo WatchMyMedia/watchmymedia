@@ -42,6 +42,8 @@ export function longTitle(title: string): boolean {
 export type HomeItem =
   /** One of the person's rows. */
   | { kind: 'row'; key: string; row: ScreenRow }
+  /** Tonight's offer to turn it on (API level 44): its words, Turn on Tonight and Not now, where the row will be. */
+  | { kind: 'tonight'; key: string; row: ScreenRow }
   /** "That's everything on Home": Back to the top, Edit rows and the library's totals. */
   | { kind: 'end'; key: 'end' }
 
@@ -53,9 +55,13 @@ export type HomeItem =
  * with nothing in it isn't drawn. `rows` are all of Home's, merged from
  * every server, the empty ones too: a row that fills later takes its place.
  */
-export function homeItems(rows: readonly ScreenRow[], live = false): HomeItem[] {
+export function homeItems(rows: readonly ScreenRow[], live = false, tonight = false): HomeItem[] {
   const items: HomeItem[] = []
-  for (const row of rows) if (homeDrawable(row, live)) items.push({ kind: 'row', key: `row-${row.id}`, row })
+  for (const row of rows) {
+    if (homeDrawable(row, live)) items.push({ kind: 'row', key: `row-${row.id}`, row })
+    // Tonight's offer has no cards: drawn only while the server says Tonight is the person's.
+    else if (tonight && row.tonight?.state === 'offer') items.push({ kind: 'tonight', key: `row-${row.id}`, row })
+  }
   items.push({ kind: 'end', key: 'end' })
   return items
 }
@@ -135,7 +141,7 @@ export const END_TOP = 'home/end/top'
 export function itemOfFocus(items: readonly HomeItem[], id: string | undefined): string | undefined {
   if (!id) return undefined
   if (id === END_EDIT || id === END_TOP) return 'end'
-  return items.find((p) => p.kind === 'row' && id.startsWith(`${rowGroup(p.row)}/`))?.key
+  return items.find((p) => p.kind !== 'end' && id.startsWith(`${rowGroup(p.row)}/`))?.key
 }
 
 // Where things sit, in the boards' pixels at 1920×1080 (a rem is 16 of them).
@@ -148,6 +154,8 @@ export function itemOfFocus(items: readonly HomeItem[], id: string | undefined):
 export const SLICE_TOP = 940
 /** Where the end's words start when it has the focus. */
 const END_TOP_PX = 330
+/** Where Tonight's offer starts when it has the focus: its words above it, as a row's card's are. */
+const TONIGHT_TOP_PX = 600
 
 /** Whether a row's cards are posters: they are taller, so the row starts higher and ends where a row of 16:9 cards does. */
 export function posterRow(row: Pick<ScreenRow, 'style'>): boolean {
@@ -157,6 +165,7 @@ export function posterRow(row: Pick<ScreenRow, 'style'>): boolean {
 /** Where an item's top (a row's name) is while it has the focus: a row of posters at 407, a row of 16:9 cards at 548, the end at 330. */
 export function focusedTop(item: HomeItem): number {
   if (item.kind === 'end') return END_TOP_PX
+  if (item.kind === 'tonight') return TONIGHT_TOP_PX
   return posterRow(item.row) ? 407 : 548
 }
 

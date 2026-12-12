@@ -143,11 +143,12 @@ export function ScoresLine({ scores }: { scores: PageScores }) {
 }
 
 /** How far it got and when it would end: the gold bar while partway, "1 h 12 min left" in bold, "Ends at 9:24 PM" after it. */
-export function WatchBar({ line }: { line: WatchLine }) {
+export function WatchBar({ line, after }: { line: WatchLine; after?: string }) {
   return <div className="dt-watch">
     {line.progress !== undefined && <span className="tv-bar dt-watch__bar" aria-hidden="true"><i style={{ width: `${Math.round(line.progress * 100)}%` }}/></span>}
     <span className="dt-watch__where">{line.where}</span>
     {line.ends && <span className="dt-watch__ends">{line.ends}</span>}
+    {after && <span className="dt-watch__ends">{after}</span>}
   </div>
 }
 

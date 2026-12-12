@@ -12,6 +12,7 @@ import { attribution, isListRow, posterSubtitle, seeAllTarget, seeAllWords, titl
 import { watchlistTitle } from '../../../src/lib/watchlists'
 import { bareName } from '../search/crossSearch'
 import { titleMarks } from './titleMarks'
+import { tonightLine } from '../ai/aiWords'
 import { oneCardWords, type OneCardTag, type TaggedContinue, type TaggedEpisode, type TaggedItem } from './oneCardHome'
 import type { PlayRequest, Route } from '../../app/routes'
 import type { CardBadge, CardVariant } from '../../ui/Card'
@@ -186,9 +187,10 @@ export function itemImage(wide: boolean, item: Pick<BrowseItem, 'posterPath' | '
   return item.posterPath ? { path: item.posterPath, size: 'w342', fit: 'poster' } : undefined
 }
 
-export function itemCard(row: Pick<ScreenRow, 'id' | 'style'>, item: TaggedItem, menu = false): RowCard {
+export function itemCard(row: Pick<ScreenRow, 'id' | 'style' | 'tonight'>, item: TaggedItem, menu = false): RowCard {
   const wide = row.style === 'wide'
-  const subtitle = posterLine(row, item)
+  // A Tonight pick's words are its reason (API level 44), made by AI for the person.
+  const subtitle = row.tonight && item.reason ? item.reason : posterLine(row, item)
   const marks = titleMarks(item)
   const tag = item.oneCard
   // A title only another server has opens in place from it; its actions panel (watchlists, marks) is the current server's, so Hold OK opens it too.
@@ -327,8 +329,10 @@ export function rowCards(row: ScreenRow, ctx: RowContext): RowCard[] {
  * "Movies" and "Recently added" (the other way round below API level 41),
  * a list's name and "18 of 50 · From TMDB", Live TV's "Watch a channel".
  */
-export function rowHeading(row: ScreenRow, listings: boolean, clock?: string): [string, string | undefined] {
+export function rowHeading(row: ScreenRow, listings: boolean, clock?: string, now = new Date()): [string, string | undefined] {
   if (row.style === 'live') return listings ? ['On now', clock ? `Live TV · ${clock}` : 'Live TV'] : ['Live TV', 'Watch a channel']
+  // Tonight's picks (API level 44): which evening they are for, or why today's are missing.
+  if (row.tonight && row.tonight.state !== 'off') return [row.title || 'Tonight', tonightLine(row.tonight, now)]
   const [title, small] = titleParts(row)
   if (row.listId !== undefined || row.source) return [title, attribution(row.subtitle, row.source).map((s) => s.text).join('') || undefined]
   return [title, small]
