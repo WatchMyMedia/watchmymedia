@@ -3,8 +3,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useAuth } from '../../authContext'
 import type { Requestable } from '../../api/requests'
-import { invalidateAI, setTonight, type TonightAsk } from '../../api/ai'
-import { TONIGHT_MADE_BY, tonightNote, tonightOffer, WORTH_ASKING } from '../../lib/ai/tonight'
+import { invalidateAI, setTonight, type TonightAsk, type TonightRow } from '../../api/ai'
+import { tonightMadeBy, tonightNote, tonightOffer, WORTH_ASKING } from '../../lib/ai/tonight'
 import { isAIUnavailable } from '../../lib/ai/words'
 import { requestableLine, requestableState } from '../../lib/searchPage'
 import type { ScreenRow } from '../../lib/screenRows'
@@ -26,7 +26,7 @@ export function TonightRowView({ row }: { row: ScreenRow }) {
   const t = row.tonight
   const now = new Date(useNow(60_000))
   if (!t || t.state === 'off') return null
-  if (t.state === 'offer') return <Offer note={tonightNote(t, now)} />
+  if (t.state === 'offer') return <Offer note={tonightNote(t, now)} row={t} />
   return (
     <section aria-labelledby={`h-${row.id}`}>
       <div className="rowh">
@@ -43,19 +43,19 @@ export function TonightRowView({ row }: { row: ScreenRow }) {
           : row.items?.map((it) => <WideCard key={`${it.kind}-${it.id}`} row={row} item={it} />)}
       </div>
       <p className="mt-2">
-        <MadeByAI bold={TONIGHT_MADE_BY.bold}>{TONIGHT_MADE_BY.rest}</MadeByAI>
+        <MadeByAI bold={tonightMadeBy(t).bold}>{tonightMadeBy(t).rest}</MadeByAI>
       </p>
       {t.requestable.length > 0 && <WorthAsking items={t.requestable} />}
     </section>
   )
 }
 
-function Offer({ note }: { note: string }) {
+function Offer({ note, row }: { note: string; row: TonightRow }) {
   const auth = useAuth()
   const qc = useQueryClient()
   const [busy, setBusy] = useState<'on' | 'off' | null>(null)
   const [error, setError] = useState<string>()
-  const w = tonightOffer(auth.user?.ai)
+  const w = tonightOffer(auth.user?.ai, row)
   const answer = async (on: boolean) => {
     setBusy(on ? 'on' : 'off')
     setError(undefined)

@@ -24,9 +24,9 @@ export function sceneHeading(question: SceneQuestion, text?: string): string {
 /** A position as the player shows it: "23:40", "1:02:05". */
 export const at = (ms: number) => clockWords(ms)
 
-/** While it waits for the answer. */
-export function askingLine(positionMs: number): string {
-  return `Looking at this frame, the subtitles up to ${at(positionMs)} and the cast. Paused while you wait.`
+/** While it waits for the answer; a model that reads no pictures isn't sent the frame. */
+export function askingLine(positionMs: number, pictures = true): string {
+  return `${pictures ? 'Looking at this frame, the subtitles' : 'Reading the subtitles'} up to ${at(positionMs)} and the cast. Paused while you wait.`
 }
 
 /** "from this frame, the subtitles up to 23:40 and the cast list. Nothing after this moment was sent. It can be wrong." */
@@ -46,12 +46,14 @@ export function lessToGoOn(m: SceneAnswer['madeFrom']): { title: string; body: s
   if (!m.picture)
     return {
       title: 'Made without the picture',
-      body: 'The model in use reads no pictures, so this answer comes from the subtitles, the cast and earlier episode summaries only.',
+      body: `The model in use reads no pictures, so this answer comes from ${m.subtitles === 'none' ? '' : 'the subtitles, '}the cast and earlier episode summaries only.`,
     }
   if (m.lessToGoOn || m.subtitles === 'none')
     return {
       title: 'Less to go on for this file',
-      body: 'It has no subtitles to read as text, so this answer comes from the frame and earlier episode summaries only.',
+      body: m.pictureSubtitles
+        ? 'Its subtitles are pictures, which can’t be read as text, so this answer comes from the frame and earlier episode summaries only.'
+        : 'It has no subtitles to read as text, so this answer comes from the frame and earlier episode summaries only.',
     }
   return undefined
 }

@@ -344,7 +344,9 @@ the user asks in this conversation; see Authority in the root file.
 - **The AI features** (API level 44): each entry point shows only while
   the auth status's `user.ai` says that feature is available to this person
   (`hasFeature` in `src/lib/ai/words.ts`), so with AI off, as it is by
-  default, no page changes; a 501 `not-built` reply is an ordinary failure.
+  default, no page changes. Numbers the server gives (how many titles
+  Tonight sends) are read from its reply, and a server that gives none gets
+  words without a number.
   The calls and query options are `src/api/ai.ts` (the TV app can read
   them), the words `src/lib/ai/`, the pieces `src/components/ai/`. Every
   key starts with `ai`. An answer that costs a call (Ask, a question in the

@@ -80,11 +80,11 @@ export function keptOutWords(state: 'off' | 'noaccess', admin: string | undefine
 
 export { ABOUT as AI_ABOUT }
 
-/** "Ends in ••••7Q2f · added 2 December · last used today at 8:12 PM", or "refused today at 7:02 AM". */
+/** "Ends in ••••7Q2f · added 2 December · last used today at 8:12 PM", or "refused today at 7:02 AM"; an address first. */
 export function keyLine(key: AIKey, now: Date): string {
   const parts: string[] = []
-  if (key.last4) parts.push(`Ends in ••••${key.last4}`)
-  else if (key.address) parts.push(key.address)
+  if (key.address) parts.push(`At ${key.address}`)
+  if (key.last4) parts.push(`${key.address ? 'key ends' : 'Ends'} in ••••${key.last4}`)
   parts.push(`added ${dayWords(key.addedAt)}`)
   if (key.state === 'refused' && key.refusedAt) parts.push(`refused ${whenWords(key.refusedAt, now)}`)
   else if (key.lastUsedAt) parts.push(`last used ${whenWords(key.lastUsedAt, now)}`)
@@ -94,7 +94,7 @@ export function keyLine(key: AIKey, now: Date): string {
 
 /** "Anthropic · Claude Opus 5.5". */
 export function keyTitle(key: Pick<AIKey, 'provider' | 'providerName' | 'modelName'>): string {
-  return `${providerName(key.provider, key.providerName)} · ${key.modelName}`
+  return `${capital(providerName(key.provider, key.providerName))} · ${key.modelName}`
 }
 
 /** The provider's initial, drawn as the key's badge. */
@@ -455,7 +455,9 @@ export function reviewChoices(draft: TurnOnDraft, s: Pick<ServerAI, 'people' | '
     { label: 'Features', value: `${names.length === FEATURES_COUNT ? 'All six. ' : ''}${names.join(', ')}.` },
     {
       label: 'Server’s key',
-      value: draft.key ? `${draft.key.providerName} · ${draft.key.modelName}.${draft.key.key ? ` Ends in ••••${lastFour(draft.key.key)}.` : draft.key.address ? ` At ${draft.key.address}.` : ''}` : 'None. People use keys of their own.',
+      value: draft.key
+        ? `${capital(draft.key.providerName)} · ${draft.key.modelName}.${draft.key.address ? ` At ${draft.key.address}.` : ''}${draft.key.key ? ` Ends in ••••${lastFour(draft.key.key)}.` : ''}`
+        : 'None. People use keys of their own.',
     },
   ]
   if (draft.key) rows.push({ label: 'On the server’s key', value: who.serverKey.length ? `${capital(nameList(who.serverKey))}.` : 'Nobody yet.' })
@@ -490,22 +492,27 @@ export function reviewHappens(draft: TurnOnDraft, s: Pick<ServerAI, 'people' | '
   return lines
 }
 
+/** What was saved of the server's key: never shown again, unlike an address. */
+function savedKeyLine(key: NonNullable<TurnOnDraft['key']>): string {
+  if (key.provider !== 'compatible') return `The server’s ${key.providerName} key is saved. No page shows it again.`
+  return key.key ? 'The server’s address and its key are saved. No page shows the key again.' : 'The server’s address is saved.'
+}
+
 /** On: the finished screen's words. */
 export function turnedOnWords(draft: TurnOnDraft, s: Pick<ServerAI, 'people' | 'unmatchedFiles'>, me: number | undefined, server: string): { lede: string; changed: string[]; next: string[] } {
   const who = draftWho(draft, s.people, me)
   const own = s.people.filter((p) => (draft.access[p.id] ?? p.access) === 'own' && p.id !== me).map((p) => p.name)
   const n = draft.features.length
-  const p = draft.key?.providerName ?? ''
   return {
     lede: `On ${server || 'this server'}, ${draft.key && who.serverKey.length ? `for ${nameList(who.serverKey)} on the server’s key` : 'for people with keys of their own'}. Nothing has been sent yet.`,
     changed: [
       `${countWord(n)} feature${n === 1 ? ' is' : 's are'} on, each with its own switch on the AI page.`,
-      ...(draft.key ? [`The server’s ${draft.key.provider === 'compatible' ? 'address' : `${p} key`} is saved. No page shows it again.`] : []),
+      ...(draft.key ? [savedKeyLine(draft.key)] : []),
       [draft.ownKeysAllowed && own.length ? `${capital(nameList(own))} can add a key of their own.` : '', who.none.length ? `${capital(nameList(who.none))} ${verb(who.none, 'has', 'have')} no AI features.` : ''].filter(Boolean).join(' '),
     ].filter(Boolean),
     next: [
       ...(draft.features.includes('match') && s.unmatchedFiles > 0 ? [`${tokens(s.unmatchedFiles)} file${s.unmatchedFiles === 1 ? ' is' : 's are'} waiting on Unmatched. Find matches shows what a run would cost before it starts.`] : []),
-      ...(draft.key && draft.key.provider !== 'compatible' ? [`Set a spending limit at ${p} if you haven’t. It is the only hard stop.`] : []),
+      ...(draft.key && draft.key.provider !== 'compatible' ? [`Set a spending limit at ${draft.key.providerName} if you haven’t. It is the only hard stop.`] : []),
       ...(draft.features.includes('tonight') ? ['Tonight is each person’s to turn on, in their own Settings › You › AI.'] : []),
     ],
   }

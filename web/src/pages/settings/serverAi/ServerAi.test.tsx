@@ -41,8 +41,8 @@ async function draw(node: ReactNode, auth: AuthContextValue, path = '/settings/s
 
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
 
-async function hub(state: Parameters<typeof serverAI>[0], away = false) {
-  qc.setQueryData(serverAIQuery.queryKey, serverAI(state))
+async function hub(state: Parameters<typeof serverAI>[0], away = false, over: Parameters<typeof serverAI>[1] = {}) {
+  qc.setQueryData(serverAIQuery.queryKey, serverAI(state, over))
   const html = await draw(<ServerAiHub />, admin(away, state !== 'off'))
   return { html, words: text(html) }
 }
@@ -80,6 +80,13 @@ describe('Settings › Server › AI', () => {
     expect(words).toContain('Remove the server’s key')
     expect(words).not.toContain('Replacing or removing the server’s key asks for your password')
     for (const id of ['server-ai-on', 'server-ai-key', 'server-ai-features', 'server-ai-people', 'server-ai-limit']) expect(html).toContain(`data-setting="${id}"`)
+  })
+
+  it('a model at another address: named with a capital, and its address on the card', async () => {
+    const key = serverAI('on').key!
+    const { words } = await hub('on', false, { key: { ...key, provider: 'compatible', providerName: 'your own model', modelName: 'local-model', address: 'http://192.0.2.10:8080/v1', last4: 'ab12' } })
+    expect(words).toContain('Your own model · local-model')
+    expect(words).toContain('At http://192.0.2.10:8080/v1 · key ends in ••••ab12 · added')
   })
 
   it('on, away: replacing or removing the key says it asks for the password', async () => {

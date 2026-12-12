@@ -3,7 +3,7 @@ import { Button, Field, Message, fieldInput } from '../../../components/settings
 import { errorText } from '../../../components/settings/hooks'
 import { checkServerAIKey, type ServerProvider } from '../../../api/ai'
 import { keyProblem, SERVER_PROVIDERS, serverKeyBody, suggestedModel, type ServerKeyDraft } from '../../../lib/ai/settings'
-import { providerName } from '../../../lib/ai/words'
+import { capital, providerName } from '../../../lib/ai/words'
 
 /**
  * The server's key: the provider, or another address for a model an admin
@@ -70,7 +70,7 @@ export function ServerKeyForm({ draft, onChange, server }: { draft: ServerKeyDra
       )}
       {c?.ok && (
         <>
-          <Message tone="ok" title={`${providerName(c.provider, c.providerName)} accepted this key`}>
+          <Message tone="ok" title={`${capital(providerName(c.provider, c.providerName))} accepted this key`}>
             It can use {c.models.length} model{c.models.length === 1 ? '' : 's'}. Checking cost nothing, and nothing is saved yet.
           </Message>
           <Field label="Model" hint="One model answers everything on this key. A bigger one costs more for each question; a match run shows its cost before it starts.">

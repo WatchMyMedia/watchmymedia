@@ -6,7 +6,7 @@ import {
   acceptFileMatch, findMatchesQuery, matchChangesQuery, matchChecksQuery, runMatchChecks, startFindMatches, undoMatchChange, undoMatchRun,
   type MatchChange, type MatchCheckFile, type MatchRunSummary, type MatchUndo,
 } from '../../api/ai'
-import { changeDayGroup, changeWas, changeWhat, changeWhen, changeWho, checksBar, marksWords, runLine, shortDay } from '../../lib/ai/matching'
+import { changeDayGroup, changeWas, changeWhat, changeWhen, changeWho, checksBar, marksWords, runLine, todayNote, undoneLine, undoneWords } from '../../lib/ai/matching'
 import { featureStatus, isAIUnavailable } from '../../lib/ai/words'
 import { errorText } from '../settings/hooks'
 import { FixMatchDialog, type FixTarget } from '../FixMatchDialog'
@@ -94,7 +94,7 @@ export function CheckMatchesView({ libraryId, library, type }: { libraryId: numb
           {c.items.map((f) => (
             <li key={f.fileId} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-[18px] py-3.5 last:border-b-0">
               <span className="min-w-0 flex-[1_1_360px]">
-                <span className="block break-all font-mono text-[13px]">{f.relativePath}</span>
+                <span id={`check-file-${f.fileId}`} className="block break-all font-mono text-[13px]">{f.relativePath}</span>
                 <span className="mt-0.5 block text-[13px] text-neutral-400">Matched to {f.matched.words}</span>
                 {f.failures.map((x) => (
                   <span key={x.check} className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px] text-neutral-300">
@@ -107,8 +107,8 @@ export function CheckMatchesView({ libraryId, library, type }: { libraryId: numb
                 ))}
               </span>
               <span className="flex flex-wrap gap-2">
-                <button type="button" className="btn btn-sm" onClick={() => setFixing(fixTarget(f))}>Match again</button>
-                <button type="button" className="btn btn-sm" disabled={busy === `ok${f.fileId}`} onClick={() => void act(`ok${f.fileId}`, async () => { await acceptFileMatch(f.fileId); await checks.refetch() })}>
+                <button type="button" className="btn btn-sm" aria-describedby={`check-file-${f.fileId}`} onClick={() => setFixing(fixTarget(f))}>Match again</button>
+                <button type="button" className="btn btn-sm" aria-describedby={`check-file-${f.fileId}`} disabled={busy === `ok${f.fileId}`} onClick={() => void act(`ok${f.fileId}`, async () => { await acceptFileMatch(f.fileId); await checks.refetch() })}>
                   It’s right
                 </button>
               </span>
@@ -140,7 +140,7 @@ export function MatchChangesView({ libraryId }: { libraryId: number }) {
     setDone(undefined)
     try {
       const r = await call()
-      setDone(`Undone: ${r.files.toLocaleString('en-US')} file${r.files === 1 ? '' : 's'} back as they were${r.marksMoved ? `, with ${r.marksMoved} watched mark${r.marksMoved === 1 ? '' : 's'}` : ''}.${r.skipped.length ? ` ${r.skipped.length} couldn’t be: ${r.skipped.map((c) => `${c.subject}${c.undoBlocked ? ` (${c.undoBlocked})` : ''}`).join('; ')}.` : ''}`)
+      setDone(undoneLine(r))
       void qc.invalidateQueries()
     } catch (e) {
       setRefusal({ title: `Couldn’t undo: ${errorText(e, 'something since stands in the way')}`, body: 'Nothing was changed. Match the files by hand, or undo the newer change first.' })
@@ -175,10 +175,7 @@ export function MatchChangesView({ libraryId }: { libraryId: number }) {
               <div className="rowh">
                 <h2 id={`h-changes-${g.name}`}>{g.name}</h2>
                 {g.name === 'Today' && (
-                  <span className="note">
-                    {g.runs.length ? `${g.runs.length === 1 ? 'one run' : `${g.runs.length} runs`}, ` : ''}
-                    {g.files.toLocaleString('en-US')} file{g.files === 1 ? '' : 's'}
-                  </span>
+                  <span className="note">{todayNote(g.runs.length, g.loose.length, g.files)}</span>
                 )}
               </div>
               {/* A run's changes sit together under its bar, with Undo the whole run. */}
@@ -211,7 +208,7 @@ function RunBar({ run, busy, onUndo }: { run: MatchRunSummary; busy: string | nu
 
 function ChangesTable({ rows, now, busy, onUndo }: { rows: MatchChange[]; now: Date; busy: string | null; onUndo: (c: MatchChange) => void }) {
   return (
-    <div className="panel overflow-x-auto">
+    <div className="panel relative overflow-x-auto">
       <table className="tbl min-w-[720px] table-fixed text-[13.5px]">
         <thead>
           <tr>
@@ -234,9 +231,9 @@ function ChangesTable({ rows, now, busy, onUndo }: { rows: MatchChange[]; now: D
               <td className="whitespace-nowrap">{marksWords(c.marksMoved)}</td>
               <td className="text-right">
                 {c.undoneAt ? (
-                  <span className="pill">Undone {shortDay(c.undoneAt)}</span>
+                  <span className="pill">{undoneWords(c.undoneAt, now)}</span>
                 ) : c.canUndo ? (
-                  <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => onUndo(c)}>{busy === `c${c.id}` ? 'Undoing…' : 'Undo'}</button>
+                  <button type="button" className="btn btn-sm" disabled={!!busy} aria-label={`Undo: ${changeWhat(c)}`} onClick={() => onUndo(c)}>{busy === `c${c.id}` ? 'Undoing…' : 'Undo'}</button>
                 ) : (
                   c.undoBlocked && <span className="text-[12.5px] text-neutral-400">{c.undoBlocked}</span>
                 )}

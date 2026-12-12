@@ -9,7 +9,7 @@ import { serverQuery } from '../../../api/queries'
 import { invalidateAI, myAIQuery, recheckMyAIKey, removeMyAIKey, setMyAIKeyModel, updateMyAI, type MyAI } from '../../../api/ai'
 import {
   aboutNote, AI_ABOUT, keptOutWords, myFailingBanner, myLede, myPill, mySwitchOrder, mySwitchWords, myUseRows, ownKeyInsteadNote, removeKeyDetail, removeKeyDialog,
-  sendsLine, serverKeyCardTitle, shareLine, whoSeesYourKey,
+  keyTitle, sendsLine, serverKeyCardTitle, shareLine, whoSeesYourKey,
 } from '../../../lib/ai/settings'
 import { aiState, FEATURE_WORDS, isAIUnavailable, providerName, type AIState } from '../../../lib/ai/words'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
@@ -175,7 +175,7 @@ function Page({ my, state }: { my: MyAI; state: Exclude<AIState, 'off' | 'noacce
                     <span className="mt-1.5 block">{shareLine(my.share)}</span>
                   </span>
                 ) : (
-                  my.key && `${providerName(my.key.provider, my.key.providerName)} · ${my.key.modelName}`
+                  my.key && keyTitle(my.key)
                 )
               }
               actions={my.ownKeysAllowed && <Button small onClick={() => go(addHref)}>Use your own key instead</Button>}

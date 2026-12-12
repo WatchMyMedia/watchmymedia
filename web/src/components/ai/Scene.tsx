@@ -103,16 +103,19 @@ export function SceneAnswerBody({ fileId, ask, episodeId, subtitleLanguage, onAs
   const position = a?.positionMs ?? ask.positionMs
   const again = () => onAsk(ask.question, ask.text)
   const less = a && answered ? lessToGoOn(a.madeFrom) : undefined
+  // The frame is drawn while a picture may come, and kept only when one did.
+  const pictures = auth.user?.ai?.key?.pictures !== false
+  const frame = a ? !!a.frame : pictures
 
   return (
     <>
-      <Frame answer={a} positionMs={position} />
+      {frame && <Frame answer={a} positionMs={position} />}
       {reply.isPending && (
         <div aria-busy="true" className="flex flex-col gap-2">
           {[100, 92, 96, 60].map((w) => (
             <span key={w} className="block h-3 animate-pulse rounded bg-surface-2" style={{ width: `${w}%` }} />
           ))}
-          <p className="mt-1 text-[13px] text-neutral-400">{askingLine(ask.positionMs)}</p>
+          <p className="mt-1 text-[13px] text-neutral-400">{askingLine(ask.positionMs, pictures)}</p>
         </div>
       )}
 

@@ -353,6 +353,8 @@ export function recap(state: ShowRecap['state'], over: Partial<ShowRecap> = {}):
 export function tonightRow(state: TonightRow['state'], over: Partial<TonightRow> = {}): TonightRow {
   return {
     state,
+    sendsTitles: 150,
+    sendsFinished: 30,
     ...(state === 'on' || state === 'stale' ? { day: state === 'on' ? '2026-12-11' : '2026-12-10', evening: true, pickedAt: state === 'on' ? '2026-12-11T17:00:00Z' : '2026-12-10T17:00:00Z' } : {}),
     ...(state === 'stale' ? { failure: { reason: 'provider', providerName: 'Anthropic' } } : {}),
     requestable:
@@ -371,6 +373,7 @@ export function sceneAnswer(outcome: 'answer' | 'unsure' | 'failed', over: Parti
     outcome,
     positionMs: 1_420_000,
     text: outcome === 'unsure' ? 'Two people are in the shot, and I can’t tell you which characters they are. Nobody has been named in this scene.' : '',
+    ...(outcome === 'failed' ? {} : { frame: '/api/files/12/frames/1420000.jpg' }),
     frameWidth: 1280,
     frameHeight: 720,
     madeFrom: { picture: true, subtitles: outcome === 'unsure' ? 'none' : 'file', summaries: 6, cast: true, lessToGoOn: outcome === 'unsure' },

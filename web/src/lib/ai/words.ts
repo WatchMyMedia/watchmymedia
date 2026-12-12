@@ -64,9 +64,16 @@ export function isAIUnavailable(error: unknown): boolean {
   return error instanceof ApiError && error.status === 403 && error.type === `${PROBLEMS}ai-unavailable`
 }
 
-/** The server has the route but not the feature behind it yet. Shown as any failure. */
-export function isNotBuilt(error: unknown): boolean {
-  return error instanceof ApiError && error.type === `${PROBLEMS}not-built`
+/**
+ * What a call sends, as the server words it to follow "It sends": the
+ * phrase, and any sentences the server put after it ("It never sends who
+ * watched what."), so a page can finish its own sentence first.
+ */
+export function splitSends(sends: string): { what: string; more?: string } {
+  const text = sends.trim()
+  const end = text.indexOf('. ')
+  if (end < 0) return { what: text.replace(/\.$/, '') }
+  return { what: text.slice(0, end), more: text.slice(end + 2).trim() }
 }
 
 /** The provider by name, for "Anthropic didn’t answer". */
@@ -176,6 +183,12 @@ export function capital(s: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : s
 }
 
+/** The server's words as a sentence: a capital first and a full stop last. */
+export function asSentence(s: string): string {
+  const t = capital(s.trim())
+  return /[.!?]$/.test(t) ? t : `${t}.`
+}
+
 export type FailureWhere = 'answer' | 'recap' | 'explain' | 'ask' | 'match' | 'tonight'
 
 /**
@@ -184,9 +197,12 @@ export type FailureWhere = 'answer' | 'recap' | 'explain' | 'ask' | 'match' | 't
  * the server's own words, or a general line.
  */
 export function failureCause(f: AIFailure, where: FailureWhere): string {
-  const p = providerWords(f.providerName)
+  // A sentence starts with it, and a model of one's own is "your own model".
+  const p = capital(providerWords(f.providerName))
   switch (f.reason) {
     case 'provider':
+      // The server says what happened (out of time, unreachable, an answer it couldn't use); the words here are for a server that doesn't.
+      if (f.detail?.trim()) return asSentence(f.detail)
       return where === 'answer' ? `${p} didn’t reply in time.` : where === 'ask' ? `${p} didn’t answer in time.` : `${p} didn’t answer.`
     case 'key-refused':
       return f.whose === 'own' ? `${p} refused your key.` : `${p} refused the key in use.`

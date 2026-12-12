@@ -3,8 +3,8 @@
 // of Check matches and Changes. Proposals are the AI's; the checks, the
 // counts and every change are the server's own.
 
-import type { AIStatusKey, FindMatchesEstimate, MatchApplied, MatchChange, MatchCheckList, MatchProposal, MatchRun, MatchRunSummary, MatchTarget } from '../../api/ai'
-import { clockWords, dayWords, dollars, failureCause, providerWords, roughDollars, tokens } from './words'
+import type { AIStatusKey, FindMatchesEstimate, MatchApplied, MatchChange, MatchCheckList, MatchProposal, MatchRun, MatchRunSummary, MatchTarget, MatchUndo } from '../../api/ai'
+import { clockWords, dayWords, dollars, failureCause, providerWords, roughDollars, splitSends, tokens } from './words'
 
 const n = (x: number) => x.toLocaleString('en-US')
 const files = (x: number) => `${n(x)} file${x === 1 ? '' : 's'}`
@@ -18,13 +18,23 @@ export function whoseKey(key: Pick<AIStatusKey, 'whose'> | undefined): string {
 /** The bar before a run: how many files, what it sends and roughly what it costs. */
 export function beforeBar(e: FindMatchesEstimate): { title: string; body: string; button: string; blocked?: string } {
   const p = providerWords(e.key?.providerName)
+  const sends = splitSends(e.sends)
   const cost = e.costLowUsd !== undefined && e.costHighUsd !== undefined ? `, about ${roughDollars(e.costLowUsd)} to ${roughDollars(e.costHighUsd)}` : ''
   return {
     title: `${files(e.files)} ${e.files === 1 ? 'has' : 'have'} no match`,
-    body: `Find matches works through them in ${groups(e.groups)} and proposes a match for each, with its reason. You approve before anything changes. It sends ${e.sends} to ${p}: roughly ${tokens(e.tokensLow)} to ${tokens(e.tokensHigh)} tokens${cost} on ${whoseKey(e.key)}.`,
+    body: `Find matches works through them in ${groups(e.groups)} and proposes a match for each, with its reason. You approve before anything changes. It sends ${sends.what} to ${p}: roughly ${tokens(e.tokensLow)} to ${tokens(e.tokensHigh)} tokens${cost} on ${whoseKey(e.key)}.${sends.more ? ` ${sends.more}` : ''}`,
     button: `Find matches for ${files(e.files)}`,
     blocked: e.failure ? failureCause(e.failure, 'match') : undefined,
   }
+}
+
+/**
+ * Find matches leaves out files a person left unmatched, by hand or with
+ * Undo, so the list can hold files it has none of: say so in place of the bar.
+ */
+export function nothingToFind(unmatched: number): string {
+  const these = unmatched === 1 ? 'this file' : `these ${n(unmatched)} files`
+  return `Find matches leaves alone files a person left unmatched, by hand or with Undo, so it has none of ${these} to work through. Match ${unmatched === 1 ? 'it' : 'them'} below.`
 }
 
 /** The bar while a run works. */
@@ -154,6 +164,28 @@ export function changeWhen(iso: string, now: Date): string {
   if (sameDay(at, now)) return clockWords(at)
   if (sameDay(at, new Date(now.getTime() - 86_400_000))) return 'Yesterday'
   return shortDay(iso)
+}
+
+/** A row's pill once undone: "Undone 1:09 AM" today, "Undone 8 Dec" before. */
+export function undoneWords(iso: string, now: Date): string {
+  const at = new Date(iso)
+  return `Undone ${sameDay(at, now) ? clockWords(at) : shortDay(iso)}`
+}
+
+/** Beside Today: "one run, 2 files", "one run and 1 other change, 3 files", or "3 files" with no run. */
+export function todayNote(runs: number, others: number, files: number): string {
+  const count = `${files.toLocaleString('en-US')} file${files === 1 ? '' : 's'}`
+  if (!runs) return count
+  const run = runs === 1 ? 'one run' : `${runs} runs`
+  return `${others ? `${run} and ${others} other change${others === 1 ? '' : 's'}` : run}, ${count}`
+}
+
+/** After an undo: "Undone: 1 file back as it was, with 2 watched marks." and what couldn't be. */
+export function undoneLine(r: Pick<MatchUndo, 'files' | 'marksMoved' | 'skipped'>): string {
+  const files = `${r.files.toLocaleString('en-US')} file${r.files === 1 ? '' : 's'} back as ${r.files === 1 ? 'it was' : 'they were'}`
+  const marks = r.marksMoved ? `, with ${r.marksMoved} watched mark${r.marksMoved === 1 ? '' : 's'}` : ''
+  const skipped = r.skipped.length ? ` ${r.skipped.length} couldn’t be: ${r.skipped.map((c) => `${c.subject}${c.undoBlocked ? ` (${c.undoBlocked})` : ''}`).join('; ')}.` : ''
+  return `Undone: ${files}${marks}.${skipped}`
 }
 
 /** A run's line starts with its time today, else its day. */

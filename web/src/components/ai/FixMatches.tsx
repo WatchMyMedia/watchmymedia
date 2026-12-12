@@ -8,7 +8,7 @@ import {
   type MatchApplied, type MatchProposal, type MatchRun,
 } from '../../api/ai'
 import {
-  appliedBar, beforeBar, noMatchLine, openProposals, proposalsBar, proposalsMadeBy, runningBar, targetNote, verdictChips, VERDICT_WORDS, type VerdictFilter,
+  appliedBar, beforeBar, noMatchLine, nothingToFind, openProposals, proposalsBar, proposalsMadeBy, runningBar, targetNote, verdictChips, VERDICT_WORDS, type VerdictFilter,
 } from '../../lib/ai/matching'
 import { featureStatus, isAIUnavailable } from '../../lib/ai/words'
 import { errorText } from '../settings/hooks'
@@ -146,7 +146,9 @@ export function UnmatchedAI({ libraryId, library, type, unmatched, list }: { lib
   } else if (applied) {
     // What Apply did shows alone once nothing is left to decide.
   } else if (match?.available && unmatched > 0) {
-    if (estimate.data) {
+    if (estimate.data?.files === 0) {
+      bar = <p className="max-w-[76ch] text-[13.5px] text-neutral-400">{nothingToFind(unmatched)}</p>
+    } else if (estimate.data) {
       const w = beforeBar(estimate.data)
       bar = (
         <AIBar

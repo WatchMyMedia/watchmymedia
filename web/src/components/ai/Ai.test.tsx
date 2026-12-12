@@ -236,7 +236,8 @@ describe('Tonight on Home', () => {
     expect(words).toContain('Why these?')
     expect(words).toContain('Ninety Fathoms')
     expect(words).toContain('Short, and you liked the last two sea stories.')
-    expect(words).toContain('Picked by AI from about 150 titles you could watch')
+    expect(words).toContain('Picked by AI from up to 150 titles you could watch')
+    expect(words).toContain('and the last 30 you finished')
     expect(words).toContain('Worth asking for')
     expect(words).toContain('The Quiet Shoal')
   })
@@ -281,8 +282,20 @@ describe('Questions while watching', () => {
     expect(words).toContain('Resume at 23:40')
   })
 
+  it('a model that reads no pictures: no frame while it waits or after', async () => {
+    const noPictures = status('server')
+    noPictures.key = { ...noPictures.key!, pictures: false }
+    const waiting = await draw(<SceneAnswerBody fileId={12} ask={asked} onAsk={() => {}} onResume={() => {}} />, person(noPictures))
+    expect(waiting.words).toContain('Reading the subtitles up to 23:40 and the cast.')
+    expect(waiting.html).not.toContain('The picture at 23:40')
+    const answered = await sheet(sceneAnswer('answer', { frame: undefined, people: [], madeFrom: { picture: false, subtitles: 'none', summaries: 1, cast: true, lessToGoOn: true } }))
+    expect(answered.html).not.toContain('The picture at 23:40')
+    expect(answered.words).toContain('Made without the picture')
+  })
+
   it('answer: the people by number, who plays them and how it knows, and what else they are in', async () => {
-    const { words } = await sheet(sceneAnswer('answer'))
+    const { html, words } = await sheet(sceneAnswer('answer'))
+    expect(html).toContain('aria-label="The picture at 23:40"')
     expect(words).toContain('Maren Voss · played by Ines Calder')
     expect(words).toContain('The woman in the yellow oilskin at the chart table. Tobias called her by name a moment ago.')
     expect(words).toContain('Also in your library')

@@ -128,7 +128,7 @@ export function UseTable({ head, rows, total }: { head: string[]; rows: UseTable
   const share = head.length > 4
   const cells = (r: UseTableRow) => [r.times, r.tokens, r.about, ...(share ? [r.share ?? ''] : [])]
   return (
-    <Card className="overflow-x-auto">
+    <Card className="relative overflow-x-auto">
       <table className="tbl min-w-[460px] text-[13.5px]">
         <thead>
           <tr>

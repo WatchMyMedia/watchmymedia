@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { askCount, askRowWords, noneWords, offersAsk, unclearWords, withoutPart } from './ask'
-import { appliedBar, beforeBar, changeWas, changeWhat, changeWhen, changeWho, checksBar, marksWords, noMatchLine, proposalsBar, runLine, runningBar, targetNote, verdictChips } from './matching'
-import { explainedMadeBy, explainOffer, linesNote, logLine, playTitle, stallBadge, stoppedWords, waitsWords } from './playLog'
+import { appliedBar, beforeBar, changeWas, changeWhat, changeWhen, changeWho, checksBar, marksWords, noMatchLine, nothingToFind, proposalsBar, runLine, runningBar, targetNote, todayNote, undoneLine, undoneWords, verdictChips } from './matching'
+import { explainedMadeBy, explainOffer, linesNote, logLine, playSpan, playTitle, stallBadge, stoppedWords, waitsWords } from './playLog'
 import { lastWatchedLine, makingLine, recapFailed, recapStandsOut, upToCode, upToWords } from './recap'
 import { askingLine, castLine, leadSentence, lessToGoOn, limitWords, madeFromWords, otherQuestions, personHow, sceneFailed, sceneHeading } from './scene'
 import { askAnswer, changes, checks, estimate, matchRun, NOW, playLog, recap, sceneAnswer, status, tonightRow } from './standIns'
-import { tonightNote, tonightOffer } from './tonight'
+import { tonightMadeBy, tonightNote, tonightOffer } from './tonight'
 import { failureCause, hasFeature } from './words'
 
 // The words of the AI features' pages, held to the boards they were drawn to.
@@ -19,6 +19,24 @@ describe('Fix matches', () => {
     expect(w.button).toBe('Find matches for 38 files')
     expect(w.blocked).toBeUndefined()
     expect(beforeBar(estimate({ key: { ...estimate().key!, whose: 'own' } })).body).toContain('on your own key')
+  })
+
+  it('words an undo, its pill and the day’s note', () => {
+    expect(undoneLine({ files: 1, marksMoved: 0, skipped: [] })).toBe('Undone: 1 file back as it was.')
+    expect(undoneLine({ files: 3, marksMoved: 2, skipped: [] })).toBe('Undone: 3 files back as they were, with 2 watched marks.')
+    const now = new Date(2026, 11, 12, 9)
+    expect(undoneWords(new Date(2026, 11, 12, 1, 9).toISOString(), now)).toBe('Undone 1:09 AM')
+    expect(undoneWords(new Date(2026, 11, 8, 12).toISOString(), now)).toBe('Undone 8 Dec')
+    expect(todayNote(1, 0, 2)).toBe('one run, 2 files')
+    expect(todayNote(1, 1, 3)).toBe('one run and 1 other change, 3 files')
+    expect(todayNote(2, 3, 9)).toBe('2 runs and 3 other changes, 9 files')
+    expect(todayNote(0, 3, 3)).toBe('3 files')
+  })
+
+  it('finishes its sentence before any the server put after what it sends', () => {
+    const w = beforeBar(estimate({ sends: 'each group’s file names and TMDB’s candidates. It never sends who watched what.' }))
+    expect(w.body).toContain('It sends each group’s file names and TMDB’s candidates to Anthropic: roughly 60,000 to 90,000 tokens, about $0.40 to $0.60 on the server’s key. It never sends who watched what.')
+    expect(beforeBar(estimate({ sends: 'file names.' })).body).toContain('It sends file names to Anthropic: roughly')
   })
 
   it('counts the running group from one', () => {
@@ -85,6 +103,9 @@ describe('Fix matches', () => {
   it('says why Fix matches is missing while AI is on', () => {
     expect(noMatchLine(undefined)).toMatch(/^Fix matches needs a key/)
     expect(noMatchLine('feature-off')).toMatch(/^Fix matches is turned off/)
+    // Undo leaves files unmatched as a person's choice, and Find matches leaves those alone.
+    expect(nothingToFind(2)).toBe('Find matches leaves alone files a person left unmatched, by hand or with Undo, so it has none of these 2 files to work through. Match them below.')
+    expect(nothingToFind(1)).toMatch(/none of this file to work through\. Match it below\.$/)
   })
 })
 
@@ -96,12 +117,23 @@ describe('A play’s log lines', () => {
     expect(waitsWords(l.waits)).toBe('Two, of 9 s and 6 s, both after a jump to 23:10')
     expect(waitsWords([])).toBe('None')
     expect(waitsWords([{ positionMs: 60_000, waitedMs: 3_000 }])).toBe('One, of 3 s, at 1:00')
+    // A player starting again after a jump isn't a stall.
+    const restarts = [{ positionMs: 0, waitedMs: 40, afterSeekMs: 100_000 }, { positionMs: 103_000, waitedMs: 0, afterSeekMs: 165_000 }]
+    expect(stallBadge(restarts)).toBeUndefined()
+    expect(waitsWords(restarts)).toBe('None')
+    expect(explainOffer({ ...l, waits: restarts }, status('server'), 'Casey').title).toBe('Why did it play like this?')
+    expect(waitsWords([...restarts, { positionMs: 60_000, waitedMs: 3_000 }])).toBe('One, of 3 s, at 1:00')
+    const at = (iso: string) => new Date(iso).toISOString().slice(11, 16)
+    expect(playSpan('2026-12-12T06:14:05Z', '2026-12-12T06:14:39Z', new Date('2026-12-12T09:00:00Z'), at)).toMatch(/ at 06:14$/)
+    expect(playSpan('2026-12-12T06:14:05Z', '2026-12-12T06:44:39Z', new Date('2026-12-12T09:00:00Z'), at)).toMatch(/ 06:14 to 06:44$/)
   })
 
   it('offers Explain this play with what it sends, and words its answer', () => {
     const o = explainOffer(playLog('lines'), status('server'), 'Casey')
     expect(o.title).toBe('Why did it stall?')
     expect(o.body).toBe('Explain this play sends this play’s record, the file’s format, what the TV said it can play and the 212 log lines to Anthropic. Addresses, tokens, folder paths and Casey’s name are taken out first.')
+    const told = explainOffer({ ...playLog('lines'), sends: 'this play’s record and its 12 log lines. The person’s name is left out.' }, status('server'), 'Casey')
+    expect(told.body).toBe('Explain this play sends this play’s record and its 12 log lines to Anthropic. The person’s name is left out.')
     const e = playLog('explained').explanation!
     expect(explainedMadeBy(e.linesIn, e.lines.length)).toEqual({ bold: 'Made by AI from this play’s record and 212 log lines.', rest: 'The two lines it points to are marked below. Kept with this play, so it is made once.' })
     expect(linesNote(11, 212)).toBe('11 of 212 shown · kept as long as Activity keeps the play')
@@ -124,12 +156,16 @@ describe('Questions while watching', () => {
 
   it('says what it waits on and what it was made from', () => {
     expect(askingLine(1_420_000)).toBe('Looking at this frame, the subtitles up to 23:40 and the cast. Paused while you wait.')
+    expect(askingLine(1_420_000, false)).toBe('Reading the subtitles up to 23:40 and the cast. Paused while you wait.')
     expect(madeFromWords({ ...sceneAnswer('answer'), madeFrom: { picture: true, subtitles: 'file', summaries: 0, cast: true, lessToGoOn: false } })).toBe(
       'from this frame, the subtitles up to 23:40 and the cast list. Nothing after this moment was sent. It can be wrong.',
     )
     expect(lessToGoOn(sceneAnswer('unsure').madeFrom)?.title).toBe('Less to go on for this file')
     expect(lessToGoOn(sceneAnswer('answer').madeFrom)).toBeUndefined()
     expect(lessToGoOn({ ...sceneAnswer('answer').madeFrom, picture: false })?.title).toBe('Made without the picture')
+    expect(lessToGoOn(sceneAnswer('unsure').madeFrom)?.body).toMatch(/^It has no subtitles to read as text/)
+    expect(lessToGoOn({ ...sceneAnswer('unsure').madeFrom, pictureSubtitles: true })?.body).toMatch(/^Its subtitles are pictures, which can’t be read as text/)
+    expect(lessToGoOn({ ...sceneAnswer('unsure').madeFrom, picture: false })?.body).toBe('The model in use reads no pictures, so this answer comes from the cast and earlier episode summaries only.')
   })
 
   it('words people, the cast, the limit and a failure', () => {
@@ -183,6 +219,19 @@ describe('Tonight', () => {
     expect(tonightOffer(status('server')).body).toContain('on Robin’s key')
     expect(tonightOffer(status('own')).body).toContain('on your own key')
   })
+
+  it('says how much it sends from the server’s numbers, and no number when it gives none', () => {
+    const sends = tonightRow('offer')
+    expect(tonightOffer(status('server'), sends).body).toContain('It sends up to 150 titles you could watch and the last 30 you finished to Anthropic')
+    expect(tonightMadeBy(tonightRow('on', { sendsTitles: 120, sendsFinished: 20 }))).toEqual({
+      bold: 'Picked by AI from up to 120 titles you could watch',
+      rest: 'and the last 20 you finished. The reasons are its own words.',
+    })
+    const older = tonightRow('on', { sendsTitles: undefined, sendsFinished: undefined })
+    expect(tonightOffer(status('server'), older).body).toContain('It sends titles you could watch and what you finished lately to')
+    expect(tonightMadeBy(older).bold).toBe('Picked by AI from titles you could watch')
+    expect(`${tonightMadeBy(older).bold} ${tonightMadeBy(older).rest}`).not.toMatch(/\d/)
+  })
 })
 
 describe('Features and failures', () => {
@@ -191,5 +240,12 @@ describe('Features and failures', () => {
     expect(hasFeature(status('server'), 'ask')).toBe(true)
     expect(hasFeature(status('off'), 'ask')).toBe(false)
     expect(failureCause({ reason: 'provider', providerName: 'Anthropic' }, 'explain')).toBe('Anthropic didn’t answer.')
+  })
+
+  it('says what the server says went wrong, as a sentence, and starts a sentence with a capital', () => {
+    expect(failureCause({ reason: 'provider', providerName: 'your own model', detail: 'the answer came back without what was asked for' }, 'answer')).toBe('The answer came back without what was asked for.')
+    expect(failureCause({ reason: 'provider', providerName: 'your own model', detail: 'your own model didn’t answer in time.' }, 'answer')).toBe('Your own model didn’t answer in time.')
+    expect(failureCause({ reason: 'provider', providerName: 'your own model' }, 'answer')).toBe('Your own model didn’t reply in time.')
+    expect(failureCause({ reason: 'declined', providerName: 'your own model' }, 'ask')).toBe('Your own model declined to answer this.')
   })
 })

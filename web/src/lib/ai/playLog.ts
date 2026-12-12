@@ -3,7 +3,7 @@
 
 import type { AIStatus, PlayLog } from '../../api/ai'
 import { clockWords as positionWords } from '../activityWords'
-import { capital, providerWords } from './words'
+import { capital, providerWords, splitSends } from './words'
 
 type Wait = PlayLog['waits'][number]
 type Line = PlayLog['lines'][number]
@@ -12,14 +12,25 @@ const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'E
 
 const seconds = (ms: number) => `${Math.round(ms / 1000)} s`
 
-/** "Stalled twice": the badge by the play's title, absent without waits. */
-export function stallBadge(waits: readonly Wait[]): string | undefined {
+/**
+ * The waits worth calling a stall: half a second or more. The server also
+ * lists the moment a player takes to start again after a jump, often 0.0 s,
+ * which nobody watching would call one.
+ */
+export function stalls(waits: readonly Wait[]): Wait[] {
+  return waits.filter((w) => w.waitedMs >= 500)
+}
+
+/** "Stalled twice": the badge by the play's title, absent without stalls. */
+export function stallBadge(all: readonly Wait[]): string | undefined {
+  const waits = stalls(all)
   if (!waits.length) return undefined
   return waits.length === 1 ? 'Stalled once' : waits.length === 2 ? 'Stalled twice' : `Stalled ${waits.length} times`
 }
 
 /** "Two, of 9 s and 6 s, both after a jump to 23:10". */
-export function waitsWords(waits: readonly Wait[]): string {
+export function waitsWords(all: readonly Wait[]): string {
+  const waits = stalls(all)
   if (!waits.length) return 'None'
   const count = waits.length < NUMBERS.length ? NUMBERS[waits.length] : String(waits.length)
   const lengths = waits.map((w) => seconds(w.waitedMs))
@@ -36,15 +47,16 @@ export function waitsWords(waits: readonly Wait[]): string {
 export function explainOffer(log: Pick<PlayLog, 'sends' | 'waits'>, status: Pick<AIStatus, 'key'> | undefined, viewer: string | undefined): { title: string; body: string } {
   const p = providerWords(status?.key?.providerName)
   const name = viewer ? `${viewer}’s name` : 'the person’s name'
+  const sends = splitSends(log.sends)
   return {
-    title: log.waits.length ? 'Why did it stall?' : 'Why did it play like this?',
-    body: `Explain this play sends ${log.sends} to ${p}. Addresses, tokens, folder paths and ${name} are taken out first.`,
+    title: stalls(log.waits).length ? 'Why did it stall?' : 'Why did it play like this?',
+    body: `Explain this play sends ${sends.what} to ${p}. ${sends.more ?? `Addresses, tokens, folder paths and ${name} are taken out first.`}`,
   }
 }
 
 /** The explanation's heading. */
 export function explainedTitle(log: Pick<PlayLog, 'waits'>): string {
-  return log.waits.length ? 'Why it stalled' : 'What happened'
+  return stalls(log.waits).length ? 'Why it stalled' : 'What happened'
 }
 
 /** Under the explanation: what it was made from and which lines it marks. */
@@ -74,13 +86,15 @@ export function logFile(lines: readonly Pick<Line, 'at' | 'area' | 'text'>[]): s
   return lines.map(logLine).join('\n') + '\n'
 }
 
-/** "today 8:02 PM to 8:33 PM": a play's start and end, relative to now. */
+/** "today 8:02 PM to 8:33 PM", or "today at 8:02 PM" within the minute: a play's start and end, relative to now. */
 export function playSpan(startedAt: string, stoppedAt: string, now: Date, time: (iso: string) => string): string {
   const a = new Date(startedAt)
   const same = (x: Date, y: Date) => x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate()
   const yesterday = new Date(now.getTime() - 86_400_000)
   const day = same(a, now) ? 'today' : same(a, yesterday) ? 'yesterday' : a.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })
-  return `${day} ${time(startedAt)} to ${time(stoppedAt)}`
+  const from = time(startedAt)
+  const to = time(stoppedAt)
+  return from === to ? `${day} at ${from}` : `${day} ${from} to ${to}`
 }
 
 /** "stopped at 31:12 of 52:12", or "watched to the end". */

@@ -39,16 +39,31 @@ export function tonightNote(t: Pick<TonightRow, 'state' | 'day' | 'evening' | 'p
   return [forWhen, pickedWords(t.pickedAt, now)].filter(Boolean).join(' · ')
 }
 
-/** Under the picks. The shortlist's size isn't in the reply; the server keeps about 150. */
-export const TONIGHT_MADE_BY = { bold: 'Picked by AI from about 150 titles you could watch', rest: 'and the last 30 you finished. The reasons are its own words.' }
+/** How much a day's picks send, as the server says; an older server says nothing. */
+type Sends = Pick<TonightRow, 'sendsTitles' | 'sendsFinished'>
+
+/** "up to 150 titles you could watch": the most the shortlist holds. */
+function titlesWords(t: Sends | undefined): string {
+  return t?.sendsTitles ? `up to ${t.sendsTitles} titles you could watch` : 'titles you could watch'
+}
+
+/** "the last 30 you finished", or with no number, what was finished lately. */
+function finishedWords(t: Sends | undefined): string {
+  return t?.sendsFinished ? `the last ${t.sendsFinished} you finished` : 'what you finished lately'
+}
+
+/** Under the picks. */
+export function tonightMadeBy(t: Sends | undefined): { bold: string; rest: string } {
+  return { bold: `Picked by AI from ${titlesWords(t)}`, rest: `and ${finishedWords(t)}. The reasons are its own words.` }
+}
 
 /** The offer to turn Tonight on: what it sends, and to whom, on whose key. */
-export function tonightOffer(status: Pick<AIStatus, 'key' | 'admin'> | undefined): { title: string; body: string } {
+export function tonightOffer(status: Pick<AIStatus, 'key' | 'admin'> | undefined, t?: Sends): { title: string; body: string } {
   const p = providerWords(status?.key?.providerName)
   const whose = status?.key?.whose === 'own' ? 'on your own key' : status?.admin ? `on ${status.admin}’s key` : 'on the server’s key'
   return {
     title: 'Get picks for tonight, with a reason for each',
-    body: `Once a day, on a day you open Home. It sends about 150 titles you could watch and the last 30 you finished to ${p}, ${whose}. Never your name.`,
+    body: `Once a day, on a day you open Home. It sends ${titlesWords(t)} and ${finishedWords(t)} to ${p}, ${whose}. Never your name.`,
   }
 }
 
