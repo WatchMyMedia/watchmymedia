@@ -370,9 +370,14 @@ server, and on iPad in both a regular and a compact width.
     focus was last: a row that empties while focus is under the player
     (its last title played to the end) goes, and focus isn't moved.
   - The simulator tool's BACK is Menu; the UI tests press it with
-    `XCUIRemote` (`TVUITests/HomeScreensTests.swift`). Selecting another
-    tab from code (a row's See all) sends focus to the tab bar first,
-    which scrolls Home to its first row, and coming back to Home leaves
+    `XCUIRemote` (`TVUITests/HomeScreensTests.swift`). In the player's
+    full-screen cover it is not: BACK dismissed the cover without reaching
+    the player's `onExitCommand`, so it closed the player both while
+    watching and over the scene questions, while `XCUIRemote`'s Menu
+    reached `onExitCommand` (tvOS 27.2 simulator). Check Menu in the
+    player with a UI test. Selecting another tab from code (a row's See
+    all) sends focus to the tab bar first, which scrolls Home to its first
+    row, and coming back to Home leaves
     focus in the tab bar: Home puts focus back in the row itself after
     Menu (`seeAllLeft`, `Navigator.exitsToHome`;
     `TVUITests/SeeAllTests.swift`).
@@ -517,6 +522,15 @@ server, and on iPad in both a regular and a compact width.
     and nowhere else: a card plays with `playPauseCard(_:select:)`, whose
     rule is `CardPlayPause` in the Kit (a show's card opens, as Select does),
     and a new card needs it too (`TVUITests/PlayPauseCardTests.swift`).
+  - Apple TV's player (AVKit) uses Down, Left, Right, Select and
+    Play/Pause; the app takes Up (the clickpad's top, a swipe up) only while
+    nothing of the system's is up, with recognisers on the player's view
+    whose delegate passes the press on whenever AVKit's bar is up or focus
+    is inside one of its info tabs (`SystemPlayerBehavior.up`). Anything
+    drawn over the picture after that disables the player under it, and
+    focus then went nowhere with `defaultFocus` alone (tvOS 27.2
+    simulator): ask for it until it lands, as the questions and the
+    answer do (`TV/Screens/Player/TVSceneQuestions.swift`).
   - A note pill's timer is cancelled while a page settles in after Back, so
     clear the note only when the sleep finished (`MessagePill`).
   - On iPad the toolbar beside the tab bar holds little: a third trailing
