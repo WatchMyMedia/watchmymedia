@@ -80,7 +80,8 @@ class RecapViewModel(private val ai: AiRepository, private val showId: Long) : V
         if (!ai.status.value.has(AiFeature.Recap)) return
         reads.launch {
             aiCall { ai.recap(showId, null) }
-                .onSuccess { r -> own.update { if (it.making) it else it.copy(recap = r) } }
+                // A failure on screen stays until Try again: the server doesn't keep failed recaps, so a read after one says None.
+                .onSuccess { r -> own.update { if (it.making || (it.open && it.recap?.state == RecapState.Failed && r.state != RecapState.Ready)) it else it.copy(recap = r) } }
                 .onFailure { e -> if (e is AiUnavailableException) own.update { State() } }
         }
     }
