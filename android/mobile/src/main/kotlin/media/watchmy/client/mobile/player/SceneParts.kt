@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -198,7 +199,8 @@ internal class SceneActions(
 @Composable
 internal fun SceneSheet(state: SceneViewModel.State, actions: SceneActions, modifier: Modifier = Modifier) {
     val asked = state.asked ?: return
-    BoxWithConstraints(modifier) {
+    // Above the keyboard while a question of one's own is typed: the window doesn't make room for it by itself.
+    BoxWithConstraints(modifier.imePadding()) {
         Column(
             Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth().heightIn(max = maxHeight * 0.9f)
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(WmmColors.Surface2)
@@ -219,7 +221,7 @@ internal fun SceneSheet(state: SceneViewModel.State, actions: SceneActions, modi
 @Composable
 internal fun SceneSide(state: SceneViewModel.State, actions: SceneActions, modifier: Modifier = Modifier) {
     val asked = state.asked ?: return
-    Column(modifier.width(452.dp).fillMaxHeight().background(WmmColors.Surface2).semantics { paneTitle = sceneHeading(asked.question, asked.text) }) {
+    Column(modifier.width(452.dp).fillMaxHeight().background(WmmColors.Surface2).imePadding().semantics { paneTitle = sceneHeading(asked.question, asked.text) }) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(sceneHeading(asked.question, asked.text), style = Heading, modifier = Modifier.weight(1f).semantics { heading() })
             WithName("Close") { IconButton(onClick = actions.onClose) { Icon(WmmIcons.Close, contentDescription = "Close", tint = WmmColors.TextSoft) } }
