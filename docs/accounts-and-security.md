@@ -147,8 +147,9 @@ someone's limits, or allowing or hiding a title for them; making or downloading 
 backup; changing sign-in protection or the remote upload limit, or turning admin
 settings away from home off; adding or removing a library, changing its folder, or
 adding, moving or removing one of its folders; signing in to Plex or connecting or
-disconnecting a Plex server; adding, testing, moving or removing a tuner; and
-connecting, changing, testing or removing Radarr, Sonarr or Seerr. **Settings ›
+disconnecting a Plex server; adding, testing, moving or removing a tuner;
+connecting, changing, testing or removing Radarr, Sonarr or Seerr; and turning
+[AI features](ai.md) on, or saving or removing the server's AI key. **Settings ›
 Security** lists the same while admin settings away from home are on.
 
 Confirmation lasts ten minutes for that sign-in alone. A restart forgets it, and several

@@ -1,0 +1,195 @@
+# AI features
+
+WatchMyMedia can ask an AI model for help with a few things: proposing matches for files the
+server couldn't match, explaining why a play stalled, reading a question about the library as
+a search, recapping a show up to where you are, picking something for tonight, and answering
+questions about the scene you are watching. They are all off until an admin turns them on,
+and they use a key from a provider you choose. With them off, nothing is sent anywhere and
+every page and app looks as it did.
+
+None of this is needed to run a server: the library, matching by hand, Activity and every app
+work the same without it.
+
+## Turning AI on
+
+An admin turns AI on in **Settings › Server › AI** with a key and a model:
+
+- a key from [Anthropic](https://console.anthropic.com/), [OpenAI](https://platform.openai.com/)
+  or [Google](https://aistudio.google.com/);
+- or the address of a model you run yourself that answers in OpenAI's format (Ollama, LM Studio,
+  vLLM and others can). An address can be the server's key only, not a person's own. A model
+  at an address is taken to read no pictures.
+
+**Check key** asks the provider which models the key can use, with a suggested one first, and
+costs nothing. Every feature fills in a form the server reads, so a model has to be one that
+can; the page says which models can also read pictures, which Questions while watching uses.
+
+Then choose the features to turn on, who may use the server's key, whether people may add
+their own, and the monthly limit. Away from home, turning AI on and saving or removing the
+server's key ask for the admin's password again, as other sensitive settings do
+([Admin settings away from home](accounts-and-security.md#admin-settings-away-from-home)).
+
+Turning AI off keeps the keys and every setting, and sends nothing while it is off. Turning a
+feature off for the server takes it out of every app.
+
+## Keys
+
+A key is checked with its provider before it is saved, and then kept in a file in the data
+folder (`ai-keys`) that only the server's account can read. It is never shown again: pages
+show its provider, model and last four characters. It isn't in the database, the log or any
+reply. A key the provider refuses later is marked as refused and not tried again until it is
+checked again or replaced.
+
+Keys are not in backups. After a restore, add each key again; the switches, people's access,
+the limit and the counts are restored with the rest.
+
+## Whose key a request uses
+
+- A person with a key of their own always uses it, and never the server's, even when theirs
+  stops working.
+- Otherwise the server's key, for the people an admin lets use it.
+
+Each person has one of three kinds of access, set on their row in **Settings › Server › AI**:
+none, their own key, or the server's key. Admins start on the server's key, accounts with
+limits on what they watch start with none, and everyone else may add their own key in
+**Settings › You › AI**. One switch turns own keys off for everyone: saved keys stay, unused,
+until it is turned back on.
+
+Of a person who uses their own key, an admin sees only that they have one, not its provider,
+model or use. When an admin sets a person's password, or an account is deleted, that person's
+key is deleted first, so whoever sets the password never gains the key.
+
+Each person can also turn features off for themselves in **Settings › You › AI**. Tonight
+starts off for everyone, since it sends what they watched; the others start on.
+
+## The monthly limit
+
+The limit applies to the server's key only. It is counted in tokens over a calendar month in
+the server's time zone, with each person's share of it: to begin with, 5 million tokens and
+a share of 20%. Over the limit, AI on the server's key pauses until the month turns; a person
+over their share pauses alone. Find matches runs count toward the month but not against the
+admin's share.
+
+Every call that reaches the provider counts, including ones that failed or that the model
+declined. The dollar figures beside the counts are estimates from the provider's listed
+prices: the provider's bill is the real figure, and a model with no listed price shows tokens
+only.
+
+## What each feature sends
+
+Each feature sends only what it needs, built from what the person asking can see, and never
+titles outside their limits. Settings shows the same lines beside each switch.
+
+| Feature | Who | Sends | Never sends |
+|---|---|---|---|
+| Fix matches | Admins | File and folder names, file dates and lengths, TMDB's candidates and episode lists | Watch history, people's names, addresses |
+| Why a play stuttered | Admins | One play's record and log lines, the file's name and format, the device's model | Addresses, tokens, folder paths, the person's name |
+| Ask the library | Everyone with access | The question, and the library's genres and ratings | Titles, watch history |
+| Recap | Everyone with access | One show's episode summaries up to the person's place | Anything about the person |
+| Questions while watching | Everyone with access | One frame of the picture, the subtitles up to that moment, the cast, earlier episodes' summaries and the question | Anything about the person, actors' names |
+| Tonight | Each person who turns it on | About 150 titles with a line each, and the last 30 the person finished | The person's name, the rest of the library |
+
+What comes back is checked by the server before anyone sees it: a match, a pick or a title
+has to be one the server offered, and text is shown as plain text, marked as made by AI.
+
+## Fix matches
+
+On a library's Unmatched page, **Find matches** works through the files the server couldn't
+match, a folder's season at a time (60 files at most), and proposes a match for each with its
+reason. It needs AI on and the Fix matches feature. Before it starts, it says how many files
+and groups it will send, what it sends and about what it will cost.
+
+- The model chooses only among the candidates the server found on TMDB, with one more search
+  of its own, and the server checks each proposal.
+- **Ready** proposals have a candidate, fail none of the server's checks and pass at least two
+  others. **Needs a look** fail a check, and are applied only when you say so. **Can't tell**
+  are groups the model couldn't decide, or declined.
+- Nothing in the library changes until you apply a proposal, one at a time or **Apply ready**.
+  Applying can remember the match for the folder, so later files in it match on their own.
+- One run a library at a time. **Stop** finishes the group in hand first. Starting a new run
+  drops the open proposals of the one before.
+
+Every applied proposal is in the library's Changes, with its undo, like any other change.
+
+## Changes, undo and Check matches
+
+These work without AI.
+
+- **Changes** lists every change to what a file is matched to: when, who or what made it (a
+  person, a scan, a remembered match, or AI's proposal applied by an admin), and before and
+  after. A library's first scan isn't listed. One change can be undone, and so can a whole
+  Find matches run. An undo is blocked when a file has gone, when it was changed again
+  later, or when another file now has the episode it would go back to; a run's undo says which
+  changes it skipped and why. Watched marks made from a file follow it to its new episode or
+  movie, and an undo moves them back, except where the person has already marked the new one
+  themselves.
+- **Check matches** is the server's own check of matched files: for episodes, whether the
+  file's name carries another episode's title, whether the file is older than the episode's
+  air date, and whether its length is far from TMDB's running time; for movies, the date
+  alone, since cuts of one film differ in length. **Accept** keeps a match and takes it off
+  the list until the file is matched again. Matching a file by hand doesn't put it on the list.
+- A file's evidence shows what the server read from its name and folder.
+
+## Activity: a play's log and Why a play stuttered
+
+The server keeps each play's own lines from its log, for as long as Activity keeps the play:
+at most 300 lines a play (the first 100 and the newest 200), with the play's start, jumps,
+waits and stop. They show on the play in Activity with AI off too. Before a line is kept,
+addresses become "at home" or "away", paths become file names, and query strings and anything
+named like a secret or a person are left out.
+
+With AI on, **Why did it stall?** on a play sends its record and those lines and explains what
+happened in plain words, marking the lines it is based on. It is made once and kept with the
+play: asking again shows the same answer.
+
+## Ask the library
+
+In search, a question in words ("short comedies from the 90s I haven't seen") becomes filters
+the server runs: lengths, genres, years, ratings, people and whether you've seen it. The model
+only reads the question; the library's titles aren't sent, only its genres and ratings. People
+are found by exact name in the cast, and a title named in the question is found in the
+library, or, when requests are on, on TMDB.
+
+The filters show on the result page and can be changed there without AI. When nothing matches
+it offers to widen the search, and when the question can't be read it shows what plain search
+finds.
+
+## Recap
+
+On a show's page, **Recap** tells the story so far, made from the episode summaries up to the
+episode you reached and nothing after it. It needs a place in the show and summaries to work
+from. A recap is kept for the show, the episode and the language, and shared by everyone at
+the same place, so it is made once. **Report** throws a recap away and tells the admins, as a
+problem on the episode.
+
+## Tonight
+
+Tonight is a row on Home with a few picks from the library, each with a reason, and, when
+requests are on and the person has no rating limit, titles worth asking for. Each person
+turns it on for themselves, from the offer on Home or in **Settings › You › AI**, and off the
+same way or from the row.
+
+It is made at most once a day, on a day the person opens Home, from a shortlist of up to 150
+titles they haven't seen or started, with the last 30 they finished. Titles outside their
+limits are never sent or shown. When a day's picks can't be made, the row keeps the last ones
+and says why. Turning Tonight off deletes the row and its picks.
+
+## Questions while watching
+
+At the top of the player, a person can ask who is in this scene, what just happened, what they
+missed, or a question of their own. The player pauses while the answer comes, which takes a
+few seconds.
+
+- One frame is taken from the file at that moment. It is sent, kept 15 minutes for the
+  answer's picture, and never stored. With a model that reads no pictures, the answer comes
+  from the text alone and says so.
+- The subtitles sent go back up to 4 minutes for who and what just happened, and up to 12 for
+  what you missed and your own question. They come from a text track in the file, a file
+  beside it or a downloaded one. A file whose only subtitles are pictures (as on most discs)
+  has none to send, and the answer says it had less to go on.
+- The cast is sent by character only; actors' names are never sent. A character is named only
+  when the dialogue sent or the cast list supports it, and the actor is added by the server
+  from the cast list, never from the face.
+- For an episode, the summaries of up to six earlier episodes are sent, never this one's own.
+
+It doesn't work for Live TV or for a file played offline.

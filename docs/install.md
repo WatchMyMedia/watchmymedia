@@ -179,7 +179,10 @@ restore the server makes a new key, and everyone signs in again with their passw
 each browser, app and TV; casts and downloads in progress stop until they do.
 
 A connected Plex server's sign-in (`<data_dir>/plex-credentials`) is never in a
-backup, so a restored server has to connect to Plex again.
+backup, so a restored server has to connect to Plex again. Nor are AI keys
+(`<data_dir>/ai-keys`): after a restore, the server's key and each person's own are added
+again, and AI's settings, people's access and counts come back with the rest
+([AI features](ai.md#keys)).
 
 ## Updates
 
