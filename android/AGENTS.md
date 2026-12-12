@@ -315,11 +315,19 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   `focusProperties { onEnter = … }` on a focus group did not redirect a ▶ from
   the sibling column under Robolectric: focus went to the nearest row. Catch
   the key instead (`onPreviewKeyEvent` for ▶ on the groups and ◀ on the pane).
+  A redirect from `onExit` didn't take either: ▶ from Search's keyboard to
+  Ask catches the key, moves focus itself, and sends it to Ask if it left
+  the keys (`tv/src/main/kotlin/media/watchmy/client/tv/search/SearchScreen.kt`).
   When a dialog removes the focused row (a device signed out from its
   confirmation), move focus in a `SideEffect` of the composition that removed
   it; a `LaunchedEffect` a frame later finds focus already elsewhere. A
   `FocusRequester` whose element has left the composition throws on
   `requestFocus()`; use `tryFocus()` (`tv/src/main/kotlin/media/watchmy/client/tv/components/Focus.kt`).
+- **Keys in the TV player.** The player reads every key before anything
+  inside it (`PlayerShell`), and a keyboard's Space, K, J and L are its play,
+  pause and seek keys. While a question is typed in its panel, keys that
+  type a character go to the field (`onKey` in the TV's `PlayerScreen`):
+  Space closed the panel and played on.
 - **Focus in a panel.** A `TvDialog`'s content is a composition of its
   own. Ask for focus from inside it (a `LaunchedEffect` in its content): one
   outside runs before the panel's rows exist, the request finds nothing,
@@ -396,6 +404,9 @@ didn't start.
   is no TV system image; `-PforceTv=true -Pfakes=true` shows the TV UI with
   the sample library, and the fake pairing signs in by itself after a few
   seconds.
+- Answer system dialogs (a permission) with the D-pad on a TV emulator: a
+  tap puts it in touch mode, and the screen under the dialog then shows no
+  focus until the next D-pad key.
 - Send one D-pad key before tapping: a phone emulator starts in touch mode,
   where nothing takes focus. From the TV rail, `KEYCODE_TAB` moves focus into
   the content when `DPAD_RIGHT` doesn't.
