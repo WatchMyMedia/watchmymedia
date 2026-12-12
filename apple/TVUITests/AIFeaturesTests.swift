@@ -131,6 +131,22 @@ final class AIFeaturesTests: XCTestCase {
         remote.press(.menu)
         XCTAssertTrue(any(app, "scene-answer").waitUntilGone(timeout: 5), "Menu puts the answer away")
         XCTAssertFalse(questions.exists)
+        XCTAssertTrue(app.staticTexts["Playing"].waitUntilExists(timeout: 10), "and the player stays, playing on")
+    }
+
+    @MainActor
+    func testMenuPutsTheQuestionsAwayAndThePlayerStays() {
+        let app = launch(["-fakesAI", "own", "-open", "watchmymedia://play/9101"])
+        let questions = any(app, "scene-questions")
+        XCTAssertTrue(eventually(timeout: 30) {
+            if questions.exists { return true }
+            remote.press(.up)
+            return questions.waitUntilExists(timeout: 2)
+        })
+        XCTAssertTrue(app.buttons["scene-question-who"].waitForFocus(timeout: 5))
+        remote.press(.menu)
+        XCTAssertTrue(questions.waitUntilGone(timeout: 5), "Menu puts the questions away")
+        XCTAssertTrue(app.staticTexts["Playing"].waitUntilExists(timeout: 10), "and the player stays, playing on")
     }
 
     @MainActor
@@ -145,6 +161,7 @@ final class AIFeaturesTests: XCTestCase {
         XCTAssertTrue(app.buttons["scene-question-who"].waitForFocus(timeout: 5))
         remote.press(.down)
         XCTAssertTrue(questions.waitUntilGone(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Playing"].waitUntilExists(timeout: 10), "the player plays on")
     }
 
     @MainActor
