@@ -14,8 +14,9 @@ matches for the files it couldn't match and explains why a play stalled, search 
 in words, a show's page recaps the story up to where you are, Home picks something for tonight,
 and the player answers questions about the scene you are watching. All of it is off until an
 admin turns it on: with it off, nothing is sent anywhere and every page and app looks as it did.
-Admins also get, with AI on or off, a record of every change to what a file is matched to, with
-an undo, the server's own check of its matches, and each play's lines from the log in Activity.
+Once it is on, admins also get three things that ask no model and need no key: a record of
+every change to what a file is matched to, with an undo, the server's own check of its matches,
+and each play's lines from the log in Activity.
 This release changes the server, the web app and every app. The Cast receiver has nothing new.
 
 - This release changes the server's database. Back up before updating: Settings › Backups ›
@@ -55,16 +56,19 @@ This release changes the server, the web app and every app. The Cast receiver ha
   library changes until you apply one, singly or with **Apply ready**.
 - **Changes** lists every change to what a file is matched to: when, who or what made it, and
   before and after. One change can be undone, and so can a whole Find matches run. Watched
-  marks made from a file follow it to its new episode or movie. This needs no AI.
+  marks made from a file follow it to its new episode or movie. It asks no model and needs no
+  key, and shows once AI is on.
 - **Check matches** is the server's own check of matched files: a file whose name carries
   another episode's title, a file older than its episode's air date, or a length far from
-  TMDB's. **Accept** keeps a match and takes it off the list. This needs no AI either.
+  TMDB's. **Accept** keeps a match and takes it off the list. It asks no model and needs no
+  key either, and shows once AI is on.
 
 **Activity, for admins on the web**
 
 - Each play keeps its own lines from the server's log, 300 at most, with its start, jumps,
   waits and stop. Addresses become "at home" or "away", paths become file names, and anything
-  named like a secret or a person is left out. They show on the play with AI off too.
+  named like a secret or a person is left out. They show on the play once AI is on, with or
+  without a key.
 - With AI on, **Why did it stall?** explains a play in plain words from its record and those
   lines, and marks the lines it is based on. It is made once and kept with the play.
 

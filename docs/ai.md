@@ -115,7 +115,7 @@ Every applied proposal is in the library's Changes, with its undo, like any othe
 
 ## Changes, undo and Check matches
 
-These work without AI.
+These ask no model and need no key. The web app shows them once AI is on.
 
 - **Changes** lists every change to what a file is matched to: when, who or what made it (a
   person, a scan, a remembered match, or AI's proposal applied by an admin), and before and
@@ -136,7 +136,8 @@ These work without AI.
 
 The server keeps each play's own lines from its log, for as long as Activity keeps the play:
 at most 300 lines a play (the first 100 and the newest 200), with the play's start, jumps,
-waits and stop. They show on the play in Activity with AI off too. Before a line is kept,
+waits and stop. They show on the play in Activity once AI is on, with or without a key.
+Before a line is kept,
 addresses become "at home" or "away", paths become file names, and query strings and anything
 named like a secret or a person are left out.
 
