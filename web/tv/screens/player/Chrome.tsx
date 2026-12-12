@@ -7,6 +7,8 @@ import { ScrubberRow, SeekHints, WallClock } from './Ticking'
 import type { Heading } from './playerSession'
 import { platform } from '../../platform/current'
 import { Icon, Tip, type IconName } from '../../ui/Icon'
+import type { SceneQuestion } from '../../../src/api/ai'
+import { SceneRow, SceneUpHint } from '../ai/Scene'
 
 // The controls over the video, for files, recordings and trailer files:
 // the title and its line at the top left, the clock at the top right; at
@@ -38,6 +40,9 @@ export type ChromeModel = {
   foot?: string
   seeking: boolean
   scrubberFocused: boolean
+  /** The questions about the scene at the top (API level 44), and whether one has focus. */
+  questions?: boolean
+  questionFocused?: boolean
 }
 
 export type ChromeActions = {
@@ -47,6 +52,8 @@ export type ChromeActions = {
   goToNow(): void
   open(opener: Opener): void
   playNext(): void
+  /** A question about the scene: the picture pauses and the answer opens at the side. */
+  ask(question: SceneQuestion): void
 }
 
 /** The title and the line under it, top left; a recording still recording says so beside it. */
@@ -93,6 +100,7 @@ export function PlayerChrome({ playback, model, actions }: { playback: FilePlayb
     {platform.pointer && <button type="button" className="pl-back tv-pointer-only" aria-label="Back" tabIndex={-1} onClick={actions.back}><Icon name="arrow-left"/><Tip place="below">Back</Tip></button>}
     <TitleBlock heading={model.heading} recordingMs={model.recordingMs}/>
     <WallClock className="pl-clock"/>
+    {model.questions && !model.seeking && <SceneRow focused={!!model.questionFocused} onAsk={actions.ask}/>}
     <section className="pl-foot" aria-label="Playback">
       <ScrubberRow playback={playback} focused={model.scrubberFocused}/>
       {model.seeking ? <SeekHints playback={playback}/> : <>
@@ -108,6 +116,7 @@ export function PlayerChrome({ playback, model, actions }: { playback: FilePlayb
           {model.next && <Control id="next" icon="next" text="Next episode" onPress={actions.playNext}/>}
         </div>
         {model.foot && <p className="pl-footline">{model.foot}</p>}
+        {model.questions && !model.questionFocused && <SceneUpHint/>}
       </>}
     </section>
   </>

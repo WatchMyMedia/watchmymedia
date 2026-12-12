@@ -14,6 +14,8 @@ const MEDIA_PATHS = [
   /^\/api\/images\/.+$/,
   /^\/api\/live-tv\/art\/.+$/,
   /^\/api\/files\/\d+\/trickplay\/[^/]+\/[^/]+\.jpg$/,
+  // The frame an answer about the scene is about (API level 44), which a media token opens as it does seek thumbnails.
+  /^\/api\/files\/\d+\/frames\/\d+\.jpg$/,
   /^\/api\/live-tv\/sessions\/[^/]+\/hls\/[^/]+$/,
 ]
 

@@ -28,7 +28,7 @@ export type PlayRequest =
   | { kind: 'trailer'; movieId: number; title?: string; youtubeKey?: string; fileId?: number }
 
 /** Settings' groups, in the order the left column lists them. */
-export type SettingsGroup = 'playback' | 'languages' | 'homeRows' | 'notifications' | 'account' | 'requests' | 'about' | 'inbox' | 'server'
+export type SettingsGroup = 'playback' | 'languages' | 'homeRows' | 'notifications' | 'ai' | 'account' | 'requests' | 'about' | 'inbox' | 'server'
 
 export type Route =
   // Sections: the rail opens these, on top of Home.

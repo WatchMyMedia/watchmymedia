@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { askQuery } from '../../../src/api/ai'
 import { liveTVCapabilitiesQuery, liveTVRemindersQuery, liveTVSearchQuery, searchQuery, tvHomeQuery, useLiveReminder } from '../../../src/api/queries'
 import { requestableSearchQuery, requestOptionsQuery, type Requestable } from '../../../src/api/requests'
 import type { components } from '../../../src/api/schema'
@@ -21,11 +22,17 @@ import { CrossSearch, CURRENT, mergeResults, noneAnswered, resultKey, searchLine
 import { keepSearch, keptSearch, searchScope } from './keptSearch'
 import { Keyboard } from './OnScreenKeyboard'
 import { readRecent, recentScope, rememberSearch } from './recentSearches'
+import { NotInLibraryCard } from './NotInLibraryCard'
+import { AskResults } from './AskResults'
+import { askOffered, askOfferRows, askShown, keepAsk, keptAsk, type AskKept } from './askState'
+import { featureOn } from '../ai/aiStatus'
+import { useAIStatus } from '../ai/useAI'
+import '../ai/ai.css'
 import { ResultsRow } from './ResultsRow'
 import { titleMarks } from '../browse/titleMarks'
 import {
   askButton, askingAgain, ASK_LINE, bestMatch, continueItems, didNotAnswer, emptyWords, episodeSub, kindLine, leftOutLine, liveAction, liveLine, liveWhen, noMatchWords,
-  notInLibrary, placeIn, requestableAction, requestableSub, requestBadge, stillAsking,
+  notInLibrary, placeIn, requestableAction, requestableSub, stillAsking,
 } from './searchResults'
 import './search.css'
 
@@ -95,21 +102,6 @@ function LiveHitCard({ hit, focusId, now, onPress, onHold }: { hit: LiveHit; foc
     </span>
     <span className="tv-card__title">{p.title}</span>
     <span className={`tv-card__sub${p.reminder && !on ? ' search-live__when--set' : ''}`}>{liveWhen(hit, now)}</span>
-  </button>
-}
-
-function NotInLibraryCard({ item, focusId, onPress }: { item: Requestable; focusId: string; onPress(): void }) {
-  const media = useMediaUrls()
-  const badge = requestBadge(item.state)
-  const image = media.imageUrl(item.posterPath, 'w342')
-  return <button type="button" data-focus={focusId} className="tv-card tv-card--poster" onClick={onPress} aria-label={`${item.title}, ${requestableSub(item)}, ${badge.label}`}>
-    <span className="tv-card__art" style={tone(item.title)}>
-      <span className="tv-card__placeholder" aria-hidden="true"/>
-      {image && <img className="tv-card__img" src={image} alt="" decoding="async" loading="lazy"/>}
-      <span className={`search-nil__badge${badge.gold ? ' search-nil__badge--gold' : ''}`}>{badge.icon && <Icon name={badge.icon}/>}{badge.label}</span>
-    </span>
-    <span className="tv-card__title">{item.title}</span>
-    <span className="tv-card__sub">{requestableSub(item)}</span>
   </button>
 }
 
@@ -183,6 +175,14 @@ export function SearchScreen() {
   const scope = searchScope(session.serial, entry?.key)
   const [text, setTextState] = useState(() => keptSearch(scope))
   const setText = (t: string) => { keepSearch(scope, t); setTextState(t) }
+  // Ask the library (API level 44): the question asked, kept with the words, so coming back asks nothing again.
+  const [ask, setAskState] = useState<AskKept>(() => keptAsk(scope))
+  const updateAsk = (change: (k: AskKept) => AskKept) => setAskState((k) => { const next = change(k); keepAsk(scope, next); return next })
+  const aiStatus = useAIStatus()
+  const askOn = featureOn(aiStatus, 'ask')
+  // The answer kept for the words asked, read and never fetched here: one that failed stays to say why.
+  const askedReply = useQuery({ ...askQuery(ask.asked ?? ''), enabled: false })
+  const askFailed = !!ask.asked && (askedReply.isError || askedReply.data?.failure !== undefined)
   const q = useDebounced(text).trim()
   const searching = q.length >= SUGGEST_MIN_CHARS
   const { peers, cross, leftOut } = useOtherServers()
@@ -372,6 +372,15 @@ export function SearchScreen() {
   // With several servers the rows keep room for a card's server line, so one that grows moves nothing.
   const room = (card: string) => several ? `calc(${card} + 4.5rem)` : undefined
   const bestItem = best?.item
+  const showingAsk = askShown(askOn, text, ask, askFailed)
+  const offered = searching && !showingAsk && askOffered(askOn, q, ask)
+  const offer = askOfferRows(q, aiStatus?.key?.providerName)
+  const askIt = () => { used(); updateAsk(() => ({ asked: q })) }
+  // Search titles for these words: the offer goes for these words, and focus to the first result.
+  const titlesOnly = (words: string) => {
+    updateAsk((k) => ({ ...k, dismissed: words }))
+    requestAnimationFrame(() => { if (!focus.focusFirst(resultsRef.current)) toKeyboard() })
+  }
   const feature = nothing && nil.length > 0 ? nil[0] : undefined
   const moreNil = feature ? nil.slice(1) : nil
 
@@ -394,6 +403,20 @@ export function SearchScreen() {
 
     <section ref={resultsRef} className="search-results" aria-label="Results">
       <VScroll pad={36}>
+        {showingAsk && ask.asked && <AskResults question={ask.asked} edited={ask.edited} onEdited={(edited) => updateAsk((k) => ({ ...k, edited }))}
+          onOpen={(item) => { used(); nav.push(item.kind === 'show' ? { name: 'show', id: item.id } : { name: 'movie', id: item.id }) }}
+          onRequest={openNil} onSearchTitles={() => titlesOnly(ask.asked ?? '')}/>}
+        {offered && <div className="search-askq" data-vitem role="group" aria-label="Ask the library">
+          <button type="button" data-focus="search/ask/go" data-edge className="search-rowi" onClick={askIt}>
+            <Icon name="ai"/>
+            <span className="search-rowi__text"><span className="search-rowi__title">{offer.ask.title}</span><span className="search-rowi__note">{offer.ask.note}</span></span>
+          </button>
+          <button type="button" data-focus="search/ask/titles" data-edge className="search-rowi search-rowi--plain" onClick={() => titlesOnly(q)}>
+            <Icon name="search"/>
+            <span className="search-rowi__text"><span className="search-rowi__title">{offer.titles.title}</span><span className="search-rowi__note">{offer.titles.note}</span></span>
+          </button>
+        </div>}
+        {!showingAsk && <>
         {!searching && <div className="search-intro" data-vitem><h1 className="tv-title">{empty.title}</h1><p>{empty.body}</p><p>Results appear here as you type.</p></div>}
         {searching && library.isPending && !currentFailed && <div className="search-intro" data-vitem><p className="search-status"><span className="tv-spinner" aria-hidden="true"/>Searching…</p></div>}
         {searching && (several ? allFailed : library.isError) && <div className="search-intro" data-vitem role="alert"><h2 className="tv-head">Search didn’t work</h2>
@@ -448,6 +471,7 @@ export function SearchScreen() {
             items={moreNil} itemKey={(r) => `${r.mediaType}-${r.tmdbId}`} cell="var(--poster-w)" visible={4}
             renderItem={(r, id) => <NotInLibraryCard item={r} focusId={id} onPress={() => openNil(r)}/>}/>}
         </section>}
+        </>}
       </VScroll>
     </section>
 

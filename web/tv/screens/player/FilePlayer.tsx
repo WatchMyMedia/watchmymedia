@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FocusEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { liveTVRecordingQuery, preferencesQuery } from '../../../src/api/queries'
 import { fileOn, movieOn, seasonOn } from '../../session/sourceQueries'
 import { meOn } from '../../session/viewer'
@@ -17,7 +17,7 @@ import type { FilePlaybackState, FileRequest, Player } from '../../player'
 import { PlayerChrome, TitleBlock, type ChromeActions, type ChromeModel, type Opener } from './Chrome'
 import { EpisodesPanel } from './Episodes'
 import { episodeContext, episodeFile, playableEpisodes, playingEpisode, previousEpisode } from './episodeList'
-import { areaOf, backAction, HIDE_CONTROLS_MS, overlayOf, PLAY_PAUSE_ID, RELEASE_AFTER_MS, routeKey, SCRUBBER_ID, SeekHold, seekKey, SKIP_ID, type Overlay } from './keys'
+import { areaOf, backAction, HIDE_CONTROLS_MS, overlayOf, PLAY_PAUSE_ID, questionId, RELEASE_AFTER_MS, routeKey, SCRUBBER_ID, SeekHold, seekKey, SKIP_ID, type Overlay } from './keys'
 import { adBreaksWords, episodeLine, otherVersion, qualityDetail, recordingLine, shortCode, tracksDetail, type PlayerKind } from './labels'
 import { PickerPanel, type Picker } from './Pickers'
 import { AdminStop, NextCard, Note, PlayError, PROMPT_FOCUS, Spinner, Starting, StillWatching } from './PlayerOverlays'
@@ -27,6 +27,9 @@ import { useSelect } from './select'
 import { Cues, SkipButton } from './Ticking'
 import './player.css'
 import { usePointerMove } from '../../app/pointer'
+import { sceneAskCount, type SceneAsk, type SceneQuestion } from '../../../src/api/ai'
+import { ScenePanel } from '../ai/Scene'
+import { useFeature } from '../ai/useAI'
 
 type Episode = components['schemas']['Episode']
 
@@ -47,7 +50,8 @@ function modelOf(s: FilePlaybackState) {
   }
 }
 
-type Panel = Picker | 'episodes'
+/** A picker, the Episodes panel, or the answer to a question about the scene. */
+type Panel = Picker | 'episodes' | 'scene'
 
 /** The focused element's id, read when a key comes (focus events can lag a hidden page). */
 const focusedId = () => (document.activeElement as HTMLElement | null)?.dataset?.focus
@@ -82,6 +86,9 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
   const [started, setStarted] = useState<FileRequest>()
   const leaving = useRef(false)
   const wanted = useRef<string>(undefined)
+  // The question asked about the scene, while its answer is open; the control ▲ left for the questions.
+  const [scene, setScene] = useState<SceneAsk>()
+  const leftFor = useRef<string>(undefined)
   const quietTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   // The person's skip, autoplay and subtitle settings; the play starts without waiting for them.
@@ -118,6 +125,7 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
 
   // What the file is: an episode's show and season (the Episodes panel, Previous), a trailer's movie, a recording's channel.
   const fileId = m.request?.kind === 'file' ? m.request.fileId : undefined
+  const qc = useQueryClient()
   const file = useQuery({ ...fileOn(source, fileId ?? 0), enabled: fileId !== undefined })
   const context = fileId !== undefined ? episodeContext(file.data) : undefined
   const season = useQuery({ ...seasonOn(source, context?.showId ?? 0, context?.season ?? 0), enabled: !!context })
@@ -134,7 +142,9 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
     movieTitle: movie.data?.title, recording: recording.data,
   })
 
-  const panelOpen = panel === 'episodes' ? !!context && fileId !== undefined : !!panel
+  const panelOpen = panel === 'episodes' ? !!context && fileId !== undefined : panel === 'scene' ? !!scene && fileId !== undefined : !!panel
+  // Questions about the scene (API level 44): a file or an episode from this server, when the server says they are the person's.
+  const sceneOn = useFeature('scene') && !source.peer && fileId !== undefined && (kind === 'episode' || kind === 'file')
   // Each failure the player gives up on goes in the TV's list (Settings › About), as facts only.
   const recordFailure = useEffectEvent((failure: NonNullable<FilePlaybackState['failure']>) => recordPlaybackError({ media: playbackMedia(kind), ...failure }))
   useEffect(() => { if (m.failure) recordFailure(m.failure) }, [m.failure])
@@ -208,10 +218,29 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
   const commit = () => { clearTimeout(quietTimer.current); playback.commitScrub() }
   useKeyUp((action) => { if (hold.up(action)) commit() })
 
-  /** Return closed a panel: focus goes back to the button that opened it. */
+  /** Return closed a panel: focus goes back to the button that opened it (the answer's, to its question, still paused). */
   const closePanel = () => {
-    if (panel && controls) wanted.current = panel
+    if (panel && controls) wanted.current = panel === 'scene' ? scene && questionId(scene.question) : panel
     setPanel(undefined)
+  }
+
+  /** A question about the scene: the picture pauses where it is and the answer opens at the side. */
+  const askScene = (question: SceneQuestion, again = false) => {
+    if (fileId === undefined) return
+    const s = playback.snapshot()
+    if (s.scrub) { hold.cancel(); playback.cancelScrub() }
+    playback.pause()
+    // Another question from the open answer is about the same moment.
+    const positionMs = scene && panel === 'scene' ? scene.positionMs : playback.snapshot().positionMs
+    // An answer kept for this question at this moment is shown, not asked for again; Ask again asks anew.
+    setScene({ question, positionMs, n: sceneAskCount(qc, fileId, { question, positionMs }, again) })
+    setPanel('scene')
+  }
+  /** Resume: the answer closes, the picture plays on and the controls go. */
+  const resumeScene = () => {
+    setPanel(undefined)
+    playback.resume()
+    hideControls()
   }
 
   const playEpisode = (e: Episode, showTitle: string, number: number) => {
@@ -244,12 +273,19 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
       return true
     }
     const area = areaOf(focusedId())
-    const action = routeKey(input.action, { overlay: over, controls, area, hasNext: !!s.upNext, hasPrevious: !!previous })
+    const action = routeKey(input.action, { overlay: over, controls, area, hasNext: !!s.upNext, hasPrevious: !!previous, questions: sceneOn && !s.scrub })
     switch (action.kind) {
       case 'pass': return false
       case 'swallow': return true
       case 'show': showControls(); return true
-      case 'toControls': focus.focusId(PLAY_PAUSE_ID); return true
+      case 'toControls':
+        // From the questions, back to the control ▲ left; from the bar, Play/Pause.
+        if (area !== 'questions' || !leftFor.current || !focus.focusId(leftFor.current)) focus.focusId(PLAY_PAUSE_ID)
+        return true
+      case 'toQuestions':
+        leftFor.current = focusedId()
+        focus.focusId(questionId(scene?.question ?? 'who'))
+        return true
       case 'seek': {
         const key = seekKey(input.action)
         if (!key) return true
@@ -294,6 +330,7 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
     goToNow: () => { playback.goToNow(); wanted.current = SCRUBBER_ID },
     open: (opener: Opener) => setPanel(opener),
     playNext: () => playback.playNext(),
+    ask: askScene,
   }
   const model: ChromeModel = {
     kind, heading,
@@ -306,6 +343,7 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
     next: !!m.upNext,
     foot: kind === 'recording' ? adBreaksWords(m.segments, !!m.recording?.now) : undefined,
     seeking: m.scrubbing, scrubberFocused: focusId === SCRUBBER_ID,
+    questions: sceneOn, questionFocused: areaOf(focusId) === 'questions',
   }
   const onFocus = (e: FocusEvent) => setFocusId((e.target as HTMLElement).dataset.focus)
   const onBlur = () => setFocusId(undefined)
@@ -329,13 +367,20 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
     if (action.kind === 'leave') { leave(); return true }
     return action.kind === 'swallow'
   }
+  /** Keys while the answer is open: the remote's Play resumes, as Resume does; Pause keeps it paused. */
+  const onSceneKey = (input: KeyInput): boolean => {
+    if (input.action === 'playPause' || input.action === 'play') { playback.noteInput(); resumeScene(); return true }
+    return onPanelKey(input)
+  }
+  // The subtitles showing, whose language the answer reads first.
+  const subtitleLanguage = m.subtitles.options.find((o) => o.id === m.subtitles.selected)?.language
 
   return <div className="pl" onFocus={onFocus} onBlur={onBlur}>
     <Cues playback={playback} raised={chromeVisible || overlay === 'next'} beside={overlay === 'panel' && panel === 'tracks'}/>
     {chromeVisible && <PlayerChrome playback={playback} model={model} actions={actions}/>}
     {(overlay === 'panel' || overlay === 'still' || overlay === 'message' || starting) && <>
       <div className="pl-shade pl-shade--top"/>
-      <TitleBlock heading={heading} dim={overlay === 'panel'} paused={overlay === 'panel' && m.phase === 'paused'}/>
+      <TitleBlock heading={heading} dim={overlay === 'panel'} paused={overlay === 'panel' && panel !== 'scene' && m.phase === 'paused'}/>
     </>}
     {skipShown && <SkipButton playback={playback}/>}
     {chromeVisible && kind === 'recording' && model.atEdge && !skipShown && <div className="pl-atnow" role="status"><span className="pl-dot pl-dot--live"/>At now. More plays as it records.</div>}
@@ -349,7 +394,10 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
       : <PlayError message={m.error ?? 'Playback couldn’t start. Try again.'} other={other?.label} backLabel={backTo} onOther={playOther} onRetry={retry} onBack={leave}/>)}
     {overlay === 'panel' && panel === 'episodes' && context && fileId !== undefined &&
       <EpisodesPanel playback={playback} context={context} fileId={fileId} onPlay={playEpisode} onClose={closePanel} onKey={onPanelKey}/>}
-    {overlay === 'panel' && panel && panel !== 'episodes' &&
+    {overlay === 'panel' && panel === 'scene' && scene && fileId !== undefined &&
+      <ScenePanel fileId={fileId} ask={scene} episodeId={playingEp?.id} subtitleLanguage={subtitleLanguage}
+        onAsk={askScene} onAgain={() => askScene(scene.question, true)} onResume={resumeScene} onClose={closePanel} onKey={onSceneKey}/>}
+    {overlay === 'panel' && panel && panel !== 'episodes' && panel !== 'scene' &&
       <PickerPanel picker={panel} state={m} playback={playback} onClose={closePanel} onKey={onPanelKey}/>}
   </div>
 }

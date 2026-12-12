@@ -40,7 +40,11 @@ import { useFocusHint } from '../browse/browseHooks'
 import { HintPill } from '../browse/Hints'
 import { planProfile } from './planProfile'
 import { alongButtons } from './pageKeys'
-import { nextEpisodeLine } from './titleWords'
+import { episodeWatch, nextEpisodeLine } from './titleWords'
+import { lastWatchedLine, recapStandsOut } from '../../../src/lib/ai/recap'
+import { recapResume } from '../ai/aiWords'
+import { RecapPanel } from '../ai/RecapPanel'
+import { useRecap } from '../ai/useRecap'
 import { relatedPosterRows } from './relatedCards'
 import {
   FOLLOW_LIMIT, abilities, arrivalOf, episodeKicker, episodeMore, episodePlay, episodeVersions, followRefused, missingOf, onTopFor, replacedMessage, seasonActions, seasonChoiceLabel, seasonChoices, seasonLine, seasonMark,
@@ -131,6 +135,8 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
   }, [entry, state])
 
   const options = useQuery({ ...requestOptionsQuery, enabled: own })
+  // Recap (API level 44): the current server's show only, for a person with the feature who has finished an episode.
+  const recap = useRecap(show.id, own)
   const can = abilities(own && session.isAdmin, own ? options.data : undefined)
   const [showMissing, setShowMissing] = useShowMissing(show.id)
   const missingOn = showMissing && (can.requests || can.admin)
@@ -368,6 +374,12 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
     ...(more.replace ? [{ id: 'more/replace', label: 'Replace file', danger: true, onPress: () => open('replace', 'more/replace') }] : []),
     ...(more.delete ? [{ id: 'more/delete', label: 'Delete episode…', danger: true, onPress: () => open('delete', 'more/delete') }] : []),
   ]
+  const playTop = (fromStart: boolean) => {
+    const r = epView.play && !local ? copyPlay(epView.play.ref, fromStart) : playOn(episodePlay(show, season.number, e, fromStart ? 0 : undefined, version) ?? { kind: 'file', fileId: 0 }, source)
+    if (r && r.kind === 'file' && r.fileId) nav.play(r)
+  }
+  // The recap's Resume plays what the page's Play would.
+  const topLine = epLine ?? episodeWatch(e, now)
   const closeDialog = () => setDialog(undefined)
   const backToMore = () => setDialog('more')
   const watchlistTarget = own && watchlistsOn ? watchlistTitle('show', show.tmdbId) : undefined
@@ -384,10 +396,9 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
             hasMore={moreItems.length > 0} marking={mark.busy} searching={searched === searchKey(e.number)} today={today} now={now}
             also={epView.also} playLabel={epView.playLabel} line={epLine}
             pick={epView.button ? { label: epView.button, onPress: () => { setMoreAt(undefined); setDialog('copies') } } : undefined}
-            onPlay={(fromStart) => {
-              const r = epView.play && !local ? copyPlay(epView.play.ref, fromStart) : playOn(episodePlay(show, season.number, e, fromStart ? 0 : undefined, version) ?? { kind: 'file', fileId: 0 }, source)
-              if (r && r.kind === 'file' && r.fileId) nav.play(r)
-            }}
+            recap={recap.offered ? { standOut: recapStandsOut(recap.recap, now), onPress: recap.show } : undefined}
+            lastWatched={recap.offered ? lastWatchedLine(recap.recap, now)?.replace(/[.]$/, '') : undefined}
+            onPlay={playTop}
             onMark={doMark} onMore={() => { setMoreAt(undefined); setDialog('more') }} onRequest={() => setDialog({ request: [season.number] })} onSearch={() => doSearch(e.number)}
             onMonitor={doMonitor} onInbox={() => nav.push({ name: 'requests', inbox: true })}/>
         </div>
@@ -411,6 +422,7 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
     {topZone && <div className="dt-about-cue" aria-hidden="true"><HoldHint root={page}/><Icon name="chev-down"/>About {show.title}</div>}
     <NoticeBanner notice={notice}/>
 
+    {recap.open && <RecapPanel recap={recap} resume={topLine ? recapResume(topLine.play, season.number, e.number) : undefined} onResume={() => playTop(topLine?.play === 'Play again')}/>}
     {dialog === 'more' && <MorePanelRows title={e.title || `Episode ${e.number}`} rows={moreItems} start={moreAt} onClose={closeDialog}/>}
     {holding !== undefined && seasonRows.length > 0 && <MorePanelRows heading={seasonName(holding)} title={show.title} rows={seasonRows} onClose={closeDialog}/>}
     {dialog === 'versions' && <VersionsPanel title={e.title || `Episode ${e.number}`} versions={detailed} chosen={version?.id} planFor={planFor} onChoose={chooseVersion} onClose={backToMore}/>}
