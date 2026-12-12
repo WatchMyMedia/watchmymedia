@@ -24,7 +24,7 @@ export function beforeBar(e: FindMatchesEstimate): { title: string; body: string
   const cost = e.costLowUsd !== undefined && e.costHighUsd !== undefined ? `, about ${roughDollars(e.costLowUsd)} to ${roughDollars(e.costHighUsd)}` : ''
   return {
     title: `${files(e.files)} ${e.files === 1 ? 'has' : 'have'} no match`,
-    body: `Find matches works through them in ${groups(e.groups)} and proposes a match for each, with its reason. You approve before anything changes. It sends ${sends.what} to ${p}: roughly ${tokens(e.tokensLow)} to ${tokens(e.tokensHigh)} tokens${cost} on ${whoseKey(e.key)}.${never ? ` ${never}` : ''}${e.held ? ` ${heldWords(e.held)}` : ''}`,
+    body: `Find matches works through ${e.files === 1 ? 'it' : 'them'} in ${groups(e.groups)} and proposes a match for ${e.files === 1 ? 'it' : 'each'}, with its reason. You approve before anything changes. It sends ${sends.what} to ${p}: roughly ${tokens(e.tokensLow)} to ${tokens(e.tokensHigh)} tokens${cost} on ${whoseKey(e.key)}.${never ? ` ${never}` : ''}${e.held ? ` ${heldWords(e.held)}` : ''}`,
     button: `Find matches for ${files(e.files)}`,
     blocked: e.failure ? failureCause(e.failure, 'match') : undefined,
   }

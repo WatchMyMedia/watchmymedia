@@ -37,6 +37,9 @@ describe('Fix matches', () => {
   it('says what it leaves out because an admin’s own choice holds it', () => {
     expect(beforeBar(estimate({ held: 2 })).body).toMatch(/It never sends who watched what\. It leaves out 2 files an admin’s own choice keeps unmatched, as after an Undo: match them by hand\.$/)
     expect(beforeBar(estimate({ held: 1 })).body).toMatch(/It leaves out 1 file .*: match it by hand\.$/)
+    // A key at its limit comes with no key: the provider is then named in lower case, inside the sentence.
+    expect(beforeBar(estimate({ key: undefined })).body).toContain(' to the AI service: roughly ')
+    expect(beforeBar(estimate({ files: 1, groups: 1 })).body).toMatch(/^Find matches works through it in 1 group and proposes a match for it, with its reason\./)
     // In place of the bar when the run would have nothing: held counts them, and a server without held gives files 0 alone.
     expect(nothingToFind(3, 2)).toBe('Find matches leaves out files an admin’s own choice keeps unmatched, as after an Undo, so it has none of these 2 files to work through. Match them below.')
     expect(nothingToFind(2)).toMatch(/none of these 2 files to work through\. Match them below\.$/)

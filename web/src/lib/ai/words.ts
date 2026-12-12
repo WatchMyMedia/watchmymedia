@@ -79,7 +79,8 @@ export function splitSends(sends: string): { what: string; more?: string } {
 
 /** The provider by name, for "Anthropic didn’t answer". */
 export function providerWords(name: string | undefined): string {
-  return name || 'The AI service'
+  // Pages put it inside a sentence; one that starts with it capitalises it.
+  return name || 'the AI service'
 }
 
 /** The provider's name for a key, from its code when the server sends no name. */
