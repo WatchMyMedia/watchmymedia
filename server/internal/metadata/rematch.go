@@ -100,6 +100,7 @@ func (m *Matcher) PreviewShowRematch(ctx context.Context, show db.Show, tmdbID i
 // none. The old show is then removed, since nothing points at it. With
 // remember, the files' shared folder records the new show.
 func (m *Matcher) RematchShow(ctx context.Context, lib db.Library, show db.Show, tmdbID int, remember bool) (RematchResult, error) {
+	ctx = m.batch(ctx)
 	var res RematchResult
 	files, err := m.showFiles(ctx, show.ID)
 	if err != nil {
@@ -230,6 +231,7 @@ func (m *Matcher) PreviewMovieRematch(ctx context.Context, movie db.Movie) (Rema
 // a person, with its watch state (see watchstate.Service.Move), and removes
 // the old movie.
 func (m *Matcher) RematchMovie(ctx context.Context, lib db.Library, movie db.Movie, tmdbID int, remember bool) (RematchResult, error) {
+	ctx = m.batch(ctx)
 	var res RematchResult
 	files, err := m.q.ListMovieFiles(ctx, &movie.ID)
 	if err != nil {

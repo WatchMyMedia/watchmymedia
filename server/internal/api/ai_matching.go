@@ -2,13 +2,21 @@ package api
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"watchmymedia/server/internal/ai"
+	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/matching"
 	"watchmymedia/server/internal/metadata"
+	"watchmymedia/server/internal/playlog"
+	"watchmymedia/server/internal/scanner"
 )
 
 // Matching, for admins: the record of every match change with undo, the
@@ -24,7 +32,15 @@ import (
 // any other, with the same undo.
 
 // AIMatchingDeps are the services behind matching and a play's log.
-type AIMatchingDeps struct{}
+type AIMatchingDeps struct {
+	// Matching keeps the record of match changes, runs the checks and
+	// Find matches; cmd/server gives it to the matcher. Without it the
+	// matching routes answer 503.
+	Matching *matching.Service
+	// PlayLog keeps each play's lines and explains a play. Without it a
+	// play has no lines.
+	PlayLog *playlog.Keeper
+}
 
 // MatchRunChangedEvent is the match.run.changed event.
 const MatchRunChangedEvent = "match.run.changed"
@@ -382,108 +398,454 @@ type MatchApplied struct {
 
 type MatchAppliedOutput struct{ Body MatchApplied }
 
-func registerMatching(h huma.API, _ Deps) {
+func registerMatching(h huma.API, deps Deps) {
 	admin := func(id, method, path, summary, description string) huma.Operation {
 		return adminOp(h, huma.Operation{OperationID: id, Method: method, Path: Prefix + path, Summary: summary + " (admin)", Description: description + " From API level 44.", Tags: []string{matchingTag}})
+	}
+	m := deps.AI.Matching.Matching
+	running := func() error {
+		if m == nil {
+			return huma.Error503ServiceUnavailable("matching is not running on this server")
+		}
+		return nil
 	}
 
 	huma.Register(h, admin("listMatchChanges", http.MethodGet, "/libraries/{id}/match-changes", "Every change to what a library's files are matched to",
 		"Whoever made it: a person by hand, a person applying an AI proposal, or the server after a scan or by a remembered rule. Newest first. Uses no AI."),
-		func(context.Context, *MatchChangesInput) (*MatchChangesOutput, error) {
-			return nil, notBuilt("the record of match changes")
+		func(ctx context.Context, in *MatchChangesInput) (*MatchChangesOutput, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			var offset int64
+			if in.Cursor != "" {
+				n, err := strconv.ParseInt(in.Cursor, 10, 64)
+				if err != nil || n < 0 {
+					return nil, huma.Error422UnprocessableEntity("cursor is not one this list gave")
+				}
+				offset = n
+			}
+			if _, err := deps.Queries.GetLibrary(ctx, in.ID); err != nil {
+				return nil, libraryErr(err)
+			}
+			page, err := m.Changes(ctx, in.ID, offset, in.Limit)
+			if err != nil {
+				return nil, matchingErr(err)
+			}
+			out := MatchChangeList{Items: matchChanges(page.Items), Runs: []MatchRunSummary{}, Total: page.Total}
+			for _, r := range page.Runs {
+				out.Runs = append(out.Runs, MatchRunSummary(r))
+			}
+			if page.Next > 0 {
+				out.NextCursor = strconv.FormatInt(page.Next, 10)
+			}
+			return &MatchChangesOutput{Body: out}, nil
 		})
 
 	huma.Register(h, admin("undoMatchChange", http.MethodPost, "/match-changes/{id}/undo", "Undo one match change",
 		"Puts the files, and the watched marks that moved with them, back as they were, through the matcher's own paths; the undo is a change of its own in the record. 409, with the reason in its words and nothing changed, when something since stands in the way, such as an episode given a newer file; 404 for no such change."),
-		func(context.Context, *MatchChangeIDInput) (*MatchUndoOutput, error) {
-			return nil, notBuilt("undoing a match change")
+		func(ctx context.Context, in *MatchChangeIDInput) (*MatchUndoOutput, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			u, err := currentUser(ctx)
+			if err != nil {
+				return nil, err
+			}
+			res, err := m.UndoChange(ctx, in.ID, u)
+			if err != nil {
+				return nil, matchingErr(err)
+			}
+			return &MatchUndoOutput{Body: matchUndo(res)}, nil
 		})
 
 	huma.Register(h, admin("undoMatchRun", http.MethodPost, "/match-runs/{id}/undo", "Undo every change a Find matches run made",
 		"Each of the run's changes that can be undone is; the others come back in skipped with the reason. 404 for no such run."),
-		func(context.Context, *MatchRunIDInput) (*MatchUndoOutput, error) {
-			return nil, notBuilt("undoing a run")
+		func(ctx context.Context, in *MatchRunIDInput) (*MatchUndoOutput, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			u, err := currentUser(ctx)
+			if err != nil {
+				return nil, err
+			}
+			res, err := m.UndoRun(ctx, in.ID, u)
+			if err != nil {
+				return nil, matchingErr(err)
+			}
+			return &MatchUndoOutput{Body: matchUndo(res)}, nil
 		})
 
 	huma.Register(h, admin("listMatchChecks", http.MethodGet, "/libraries/{id}/match-checks", "Matched files that fail the server's own checks",
 		"The server compares each matched file that no person matched or accepted with what it is matched to: the episode title in its name, its date against the air date, its length against TMDB's running time. Those that fail one are listed with the reason. Uses no AI."),
-		func(context.Context, *MatchChecksInput) (*MatchChecksOutput, error) {
-			return nil, notBuilt("the checks of matched files")
+		func(ctx context.Context, in *MatchChecksInput) (*MatchChecksOutput, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			list, err := m.Checks(ctx, in.ID, in.Offset, in.Limit)
+			if err != nil {
+				return nil, matchingErr(err)
+			}
+			return &MatchChecksOutput{Body: matchCheckList(list)}, nil
 		})
 
 	huma.Register(h, admin("runMatchChecks", http.MethodPost, "/libraries/{id}/match-checks", "Run the server's checks over a library's matched files again",
 		"They also run after a scan that changed something. Replies at once with running true; library.changed follows when the list has changed."),
-		func(context.Context, *struct {
+		func(ctx context.Context, in *struct {
 			ID int64 `path:"id" doc:"Library ID."`
 		}) (*MatchChecksOutput, error) {
-			return nil, notBuilt("running the checks of matched files")
+			if err := running(); err != nil {
+				return nil, err
+			}
+			if _, err := deps.Queries.GetLibrary(ctx, in.ID); err != nil {
+				return nil, libraryErr(err)
+			}
+			m.RunChecks(in.ID)
+			list, err := m.Checks(ctx, in.ID, 0, 100)
+			if err != nil {
+				return nil, matchingErr(err)
+			}
+			out := matchCheckList(list)
+			out.Running = true
+			return &MatchChecksOutput{Body: out}, nil
 		})
 
 	huma.Register(h, admin("acceptFileMatch", http.MethodPost, "/files/{id}/match/accept", "Say a matched file's match is right",
 		"Keeps the match and stops the checks listing the file, until it is matched again. 404 for no such file; 409 for one that isn't matched."),
-		func(context.Context, *FileIDInput) (*struct{}, error) {
-			return nil, notBuilt("accepting a file's match")
+		func(ctx context.Context, in *FileIDInput) (*struct{}, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			lib, err := m.Accept(ctx, in.ID)
+			if err != nil {
+				return nil, matchingErr(err)
+			}
+			if deps.Bus != nil {
+				deps.Bus.Publish(events.Event{Type: "library.changed", Data: scanner.LibraryChanged{LibraryID: lib}})
+			}
+			return nil, nil
 		})
 
 	huma.Register(h, admin("getMatchEvidence", http.MethodGet, "/libraries/{id}/evidence", "What a match for a file or a folder is judged on",
 		"For the files asked for: each one's name, dates, length and what the server read from its name; what the files beside them are matched to; the server's own suggestions with where each came from; and TMDB's candidates. Give fileId or folder. Uses no AI: it is what Find matches sends, and what a person matching by hand wants to see."),
-		func(context.Context, *MatchEvidenceInput) (*MatchEvidenceOutput, error) {
-			return nil, notBuilt("the evidence for a match")
+		func(ctx context.Context, in *MatchEvidenceInput) (*MatchEvidenceOutput, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			if len(in.FileIDs) == 0 && in.Folder == "" {
+				return nil, huma.Error422UnprocessableEntity("give fileId or folder")
+			}
+			if len(in.FileIDs) > matching.MaxEvidenceFiles {
+				return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("at most %d files at once", matching.MaxEvidenceFiles))
+			}
+			if _, err := deps.Queries.GetLibrary(ctx, in.ID); err != nil {
+				return nil, libraryErr(err)
+			}
+			ev, err := m.EvidenceFor(ctx, in.ID, in.FileIDs, in.Folder)
+			if err != nil {
+				return nil, matchingErr(err)
+			}
+			return &MatchEvidenceOutput{Body: matchEvidence(ev)}, nil
 		})
 
 	huma.Register(h, admin("getTMDBShowEpisodes", http.MethodGet, "/tmdb/shows/{tmdbId}/episodes", "A TMDB show's seasons and episodes, specials included",
 		"Every episode's title, air date and running time, for a show whether or not the library has it. 404 when TMDB has no such show; 502 when TMDB can't be asked."),
-		func(context.Context, *TMDBShowEpisodesInput) (*TMDBShowEpisodesOutput, error) {
-			return nil, notBuilt("a TMDB show's episodes")
+		func(ctx context.Context, in *TMDBShowEpisodesInput) (*TMDBShowEpisodesOutput, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			if err := tmdbReady(deps); err != nil {
+				return nil, err
+			}
+			show, err := m.TMDBShowEpisodes(ctx, int(in.TMDBID))
+			if errors.Is(err, matching.ErrNotFound) {
+				return nil, huma.Error404NotFound("TMDB has no such show")
+			}
+			if err != nil {
+				return nil, huma.Error502BadGateway("TMDB could not be asked: " + err.Error())
+			}
+			return &TMDBShowEpisodesOutput{Body: tmdbShowEpisodes(show)}, nil
 		})
 
 	huma.Register(h, admin("estimateFindMatches", http.MethodPost, "/libraries/{id}/find-matches/estimate", "What a Find matches run would send and about what it would cost",
 		"Sends nothing. 403 ai-unavailable while the acting admin has no Fix matches."),
-		func(context.Context, *FindMatchesEstimateInput) (*FindMatchesEstimateOutput, error) {
-			return nil, notBuilt("estimating a Find matches run")
+		func(ctx context.Context, in *FindMatchesEstimateInput) (*FindMatchesEstimateOutput, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			p, err := aiPerson(ctx)
+			if err != nil {
+				return nil, err
+			}
+			est, err := m.EstimateRun(ctx, in.ID, in.Body.Scope, in.Body.FileIDs, p)
+			if err != nil {
+				if _, err := aiOutcome(err); err != nil {
+					return nil, matchingErr(err)
+				}
+				return nil, err
+			}
+			out := FindMatchesEstimate{Files: est.Files, Groups: est.Groups, TokensLow: est.TokensLow, TokensHigh: est.TokensHigh,
+				CostLowUSD: est.CostLowUSD, CostHighUSD: est.CostHighUSD, Key: est.Key, Sends: est.Sends}
+			if est.Failure != nil {
+				f := AIFailure(*est.Failure)
+				out.Failure = &f
+			}
+			return &FindMatchesEstimateOutput{Body: out}, nil
 		})
 
 	huma.Register(h, admin("startFindMatches", http.MethodPost, "/libraries/{id}/find-matches", "Start a Find matches run",
 		"Works through the files group by group in the background, on the acting admin's own key if they have one, else the server's, and proposes a match for each with its reason. Nothing in the library changes while it runs or when it ends. One run a library at a time: 409 while one runs. Starting a new run discards the open proposals of the one before. 403 ai-unavailable while the acting admin has no Fix matches. Sends match.run.changed to admins as it moves on."),
-		func(context.Context, *StartFindMatchesInput) (*MatchRunOutput, error) {
-			return nil, notBuilt("Find matches")
+		func(ctx context.Context, in *StartFindMatchesInput) (*MatchRunOutput, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			u, err := currentUser(ctx)
+			if err != nil {
+				return nil, err
+			}
+			p, err := aiPerson(ctx)
+			if err != nil {
+				return nil, err
+			}
+			run, err := m.StartRun(ctx, in.ID, in.Body.Scope, in.Body.FileIDs, u, p)
+			if err != nil {
+				if _, err := aiOutcome(err); err != nil {
+					return nil, matchingErr(err)
+				}
+				return nil, err
+			}
+			return &MatchRunOutput{Body: matchRun(run)}, nil
 		})
 
 	huma.Register(h, admin("getFindMatches", http.MethodGet, "/libraries/{id}/find-matches", "A library's Find matches run and its proposals",
 		"The newest run: its progress while it runs, and its proposals with the server's checks of each. Works with AI off, when it shows what an earlier run left."),
-		func(context.Context, *struct {
+		func(ctx context.Context, in *struct {
 			ID int64 `path:"id" doc:"Library ID."`
 		}) (*FindMatchesOutput, error) {
-			return nil, notBuilt("Find matches")
+			if err := running(); err != nil {
+				return nil, err
+			}
+			if _, err := deps.Queries.GetLibrary(ctx, in.ID); err != nil {
+				return nil, libraryErr(err)
+			}
+			run, err := m.Latest(ctx, in.ID)
+			if err != nil {
+				return nil, matchingErr(err)
+			}
+			out := FindMatchesState{}
+			if run != nil {
+				r := matchRun(*run)
+				out.Run = &r
+			}
+			return &FindMatchesOutput{Body: out}, nil
 		})
 
 	huma.Register(h, admin("stopFindMatches", http.MethodPost, "/match-runs/{id}/stop", "Stop a Find matches run after the group in hand",
 		"The group being worked on finishes, so what was paid for isn't lost; the proposals made so far stay. 409 for a run that isn't running."),
-		func(context.Context, *MatchRunIDInput) (*MatchRunOutput, error) {
-			return nil, notBuilt("stopping Find matches")
+		func(ctx context.Context, in *MatchRunIDInput) (*MatchRunOutput, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			run, err := m.Stop(ctx, in.ID)
+			if err != nil {
+				return nil, matchingErr(err)
+			}
+			return &MatchRunOutput{Body: matchRun(run)}, nil
 		})
 
 	huma.Register(h, admin("applyMatchProposal", http.MethodPost, "/match-proposals/{id}/apply", "Apply one proposal",
 		"The server checks the proposal again against the files as they are now, then matches them through the matcher's own paths, as a match change that can be undone. A proposal that needs a look is applied only with anyway. 409 for one already applied or dismissed, for one that needs a look without anyway, and for one whose files changed since it was made."),
-		func(context.Context, *ApplyMatchProposalInput) (*MatchAppliedOutput, error) {
-			return nil, notBuilt("applying a proposal")
+		func(ctx context.Context, in *ApplyMatchProposalInput) (*MatchAppliedOutput, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			u, err := currentUser(ctx)
+			if err != nil {
+				return nil, err
+			}
+			res, err := m.Apply(ctx, in.ID, in.Body.Anyway, u)
+			if err != nil {
+				return nil, matchingErr(err)
+			}
+			return &MatchAppliedOutput{Body: matchApplied(res)}, nil
 		})
 
 	huma.Register(h, admin("applyReadyMatchProposals", http.MethodPost, "/match-runs/{id}/apply-ready", "Apply every proposal of a run that is ready",
 		"Each as applyMatchProposal does; those that need a look and those the model couldn't tell are left. One that can't be applied any more is listed in failed and doesn't stop the rest."),
-		func(context.Context, *MatchRunIDInput) (*MatchAppliedOutput, error) {
-			return nil, notBuilt("applying proposals")
+		func(ctx context.Context, in *MatchRunIDInput) (*MatchAppliedOutput, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			u, err := currentUser(ctx)
+			if err != nil {
+				return nil, err
+			}
+			res, err := m.ApplyReady(ctx, in.ID, u)
+			if err != nil {
+				return nil, matchingErr(err)
+			}
+			return &MatchAppliedOutput{Body: matchApplied(res)}, nil
 		})
 
 	huma.Register(h, admin("dismissMatchProposal", http.MethodPost, "/match-proposals/{id}/dismiss", "Dismiss one proposal",
 		"Its files stay as they are, on the Unmatched page. 409 for one already applied."),
-		func(context.Context, *MatchProposalIDInput) (*MatchRunOutput, error) {
-			return nil, notBuilt("dismissing a proposal")
+		func(ctx context.Context, in *MatchProposalIDInput) (*MatchRunOutput, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			run, err := m.Dismiss(ctx, in.ID)
+			if err != nil {
+				return nil, matchingErr(err)
+			}
+			return &MatchRunOutput{Body: matchRun(run)}, nil
 		})
 
 	huma.Register(h, admin("discardMatchProposals", http.MethodPost, "/match-runs/{id}/discard", "Discard a run's open proposals",
 		"Applied ones stay applied, and in the record. 409 while the run still runs: stop it first."),
-		func(context.Context, *MatchRunIDInput) (*MatchRunOutput, error) {
-			return nil, notBuilt("discarding proposals")
+		func(ctx context.Context, in *MatchRunIDInput) (*MatchRunOutput, error) {
+			if err := running(); err != nil {
+				return nil, err
+			}
+			run, err := m.Discard(ctx, in.ID)
+			if err != nil {
+				return nil, matchingErr(err)
+			}
+			return &MatchRunOutput{Body: matchRun(run)}, nil
 		})
+}
+
+// MatchRunPublisher tells admins a Find matches run moved on, with the
+// event's own type, so the event stream names it match.run.changed.
+func MatchRunPublisher(bus *events.Bus) func(libraryID, runID int64) {
+	return func(libraryID, runID int64) {
+		if bus != nil {
+			bus.Publish(events.Event{Type: MatchRunChangedEvent, Data: MatchRunChanged{LibraryID: libraryID, RunID: runID}})
+		}
+	}
+}
+
+// matchingErr words the matching service's refusals.
+func matchingErr(err error) error {
+	if errors.Is(err, matching.ErrNotFound) {
+		return huma.Error404NotFound("not found")
+	}
+	if c, ok := errors.AsType[*matching.Conflict](err); ok {
+		return huma.Error409Conflict(c.Words)
+	}
+	return err
+}
+
+// libraryErr is a library that couldn't be read: 404 for none.
+func libraryErr(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return huma.Error404NotFound("library not found")
+	}
+	return err
+}
+
+func matchChanges(cs []matching.Change) []MatchChange {
+	out := make([]MatchChange, 0, len(cs))
+	for _, c := range cs {
+		ids := c.FileIDs
+		if ids == nil {
+			ids = []int64{}
+		}
+		out = append(out, MatchChange{ID: c.ID, LibraryID: c.LibraryID, At: c.At,
+			By:    MatchChangeBy{Kind: c.By.Kind, UserID: c.By.UserID, Name: c.By.Name, Whose: c.By.Whose},
+			RunID: c.RunID, Subject: c.Subject, Files: c.Files, FileIDs: ids, Before: MatchTarget(c.Before), After: MatchTarget(c.After),
+			MarksMoved: c.MarksMoved, UndoneAt: c.UndoneAt, UndoneBy: c.UndoneBy, CanUndo: c.CanUndo, UndoBlocked: c.UndoBlocked})
+	}
+	return out
+}
+
+func matchUndo(u matching.Undo) MatchUndo {
+	return MatchUndo{Changes: matchChanges(u.Changes), Files: u.Files, MarksMoved: u.MarksMoved, Skipped: matchChanges(u.Skipped)}
+}
+
+func matchCheckList(l matching.CheckList) MatchCheckList {
+	out := MatchCheckList{Items: make([]MatchCheckFile, 0, len(l.Items)), Total: l.Total, CheckedAt: l.CheckedAt, Running: l.Running}
+	for _, f := range l.Items {
+		fails := make([]MatchCheckFailure, 0, len(f.Failures))
+		for _, x := range f.Failures {
+			fails = append(fails, MatchCheckFailure(x))
+		}
+		out.Items = append(out.Items, MatchCheckFile{FileID: f.FileID, RelativePath: f.RelativePath, Matched: MatchTarget(f.Matched), Failures: fails, DurationMs: f.DurationMs, FileDate: f.FileDate})
+	}
+	return out
+}
+
+func matchEvidence(ev matching.Evidence) MatchEvidence {
+	out := MatchEvidence{Files: []EvidenceFile{}, Neighbours: []EvidenceNeighbour{}, Suggestions: []EvidenceSuggestion{}, Candidates: ev.Candidates}
+	if out.Candidates == nil {
+		out.Candidates = []metadata.Candidate{}
+	}
+	for _, f := range ev.Files {
+		e := EvidenceFile{ID: f.ID, RelativePath: f.RelativePath, Name: f.Name, FileDate: f.FileDate, AddedAt: f.AddedAt, DurationMs: f.DurationMs, Size: f.Size,
+			Parsed:      EvidenceParsed(f.Parsed),
+			MatchStatus: f.MatchStatus, Locked: f.Locked}
+		if f.Matched != nil {
+			t := MatchTarget(*f.Matched)
+			e.Matched = &t
+		}
+		out.Files = append(out.Files, e)
+	}
+	for _, n := range ev.Neighbours {
+		out.Neighbours = append(out.Neighbours, EvidenceNeighbour{Folder: n.Folder, Files: n.Files, Matched: MatchTarget(n.Matched)})
+	}
+	for _, s := range ev.Suggestions {
+		out.Suggestions = append(out.Suggestions, EvidenceSuggestion{Source: s.Source, Words: s.Words, Target: MatchTarget(s.Target)})
+	}
+	return out
+}
+
+func tmdbShowEpisodes(s matching.ShowEpisodes) TMDBShowEpisodes {
+	out := TMDBShowEpisodes{TMDBID: s.TMDBID, Title: s.Title, Year: s.Year, Seasons: []TMDBSeason{}}
+	for _, season := range s.Seasons {
+		ts := TMDBSeason{Number: int64(season.SeasonNumber), Name: season.Name, AirDate: season.AirDate, Episodes: []TMDBEpisode{}}
+		for _, e := range season.Episodes {
+			ts.Episodes = append(ts.Episodes, TMDBEpisode{Number: int64(e.EpisodeNumber), Title: e.Name, AirDate: e.AirDate, RuntimeMin: int64(e.Runtime)})
+		}
+		out.Seasons = append(out.Seasons, ts)
+	}
+	return out
+}
+
+func matchRun(r matching.Run) MatchRun {
+	out := MatchRun{ID: r.ID, LibraryID: r.LibraryID, Scope: r.Scope, State: r.State, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, By: r.By, Key: r.Key,
+		Files: r.Files, Groups: r.Groups, GroupsDone: r.GroupsDone, Current: r.Current, Tokens: r.Tokens, CostUSD: r.CostUSD,
+		Counts: MatchRunCounts(r.Counts), Proposals: make([]MatchProposal, 0, len(r.Proposals)), Discarded: r.Discarded}
+	if r.Failure != nil {
+		f := AIFailure(*r.Failure)
+		out.Failure = &f
+	}
+	for _, p := range r.Proposals {
+		checks := make([]ProposalCheck, 0, len(p.Checks))
+		for _, c := range p.Checks {
+			checks = append(checks, ProposalCheck(c))
+		}
+		ids := p.FileIDs
+		if ids == nil {
+			ids = []int64{}
+		}
+		mp := MatchProposal{ID: p.ID, RunID: p.RunID, Verdict: p.Verdict, State: p.State, Kind: p.Kind, Headline: p.Headline, Folder: p.Folder,
+			FileIDs: ids, Files: p.Files, From: MatchTarget(p.From), FromNote: p.FromNote, Reason: p.Reason, Checks: checks, Leaves: p.Leaves,
+			Remember: p.Remember, ChangeID: p.ChangeID}
+		if p.To != nil {
+			t := MatchTarget(*p.To)
+			mp.To = &t
+		}
+		out.Proposals = append(out.Proposals, mp)
+	}
+	return out
+}
+
+func matchApplied(a matching.Applied) MatchApplied {
+	out := MatchApplied{RunID: a.RunID, Proposals: a.Proposals, Files: a.Files, MarksPeople: a.MarksPeople, MarksFiles: a.MarksFiles,
+		Remembered: a.Remembered, StillUnmatched: a.StillUnmatched, Failed: a.Failed, Run: matchRun(a.Run)}
+	if out.Remembered == nil {
+		out.Remembered = []string{}
+	}
+	if out.Failed == nil {
+		out.Failed = []string{}
+	}
+	return out
 }
