@@ -14,6 +14,7 @@ import media.watchmy.client.model.RowLink
 import media.watchmy.client.model.RowSource
 import media.watchmy.client.model.RowStyle
 import media.watchmy.client.model.ScreenRow
+import media.watchmy.client.model.TonightState
 import media.watchmy.client.core.api.models.MediaList as ApiMediaList
 import media.watchmy.client.core.api.models.MediaListEntries as ApiMediaListEntries
 import media.watchmy.client.core.api.models.MediaListEntry as ApiMediaListEntry
@@ -40,7 +41,9 @@ import media.watchmy.client.core.api.models.ScreenRowLink as ApiScreenRowLink
  * built-in titles put what the row holds first.
  */
 internal fun ApiScreenRow.toModel(keepEmpty: Boolean = false, typeFirst: Boolean = false): ScreenRow? {
-    val style = RowStyle.of(style) ?: return null
+    val tonight = tonight?.toModel()
+    // The offer to turn Tonight on is a row of its own style with no cards: drawn as a wide row holding the offer.
+    val style = (if (style == OFFER_STYLE && tonight?.state == TonightState.Offer) RowStyle.Wide else RowStyle.of(style)) ?: return null
     val row = ScreenRow(
         id = id,
         style = style,
@@ -53,9 +56,13 @@ internal fun ApiScreenRow.toModel(keepEmpty: Boolean = false, typeFirst: Boolean
         source = source?.takeIf { it.name.isNotBlank() }?.let { RowSource(it.kind, it.name, it.url?.takeIf { u -> u.isNotBlank() }) },
         listId = listId?.takeIf { it > 0 } ?: id.removePrefix("list:").takeIf { id.startsWith("list:") }?.toLongOrNull(),
         typeFirst = typeFirst,
+        tonight = tonight,
     )
     return row.takeIf { keepEmpty || it.hasContent }
 }
+
+/** The style of Home's offer to turn Tonight on. */
+private const val OFFER_STYLE = "offer"
 
 /** The rows this app draws, in the server's order; with [keepEmpty], the empty ones too ([toModel]). */
 internal fun List<ApiScreenRow>?.toRows(keepEmpty: Boolean = false, typeFirst: Boolean = false): List<ScreenRow> = orEmpty().mapNotNull { it.toModel(keepEmpty, typeFirst) }

@@ -95,11 +95,17 @@ data class ScreenRow(
      * send "Recently added · Movies". [category] reads it.
      */
     val typeFirst: Boolean = false,
+    /**
+     * The person's Tonight row ([AI_API_LEVEL]): its picks are [items], each
+     * with its reason; with [TonightState.Offer] it has no cards and offers
+     * to turn Tonight on, which only the phone and tablet draw.
+     */
+    val tonight: Tonight? = null,
 ) {
-    /** It has something to draw. A Live TV row is the app's to fill, so it always has. */
+    /** It has something to draw. A Live TV row is the app's to fill, so it always has; so has Tonight's offer. */
     val hasContent: Boolean
         get() = when (style) {
-            RowStyle.Poster, RowStyle.Wide -> items.isNotEmpty()
+            RowStyle.Poster, RowStyle.Wide -> items.isNotEmpty() || tonight?.state == TonightState.Offer
             RowStyle.Episode -> episodes.isNotEmpty()
             RowStyle.Continue -> continueItems.isNotEmpty()
             RowStyle.Live -> true

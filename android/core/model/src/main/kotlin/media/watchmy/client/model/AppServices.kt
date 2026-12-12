@@ -31,6 +31,9 @@ interface AppServices {
     /** Requests and problem reports; [RequestRepository.Unavailable] where there are none. */
     val requests: RequestRepository get() = RequestRepository.Unavailable
 
+    /** The AI features; [AiRepository.Unavailable] where there are none. */
+    val ai: AiRepository get() = AiRepository.Unavailable
+
     /** Casting from this phone to a TV; [CastService.None] where there is none. */
     val cast: CastService get() = CastService.None
 

@@ -163,6 +163,9 @@ class DataServices internal constructor(
     val follows: FollowsRepository = RealFollowsRepository(store, http, events)
     val watchlists: WatchlistRepository = RealWatchlistRepository(store, http, events, scope)
 
+    /** The AI features on the server in use; off below their level and while the server has them off. */
+    val ai: media.watchmy.client.model.AiRepository = RealAiRepository(store, http, events, scope)
+
     /** library.changed alone, without the scans that change nothing: what the new-episode check waits for while the app is open. */
     val libraryContentsChanged: kotlinx.coroutines.flow.Flow<Unit> get() = events.contentsChanged
     val preferences: PreferencesRepository = preferencesRepository

@@ -118,7 +118,10 @@ class WatchMyMediaApp : Application(), SingletonImageLoader.Factory, OfflineDown
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG) StrictModeChecks.install()
-        services = if (BuildConfig.FAKE_DATA) FakeAppServices(signedIn = false, tv = isTv, seerr = BuildConfig.FAKE_SEERR, offline = BuildConfig.FAKE_OFFLINE, cast = BuildConfig.FAKE_CAST) else realServices()
+        services = if (BuildConfig.FAKE_DATA) FakeAppServices(
+            signedIn = false, tv = isTv, seerr = BuildConfig.FAKE_SEERR, offline = BuildConfig.FAKE_OFFLINE, cast = BuildConfig.FAKE_CAST,
+            ai = media.watchmy.client.model.AiState.entries.firstOrNull { it.wire == BuildConfig.FAKE_AI && BuildConfig.FAKE_AI.isNotEmpty() },
+        ) else realServices()
     }
 
     /**
@@ -303,6 +306,7 @@ private class RealAppServices(
     override val live: LiveRepository get() = data.live
     override val rows: RowsRepository get() = data.rows
     override val follows: FollowsRepository get() = data.follows
+    override val ai: media.watchmy.client.model.AiRepository get() = data.ai
     override val watchlists: WatchlistRepository get() = data.watchlists
     override val copyChoices: media.watchmy.client.model.CopyChoices get() = data.copyChoices
     override val gridChoices: media.watchmy.client.model.GridChoices get() = data.gridChoices
