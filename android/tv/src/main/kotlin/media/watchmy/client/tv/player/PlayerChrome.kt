@@ -84,6 +84,8 @@ internal class ChromeFocus(
     val openers: Map<PickerSection, FocusRequester>,
     /** The Episodes button's, for an episode. */
     val episodes: FocusRequester? = null,
+    /** The first question about the scene, where ▲ from the scrubber goes when there is no Skip; null without them. */
+    val questions: FocusRequester? = null,
 )
 
 /** What the chrome's controls do. */
@@ -127,9 +129,14 @@ internal fun BoxScope.PlayerChrome(
     seek: SeekState? = null,
     /** "S03 E07" for an episode with a list to open; null hides Episodes. */
     episodes: String? = null,
+    /** The questions about the scene, under what is playing; null where they aren't offered. */
+    questions: (@Composable () -> Unit)? = null,
 ) {
     ChromeShades()
-    TitleBlock(state, Modifier.align(Alignment.TopStart).padding(start = SafeX, top = SafeY))
+    Column(Modifier.align(Alignment.TopStart).padding(start = SafeX, top = SafeY, end = SafeX), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        TitleBlock(state)
+        questions?.invoke()
+    }
     TvClock()
     // Go live only while the play is more than 10 s behind what has recorded; focus goes back to the scrubber as it leaves.
     val behind by remember(progress) { derivedStateOf { state.growing != null && progress().behindRecording() } }
@@ -227,7 +234,7 @@ private fun ScrubberRow(
                     modifier = Modifier
                         .focusRequester(focus.scrubber)
                         .focusProperties {
-                            up = focus.skip ?: FocusRequester.Cancel
+                            up = focus.skip ?: focus.questions ?: FocusRequester.Cancel
                             down = focus.playPause
                         }
                         .onFocusChanged {
@@ -253,7 +260,7 @@ private fun ScrubberRow(
             Text(if (known) formatClock(positionMs) else "", style = Tabular, color = WmmColors.Text, maxLines = 1)
             Spacer(Modifier.weight(1f))
             // The keys the scrubber takes, only while it has focus and nothing is moving.
-            if (focused && seek?.targetMs == null) ScrubberKeys(paused = state.status == PlayerStatus.Paused)
+            if (focused && seek?.targetMs == null) ScrubberKeys(paused = state.status == PlayerStatus.Paused, questions = focus.questions != null)
             Spacer(Modifier.weight(1f))
             if (known) TimeLeft(state, positionMs)
         }
@@ -277,10 +284,17 @@ private fun TimeLeft(state: PlayerUiState, positionMs: Long) {
     Text(line, style = Tabular, maxLines = 1)
 }
 
-/** Left and Right for 10 seconds, and OK for Pause, with the keys in their caps. */
+/** Left and Right for 10 seconds, and OK for Pause, with the keys in their caps; Up for the questions about the scene. */
 @Composable
-private fun ScrubberKeys(paused: Boolean) {
-    HintBar(listOf(KeyHint(RemoteKey.LeftRight, "10 seconds, hold to go faster"), KeyHint(RemoteKey.Ok, if (paused) "Play" else "Pause")), Modifier.clearAndSetSemantics {})
+private fun ScrubberKeys(paused: Boolean, questions: Boolean) {
+    HintBar(
+        listOfNotNull(
+            KeyHint(RemoteKey.LeftRight, "10 seconds, hold to go faster"),
+            KeyHint(RemoteKey.Ok, if (paused) "Play" else "Pause"),
+            KeyHint(RemoteKey.Up, "Questions about this scene").takeIf { questions },
+        ),
+        Modifier.clearAndSetSemantics {},
+    )
 }
 
 private val Tabular = TvType.Second.copy(fontFeatureSettings = "tnum")
