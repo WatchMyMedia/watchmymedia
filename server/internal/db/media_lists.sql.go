@@ -64,10 +64,11 @@ func (q *Queries) CountMediaListEntries(ctx context.Context, ids []int64) ([]Cou
 }
 
 const countMediaLists = `-- name: CountMediaLists :one
-SELECT COUNT(*) FROM media_lists WHERE source_kind != 'watchlist'
+SELECT COUNT(*) FROM media_lists WHERE source_kind NOT IN ('watchlist', 'tonight')
 `
 
-// The server's lists, against its limit, leaving watchlists out.
+// The server's lists, against its limit, leaving watchlists and Tonight
+// rows out.
 func (q *Queries) CountMediaLists(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countMediaLists)
 	var count int64
@@ -76,11 +77,11 @@ func (q *Queries) CountMediaLists(ctx context.Context) (int64, error) {
 }
 
 const countOwnedMediaLists = `-- name: CountOwnedMediaLists :one
-SELECT COUNT(*) FROM media_lists WHERE owner_id = ? AND source_kind != 'watchlist'
+SELECT COUNT(*) FROM media_lists WHERE owner_id = ? AND source_kind NOT IN ('watchlist', 'tonight')
 `
 
 // A person's lists, against the lists' limit, which leaves watchlists out:
-// they have their own.
+// they have their own. A Tonight row's list isn't one they made either.
 func (q *Queries) CountOwnedMediaLists(ctx context.Context, ownerID *int64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countOwnedMediaLists, ownerID)
 	var count int64

@@ -208,6 +208,7 @@ type GroupResult struct {
 // matched. With remember, files that share one folder record the choice
 // for it, so files added there later match without a search.
 func (m *Matcher) ApplyGroup(ctx context.Context, lib db.Library, files []db.MediaFile, tmdbID int, remember bool) (GroupResult, error) {
+	ctx = m.batch(ctx)
 	var res GroupResult
 	lib, roots := m.rooted(ctx, lib, files)
 	if remember {

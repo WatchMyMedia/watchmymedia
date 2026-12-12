@@ -227,6 +227,9 @@ func registerMediaLists(h huma.API, deps Deps) {
 		if !personal(ctx) {
 			all = slices.DeleteFunc(all, func(l db.MediaList) bool { return l.OwnerID != nil })
 		}
+		// A Tonight row is turned on and off with its own switch, not kept
+		// with the lists.
+		all = slices.DeleteFunc(all, lists.IsTonight)
 		counts, err := listCountsOf(ctx, deps, all)
 		if err != nil {
 			return nil, err
@@ -922,6 +925,9 @@ func editableList(ctx context.Context, deps Deps, id int64) (auth.User, db.Media
 	if err != nil {
 		return u, l, err
 	}
+	if lists.IsTonight(l) {
+		return u, l, huma.Error422UnprocessableEntity("Tonight is turned on and off with its own switch, and its picks are made for you")
+	}
 	if !canEditList(ctx, u, l) {
 		return u, l, huma.Error403Forbidden("only an admin can change the household's lists")
 	}
@@ -929,6 +935,9 @@ func editableList(ctx context.Context, deps Deps, id int64) (auth.User, db.Media
 }
 
 func canEditList(ctx context.Context, u auth.User, l db.MediaList) bool {
+	if lists.IsTonight(l) {
+		return false
+	}
 	if l.OwnerID != nil {
 		return *l.OwnerID == u.ID
 	}

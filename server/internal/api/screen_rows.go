@@ -45,6 +45,8 @@ type ScreenRow struct {
 	SeeAll   *ScreenRowLink   `json:"seeAll,omitempty" required:"false" doc:"Where the row's See all goes."`
 	Source   *ScreenRowSource `json:"source,omitempty" required:"false" doc:"Lists: where the list comes from, for the attribution line."`
 	ListID   int64            `json:"listId,omitempty" required:"false" doc:"Lists: the list's ID."`
+	// Tonight is from API level 44.
+	Tonight *TonightRow `json:"tonight,omitempty" required:"false" doc:"The person's Tonight row: a list row whose source kind is tonight and whose cards each carry a reason, with when the picks were made and the titles worth asking for; or, with state offer, a row of style offer and no cards that offers to turn Tonight on. Apps that don't know it draw the picks as any list row and skip the offer. From API level 44."`
 }
 
 // ScreenRowLink is where a row's See all goes.
