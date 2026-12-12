@@ -282,9 +282,14 @@ private fun PlayerContent(
      * the answer opens at the side with Resume focused. A question asked from
      * under an answer is about the same moment.
      */
-    fun askScene(question: SceneQuestion, text: String? = null) {
+    fun pauseForScene() {
         val s = controller.state.value
         if (s.status == PlayerStatus.Playing || s.status == PlayerStatus.Buffering) controller.pause()
+    }
+
+    fun askScene(question: SceneQuestion, text: String? = null) {
+        pauseForScene()
+        val s = controller.state.value
         val subtitle = s.subtitles.firstOrNull { it.id == s.selectedSubtitle }?.language
         val at = sceneModel.state.value.asked?.positionMs ?: controller.progress.value.positionMs
         typing = false
@@ -307,16 +312,23 @@ private fun PlayerContent(
         }
     }
 
+    /** The keyboard for a question of one's own: the picture pauses while it is typed. */
+    fun openKeyboard() {
+        pauseForScene()
+        heard = ""
+        typed.clearText()
+        typing = true
+        controlsVisible = false
+        shell.wanted = focus.sceneKeys
+    }
+
     /** Ask something else: the remote's microphone where the TV offers speech, else the keyboard. */
     fun askSomethingElse() {
         if (voice.available && voice.state !is Voice.Refused) {
             heard = ""
             pressMic()
         } else {
-            typed.clearText()
-            typing = true
-            controlsVisible = false
-            shell.wanted = focus.sceneKeys
+            openKeyboard()
         }
     }
 
@@ -528,13 +540,7 @@ private fun PlayerContent(
                 heard = ""
                 askScene(SceneQuestion.Own, words)
             }
-            is Voice.Refused, is Voice.Failed -> if (sceneOffered) {
-                heard = ""
-                typed.clearText()
-                typing = true
-                controlsVisible = false
-                shell.wanted = focus.sceneKeys
-            }
+            is Voice.Refused, is Voice.Failed -> if (sceneOffered) openKeyboard()
             Voice.Listening -> Unit
         }
     }
