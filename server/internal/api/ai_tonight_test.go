@@ -166,14 +166,16 @@ func TestTonightFailure(t *testing.T) {
 	srv, g := newViewingServer(t)
 	seedAskMovies(t, srv)
 	member, m := securityTestUser(t, srv, "member")
-	g.Fail(ai.Tonight, &ai.Error{Reason: ai.ReasonProvider, Key: &ai.Key{Whose: ai.Server, Provider: ai.Anthropic}, Detail: "Anthropic didn't answer in time"})
+	// The address's name starts in lower case; a detail reaches the app
+	// as a whole sentence all the same.
+	g.Fail(ai.Tonight, &ai.Error{Reason: ai.ReasonProvider, Key: &ai.Key{Whose: ai.Server, Provider: ai.Compatible}, Detail: "your own model didn't answer in time"})
 	sub, stop := srv.bus.Subscribe()
 	defer stop()
 	homeRowsOf(t, srv, member)
 	waitForTonight(t, sub, m.ID)
 	var got Tonight
 	doJSON(t, member, http.MethodGet, srv.URL+"/api/me/tonight", "", &got)
-	if got.State != "stale" || got.Failure == nil || got.Failure.Reason != "provider" || got.Failure.Detail != "Anthropic didn't answer in time" || len(got.Picks) != 0 {
+	if got.State != "stale" || got.Failure == nil || got.Failure.Reason != "provider" || got.Failure.Detail != "Your own model didn't answer in time." || len(got.Picks) != 0 {
 		t.Errorf("after a failure: %+v %+v", got, got.Failure)
 	}
 	// Not tried again the same day.

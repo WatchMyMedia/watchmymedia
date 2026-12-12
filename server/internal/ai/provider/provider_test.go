@@ -70,6 +70,11 @@ func TestModels(t *testing.T) {
 			if m.Name == "" {
 				t.Errorf("%s: %s has no name", p, m.ID)
 			}
+			// Notes are shown as they are: whole sentences, with the
+			// straight apostrophe the server's other words use.
+			if m.Note != "" && (!ai.IsSentence(m.Note) || strings.Contains(m.Note, "’")) {
+				t.Errorf("%s: %s's note %q", p, m.ID, m.Note)
+			}
 			if p != ai.Compatible && m.Suggested != (i == 0) {
 				t.Errorf("%s: %s suggested = %v at place %d", p, m.ID, m.Suggested, i)
 			}

@@ -56,6 +56,7 @@ type Log struct {
 	Waits       []Wait
 	Explanation *Explanation
 	Sends       string
+	NotSent     string
 }
 
 // ErrNotFound is no such play.
@@ -83,7 +84,7 @@ func (k *Keeper) Lines(ctx context.Context, playID int64, all bool) (Log, error)
 		return out, err
 	}
 	out.Total = int64(len(lines))
-	out.Sends = sends(len(lines))
+	out.Sends, out.NotSent = sends(len(lines)), NotSent
 	if ex, err := k.o.Queries.GetPlayExplanation(ctx, playID); err == nil {
 		var e Explanation
 		if json.Unmarshal([]byte(ex.Body), &e) == nil {
@@ -132,9 +133,16 @@ func (k *Keeper) read(ctx context.Context, public string) ([]Line, error) {
 	return lines, nil
 }
 
+// sends is what Explain this play sends, to follow "It sends", and
+// NotSent what it never does, to follow "It never sends": phrases, so a
+// page puts them in its own sentences. An address goes as at home or
+// away, and a folder path as the file's name.
 func sends(lines int) string {
-	return fmt.Sprintf("this play's record, the file's format, what the device said it can play and its %d log lines. Addresses are sent as at home or away, folder paths are cut to file names, and the person's name is left out.", lines)
+	return fmt.Sprintf("this play's record, the file's format, what the device said it can play and its %d log lines", lines)
 }
+
+// NotSent is what Explain this play never sends.
+const NotSent = "addresses, folder paths or the person's name"
 
 const explainInstructions = `You explain to the admin of a home media server why one play went as it did: why it stuttered, waited, dropped quality or stopped.
 
@@ -220,7 +228,7 @@ func (k *Keeper) Explain(ctx context.Context, playID int64, p ai.Person) (*Expla
 		Lines    []int64 `json:"lines"`
 	}
 	if err := json.Unmarshal(reply.Form, &form); err != nil {
-		return nil, &ai.Error{Reason: ai.ReasonProvider, Key: &reply.Key, Detail: reply.Key.Provider.Name() + "’s answer couldn't be read", Err: err}
+		return nil, &ai.Error{Reason: ai.ReasonProvider, Key: &reply.Key, Detail: ai.Sentence(reply.Key.Provider.Name() + "'s answer couldn't be read."), Err: err}
 	}
 	e := Explanation{
 		Summary: plain(form.Summary, 1200), Cause: plain(form.Cause, 600), Try: plain(form.Try, 600), NotCause: plain(form.NotCause, 600),
@@ -237,7 +245,7 @@ func (k *Keeper) Explain(ctx context.Context, playID int64, p ai.Person) (*Expla
 	}
 	slices.Sort(e.Lines)
 	if e.Summary == "" {
-		return nil, &ai.Error{Reason: ai.ReasonProvider, Key: &reply.Key, Detail: reply.Key.Provider.Name() + " gave no explanation"}
+		return nil, &ai.Error{Reason: ai.ReasonProvider, Key: &reply.Key, Detail: ai.Sentence(reply.Key.Provider.Name() + " gave no explanation.")}
 	}
 	kept, err := json.Marshal(e)
 	if err != nil {

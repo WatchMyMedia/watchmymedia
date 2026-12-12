@@ -272,7 +272,7 @@ func (s *Service) checkEpisodes(ctx context.Context, libraryID int64) (map[int64
 				if o.season != eps[0].SeasonNumber {
 					which = SeasonWords(int(o.season)) + ", " + which
 				}
-				fails = append(fails, CheckFailure{Check: CheckTitle, Words: fmt.Sprintf("The name says “%s”, which is %s’s title", guess.EpisodeTitle, which)})
+				fails = append(fails, CheckFailure{Check: CheckTitle, Words: fmt.Sprintf("The name says “%s”, which is %s's title.", guess.EpisodeTitle, which)})
 			}
 		}
 		var aired string
@@ -283,7 +283,7 @@ func (s *Service) checkEpisodes(ctx context.Context, libraryID int64) (map[int64
 			}
 			runtime += deref(e.RuntimeMin)
 		}
-		if w := dateFailure(f.Mtime, aired, "the episode aired"); w != "" {
+		if w := dateFailure(f.Mtime, aired, episodeDate, s.o.Now()); w != "" {
 			fails = append(fails, CheckFailure{Check: CheckDate, Words: w})
 		}
 		if w := lengthFailure(deref(f.DurationMs), runtime); w != "" {
@@ -303,17 +303,27 @@ func (s *Service) checkMovies(ctx context.Context, libraryID int64) (map[int64][
 	}
 	found := map[int64][]CheckFailure{}
 	for _, f := range rows {
-		if w := dateFailure(f.Mtime, derefS(f.ReleaseDate), "the movie came out"); w != "" {
+		if w := dateFailure(f.Mtime, derefS(f.ReleaseDate), movieDate, s.o.Now()); w != "" {
 			found[f.ID] = []CheckFailure{{Check: CheckDate, Words: w}}
 		}
 	}
 	return found, nil
 }
 
+// dateWords is what a match's date is, as a date failure ends: when it is
+// past, and when it is still to come.
+type dateWords struct{ past, future string }
+
+var (
+	episodeDate = dateWords{"the episode aired", "the episode airs"}
+	movieDate   = dateWords{"the movie came out", "the movie comes out"}
+)
+
 // dateFailure words a file older than its match, by more than a day for
 // time zones: "The file is from 2 March 2021, twelve days before the
-// episode aired".
-func dateFailure(mtime, aired, what string) string {
+// episode aired." A match that is still to come by now is said so: "…,
+// 38 days before the episode airs."
+func dateFailure(mtime, aired string, what dateWords, now time.Time) string {
 	got, ok := fileDate(mtime)
 	if !ok || aired == "" {
 		return ""
@@ -326,7 +336,17 @@ func dateFailure(mtime, aired, what string) string {
 	if days < 2 {
 		return ""
 	}
-	return fmt.Sprintf("The file is from %s, %s before %s", got.UTC().Format("2 January 2006"), daysWords(days), what)
+	when := what.past
+	if day.After(now.UTC()) {
+		when = what.future
+	}
+	return fmt.Sprintf("The file is from %s, %s before %s.", got.UTC().Format("2 January 2006"), daysWords(days), when)
+}
+
+// dateFails says whether a file is older than its match, as dateFailure
+// finds it.
+func dateFails(mtime, aired string) bool {
+	return dateFailure(mtime, aired, dateWords{}, time.Time{}) != ""
 }
 
 var smallNumbers = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"}
@@ -357,14 +377,14 @@ func lengthFailure(durationMs, runtimeMin int64) string {
 	if off <= allow && -off <= allow {
 		return ""
 	}
-	runs := "The file runs " + DurationWords(durationMs)
+	runs := fmt.Sprintf("The file runs %s, and TMDB gives %s.", DurationWords(durationMs), DurationWords(runtimeMin*60000))
 	switch {
 	case float64(durationMs) >= 1.7*want:
-		return runs + ". It may hold two episodes"
+		return runs + " It may hold two episodes."
 	case float64(durationMs) <= 0.6*want:
-		return runs + ". It may be an extra"
+		return runs + " It may be an extra."
 	}
-	return fmt.Sprintf("%s, and TMDB gives %s", runs, DurationWords(runtimeMin*60000))
+	return runs
 }
 
 // DurationWords is a length as "1 h 54 min" or "54 min".

@@ -528,7 +528,7 @@ func (s *Service) check(ctx context.Context, lib db.Library, roots []string, g g
 	b.To = &to
 
 	// The checks.
-	b.Checks = []ProposalCheck{{Check: "candidate", Result: Pass, Words: "One of TMDB’s candidates"}}
+	b.Checks = []ProposalCheck{{Check: "candidate", Result: Pass, Words: "One of TMDB's candidates"}}
 	taken := s.takenBy(ctx, lib, o.tmdbID, byID)
 	var busy []string
 	for _, pl := range places {
@@ -568,7 +568,7 @@ func (s *Service) check(ctx context.Context, lib db.Library, roots []string, g g
 			title.add(titled)
 		}
 		if _, ok := fileDate(fl.Mtime); ok && aired != "" {
-			date.add(dateFailure(fl.Mtime, aired, "") == "")
+			date.add(!dateFails(fl.Mtime, aired))
 		}
 		if d := deref(fl.DurationMs); d > 0 && runtime > 0 {
 			ok := lengthFailure(d, runtime) == ""
@@ -595,9 +595,9 @@ func (s *Service) check(ctx context.Context, lib db.Library, roots []string, g g
 	switch b.Kind {
 	case ProposeSeason:
 		if hasFolderShow && folderShow == o.tmdbID {
-			b.Headline = fmt.Sprintf("Line up %s with TMDB’s season %d", SeasonWords(rule.FromSeason), rule.ToSeason)
+			b.Headline = fmt.Sprintf("Line up %s with TMDB's season %d", SeasonWords(rule.FromSeason), rule.ToSeason)
 		} else {
-			b.Headline = fmt.Sprintf("Line up %s with another show’s season %d", SeasonWords(rule.FromSeason), rule.ToSeason)
+			b.Headline = fmt.Sprintf("Line up %s with another show's season %d", SeasonWords(rule.FromSeason), rule.ToSeason)
 		}
 		b.RememberWords = fmt.Sprintf("New %s files in %s will go to %s too.", SeasonWords(rule.FromSeason), showFolder(roots, placedFiles[0].Path), o.title)
 	case ProposeShow:
@@ -627,7 +627,7 @@ func (s *Service) checkMovie(ctx context.Context, lib db.Library, g group, b pro
 		to.RuntimeMin, to.AiredFrom = int64(o.movie.Runtime), o.movie.ReleaseDate
 	}
 	b.To = &to
-	b.Checks = []ProposalCheck{{Check: "candidate", Result: Pass, Words: "One of TMDB’s candidates"}}
+	b.Checks = []ProposalCheck{{Check: "candidate", Result: Pass, Words: "One of TMDB's candidates"}}
 	others, err := s.q.CountOtherMovieFiles(ctx, db.CountOtherMovieFilesParams{LibraryID: lib.ID, TmdbID: int64(o.tmdbID), Ids: b.FileIDs})
 	if err == nil && others > 0 {
 		b.Checks = append(b.Checks, ProposalCheck{Check: "free", Result: Fail, Words: "The library has another file of it"})
@@ -638,7 +638,7 @@ func (s *Service) checkMovie(ctx context.Context, lib db.Library, g group, b pro
 	within5 := true
 	for _, f := range g.files {
 		if _, ok := fileDate(f.Mtime); ok && to.AiredFrom != "" {
-			date.add(dateFailure(f.Mtime, to.AiredFrom, "") == "")
+			date.add(!dateFails(f.Mtime, to.AiredFrom))
 		}
 		if d := deref(f.DurationMs); d > 0 && to.RuntimeMin > 0 {
 			ok := lengthFailure(d, to.RuntimeMin) == ""

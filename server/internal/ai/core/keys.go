@@ -143,6 +143,9 @@ func (s *Service) check(ctx context.Context, cred provider.Credential) Check {
 	default:
 		c.Problem, c.Detail = "other", name+" couldn't check the key just now. Try again in a moment."
 	}
+	// Some of those start with the provider's name, and "your own model"
+	// is one.
+	c.Detail = ai.Sentence(c.Detail)
 	if err != nil {
 		s.log.InfoContext(ctx, "an AI key was checked and not accepted", "problem", c.Problem)
 	}

@@ -118,7 +118,7 @@ type AIFailure struct {
 	Provider     string     `json:"provider,omitempty" required:"false" doc:"anthropic, openai, google or compatible. A plain string."`
 	ProviderName string     `json:"providerName,omitempty" required:"false" example:"Anthropic" doc:"The provider as pages show it, for words such as \"Anthropic didn't answer\"."`
 	Until        *time.Time `json:"until,omitempty" required:"false" doc:"limit: when the month turns and answers work again."`
-	Detail       string     `json:"detail,omitempty" required:"false" doc:"Words for people about what went wrong. Never holds a key."`
+	Detail       string     `json:"detail,omitempty" required:"false" doc:"Words for people about what went wrong: whole sentences, a capital first and a full stop last. Never holds a key."`
 }
 
 // aiOutcome sorts an error from the Gateway or a feature's service: a
@@ -135,7 +135,7 @@ func aiOutcome(err error) (*AIFailure, error) {
 	if e.Reason.Unavailable() {
 		return nil, aiUnavailable(e)
 	}
-	f := &AIFailure{Reason: string(e.Reason), Detail: e.Detail}
+	f := &AIFailure{Reason: string(e.Reason), Detail: ai.Sentence(e.Detail)}
 	if e.Key != nil {
 		f.Whose, f.Provider, f.ProviderName = string(e.Key.Whose), string(e.Key.Provider), e.Key.Provider.Name()
 	}

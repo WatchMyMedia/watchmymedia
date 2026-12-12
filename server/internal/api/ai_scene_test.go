@@ -221,7 +221,7 @@ func TestAskAboutSceneFailures(t *testing.T) {
 	w.g.Respond(func(context.Context, ai.Person, ai.Feature, ai.Request) (ai.Reply, error) {
 		return ai.Reply{}, &ai.Error{Reason: ai.ReasonProvider, Key: &ai.Key{Whose: ai.Server, Provider: ai.Anthropic}, Detail: "Anthropic is overloaded"}
 	})
-	if _, got := w.ask(t, `{"positionMs":12000,"question":"missed"}`); got.Outcome != "failed" || got.Failure == nil || got.Failure.Detail != "Anthropic is overloaded" {
+	if _, got := w.ask(t, `{"positionMs":12000,"question":"missed"}`); got.Outcome != "failed" || got.Failure == nil || got.Failure.Detail != "Anthropic is overloaded." {
 		t.Errorf("a provider failure: %+v", got)
 	}
 	w.g.Respond(func(context.Context, ai.Person, ai.Feature, ai.Request) (ai.Reply, error) {

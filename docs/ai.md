@@ -108,6 +108,8 @@ and groups it will send, what it sends and about what it will cost.
   Applying can remember the match for the folder, so later files in it match on their own.
 - One run a library at a time. **Stop** finishes the group in hand first. Starting a new run
   drops the open proposals of the one before.
+- Files whose match was undone stay unmatched, and Find matches leaves them out, so the undo
+  stands. Before it starts, it says how many it leaves out. Match them by hand when you're ready.
 
 Every applied proposal is in the library's Changes, with its undo, like any other change.
 

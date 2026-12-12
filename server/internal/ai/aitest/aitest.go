@@ -62,6 +62,13 @@ func (g *Gateway) SetKey(k ai.Key) {
 	g.key = k
 }
 
+// Key is the key Ready reports and replies carry.
+func (g *Gateway) Key() ai.Key {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.key
+}
+
 // Script queues answers for f, in order; the last one repeats.
 func (g *Gateway) Script(f ai.Feature, replies ...ai.Reply) {
 	g.mu.Lock()
@@ -162,7 +169,7 @@ func (g *Gateway) Ask(ctx context.Context, p ai.Person, f ai.Feature, r ai.Reque
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return ai.Reply{}, &ai.Error{Reason: ai.ReasonProvider, Key: &key, Detail: "the request was cancelled", Err: err}
+		return ai.Reply{}, &ai.Error{Reason: ai.ReasonProvider, Key: &key, Detail: "The request was cancelled.", Err: err}
 	}
 	reply.Key = key
 	if reply.Stop == "" {

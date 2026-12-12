@@ -31,7 +31,7 @@
         "additionalProperties": false,
         "properties": {
           "detail": {
-            "description": "Words for people about what went wrong. Never holds a key.",
+            "description": "Words for people about what went wrong: whole sentences, a capital first and a full stop last. Never holds a key.",
             "type": "string"
           },
           "provider": {
@@ -5162,12 +5162,24 @@
             "format": "int64",
             "type": "integer"
           },
+          "held": {
+            "description": "For the scope unmatched: unmatched files the run leaves out, and files doesn't count, because an admin's own choice holds them, as when a match was undone. They stay unmatched until someone matches them by hand. Absent when there are none.",
+            "format": "int64",
+            "type": "integer"
+          },
           "key": {
             "$ref": "#/components/schemas/AIStatusKey",
             "description": "The key the run would use: the admin's own if they have one, else the server's. Absent when there is none, and then failure or a 403 says why."
           },
+          "notSent": {
+            "description": "What the run never sends, in English, to follow \"It never sends\": a phrase, with no full stop.",
+            "examples": [
+              "who watched what"
+            ],
+            "type": "string"
+          },
           "sends": {
-            "description": "What the run sends, in English, to follow \"It sends\".",
+            "description": "What the run sends, in English, to follow \"It sends\": a phrase, with no full stop.",
             "type": "string"
           },
           "tokensHigh": {
@@ -13618,12 +13630,19 @@
             },
             "type": "array"
           },
+          "notSent": {
+            "description": "What it never sends, in English, to follow \"It never sends\": a phrase, with no full stop. An address goes as at home or away, and a folder path as the file's name.",
+            "examples": [
+              "addresses, folder paths or the person's name"
+            ],
+            "type": "string"
+          },
           "playId": {
             "format": "int64",
             "type": "integer"
           },
           "sends": {
-            "description": "What Explain this play would send, in English, to follow \"It sends\".",
+            "description": "What Explain this play would send, in English, to follow \"It sends\": a phrase, with no full stop.",
             "type": "string"
           },
           "total": {

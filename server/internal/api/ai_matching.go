@@ -281,8 +281,10 @@ type FindMatchesEstimate struct {
 	CostLowUSD  *float64      `json:"costLowUsd,omitempty" required:"false" doc:"About what tokensLow costs in US dollars, from the provider's listed prices. Absent when the model's price isn't known."`
 	CostHighUSD *float64      `json:"costHighUsd,omitempty" required:"false"`
 	Key         *ai.StatusKey `json:"key,omitempty" required:"false" doc:"The key the run would use: the admin's own if they have one, else the server's. Absent when there is none, and then failure or a 403 says why."`
-	Sends       string        `json:"sends" doc:"What the run sends, in English, to follow \"It sends\"."`
+	Sends       string        `json:"sends" doc:"What the run sends, in English, to follow \"It sends\": a phrase, with no full stop."`
+	NotSent     string        `json:"notSent,omitempty" required:"false" example:"who watched what" doc:"What the run never sends, in English, to follow \"It never sends\": a phrase, with no full stop."`
 	Failure     *AIFailure    `json:"failure,omitempty" required:"false" doc:"Why a run couldn't start now though the feature is on: the limit is reached, or the key refused."`
+	Held        int64         `json:"held,omitempty" required:"false" doc:"For the scope unmatched: unmatched files the run leaves out, and files doesn't count, because an admin's own choice holds them, as when a match was undone. They stay unmatched until someone matches them by hand. Absent when there are none."`
 }
 
 type FindMatchesEstimateInput struct {
@@ -585,9 +587,10 @@ func registerMatching(h huma.API, deps Deps) {
 				return nil, err
 			}
 			out := FindMatchesEstimate{Files: est.Files, Groups: est.Groups, TokensLow: est.TokensLow, TokensHigh: est.TokensHigh,
-				CostLowUSD: est.CostLowUSD, CostHighUSD: est.CostHighUSD, Key: est.Key, Sends: est.Sends}
+				CostLowUSD: est.CostLowUSD, CostHighUSD: est.CostHighUSD, Key: est.Key, Sends: est.Sends, NotSent: est.NotSent, Held: est.Held}
 			if est.Failure != nil {
 				f := AIFailure(*est.Failure)
+				f.Detail = ai.Sentence(f.Detail)
 				out.Failure = &f
 			}
 			return &FindMatchesEstimateOutput{Body: out}, nil
@@ -815,7 +818,10 @@ func matchRun(r matching.Run) MatchRun {
 		Files: r.Files, Groups: r.Groups, GroupsDone: r.GroupsDone, Current: r.Current, Tokens: r.Tokens, CostUSD: r.CostUSD,
 		Counts: MatchRunCounts(r.Counts), Proposals: make([]MatchProposal, 0, len(r.Proposals)), Discarded: r.Discarded}
 	if r.Failure != nil {
+		// A run's failure is kept with it, so one kept before details
+		// were whole sentences is made one here.
 		f := AIFailure(*r.Failure)
+		f.Detail = ai.Sentence(f.Detail)
 		out.Failure = &f
 	}
 	for _, p := range r.Proposals {

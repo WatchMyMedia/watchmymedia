@@ -61,7 +61,8 @@ type PlayLog struct {
 	Waits  []PlayWait    `json:"waits" nullable:"false" doc:"Each time the player waited for the server, read from the lines."`
 	// Explanation is kept with the play.
 	Explanation *PlayExplanation `json:"explanation,omitempty" required:"false" doc:"The explanation kept with the play. Absent until explainPlay makes one."`
-	Sends       string           `json:"sends" doc:"What Explain this play would send, in English, to follow \"It sends\"."`
+	Sends       string           `json:"sends" doc:"What Explain this play would send, in English, to follow \"It sends\": a phrase, with no full stop."`
+	NotSent     string           `json:"notSent,omitempty" required:"false" example:"addresses, folder paths or the person's name" doc:"What it never sends, in English, to follow \"It never sends\": a phrase, with no full stop. An address goes as at home or away, and a folder path as the file's name."`
 }
 
 type PlayLogInput struct {
@@ -103,7 +104,7 @@ func registerPlayLog(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, playErr(err)
 		}
-		out := PlayLog{PlayID: l.PlayID, Lines: make([]PlayLogLine, 0, len(l.Lines)), Total: l.Total, Waits: make([]PlayWait, 0, len(l.Waits)), Sends: l.Sends}
+		out := PlayLog{PlayID: l.PlayID, Lines: make([]PlayLogLine, 0, len(l.Lines)), Total: l.Total, Waits: make([]PlayWait, 0, len(l.Waits)), Sends: l.Sends, NotSent: l.NotSent}
 		for _, line := range l.Lines {
 			out.Lines = append(out.Lines, PlayLogLine{N: line.N, At: line.At, Area: line.Area, Text: line.Text, Marked: line.Marked})
 		}

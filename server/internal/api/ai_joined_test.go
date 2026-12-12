@@ -3,11 +3,15 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"watchmymedia/server/internal/ai"
+	"watchmymedia/server/internal/ai/aitest"
 	"watchmymedia/server/internal/ai/provider/providertest"
 	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/matching"
+	"watchmymedia/server/internal/playlog"
 )
 
 // Tests of the AI features where their areas meet, on the real Gateway
@@ -157,6 +161,67 @@ func drain(sub <-chan events.Event) {
 		case <-sub:
 		default:
 			return
+		}
+	}
+}
+
+// Every failure reaches an app with its detail as whole sentences, a
+// capital first and a full stop last, whichever place made it: the
+// Gateway's own (here from the address, whose name, "your own model",
+// starts in lower case), an answer a feature can't use, Find matches'
+// estimate and runs, one kept with a run, and Tonight's when nothing it
+// picked is in the library.
+func TestAIFailureDetailsAreSentences(t *testing.T) {
+	t.Parallel()
+	own := &ai.Key{Whose: ai.Own, Provider: ai.Compatible}
+	lower := &ai.Error{Reason: ai.ReasonProvider, Key: own, Detail: "your own model didn't answer in time"}
+	const want = "Your own model didn't answer in time."
+
+	if f, err := aiOutcome(lower); err != nil || f.Detail != want || f.ProviderName != "your own model" {
+		t.Errorf("aiOutcome = %+v, %v", f, err)
+	}
+	if f := answerUnusable(ai.Reply{Key: *own}); !ai.IsSentence(f.Detail) {
+		t.Errorf("an unusable answer = %q", f.Detail)
+	}
+	if f, err := matching.FailureOf(lower); err != nil || f == nil || f.Detail != want {
+		t.Errorf("matching's failure = %+v, %v", f, err)
+	}
+	kept := matchRun(matching.Run{Failure: &matching.Failure{Reason: "provider", Detail: "the server couldn't keep a proposal"}})
+	if kept.Failure == nil || kept.Failure.Detail != "The server couldn't keep a proposal." {
+		t.Errorf("a run's kept failure = %+v", kept.Failure)
+	}
+
+	srv, g := newViewingServer(t)
+	seedAskMovies(t, srv)
+	member, m := securityTestUser(t, srv, "member")
+	g.Script(ai.Tonight, aitest.Form(map[string]any{"picks": []map[string]any{{"number": 999, "reason": "Not on the list."}}}))
+	sub, stop := srv.bus.Subscribe()
+	defer stop()
+	homeRowsOf(t, srv, member)
+	waitForTonight(t, sub, m.ID)
+	var got Tonight
+	doJSON(t, member, http.MethodGet, srv.URL+"/api/me/tonight", "", &got)
+	if got.Failure == nil || got.Failure.Detail != "The answer picked nothing from the library." {
+		t.Errorf("Tonight with nothing picked: %+v %+v", got, got.Failure)
+	}
+}
+
+// What the AI features say they send, and never send, are phrases a page
+// puts in its own sentences, with the straight apostrophe the server's
+// other words use.
+func TestAISendsWords(t *testing.T) {
+	t.Parallel()
+	var words []string
+	for _, w := range aiSends {
+		words = append(words, w[0], w[1])
+	}
+	for _, w := range aiMySends {
+		words = append(words, w[0], w[1])
+	}
+	words = append(words, matching.Sends, matching.NotSent, playlog.NotSent)
+	for _, w := range words {
+		if strings.ContainsAny(w, ".’") {
+			t.Errorf("%q is not a phrase in the server's words", w)
 		}
 	}
 }
