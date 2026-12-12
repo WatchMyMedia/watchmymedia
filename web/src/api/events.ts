@@ -58,9 +58,11 @@ const libraryListeners = new Set<(reason: 'changed' | 'reopened') => void>()
 const accessListeners = new Set<() => void>()
 
 /**
- * Calls fn when what this person can see changed (a library.changed that
- * names no library: an admin saved their limits); returns the unsubscribe
- * function. Their highest quality may have changed with it.
+ * Calls fn when what this person can see or use changed (a library.changed
+ * that names no library: an admin saved their limits; an ai.changed: a key,
+ * a switch or the server's AI), all of which the auth status carries;
+ * returns the unsubscribe function. Their highest quality may have changed
+ * with it.
  */
 export function onAccessChanged(fn: () => void): () => void {
   accessListeners.add(fn)
@@ -120,6 +122,8 @@ function connect(qc: QueryClient) {
       if (!e.libraryId) accessListeners.forEach((l) => l())
     },
     'activity.stopped': (e: ActivityStopped) => stopListeners.forEach((l) => l(e)),
+    // Which AI features this person has is in the auth status's user.ai.
+    'ai.changed': () => accessListeners.forEach((l) => l()),
   } as Record<string, ((data: never) => void) | undefined>
   // Then what each event refetches, from the table the TV app shares.
   for (const name of new Set([...Object.keys(local), ...Object.keys(invalidate)])) {

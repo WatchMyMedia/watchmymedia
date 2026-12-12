@@ -238,6 +238,8 @@ export const ICONS = {
   playing: [{ d: 'M4 10h4v10H4zM10 4h4v16h-4zM16 8h4v12h-4z', fill: true, line: false }],
   /** A title that couldn't be found. */
   'not-found': [{ d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6M12 17h.01' }],
+  /** Made by AI: an answer, a recap, a proposal, or a button that asks for one. Gold, and always beside its words. */
+  ai: [{ d: 'M12 2.5l2.2 6.1a2 2 0 0 0 1.2 1.2l6.1 2.2-6.1 2.2a2 2 0 0 0-1.2 1.2L12 21.5l-2.2-6.1a2 2 0 0 0-1.2-1.2L2.5 12l6.1-2.2a2 2 0 0 0 1.2-1.2z', fill: true, line: false }],
 } as const satisfies Record<string, readonly IconPart[]>
 
 export type IconName = keyof typeof ICONS
