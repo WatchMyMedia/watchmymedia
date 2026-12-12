@@ -60,6 +60,8 @@ Under `internal/`:
 | `discovery`, `events`, `backup`, `updates`, `webui` | mDNS, the in-process event bus behind `/api/events`, backups, update checks, the embedded web app |
 | `ai`, `internal/ai/aitest` | The one place a feature asks a model through. `ai.Gateway` takes the person, the feature and the request (text in; text, or a form filled to a JSON Schema, out; a picture optionally in) and decides whose key the call uses: the person's own when they have one, and then never the server's; otherwise the server's when an admin allows it. It honours the server's switch, the feature's, the person's and the monthly limit, counts the use, and fails with an `*ai.Error` whose `Reason` says why (`ai.ErrOff`, `ErrNoKey`, `ErrKeyRefused`, `ErrLimit`, `ErrProvider` and the rest). `ai.Off` is a server with AI off, which is what the API gets when no Gateway is given. `aitest.Gateway` is the stand-in features are tested with: scripted replies and errors, and a record of every call. The package imports nothing of the server's, so anything may import it |
 | `internal/ai/core`, `internal/ai/keystore`, `internal/ai/provider`, `internal/ai/provider/providertest` | The real Gateway and what stands behind it. `core.Service` decides each call (`resolve`, in the order `ai.Gateway` documents), counts it in `ai_calls`, holds the server key's limit (a calendar month in the server's time zone, each person's share of it, runs counted toward the month and not against a share) and is what Settings reads and changes: the switches, each person's access, the keys' records, use. `keystore` keeps each key as a file under `<data_dir>/ai-keys`, named by an opaque reference that `ai_keys.key_ref` holds; a key in memory is a `keystore.Secret`, which never prints. `provider` is the only code that talks to a provider: Anthropic and OpenAI through their official Go SDKs, Google over its REST API, and another address in OpenAI's format (the server's key only); `catalog.go` holds the models offered, their notes and listed prices. `providertest` is one local server that answers as all four do, with made-up keys; tests of the core and of the API's key routes (`newAIServer` in `internal/api/ai_keys_test.go`) run against it |
+| `matching` | The record of every change to what files are matched to, and its undo; the server's own checks of matched files (title, date, length); the evidence a match is judged on; and Find matches, whose model only proposes among the server's own candidates, with the server's checks on each, and changes nothing until an admin applies a proposal. Routes in `internal/api/ai_matching.go` |
+| `playlog` | Each play's own log lines, kept from the server's log for as long as Activity keeps the play, and Explain this play. Routes in `internal/api/ai_playlog.go` |
 | `watchstate` | Every change to watch state, with the guards that keep local choices safe from imports, and offline progress applied by when it happened (`ReportAt`, `MarkAt`) |
 | `offline` | Offline downloads outside the database: who may download (`offline.access`) and the transfers running now; the records, routes and sync are in `api` (`offline.go`, `offline_media.go`) |
 | `livetv` | Live TV: HDHomeRun tuners, channels and live HLS sessions; listings in `internal/livetv/guide`: SiliconDust's XMLTV feed (`internal/livetv/guide/xmltv`), its pictures (`internal/livetv/guide/art`), the refresh schedule and TMDB pictures and descriptions matched to listings (`internal/livetv/guide/enrich`), and each person's favourites, reminders and listings search (`internal/livetv/guide/personal.go`), with fakes in `internal/livetv/guide/guidetest` and `internal/livetv/hdhomerun/hdhrtest`. The tuner's `DeviceAuth` is a `hdhomerun.Secret`, which never prints. `internal/livetv/dvr` owns schedules, capture, shared tuners, finalization, deletion and progress handoff; `internal/growing` follows owned recording files, and `internal/bgwork` gates optional background analysis |
@@ -353,6 +355,35 @@ file fixed onto the right episode is announced. Inserting `episode_files`
 anywhere else skips that. An episode named after a file (`file_named`) has
 no arrival: it is no TMDB episode, and would take the number's arrival from
 the one TMDB lists there later.
+
+**The record of match changes.** Every change to what a file is matched
+to reaches `Matcher.record`, which reads the file's match before it writes
+and hands both to the change log (`metadata.ChangeLog`, kept by
+`internal/matching`, given with `Matcher.SetChanges`) in the same
+transaction. A first match isn't recorded, so a library's first scan
+doesn't fill the record; a change of identity (the movie, or the set of
+TMDB episodes) is, and a change of status or lock alone isn't. A path that
+changes several files as one decision starts a batch (`m.batch(ctx)`), as
+`Apply`, `ApplyGroup`, `ApplySeasons` and the rematches do, so they come
+together as one change with one undo. Who made it is `matching.With`'s
+when set, else scan or rule from the matcher's own run, else the signed-in
+person by hand. Undo puts files back through `Matcher.Put`. A person's
+watched mark made from a file (`watch_state.media_file_id`) follows the
+file to its new item through `watchstate.FollowFile`, in the same
+transaction and with the person's guard; where they already have their
+own choice on the new item, it stays. Like `Move`, it queues nothing for
+Plex and leaves watchlists alone.
+
+**A play's log.** `withPlayLog` wraps the server's logger in
+`playlog.Handler`. A record at Info or above with a `session` (a playback
+session's ID) or `play` (a play's public ID) attribute is also kept for
+the play, cleaned first (addresses become at home or away, paths file
+names; query strings and attributes named like a secret or a person are
+left out), at most 300 lines a play, and deleted with the play. Log with
+one of those attributes for a line to show on the play's page in
+Activity. The handler never waits and never reads the database: the
+playback manager logs while holding its own lock, so a session is told
+apart from its play in the keeper's goroutine.
 
 **Episodes named after files.** A numbered file whose show is known but
 whose season or episode TMDB does not list is linked to an episode of that

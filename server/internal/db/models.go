@@ -394,11 +394,82 @@ type LiveTvSource struct {
 	LastError   string `json:"last_error"`
 }
 
+type MatchChange struct {
+	ID       int64   `json:"id"`
+	At       string  `json:"at"`
+	ByKind   string  `json:"by_kind"`
+	UserID   *int64  `json:"user_id"`
+	UserName string  `json:"user_name"`
+	Whose    string  `json:"whose"`
+	RunID    *int64  `json:"run_id"`
+	Batch    string  `json:"batch"`
+	GroupKey string  `json:"group_key"`
+	Undoes   *int64  `json:"undoes"`
+	UndoneAt *string `json:"undone_at"`
+	UndoneBy *string `json:"undone_by"`
+}
+
+type MatchChangeFile struct {
+	ChangeID    int64  `json:"change_id"`
+	MediaFileID int64  `json:"media_file_id"`
+	BeforeJson  string `json:"before_json"`
+	AfterJson   string `json:"after_json"`
+}
+
+type MatchChangeMark struct {
+	ChangeID    int64  `json:"change_id"`
+	MediaFileID int64  `json:"media_file_id"`
+	UserID      int64  `json:"user_id"`
+	ItemType    string `json:"item_type"`
+	FromItem    int64  `json:"from_item"`
+	ToItem      int64  `json:"to_item"`
+}
+
+type MatchCheck struct {
+	MediaFileID int64   `json:"media_file_id"`
+	Failures    string  `json:"failures"`
+	CheckedAt   string  `json:"checked_at"`
+	AcceptedAt  *string `json:"accepted_at"`
+}
+
 type MatchOverride struct {
 	LibraryID int64  `json:"library_id"`
 	Folder    string `json:"folder"`
 	TmdbID    int64  `json:"tmdb_id"`
 	CreatedAt string `json:"created_at"`
+}
+
+type MatchProposal struct {
+	ID       int64  `json:"id"`
+	RunID    int64  `json:"run_id"`
+	Position int64  `json:"position"`
+	Verdict  string `json:"verdict"`
+	State    string `json:"state"`
+	Body     string `json:"body"`
+	ChangeID *int64 `json:"change_id"`
+}
+
+type MatchRun struct {
+	ID           int64    `json:"id"`
+	LibraryID    int64    `json:"library_id"`
+	Scope        string   `json:"scope"`
+	State        string   `json:"state"`
+	StartedAt    string   `json:"started_at"`
+	FinishedAt   *string  `json:"finished_at"`
+	UserID       *int64   `json:"user_id"`
+	UserName     string   `json:"user_name"`
+	KeyJson      *string  `json:"key_json"`
+	Files        int64    `json:"files"`
+	GroupCount   int64    `json:"group_count"`
+	GroupsDone   int64    `json:"groups_done"`
+	CurrentGroup *string  `json:"current_group"`
+	Tokens       int64    `json:"tokens"`
+	CostUsd      *float64 `json:"cost_usd"`
+	Failure      *string  `json:"failure"`
+	Discarded    int64    `json:"discarded"`
+	AppliedAt    *string  `json:"applied_at"`
+	AppliedBy    *string  `json:"applied_by"`
+	UndoneAt     *string  `json:"undone_at"`
 }
 
 type MediaFile struct {
@@ -634,6 +705,29 @@ type Play struct {
 	GroupPlayedMs   int64   `json:"group_played_ms"`
 	GroupCount      int64   `json:"group_count"`
 	Auto            string  `json:"auto"`
+}
+
+type PlayExplanation struct {
+	PlayID int64  `json:"play_id"`
+	Body   string `json:"body"`
+	MadeAt string `json:"made_at"`
+}
+
+type PlayLogLine struct {
+	Play  string  `json:"play"`
+	N     int64   `json:"n"`
+	At    string  `json:"at"`
+	Level int64   `json:"level"`
+	Area  string  `json:"area"`
+	Line  string  `json:"line"`
+	Data  *string `json:"data"`
+}
+
+type PlayLogPlay struct {
+	Play      string `json:"play"`
+	StartedAt string `json:"started_at"`
+	NextN     int64  `json:"next_n"`
+	Kept      int64  `json:"kept"`
 }
 
 type PlexConnection struct {
