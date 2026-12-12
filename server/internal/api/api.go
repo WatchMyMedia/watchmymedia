@@ -189,7 +189,9 @@ func init() {
 			slog.Error("request failed", "path", path, "err", errors.Join(errs...), "req_id", reqID)
 			errs = nil
 		}
-		return huma.NewError(status, msg, errs...)
+		// A request that carried an AI key is refused without the values
+		// quoted back from it (ai_keys.go).
+		return huma.NewError(status, msg, withoutKeyValues(ctx, errs)...)
 	}
 }
 

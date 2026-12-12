@@ -64,9 +64,6 @@ const (
 	// this person (AI off, the feature off, no access, no key, a model
 	// that can't do it): read getAI again and leave its entry point out.
 	aiUnavailableType = problemBase + "ai-unavailable"
-	// notBuiltType: 501, the operation is declared but this server
-	// doesn't do it yet. Treat it as any other failure.
-	notBuiltType = problemBase + "not-built"
 )
 
 // problem is a refusal with status, problem type typ and detail, as huma's

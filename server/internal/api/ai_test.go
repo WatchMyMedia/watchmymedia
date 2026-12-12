@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,10 +15,6 @@ import (
 	"watchmymedia/server/internal/ai/aitest"
 )
 
-// aiCall is one request to an AI operation, by its operation ID: query
-// and body are what it needs to pass validation.
-type aiCall struct{ id, query, body string }
-
 // operation finds an operation's method and path in the API's own document,
 // with 1 for every path parameter.
 func operation(t *testing.T, h huma.API, id string) (method, path string) {
@@ -33,26 +28,6 @@ func operation(t *testing.T, h huma.API, id string) (method, path string) {
 	}
 	t.Fatalf("no operation %s", id)
 	return "", ""
-}
-
-// checkNotBuilt asks each operation as c and expects the answer of one
-// that is declared and not built: 501 with the not-built problem type. An
-// area's test lists the operations it has yet to build and takes each off
-// the list as it builds it.
-func checkNotBuilt(t *testing.T, srv *testEnv, c *http.Client, calls []aiCall) {
-	t.Helper()
-	for _, call := range calls {
-		method, path := operation(t, srv.api, call.id)
-		got := doJSON(t, c, method, srv.URL+path+call.query, call.body, nil)
-		var p struct {
-			Type, Detail string
-			Status       int
-		}
-		_ = json.Unmarshal(got.Body, &p)
-		if got.StatusCode != http.StatusNotImplemented || p.Type != notBuiltType || p.Status != http.StatusNotImplemented || p.Detail == "" {
-			t.Errorf("%s (%s %s) -> %d %s, want 501 %s", call.id, method, path, got.StatusCode, got.Body, notBuiltType)
-		}
-	}
 }
 
 // aiOperations are the AI features' operations in the API's document: by

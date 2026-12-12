@@ -110,6 +110,13 @@ type Request struct {
 	// episode's subtitles asked about again within minutes, so a provider
 	// that caches can reuse what was sent. Empty caches nothing.
 	CacheKey string
+	// Shared is the input that repeats, apart from what changes: one
+	// episode's subtitles and cast in Shared, the question in Input. It is
+	// sent before Input, as data as Input is, and is what a provider's
+	// cache keeps between calls with the same CacheKey; the same text in
+	// Input would be read anew with every question. Empty, the call is
+	// Input alone.
+	Shared string
 	// Run names the run a call belongs to (one Find matches run), so use
 	// counts runs, and an admin's runs don't count against their share.
 	Run string

@@ -620,10 +620,16 @@ func listScreenRows(ctx context.Context, deps Deps, d listData, ls []*db.MediaLi
 			continue
 		}
 		row.Items = make([]BrowseItem, len(ranked))
+		ranks := make([]int64, len(ranked))
 		for i, r := range ranked {
-			row.Items[i] = r.item
+			row.Items[i], ranks[i] = r.item, r.rank
 		}
 		row.Subtitle = listRowLine(row, n)
+		if lists.IsTonight(*l) {
+			if err := dressTonightRow(ctx, deps, l, &row, ranks); err != nil {
+				return nil, err
+			}
+		}
 		out[l.ID] = row
 	}
 	return out, nil
@@ -637,6 +643,12 @@ func listRow(deps Deps, l *db.MediaList) ScreenRow {
 		SeeAll: &ScreenRowLink{Kind: "list", ListID: l.ID},
 	}
 	if lists.IsWatchlist(*l) {
+		return row
+	}
+	if lists.IsTonight(*l) {
+		// Its picks are its own: no page beyond the row.
+		row.SeeAll, row.Style = nil, RowStyleWide
+		row.Source = &ScreenRowSource{Kind: lists.KindTonight, Name: "AI"}
 		return row
 	}
 	p := lists.DecodeParams(l.Params)

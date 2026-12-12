@@ -15928,6 +15928,14 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/TonightRow/requestable`.
             public var requestable: [Components.Schemas.TonightAsk]
+            /// The most titles the person finished lately that are sent with the shortlist. In every state.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TonightRow/sendsFinished`.
+            public var sendsFinished: Swift.Int64?
+            /// The most titles a day's picks are chosen from and so sent: a shortlist of what the person could watch and hasn't finished. In every state. Absent from a server that doesn't say; say nothing of how many then.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TonightRow/sendsTitles`.
+            public var sendsTitles: Swift.Int64?
             /// off: the person has Tonight and it is off; nothing is drawn on Home (never on a row). offer: they have it, it is off and they haven't answered the offer: the row has no cards and style offer, and draws the offer to turn it on, with what it sends. on: the picks. stale: today's picks couldn't be made, and the last ones are kept: draw them with a line saying so, from failure.
             ///
             /// - Remark: Generated from `#/components/schemas/TonightRow/state`.
@@ -15986,6 +15994,8 @@ extension Components {
             ///   - failure: stale: why today's picks couldn't be made.
             ///   - pickedAt: When they were made.
             ///   - requestable: Worth asking for: titles the library lacks, found on TMDB, with their request state. Empty unless requests are on for the person; never holds a title that is in the library or asked for by them already.
+            ///   - sendsFinished: The most titles the person finished lately that are sent with the shortlist. In every state.
+            ///   - sendsTitles: The most titles a day's picks are chosen from and so sent: a shortlist of what the person could watch and hasn't finished. In every state. Absent from a server that doesn't say; say nothing of how many then.
             ///   - state: off: the person has Tonight and it is off; nothing is drawn on Home (never on a row). offer: they have it, it is off and they haven't answered the offer: the row has no cards and style offer, and draws the offer to turn it on, with what it sends. on: the picks. stale: today's picks couldn't be made, and the last ones are kept: draw them with a line saying so, from failure.
             public init(
                 day: Swift.String? = nil,
@@ -15993,6 +16003,8 @@ extension Components {
                 failure: Components.Schemas.AIFailure? = nil,
                 pickedAt: Foundation.Date? = nil,
                 requestable: [Components.Schemas.TonightAsk],
+                sendsFinished: Swift.Int64? = nil,
+                sendsTitles: Swift.Int64? = nil,
                 state: Components.Schemas.TonightRow.StatePayload
             ) {
                 self.day = day
@@ -16000,6 +16012,8 @@ extension Components {
                 self.failure = failure
                 self.pickedAt = pickedAt
                 self.requestable = requestable
+                self.sendsFinished = sendsFinished
+                self.sendsTitles = sendsTitles
                 self.state = state
             }
             public enum CodingKeys: String, CodingKey {
@@ -16008,6 +16022,8 @@ extension Components {
                 case failure
                 case pickedAt
                 case requestable
+                case sendsFinished
+                case sendsTitles
                 case state
             }
         }

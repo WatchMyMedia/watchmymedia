@@ -129,9 +129,10 @@ type screenCat struct {
 	user *auth.User
 	// builtins are in their default order; own are the lists made on this
 	// screen, newest first; other the other lists allowed here; watchlists
-	// the person's, in the order made, which every screen shows.
-	builtins, own, other, watchlists []rowDef
-	byID                             map[string]rowDef
+	// the person's, in the order made, which every screen shows; tonight
+	// the person's Tonight row, on Home while they have it on.
+	builtins, own, other, watchlists, tonight []rowDef
+	byID                                      map[string]rowDef
 }
 
 // entryTypes are the entry media types the screen shows: a library's own,
@@ -172,6 +173,12 @@ func catalogue(ctx context.Context, deps Deps, ref screenRef, user *auth.User) (
 		return c, huma.Error404NotFound("library not found")
 	}
 	var builtins []rowDef
+	tonight := tonightNone
+	if ref.LibraryID == 0 && user != nil {
+		if tonight, err = tonightFor(ctx, deps, *user, false); err != nil {
+			deps.Log.WarnContext(ctx, "could not read whether Tonight is on", "user_id", user.ID, "err", err)
+		}
+	}
 	switch {
 	case ref.LibraryID == 0:
 		for _, d := range homeBuiltins {
@@ -190,6 +197,10 @@ func catalogue(ctx context.Context, deps Deps, ref screenRef, user *auth.User) (
 				}
 			}
 			builtins = append(builtins, d)
+			// The offer to turn Tonight on goes after Continue watching.
+			if d.ID == rowContinue && tonight == tonightOffer {
+				builtins = append(builtins, rowDef{ID: rowTonight, Title: "Tonight", Style: RowStyleOffer})
+			}
 		}
 	case c.lib.Type == library.TypeMovie:
 		builtins = movieLibraryBuiltins
@@ -222,6 +233,13 @@ func catalogue(ctx context.Context, deps Deps, ref screenRef, user *auth.User) (
 			d.Owner = "me"
 		}
 		switch {
+		case lists.IsTonight(*l):
+			// Only on Home, only one, and only while it is on.
+			if tonight != tonightOn || len(c.tonight) > 0 {
+				continue
+			}
+			d.Style = RowStyleWide
+			c.tonight = append(c.tonight, d)
 		case lists.IsWatchlist(*l):
 			c.watchlists = slices.Insert(c.watchlists, 0, d)
 		case l.Screen == ref.Name:
@@ -231,19 +249,29 @@ func catalogue(ctx context.Context, deps Deps, ref screenRef, user *auth.User) (
 		}
 		c.byID[d.ID] = d
 	}
+	if tonight == tonightOn && len(c.tonight) == 0 {
+		// Turned on from Settings: its list is made now.
+		l, err := ensureTonightList(ctx, deps, user.ID)
+		if err != nil {
+			return c, err
+		}
+		d := rowDef{ID: listRowID(l.ID), Title: l.Name, Style: RowStyleWide, Styles: titleStyles, Kind: rowKindList, List: &l, Owner: "me"}
+		c.tonight = append(c.tonight, d)
+		c.byID[d.ID] = d
+	}
 	return c, nil
 }
 
 func listRowID(id int64) string { return listRowPrefix + strconv.FormatInt(id, 10) }
 
 // defaultOrder is the screen's rows in their default order: the built-in
-// rows, with the person's watchlists, in the order they were made, after
-// New from shows you follow on Home (else after Continue watching, else
-// first) and first on a library's screen. They are placed in a saved
-// layout as a built-in row is: one made since goes after the row before
-// it in this order, shown.
+// rows, with the person's Tonight row and then their watchlists, in the
+// order they were made, after New from shows you follow on Home (else
+// after Continue watching, else first) and first on a library's screen.
+// They are placed in a saved layout as a built-in row is: one made since
+// goes after the row before it in this order, shown.
 func (c screenCat) defaultOrder() []string {
-	return withWatchlists(c.ids(c.builtins), c.ids(c.watchlists), c.ref.LibraryID == 0)
+	return withWatchlists(c.ids(c.builtins), slices.Concat(c.ids(c.tonight), c.ids(c.watchlists)), c.ref.LibraryID == 0)
 }
 
 func withWatchlists(builtins, watchlists []string, home bool) []string {
@@ -598,6 +626,8 @@ func layoutEntries(rows []placedRow, counts map[int64]listCounts) []RowLayoutEnt
 			e.Note = "Nothing in the library matches this list's filter"
 		case r.List != nil && n.entries == 0 && r.List.Error != nil:
 			e.Note = "This list couldn't be fetched: " + *r.List.Error
+		case r.List != nil && n.inLibrary == 0 && lists.IsTonight(*r.List):
+			e.Note = "Tonight's picks aren't made yet"
 		case r.List != nil && n.inLibrary == 0 && lists.IsWatchlist(*r.List):
 			e.Note = "None of these are in your library yet"
 		case r.List != nil && n.inLibrary == 0:
@@ -780,8 +810,17 @@ func homeRows(ctx context.Context, deps Deps, c screenCat, rows []placedRow, ent
 			break
 		}
 	}
+	// Opening Home is what makes the day's Tonight picks.
+	for i, r := range rows {
+		if r.List != nil && lists.IsTonight(*r.List) && !entries[i].Hidden && c.user != nil {
+			deps.AI.Viewing.state.startTonightIfDue(ctx, deps, *c.user)
+		}
+	}
 	return arrangedRows(ctx, deps, c, rows, entries, data, func(id string) (ScreenRow, bool) {
 		switch id {
+		case rowTonight:
+			offer := TonightRow{State: "offer", Requestable: []TonightAsk{}}.tonightSends()
+			return ScreenRow{Tonight: &offer}, true
 		case rowContinue:
 			return ScreenRow{Continue: h.ContinueWatching}, empty || len(h.ContinueWatching) > 0
 		case rowFollowed:

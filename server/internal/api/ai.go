@@ -46,6 +46,7 @@ func (d *AIDeps) defaults() {
 	if d.Gateway == nil {
 		d.Gateway = ai.Off{}
 	}
+	d.Viewing.defaults()
 }
 
 // Tags of the AI operations.
@@ -162,9 +163,4 @@ func aiUnavailable(e *ai.Error) error {
 		words = "this AI feature isn't available: " + string(e.Reason)
 	}
 	return problem(http.StatusForbidden, aiUnavailableType, words)
-}
-
-// notBuilt is the answer of an AI operation whose work isn't built yet.
-func notBuilt(what string) error {
-	return problem(http.StatusNotImplemented, notBuiltType, what+" is not built on this server yet")
 }

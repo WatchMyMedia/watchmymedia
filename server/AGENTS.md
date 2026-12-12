@@ -43,7 +43,7 @@ Under `internal/`:
 | `related` | Related titles at the end of movie and show pages: each title's tags from TMDB (`movie_tags`, `show_tags`: recommendations, keywords, genres, billed cast, director or creator, language) and a movie's collection, written when the matcher stores a title (`StoreMovie`, `StoreShow`, in its transaction); the scoring (`Similar`, weights in `score.go`); and the background job (`Refresher`) that fills in titles matched before and refetches a title whose page was opened with data older than 30 or 90 days. Pages never wait on TMDB. The routes are `internal/api/related.go` |
 | `people` | The people behind a title: its billed 12 with TMDB's person IDs, in `credits` (the cast row) and in `movie_cast`/`show_cast` (which find a person's titles for `GET /api/people/{personId}`), and a few of its crew (`crew`). A person is told apart by TMDB's person ID, never by name. Stored with the title by the matcher (`StoreMovie`, `StoreShow`, in its transaction) and whenever the related refresher fetches the title's details; titles matched before person IDs were kept have `cast_checked_at` NULL, and the refresher's fill-in fetches them one title per transaction, so it can stop and start again without fetching a title twice. A title TMDB no longer has is marked checked with its cast as it was |
 | `ratings` | Review scores from MDBList beside TMDB's: the switch and the sources' order (`settings` `ratings.enabled`, `ratings.sources`; on needs a stored MDBList key, and clearing the key turns it off), one wording table per source (`sources.go`: label, name, display, spoken, votes in words, links kept only on the source's own site) that every reply uses, and the background job (`Service.Run`, `job.go`) that fetches titles in lookups of 100 to MDBList's `POST /tmdb/{movie,show}/`, wanted titles first, then never fetched, then due by age, within half of the requests MDBList said were left at the first ask of each UTC day (`budget`, `spent`), never past a reserve kept for lists, backing off 5 minutes to 6 hours after errors other than limits, and refreshes TMDB's own score and vote count on the same schedule whether or not scores are on. Scores are kept by TMDB ID in `title_ratings`; each title's lead (the first chosen source it has) is kept in `title_ratings_fetches.lead_source`/`lead_value`, NULL while scores are off, so every card query reads it with one primary-key join and no setting; turning scores on or off or changing the order rewrites every lead in one statement (`RecomputeRatingLeads`, `ClearRatingLeads`), under `Service.mu` with the job's writes. A fetch that stores scores publishes `ratings.changed`, which clients and the lists' card cache read and the library's jobs don't; the switch and the order publish `library.changed`. Pages carry TMDB's own score worded by the same table (`ratings.TMDB`, `tmdbRating`). The routes are `internal/api/ratings.go` |
-| `lists` | The lists rows are made from: a `Source` per kind (TMDB's trending, charts, discover, lists and collections; MDBList with the admin's key; a saved library filter; an import of an IMDb or Letterboxd export or pasted lines), what they fetched in `media_lists` and `media_list_entries`, and the refresh job (`Service.Run`). MDBList's client is `internal/mdblist`, which review scores share: one key, one pace and one reading of the day's quota (`Client.Quota`), with its fake in `internal/mdblist/mdblisttest`; `lists` words its refusals for a list's page (`mdbErr`). Each person's watchlists are lists of kind `watchlist`, never fetched, whose rules (limits apart from the lists', names, a new title's rank below the lowest, what is kept for a title the library lacks, leaving once finished) are all in `internal/lists/watchlist.go`. Each person's row layouts (`user_preferences` `rows.*`, the household's in `settings` `rows.default.*`), their merge, the arranged screens and matching entries to the library are in `api` (`screen_layout.go`, `media_list_rows.go`) |
+| `lists` | The lists rows are made from: a `Source` per kind (TMDB's trending, charts, discover, lists and collections; MDBList with the admin's key; a saved library filter; an import of an IMDb or Letterboxd export or pasted lines), what they fetched in `media_lists` and `media_list_entries`, and the refresh job (`Service.Run`). MDBList's client is `internal/mdblist`, which review scores share: one key, one pace and one reading of the day's quota (`Client.Quota`), with its fake in `internal/mdblist/mdblisttest`; `lists` words its refusals for a list's page (`mdbErr`). Each person's watchlists are lists of kind `watchlist`, never fetched, whose rules (limits apart from the lists', names, a new title's rank below the lowest, what is kept for a title the library lacks, leaving once finished) are all in `internal/lists/watchlist.go`. A person's Tonight row is a list of kind `tonight` (`internal/lists/tonight.go`), never fetched, which `internal/api/ai_tonight.go` writes once a day and no list route changes or counts. Each person's row layouts (`user_preferences` `rows.*`, the household's in `settings` `rows.default.*`), their merge, the arranged screens and matching entries to the library are in `api` (`screen_layout.go`, `media_list_rows.go`) |
 | `playback` | Direct play, remux and transcode decisions, bounded event and VOD HLS sessions, owned temporary-storage accounting, hardware encoders, Automatic quality's policy (`auto.go`) |
 | `streamtest` | Test-only aggregate/per-viewer HTTP media shaper for `cmd/livetvfixture`; never wire it into the production server. `make streaming-check` runs the isolated F0/F1 harness. |
 | `upload` | Production remote media upload accounting, start reservations, bounded response pacing and download priority. The API middleware covers old/anonymous media routes too; `streamtest` remains fixture-only. |
@@ -59,6 +59,9 @@ Under `internal/`:
 | `sorting` | How titles sort by name: the Leave out The, A and An switch (`Articles`, `Deps.Articles`), what a title sorts as (`Title`), how two are compared (`Key`) and the A–Z bar's letter (`Letter`). The sort titles admins set on movies and shows (`sort_title`, never written by the upserts, so refreshes keep it; folded by library moves) win over the rule: `internal/api/sorting.go`'s `titleOrder`, loaded per request with `loadTitleOrder`, is what every sort by name calls, so a library's grid, its A–Z offsets, collections, lists and the limits' title lists agree; a library's items carry the result as `sortTitle` |
 | `discovery`, `events`, `backup`, `updates`, `webui` | mDNS, the in-process event bus behind `/api/events`, backups, update checks, the embedded web app |
 | `ai`, `internal/ai/aitest` | The one place a feature asks a model through. `ai.Gateway` takes the person, the feature and the request (text in; text, or a form filled to a JSON Schema, out; a picture optionally in) and decides whose key the call uses: the person's own when they have one, and then never the server's; otherwise the server's when an admin allows it. It honours the server's switch, the feature's, the person's and the monthly limit, counts the use, and fails with an `*ai.Error` whose `Reason` says why (`ai.ErrOff`, `ErrNoKey`, `ErrKeyRefused`, `ErrLimit`, `ErrProvider` and the rest). `ai.Off` is a server with AI off, which is what the API gets when no Gateway is given. `aitest.Gateway` is the stand-in features are tested with: scripted replies and errors, and a record of every call. The package imports nothing of the server's, so anything may import it |
+| `internal/ai/core`, `internal/ai/keystore`, `internal/ai/provider`, `internal/ai/provider/providertest` | The real Gateway and what stands behind it. `core.Service` decides each call (`resolve`, in the order `ai.Gateway` documents), counts it in `ai_calls`, holds the server key's limit (a calendar month in the server's time zone, each person's share of it, runs counted toward the month and not against a share) and is what Settings reads and changes: the switches, each person's access, the keys' records, use. `keystore` keeps each key as a file under `<data_dir>/ai-keys`, named by an opaque reference that `ai_keys.key_ref` holds; a key in memory is a `keystore.Secret`, which never prints. `provider` is the only code that talks to a provider: Anthropic and OpenAI through their official Go SDKs, Google over its REST API, and another address in OpenAI's format (the server's key only); `catalog.go` holds the models offered, their notes and listed prices. `providertest` is one local server that answers as all four do, with made-up keys; tests of the core and of the API's key routes (`newAIServer` in `internal/api/ai_keys_test.go`) run against it |
+| `matching` | The record of every change to what files are matched to, and its undo; the server's own checks of matched files (title, date, length); the evidence a match is judged on; and Find matches, whose model only proposes among the server's own candidates, with the server's checks on each, and changes nothing until an admin applies a proposal. Routes in `internal/api/ai_matching.go` |
+| `playlog` | Each play's own log lines, kept from the server's log for as long as Activity keeps the play, and Explain this play. Routes in `internal/api/ai_playlog.go` |
 | `watchstate` | Every change to watch state, with the guards that keep local choices safe from imports, and offline progress applied by when it happened (`ReportAt`, `MarkAt`) |
 | `offline` | Offline downloads outside the database: who may download (`offline.access`) and the transfers running now; the records, routes and sync are in `api` (`offline.go`, `offline_media.go`) |
 | `livetv` | Live TV: HDHomeRun tuners, channels and live HLS sessions; listings in `internal/livetv/guide`: SiliconDust's XMLTV feed (`internal/livetv/guide/xmltv`), its pictures (`internal/livetv/guide/art`), the refresh schedule and TMDB pictures and descriptions matched to listings (`internal/livetv/guide/enrich`), and each person's favourites, reminders and listings search (`internal/livetv/guide/personal.go`), with fakes in `internal/livetv/guide/guidetest` and `internal/livetv/hdhomerun/hdhrtest`. The tuner's `DeviceAuth` is a `hdhomerun.Secret`, which never prints. `internal/livetv/dvr` owns schedules, capture, shared tuners, finalization, deletion and progress handoff; `internal/growing` follows owned recording files, and `internal/bgwork` gates optional background analysis |
@@ -125,18 +128,68 @@ the server logs through, for a play's lines).
   `getAI` again and leaves the entry point out; a call that failed (the
   limit, a refused key, the provider failing or declining) is an
   `AIFailure` in a 200 reply, because pages show those in place.
-- An operation that is declared and not built answers `notBuilt`: 501 with
-  problem type `not-built`, which apps treat as any failure. Each area's
-  test (`ai_keys_test.go`, `ai_matching_test.go`, `ai_viewing_test.go`)
-  lists the ones it has yet to build; take an operation off as it is built.
-  Sign-in and admin guards are real from the start
-  (`TestAIOperationsNeedSignIn`).
+- Every declared operation is built; sign-in and admin guards are checked
+  for all of them by `TestAIOperationsNeedSignIn`. Each area's own tests
+  (`ai_keys_test.go`, `ai_matching_test.go`, `ai_viewing_test.go` and the
+  files beside them) run on the stand-in Gateway, or for the keys on the
+  real one; what the areas do together is in `ai_joined_test.go`, on the
+  real Gateway with the stand-in providers behind it.
 - What a feature sends is built as the person who asks, from what they can
   see; what comes back is a form the server checks against what it sent, or
   text shown as plain text.
 - The areas' migrations are separate files, but sqlc writes every table
   into the one `internal/db/models.go`: when two areas' branches meet,
   regenerate it (`make gen-sqlc`) rather than merge it by hand.
+- A key is never in the database, a backup, a reply, a log line or an
+  error. It comes in once as a request's `key`, becomes a
+  `keystore.Secret` in the handler (`aiKeyInput`), and is read again only
+  by `core`, for a call its owner caused. Backups leave `ai-keys` out and
+  delete `ai_keys` from their copy of the database (`internal/backup`), so
+  a restored server has each key added again. huma quotes a value that
+  fails the document's checks back in its 422, a field it doesn't know
+  included, so the refusal of a request that carries a key has those
+  values taken out (`withoutKeyValues`): add an operation that takes a key
+  to `aiKeyOperations`. `TestKeysStayInTheirFiles`
+  (`internal/ai/core`), `TestAIKeysAndSettings` (`internal/api`) and
+  `TestArchiveHoldsNoAIKey` (`internal/backup`) look for keys in
+  everything said, logged, stored and archived; a new place a key could
+  show goes into them.
+- Of a person's own key an admin learns only that there is one
+  (`AIPerson.ownKey`). Its provider, model, last four characters and use
+  are in replies to its owner alone, and the log says of a failed call on
+  it only that it failed.
+- No test calls a real provider or holds a real key: `providertest` stands
+  in, and its keys are made up. The providers' SDKs read keys, addresses
+  and extra headers from the environment unless told not to: Anthropic's
+  client is built with `option.WithoutEnvironmentDefaults()`, and OpenAI's
+  has no such option, so its services are built from explicit options
+  (`openai.NewChatService`, `NewModelService`) and never with
+  `openai.NewClient` (`TestEnvironmentIsNotRead`). Anthropic's SDK sends a
+  key as `Authorization: Bearer`, not `X-Api-Key`. An SDK's error holds
+  the request it failed on, key and all: `provider` turns each into its
+  own `*provider.Error` with the key taken out of the words, and never
+  wraps one.
+- A provider's request and reply shapes, model names and prices come from
+  its current documentation, never from memory; `catalog.go` says where
+  each list is from and when it was read.
+- A form's schema has to be one every provider fills, and each takes a
+  different part of JSON Schema and refuses the rest: OpenAI wants every
+  property in `required` and `additionalProperties: false` on every
+  object, and Anthropic refuses a limit on a list, a number or a string's
+  length (`maxItems`, `minimum`, `maxLength`). `ai.CheckSchema` holds the
+  part all of them take, and both the real Gateway and `aitest.Gateway`
+  refuse a request outside it before any call, so a feature's own tests
+  find it. A part the model may leave out is an empty string, a 0 or an
+  empty list, said in its `description`; a limit is said there too, and
+  held to by the feature when the answer is read. Every feature's calls
+  fill a form, so on a model that fills none every feature is
+  unavailable (`needsForm`).
+- Tonight has one switch with two routes to it: `setTonight` (the row and
+  its offer) and the `tonight` switch in `updateMyAI`. Both end in
+  `turnTonight`, so the row, its picks and the offer's answer follow the
+  switch whichever was used (`TestTonightSwitch`).
+- The model gets no tools, and nothing a play waits on calls the Gateway:
+  a call can take two minutes (`core.Options.Timeout`).
 
 **Cross-origin requests.** `sameOrigin` (`internal/api/api.go`) refuses
 writes a browser makes for another site, which the session cookie would
@@ -316,6 +369,35 @@ file fixed onto the right episode is announced. Inserting `episode_files`
 anywhere else skips that. An episode named after a file (`file_named`) has
 no arrival: it is no TMDB episode, and would take the number's arrival from
 the one TMDB lists there later.
+
+**The record of match changes.** Every change to what a file is matched
+to reaches `Matcher.record`, which reads the file's match before it writes
+and hands both to the change log (`metadata.ChangeLog`, kept by
+`internal/matching`, given with `Matcher.SetChanges`) in the same
+transaction. A first match isn't recorded, so a library's first scan
+doesn't fill the record; a change of identity (the movie, or the set of
+TMDB episodes) is, and a change of status or lock alone isn't. A path that
+changes several files as one decision starts a batch (`m.batch(ctx)`), as
+`Apply`, `ApplyGroup`, `ApplySeasons` and the rematches do, so they come
+together as one change with one undo. Who made it is `matching.With`'s
+when set, else scan or rule from the matcher's own run, else the signed-in
+person by hand. Undo puts files back through `Matcher.Put`. A person's
+watched mark made from a file (`watch_state.media_file_id`) follows the
+file to its new item through `watchstate.FollowFile`, in the same
+transaction and with the person's guard; where they already have their
+own choice on the new item, it stays. Like `Move`, it queues nothing for
+Plex and leaves watchlists alone.
+
+**A play's log.** `withPlayLog` wraps the server's logger in
+`playlog.Handler`. A record at Info or above with a `session` (a playback
+session's ID) or `play` (a play's public ID) attribute is also kept for
+the play, cleaned first (addresses become at home or away, paths file
+names; query strings and attributes named like a secret or a person are
+left out), at most 300 lines a play, and deleted with the play. Log with
+one of those attributes for a line to show on the play's page in
+Activity. The handler never waits and never reads the database: the
+playback manager logs while holding its own lock, so a session is told
+apart from its play in the keeper's goroutine.
 
 **Episodes named after files.** A numbered file whose show is known but
 whose season or episode TMDB does not list is linked to an episode of that

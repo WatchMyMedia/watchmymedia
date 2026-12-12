@@ -12467,6 +12467,8 @@ export interface components {
             lessToGoOn: boolean;
             /** @description One frame of the file at the moment was sent. False with a model that reads no pictures: the answer is from the text alone. */
             picture: boolean;
+            /** @description With subtitles none: the file does have subtitles, and they are pictures (as on most discs), which can't be read as text. Say its subtitles are pictures rather than that it has none. Absent when it has none at all, and when some were sent. */
+            pictureSubtitles?: boolean;
             /**
              * @description Their language.
              * @example en
@@ -13603,6 +13605,18 @@ export interface components {
             /** @description Worth asking for: titles the library lacks, found on TMDB, with their request state. Empty unless requests are on for the person; never holds a title that is in the library or asked for by them already. */
             requestable: components["schemas"]["TonightAsk"][];
             /**
+             * Format: int64
+             * @description The most titles the person finished lately that are sent with the shortlist. In every state.
+             * @example 30
+             */
+            sendsFinished?: number;
+            /**
+             * Format: int64
+             * @description The most titles a day's picks are chosen from and so sent: a shortlist of what the person could watch and hasn't finished. In every state. Absent from a server that doesn't say; say nothing of how many then.
+             * @example 150
+             */
+            sendsTitles?: number;
+            /**
              * @description off: the person has Tonight and it is off; nothing is drawn on Home (never on a row). offer: they have it, it is off and they haven't answered the offer: the row has no cards and style offer, and draws the offer to turn it on, with what it sends. on: the picks. stale: today's picks couldn't be made, and the last ones are kept: draw them with a line saying so, from failure.
              * @enum {string}
              */
@@ -13656,6 +13670,18 @@ export interface components {
             pickedAt?: string;
             /** @description Worth asking for: titles the library lacks, found on TMDB, with their request state. Empty unless requests are on for the person; never holds a title that is in the library or asked for by them already. */
             requestable: components["schemas"]["TonightAsk"][];
+            /**
+             * Format: int64
+             * @description The most titles the person finished lately that are sent with the shortlist. In every state.
+             * @example 30
+             */
+            sendsFinished?: number;
+            /**
+             * Format: int64
+             * @description The most titles a day's picks are chosen from and so sent: a shortlist of what the person could watch and hasn't finished. In every state. Absent from a server that doesn't say; say nothing of how many then.
+             * @example 150
+             */
+            sendsTitles?: number;
             /**
              * @description off: the person has Tonight and it is off; nothing is drawn on Home (never on a row). offer: they have it, it is off and they haven't answered the offer: the row has no cards and style offer, and draws the offer to turn it on, with what it sends. on: the picks. stale: today's picks couldn't be made, and the last ones are kept: draw them with a line saying so, from failure.
              * @enum {string}

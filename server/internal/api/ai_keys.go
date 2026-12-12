@@ -2,12 +2,18 @@ package api
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"watchmymedia/server/internal/ai"
+	"watchmymedia/server/internal/ai/core"
+	"watchmymedia/server/internal/ai/keystore"
+	"watchmymedia/server/internal/ai/provider"
+	"watchmymedia/server/internal/events"
 )
 
 // A person's own AI key, and what they see of AI in Settings › You › AI.
@@ -22,7 +28,29 @@ import (
 
 // AIKeysDeps are the services behind the keys, the switches, the access
 // and the limits.
-type AIKeysDeps struct{}
+type AIKeysDeps struct {
+	// Core is the Gateway with what Settings reads and changes of it: the
+	// same value as AIDeps.Gateway on a running server. Nil is a server
+	// built without one (a test of another area, the API document), where
+	// AI is off and can't be turned on.
+	Core *core.Service
+}
+
+// PublishAIChanged is what the core calls when what a person has of the AI
+// features may have changed: ai.changed to that person's own devices, or
+// to everyone for 0.
+func PublishAIChanged(bus *events.Bus) func(userID int64) {
+	return func(userID int64) {
+		if bus == nil {
+			return
+		}
+		e := events.Event{Type: AIChangedEvent, Data: AIChanged{}}
+		if userID != 0 {
+			e.To = &events.Audience{UserID: userID, Private: true}
+		}
+		bus.Publish(e)
+	}
+}
 
 // AIChangedEvent is the ai.changed event.
 const AIChangedEvent = "ai.changed"
@@ -147,93 +175,301 @@ type AIModelListOutput struct{ Body AIModelList }
 // sets someone's password must not gain their key with the account, and a
 // deleted account leaves none behind. It is called before the password is
 // set or the account deleted, and an error stops either.
-func forgetAIKey(_ context.Context, _ Deps, _ int64) error {
-	// No key is stored until the key store is built.
-	return nil
+func forgetAIKey(ctx context.Context, deps Deps, userID int64) error {
+	if deps.AI.Keys.Core == nil {
+		return nil
+	}
+	return deps.AI.Keys.Core.ForgetKey(ctx, userID)
 }
 
 // setAISwitch turns one of a person's own feature switches on or off, as
 // updateMyAI does, and tells their devices (ai.changed). Tonight's own
 // route (setTonight) turns its switch through it, so the switch is kept in
 // one place.
-func setAISwitch(_ context.Context, _ Deps, _ int64, _ ai.Feature, _ bool) error {
-	return notBuilt("a person's AI switches")
+func setAISwitch(ctx context.Context, deps Deps, userID int64, feature ai.Feature, on bool) error {
+	c, err := aiCore(deps)
+	if err != nil {
+		return err
+	}
+	return aiCoreError(c.SetSwitches(ctx, userID, map[ai.Feature]bool{feature: on}))
 }
 
-func registerAIKeys(h huma.API, _ Deps) {
+// aiCore is the core, or the refusal of a server without one: AI is off.
+func aiCore(deps Deps) (*core.Service, error) {
+	if deps.AI.Keys.Core == nil {
+		return nil, aiUnavailable(ai.ErrOff)
+	}
+	return deps.AI.Keys.Core, nil
+}
+
+// aiCoreError words the core's refusals of a change for the API: 403
+// ai-unavailable for what the person may not do, 404 for no saved key or
+// account, 409 while AI is off, 422 for what can't be saved as asked, and
+// 502 when the provider couldn't be asked.
+func aiCoreError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if e, ok := errors.AsType[*ai.Error](err); ok && e.Reason.Unavailable() {
+		return aiUnavailable(e)
+	}
+	if e, ok := errors.AsType[*core.Invalid](err); ok {
+		return huma.Error422UnprocessableEntity(e.Message)
+	}
+	if e, ok := errors.AsType[*core.Unasked](err); ok {
+		return huma.NewError(http.StatusBadGateway, e.Message)
+	}
+	switch {
+	case errors.Is(err, core.ErrNoSavedKey):
+		return huma.Error404NotFound("there is no saved key")
+	case errors.Is(err, core.ErrNoAccount):
+		return huma.Error404NotFound("user not found")
+	case errors.Is(err, core.ErrAIOff):
+		return huma.Error409Conflict("AI features are off on this server: turn them on first")
+	}
+	return err
+}
+
+// aiKeyInput is a typed key on its way to the core. The key's text goes no
+// further in this package.
+func aiKeyInput(providerName, key, address string) core.KeyInput {
+	return core.KeyInput{Provider: ai.Provider(providerName), Key: keystore.NewSecret(key), Address: address}
+}
+
+// aiKeyOperations are the operations whose request carries a key.
+var aiKeyOperations = map[string]bool{"checkMyAIKey": true, "saveMyAIKey": true, "checkServerAIKey": true, "saveServerAIKey": true, "turnOnAI": true}
+
+// withoutKeyValues takes, out of the refusal of a request that carries a
+// key, the values quoted back from it. huma repeats a value that fails the
+// document's checks beside the reason (a key too long, a field it doesn't
+// know, as a key sent under another name would be), and no reply carries
+// a key, not even to the person who just sent it.
+func withoutKeyValues(ctx huma.Context, errs []error) []error {
+	if ctx == nil || ctx.Operation() == nil || !aiKeyOperations[ctx.Operation().OperationID] {
+		return errs
+	}
+	out := make([]error, len(errs))
+	for i, err := range errs {
+		out[i] = err
+		if d, ok := errors.AsType[*huma.ErrorDetail](err); ok {
+			out[i] = &huma.ErrorDetail{Message: d.Message, Location: d.Location}
+		}
+	}
+	return out
+}
+
+func aiModels(models []provider.Model) []AIModel {
+	out := make([]AIModel, 0, len(models))
+	for _, m := range models {
+		out = append(out, AIModel{ID: m.ID, Name: m.Name, Suggested: m.Suggested, Pictures: m.Pictures, Forms: m.Forms, Note: m.Note})
+	}
+	return out
+}
+
+func aiKeyCheck(c core.Check) *AIKeyCheckOutput {
+	return &AIKeyCheckOutput{Body: AIKeyCheck{OK: c.OK, Provider: string(c.Provider), ProviderName: c.Provider.Name(),
+		Problem: c.Problem, Detail: c.Detail, Models: aiModels(c.Models)}}
+}
+
+func aiKey(k *core.KeyInfo) *AIKey {
+	if k == nil {
+		return nil
+	}
+	out := &AIKey{Provider: string(k.Provider), ProviderName: k.Provider.Name(), Model: k.Model, ModelName: k.ModelName,
+		Pictures: k.Pictures, Forms: k.Forms, Last4: k.Last4, Address: k.Address, AddedAt: k.AddedAt.UTC(), State: "working"}
+	if k.LastUsedAt != nil {
+		t := k.LastUsedAt.UTC()
+		out.LastUsedAt = &t
+	}
+	if k.RefusedAt != nil {
+		t := k.RefusedAt.UTC()
+		out.State, out.RefusedAt, out.Refusal = "refused", &t, k.Refusal
+	}
+	return out
+}
+
+func aiUseRow(r core.UseRow) AIUseRow {
+	return AIUseRow{Feature: string(r.Feature), Times: r.Times, Tokens: r.Tokens, CostUSD: cents(r.Cost)}
+}
+
+func aiUseRows(rows []core.UseRow) []AIUseRow {
+	out := make([]AIUseRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, aiUseRow(r))
+	}
+	return out
+}
+
+// cents rounds an estimate to the cent: it is no finer than that.
+func cents(v *float64) *float64 {
+	if v == nil {
+		return nil
+	}
+	c := float64(int64(*v*100+0.5)) / 100
+	return &c
+}
+
+// What each feature a person has a switch for sends to the provider of the
+// key in use, and never does, in the person's own terms.
+var aiMySends = map[ai.Feature][2]string{
+	ai.Ask:     {"your question, and this server's genres and ratings", "titles or what you watched"},
+	ai.Recap:   {"that show's episode summaries up to your place", "anything about you"},
+	ai.Scene:   {"one frame of the picture, the subtitles up to that moment, the cast and your question", ""},
+	ai.Tonight: {fmt.Sprintf("about %d titles you could watch and the last %d you finished", tonightShortlist, tonightFinished), "your name"},
+}
+
+// myAI reads the person's AI page.
+func myAI(ctx context.Context, deps Deps) (*MyAIOutput, error) {
+	p, err := aiPerson(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if deps.AI.Keys.Core == nil {
+		return &MyAIOutput{Body: MyAI{Status: ai.OffStatus(), Switches: []AIMySwitch{}}}, nil
+	}
+	m, err := deps.AI.Keys.Core.Mine(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	out := MyAI{Status: m.Status, OwnKeysAllowed: m.OwnKeysAllowed, ServerKey: m.ServerKey, OwnKey: aiKey(m.OwnKey), Switches: make([]AIMySwitch, 0, len(m.Switches))}
+	for _, sw := range m.Switches {
+		words := aiMySends[sw.Feature]
+		out.Switches = append(out.Switches, AIMySwitch{Feature: string(sw.Feature), On: sw.On, Sends: words[0], NotSent: words[1]})
+	}
+	if m.Use != nil {
+		out.Use = &AIUse{Month: m.Use.Month, Features: aiUseRows(m.Use.Features), Total: aiUseRow(m.Use.Total)}
+	}
+	return &MyAIOutput{Body: out}, nil
+}
+
+func registerAIKeys(h huma.API, deps Deps) {
 	me := func(id, method, path, summary, description string) huma.Operation {
 		return huma.Operation{OperationID: id, Method: method, Path: Prefix + path, Summary: summary, Description: description + " From API level 44.", Tags: []string{aiTag}}
+	}
+	// mine runs a change to the signed-in person's own key or switches,
+	// then answers with their page as it now stands.
+	mine := func(ctx context.Context, change func(c *core.Service, userID int64) error) (*MyAIOutput, error) {
+		u, err := currentUser(ctx)
+		if err != nil {
+			return nil, err
+		}
+		c, err := aiCore(deps)
+		if err != nil {
+			return nil, err
+		}
+		if err := aiCoreError(change(c, u.ID)); err != nil {
+			return nil, err
+		}
+		return myAI(ctx, deps)
 	}
 
 	huma.Register(h, me("getMyAI", http.MethodGet, "/me/ai", "The signed-in person's AI page",
 		"What getAI says, with their own key as they may see it (never the key), their own switch for each feature with what it sends, and this month's use of their own key."),
 		func(ctx context.Context, _ *struct{}) (*MyAIOutput, error) {
-			if _, err := currentUser(ctx); err != nil {
-				return nil, err
-			}
-			return nil, notBuilt("a person's AI page")
+			return myAI(ctx, deps)
 		})
 
 	huma.Register(h, me("updateMyAI", http.MethodPut, "/me/ai", "Turn AI features on or off for yourself",
 		"A switch applies at once on every device the person is signed in on, and sends ai.changed to them. Turning Tonight on is setTonight's work too; either does it."),
-		func(ctx context.Context, _ *UpdateMyAIInput) (*MyAIOutput, error) {
-			if _, err := currentUser(ctx); err != nil {
+		func(ctx context.Context, in *UpdateMyAIInput) (*MyAIOutput, error) {
+			u, err := currentUser(ctx)
+			if err != nil {
 				return nil, err
 			}
-			return nil, notBuilt("a person's AI switches")
+			c, err := aiCore(deps)
+			if err != nil {
+				return nil, err
+			}
+			switches := make(map[ai.Feature]bool, len(in.Body.Switches))
+			for f, on := range in.Body.Switches {
+				switches[ai.Feature(f)] = on
+			}
+			// Tonight's switch has a row on Home behind it. Changed
+			// here, the row follows as it does from its own route: on
+			// places it and starts the day's picks, off takes it and its
+			// picks away. A page that sends every switch back as it was
+			// changes nothing of it.
+			tonight, has := switches[ai.Tonight]
+			if has {
+				was, err := c.SwitchOn(ctx, u.ID, ai.Tonight)
+				if err != nil {
+					return nil, err
+				}
+				has = was != tonight
+			}
+			if err := aiCoreError(c.SetSwitches(ctx, u.ID, switches)); err != nil {
+				return nil, err
+			}
+			if has {
+				if err := turnTonight(ctx, deps, u, tonight); err != nil {
+					return nil, err
+				}
+			}
+			return myAI(ctx, deps)
 		})
 
 	huma.Register(h, me("checkMyAIKey", http.MethodPost, "/me/ai/key/check", "Check a key without saving it",
 		"Asks the provider which models the key can use, which costs nothing, and saves nothing. A key the provider refuses is ok false with the problem, not an error. 403 ai-unavailable while the person may not add a key."),
-		func(ctx context.Context, _ *CheckMyAIKeyInput) (*AIKeyCheckOutput, error) {
-			if _, err := currentUser(ctx); err != nil {
+		func(ctx context.Context, in *CheckMyAIKeyInput) (*AIKeyCheckOutput, error) {
+			u, err := currentUser(ctx)
+			if err != nil {
 				return nil, err
 			}
-			return nil, notBuilt("checking a key")
+			c, err := aiCore(deps)
+			if err != nil {
+				return nil, err
+			}
+			if err := c.MayAddKey(ctx, u.ID); err != nil {
+				return nil, aiCoreError(err)
+			}
+			check, err := c.CheckKey(ctx, aiKeyInput(in.Body.Provider, in.Body.Key, ""), false)
+			if err != nil {
+				return nil, aiCoreError(err)
+			}
+			return aiKeyCheck(check), nil
 		})
 
 	huma.Register(h, me("saveMyAIKey", http.MethodPut, "/me/ai/key", "Save your own key, with the model to use",
 		"Checks the key once more, then keeps it for this person's questions only, in place of the server's key, and replaces one they had. No reply carries it again. 422 when the provider refuses it or the model isn't one it can use; 403 ai-unavailable while the person may not add a key. Sends ai.changed to the person."),
-		func(ctx context.Context, _ *SaveMyAIKeyInput) (*MyAIOutput, error) {
-			if _, err := currentUser(ctx); err != nil {
-				return nil, err
-			}
-			return nil, notBuilt("saving a key")
+		func(ctx context.Context, in *SaveMyAIKeyInput) (*MyAIOutput, error) {
+			return mine(ctx, func(c *core.Service, userID int64) error {
+				return c.SaveOwnKey(ctx, userID, aiKeyInput(in.Body.Provider, in.Body.Key, ""), in.Body.Model)
+			})
 		})
 
 	huma.Register(h, me("listMyAIKeyModels", http.MethodGet, "/me/ai/key/models", "The models your saved key can use",
 		"For Change model: asks the provider with the saved key. 404 without a saved key; 502 when the provider can't be asked."),
 		func(ctx context.Context, _ *struct{}) (*AIModelListOutput, error) {
-			if _, err := currentUser(ctx); err != nil {
+			u, err := currentUser(ctx)
+			if err != nil {
 				return nil, err
 			}
-			return nil, notBuilt("a saved key's models")
+			c, err := aiCore(deps)
+			if err != nil {
+				return nil, err
+			}
+			models, err := c.KeyModels(ctx, &u.ID)
+			if err != nil {
+				return nil, aiCoreError(err)
+			}
+			return &AIModelListOutput{Body: AIModelList{Models: aiModels(models)}}, nil
 		})
 
 	huma.Register(h, me("setMyAIKeyModel", http.MethodPut, "/me/ai/key/model", "Choose another model for your saved key",
 		"Keeps the key. 404 without a saved key; 422 for a model it can't use."),
-		func(ctx context.Context, _ *SetAIKeyModelInput) (*MyAIOutput, error) {
-			if _, err := currentUser(ctx); err != nil {
-				return nil, err
-			}
-			return nil, notBuilt("changing a key's model")
+		func(ctx context.Context, in *SetAIKeyModelInput) (*MyAIOutput, error) {
+			return mine(ctx, func(c *core.Service, userID int64) error { return c.SetKeyModel(ctx, &userID, in.Body.Model) })
 		})
 
 	huma.Register(h, me("recheckMyAIKey", http.MethodPost, "/me/ai/key/recheck", "Check your saved key again",
 		"After the provider refused it: asks the provider again, and the key works again when it answers. The reply's ownKey says how it went. 404 without a saved key."),
 		func(ctx context.Context, _ *struct{}) (*MyAIOutput, error) {
-			if _, err := currentUser(ctx); err != nil {
-				return nil, err
-			}
-			return nil, notBuilt("checking a saved key again")
+			return mine(ctx, func(c *core.Service, userID int64) error { return c.RecheckKey(ctx, &userID) })
 		})
 
 	huma.Register(h, me("removeMyAIKey", http.MethodDelete, "/me/ai/key", "Remove your own key",
 		"Deleted from the server at once. The person goes back to the server's key if an admin lets them use it; recaps already made, their Tonight picks and the month's totals stay. The key at the provider is not touched. 404 without a saved key. Sends ai.changed to the person."),
 		func(ctx context.Context, _ *struct{}) (*MyAIOutput, error) {
-			if _, err := currentUser(ctx); err != nil {
-				return nil, err
-			}
-			return nil, notBuilt("removing a key")
+			return mine(ctx, func(c *core.Service, userID int64) error { return c.RemoveKey(ctx, &userID) })
 		})
 }

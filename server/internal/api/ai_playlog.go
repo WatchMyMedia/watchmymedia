@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"watchmymedia/server/internal/ai"
+	"watchmymedia/server/internal/playlog"
 )
 
 // A play's own log lines in Activity, and Explain this play, for admins.
@@ -80,7 +83,8 @@ type PlayIDInput struct {
 	ID int64 `path:"id" doc:"The play, as HistoryRow.id."`
 }
 
-func registerPlayLog(h huma.API, _ Deps) {
+func registerPlayLog(h huma.API, deps Deps) {
+	k := deps.AI.Matching.PlayLog
 	huma.Register(h, adminOp(h, huma.Operation{
 		OperationID: "getPlayLog",
 		Method:      http.MethodGet,
@@ -88,8 +92,28 @@ func registerPlayLog(h huma.API, _ Deps) {
 		Summary:     "A play's own log lines (admin)",
 		Description: "The lines the server wrote while serving the play and the end of its converter's output, kept as long as Activity keeps the play, with the explanation when one was made. Uses no AI. 404 for no such play. A play from before the server kept lines has none. From API level 44.",
 		Tags:        []string{"activity"},
-	}), func(context.Context, *PlayLogInput) (*PlayLogOutput, error) {
-		return nil, notBuilt("a play's log lines")
+	}), func(ctx context.Context, in *PlayLogInput) (*PlayLogOutput, error) {
+		if k == nil {
+			if _, err := deps.Queries.GetPlayForLog(ctx, in.ID); err != nil {
+				return nil, playErr(err)
+			}
+			return &PlayLogOutput{Body: PlayLog{PlayID: in.ID, Lines: []PlayLogLine{}, Waits: []PlayWait{}, Sends: ""}}, nil
+		}
+		l, err := k.Lines(ctx, in.ID, in.All)
+		if err != nil {
+			return nil, playErr(err)
+		}
+		out := PlayLog{PlayID: l.PlayID, Lines: make([]PlayLogLine, 0, len(l.Lines)), Total: l.Total, Waits: make([]PlayWait, 0, len(l.Waits)), Sends: l.Sends}
+		for _, line := range l.Lines {
+			out.Lines = append(out.Lines, PlayLogLine{N: line.N, At: line.At, Area: line.Area, Text: line.Text, Marked: line.Marked})
+		}
+		for _, w := range l.Waits {
+			out.Waits = append(out.Waits, PlayWait(w))
+		}
+		if l.Explanation != nil {
+			out.Explanation = playExplanation(l.Explanation)
+		}
+		return &PlayLogOutput{Body: out}, nil
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{
@@ -99,7 +123,47 @@ func registerPlayLog(h huma.API, _ Deps) {
 		Summary:     "Explain a play from its log lines (admin)",
 		Description: "Sends the play's record, the file's format, what the device said it can play and the play's log lines to a model, on the acting admin's own key if they have one, else the server's; addresses become at home or away, tokens and query strings are dropped, paths are cut to file names and the person's name is left out. The answer is kept with the play, so it is made once: asking again returns the one kept. A call that fails is a failure in the reply, not an error. 403 ai-unavailable while the acting admin has no Why a play stuttered; 404 for no such play; 409 for a play with no log lines. From API level 44.",
 		Tags:        []string{"activity"},
-	}), func(context.Context, *PlayIDInput) (*PlayExplainedOutput, error) {
-		return nil, notBuilt("Explain this play")
+	}), func(ctx context.Context, in *PlayIDInput) (*PlayExplainedOutput, error) {
+		p, err := aiPerson(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if k == nil {
+			if _, err := deps.Queries.GetPlayForLog(ctx, in.ID); err != nil {
+				return nil, playErr(err)
+			}
+			return nil, huma.Error409Conflict(playlog.NoLinesWords)
+		}
+		e, err := k.Explain(ctx, in.ID, p)
+		if err != nil {
+			if errors.Is(err, playlog.ErrNoLines) {
+				return nil, huma.Error409Conflict(playlog.NoLinesWords)
+			}
+			if errors.Is(err, playlog.ErrNotFound) {
+				return nil, playErr(err)
+			}
+			f, err := aiOutcome(err)
+			if err != nil {
+				return nil, err
+			}
+			return &PlayExplainedOutput{Body: PlayExplained{Failure: f}}, nil
+		}
+		return &PlayExplainedOutput{Body: PlayExplained{Explanation: playExplanation(e)}}, nil
 	})
+}
+
+// playErr words a play that couldn't be read: 404 for none.
+func playErr(err error) error {
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, playlog.ErrNotFound) {
+		return huma.Error404NotFound("play not found")
+	}
+	return err
+}
+
+func playExplanation(e *playlog.Explanation) *PlayExplanation {
+	lines := e.Lines
+	if lines == nil {
+		lines = []int64{}
+	}
+	return &PlayExplanation{Summary: e.Summary, Cause: e.Cause, Try: e.Try, NotCause: e.NotCause, Lines: lines, LinesIn: e.LinesIn, MadeAt: e.MadeAt, Key: e.Key}
 }
