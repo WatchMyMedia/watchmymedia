@@ -73,6 +73,17 @@ level (`FAKE_SERVER_API_LEVEL`); a test that selects one at a lower level
 gets what that level offers, as from a real server: no requests below 5, no
 Delete below 6, no Automatic quality below 3, no seek thumbnails below 9, no Live TV listings below 13, no casting a channel below 14, no trailers below 20, no arranged rows or lists below 22, no Notify me below 29, no related titles below 30, no Sound, subtitle size or subtitle timing below 35, no passkeys below 36.
 
+The AI features are off on the fakes, as on every server without AI. Add
+`-PfakesAi=own` to turn them on with a key of the person's own, or `server`
+(the server's key), `none` (AI on, but the person needs a key), `failing`
+(their key refused) or `noaccess` (no AI for this person). The fakes' AI
+goes by that state, not the fake server's level: on a real server the state
+is Off below API level 44, which the app never asks. A key the fakes take is
+any text that starts with `test-`; one that starts with `test-refused` is
+refused. Harbor Lights was last watched three weeks ago, so its Recap stands
+out; Tonight starts as the offer (Settings › AI on the TV); and Search reads
+"crime movies I haven't seen" as three filters.
+
 The fakes are a device signed in to several servers ("Several servers"
 below): the Living room server in use, the Cabin server with a small library
 of its own (`FakeCabin`), the Den server, which never answers, one more
