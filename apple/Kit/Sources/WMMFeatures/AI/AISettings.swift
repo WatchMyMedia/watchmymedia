@@ -213,6 +213,9 @@ public enum AISettingsWords {
     public static func modelHeading(_ providerName: String) -> (title: String, body: String) {
         ("Your key works. Which model should answer?", "\(providerName) listed the models this key can use. Asking for that list cost nothing.")
     }
+    public static let suggested = "Suggested"
+    public static let readsNoPictures = "Reads no pictures."
+    public static let loadFailed = "Couldn’t load your AI settings"
     public static let picturesNote = "A model that can’t read pictures answers questions while you watch from the subtitles alone, and says so."
     public static let saveKey = "Save key and use it"
     public static let saving = "Saving…"
@@ -433,6 +436,9 @@ public final class AddKeyModel {
 
     /// Something was typed that closing would throw away.
     public var hasUnsaved: Bool { step != .saved && !key.isEmpty }
+
+    /// Closing with a key typed asks first.
+    public var discardQuestion: ConfirmWords { SettingsWords.discardTyped(stays: "Nothing was saved, and the key isn’t kept.") }
 
     public var canCheck: Bool { !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !checking }
     public var canSave: Bool { model != nil && !saving }
