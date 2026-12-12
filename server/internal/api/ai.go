@@ -46,6 +46,7 @@ func (d *AIDeps) defaults() {
 	if d.Gateway == nil {
 		d.Gateway = ai.Off{}
 	}
+	d.Viewing.defaults()
 }
 
 // Tags of the AI operations.
