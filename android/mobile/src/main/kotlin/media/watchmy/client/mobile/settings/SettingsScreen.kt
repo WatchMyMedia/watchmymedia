@@ -131,6 +131,7 @@ fun SettingsScreen(
     onOpenPage: (group: SettingsGroup, beside: Boolean) -> Unit = { _, _ -> },
     onBack: () -> Unit = {},
     onChangePassword: (asDialog: Boolean) -> Unit = {},
+    onAddAiKey: (asDialog: Boolean) -> Unit = {},
     onOpenRequests: (() -> Unit)? = null,
     onOpenInbox: (() -> Unit)? = null,
     inboxCount: Int = 0,
@@ -174,6 +175,7 @@ fun SettingsScreen(
     val requests = if (onOpenRequests != null) myRequests() else null
     val user = state.user
     val server = state.server?.server
+    val ai by services.ai.status.collectAsStateWithLifecycle()
     val locale = LocalConfiguration.current.locales[0]
 
     val lines = groupLines(
@@ -205,6 +207,7 @@ fun SettingsScreen(
             },
             notifyHere = notifications?.notifyHere ?: true,
             newEpisodesBlocked = blocked.newEpisodes,
+            ai = ai.state,
         ),
     )
     // What the menu shows, and so what Search settings can find.
@@ -217,6 +220,7 @@ fun SettingsScreen(
         serverSettings = user?.isAdmin == true && server != null,
         reminders = reminders.shown,
         passkeys = state.passkeys != PasskeysRow.None,
+        ai = ai.state,
     )
     val groups = shown.groups.map { group ->
         val line = lines[group]
@@ -273,6 +277,7 @@ fun SettingsScreen(
                 is ServersPage.Server -> ServerPage(servers.id, twoPane, onGone = onBack, modifier = pageModifier)
             }
             SettingsGroup.About -> AboutPage(twoPane, openWeb, pageModifier)
+            SettingsGroup.Ai -> AiPage(twoPane, server?.name, onAddKey = { onAddAiKey(twoPane) }, modifier = pageModifier)
             else -> Unit
         }
     }
@@ -411,6 +416,7 @@ private val SettingsGroup.icon: ImageVector
         SettingsGroup.Downloads -> WmmIcons.Download
         SettingsGroup.HomeRows -> WmmIcons.HomeRows
         SettingsGroup.Notifications -> WmmIcons.Notifications
+        SettingsGroup.Ai -> WmmIcons.Ai
         SettingsGroup.Account -> WmmIcons.Account
         SettingsGroup.Requests -> WmmIcons.Requests
         SettingsGroup.About -> WmmIcons.Info

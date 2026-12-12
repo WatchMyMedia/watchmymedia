@@ -168,6 +168,26 @@ fun aiLede(my: MyAi, serverName: String?, nowMs: Long, zone: ZoneId = ZoneId.sys
     }
 }
 
+/** Settings' line for AI under its name: whose key is in use, or what it needs; null while it isn't shown. */
+fun aiSettingsLine(state: AiState): String? = when (state) {
+    AiState.Own -> "On · your own key"
+    AiState.Server -> "On · the server’s key"
+    AiState.Failing -> "Your key isn’t working"
+    AiState.NoKey -> "Needs a key of your own"
+    AiState.Off, AiState.NoAccess -> null
+}
+
+/** A TV's line under AI's title: who it is on for, on whose key. */
+fun aiTvLede(my: MyAi, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    val p = aiProviderName(my.ownKey?.provider ?: my.status.key?.providerName, my.ownKey?.providerName ?: my.status.key?.providerName)
+    return when (my.status.state) {
+        AiState.Own -> "On for you, using your own $p key. The same on every device you sign in on."
+        AiState.Server -> "On for you, on this server’s key. The same on every device you sign in on."
+        AiState.Failing -> aiFailingBanner(my.ownKey, nowMs, zone).let { (t, b) -> "$t. $b" }
+        else -> aiLede(my, null, nowMs, zone)
+    }
+}
+
 const val AI_ABOUT = "Questions about what you are watching, recaps and search in plain words, answered by an AI service of your choosing."
 
 /** The banner while the person's own key is refused. */

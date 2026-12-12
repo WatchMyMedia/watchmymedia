@@ -271,6 +271,9 @@ object WmmIcons {
     /** Something else to say (Other in a report, why a trailer can't play). */
     val Question = lines("question", RING, "M12 8v5M12 16h.01")
 
+    /** The AI features: a four-pointed spark with a small one beside it. */
+    val Ai = lines("ai", "M10 3.5l1.6 4.4 4.4 1.6-4.4 1.6L10 15.5l-1.6-4.4L4 9.5l4.4-1.6z", "M17.5 14l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z")
+
     // Changing things.
 
     /** Add, New and Request, with its word. */

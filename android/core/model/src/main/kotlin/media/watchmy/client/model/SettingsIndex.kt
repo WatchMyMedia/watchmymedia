@@ -28,12 +28,15 @@ data class SettingsShown(
     val reminders: Boolean = false,
     /** Account & devices has the Passkeys row. */
     val passkeys: Boolean = false,
+    /** The person's AI state; the AI page is there while it is [AiStatus.shown]. */
+    val ai: AiState = AiState.Off,
 ) {
     fun has(group: SettingsGroup): Boolean = when (group) {
         SettingsGroup.Languages -> features.subtitlePreferences
         SettingsGroup.Downloads -> downloads
         SettingsGroup.HomeRows -> features.rows
         SettingsGroup.Notifications -> features.follows
+        SettingsGroup.Ai -> features.ai && ai != AiState.Off && ai != AiState.NoAccess
         SettingsGroup.Requests -> requests
         SettingsGroup.Inbox -> inbox
         SettingsGroup.ServerSettings -> serverSettings
@@ -106,6 +109,7 @@ private fun groupWords(group: SettingsGroup): List<String> = when (group) {
     SettingsGroup.Downloads -> listOf("offline")
     SettingsGroup.HomeRows -> listOf("edit Home")
     SettingsGroup.Notifications -> listOf("alerts", "follow")
+    SettingsGroup.Ai -> listOf("API key", "Anthropic", "OpenAI", "Gemini", "Claude", "model")
     SettingsGroup.Requests -> listOf("Seerr", "ask for")
     SettingsGroup.About -> listOf("version", "update")
     SettingsGroup.Inbox -> listOf("approve", "problems", "reports")
@@ -168,6 +172,21 @@ fun settingsEntries(group: SettingsGroup, shown: SettingsShown, tablet: Boolean,
             add(SearchItem(SettingsAnchor.SERVERS, SERVERS, if (tablet) null else "Server", listOf("switch server", "add a server")))
             add(SearchItem(SettingsAnchor.SIGN_OUT, "Sign out of this $device…", words = listOf("log out", "logout")))
         }
+        SettingsGroup.Ai -> buildList {
+            when (shown.ai) {
+                AiState.Own, AiState.Failing -> {
+                    add(SearchItem(SettingsAnchor.AI_KEY, AI_REPLACE_KEY, AI_YOUR_KEY, listOf("API key")))
+                    add(SearchItem(SettingsAnchor.AI_MODEL, AI_CHANGE_MODEL, AI_YOUR_KEY))
+                    add(SearchItem(SettingsAnchor.AI_REMOVE, "$AI_REMOVE_KEY…", AI_YOUR_KEY, listOf("delete")))
+                }
+                AiState.Server -> add(SearchItem(SettingsAnchor.AI_ADD_KEY, AI_USE_OWN_KEY, words = listOf("API key", "add a key")))
+                AiState.NoKey -> add(SearchItem(SettingsAnchor.AI_ADD_KEY, AI_ADD_KEY, words = listOf("API key")))
+                else -> {}
+            }
+            if (shown.ai == AiState.Own || shown.ai == AiState.Server || shown.ai == AiState.Failing) {
+                AI_SWITCHES.forEach { (feature, name) -> add(SearchItem(SettingsAnchor.aiSwitch(feature), name, AI_WHAT_YOU_CAN_USE)) }
+            }
+        }
         SettingsGroup.About -> listOf(
             SearchItem(SettingsAnchor.PRIVACY, "Privacy policy"),
             SearchItem(SettingsAnchor.DIAGNOSTICS, "Copy diagnostics", words = listOf("bug report", "logs")),
@@ -220,6 +239,11 @@ object SettingsAnchor {
     const val LINK_TV = "link-tv"
     const val SERVERS = "servers"
     const val SIGN_OUT = "sign-out"
+    const val AI_KEY = "ai-key"
+    const val AI_MODEL = "ai-model"
+    const val AI_REMOVE = "ai-remove"
+    const val AI_ADD_KEY = "ai-add-key"
+    fun aiSwitch(feature: AiFeature) = "ai-" + feature.wire
     const val PRIVACY = "privacy"
     const val DIAGNOSTICS = "diagnostics"
     const val LICENCES = "licences"
@@ -227,3 +251,17 @@ object SettingsAnchor {
 
 /** Playback's heading over Reminder time. */
 const val LIVE_TV_REMINDERS = "Live TV reminders"
+
+/** Settings › AI's headings and buttons, as its page and Search settings say them. */
+const val AI_YOUR_KEY = "Your key"
+const val AI_REPLACE_KEY = "Replace key"
+const val AI_REMOVE_KEY = "Remove key"
+const val AI_CHANGE_MODEL = "Change model"
+const val AI_ADD_KEY = "Add your key"
+const val AI_USE_OWN_KEY = "Use your own key instead"
+const val AI_WHAT_YOU_CAN_USE = "What you can use"
+const val AI_WHO_SEES_KEY = "Who can see your key"
+const val AI_CHECK_AGAIN = "Check it again"
+
+/** The person's switches as the page lists them, in its order. */
+val AI_SWITCHES: List<Pair<AiFeature, String>> = listOf(AiFeature.Scene, AiFeature.Recap, AiFeature.Ask, AiFeature.Tonight).map { it to aiFeatureName(it.wire) }
