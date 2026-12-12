@@ -21,20 +21,25 @@ struct SearchScreen: View {
     @Environment(Navigator.self) private var navigator
     @Environment(LiveExtrasStore.self) private var extras
     @Environment(ServersModel.self) private var servers
+    @Environment(AIStore.self) private var ai
 
     var body: some View {
         // Recent searches are kept between launches for this account on this server.
         let recents = services.servers.current.flatMap { current in services.auth.user.map { RecentSearches(server: current.server.id, user: $0.id) } }
         SearchView(model: SearchModel(library: services.library, navigator: navigator, requests: services.requests, recents: recents,
                                       servers: services.servers, switcher: servers),
-                   live: LiveSearchModel(repository: services.liveTV, extras: extras))
+                   live: LiveSearchModel(repository: services.liveTV, extras: extras),
+                   ask: AskModel(repository: services.ai, store: ai))
     }
 }
 
 private struct SearchView: View {
     @State var model: SearchModel
     @State var live: LiveSearchModel
+    /// Ask: answers had this visit stay, so coming back, a rotation or a fold asks nothing again.
+    @State var ask: AskModel
     @Environment(AppServices.self) private var services
+    @Environment(AIStore.self) private var ai
     @Environment(LiveExtrasStore.self) private var extras
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(Navigator.self) private var navigator
@@ -111,7 +116,34 @@ private struct SearchView: View {
         }
     }
 
+    /// The answer to the question in the field shows in place of the titles' groups.
+    private var askShown: Bool { ask.shows(for: model.query) }
+
     @ViewBuilder private var content: some View {
+        VStack(spacing: 22) {
+            if askShown {
+                AskAnswerView(model: ask, open: { model.open($0) },
+                              imageURL: { services.library.imageURL($0.posterPath, size: .w342, on: $0.server) })
+                    .padding(.horizontal, wide ? PadLayout.margin : 16)
+                    .padding(.top, 8)
+                // The call failed: the titles' own search is still there under it.
+                if case .failed = ask.phase { phaseContent }
+            } else {
+                if ask.offers(model.query) {
+                    AskOfferRow(typed: model.query, provider: ai.providerName) {
+                        fieldFocused = false
+                        Task { await ask.ask(model.query) }
+                    }
+                    .padding(.horizontal, wide ? PadLayout.margin : 16)
+                    .padding(.top, 8)
+                }
+                titles
+            }
+        }
+    }
+
+    /// The titles' search, Live TV's group and what isn't in the library.
+    @ViewBuilder private var titles: some View {
         VStack(spacing: 22) {
             phaseContent
             // On Live TV, after the library's groups.
