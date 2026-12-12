@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -768,7 +769,7 @@ func matchCheckList(l matching.CheckList) MatchCheckList {
 		for _, x := range f.Failures {
 			fails = append(fails, MatchCheckFailure(x))
 		}
-		out.Items = append(out.Items, MatchCheckFile{FileID: f.FileID, RelativePath: f.RelativePath, Matched: MatchTarget(f.Matched), Failures: fails, DurationMs: f.DurationMs, FileDate: f.FileDate})
+		out.Items = append(out.Items, MatchCheckFile{FileID: f.FileID, RelativePath: filepath.ToSlash(f.RelativePath), Matched: MatchTarget(f.Matched), Failures: fails, DurationMs: f.DurationMs, FileDate: f.FileDate})
 	}
 	return out
 }
@@ -779,7 +780,7 @@ func matchEvidence(ev matching.Evidence) MatchEvidence {
 		out.Candidates = []metadata.Candidate{}
 	}
 	for _, f := range ev.Files {
-		e := EvidenceFile{ID: f.ID, RelativePath: f.RelativePath, Name: f.Name, FileDate: f.FileDate, AddedAt: f.AddedAt, DurationMs: f.DurationMs, Size: f.Size,
+		e := EvidenceFile{ID: f.ID, RelativePath: filepath.ToSlash(f.RelativePath), Name: f.Name, FileDate: f.FileDate, AddedAt: f.AddedAt, DurationMs: f.DurationMs, Size: f.Size,
 			Parsed:      EvidenceParsed(f.Parsed),
 			MatchStatus: f.MatchStatus, Locked: f.Locked}
 		if f.Matched != nil {
