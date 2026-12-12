@@ -365,7 +365,9 @@ the user asks in this conversation; see Authority in the root file.
   player) is `staleTime: 'static'`, which no invalidation refetches: an
   event, a reconnect or a second visit never asks again. `ai.changed` also
   reads the auth status again; `match.run.changed`, `recap.changed` and
-  `tonight.changed` are in the event table.
+  `tonight.changed` are in the event table, and a watch change
+  (`watch.changed`, or a mark made here) reads the recaps again, since a
+  recap covers what has been watched.
 - **Server features by level**: the web app is served by the same server it
   talks to, so it can rely on the current API. The receiver can't: it is
   deployed separately and loads against any server version, so it reads the
