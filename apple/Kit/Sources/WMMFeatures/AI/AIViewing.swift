@@ -341,4 +341,12 @@ public final class SceneQuestionsModel {
 extension ScreenRow {
     /// Tonight's offer to turn it on: no cards, two buttons.
     public var isTonightOffer: Bool { style == .offer && tonight?.state == .offer }
+
+    /// The line under the heading: Tonight's "for Friday evening · picked
+    /// today" (or why today's picks are missing), else the row's own.
+    public func headingLine(now: Date, calendar: Calendar = .current) -> String? {
+        guard let tonight, tonight.state == .on || tonight.state == .stale else { return subtitle }
+        let note = AIWords.tonightNote(tonight, now: now, calendar: calendar)
+        return note.isEmpty ? subtitle : note
+    }
 }

@@ -16,7 +16,7 @@ struct HomeScreen: View {
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
-        HomeView(model: HomeModel(library: services.library, auth: services.auth, navigator: navigator, rows: services.rows, servers: services.servers,
+        HomeView(model: HomeModel(library: services.library, auth: services.auth, navigator: navigator, rows: services.rows, servers: services.servers, ai: services.ai,
                                   oneCard: OneCardContext(services: services, choices: CopyChoices()), undoesRemoval: true))
     }
 }
@@ -27,6 +27,7 @@ private struct HomeView: View {
     @Environment(Navigator.self) private var navigator
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.imageLoader) private var imageLoader
+    @Environment(AIStore.self) private var ai
 
     @State private var width: CGFloat = 0
     @State private var showAllContinue = false
@@ -182,7 +183,7 @@ private struct HomeView: View {
 
     /// The paging screens: the hero and the first row, a screen per further row, the end screen.
     private func screens(_ home: HomeData) -> some View {
-        let rows = home.drawnRows(liveTV: liveAvailable)
+        let rows = home.drawnRows(liveTV: liveAvailable, offers: !model.tonightAnswered)
         let endPage = max(rows.count, 1)
         return ScrollView(.vertical) {
             VStack(spacing: 0) {
@@ -455,7 +456,7 @@ private struct HomeView: View {
     /// From API level 22 on iPhone: the hero, the rows in the person's order,
     /// Edit Home, and the totals. (The iPad draws them as screens, above.)
     private func arrangedRows(_ home: HomeData) -> some View {
-        let drawn = home.drawnRows(liveTV: liveAvailable)
+        let drawn = home.drawnRows(liveTV: liveAvailable, offers: !model.tonightAnswered)
         // A VStack: rows a LazyVStack makes ahead of the scroll lose their cards (iOS 27).
         return VStack(alignment: .leading, spacing: 22) {
             if let hero = home.hero {
@@ -510,7 +511,9 @@ private struct HomeView: View {
                     let server = failed.server
                     return (failed.line, { Task { @MainActor in await model.retry(server) } })
                 })
-            }
+            },
+            tonight: TonightOfferActions(answer: { on in Task { await model.answerTonight(on) } },
+                                         answering: model.tonightAnswering, error: model.tonightError, status: ai.status)
         )
     }
 

@@ -48,6 +48,8 @@ extension ScreenRow {
     /// (when it was added, a show's newest episode, a movie's year and running
     /// time); none in Recently released, whose date is on the picture.
     public func wideCardLine(_ item: BrowseItem) -> String? {
-        isRecentlyReleased ? nil : item.gridSubtitle
+        // Tonight's picks say why each was picked, in the model's own words.
+        if isTonight, let reason = item.reason { return reason }
+        return isRecentlyReleased ? nil : item.gridSubtitle
     }
 }
