@@ -5,6 +5,117 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.1.0
+
+WatchMyMedia can ask an AI model for help, on a key you bring. An admin turns it on in
+Settings › Server › AI with a key from Anthropic, OpenAI or Google, or the address of a model
+you run yourself, and each person can use a key of their own. With it on, the server proposes
+matches for the files it couldn't match and explains why a play stalled, search reads a question
+in words, a show's page recaps the story up to where you are, Home picks something for tonight,
+and the player answers questions about the scene you are watching. All of it is off until an
+admin turns it on: with it off, nothing is sent anywhere and every page and app looks as it did.
+Admins also get, with AI on or off, a record of every change to what a file is matched to, with
+an undo, the server's own check of its matches, and each play's lines from the log in Activity.
+This release changes the server, the web app and every app. The Cast receiver has nothing new.
+
+- This release changes the server's database. Back up before updating: Settings › Backups ›
+  Back up now, or `watchmymedia backup`. Going back to 3.0.4 afterwards needs that backup.
+- The guide is `docs/ai.md`: turning AI on, keys, limits and what each feature sends.
+
+**Turning AI on, and keys**
+
+- An admin turns AI on in **Settings › Server › AI** on the web: a key from Anthropic, OpenAI
+  or Google, or the address of a model you run that answers in OpenAI's format, as Ollama,
+  LM Studio and vLLM can. **Check key** asks the provider which models the key can use and
+  costs nothing. The admin then chooses the features, who may use the server's key, whether
+  people may add keys of their own, and a monthly limit.
+- A person can add a key of their own: in **Settings › You › AI** on the web and on iPhone and
+  iPad, and in Settings › AI in the Android app. A person with a key of their own always uses
+  it, and never the server's. No key is typed on a TV: the TV apps show what is on and whose
+  key is used, and say where a key is added.
+- A key is checked with its provider before it is saved, kept in a file in the data folder
+  that only the server's account can read, and never shown again. It isn't in the database,
+  the log or any reply, and it isn't in backups: after a restore, add each key again.
+- Of a person who uses their own key, an admin sees only that they have one. When an admin
+  sets a person's password, or an account is deleted, that person's key is deleted first.
+- The monthly limit is on the server's key: to begin with, 5 million tokens a month and a
+  fifth of that for each person. Over it, AI on the server's key pauses until the month turns.
+  The dollar figures beside the counts are estimates, and the provider's bill is the real one.
+- Each feature sends only what it needs, from what the person asking can see, and never a
+  title outside their limits. Settings says what each sends beside its switch, and each person
+  can turn a feature off for themselves. Away from home, turning AI on and saving or removing
+  the server's key ask for the admin's password again.
+
+**Matches, for admins on the web**
+
+- **Find matches**, on a library's Unmatched page, proposes a match for each file the server
+  couldn't match, with its reason, a folder's season at a time. Before it starts it says how
+  many files it will send and about what that costs. The model chooses only among the
+  candidates the server found on TMDB, the server checks each proposal, and nothing in the
+  library changes until you apply one, singly or with **Apply ready**.
+- **Changes** lists every change to what a file is matched to: when, who or what made it, and
+  before and after. One change can be undone, and so can a whole Find matches run. Watched
+  marks made from a file follow it to its new episode or movie. This needs no AI.
+- **Check matches** is the server's own check of matched files: a file whose name carries
+  another episode's title, a file older than its episode's air date, or a length far from
+  TMDB's. **Accept** keeps a match and takes it off the list. This needs no AI either.
+
+**Activity, for admins on the web**
+
+- Each play keeps its own lines from the server's log, 300 at most, with its start, jumps,
+  waits and stop. Addresses become "at home" or "away", paths become file names, and anything
+  named like a secret or a person is left out. They show on the play with AI off too.
+- With AI on, **Why did it stall?** explains a play in plain words from its record and those
+  lines, and marks the lines it is based on. It is made once and kept with the play.
+
+**Ask the library**
+
+- In search, a question in words ("short comedies from the 90s I haven't seen") becomes
+  filters the server runs: lengths, genres, years, ratings, people and whether you have seen
+  it. The model reads only the question, with the library's genres and ratings and never its
+  titles. The filters show on the results and come off without asking again. It is on the web
+  and in every app.
+
+**Recap**
+
+- On a show's page, **Recap** tells the story so far from the episode summaries up to the
+  episode you reached, and nothing after it. It is made once for a show and an episode and
+  shared by everyone at the same place. It is on the web and in every app.
+
+**Tonight**
+
+- Tonight is a row on Home with a few picks from your library and a reason for each, made at
+  most once a day. Each person turns it on for themselves, because it sends up to 150 titles
+  they could watch and the last 30 they finished, without their name. The web, the phone and
+  tablet apps and the Samsung and LG TV app offer it on Home; Android TV and Apple TV turn it
+  on in Settings › AI. Where requests are on, the web and the phone and tablet apps also show
+  titles worth asking for.
+
+**Questions while you watch**
+
+- At the top of the player: who is in this scene, what just happened, what you missed, or a
+  question of your own. The picture pauses while the answer comes. On the TV apps, Up shows
+  the questions.
+- The answer is made from one frame of the picture, when the model reads pictures, the
+  subtitles up to that moment, the cast by character and, for an episode, earlier episodes'
+  summaries. Actors' names are never sent, and nobody is named from a face: the server adds
+  the actor from the cast list.
+- It isn't offered for Live TV or a file played offline, and the apps leave it out while
+  casting and for recordings.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.1.0.
+- The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app
+  and the Samsung and LG TV app are 3.1.0. They show these features on a server at 3.1.0 with
+  AI turned on, and work with older servers as before.
+- What was tested. Every feature through the server's own routes, the web at desktop and
+  phone width, the Samsung and LG app in a browser, and the Android and Apple apps on
+  emulators and simulators, all against a test server and a stand-in for the model. Not yet
+  with a real provider's key, so no answer made from a frame of the picture has been seen, and
+  not yet on a real phone, tablet or TV.
+
 ## 3.0.4
 
 Films no longer repeat a line of dialogue every minute or two when the server converts the
