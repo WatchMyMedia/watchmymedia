@@ -23,6 +23,14 @@ import WMMModel
 
     private static let never: @MainActor (Duration) async throws -> Void = { _ in try await Task.sleep(for: .seconds(3600)) }
 
+    /// Set by an observation's onChange, which may run off the main actor.
+    private final class Changed: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        func fire() { lock.withLock { value = true } }
+        var fired: Bool { lock.withLock { value } }
+    }
+
     // MARK: The store
 
     @Test func nothingShowsUntilTheServerHasSaidWhatThePersonHas() async {
@@ -33,6 +41,17 @@ import WMMModel
         #expect(store.status.state == .own && store.showsSettings)
         #expect(store.has(.scene) && store.has(.recap) && store.has(.ask) && !store.has(.tonight), "Tonight is off until turned on")
         #expect(store.providerName == "Anthropic")
+    }
+
+    @Test func aScreenThatReadTheStatusWhileItWasOffHearsWhenItIsRead() async {
+        // Search drawn with words already in its field, before the status was read:
+        // its Ask offer has to come when the status does.
+        let store = AIStore(repository: FakeAIRepository(setup: .own, tonight: .off))
+        let changed = Changed()
+        withObservationTracking { _ = store.has(.ask) } onChange: { changed.fire() }
+        await store.refresh()
+        #expect(changed.fired, "the screen is told to draw again")
+        #expect(store.has(.ask))
     }
 
     @Test func anOlderServerOrAnotherServersServicesHaveNoAI() async {

@@ -17,10 +17,15 @@ import WMMModel
 @MainActor @Observable
 public final class AIStore {
     /// The status for the person signed in now; off until read, and after a sign-in until read again.
-    public var status: AIStatus { context == repository.contextID && repository.available ? held : .off }
+    /// Both stored values are read every time: a view that first drew while
+    /// the status was off has to hear when it is read.
+    public var status: AIStatus {
+        let held = held, context = context
+        return context == repository.contextID && repository.available ? held : .off
+    }
 
     private var held: AIStatus = .off
-    @ObservationIgnored private var context: String?
+    private var context: String?
     @ObservationIgnored public let repository: any AIRepository
     @ObservationIgnored private let flight = SingleFlight<Void>()
     /// Events heard, so a refresh after one asks again rather than joining an older request.
