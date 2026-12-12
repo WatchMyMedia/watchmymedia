@@ -47,6 +47,10 @@ import { ReportProblemDialog } from '../components/ReportProblemDialog'
 import { useNow } from '../components/useNow'
 import { Icon, IconButton, Tip } from '../components/Icon'
 import { RecordingMark } from '../components/Marks'
+import { SceneAnswerBody, SceneRow } from '../components/ai/Scene'
+import type { SceneAsk, SceneQuestion } from '../api/ai'
+import { sceneHeading } from '../lib/ai/scene'
+import { hasFeature } from '../lib/ai/words'
 
 const VOLUME_KEY = 'wmm.player.volume'
 
@@ -209,7 +213,9 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   const hideTimer = useRef<number | undefined>(undefined)
   const rootRef = useRef<HTMLDivElement>(null)
   // The side sheet open on the picture: Audio & subtitles, or Playback info.
-  const [sheet, setSheet] = useState<'tracks' | 'info' | null>(null)
+  const [sheet, setSheet] = useState<'tracks' | 'info' | 'ask' | null>(null)
+  // A question about the moment, asked from the row over the picture; its answer is the ask sheet.
+  const [sceneAsk, setSceneAsk] = useState<SceneAsk | null>(null)
   const [reporting, setReporting] = useState(false)
   // Volume, remembered on this browser.
   const [volume, setVolume] = useState<VolumeSetting>(readVolume)
@@ -1003,6 +1009,20 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   const episode = neighbours.isEpisode || !!next
   const file = neighbours.file
   const reportable = !!requestOptions.data?.problems && !!file && (file.movieId != null || file.episodeId != null)
+  // Questions while watching: a film's or an episode's file only, never a recording or a trailer.
+  const canAsk = hasFeature(auth.user?.ai, 'scene') && !recordingId && !trailer && !!file && (file.movieId != null || file.episodeId != null)
+  const askScene = (question: SceneQuestion, text?: string) => {
+    noteInput()
+    videoRef.current?.pause()
+    // Another question from the open sheet is about the same moment.
+    setSceneAsk((was) => ({ question, text, positionMs: was && sheet === 'ask' ? was.positionMs : time * 1000, n: (was?.n ?? 0) + 1 }))
+    setSheet('ask')
+  }
+  const resumeScene = () => {
+    setSheet(null)
+    setSceneAsk(null)
+    void videoRef.current?.play()
+  }
   // The bar and the controls make room for the panel from md up.
   const inset = sheet ? 'right-0 md:right-[400px]' : 'right-0'
   const fade = controlsShown ? 'opacity-100' : 'pointer-events-none opacity-0'
@@ -1141,6 +1161,12 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
         </div>
       </header>
 
+      {canAsk && (
+        <div className={`absolute left-0 top-[58px] z-[12] transition-opacity md:top-[84px] ${inset} ${fade}`}>
+          <SceneRow asked={sheet === 'ask' ? sceneAsk?.question : undefined} onAsk={askScene} />
+        </div>
+      )}
+
       <div
         className={`absolute top-[46%] z-[11] flex -translate-x-1/2 -translate-y-1/2 items-center gap-7 transition-opacity md:gap-10 ${sheet ? 'left-1/2 md:left-[calc((100%-400px)/2)]' : 'left-1/2'} ${fade} ${sheet ? 'max-md:hidden' : ''}`}
         onClick={(e) => e.stopPropagation()}
@@ -1252,6 +1278,12 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
             observedHeight={observedHeight}
             onReport={reportable ? () => setReporting(true) : undefined}
           />
+        </PlayerSheet>
+      )}
+
+      {sheet === 'ask' && sceneAsk && file && (
+        <PlayerSheet title={sceneHeading(sceneAsk.question, sceneAsk.text)} closeLabel="Close and resume" onClose={resumeScene}>
+          <SceneAnswerBody fileId={fileId} ask={sceneAsk} episodeId={file.episodeId ?? undefined} subtitleLanguage={subtitle?.language} onAsk={askScene} onResume={resumeScene} />
         </PlayerSheet>
       )}
 

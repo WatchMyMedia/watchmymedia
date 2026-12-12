@@ -6,6 +6,9 @@ import { BrowseGenres, BrowseGrid } from '../components/BrowseGrid'
 import { EditRows, EditRowsBar } from '../components/rows/EditRowsBar'
 import { ScreenRows } from '../components/rows/ScreenRows'
 import { UnmatchedView } from '../components/UnmatchedView'
+import { MatchViews, UnmatchedAI } from '../components/ai/FixMatches'
+import { CheckMatchesView, MatchChangesView } from '../components/ai/MatchViews'
+import { matchChecksQuery } from '../api/ai'
 import { useBrowsePrefs } from '../components/useBrowsePrefs'
 import { Icon } from '../components/Icon'
 import { useAuth } from '../authContext'
@@ -67,7 +70,13 @@ function LibraryPage({ library, type, search, admin }: { library: Library; type:
   const needs = admin ? needsMatchWords(library) : undefined
   const title = type === 'tv' ? 'TV Shows' : 'Movies'
   const all = type === 'tv' ? 'All shows' : 'All movies'
-  const unmatchedView = admin && search.view === 'unmatched' && !q
+  // With AI features on, Unmatched has Check matches and Changes beside it.
+  const auth = useAuth()
+  const aiOn = admin && !!auth.user?.ai
+  const matchView: 'unmatched' | 'checks' | 'changes' | undefined =
+    !admin || q ? undefined : search.view === 'unmatched' ? 'unmatched' : aiOn && (search.view === 'checks' || search.view === 'changes') ? search.view : undefined
+  const unmatchedView = !!matchView
+  const checksCount = useQuery({ ...matchChecksQuery(library.id), enabled: aiOn && unmatchedView }).data?.total
   // Collections is for movie libraries that have one; a remembered tab another library lacks falls back to Overview.
   const shown: BrowseTab = q ? 'all' : tab === 'collections' && (type !== 'movie' || (collections.isSuccess && !collectionCount)) ? 'overview' : tab
   const choose = (t: BrowseTab) => {
@@ -105,6 +114,12 @@ function LibraryPage({ library, type, search, admin }: { library: Library; type:
             <Icon name="chev" size={14} strokeWidth={2.4} />
           </Link>
         )}
+        {!needs && aiOn && !unmatchedView && !q && (
+          <Link to={to} search={{ library: search.library, view: 'checks' }} className="pill min-h-8 px-3 text-[13px] md:ml-auto">
+            Check matches
+            <Icon name="chev" size={14} strokeWidth={2.4} />
+          </Link>
+        )}
       </header>
 
       {unmatchedView ? (
@@ -113,7 +128,20 @@ function LibraryPage({ library, type, search, admin }: { library: Library; type:
             <Icon name="arrow-left" size={15} />
             Back to {title}
           </Link>
-          <UnmatchedView libraryId={library.id} type={type} />
+          {aiOn ? (
+            <>
+              <MatchViews type={type} library={search.library} view={matchView ?? 'unmatched'} unmatched={library.unmatchedCount} checks={checksCount} />
+              {matchView === 'checks' ? (
+                <CheckMatchesView libraryId={library.id} library={search.library} type={type} />
+              ) : matchView === 'changes' ? (
+                <MatchChangesView libraryId={library.id} />
+              ) : (
+                <UnmatchedAI libraryId={library.id} library={search.library} type={type} unmatched={library.unmatchedCount} list={<UnmatchedView libraryId={library.id} type={type} />} />
+              )}
+            </>
+          ) : (
+            <UnmatchedView libraryId={library.id} type={type} />
+          )}
         </div>
       ) : (
         <>

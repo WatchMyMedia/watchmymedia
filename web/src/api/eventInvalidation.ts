@@ -6,6 +6,7 @@ import { authScope } from '../lib/authScope'
 import { invalidatePersonalLiveTV, invalidateRecordings, invalidateRowsAndLists } from './queries'
 import { invalidateFollows } from './follows'
 import { invalidateWatchlists } from './watchlists'
+import { invalidateAI, invalidateMatchRun, invalidateRecap, invalidateTonight } from './ai'
 
 /** A server event's name and what it refetches, given the event's parsed data. */
 export type EventInvalidations = Readonly<Record<string, (data: unknown) => void>>
@@ -114,6 +115,15 @@ export function eventInvalidations(qc: QueryClient): EventInvalidations {
     'follows.changed': () => invalidateFollows(qc),
     // A file's seek thumbnails are made (sent to admins): Settings › Transcoding's count moves on.
     'trickplay.ready': () => void qc.invalidateQueries({ queryKey: ['trickplay'] }),
+    // The AI features (API level 44). A key, a switch or the server's AI
+    // changed: what this person has, and every AI reply but the paid answers.
+    'ai.changed': () => invalidateAI(qc),
+    // A search for matches moved on, finished, was applied or undone (sent to admins).
+    'match.run.changed': (e) => invalidateMatchRun(qc, (e as { libraryId?: number }).libraryId ?? 0),
+    // A recap someone asked for is made, or couldn't be.
+    'recap.changed': (e) => invalidateRecap(qc, (e as { showId?: number }).showId ?? 0),
+    // This person's picks for tonight came, or Tonight was turned on or off.
+    'tonight.changed': () => invalidateTonight(qc),
   }
 }
 

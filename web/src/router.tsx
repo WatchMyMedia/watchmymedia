@@ -43,6 +43,8 @@ const ListsSettings = lazyRouteComponent(() => import('./pages/settings/Lists'),
 const RatingsSettings = lazyRouteComponent(() => import('./pages/settings/Ratings'), 'RatingsSettings')
 const AboutSettings = lazyRouteComponent(() => import('./pages/settings/About'), 'AboutSettings')
 const MyPlexSettings = lazyRouteComponent(() => import('./pages/settings/MyPlex'), 'MyPlexSettings')
+const AiSettings = lazyRouteComponent(() => import('./pages/settings/Ai'), 'AiSettings')
+const ServerAiSettings = lazyRouteComponent(() => import('./pages/settings/ServerAi'), 'ServerAiSettings')
 const NotificationsSettings = lazyRouteComponent(() => import('./pages/settings/Notifications'), 'NotificationsSettings')
 const ListPage = lazyRouteComponent(() => import('./pages/ListPage'), 'ListPage')
 const WatchlistsPage = lazyRouteComponent(() => import('./pages/Watchlists'), 'Watchlists')
@@ -58,6 +60,7 @@ const Stats = lazyRouteComponent(() => import('./pages/activity/Stats'), 'Stats'
 const Users = lazyRouteComponent(() => import('./pages/activity/Users'), 'Users')
 const UserDetail = lazyRouteComponent(() => import('./pages/activity/Users'), 'UserDetail')
 const Downloads = lazyRouteComponent(() => import('./pages/activity/Downloads'), 'Downloads')
+const PlayLog = lazyRouteComponent(() => import('./pages/activity/PlayLog'), 'PlayLog')
 
 /** Lets the router preload the lazy page a route's component renders. */
 function rendering(component: RouteComponent, page: { preload?: () => Promise<void> | undefined }): RouteComponent {
@@ -154,6 +157,10 @@ const settingsListsRoute = createRoute({ getParentRoute: () => settingsRoute, pa
 const settingsRatingsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/ratings', component: RatingsSettings })
 const settingsAboutRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/about', component: AboutSettings })
 const settingsMyPlexRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/plex-sending', component: MyPlexSettings })
+const settingsAiRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/ai', component: AiSettings })
+const settingsAiSubRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/ai/$', beforeLoad: settingsSubpageGuard, component: AiSettings })
+const settingsServerAiRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/server-ai', component: ServerAiSettings })
+const settingsServerAiSubRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/server-ai/$', beforeLoad: settingsSubpageGuard, component: ServerAiSettings })
 const settingsUnknownRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/$', beforeLoad: settingsSubpageGuard })
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -167,10 +174,14 @@ const setupRoute = createRoute({
 const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/search',
-  validateSearch: (s: Record<string, unknown>): { q?: string } => ({ q: typeof s.q === 'string' && s.q ? s.q : undefined }),
+  // ask: the words were sent as a question (Ask the library), not searched in titles.
+  validateSearch: (s: Record<string, unknown>): { q?: string; ask?: true } => ({
+    q: typeof s.q === 'string' && s.q ? s.q : undefined,
+    ask: s.ask === true || s.ask === 1 || s.ask === '1' || s.ask === 'true' ? true : undefined,
+  }),
   component: function SearchRoute() {
-    const { q } = searchRoute.useSearch()
-    return <Search q={q ?? ''} />
+    const { q, ask } = searchRoute.useSearch()
+    return <Search q={q ?? ''} ask={!!ask} />
   },
 })
 
@@ -389,6 +400,15 @@ const statsRoute = createRoute({
 })
 const activityUsersRoute = createRoute({ getParentRoute: () => activityRoute, path: '/users', component: Users })
 const activityDownloadsRoute = createRoute({ getParentRoute: () => activityRoute, path: '/downloads', component: Downloads })
+// One play's log lines, under History: the sitting it is in, then the play.
+const playLogRoute = createRoute({
+  getParentRoute: () => activityRoute,
+  path: '/history/$groupId/$playId',
+  component: rendering(function PlayLogRoute() {
+    const { groupId, playId } = playLogRoute.useParams()
+    return <PlayLog key={playId} groupId={Number(groupId)} playId={Number(playId)} />
+  }, PlayLog),
+})
 const activityUserRoute = createRoute({
   getParentRoute: () => activityRoute,
   path: '/users/$userId',
@@ -419,6 +439,10 @@ const routeTree = rootRoute.addChildren([
     settingsRatingsRoute,
     settingsAboutRoute,
     settingsMyPlexRoute,
+    settingsAiRoute,
+    settingsAiSubRoute,
+    settingsServerAiRoute,
+    settingsServerAiSubRoute,
     settingsHistoryRoute,
     settingsTranscodingRoute,
     settingsSubtitlesRoute,
@@ -457,7 +481,7 @@ const routeTree = rootRoute.addChildren([
   liveRecordingsRoute,
   recordingPlayerRoute,
   linkRoute,
-  activityRoute.addChildren([nowPlayingRoute, historyRoute, plexHistoryRoute, statsRoute, activityUsersRoute, activityUserRoute, activityDownloadsRoute]),
+  activityRoute.addChildren([nowPlayingRoute, historyRoute, playLogRoute, plexHistoryRoute, statsRoute, activityUsersRoute, activityUserRoute, activityDownloadsRoute]),
 ])
 
 // The query cache decides what is fresh, so the router runs loaders on

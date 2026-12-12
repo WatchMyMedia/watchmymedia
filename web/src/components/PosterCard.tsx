@@ -45,8 +45,14 @@ function MatchedCard({ item, inRow, subtitle, showCount, rank, peek }: { item: B
       <CardTitle {...links.title} />
       <CardLine segments={links.line} />
       {why && <CardLine segments={[{ text: why }]} className="text-accent" />}
+      {item.reason && <CardReason clamp>{item.reason}</CardReason>}
     </PeekHost>
   )
+}
+
+/** A Tonight pick's reason under its card, in the AI's own words. A poster keeps it to two lines. */
+export function CardReason({ children, clamp = false }: { children: React.ReactNode; clamp?: boolean }) {
+  return <span className={`mt-[3px] block text-[13px] leading-[1.4] text-neutral-300 ${clamp ? 'line-clamp-2' : ''}`}>{children}</span>
 }
 
 /** A gold flag in a picture's top-left corner: New, a count. */

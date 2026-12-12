@@ -7,12 +7,14 @@ import { PosterCard } from '../PosterCard'
 import { Row } from '../Row'
 import { WideCard } from '../WideCard'
 import { SeeAllCard } from './SeeAllCard'
+import { TonightRowView } from '../ai/Tonight'
 
 type LibraryRef = { id: number; type: string }
 
 /**
  * A screen's rows in the person's order, each drawn by its style.
- * Rows with nothing in them and styles the web doesn't know draw nothing.
+ * Rows with nothing in them and styles the web doesn't know draw nothing;
+ * Tonight draws its picks with their reasons, or its offer to turn it on.
  * live is drawn by the screen (Home's On now) where the person put it, when
  * the screen gives one; skip leaves out rows the screen draws elsewhere
  * (Home's Continue watching, which leads the page).
@@ -21,9 +23,13 @@ export function ScreenRows({ rows, libraries, screenType, live, skip = [], class
   return (
     <>
       {rows
-        .filter((row) => !skip.includes(row.id) && (drawable(row) || (row.style === 'live' && !!live)))
+        .filter((row) => !skip.includes(row.id) && (drawable(row) || (row.style === 'live' && !!live) || row.tonight?.state === 'offer'))
         .map((row) =>
-          row.style === 'live' && live ? (
+          row.tonight ? (
+            <div key={row.id} className={className}>
+              <TonightRowView row={row} />
+            </div>
+          ) : row.style === 'live' && live ? (
             <div key={row.id} className={className}>
               {live(row)}
             </div>

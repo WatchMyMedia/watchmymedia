@@ -341,6 +341,17 @@ the user asks in this conversation; see Authority in the root file.
   stores' own artwork: never redrawn, recoloured or cropped, the same
   height, a quarter of it clear around each, with the stores' trademark
   lines under them; an app gets a badge only once its store lists it.
+- **The AI features** (API level 44): each entry point shows only while
+  the auth status's `user.ai` says that feature is available to this person
+  (`hasFeature` in `src/lib/ai/words.ts`), so with AI off, as it is by
+  default, no page changes; a 501 `not-built` reply is an ordinary failure.
+  The calls and query options are `src/api/ai.ts` (the TV app can read
+  them), the words `src/lib/ai/`, the pieces `src/components/ai/`. Every
+  key starts with `ai`. An answer that costs a call (Ask, a question in the
+  player) is `staleTime: 'static'`, which no invalidation refetches: an
+  event, a reconnect or a second visit never asks again. `ai.changed` also
+  reads the auth status again; `match.run.changed`, `recap.changed` and
+  `tonight.changed` are in the event table.
 - **Server features by level**: the web app is served by the same server it
   talks to, so it can rely on the current API. The receiver can't: it is
   deployed separately and loads against any server version, so it reads the

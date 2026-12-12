@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Badge } from './Badge'
 import { CardLine, CardPicture, CardTitle } from './CardParts'
-import { CardFlag, CardProgress, UnmatchedCard, WatchedTick, type BrowseItem } from './PosterCard'
+import { CardFlag, CardProgress, CardReason, UnmatchedCard, WatchedTick, type BrowseItem } from './PosterCard'
 import { PeekHost } from './PeekCard'
 import { useSeeAsWhy } from './seeAs'
 import { newFlag } from '../lib/browsePrefs'
@@ -38,6 +38,7 @@ function MatchedWideCard({ row, item }: { row: Pick<ScreenRow, 'id'>; item: Brow
       <CardTitle {...links.title} />
       {words.kind === 'released' ? <CardLine segments={words.genres ? [{ text: words.genres }] : []} className="text-neutral-500" /> : <CardLine segments={links.line} />}
       {why && <CardLine segments={[{ text: why }]} className="text-accent" />}
+      {item.reason && <CardReason>{item.reason}</CardReason>}
     </PeekHost>
   )
 }

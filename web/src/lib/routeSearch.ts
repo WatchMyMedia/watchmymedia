@@ -68,7 +68,8 @@ export function validateGuideSearch(s: Record<string, unknown>): GuideSearch {
  */
 export type BrowseSearch = EditSearch & {
   q?: string
-  view?: 'unmatched' | 'all' | 'collections'
+  /** checks and changes: Check matches and Changes, beside Unmatched while AI features are on (admins). */
+  view?: 'unmatched' | 'checks' | 'changes' | 'all' | 'collections'
   /** The collection open in Collections. */
   collection?: number
   sort?: ItemSort
@@ -86,7 +87,7 @@ const positive = (v: unknown) => {
 export function validateBrowseSearch(s: Record<string, unknown>): BrowseSearch {
   return {
     q: typeof s.q === 'string' && s.q ? s.q : undefined,
-    view: s.view === 'unmatched' || s.view === 'all' || s.view === 'collections' ? s.view : undefined,
+    view: s.view === 'unmatched' || s.view === 'checks' || s.view === 'changes' || s.view === 'all' || s.view === 'collections' ? s.view : undefined,
     collection: positive(s.collection),
     sort: itemSort(s.sort),
     filter: itemFilter(s.filter),

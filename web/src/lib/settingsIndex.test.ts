@@ -16,7 +16,7 @@ describe('settingsSearchGroups', () => {
 
   it('gives a member no Server tab and no admin’s setting', () => {
     const groups = settingsSearchGroups(member)
-    expect(groups.map((g) => g.id)).toEqual(['playback', 'subtitles', 'notifications', 'account', 'requests', 'plex-sending', 'about'])
+    expect(groups.map((g) => g.id)).toEqual(['playback', 'subtitles', 'notifications', 'ai', 'account', 'requests', 'plex-sending', 'about'])
     expect(groups.flatMap((g) => g.items.map((i) => i.id))).not.toContain('opensubtitles')
   })
 
@@ -25,6 +25,9 @@ describe('settingsSearchGroups', () => {
     expect(settingsSearchGroups(without('follows')).map((g) => g.id)).not.toContain('notifications')
     expect(settingsSearchGroups(without('requests')).map((g) => g.id)).not.toContain('requests')
     expect(settingsSearchGroups(without('sending')).map((g) => g.id)).not.toContain('plex-sending')
+    // AI features off for the server: no You › AI, and Server › AI offers only turning them on.
+    expect(settingsSearchGroups(without('ai')).map((g) => g.id)).not.toContain('ai')
+    expect(settingsSearchGroups(without('ai')).find((g) => g.id === 'server-ai')?.items.map((i) => i.id)).toEqual(['server-ai-on'])
     const ids = (holds: (c: SettingsCondition) => boolean) => settingsSearchGroups(holds).flatMap((g) => g.items.map((i) => i.id))
     expect(ids(without('sound'))).not.toContain('subtitle-size')
     expect(ids(without('reminders'))).not.toContain('reminders')
@@ -55,6 +58,8 @@ const PAGES: Record<SettingsTab, string[]> = {
   account: ['Account.tsx', 'you/Passkeys.tsx'],
   requests: ['MyRequests.tsx'],
   'plex-sending': ['MyPlex.tsx'],
+  ai: ['ai/Main.tsx'],
+  'server-ai': ['serverAi/Hub.tsx'],
   about: ['About.tsx'],
   general: ['general/Hub.tsx'],
   inbox: ['Inbox.tsx'],

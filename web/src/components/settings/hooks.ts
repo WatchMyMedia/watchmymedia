@@ -100,7 +100,8 @@ export function useMedia(query: string) {
     q?.addEventListener('change', cb)
     return () => q?.removeEventListener('change', cb)
   }, [query])
-  return useSyncExternalStore(subscribe, () => window.matchMedia?.(query).matches ?? false)
+  // Drawn without a window (as tests draw pages), no query holds.
+  return useSyncExternalStore(subscribe, () => window.matchMedia?.(query).matches ?? false, () => false)
 }
 
 /** People who ask their system for reduced motion get no slides or fades. */

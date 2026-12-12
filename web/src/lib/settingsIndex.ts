@@ -26,6 +26,8 @@ export const TAB_WORDS: Partial<Record<SettingsTab, readonly string[]>> = {
   subtitles: ['captions', 'CC', 'language', 'dub'],
   about: ['version', 'update'],
   'plex-sending': ['send', 'sync', 'scrobble', 'watched'],
+  ai: ['Anthropic', 'OpenAI', 'Google', 'Claude', 'ChatGPT', 'Gemini', 'API key', 'recap'],
+  'server-ai': ['Anthropic', 'OpenAI', 'Google', 'Claude', 'ChatGPT', 'Gemini', 'API key', 'Fix matches'],
   inbox: ['approve', 'problems', 'reports'],
   libraries: ['folders', 'media'],
   'live-tv': ['tuner', 'antenna', 'HDHomeRun', 'DVR', 'record'],
@@ -59,6 +61,13 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
 
   { tab: 'notifications', id: 'new-episodes', name: 'New episodes', heading: 'On this browser', words: ['alerts', 'push'] },
   { tab: 'notifications', id: 'shows-you-follow', name: 'Shows you follow' },
+
+  { tab: 'ai', id: 'ai-key', name: 'Your AI key', words: ['API key', 'Anthropic', 'OpenAI', 'Google', 'Claude', 'ChatGPT', 'Gemini', 'model'], when: 'ai' },
+  { tab: 'ai', id: 'ai-ask', name: 'Ask the library', heading: 'What you can use', words: ['search in plain words'], when: 'ai' },
+  { tab: 'ai', id: 'ai-recap', name: 'Recap', heading: 'What you can use', words: ['story so far'], when: 'ai' },
+  { tab: 'ai', id: 'ai-scene', name: 'Questions while you watch', heading: 'What you can use', words: ['who is in this scene', 'player'], when: 'ai' },
+  { tab: 'ai', id: 'ai-tonight', name: 'Tonight', heading: 'What you can use', words: ['picks', 'Home row'], when: 'ai' },
+  { tab: 'ai', id: 'ai-use', name: 'Your use this month', words: ['tokens', 'cost', 'spend'], when: 'ai' },
 
   { tab: 'plex-sending', id: 'send-what-i-watch', name: 'Send what I watch to Plex', words: ['sync', 'watched', 'scrobble'], when: 'sending' },
 
@@ -109,6 +118,12 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'transcoding', id: 'encoder', name: 'Encoder', words: ['GPU', 'hardware', 'NVENC', 'Quick Sync', 'VAAPI', 'VideoToolbox', 'AMF'] },
   { tab: 'transcoding', id: 'seek-thumbnails', name: 'Make seek thumbnails', heading: 'Seek thumbnails', words: ['trickplay'] },
   { tab: 'transcoding', id: 'upload-limit', name: 'Remote upload limit', words: ['bandwidth'] },
+
+  { tab: 'server-ai', id: 'server-ai-on', name: 'Turn AI features on or off', words: ['enable', 'disable', 'Anthropic', 'OpenAI', 'Google'] },
+  { tab: 'server-ai', id: 'server-ai-key', name: 'The server’s key', words: ['API key', 'Anthropic', 'OpenAI', 'Google', 'model'], when: 'ai' },
+  { tab: 'server-ai', id: 'server-ai-features', name: 'AI features', words: ['Fix matches', 'Why a play stuttered', 'Ask the library', 'Recap', 'Questions while you watch', 'Tonight'], when: 'ai' },
+  { tab: 'server-ai', id: 'server-ai-people', name: 'Who can use them', heading: 'AI features', words: ['own keys', 'access'], when: 'ai' },
+  { tab: 'server-ai', id: 'server-ai-limit', name: 'Monthly limit', heading: 'The server key’s limit and use', words: ['tokens', 'share', 'budget', 'spending', 'cost'], when: 'ai' },
 
   { tab: 'security', id: 'sign-in-protection', name: 'Sign-in protection', words: ['captcha', 'Turnstile', 'reCAPTCHA'] },
   { tab: 'security', id: 'remote-admin', name: 'Let admins change server settings from anywhere, over HTTPS', heading: 'Admin settings away from home', words: ['remote'] },

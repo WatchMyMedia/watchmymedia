@@ -1,6 +1,7 @@
-import { QueryClient, QueryObserver } from '@tanstack/react-query'
+import { QueryClient, QueryObserver, type QueryObserverOptions } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
-import { eventInvalidations } from './eventInvalidation'
+import { askQuery, sceneQuery } from './ai'
+import { eventInvalidations, invalidateAfterReconnect } from './eventInvalidation'
 
 // What a library.changed refetches: the library it names, or, when it names
 // none (an admin saved this person's limits), every reply the app holds.
@@ -50,5 +51,56 @@ describe('ratings.changed', () => {
     expect(stale(qc)).toEqual(scored.map((k) => JSON.stringify(k)).sort())
     expect(fetch).not.toHaveBeenCalled()
     unsubscribe()
+  })
+})
+
+describe('the AI events', () => {
+  const ai = [['ai', 'status'], ['ai', 'me'], ['ai', 'server'], ['ai', 'recap', 3, ''], ['ai', 'recap', 4, ''], ['ai', 'tonight'], ['ai', 'find-matches', 2], ['ai', 'match-changes', 2], ['ai', 'match-checks', 2], ['ai', 'find-matches', 5], ['home'], ['movie', 7]]
+  function aiClient() {
+    const qc = new QueryClient()
+    for (const key of ai) qc.setQueryData(key, { cached: true })
+    return qc
+  }
+
+  it('ai.changed refetches every AI reply and Home, nothing else', () => {
+    const qc = aiClient()
+    eventInvalidations(qc)['ai.changed']({})
+    expect(stale(qc)).toEqual(ai.filter((k) => k[0] !== 'movie').map((k) => JSON.stringify(k)).sort())
+  })
+
+  it('match.run.changed refetches that library’s run, changes and checks', () => {
+    const qc = aiClient()
+    eventInvalidations(qc)['match.run.changed']({ libraryId: 2, runId: 7 })
+    expect(stale(qc)).toEqual(['["ai","find-matches",2]', '["ai","match-changes",2]', '["ai","match-checks",2]'])
+  })
+
+  it('recap.changed refetches that show’s recap', () => {
+    const qc = aiClient()
+    eventInvalidations(qc)['recap.changed']({ showId: 3 })
+    expect(stale(qc)).toEqual(['["ai","recap",3,""]'])
+  })
+
+  it('tonight.changed refetches the picks and Home, where their row is', () => {
+    const qc = aiClient()
+    eventInvalidations(qc)['tonight.changed']({})
+    expect(stale(qc)).toEqual(['["ai","tonight"]', '["home"]'])
+  })
+
+  it('never asks a paid question again: not on ai.changed, not after a reconnect, not on the next visit', () => {
+    const qc = new QueryClient()
+    const ask = vi.fn(async () => ({ fresh: true }))
+    const scene = vi.fn(async () => ({ fresh: true }))
+    const askOptions = { ...askQuery('a funny movie under two hours'), queryFn: ask } as unknown as QueryObserverOptions
+    const sceneOptions = { ...sceneQuery(9, { question: 'who', positionMs: 1_420_000, n: 1 }, {}), queryFn: scene } as unknown as QueryObserverOptions
+    qc.setQueryData(askOptions.queryKey, { cached: true })
+    qc.setQueryData(sceneOptions.queryKey, { cached: true })
+    const off = [new QueryObserver(qc, askOptions).subscribe(() => {}), new QueryObserver(qc, sceneOptions).subscribe(() => {})]
+    eventInvalidations(qc)['ai.changed']({})
+    invalidateAfterReconnect(qc)
+    // Shown again: a new observer mounts on the same answers.
+    off.push(new QueryObserver(qc, askOptions).subscribe(() => {}), new QueryObserver(qc, sceneOptions).subscribe(() => {}))
+    expect(ask).not.toHaveBeenCalled()
+    expect(scene).not.toHaveBeenCalled()
+    off.forEach((o) => o())
   })
 })
