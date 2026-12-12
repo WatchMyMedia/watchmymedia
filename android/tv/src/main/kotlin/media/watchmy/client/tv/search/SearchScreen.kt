@@ -1,5 +1,6 @@
 package media.watchmy.client.tv.search
 
+import media.watchmy.client.presentation.search.AskViewModel
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
@@ -215,6 +216,12 @@ fun SearchScreen(
     val liveRow: (@Composable () -> Unit)? = if (withLive && live.searched != null && live.error == null) {
         { TvLiveSearchRow(live, onWatchLive, onOpenLive, liveSearch::toggleReminder, Modifier.padding(start = ResultsInset)) }
     } else null
+    // Ask: words that read as a question offer it over the results; the answer takes the results' place.
+    val askVm = viewModel(key = "tv-ask") { AskViewModel(services.ai) }
+    val ask by askVm.state.collectAsStateWithLifecycle()
+    val askCalls = remember(askVm) { askVm.calls() }
+    val notMatched = rememberNotMatchedNotice()
+    LaunchedEffect(state.query) { askVm.typed(state.query) }
     var asking by remember { mutableStateOf<Requestable?>(null) }
     val firstKey = remember { FocusRequester() }
     val memory = rememberFocusMemory()
@@ -283,7 +290,19 @@ fun SearchScreen(
                 .onBack(enabled = resultsFocused) { firstKey.tryFocus() },
         ) {
             val results = state.results
+            // The first title below Ask's rows: where Search titles for these words goes.
+            val titlesEntry = remember { FocusRequester() }
+            val askOffer: @Composable () -> Unit = {
+                if (ask.offered) AskOffer(ask.typed, ask.provider, askCalls, onSearch = { titlesEntry.tryFocus() }, resultsEntry, ResultsInset)
+            }
+            val entry = if (ask.offered) titlesEntry else resultsEntry
             when {
+                ask.answer != null -> AskAnswerResults(
+                    ask, services.library, memory, askCalls,
+                    onOpen = { it.open(onOpenShow, onOpenMovie, onPlay, notMatched) },
+                    onRequest = { asking = it },
+                    inset = ResultsInset,
+                ) { item, onClick -> NotInLibraryCard(item, services.library, memory, onClick) }
                 state.error != null -> ErrorState(state.error!!, vm::retry, title = "Search didn't work")
                 state.query.isBlank() && state.recentQueries.isNotEmpty() -> RecentSearches(state.recentQueries, voice.available, memory, vm::selectRecentQuery, resultsEntry)
                 state.query.isBlank() ->
@@ -293,11 +312,13 @@ fun SearchScreen(
                 state.noResults && (liveRow == null || live.results.isEmpty()) && state.unlisted.none { it.retry } -> {
                     val title = if (state.several) noMatchesOnServers(state.searched) else "Nothing in your library${if (withLive) " or on live TV" else ""} matches “${state.resultsFor}”"
                     val line = if (state.several) noMatchesOnServersLine(state.resultsFor) else "Try fewer letters." + if (state.requestable.isNotEmpty()) " Titles below aren’t in your library yet; you can ask for them." else ""
-                    Results(state, results, services.library, memory, onOpenShow, onOpenMovie, onPlay, onAsk = { asking = it }, onOpenEpisode = onOpenEpisode, onOpenElsewhere = elsewhere, onRetry = vm::retry, liveRow = null, onFocusLine = { focusedLine = it }, entry = resultsEntry) {
+                    Results(state, results, services.library, memory, onOpenShow, onOpenMovie, onPlay, onAsk = { asking = it }, onOpenEpisode = onOpenEpisode, onOpenElsewhere = elsewhere, onRetry = vm::retry, liveRow = null, onFocusLine = { focusedLine = it }, entry = entry) {
+                        askOffer()
                         NothingMatches(title, line)
                     }
                 }
-                else -> Results(state, results, services.library, memory, onOpenShow, onOpenMovie, onPlay, onAsk = { asking = it }, onOpenEpisode = onOpenEpisode, onOpenElsewhere = elsewhere, onRetry = vm::retry, liveRow = liveRow, onFocusLine = { focusedLine = it }, entry = resultsEntry) {
+                else -> Results(state, results, services.library, memory, onOpenShow, onOpenMovie, onPlay, onAsk = { asking = it }, onOpenEpisode = onOpenEpisode, onOpenElsewhere = elsewhere, onRetry = vm::retry, liveRow = liveRow, onFocusLine = { focusedLine = it }, entry = entry) {
+                    askOffer()
                     // The focused result's facts, or how many results there are while focus is on the keyboard.
                     ResultsLine(focusedLine.takeIf { resultsFocused } ?: ResultLine(resultsCount(state, live.results.size.takeIf { liveRow != null } ?: 0, state.resultsFor), emptyList()))
                 }
@@ -433,7 +454,7 @@ private fun Results(
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
         // The list starts right of the keyboard, so ▶ from the last key of any of its rows comes here (ResultsInset).
         LazyColumn(Modifier.fillMaxSize().padding(start = ContentStart - ResultsInset), state = rememberLazyListState(), contentPadding = PaddingValues(top = SafeY, bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-            item("top") { top() }
+            item("top") { Column { top() } }
             if (shows.isNotEmpty()) {
                 item("shows") { PosterSection("TV Shows", shows, library, memory, state.several, open, onFocusLine, entry) }
             }
@@ -560,7 +581,7 @@ private fun ServersTail(state: SearchViewModel.State, onRetry: () -> Unit, modif
 
 /** A movie or show not in the library, with where it stands on the poster. */
 @Composable
-private fun NotInLibraryCard(item: Requestable, library: LibraryRepository, memory: FocusMemory, onClick: () -> Unit) {
+internal fun NotInLibraryCard(item: Requestable, library: LibraryRepository, memory: FocusMemory, onClick: () -> Unit) {
     val (label, icon, gold) = when (item.state) {
         RequestableState.Requestable -> Triple("Request", WmmIcons.Add, false)
         RequestableState.Requested -> Triple("Requested", WmmIcons.Clock, false)
