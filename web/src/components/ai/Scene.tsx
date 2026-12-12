@@ -86,7 +86,8 @@ export function SceneAnswerBody({ fileId, ask, episodeId, subtitleLanguage, onAs
   ask: SceneAsk
   episodeId?: number
   subtitleLanguage?: string
-  onAsk: (question: SceneQuestion, text?: string) => void
+  /** again: Ask again, which asks anew even where an answer is kept. */
+  onAsk: (question: SceneQuestion, text?: string, again?: boolean) => void
   onResume: () => void
 }) {
   const auth = useAuth()
@@ -101,7 +102,7 @@ export function SceneAnswerBody({ fileId, ask, episodeId, subtitleLanguage, onAs
   }, [unavailable, auth])
   const answered = a && a.outcome !== 'failed'
   const position = a?.positionMs ?? ask.positionMs
-  const again = () => onAsk(ask.question, ask.text)
+  const again = () => onAsk(ask.question, ask.text, true)
   const less = a && answered ? lessToGoOn(a.madeFrom) : undefined
   // The frame is drawn while a picture may come, and kept only when one did.
   const pictures = auth.user?.ai?.key?.pictures !== false

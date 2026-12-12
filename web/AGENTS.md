@@ -363,7 +363,10 @@ the user asks in this conversation; see Authority in the root file.
   them), the words `src/lib/ai/`, the pieces `src/components/ai/`. Every
   key starts with `ai`. An answer that costs a call (Ask, a question in the
   player) is `staleTime: 'static'`, which no invalidation refetches: an
-  event, a reconnect or a second visit never asks again. `ai.changed` also
+  event, a reconnect or a second visit never asks again. A question in the
+  player is kept per moment (`SCENE_MOMENT_MS`, three seconds) for half an
+  hour after its sheet closes (`SCENE_KEPT_MS`); `sceneAskCount` asks anew
+  only on Ask again or after a try that failed. `ai.changed` also
   reads the auth status again; `match.run.changed`, `recap.changed` and
   `tonight.changed` are in the event table, and a watch change
   (`watch.changed`, or a mark made here) reads the recaps again, since a
