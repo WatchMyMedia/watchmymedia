@@ -1,5 +1,15 @@
 package media.watchmy.client.tv.player
 
+import media.watchmy.client.tv.components.WidePanelWidth
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.TextFieldState
+import media.watchmy.client.tv.search.rememberVoicePress
+import media.watchmy.client.tv.search.rememberVoiceTyping
+import media.watchmy.client.tv.search.Voice
+import media.watchmy.client.model.scenePausedAt
+import media.watchmy.client.model.SceneQuestion
+import media.watchmy.client.model.SceneAsk
+import media.watchmy.client.presentation.player.SceneViewModel
 import media.watchmy.client.model.at
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -34,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,7 +114,7 @@ fun PlayerScreen(
     PlayerFrame(local, first, onPlay = model::select, onLeave = { reportStop ->
         if (reportStop) local.stop()
         onExit()
-    })
+    }, questions = true)
 }
 
 /**
@@ -124,7 +135,7 @@ private fun CastPlayer(request: PlayRequest, controller: PlaybackController, onE
 
 /** The player on [controller], with the episode list for [request]'s show. */
 @Composable
-private fun PlayerFrame(controller: PlaybackController, request: PlayRequest, onPlay: (PlayRequest) -> Unit, onLeave: (reportStop: Boolean) -> Unit) {
+private fun PlayerFrame(controller: PlaybackController, request: PlayRequest, onPlay: (PlayRequest) -> Unit, onLeave: (reportStop: Boolean) -> Unit, questions: Boolean = false) {
     val services = LocalAppServices.current
     // The episode list beside the video (the Episodes panel); a recording, or a film, has none.
     // Another server's copy: its episodes and pictures are that server's.
@@ -144,6 +155,7 @@ private fun PlayerFrame(controller: PlaybackController, request: PlayRequest, on
             episodes = episodes,
             onPlay = onPlay,
             onLeave = { leave(it) },
+            questions = questions,
         )
     }
 }
@@ -181,6 +193,11 @@ private class PlayerFocus(val root: FocusRequester) {
     val openers = PickerSection.entries.associateWith { if (it.panel == PickerSection.Audio) tracksButton else FocusRequester() }
     val episodes = FocusRequester()
 
+    /** The first question about the scene; the answer's Resume; the keyboard's first key for one's own question. */
+    val questions = FocusRequester()
+    val sceneResume = FocusRequester()
+    val sceneKeys = FocusRequester()
+
     /** Where focus lands in a panel: the section's chosen row, or Playback info's Close. */
     val picker = PickerSection.entries.associateWith { FocusRequester() }
 }
@@ -195,8 +212,22 @@ private fun PlayerContent(
     episodes: PlayerEpisodesViewModel? = null,
     /** Plays an episode chosen from the list, or the same file again after a problem. */
     onPlay: (PlayRequest) -> Unit = controller::start,
+    /** Questions about the scene may be offered: the app's own play, not one cast to this TV. */
+    questions: Boolean = false,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
+    // Questions about the scene: on this server's files, never a recording or another server's copy.
+    val ai = LocalAppServices.current.ai
+    val sceneModel = viewModel(key = "tv-scene") { SceneViewModel(ai) }
+    val scene by sceneModel.state.collectAsStateWithLifecycle()
+    val sceneOffered = questions && scene.available && request.recordingId == null && request.serverId == null && state.growing == null
+    // Ask something else: on the keyboard (a TV without speech for apps, or the microphone refused).
+    var typing by remember { mutableStateOf(false) }
+    val typed = remember { TextFieldState() }
+    var heard by remember { mutableStateOf("") }
+    val voice = rememberVoiceTyping { heard = it }
+    val pressMic = rememberVoicePress(voice)
+    val listening = voice.state == Voice.Listening
     // Save for everyone in Audio & subtitles' timing is for admins.
     val admin = LocalAppServices.current.auth.user.collectAsStateWithLifecycle().value?.isAdmin == true
     // Back, focus, hiding the controls and keeping the screen on: the frame Live TV's player shares.
@@ -231,7 +262,7 @@ private fun PlayerContent(
         if (shell.leave()) onLeaveNow(reportStop)
     }
 
-    val overlay = overlayOf(state, picker, episodesOpen)
+    val overlay = overlayOf(state, picker, episodesOpen, scene = scene.open || typing)
     // Skip makes way for a seek thumbnail while the remote seeks.
     val seeking by remember { derivedStateOf { seek.targetMs != null } }
     val skipShown = state.skip != null && overlay == Overlay.None && !(seeking && state.trickplay != null)
@@ -245,6 +276,61 @@ private fun PlayerContent(
     fun toScrubber() {
         controlsVisible = true
         shell.wanted = focus.scrubber
+    }
+
+    /**
+     * Asks about the moment on screen: the picture pauses, the controls go and
+     * the answer opens at the side with Resume focused. A question asked from
+     * under an answer is about the same moment.
+     */
+    fun pauseForScene() {
+        val s = controller.state.value
+        if (s.status == PlayerStatus.Playing || s.status == PlayerStatus.Buffering) controller.pause()
+    }
+
+    fun askScene(question: SceneQuestion, text: String? = null) {
+        pauseForScene()
+        val s = controller.state.value
+        val subtitle = s.subtitles.firstOrNull { it.id == s.selectedSubtitle }?.language
+        val at = sceneModel.state.value.asked?.positionMs ?: controller.progress.value.positionMs
+        typing = false
+        sceneModel.ask(SceneAsk(playingFile, at, question, text, subtitleLanguage = subtitle))
+        controlsVisible = false
+        shell.wanted = focus.sceneResume
+    }
+
+    /** Resume plays on with the controls away; Back keeps the picture paused and goes back to the questions. */
+    fun closeScene(resume: Boolean) {
+        sceneModel.close()
+        typing = false
+        if (resume) {
+            controller.play()
+            controlsVisible = false
+            shell.wanted = focus.root
+        } else {
+            controlsVisible = true
+            shell.wanted = if (sceneOffered) focus.questions else focus.scrubber
+        }
+    }
+
+    /** The keyboard for a question of one's own: the picture pauses while it is typed. */
+    fun openKeyboard() {
+        pauseForScene()
+        heard = ""
+        typed.clearText()
+        typing = true
+        controlsVisible = false
+        shell.wanted = focus.sceneKeys
+    }
+
+    /** Ask something else: the remote's microphone where the TV offers speech, else the keyboard. */
+    fun askSomethingElse() {
+        if (voice.available && voice.state !is Voice.Refused) {
+            heard = ""
+            pressMic()
+        } else {
+            openKeyboard()
+        }
     }
 
     fun openPicker(section: PickerSection) {
@@ -326,10 +412,19 @@ private fun PlayerContent(
     fun finishMessage() = leave(controller.state.value.stopMessage == null)
 
     fun perform(action: KeyAction, nowMs: Long, repeat: Boolean) {
-        val current = overlayOf(controller.state.value, picker, episodesOpen)
+        val current = overlayOf(controller.state.value, picker, episodesOpen, scene = sceneModel.state.value.open || typing)
+        // Play from under an answer is its Resume.
+        if (current == Overlay.Scene && (action == KeyAction.TogglePlayPause || action == KeyAction.Play)) {
+            closeScene(resume = true)
+            return
+        }
         when (action) {
             KeyAction.ShowControls -> controlsVisible = true
             KeyAction.ToScrubber -> toScrubber()
+            KeyAction.ToQuestions -> {
+                controlsVisible = true
+                shell.wanted = focus.questions
+            }
             is KeyAction.Seek -> {
                 seekStep(action.forward, nowMs, repeat)
                 // Under Up next the controls show once a seek back takes the card away.
@@ -359,12 +454,19 @@ private fun PlayerContent(
             soundChoice = null
             return
         }
-        val current = overlayOf(controller.state.value, picker, episodesOpen)
+        // Back while listening stops it, before anything else takes Back.
+        if (listening) {
+            voice.stop()
+            heard = ""
+            return
+        }
+        val current = overlayOf(controller.state.value, picker, episodesOpen, scene = sceneModel.state.value.open || typing)
         when (backAction(current, controlsVisible, area)) {
             BackAction.Leave -> if (current == Overlay.Message) finishMessage() else leave(true)
             BackAction.StopWatching -> controller.answerStillWatching(false)
             BackAction.ClosePicker -> closePicker()
             BackAction.CloseEpisodes -> closeEpisodes()
+            BackAction.CloseScene -> closeScene(resume = false)
             BackAction.WatchCredits -> controller.watchCredits()
             BackAction.HideControls -> hideControls()
             BackAction.ToScrubber -> toScrubber()
@@ -383,6 +485,9 @@ private fun PlayerContent(
             }
             return event.type == KeyEventType.KeyDown || event.type == KeyEventType.KeyUp
         }
+        // A question being typed takes a keyboard's letters and spaces: Space, K, J and L are the player's
+        // shortcuts otherwise, and Space closed the keyboard and played on.
+        if (typing && event.utf16CodePoint >= 32) return false
         val key = playerKey(native.keyCode)
         if (event.type == KeyEventType.KeyUp) {
             if (!consumedKeys.remove(native.keyCode)) return false
@@ -393,7 +498,10 @@ private fun PlayerContent(
         val repeat = native.repeatCount > 0
         if (!repeat) controller.noteUserInput()
         shell.noteInput()
-        val action = routeKey(key, overlayOf(controller.state.value, picker, episodesOpen), controlsVisible, area, hasNext = controller.state.value.nextEpisode != null)
+        val action = routeKey(
+            key, overlayOf(controller.state.value, picker, episodesOpen, scene = sceneModel.state.value.open || typing), controlsVisible, area,
+            hasNext = controller.state.value.nextEpisode != null, questions = sceneOffered,
+        )
         if (action == KeyAction.PassThrough) return false
         consumedKeys += native.keyCode
         perform(action, native.eventTime, repeat)
@@ -424,7 +532,20 @@ private fun PlayerContent(
                 shell.wanted = focus.upNext
             }
             Overlay.StillWatching, Overlay.Message -> shell.wanted = focus.prompt
-            Overlay.Picker, Overlay.Episodes, Overlay.None -> Unit
+            Overlay.Picker, Overlay.Episodes, Overlay.Scene, Overlay.None -> Unit
+        }
+    }
+
+    // What was heard is asked once the microphone stops; the microphone refused or failing opens the keyboard instead.
+    LaunchedEffect(voice.state) {
+        when (voice.state) {
+            Voice.Ready -> if (heard.isNotBlank()) {
+                val words = heard
+                heard = ""
+                askScene(SceneQuestion.Own, words)
+            }
+            is Voice.Refused, is Voice.Failed -> if (sceneOffered) openKeyboard()
+            Voice.Listening -> Unit
         }
     }
 
@@ -453,8 +574,33 @@ private fun PlayerContent(
     }
 
     // Kept across the state's updates (the countdowns, the Skip button's fill), so the buttons skip recomposing.
-    val chromeFocus = remember(skipShown) {
-        ChromeFocus(skip = if (skipShown) focus.skip else null, scrubber = focus.scrubber, playPause = focus.playPause, openers = focus.openers, episodes = focus.episodes)
+    val chromeFocus = remember(skipShown, sceneOffered) {
+        ChromeFocus(
+            skip = if (skipShown) focus.skip else null, scrubber = focus.scrubber, playPause = focus.playPause, openers = focus.openers, episodes = focus.episodes,
+            questions = if (sceneOffered) focus.questions else null,
+        )
+    }
+    val questionsRow: (@Composable () -> Unit)? = if (sceneOffered) {
+        {
+            SceneQuestionsRow(
+                first = focus.questions,
+                down = if (skipShown) focus.skip else focus.scrubber,
+                listening = listening,
+                heard = heard,
+                onAsk = { askScene(it) },
+                onSomethingElse = ::askSomethingElse,
+                onFocused = { area = FocusArea.Questions },
+            )
+        }
+    } else {
+        null
+    }
+    val sceneCalls = remember {
+        object : SceneCalls {
+            override fun resume() = closeScene(resume = true)
+            override fun ask(question: SceneQuestion) = askScene(question)
+            override fun retry() = sceneModel.retry()
+        }
     }
     // The actions read the screen's state when they run, so one set does.
     val chromeActions = remember {
@@ -471,7 +617,7 @@ private fun PlayerContent(
     PlayerShell(
         shell,
         keepScreenOn = state.status == PlayerStatus.Playing || state.status == PlayerStatus.Buffering || state.status == PlayerStatus.Loading,
-        autoHide = controlsVisible && overlay == Overlay.None && state.status == PlayerStatus.Playing && !seek.holding,
+        autoHide = controlsVisible && overlay == Overlay.None && state.status == PlayerStatus.Playing && !seek.holding && !listening,
         onHide = ::hideControls,
         onBack = ::onBack,
         onKey = ::onKey,
@@ -479,7 +625,7 @@ private fun PlayerContent(
         // for, else the open overlay, the Skip button, the scrubber, or the screen.
         focusTarget = { wanted ->
             wanted ?: when {
-                overlay != Overlay.None -> if (shell.treeHasFocus && !shell.rootFocused) null else overlayFocus(overlay, picker, focus, episodesFocus)
+                overlay != Overlay.None -> if (shell.treeHasFocus && !shell.rootFocused) null else overlayFocus(overlay, picker, focus, episodesFocus, typing)
                 !shell.treeHasFocus -> when {
                     skipShown -> focus.skip
                     controlsVisible -> focus.scrubber
@@ -497,7 +643,7 @@ private fun PlayerContent(
         VideoLayer(controller, state, imageUrl, raisedSubtitles = chromeVisible || overlay == Overlay.UpNext, cues = !cuesBesidePanel)
 
         AnimatedVisibility(chromeVisible, Modifier.fillMaxSize(), enter = fadeIn(tween(150)), exit = fadeOut(tween(250))) {
-            Box(Modifier.fillMaxSize()) { PlayerChrome(state, shownMs, readProgress, chromeFocus, chromeActions, seek, episodes = episodeList?.playingCode?.takeIf { episodeList.available }) }
+            Box(Modifier.fillMaxSize()) { PlayerChrome(state, shownMs, readProgress, chromeFocus, chromeActions, seek, episodes = episodeList?.playingCode?.takeIf { episodeList.available }, questions = questionsRow) }
         }
 
         // What is playing and the clock stay up over Up next and the panels, as they are over the controls.
@@ -565,6 +711,20 @@ private fun PlayerContent(
                     )
                 }
                 if (cuesBesidePanel) VideoCues(controller, state, raised = false, besidePanel = true)
+            }
+        }
+
+        // The answer at the side, over the paused picture, with what is playing and where it paused beside it.
+        if (overlay == Overlay.Scene) {
+            Entering(fadeIn(tween(180))) {
+                if (typing) SceneTypePanel(typed, focus.sceneKeys, onAsk = { askScene(SceneQuestion.Own, typed.text.toString()) })
+                else SceneAnswerPanel(scene, focus.sceneResume, sceneCalls)
+            }
+            // Over the panel's dim, so they read as clearly as over the controls.
+            Box(Modifier.fillMaxSize().padding(end = WidePanelWidth)) {
+                ChromeShades(bottom = false)
+                TitleBlock(state, Modifier.align(Alignment.TopStart).padding(start = SafeX, top = SafeY, end = 48.dp))
+                scene.asked?.let { PausedAt(scenePausedAt(it.positionMs), Modifier.align(Alignment.BottomStart).padding(start = SafeX, bottom = SafeY)) }
             }
         }
 
@@ -642,8 +802,9 @@ private fun ProblemFor(
     ProblemScreen(state, problem.title, problem.body, note, buttons, firstFocus)
 }
 
-private fun overlayFocus(overlay: Overlay, picker: PickerSection?, focus: PlayerFocus, episodes: EpisodesFocus): FocusRequester? = when (overlay) {
+private fun overlayFocus(overlay: Overlay, picker: PickerSection?, focus: PlayerFocus, episodes: EpisodesFocus, typing: Boolean = false): FocusRequester? = when (overlay) {
     Overlay.Episodes -> episodes.panel
+    Overlay.Scene -> if (typing) focus.sceneKeys else focus.sceneResume
     Overlay.UpNext -> focus.upNext
     Overlay.StillWatching, Overlay.Message -> focus.prompt
     Overlay.Picker -> picker?.let { focus.picker.getValue(it) }

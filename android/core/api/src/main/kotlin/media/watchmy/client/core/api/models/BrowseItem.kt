@@ -63,6 +63,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param progress
  * @param quality Best resolution across present files.
  * @param rating
+ * @param reason A Tonight pick: why it was picked for the person, at most 14 words, as plain text made by AI. A wide card's words are the reason; a poster shows it when focused. Absent elsewhere.
  * @param releaseDate
  * @param runtimeMin
  * @param seasonCount Shows: seasons with an episode that has a present file, specials left out.
@@ -169,6 +170,10 @@ data class BrowseItem (
 
     @SerialName(value = "rating")
     val rating: kotlin.Double? = null,
+
+    /* A Tonight pick: why it was picked for the person, at most 14 words, as plain text made by AI. A wide card's words are the reason; a poster shows it when focused. Absent elsewhere. */
+    @SerialName(value = "reason")
+    val reason: kotlin.String? = null,
 
     @SerialName(value = "releaseDate")
     val releaseDate: kotlin.String? = null,

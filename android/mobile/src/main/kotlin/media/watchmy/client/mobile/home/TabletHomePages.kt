@@ -125,6 +125,7 @@ internal fun TabletPagedHome(
     onWatchLive: (LiveChannel) -> Unit,
     liveListings: Boolean,
     modifier: Modifier = Modifier,
+    onTonightAnswered: () -> Unit = {},
 ) {
     val rows = home.rows.orEmpty().drawn(live = liveChannels.isNotEmpty())
     val pages = remember(home, rows) { tabletPages(home.hero != null, rows) }
@@ -146,8 +147,8 @@ internal fun TabletPagedHome(
         VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { pages[it].key }) { index ->
             Column(Modifier.fillMaxSize()) {
                 when (val page = pages[index]) {
-                    is TabletPage.Start -> StartPage(home, page.row, library, actions, twoPane, rows, onNavigate, liveChannels, onWatchLive, liveListings, Modifier.weight(1f))
-                    is TabletPage.Row -> RowPage(page.row, rows, library, live, home, actions, twoPane, onNavigate, liveChannels, onWatchLive, liveListings, available, now, format, Modifier.weight(1f))
+                    is TabletPage.Start -> StartPage(home, page.row, library, actions, twoPane, rows, onNavigate, liveChannels, onWatchLive, liveListings, Modifier.weight(1f), onTonightAnswered)
+                    is TabletPage.Row -> RowPage(page.row, rows, library, live, home, actions, twoPane, onNavigate, liveChannels, onWatchLive, liveListings, available, now, format, Modifier.weight(1f), onTonightAnswered)
                     TabletPage.End -> EndPage(home, onEdit = { onNavigate(rowEditorRoute(RowScreens.HOME, "Home", tablet = true)) }, onTop = { pageTo(0) }, Modifier.weight(1f))
                 }
                 val end = pages[index] == TabletPage.End
@@ -203,6 +204,7 @@ private fun StartPage(
     onWatchLive: (LiveChannel) -> Unit,
     liveListings: Boolean,
     modifier: Modifier = Modifier,
+    onTonightAnswered: () -> Unit = {},
 ) {
     val hero = home.hero ?: return
     val counter = row?.let { "Row 1 of ${rows.size}" }
@@ -222,6 +224,7 @@ private fun StartPage(
                 heroCard(Modifier.padding(horizontal = 24.dp).padding(end = 16.dp), heroHeight)
                 if (row != null) {
                     if (row.style == RowStyle.Live) LiveHomeRow(liveChannels, onWatchLive, onSeeAll = { onNavigate(MobileRoutes.LiveTV) }, listings = liveListings)
+                    else if (row.tonight != null) TonightRow(row, library, tablet = true, actions, onAnswered = onTonightAnswered, counter = counter)
                     else ArrangedRow(row, library, tablet = true, actions, seeAll = homeSeeAll(row, home, LocalAppServices.current.browseRequests, onNavigate), counter = counter)
                 }
             }
@@ -252,6 +255,7 @@ private fun RowPage(
     now: Long,
     format: LiveClockFormat,
     modifier: Modifier = Modifier,
+    onTonightAnswered: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     val fling = rememberSnapFlingBehavior(listState, SnapPosition.Start)
@@ -282,6 +286,8 @@ private fun RowPage(
         }
         if (row.style == RowStyle.Live) {
             LiveHomeRow(liveChannels, onWatchLive, onSeeAll = { onNavigate(MobileRoutes.LiveTV) }, listings = liveListings, state = listState, flingBehavior = fling, lead = lead, counter = counter)
+        } else if (row.tonight != null) {
+            TonightRow(row, library, tablet = true, actions, onAnswered = onTonightAnswered, state = listState, flingBehavior = fling, counter = counter)
         } else {
             ArrangedRow(row, library, tablet = true, actions, seeAll = homeSeeAll(row, home, LocalAppServices.current.browseRequests, onNavigate), state = listState, flingBehavior = fling, lead = lead, counter = counter)
         }

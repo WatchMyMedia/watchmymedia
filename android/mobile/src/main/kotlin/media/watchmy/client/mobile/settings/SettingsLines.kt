@@ -1,5 +1,7 @@
 package media.watchmy.client.mobile.settings
 
+import media.watchmy.client.model.aiSettingsLine
+import media.watchmy.client.model.AiState
 import androidx.compose.runtime.Immutable
 import media.watchmy.client.mobile.downloads.usedSize
 import media.watchmy.client.model.MediaRequest
@@ -58,6 +60,8 @@ internal data class OverviewFacts(
     val notifyHere: Boolean = true,
     /** New episodes are on here (a show followed, the switch on), and Android won't show them. */
     val newEpisodesBlocked: Boolean = false,
+    /** The person's AI state, for AI's line. */
+    val ai: AiState = AiState.Off,
 )
 
 /** Each group's line, from [facts]; a group the overview leaves out may be missing. */
@@ -99,6 +103,7 @@ internal fun groupLines(facts: OverviewFacts): Map<SettingsGroup, GroupLine> {
             else -> GroupLine(null, null)
         }
     }
+    aiLine(facts.ai)?.let { lines[SettingsGroup.Ai] = it }
     lines[SettingsGroup.Account] = when {
         !facts.online && facts.devices == null -> GroupLine("${facts.userName} · devices need a connection", "Needs a connection")
         else -> GroupLine(accountSummary(facts.userName, facts.devices), facts.devices?.let { if (it == 1) "1 device signed in" else "$it devices signed in" })
@@ -118,3 +123,12 @@ internal fun groupLines(facts: OverviewFacts): Map<SettingsGroup, GroupLine> {
     return lines
 }
 
+/** AI's line: whose key is in use, or what it needs. */
+internal fun aiLine(state: AiState): GroupLine? = aiSettingsLine(state)?.let { long ->
+    when (state) {
+        AiState.Own -> GroupLine(long, "Your own key")
+        AiState.Server -> GroupLine(long, "The server’s key")
+        AiState.Failing -> GroupLine(long, "Key not working", warn = true)
+        else -> GroupLine(long, "Needs a key")
+    }
+}

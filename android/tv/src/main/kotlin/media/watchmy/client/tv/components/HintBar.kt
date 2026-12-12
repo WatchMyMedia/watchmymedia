@@ -39,6 +39,7 @@ internal enum class RemoteKey(val word: String?, val pictures: List<ImageVector>
     UpDown(null, listOf(WmmIcons.KeyUp, WmmIcons.KeyDown), "Up and Down"),
     LeftUpDown(null, listOf(WmmIcons.KeyLeft, WmmIcons.KeyUp, WmmIcons.KeyDown), "Left, Up and Down"),
     Left(null, listOf(WmmIcons.KeyLeft), "Left"),
+    Up(null, listOf(WmmIcons.KeyUp), "Up"),
     Right(null, listOf(WmmIcons.KeyRight), "Right"),
 
     /** The on-screen keyboard's Delete a letter key, held. */

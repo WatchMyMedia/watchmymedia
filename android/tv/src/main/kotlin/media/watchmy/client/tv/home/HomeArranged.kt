@@ -1,5 +1,6 @@
 package media.watchmy.client.tv.home
 
+import media.watchmy.client.model.tonightNoteTv
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -134,7 +135,7 @@ internal fun ArrangedHomeContent(
 ) {
     val live = liveChannels.any { it.available }
     val requests = LocalAppServices.current.browseRequests
-    val rows = remember(home, live) { home.rows.orEmpty().drawn(live) }
+    val rows = remember(home, live) { home.rows.orEmpty().drawn(live, offers = false) }
     val pages = remember(rows) { homePages(rows) }
     val tops = remember(pages) { trackTops(pages) }
     val rowPages = remember(pages) { pages.withIndex().mapNotNull { (i, page) -> (page as? HomePage.Row)?.let { i to it } } }
@@ -445,9 +446,11 @@ private fun HomeRow(
         LiveRow(liveChannels, liveListings, memory, onWatchLive, onLiveGuide, modifier, place, onFocusItem, polls = false, canFocus = canFocus, headingGap = 0.dp, cardsLift = cardsLift)
     } else {
         // Kept across focus moves, which redraw the words above, so the card's click stays the same one.
-        val seeAll = remember(row, home, actions, onOpenLibrary) { tvHomeSeeAll(row, home, requests, actions, onOpenLibrary) }
+        val seeAll = remember(row, home, actions, onOpenLibrary) { if (row.tonight != null) null else tvHomeSeeAll(row, home, requests, actions, onOpenLibrary) }
+        // Tonight's heading says when its picks are for, or that today's couldn't be made.
+        val drawn = remember(row) { row.tonight?.let { row.copy(subtitle = tonightNoteTv(it, System.currentTimeMillis())) } ?: row }
         TvArrangedRow(
-            row, library, memory, actions, modifier, onFocusItem,
+            drawn, library, memory, actions, modifier, onFocusItem,
             seeAll = seeAll,
             posterLines = false,
             elsewhere = elsewhere?.takeIf { row.mergedAcrossServers },

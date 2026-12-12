@@ -1,5 +1,6 @@
 package media.watchmy.client.tv.home
 
+import media.watchmy.client.model.TONIGHT_EYEBROW
 import media.watchmy.client.model.cardLine
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -115,7 +116,10 @@ internal fun ScreenRow.homeFocusAt(index: Int, channels: List<LiveChannel>, now:
     val category = category()
     return when (style) {
         RowStyle.Continue -> continueItems.getOrNull(index)?.let { continueFocus(it, now, format) }
-        RowStyle.Poster, RowStyle.Wide -> items.getOrNull(index)?.let { itemFocus(it, index, category, now, format) } ?: seeAllFocus(category, libraryType)
+        // A Tonight pick says it was picked by AI, and the reason it was picked is its words.
+        RowStyle.Poster, RowStyle.Wide -> items.getOrNull(index)?.let { item ->
+            itemFocus(item, index, category, now, format).let { f -> if (tonight != null) f.copy(kicker = TONIGHT_EYEBROW, overview = item.reason ?: f.overview) else f }
+        } ?: seeAllFocus(category, libraryType)
         RowStyle.Episode -> episodes.getOrNull(index)?.let { episodeFocus(it, category) } ?: seeAllFocus(category, libraryType)
         RowStyle.Live -> channels.getOrNull(index)?.let { liveFocus(it, now, format) } ?: HomeFocus(
             kicker = "Live TV",

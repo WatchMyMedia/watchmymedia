@@ -147,6 +147,7 @@ internal fun ApiBrowseItem.toModel(): BrowseItem? = BrowseItem(
     addedAtMs = epochMs(addedAt),
     sortTitle = sortTitle.orNullIfBlank(),
     leadRating = leadRating?.toModel(),
+    reason = reason.orNullIfBlank(),
 )
 
 /** Search's and the copies' movies; their marks and TMDB id are sent from [media.watchmy.client.model.REDESIGN_API_LEVEL]. */

@@ -5,20 +5,25 @@ import media.watchmy.client.model.PlayerUiState
 import media.watchmy.client.ui.PlayerKey
 
 /** What is over the video and takes the remote. */
-internal enum class Overlay { None, UpNext, Picker, Episodes, StillWatching, Message }
+internal enum class Overlay { None, UpNext, Picker, Episodes, Scene, StillWatching, Message }
 
-/** The overlay up now, most important first: an admin's stop or a fatal error, Still watching, the picker or the episode list, the Next Episode card. */
-internal fun overlayOf(state: PlayerUiState, picker: PickerSection?, episodes: Boolean = false): Overlay = when {
+/**
+ * The overlay up now, most important first: an admin's stop or a fatal
+ * error, Still watching, the picker or the episode list, a question about
+ * the scene (its answer, or the keyboard to type one), the Next Episode card.
+ */
+internal fun overlayOf(state: PlayerUiState, picker: PickerSection?, episodes: Boolean = false, scene: Boolean = false): Overlay = when {
     state.stopMessage != null || state.status == PlayerStatus.Error -> Overlay.Message
     state.askStillWatching -> Overlay.StillWatching
     picker != null -> Overlay.Picker
     episodes -> Overlay.Episodes
+    scene -> Overlay.Scene
     state.upNext != null -> Overlay.UpNext
     else -> Overlay.None
 }
 
-/** Where focus is while no overlay is up. [Root] is the screen itself (controls hidden). */
-internal enum class FocusArea { Root, Skip, Scrubber, Buttons }
+/** Where focus is while no overlay is up. [Root] is the screen itself (controls hidden); [Questions] the row about the scene at the top. */
+internal enum class FocusArea { Root, Skip, Scrubber, Buttons, Questions }
 
 /** Where a panel opens: Audio & subtitles on its audio or its subtitles, Quality, or Playback info. */
 internal enum class PickerSection { Audio, Subtitles, Quality, Info }
@@ -35,6 +40,9 @@ internal sealed interface KeyAction {
 
     /** From Skip, down to the scrubber, showing the controls. */
     data object ToScrubber : KeyAction
+
+    /** From Skip, up to the questions about the scene. */
+    data object ToQuestions : KeyAction
 
     data class Seek(val forward: Boolean) : KeyAction
 
@@ -56,12 +64,14 @@ internal sealed interface KeyAction {
  * the button row (where they move along it) or on Skip (where they do
  * nothing); Centre plays or pauses unless a control has focus; with the
  * controls hidden, Up and Down only bring them back. From Skip, Down goes to
- * the scrubber and Up does nothing. An overlay (Up next, a panel, a
+ * the scrubber and Up to the questions about the scene ([questions]), or
+ * nowhere without them. In the questions, the D-pad and Centre are the
+ * row's. An overlay (Up next, a panel, an answer, a
  * problem) keeps the D-pad for its own buttons; media keys still work under
  * Up next and the panels. Back is not routed here: the screen takes it on key-up and asks
  * [backAction].
  */
-internal fun routeKey(key: PlayerKey, overlay: Overlay, controlsVisible: Boolean, focus: FocusArea, hasNext: Boolean = false): KeyAction {
+internal fun routeKey(key: PlayerKey, overlay: Overlay, controlsVisible: Boolean, focus: FocusArea, hasNext: Boolean = false, questions: Boolean = false): KeyAction {
     if (key == PlayerKey.Back || key == PlayerKey.Other) return KeyAction.PassThrough
     if (overlay == Overlay.Message) return if (key == PlayerKey.Stop) KeyAction.Leave else if (isDpad(key)) KeyAction.PassThrough else KeyAction.Swallow
     val prompt = overlay == Overlay.StillWatching
@@ -69,18 +79,18 @@ internal fun routeKey(key: PlayerKey, overlay: Overlay, controlsVisible: Boolean
         PlayerKey.Left, PlayerKey.Right -> when {
             overlay != Overlay.None -> KeyAction.PassThrough
             focus == FocusArea.Skip -> KeyAction.Swallow
-            controlsVisible && focus == FocusArea.Buttons -> KeyAction.PassThrough
+            controlsVisible && (focus == FocusArea.Buttons || focus == FocusArea.Questions) -> KeyAction.PassThrough
             else -> KeyAction.Seek(forward = key == PlayerKey.Right)
         }
         PlayerKey.Up, PlayerKey.Down -> when {
             overlay != Overlay.None -> KeyAction.PassThrough
-            focus == FocusArea.Skip -> if (key == PlayerKey.Down) KeyAction.ToScrubber else KeyAction.Swallow
+            focus == FocusArea.Skip -> if (key == PlayerKey.Down) KeyAction.ToScrubber else if (questions) KeyAction.ToQuestions else KeyAction.Swallow
             !controlsVisible -> KeyAction.ShowControls
             else -> KeyAction.PassThrough
         }
         PlayerKey.Centre -> when {
             overlay != Overlay.None -> KeyAction.PassThrough
-            focus == FocusArea.Skip || focus == FocusArea.Buttons -> KeyAction.PassThrough
+            focus == FocusArea.Skip || focus == FocusArea.Buttons || focus == FocusArea.Questions -> KeyAction.PassThrough
             else -> KeyAction.TogglePlayPause
         }
         PlayerKey.PlayPause -> if (prompt) KeyAction.Swallow else KeyAction.TogglePlayPause
@@ -103,19 +113,21 @@ private fun isDpad(key: PlayerKey) = key == PlayerKey.Left || key == PlayerKey.R
 
 /**
  * What Back does: close what is open first, then hide the controls, then
- * leave. From Skip it goes to the scrubber. On a problem screen it does
- * what the last button does: Stop, or Back to the title.
+ * leave. From Skip, and from the questions about the scene, it goes to the
+ * scrubber; an answer closes, with the picture still paused. On a problem
+ * screen it does what the last button does: Stop, or Back to the title.
  */
-internal enum class BackAction { Leave, StopWatching, ClosePicker, CloseEpisodes, WatchCredits, HideControls, ToScrubber }
+internal enum class BackAction { Leave, StopWatching, ClosePicker, CloseEpisodes, CloseScene, WatchCredits, HideControls, ToScrubber }
 
 internal fun backAction(overlay: Overlay, controlsVisible: Boolean, focus: FocusArea = FocusArea.Root): BackAction = when (overlay) {
     Overlay.Message -> BackAction.Leave
     Overlay.StillWatching -> BackAction.StopWatching
     Overlay.Picker -> BackAction.ClosePicker
     Overlay.Episodes -> BackAction.CloseEpisodes
+    Overlay.Scene -> BackAction.CloseScene
     Overlay.UpNext -> BackAction.WatchCredits
     Overlay.None -> when {
-        focus == FocusArea.Skip -> BackAction.ToScrubber
+        focus == FocusArea.Skip || focus == FocusArea.Questions -> BackAction.ToScrubber
         controlsVisible -> BackAction.HideControls
         else -> BackAction.Leave
     }

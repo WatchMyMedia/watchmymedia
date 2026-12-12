@@ -36,6 +36,37 @@ class PlayerKeysTest {
     }
 
     @Test
+    fun theQuestionsAboutTheSceneAreAboveSkipAndTheScrubber() {
+        // Up from Skip reaches the questions where they are offered, and is swallowed where they aren't.
+        assertEquals(KeyAction.ToQuestions, routeKey(PlayerKey.Up, Overlay.None, controlsVisible = true, FocusArea.Skip, questions = true))
+        assertEquals(KeyAction.Swallow, routeKey(PlayerKey.Up, Overlay.None, controlsVisible = true, FocusArea.Skip, questions = false))
+        // In the row: ◀ ▶ move along it, OK asks, ▲ ▼ are the row's own, and Back goes to the scrubber.
+        for (key in listOf(PlayerKey.Left, PlayerKey.Right, PlayerKey.Centre, PlayerKey.Up, PlayerKey.Down)) {
+            assertEquals("$key", KeyAction.PassThrough, routeKey(key, Overlay.None, controlsVisible = true, FocusArea.Questions, questions = true))
+        }
+        assertEquals(BackAction.ToScrubber, backAction(Overlay.None, controlsVisible = true, FocusArea.Questions))
+        // The remote's media keys still work from the row.
+        assertEquals(KeyAction.TogglePlayPause, routeKey(PlayerKey.PlayPause, Overlay.None, controlsVisible = true, FocusArea.Questions, questions = true))
+    }
+
+    @Test
+    fun theAnswerKeepsTheDpadAndBackClosesIt() {
+        val playing = PlayerUiState(status = PlayerStatus.Paused)
+        assertEquals(Overlay.Scene, overlayOf(playing, picker = null, scene = true))
+        // Audio & subtitles and the episode list are over it; an error is over everything.
+        assertEquals(Overlay.Picker, overlayOf(playing, PickerSection.Audio, scene = true))
+        assertEquals(Overlay.Episodes, overlayOf(playing, picker = null, episodes = true, scene = true))
+        assertEquals(Overlay.Message, overlayOf(PlayerUiState(status = PlayerStatus.Error), picker = null, scene = true))
+        for (key in listOf(PlayerKey.Left, PlayerKey.Right, PlayerKey.Up, PlayerKey.Down, PlayerKey.Centre)) {
+            assertEquals("$key", KeyAction.PassThrough, routeKey(key, Overlay.Scene, controlsVisible = false, FocusArea.Root))
+        }
+        // Seeking waits until the answer is closed; Play is the answer's Resume (the screen turns it into one).
+        assertEquals(KeyAction.Swallow, routeKey(PlayerKey.FastForward, Overlay.Scene, controlsVisible = false, FocusArea.Root))
+        assertEquals(KeyAction.TogglePlayPause, routeKey(PlayerKey.PlayPause, Overlay.Scene, controlsVisible = false, FocusArea.Root))
+        assertEquals(BackAction.CloseScene, backAction(Overlay.Scene, controlsVisible = false))
+    }
+
+    @Test
     fun centrePlaysOrPausesUnlessAControlHasFocus() {
         assertEquals(KeyAction.TogglePlayPause, routeKey(PlayerKey.Centre, Overlay.None, controlsVisible = false, FocusArea.Root))
         assertEquals(KeyAction.TogglePlayPause, routeKey(PlayerKey.Centre, Overlay.None, controlsVisible = true, FocusArea.Scrubber))

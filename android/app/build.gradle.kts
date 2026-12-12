@@ -50,6 +50,8 @@ android {
         buildConfigField("boolean", "FAKE_OFFLINE", providers.gradleProperty("fakesOffline").getOrElse("false"))
         // Combine with -Pfakes=true for a fake TV, Living Room TV, connected from the start: casting Live TV and files.
         buildConfigField("boolean", "FAKE_CAST", providers.gradleProperty("fakesCast").getOrElse("false"))
+        // Combine with -Pfakes=true for the AI features: own, server, none, failing or noaccess (whose key the person's use).
+        buildConfigField("String", "FAKE_AI", "\"${providers.gradleProperty("fakesAi").getOrElse("").filter(Char::isLetter)}\"")
         // The Google Cast receiver: the production App ID unless -PcastAppId=ABCD1234
         // names another, such as a development receiver. -PcastAppId= (empty) builds without
         // casting: no Cast button, and the TV app takes no casts.

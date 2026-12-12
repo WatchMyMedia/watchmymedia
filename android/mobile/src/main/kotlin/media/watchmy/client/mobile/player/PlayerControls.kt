@@ -92,10 +92,12 @@ internal fun PlayerControls(
     portrait: Boolean = false,
     rotationLockWorks: Boolean = true,
     filled: Boolean = false,
+    /** The row of questions about this moment, under the title, where the person has them. */
+    questions: (@Composable (Modifier) -> Unit)? = null,
 ) {
     var scrubbing by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().height(120.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent))))
+        Box(Modifier.fillMaxWidth().height(if (questions != null) 168.dp else 120.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent))))
         Box(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().height(180.dp)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))),
@@ -116,6 +118,7 @@ internal fun PlayerControls(
                 },
                 modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = if (portrait) 12.dp else if (LocalConfiguration.current.smallestScreenWidthDp >= 600) 64.dp else 56.dp),
             )
+            questions?.invoke(Modifier.align(Alignment.TopStart).padding(start = 16.dp, end = 16.dp, top = 64.dp))
             if (state.growing != null) GrowingRecording(progress, actions.onSeekTo, Modifier.align(Alignment.TopEnd).padding(top = 68.dp, end = 16.dp))
             if (!portrait) BottomBar(state, actions)
         }

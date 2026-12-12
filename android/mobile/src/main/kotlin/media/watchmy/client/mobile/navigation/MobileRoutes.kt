@@ -37,6 +37,7 @@ object MobileRoutes {
     @Serializable data object SettingsLanguages
     @Serializable data object SettingsDownloads
     @Serializable data object SettingsNotifications
+    @Serializable data object SettingsAi
     @Serializable data object SettingsAccount
     @Serializable data object SettingsAbout
     /** Account & devices' Servers page: the servers this device is signed in to. */
@@ -47,6 +48,10 @@ object MobileRoutes {
     @Serializable data object ChangePassword
     /** The same, as a centred surface over Settings on a tablet. */
     @Serializable data object ChangePasswordDialog
+    /** Add your key (and Replace key), from Settings › AI: a full-screen task on a phone. */
+    @Serializable data object AiAddKey
+    /** The same, as a centred surface over Settings on a tablet. */
+    @Serializable data object AiAddKeyDialog
     /** Your requests, from Settings. */
     @Serializable data object MyRequests
     /** The admins' Inbox, from Settings. */

@@ -38,6 +38,8 @@ import media.watchmy.client.core.api.models.DeleteHistoryOutputBody
 import media.watchmy.client.core.api.models.ErrorModel
 import media.watchmy.client.core.api.models.GroupOutputBody
 import media.watchmy.client.core.api.models.LiveActivity
+import media.watchmy.client.core.api.models.PlayExplained
+import media.watchmy.client.core.api.models.PlayLog
 import media.watchmy.client.core.api.models.StopPlayInputBody
 
 import kotlinx.serialization.SerialName
@@ -135,6 +137,79 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
         return RequestConfig(
             method = RequestMethod.DELETE,
             path = "/api/history",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/history/plays/{id}/explain
+     * Explain a play from its log lines (admin)
+     * Sends the play&#39;s record, the file&#39;s format, what the device said it can play and the play&#39;s log lines to a model, on the acting admin&#39;s own key if they have one, else the server&#39;s; addresses become at home or away, tokens and query strings are dropped, paths are cut to file names and the person&#39;s name is left out. The answer is kept with the play, so it is made once: asking again returns the one kept. A call that fails is a failure in the reply, not an error. 403 ai-unavailable while the acting admin has no Why a play stuttered; 404 for no such play; 409 for a play with no log lines. From API level 44.
+     * @param id The play, as HistoryRow.id.
+     * @return PlayExplained
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun explainPlay(id: kotlin.Long) : PlayExplained = withContext(Dispatchers.IO) {
+        val localVarResponse = explainPlayWithHttpInfo(id = id)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PlayExplained
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/history/plays/{id}/explain
+     * Explain a play from its log lines (admin)
+     * Sends the play&#39;s record, the file&#39;s format, what the device said it can play and the play&#39;s log lines to a model, on the acting admin&#39;s own key if they have one, else the server&#39;s; addresses become at home or away, tokens and query strings are dropped, paths are cut to file names and the person&#39;s name is left out. The answer is kept with the play, so it is made once: asking again returns the one kept. A call that fails is a failure in the reply, not an error. 403 ai-unavailable while the acting admin has no Why a play stuttered; 404 for no such play; 409 for a play with no log lines. From API level 44.
+     * @param id The play, as HistoryRow.id.
+     * @return ApiResponse<PlayExplained?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun explainPlayWithHttpInfo(id: kotlin.Long) : ApiResponse<PlayExplained?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = explainPlayRequestConfig(id = id)
+
+        return@withContext request<Unit, PlayExplained>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation explainPlay
+     *
+     * @param id The play, as HistoryRow.id.
+     * @return RequestConfig
+     */
+    fun explainPlayRequestConfig(id: kotlin.Long) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/history/plays/{id}/explain".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -597,6 +672,87 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/api/history/{groupId}".replace("{"+"groupId"+"}", encodeURIComponent(groupId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/history/plays/{id}/log
+     * A play&#39;s own log lines (admin)
+     * The lines the server wrote while serving the play and the end of its converter&#39;s output, kept as long as Activity keeps the play, with the explanation when one was made. Uses no AI. 404 for no such play. A play from before the server kept lines has none. From API level 44.
+     * @param id The play, as HistoryRow.id.
+     * @param all Every line kept, for Show all and for saving them as a file. (optional)
+     * @return PlayLog
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getPlayLog(id: kotlin.Long, all: kotlin.Boolean? = null) : PlayLog = withContext(Dispatchers.IO) {
+        val localVarResponse = getPlayLogWithHttpInfo(id = id, all = all)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PlayLog
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/history/plays/{id}/log
+     * A play&#39;s own log lines (admin)
+     * The lines the server wrote while serving the play and the end of its converter&#39;s output, kept as long as Activity keeps the play, with the explanation when one was made. Uses no AI. 404 for no such play. A play from before the server kept lines has none. From API level 44.
+     * @param id The play, as HistoryRow.id.
+     * @param all Every line kept, for Show all and for saving them as a file. (optional)
+     * @return ApiResponse<PlayLog?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getPlayLogWithHttpInfo(id: kotlin.Long, all: kotlin.Boolean?) : ApiResponse<PlayLog?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getPlayLogRequestConfig(id = id, all = all)
+
+        return@withContext request<Unit, PlayLog>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getPlayLog
+     *
+     * @param id The play, as HistoryRow.id.
+     * @param all Every line kept, for Show all and for saving them as a file. (optional)
+     * @return RequestConfig
+     */
+    fun getPlayLogRequestConfig(id: kotlin.Long, all: kotlin.Boolean?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (all != null) {
+                    put("all", listOf(all.toString()))
+                }
+            }
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/history/plays/{id}/log".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

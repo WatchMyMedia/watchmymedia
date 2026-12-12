@@ -95,11 +95,17 @@ data class ScreenRow(
      * send "Recently added · Movies". [category] reads it.
      */
     val typeFirst: Boolean = false,
+    /**
+     * The person's Tonight row ([AI_API_LEVEL]): its picks are [items], each
+     * with its reason; with [TonightState.Offer] it has no cards and offers
+     * to turn Tonight on, which only the phone and tablet draw.
+     */
+    val tonight: Tonight? = null,
 ) {
-    /** It has something to draw. A Live TV row is the app's to fill, so it always has. */
+    /** It has something to draw. A Live TV row is the app's to fill, so it always has; so has Tonight's offer. */
     val hasContent: Boolean
         get() = when (style) {
-            RowStyle.Poster, RowStyle.Wide -> items.isNotEmpty()
+            RowStyle.Poster, RowStyle.Wide -> items.isNotEmpty() || tonight?.state == TonightState.Offer
             RowStyle.Episode -> episodes.isNotEmpty()
             RowStyle.Continue -> continueItems.isNotEmpty()
             RowStyle.Live -> true
@@ -152,10 +158,12 @@ val HomeData.arranged: Boolean get() = rows != null
 
 /**
  * The rows this app draws, in order: the Live TV row only where there are
- * channels to put in it ([live]). The tablet's Continue beside the hero and
- * the TV's first focus go by the first of these.
+ * channels to put in it ([live]), and Tonight's offer only where it is
+ * drawn as a row ([offers]: the TV asks in Settings instead). The tablet's
+ * Continue beside the hero and the TV's first focus go by the first of these.
  */
-fun List<ScreenRow>.drawn(live: Boolean): List<ScreenRow> = filter { it.hasContent && (it.style != RowStyle.Live || live) }
+fun List<ScreenRow>.drawn(live: Boolean, offers: Boolean = true): List<ScreenRow> =
+    filter { it.hasContent && (it.style != RowStyle.Live || live) && (offers || it.tonight?.state != TonightState.Offer) }
 
 /** Every episode card Home holds: Recently aired's, and arranged rows' (the hero names its episode from them). */
 val HomeData.episodeCards: List<EpisodeCard> get() = recentlyAired + rows.orEmpty().flatMap { it.episodes }

@@ -20,6 +20,9 @@ enum class SettingsGroup(val title: String) {
 
     /** The shows the person follows and this device's switch, from [FOLLOWS_API_LEVEL]. */
     Notifications("Notifications"),
+
+    /** The person's AI features: whose key, their own, their switches, from [AI_API_LEVEL] while AI is on for them. */
+    Ai("AI"),
     Account("Account & devices"),
     Requests("Your requests"),
     About("About"),
