@@ -26,6 +26,8 @@ struct WatchMyMediaTVApp: App {
     /// draw it. Focus sliding along the tab bar chooses each tab it passes,
     /// so another tab stops it only once it has stayed chosen two seconds.
     @State private var live: LiveWatch
+    /// What the person has of the AI features, which every entry point reads.
+    @State private var ai: AIStore
 
     init() {
         // Launch to Home's first content. tvOS has no MetricKit, so start() does nothing here.
@@ -41,6 +43,7 @@ struct WatchMyMediaTVApp: App {
         _recordings = State(initialValue: LiveRecordingsStore(repository: services.liveTV))
         _follows = State(initialValue: FollowsStore(repository: services.follows))
         _watchlists = State(initialValue: WatchlistStore(repository: services.watchlists, confirms: false))
+        _ai = State(initialValue: AIStore(repository: services.ai))
         // On the fakes Last channel lasts the launch, so each UI test starts with none.
         let arguments = ProcessInfo.processInfo.arguments
         _live = State(initialValue: LiveWatch(services: services, navigator: navigator, keepsPlayingInGuide: true, awayDelay: .seconds(2),
@@ -81,6 +84,7 @@ struct WatchMyMediaTVApp: App {
                 .environment(live)
                 .environment(follows)
                 .environment(watchlists)
+                .environment(ai)
                 .environment(\.imageLoader, services.images)
                 .preferredColorScheme(.dark)
                 .tint(Palette.gold)
@@ -96,6 +100,7 @@ struct WatchMyMediaTVApp: App {
                 // The person's other devices change favourites and reminders too.
                 .task { await extras.follow() }
                 .task { await recordings.follow() }
+                .task { await ai.listen() }
                 .task { await follows.listen() }
                 .task { await watchlists.listen() }
                 // tvOS notifications carry only badges: a reminder is a banner while the app is open.

@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import WMMFeatures
 import WMMModel
+import WMMFakes
 
 /// The Apple TV player's model on a spy and a manual clock, started.
 @MainActor
@@ -265,6 +266,106 @@ private struct TVHarness {
     /// Lets the model's event task run.
     private func settle() async {
         for _ in 0..<30 { await Task.yield() }
+    }
+
+    // MARK: Questions about the moment
+
+    @Test func upShowsTheQuestionsOnlyWithNothingOfTheSystemsUp() {
+        let h = TVHarness()
+        #expect(h.model.asksAboutScenes)
+        #expect(h.model.upShowsQuestions)
+        h.model.transportBarChanged(visible: true)
+        #expect(!h.model.upShowsQuestions, "Up is the transport bar's then")
+        h.model.transportBarChanged(visible: false)
+        h.spy.state.askStillWatching = true
+        #expect(!h.model.upShowsQuestions, "a prompt has the remote")
+    }
+
+    @Test func recordingsAndOtherServersHaveNoQuestions() {
+        let recording = TVPlayerModel(controller: SpyPlaybackController(), request: PlayRequest(fileID: 1, title: "News", recordingID: "rec-4"), onExit: {})
+        #expect(!recording.asksAboutScenes)
+        let elsewhere = TVPlayerModel(controller: SpyPlaybackController(), request: PlayRequest(fileID: 1, title: "Film", serverID: "cabin"), onExit: {})
+        #expect(!elsewhere.asksAboutScenes)
+    }
+
+    @Test func theQuestionsTakeTheRemoteAndThePictureGoesOnUntilOneIsAsked() {
+        let h = TVHarness()
+        h.spy.state.skip = SkipPrompt(segment: intro, label: "Skip Intro")
+        h.model.showQuestions()
+        #expect(h.model.showsQuestions)
+        #expect(!h.model.videoTakesInput)
+        #expect(h.model.contextualActions.isEmpty)
+        #expect(!h.spy.calls.contains("pause"))
+        // Menu puts them away; nothing was paused, so nothing plays.
+        h.model.back()
+        #expect(!h.model.questionsUp)
+        #expect(h.model.videoTakesInput)
+        #expect(!h.spy.calls.contains("play"))
+        #expect(h.exits.count == 0, "Menu on the questions doesn't leave the player")
+    }
+
+    @Test func askingPausesAndResumePlaysOn() {
+        let h = TVHarness()
+        h.spy.state.positionMs = 1_420_000
+        h.spy.state.subtitles = [SubtitleOption(id: "en", label: "English", language: "en")]
+        h.spy.state.selectedSubtitle = "en"
+        h.model.showQuestions()
+        let ask = h.model.sceneAsk(.who)
+        #expect(ask == SceneAsk(fileID: 9101, question: .who, positionMs: 1_420_000, subtitleLanguage: "en"))
+        h.model.pauseForQuestion()
+        #expect(h.spy.calls.last == "pause")
+        // Play/Pause on the answer is its Resume.
+        h.model.playPause()
+        #expect(h.spy.calls.last == "play")
+        #expect(!h.model.questionsUp)
+    }
+
+    @Test func menuOnAnAnswerClosesItAndThePictureStaysPausedUnderTheQuestions() async {
+        let h = TVHarness()
+        let scene = SceneQuestionsModel(repository: FakeAIRepository(setup: .own))
+        h.model.showQuestions()
+        let ask = h.model.sceneAsk(.happened)
+        h.model.pauseForQuestion()
+        await scene.ask(ask)
+        #expect(scene.shown != nil)
+
+        h.model.back(questions: scene)
+        #expect(scene.shown == nil, "Menu closes the answer")
+        #expect(h.model.showsQuestions, "the questions are back")
+        #expect(scene.lastQuestion == .happened, "with focus on the one asked")
+        #expect(h.spy.calls.last == "pause", "and the picture stays paused")
+        #expect(h.exits.count == 0)
+
+        // Play/Pause over them is still Resume.
+        h.model.playPause()
+        #expect(h.spy.calls.last == "play")
+        #expect(!h.model.questionsUp)
+    }
+
+    @Test func menuOnTheQuestionsAfterAnAnswerLeavesThePicturePaused() async {
+        let h = TVHarness()
+        let scene = SceneQuestionsModel(repository: FakeAIRepository(setup: .own))
+        h.model.showQuestions()
+        let ask = h.model.sceneAsk(.who)
+        h.model.pauseForQuestion()
+        await scene.ask(ask)
+        h.model.back(questions: scene)
+        h.model.back(questions: scene)
+        #expect(!h.model.questionsUp, "the second Menu puts the questions away")
+        #expect(!h.spy.calls.contains("play"), "the picture stays paused, as on the other TVs")
+        #expect(h.exits.count == 0)
+        // Play/Pause plays on from there.
+        h.model.playPause()
+        #expect(h.spy.calls.last == "play")
+    }
+
+    @Test func theNextEpisodeCardWaitsForTheQuestions() {
+        let h = TVHarness()
+        h.model.showQuestions()
+        h.spy.state.upNext = UpNextPrompt(next: next, countdownMs: 7_000)
+        #expect(h.model.overlay == nil)
+        h.model.hideQuestions()
+        #expect(h.model.overlay == .upNext(UpNextPrompt(next: next, countdownMs: 7_000)))
     }
 }
 

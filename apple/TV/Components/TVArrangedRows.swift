@@ -80,9 +80,13 @@ struct TVArrangedRow: View {
 
     var body: some View {
         let heading = row.heading
-        let detail = row.subtitle ?? heading.detail
+        // Tonight's: "for Friday evening · from what you could watch and what you finished".
+        let detail = row.tonight.map { AIWords.tvTonightNote($0, now: .now) } ?? row.subtitle ?? heading.detail
         let cards = TVRowCards(actions: actions, library: services.library, home: home)
         switch row.style {
+        case .offer:
+            // Tonight's offer: turned on in Settings on Apple TV, so not drawn here.
+            EmptyView()
         case .live:
             TVLiveHomeRow(place: place, focusedChannel: focusedChannel, restart: restart)
         case .continue:
@@ -101,7 +105,7 @@ struct TVArrangedRow: View {
                      cardsTop: row.style == .poster ? 32 : 28) { card in
                 switch card {
                 case .item(let item):
-                    if row.style == .poster { cards.posterCard(item) } else { cards.wideCard(item, line: row.wideCardLine(item), date: row.wideCardDate(item)) }
+                    if row.style == .poster { cards.posterCard(item) } else { cards.wideCard(item, line: row.isTonight ? nil : row.wideCardLine(item), date: row.wideCardDate(item)) }
                 case .episode(let episode):
                     cards.episodeCard(episode)
                 case .seeAll:

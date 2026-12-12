@@ -16,8 +16,8 @@ struct HomeScreen: View {
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
-        HomeView(model: HomeModel(library: services.library, auth: services.auth, navigator: navigator, rows: services.rows, servers: services.servers,
-                                  oneCard: OneCardContext(services: services, choices: CopyChoices()), undoesRemoval: true))
+        HomeView(model: HomeModel(library: services.library, auth: services.auth, navigator: navigator, rows: services.rows, servers: services.servers, ai: services.ai,
+                                  requests: services.requests, oneCard: OneCardContext(services: services, choices: CopyChoices()), undoesRemoval: true))
     }
 }
 
@@ -27,12 +27,14 @@ private struct HomeView: View {
     @Environment(Navigator.self) private var navigator
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.imageLoader) private var imageLoader
+    @Environment(AIStore.self) private var ai
 
     @State private var width: CGFloat = 0
     @State private var showAllContinue = false
     @State private var setupPage: URL?
     @State private var editingRows = rowEditorLaunch
-    /// The iPad's screen on view, by index: 0 the hero's, then one per row after the first, then the end screen.
+    /// The iPad's screen on view, by index: 0 the hero's, then one per row after the first
+    /// (and Tonight's titles worth asking for after Tonight's), then the end screen.
     @State private var page: Int?
     /// Each row's leading card, by row id, for the panel above it.
     @State private var leadingCards: [String: String] = [:]
@@ -101,6 +103,13 @@ private struct HomeView: View {
             if phase == .active && model.state.value?.isEmpty == true { Task { await model.refresh() } }
         }
         .sheet(isPresented: $editingRows) { RowEditorSheet(screen: .home, screenName: "Home") }
+        // Request, from Tonight's titles worth asking for.
+        .sheet(item: RequestSheet.presenting($model.requestSheet, centred: wide)) { sheet in
+            RequestSheet(model: sheet, centred: wide) {
+                model.requestSheetClosed(sheet)
+                model.requestSheet = nil
+            }
+        }
     }
 
     private var content: some View {
@@ -180,26 +189,75 @@ private struct HomeView: View {
 
     // MARK: The iPad's screens
 
+    /// One of the iPad's screens.
+    private enum PadScreen {
+        /// The hero and the first row, or the first row's own screen without a hero.
+        case start
+        /// A further row's screen, by its place among the rows.
+        case row(Int)
+        /// Tonight's titles worth asking for, after Tonight's screen: the
+        /// row's screen has no room for them under its panel.
+        case worthAsking(Int)
+        case end
+    }
+
+    /// A screen with the key the ForEach knows it by.
+    private struct KeyedScreen {
+        let screen: PadScreen
+        let key: String
+    }
+
+    /// The screens in order, each after the row it follows.
+    private func padScreens(_ rows: [ScreenRow]) -> [KeyedScreen] {
+        var screens = [KeyedScreen(screen: .start, key: "start")]
+        for index in rows.indices {
+            if index > 0 { screens.append(KeyedScreen(screen: .row(index), key: "row-\(rows[index].id)")) }
+            if !model.worthAsking(rows[index]).isEmpty {
+                screens.append(KeyedScreen(screen: .worthAsking(index), key: "worth-\(rows[index].id)"))
+            }
+        }
+        return screens + [KeyedScreen(screen: .end, key: "end")]
+    }
+
+    /// What the line at a screen's foot names, and the screen it pages to.
+    private func nextScreen(after page: Int, _ screens: [KeyedScreen], rows: [ScreenRow]) -> (name: String, page: Int) {
+        let name = switch screens.indices.contains(page + 1) ? screens[page + 1].screen : .end {
+        case .row(let index): rows[index].screenName
+        case .worthAsking: AIWords.worthAskingTitle
+        case .start, .end: HomeEndScreen.name
+        }
+        return (name, page + 1)
+    }
+
     /// The paging screens: the hero and the first row, a screen per further row, the end screen.
     private func screens(_ home: HomeData) -> some View {
-        let rows = home.drawnRows(liveTV: liveAvailable)
-        let endPage = max(rows.count, 1)
+        let rows = home.drawnRows(liveTV: liveAvailable, offers: !model.tonightAnswered)
+        let pads = padScreens(rows)
+        let endPage = pads.count - 1
         return ScrollView(.vertical) {
             VStack(spacing: 0) {
-                // Without a hero (nothing added lately), the first row has a screen of its own like the others.
-                if home.hero == nil, let first = rows.first {
-                    rowScreen(first, index: 0, rows: rows)
-                        .id(0)
-                } else {
-                    startScreen(home, rows: rows)
-                        .id(0)
+                // By the row's id, as the screens were before: a row coming or going keeps the others'.
+                ForEach(Array(pads.enumerated()), id: \.element.key) { page, screen in
+                    let next = nextScreen(after: page, pads, rows: rows)
+                    Group {
+                        switch screen.screen {
+                        case .start:
+                            // Without a hero (nothing added lately), the first row has a screen of its own like the others.
+                            if home.hero == nil, let first = rows.first {
+                                rowScreen(first, index: 0, rows: rows, next: next)
+                            } else {
+                                startScreen(home, rows: rows, next: next)
+                            }
+                        case .row(let index):
+                            rowScreen(rows[index], index: index, rows: rows, next: next)
+                        case .worthAsking(let index):
+                            worthAskingScreen(rows[index], next: next)
+                        case .end:
+                            endScreen(home, rows: rows)
+                        }
+                    }
+                    .id(page)
                 }
-                ForEach(Array(rows.enumerated().dropFirst()), id: \.element.id) { index, row in
-                    rowScreen(row, index: index, rows: rows)
-                        .id(index)
-                }
-                endScreen(home, rows: rows)
-                    .id(endPage)
             }
             .scrollTargetLayout()
             .opacity(screensFaded ? 0 : 1)
@@ -222,7 +280,7 @@ private struct HomeView: View {
     /// Screen 1: the hero beside the first row's panel at the hero's height
     /// (Pad2HomeStart), or, when the first row is not Continue watching or
     /// the width is portrait's, the hero over the first row (Pad2HomeStartPortrait).
-    private func startScreen(_ home: HomeData, rows: [ScreenRow]) -> some View {
+    private func startScreen(_ home: HomeData, rows: [ScreenRow], next: (name: String, page: Int)) -> some View {
         let beside = sideBySide ? home.continueBesideHero(liveTV: liveAvailable) : nil
         return VStack(alignment: .leading, spacing: 16) {
             if let hero = home.hero, let beside {
@@ -245,13 +303,13 @@ private struct HomeView: View {
                     arrangedRow(first, index: 0, rows: rows)
                 }
             }
-            nextRowLine(rows.count > 1 ? rows[1].screenName : HomeEndScreen.name, to: 1)
+            nextRowLine(next.name, to: next.page)
         }
         .screen()
     }
 
     /// A row's screen: the leading card's picture and panel above the row (Pad2HomeRow, Pad2HomeRowPortrait).
-    private func rowScreen(_ row: ScreenRow, index: Int, rows: [ScreenRow]) -> some View {
+    private func rowScreen(_ row: ScreenRow, index: Int, rows: [ScreenRow], next: (name: String, page: Int)) -> some View {
         let key = leadingCards[row.id]
         let panel = panel(for: row, card: key)
         return VStack(alignment: .leading, spacing: 16) {
@@ -265,7 +323,7 @@ private struct HomeView: View {
                 Spacer(minLength: 0)
             }
             arrangedRow(row, index: index, rows: rows)
-            nextRowLine(rows.indices.contains(index + 1) ? rows[index + 1].screenName : HomeEndScreen.name, to: index + 1)
+            nextRowLine(next.name, to: next.page)
         }
         .screen()
         // The cards either side are fetched ahead, so a swipe does not flash the placeholder.
@@ -274,6 +332,22 @@ private struct HomeView: View {
                 await Artwork.prefetch(neighbour.pictureURL ?? url(neighbour.picturePath, .w1280), maxPixel: 1600, loader: imageLoader)
             }
         }
+    }
+
+    /// Tonight's titles worth asking for, a screen of their own after Tonight's.
+    private func worthAskingScreen(_ row: ScreenRow, next: (name: String, page: Int)) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let actions = rowActions.worthAsking {
+                TonightWorthAsking(asks: model.worthAsking(row), actions: actions)
+                    .padding(.horizontal, margin)
+                    .padding(.top, 24)
+            }
+            Spacer(minLength: 0)
+            nextRowLine(next.name, to: next.page)
+        }
+        .screen()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("homeWorthAsking")
     }
 
     /// The last screen: Edit rows, Back to the top and the totals.
@@ -312,8 +386,11 @@ private struct HomeView: View {
     }
 
     private func arrangedRow(_ row: ScreenRow, index: Int, rows: [ScreenRow]) -> some View {
-        ArrangedRow(
-            row: row, actions: rowActions, counter: rowCounter(index: index, of: rows.count),
+        // Tonight's titles worth asking for have a screen of their own here.
+        var actions = rowActions
+        actions.worthAsking = nil
+        return ArrangedRow(
+            row: row, actions: actions, counter: rowCounter(index: index, of: rows.count),
             leading: Binding(get: { leadingCards[row.id] }, set: { leadingCards[row.id] = $0 })
         )
         // Its own height: a horizontal scroll view would take all the screen left over the panel.
@@ -455,7 +532,7 @@ private struct HomeView: View {
     /// From API level 22 on iPhone: the hero, the rows in the person's order,
     /// Edit Home, and the totals. (The iPad draws them as screens, above.)
     private func arrangedRows(_ home: HomeData) -> some View {
-        let drawn = home.drawnRows(liveTV: liveAvailable)
+        let drawn = home.drawnRows(liveTV: liveAvailable, offers: !model.tonightAnswered)
         // A VStack: rows a LazyVStack makes ahead of the scroll lose their cards (iOS 27).
         return VStack(alignment: .leading, spacing: 22) {
             if let hero = home.hero {
@@ -510,7 +587,11 @@ private struct HomeView: View {
                     let server = failed.server
                     return (failed.line, { Task { @MainActor in await model.retry(server) } })
                 })
-            }
+            },
+            tonight: TonightOfferActions(answer: { on in Task { await model.answerTonight(on) } },
+                                         answering: model.tonightAnswering, error: model.tonightError, status: ai.status),
+            worthAsking: TonightAskActions(asks: { model.worthAsking($0) }, canRequest: { model.canRequest($0) },
+                                           request: { model.openRequest($0) })
         )
     }
 

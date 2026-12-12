@@ -34,6 +34,7 @@ struct SystemPlayer<Overlay: View, Action: Equatable>: UIViewControllerRepresent
         controller.customInfoViewControllers = behavior.infoTabs()
         context.coordinator.shownTabs = behavior.infoTabsKey
         context.coordinator.listen(for: behavior.presses.keys, on: controller)
+        context.coordinator.listenForUp(on: controller)
         context.coordinator.show(overlay, in: controller)
         context.coordinator.show(contextualActions, transportBarActions, in: controller)
         behavior.pictureInPicture?.possible(controller.allowsPictureInPicturePlayback && AVPictureInPictureController.isPictureInPictureSupported())
@@ -55,8 +56,11 @@ struct SystemPlayer<Overlay: View, Action: Equatable>: UIViewControllerRepresent
     }
 
     @MainActor
-    final class Coordinator: NSObject, @MainActor AVPlayerViewControllerDelegate {
+    final class Coordinator: NSObject, @MainActor AVPlayerViewControllerDelegate, @MainActor UIGestureRecognizerDelegate {
         var behavior: SystemPlayerBehavior<Action>
+        /// Up's click and the touch surface's swipe up, while the behaviour takes them.
+        private var upRecognizers: [UIGestureRecognizer] = []
+        private weak var controller: AVPlayerViewController?
         private var shown: [Action] = []
         private var shownInBar: [Action] = []
         private var overlayHost: UIViewController?
@@ -76,6 +80,53 @@ struct SystemPlayer<Overlay: View, Action: Equatable>: UIViewControllerRepresent
                 recognizer.allowedPressTypes = [NSNumber(value: type.rawValue)]
                 controller.view.addGestureRecognizer(recognizer)
             }
+        }
+
+        /// Up while watching: a click on the top of the clickpad and a swipe
+        /// up on its touch surface. AVKit does nothing with either while its
+        /// transport bar and info panel are away, so they are the behaviour's
+        /// then, and only then (``SystemPlayerBehavior/up``): with the bar or
+        /// the panel up, Up moves focus among the system's own controls.
+        func listenForUp(on controller: AVPlayerViewController) {
+            self.controller = controller
+            let click = UITapGestureRecognizer(target: self, action: #selector(upPressed))
+            click.allowedPressTypes = [NSNumber(value: UIPress.PressType.upArrow.rawValue)]
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(upPressed))
+            swipe.direction = .up
+            swipe.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+            for recognizer in [click, swipe] {
+                recognizer.delegate = self
+                controller.view.addGestureRecognizer(recognizer)
+            }
+            upRecognizers = [click, swipe]
+        }
+
+        @objc private func upPressed() {
+            behavior.up?.act()
+        }
+
+        /// The behaviour takes Up now: it says so, and focus isn't in one of the info panel's tabs.
+        private var takesUp: Bool {
+            guard let up = behavior.up, up.takes() else { return false }
+            guard let controller, let focused = controller.view.window?.windowScene?.focusSystem?.focusedItem as? UIView else { return true }
+            return !(controller.customInfoViewControllers.contains { focused.isDescendant(of: $0.view) })
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
+            !upRecognizers.contains(gestureRecognizer) || takesUp
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            !upRecognizers.contains(gestureRecognizer) || takesUp
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            !upRecognizers.contains(gestureRecognizer) || takesUp
+        }
+
+        /// AVKit's own recognisers go on as they would.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            upRecognizers.contains(gestureRecognizer)
         }
 
         @objc private func pressed(_ recognizer: UITapGestureRecognizer) {
@@ -167,6 +218,14 @@ struct SystemPlayerBehavior<Action> {
     /// Remote keys the system's controls leave alone, and what each does
     /// (Live TV's Page Up, Page Down and 123). Read when the controller is made.
     var presses: [UIPress.PressType: @MainActor () -> Void] = [:]
+    /// Up while watching, with the system's controls away; nil leaves Up to the system.
+    var up: Up?
+
+    /// What Up does while watching, and whether it takes it now (asked as each press comes).
+    struct Up {
+        var takes: @MainActor () -> Bool
+        var act: @MainActor () -> Void
+    }
 }
 
 extension SystemPlayerBehavior where Action == TVPlayerAction {
@@ -180,7 +239,9 @@ extension SystemPlayerBehavior where Action == TVPlayerAction {
     /// film. Live TV keeps its own.
     /// `episodesTab`, for an episode, makes the Episodes tab, which comes before the others.
     /// `serverName` is the server in use, which the Quality tab names.
-    @MainActor static func film(_ model: TVPlayerModel, serverName: String?, episodesTab: (@MainActor () -> UIViewController)? = nil) -> Self {
+    /// `up`, when the person has questions while watching, shows them (``TVPlayerModel/upShowsQuestions``).
+    @MainActor static func film(_ model: TVPlayerModel, serverName: String?, episodesTab: (@MainActor () -> UIViewController)? = nil,
+                                up: Up? = nil) -> Self {
         Self(
             infoTabs: { (episodesTab.map { [$0()] } ?? []) + TVPlayerTab.allCases.map { OptionsTabController(model: model, tab: $0, serverName: serverName) } },
             uiAction: { action in
@@ -198,7 +259,8 @@ extension SystemPlayerBehavior where Action == TVPlayerAction {
                 if target.isNumeric { model.userSeeked(toPlayerMs: Int((target.seconds * 1000).rounded())) }
                 return target
             },
-            infoTabsKey: episodesTab != nil
+            infoTabsKey: episodesTab != nil,
+            up: up
         )
     }
 }

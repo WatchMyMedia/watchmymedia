@@ -115,7 +115,10 @@ extension RowPanel {
     public init(row: ScreenRow, item: BrowseItem, position: Int, today: Date = .now) {
         let category = row.category
         let kicker: String
-        if row.isList {
+        if row.isTonight {
+            // Tonight's picks: who picked them, and the reason in place of the overview.
+            kicker = AIWords.tonightEyebrow
+        } else if row.isList {
             kicker = "#\(position + 1) on the list"
         } else if row.isRecentlyReleased, let released = formatDate(item.releaseDate) {
             kicker = "Released \(released)"
@@ -160,7 +163,8 @@ extension RowPanel {
         self.init(
             kicker: kicker, title: item.title, facts: facts,
             tags: item.kind == .unmatched ? [] : [item.quality, item.hdr ? "HDR" : nil].compactMap { $0 },
-            score: Score(item.rating, reviews: [item.leadRating].compactMap { $0 }), lead: item.leadRating, overview: item.overview,
+            score: Score(item.rating, reviews: [item.leadRating].compactMap { $0 }), lead: item.leadRating,
+            overview: row.isTonight ? (item.reason ?? item.overview) : item.overview,
             picturePath: item.backdropPath, seed: item.title, opens: opens, buttons: buttons
         )
         server = item.server
@@ -238,7 +242,7 @@ extension RowPanel {
         case .continue:
             guard let item = row.continueItems.first(where: { $0.cardKey == key }) ?? row.continueItems.first else { return nil }
             return RowPanel(row: row, continuing: item)
-        case .live:
+        case .live, .offer:
             return nil
         }
     }
@@ -254,7 +258,7 @@ extension RowPanel {
         case .poster, .wide: keys = row.items.map(\.cardID)
         case .episode: keys = row.episodes.map(\.cardKey)
         case .continue: keys = row.continueItems.map(\.cardKey)
-        case .live: return []
+        case .live, .offer: return []
         }
         let index = keys.firstIndex { $0 == key } ?? 0
         return [index - 1, index + 1].filter { keys.indices.contains($0) }.compactMap { panel(for: row, card: keys[$0], today: today) }
@@ -291,6 +295,7 @@ extension ScreenRow {
         case .episode: first = episodes.first?.cardKey
         case .continue: first = continueItems.first?.cardKey
         case .live: return false
+        case .offer: return true
         }
         return key == nil || key == first
     }
@@ -302,6 +307,7 @@ extension ScreenRow {
         case .episode: episodes.count > 1
         case .continue: continueItems.count > 1
         case .live: true
+        case .offer: false
         }
     }
 }

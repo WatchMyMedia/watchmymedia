@@ -29,8 +29,11 @@ extension Components.Schemas.ScreenRow {
             continueItems: (_continue ?? []).compactMap(\.model),
             seeAll: seeAll?.model,
             source: source?.model,
-            listID: Mapping.positive(listId)
+            listID: Mapping.positive(listId),
+            tonight: tonight?.domain
         )
+        // The offer is Tonight's alone: an offer row without its state is nothing to draw.
+        if style == .offer, row.tonight?.state != .offer { return nil }
         return row
     }
 }

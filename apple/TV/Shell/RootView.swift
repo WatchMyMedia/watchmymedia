@@ -104,6 +104,7 @@ struct RootView: View {
     @Environment(FollowsStore.self) private var follows
     @Environment(WatchlistStore.self) private var watchlists
     @Environment(ServersModel.self) private var servers
+    @Environment(AIStore.self) private var ai
     @State private var accountGeneration = 0
     @State private var flow = AppFlow()
 
@@ -187,8 +188,10 @@ struct RootView: View {
         .task(id: Refresh(account: account, active: scenePhase == .active)) {
             guard scenePhase == .active else { return }
             await services.servers.refreshCurrent()
-            let services = services, extras = extras, follows = follows, watchlists = watchlists
+            let services = services, extras = extras, follows = follows, watchlists = watchlists, ai = ai
             await together(
+                // Which AI features the person has: every entry point waits on it.
+                { await ai.refresh() },
                 // The count of watchlists decides between the toggle and the picker.
                 { await watchlists.refresh() },
                 { await services.requests.refreshOptions() },

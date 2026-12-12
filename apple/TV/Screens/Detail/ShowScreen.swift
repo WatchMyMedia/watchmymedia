@@ -32,6 +32,7 @@ struct ShowScreen: View {
     var episode: Int?
     @Environment(AppServices.self) private var services
     @Environment(Navigator.self) private var navigator
+    @Environment(AIStore.self) private var ai
 
     var body: some View {
         ShowPageView(model: {
@@ -42,7 +43,9 @@ struct ShowScreen: View {
             )
             model.playback = services.playback
             return model
-        }())
+        }(),
+        // Recap is the server in use's: another server's page has none.
+        recap: RecapModel(repository: services.ai, store: services.scope == nil ? ai : nil, showID: id))
     }
 }
 
@@ -72,6 +75,9 @@ private enum ShowPanel: Hashable {
 
 private struct ShowPageView: View {
     @State var model: ShowPageModel
+    /// Read once when the page opens (reading costs no call); made only when Recap is pressed.
+    @State var recap: RecapModel
+    @Environment(AIStore.self) private var ai
     /// Focus went to the top once; after that, it stays where the person puts it.
     @State private var focusedTop = false
     /// A copy was chosen in the panel: focus goes back to Play, which now plays it.
@@ -104,6 +110,15 @@ private struct ShowPageView: View {
         // The panel runs the screen's height, over where the tab bar is.
         .toolbar(panel == nil ? .automatic : .hidden, for: .tabBar)
         .task { await model.run() }
+        // The recap as it stands (nothing is made), then its changes.
+        .task(id: ai.has(.recap)) { await recap.load() }
+        .task { await recap.listen() }
+        .fullScreenCover(isPresented: Binding(get: { recap.open }, set: { if !$0 { recap.close() } })) {
+            TVRecapView(model: recap, resumeTitle: recapResumeTitle) {
+                recap.close()
+                model.play()
+            }
+        }
         .messagePill($model.message)
         .fullScreenCover(item: $model.dialog) { dialog in
             EpisodeDialogView(dialog: dialog, busy: model.busy, doNotRecordAgain: $model.doNotRecordAgain) {
@@ -280,6 +295,12 @@ private struct ShowPageView: View {
         }
     }
 
+    /// "Resume S3 E7" under the recap, for the episode on top; nil when it doesn't play here.
+    private var recapResumeTitle: String? {
+        guard let episode = model.episode, model.canPlay(episode) else { return nil }
+        return AIWords.recapResume(resumes: episode.resumable, season: episode.season, episode: episode.number)
+    }
+
     // MARK: The episode on top
 
     private func onTop(_ episode: EpisodeDetail, show: ShowDetail) -> some View {
@@ -326,6 +347,10 @@ private struct ShowPageView: View {
             if episode.playable, let ends = WhenItEnds.line(watch: episode.watch, durationMs: nil), ends.left != nil {
                 EndsLine(ends: ends)
             }
+            // A while since they last watched: how long, over Resume and Recap.
+            if recap.offered, let line = AIWords.lastWatchedLine(recap.recap, now: .now) {
+                Text(line).font(.tv(.caption1)).foregroundStyle(Palette.textSecondary).accessibilityIdentifier("recap-last-watched")
+            }
             buttons(episode).padding(.top, 4)
         }
     }
@@ -353,6 +378,13 @@ private struct ShowPageView: View {
                         .focused($focus, equals: .chooser)
                         .accessibilityLabel("Plays \(chosen.label). Choose a version")
                         .accessibilityIdentifier("episode-copies")
+                }
+                // Recap beside Resume, once the person has finished an episode.
+                if recap.offered {
+                    Button { Task { await recap.press() } } label: { Text("\(Image(systemName: "sparkles")) \(AIWords.recapButton)") }
+                        .buttonStyle(TVButtonStyle())
+                        .accessibilityLabel(AIWords.recapButton)
+                        .accessibilityIdentifier("recap-button")
                 }
                 if actions.fromStart || (copies?.resumeMs != nil && !episode.resumable) {
                     Button { model.play(fromStart: true) } label: { Text("\(Image(symbol: .fromTheStart)) From the start") }

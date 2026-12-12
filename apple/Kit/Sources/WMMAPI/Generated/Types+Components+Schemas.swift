@@ -154,6 +154,379 @@ extension Components {
                 case until
             }
         }
+        /// - Remark: Generated from `#/components/schemas/AIKey`.
+        public struct AIKey: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AIKey/addedAt`.
+            public var addedAt: Foundation.Date
+            /// compatible: the address the server calls.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKey/address`.
+            public var address: Swift.String?
+            /// The model fills in forms.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKey/forms`.
+            public var forms: Swift.Bool
+            /// The key's last four characters, all of it that is ever shown again. Empty for an address that takes no key.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKey/last4`.
+            public var last4: Swift.String
+            /// When a call last used it. Absent until one has.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKey/lastUsedAt`.
+            public var lastUsedAt: Foundation.Date?
+            /// - Remark: Generated from `#/components/schemas/AIKey/model`.
+            public var model: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AIKey/modelName`.
+            public var modelName: Swift.String
+            /// The model reads pictures.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKey/pictures`.
+            public var pictures: Swift.Bool
+            /// anthropic, openai, google or compatible (the server's key only: another address, for a model an admin runs). A plain string.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKey/provider`.
+            public var provider: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AIKey/providerName`.
+            public var providerName: Swift.String
+            /// refused: why, as checkMyAIKey's problem: refused, no-credit or other.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKey/refusal`.
+            public var refusal: Swift.String?
+            /// refused: when.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKey/refusedAt`.
+            public var refusedAt: Foundation.Date?
+            /// refused: the provider refused it the last time it was used or checked, and the features that need it are off until it works; a person's own key is not replaced by the server's.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKey/state`.
+            @frozen public enum StatePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case working
+                case refused
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "working": self = .working
+                    case "refused": self = .refused
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .working: return "working"
+                    case .refused: return "refused"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.working, .refused]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// refused: the provider refused it the last time it was used or checked, and the features that need it are off until it works; a person's own key is not replaced by the server's.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKey/state`.
+            public var state: Components.Schemas.AIKey.StatePayload
+            /// Creates a new `AIKey`.
+            ///
+            /// - Parameters:
+            ///   - addedAt:
+            ///   - address: compatible: the address the server calls.
+            ///   - forms: The model fills in forms.
+            ///   - last4: The key's last four characters, all of it that is ever shown again. Empty for an address that takes no key.
+            ///   - lastUsedAt: When a call last used it. Absent until one has.
+            ///   - model:
+            ///   - modelName:
+            ///   - pictures: The model reads pictures.
+            ///   - provider: anthropic, openai, google or compatible (the server's key only: another address, for a model an admin runs). A plain string.
+            ///   - providerName:
+            ///   - refusal: refused: why, as checkMyAIKey's problem: refused, no-credit or other.
+            ///   - refusedAt: refused: when.
+            ///   - state: refused: the provider refused it the last time it was used or checked, and the features that need it are off until it works; a person's own key is not replaced by the server's.
+            public init(
+                addedAt: Foundation.Date,
+                address: Swift.String? = nil,
+                forms: Swift.Bool,
+                last4: Swift.String,
+                lastUsedAt: Foundation.Date? = nil,
+                model: Swift.String,
+                modelName: Swift.String,
+                pictures: Swift.Bool,
+                provider: Swift.String,
+                providerName: Swift.String,
+                refusal: Swift.String? = nil,
+                refusedAt: Foundation.Date? = nil,
+                state: Components.Schemas.AIKey.StatePayload
+            ) {
+                self.addedAt = addedAt
+                self.address = address
+                self.forms = forms
+                self.last4 = last4
+                self.lastUsedAt = lastUsedAt
+                self.model = model
+                self.modelName = modelName
+                self.pictures = pictures
+                self.provider = provider
+                self.providerName = providerName
+                self.refusal = refusal
+                self.refusedAt = refusedAt
+                self.state = state
+            }
+            public enum CodingKeys: String, CodingKey {
+                case addedAt
+                case address
+                case forms
+                case last4
+                case lastUsedAt
+                case model
+                case modelName
+                case pictures
+                case provider
+                case providerName
+                case refusal
+                case refusedAt
+                case state
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AIKeyBody`.
+        public struct AIKeyBody: Codable, Hashable, Sendable {
+            /// The key, whole. It is never returned.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKeyBody/key`.
+            public var key: Swift.String
+            /// Where the key is from.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKeyBody/provider`.
+            @frozen public enum ProviderPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case anthropic = "anthropic"
+                case openai = "openai"
+                case google = "google"
+            }
+            /// Where the key is from.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKeyBody/provider`.
+            public var provider: Components.Schemas.AIKeyBody.ProviderPayload
+            /// Creates a new `AIKeyBody`.
+            ///
+            /// - Parameters:
+            ///   - key: The key, whole. It is never returned.
+            ///   - provider: Where the key is from.
+            public init(
+                key: Swift.String,
+                provider: Components.Schemas.AIKeyBody.ProviderPayload
+            ) {
+                self.key = key
+                self.provider = provider
+            }
+            public enum CodingKeys: String, CodingKey {
+                case key
+                case provider
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AIKeyCheck`.
+        public struct AIKeyCheck: Codable, Hashable, Sendable {
+            /// Words for people about the problem. Never holds the key.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKeyCheck/detail`.
+            public var detail: Swift.String?
+            /// The models the key can use, the suggested one first. Empty when not ok.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKeyCheck/models`.
+            public var models: [Components.Schemas.AIModel]
+            /// The provider accepted the key, and models lists what it can use.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKeyCheck/ok`.
+            public var ok: Swift.Bool
+            /// When not ok: refused (the provider doesn't know the key: deleted there, or copied with a character missing), no-credit (accepted, but it won't answer until credit is added), unreachable (the server couldn't reach the provider, or nothing answered at the address) or other. A plain string.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKeyCheck/problem`.
+            public var problem: Swift.String?
+            /// anthropic, openai, google or compatible.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIKeyCheck/provider`.
+            public var provider: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AIKeyCheck/providerName`.
+            public var providerName: Swift.String
+            /// Creates a new `AIKeyCheck`.
+            ///
+            /// - Parameters:
+            ///   - detail: Words for people about the problem. Never holds the key.
+            ///   - models: The models the key can use, the suggested one first. Empty when not ok.
+            ///   - ok: The provider accepted the key, and models lists what it can use.
+            ///   - problem: When not ok: refused (the provider doesn't know the key: deleted there, or copied with a character missing), no-credit (accepted, but it won't answer until credit is added), unreachable (the server couldn't reach the provider, or nothing answered at the address) or other. A plain string.
+            ///   - provider: anthropic, openai, google or compatible.
+            ///   - providerName:
+            public init(
+                detail: Swift.String? = nil,
+                models: [Components.Schemas.AIModel],
+                ok: Swift.Bool,
+                problem: Swift.String? = nil,
+                provider: Swift.String,
+                providerName: Swift.String
+            ) {
+                self.detail = detail
+                self.models = models
+                self.ok = ok
+                self.problem = problem
+                self.provider = provider
+                self.providerName = providerName
+            }
+            public enum CodingKeys: String, CodingKey {
+                case detail
+                case models
+                case ok
+                case problem
+                case provider
+                case providerName
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AIModel`.
+        public struct AIModel: Codable, Hashable, Sendable {
+            /// It fills in forms, which Ask the library, Tonight and Fix matches need.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIModel/forms`.
+            public var forms: Swift.Bool
+            /// The provider's name for the model: send it back as model.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIModel/id`.
+            public var id: Swift.String
+            /// The model as pages show it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIModel/name`.
+            public var name: Swift.String
+            /// A line about the model, when the server has one.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIModel/note`.
+            public var note: Swift.String?
+            /// It reads pictures. Without, questions while watching are answered from the subtitles alone.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIModel/pictures`.
+            public var pictures: Swift.Bool
+            /// The one to choose unless the key's owner prefers another: the provider's most capable general model.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIModel/suggested`.
+            public var suggested: Swift.Bool
+            /// Creates a new `AIModel`.
+            ///
+            /// - Parameters:
+            ///   - forms: It fills in forms, which Ask the library, Tonight and Fix matches need.
+            ///   - id: The provider's name for the model: send it back as model.
+            ///   - name: The model as pages show it.
+            ///   - note: A line about the model, when the server has one.
+            ///   - pictures: It reads pictures. Without, questions while watching are answered from the subtitles alone.
+            ///   - suggested: The one to choose unless the key's owner prefers another: the provider's most capable general model.
+            public init(
+                forms: Swift.Bool,
+                id: Swift.String,
+                name: Swift.String,
+                note: Swift.String? = nil,
+                pictures: Swift.Bool,
+                suggested: Swift.Bool
+            ) {
+                self.forms = forms
+                self.id = id
+                self.name = name
+                self.note = note
+                self.pictures = pictures
+                self.suggested = suggested
+            }
+            public enum CodingKeys: String, CodingKey {
+                case forms
+                case id
+                case name
+                case note
+                case pictures
+                case suggested
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AIModelBody`.
+        public struct AIModelBody: Codable, Hashable, Sendable {
+            /// One of the models the saved key can use.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIModelBody/model`.
+            public var model: Swift.String
+            /// Creates a new `AIModelBody`.
+            ///
+            /// - Parameters:
+            ///   - model: One of the models the saved key can use.
+            public init(model: Swift.String) {
+                self.model = model
+            }
+            public enum CodingKeys: String, CodingKey {
+                case model
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AIModelList`.
+        public struct AIModelList: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AIModelList/models`.
+            public var models: [Components.Schemas.AIModel]
+            /// Creates a new `AIModelList`.
+            ///
+            /// - Parameters:
+            ///   - models:
+            public init(models: [Components.Schemas.AIModel]) {
+                self.models = models
+            }
+            public enum CodingKeys: String, CodingKey {
+                case models
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AIMySwitch`.
+        public struct AIMySwitch: Codable, Hashable, Sendable {
+            /// ask, recap, scene or tonight, as getAI names them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIMySwitch/feature`.
+            public var feature: Swift.String
+            /// What it never sends, to follow "Never".
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIMySwitch/notSent`.
+            public var notSent: Swift.String?
+            /// The person has it on. Tonight is off until they turn it on, because it sends what they watched; the others start on.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIMySwitch/on`.
+            public var on: Swift.Bool
+            /// What the feature sends to the provider, in English, to follow "Sends".
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIMySwitch/sends`.
+            public var sends: Swift.String
+            /// Creates a new `AIMySwitch`.
+            ///
+            /// - Parameters:
+            ///   - feature: ask, recap, scene or tonight, as getAI names them.
+            ///   - notSent: What it never sends, to follow "Never".
+            ///   - on: The person has it on. Tonight is off until they turn it on, because it sends what they watched; the others start on.
+            ///   - sends: What the feature sends to the provider, in English, to follow "Sends".
+            public init(
+                feature: Swift.String,
+                notSent: Swift.String? = nil,
+                on: Swift.Bool,
+                sends: Swift.String
+            ) {
+                self.feature = feature
+                self.notSent = notSent
+                self.on = on
+                self.sends = sends
+            }
+            public enum CodingKeys: String, CodingKey {
+                case feature
+                case notSent
+                case on
+                case sends
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/AIShare`.
         public struct AIShare: Codable, Hashable, Sendable {
             /// When the month turns and the share starts again.
@@ -329,6 +702,82 @@ extension Components {
                 case provider
                 case providerName
                 case whose
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AIUse`.
+        public struct AIUse: Codable, Hashable, Sendable {
+            /// By feature, the most tokens first; features not used are left out.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIUse/features`.
+            public var features: [Components.Schemas.AIUseRow]
+            /// The calendar month, YYYY-MM, in the server's time zone.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIUse/month`.
+            public var month: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AIUse/total`.
+            public var total: Components.Schemas.AIUseRow
+            /// Creates a new `AIUse`.
+            ///
+            /// - Parameters:
+            ///   - features: By feature, the most tokens first; features not used are left out.
+            ///   - month: The calendar month, YYYY-MM, in the server's time zone.
+            ///   - total:
+            public init(
+                features: [Components.Schemas.AIUseRow],
+                month: Swift.String,
+                total: Components.Schemas.AIUseRow
+            ) {
+                self.features = features
+                self.month = month
+                self.total = total
+            }
+            public enum CodingKeys: String, CodingKey {
+                case features
+                case month
+                case total
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AIUseRow`.
+        public struct AIUseRow: Codable, Hashable, Sendable {
+            /// About what they cost in US dollars, from the provider's listed prices for the model. An estimate: the provider's bill is the real figure. Absent when the model's price isn't known.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIUseRow/costUsd`.
+            public var costUsd: Swift.Double?
+            /// The feature these calls were for, as getAI names them. Absent on a total.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIUseRow/feature`.
+            public var feature: Swift.String?
+            /// Calls made, or for Fix matches the runs started.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIUseRow/times`.
+            public var times: Swift.Int64
+            /// Tokens read and written, the unit providers bill and limits count in.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AIUseRow/tokens`.
+            public var tokens: Swift.Int64
+            /// Creates a new `AIUseRow`.
+            ///
+            /// - Parameters:
+            ///   - costUsd: About what they cost in US dollars, from the provider's listed prices for the model. An estimate: the provider's bill is the real figure. Absent when the model's price isn't known.
+            ///   - feature: The feature these calls were for, as getAI names them. Absent on a total.
+            ///   - times: Calls made, or for Fix matches the runs started.
+            ///   - tokens: Tokens read and written, the unit providers bill and limits count in.
+            public init(
+                costUsd: Swift.Double? = nil,
+                feature: Swift.String? = nil,
+                times: Swift.Int64,
+                tokens: Swift.Int64
+            ) {
+                self.costUsd = costUsd
+                self.feature = feature
+                self.times = times
+                self.tokens = tokens
+            }
+            public enum CodingKeys: String, CodingKey {
+                case costUsd
+                case feature
+                case times
+                case tokens
             }
         }
         /// - Remark: Generated from `#/components/schemas/ActivityDirective`.
@@ -977,6 +1426,609 @@ extension Components {
                 case newShow
                 case seasonComplete
                 case seasonNumber
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AskAboutSceneInputBody`.
+        public struct AskAboutSceneInputBody: Codable, Hashable, Sendable {
+            /// The episode being watched, for a file that holds more than one.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAboutSceneInputBody/episodeId`.
+            public var episodeId: Swift.Int64?
+            /// The language to answer in, as the app's (BCP 47). Absent: the server's.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAboutSceneInputBody/language`.
+            public var language: Swift.String?
+            /// Where the person is in the file.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAboutSceneInputBody/positionMs`.
+            public var positionMs: Swift.Int64
+            /// who: who is in this scene; happened: what just happened; missed: what have I missed; own: the question in text.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAboutSceneInputBody/question`.
+            @frozen public enum QuestionPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case who = "who"
+                case happened = "happened"
+                case missed = "missed"
+                case own = "own"
+            }
+            /// who: who is in this scene; happened: what just happened; missed: what have I missed; own: the question in text.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAboutSceneInputBody/question`.
+            public var question: Components.Schemas.AskAboutSceneInputBody.QuestionPayload
+            /// The language of the subtitles showing, when some are; else the person's subtitle language is tried first.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAboutSceneInputBody/subtitleLanguage`.
+            public var subtitleLanguage: Swift.String?
+            /// own: the question, in the person's words, typed or spoken.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAboutSceneInputBody/text`.
+            public var text: Swift.String?
+            /// Creates a new `AskAboutSceneInputBody`.
+            ///
+            /// - Parameters:
+            ///   - episodeId: The episode being watched, for a file that holds more than one.
+            ///   - language: The language to answer in, as the app's (BCP 47). Absent: the server's.
+            ///   - positionMs: Where the person is in the file.
+            ///   - question: who: who is in this scene; happened: what just happened; missed: what have I missed; own: the question in text.
+            ///   - subtitleLanguage: The language of the subtitles showing, when some are; else the person's subtitle language is tried first.
+            ///   - text: own: the question, in the person's words, typed or spoken.
+            public init(
+                episodeId: Swift.Int64? = nil,
+                language: Swift.String? = nil,
+                positionMs: Swift.Int64,
+                question: Components.Schemas.AskAboutSceneInputBody.QuestionPayload,
+                subtitleLanguage: Swift.String? = nil,
+                text: Swift.String? = nil
+            ) {
+                self.episodeId = episodeId
+                self.language = language
+                self.positionMs = positionMs
+                self.question = question
+                self.subtitleLanguage = subtitleLanguage
+                self.text = text
+            }
+            public enum CodingKeys: String, CodingKey {
+                case episodeId
+                case language
+                case positionMs
+                case question
+                case subtitleLanguage
+                case text
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AskAnswer`.
+        public struct AskAnswer: Codable, Hashable, Sendable {
+            /// unclear because the call failed: why.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAnswer/failure`.
+            public var failure: Components.Schemas.AIFailure?
+            /// What the question was read as. Absent when unclear.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAnswer/filter`.
+            public var filter: Components.Schemas.AskFilter?
+            /// The titles that fit, from what the person can see, in the filter's order; at most limit.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAnswer/items`.
+            public var items: [Components.Schemas.BrowseItem]
+            /// results: items fit. none: the question was understood and nothing in the library fits every part; widen says what would. unclear: it couldn't be read as a filter, because the model couldn't tell or the call failed (failure), and items are plain title matches for its words, as search finds them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAnswer/outcome`.
+            @frozen public enum OutcomePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case results
+                case none
+                case unclear
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "results": self = .results
+                    case "none": self = .none
+                    case "unclear": self = .unclear
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .results: return "results"
+                    case .none: return "none"
+                    case .unclear: return "unclear"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.results, .none, .unclear]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// results: items fit. none: the question was understood and nothing in the library fits every part; widen says what would. unclear: it couldn't be read as a filter, because the model couldn't tell or the call failed (failure), and items are plain title matches for its words, as search finds them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAnswer/outcome`.
+            public var outcome: Components.Schemas.AskAnswer.OutcomePayload
+            /// The filter in words, a chip each, in the order to show them. Made by AI from the question; the titles are the library's own.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAnswer/parts`.
+            public var parts: [Components.Schemas.AskPart]
+            /// The question as asked. Empty from filterLibrary without one.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAnswer/question`.
+            public var question: Swift.String
+            /// Titles the question seems to mean that the library lacks, found on TMDB, each with its request state. Empty unless requests are on for the person.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAnswer/requestable`.
+            public var requestable: [Components.Schemas.Requestable]
+            /// How many fit in all.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAnswer/total`.
+            public var total: Swift.Int64
+            /// none: for each part whose removal finds something, how many titles the others fit.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskAnswer/widen`.
+            public var widen: [Components.Schemas.AskWiden]
+            /// Creates a new `AskAnswer`.
+            ///
+            /// - Parameters:
+            ///   - failure: unclear because the call failed: why.
+            ///   - filter: What the question was read as. Absent when unclear.
+            ///   - items: The titles that fit, from what the person can see, in the filter's order; at most limit.
+            ///   - outcome: results: items fit. none: the question was understood and nothing in the library fits every part; widen says what would. unclear: it couldn't be read as a filter, because the model couldn't tell or the call failed (failure), and items are plain title matches for its words, as search finds them.
+            ///   - parts: The filter in words, a chip each, in the order to show them. Made by AI from the question; the titles are the library's own.
+            ///   - question: The question as asked. Empty from filterLibrary without one.
+            ///   - requestable: Titles the question seems to mean that the library lacks, found on TMDB, each with its request state. Empty unless requests are on for the person.
+            ///   - total: How many fit in all.
+            ///   - widen: none: for each part whose removal finds something, how many titles the others fit.
+            public init(
+                failure: Components.Schemas.AIFailure? = nil,
+                filter: Components.Schemas.AskFilter? = nil,
+                items: [Components.Schemas.BrowseItem],
+                outcome: Components.Schemas.AskAnswer.OutcomePayload,
+                parts: [Components.Schemas.AskPart],
+                question: Swift.String,
+                requestable: [Components.Schemas.Requestable],
+                total: Swift.Int64,
+                widen: [Components.Schemas.AskWiden]
+            ) {
+                self.failure = failure
+                self.filter = filter
+                self.items = items
+                self.outcome = outcome
+                self.parts = parts
+                self.question = question
+                self.requestable = requestable
+                self.total = total
+                self.widen = widen
+            }
+            public enum CodingKeys: String, CodingKey {
+                case failure
+                case filter
+                case items
+                case outcome
+                case parts
+                case question
+                case requestable
+                case total
+                case widen
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AskFilter`.
+        public struct AskFilter: Codable, Hashable, Sendable {
+            /// Content ratings to keep, as listLibraryItems' contentRating.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/contentRatings`.
+            public var contentRatings: [Swift.String]?
+            /// Genres a title must all have, as the library names them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/genres`.
+            public var genres: [Swift.String]?
+            /// Movies or shows only. Absent: both.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/kind`.
+            @frozen public enum KindPayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case movie
+                case show
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "movie": self = .movie
+                    case "show": self = .show
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .movie: return "movie"
+                    case .show: return "show"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.movie, .show]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// Movies or shows only. Absent: both.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/kind`.
+            public var kind: Components.Schemas.AskFilter.KindPayload?
+            /// Absent: the sort's own direction, as listLibraryItems' order.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/order`.
+            @frozen public enum OrderPayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case asc
+                case desc
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "asc": self = .asc
+                    case "desc": self = .desc
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .asc: return "asc"
+                    case .desc: return "desc"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.asc, .desc]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// Absent: the sort's own direction, as listLibraryItems' order.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/order`.
+            public var order: Components.Schemas.AskFilter.OrderPayload?
+            /// People who must all be in a title's billed cast.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/people`.
+            public var people: [Components.Schemas.AskPerson]?
+            /// At most this many minutes long.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/runtimeMax`.
+            public var runtimeMax: Swift.Int64?
+            /// At least this many minutes long.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/runtimeMin`.
+            public var runtimeMin: Swift.Int64?
+            /// The order. Absent: rating, the highest score first.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/sort`.
+            @frozen public enum SortPayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case rating
+                case year
+                case added
+                case runtime
+                case title
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "rating": self = .rating
+                    case "year": self = .year
+                    case "added": self = .added
+                    case "runtime": self = .runtime
+                    case "title": self = .title
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .rating: return "rating"
+                    case .year: return "year"
+                    case .added: return "added"
+                    case .runtime: return "runtime"
+                    case .title: return "title"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.rating, .year, .added, .runtime, .title]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// The order. Absent: rating, the highest score first.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/sort`.
+            public var sort: Components.Schemas.AskFilter.SortPayload?
+            /// Titles the question seems to mean by name or by description. With some, the answer is those the library has, and requestable carries the others found on TMDB.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/titles`.
+            public var titles: [Swift.String]?
+            /// By the person's own watch state: unwatched (not finished by them), watched (finished) or inProgress.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/watched`.
+            @frozen public enum WatchedPayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case unwatched
+                case watched
+                case inProgress
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "unwatched": self = .unwatched
+                    case "watched": self = .watched
+                    case "inProgress": self = .inProgress
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .unwatched: return "unwatched"
+                    case .watched: return "watched"
+                    case .inProgress: return "inProgress"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.unwatched, .watched, .inProgress]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// By the person's own watch state: unwatched (not finished by them), watched (finished) or inProgress.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/watched`.
+            public var watched: Components.Schemas.AskFilter.WatchedPayload?
+            /// Released in this year or after.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/yearFrom`.
+            public var yearFrom: Swift.Int64?
+            /// Released in this year or before.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskFilter/yearTo`.
+            public var yearTo: Swift.Int64?
+            /// Creates a new `AskFilter`.
+            ///
+            /// - Parameters:
+            ///   - contentRatings: Content ratings to keep, as listLibraryItems' contentRating.
+            ///   - genres: Genres a title must all have, as the library names them.
+            ///   - kind: Movies or shows only. Absent: both.
+            ///   - order: Absent: the sort's own direction, as listLibraryItems' order.
+            ///   - people: People who must all be in a title's billed cast.
+            ///   - runtimeMax: At most this many minutes long.
+            ///   - runtimeMin: At least this many minutes long.
+            ///   - sort: The order. Absent: rating, the highest score first.
+            ///   - titles: Titles the question seems to mean by name or by description. With some, the answer is those the library has, and requestable carries the others found on TMDB.
+            ///   - watched: By the person's own watch state: unwatched (not finished by them), watched (finished) or inProgress.
+            ///   - yearFrom: Released in this year or after.
+            ///   - yearTo: Released in this year or before.
+            public init(
+                contentRatings: [Swift.String]? = nil,
+                genres: [Swift.String]? = nil,
+                kind: Components.Schemas.AskFilter.KindPayload? = nil,
+                order: Components.Schemas.AskFilter.OrderPayload? = nil,
+                people: [Components.Schemas.AskPerson]? = nil,
+                runtimeMax: Swift.Int64? = nil,
+                runtimeMin: Swift.Int64? = nil,
+                sort: Components.Schemas.AskFilter.SortPayload? = nil,
+                titles: [Swift.String]? = nil,
+                watched: Components.Schemas.AskFilter.WatchedPayload? = nil,
+                yearFrom: Swift.Int64? = nil,
+                yearTo: Swift.Int64? = nil
+            ) {
+                self.contentRatings = contentRatings
+                self.genres = genres
+                self.kind = kind
+                self.order = order
+                self.people = people
+                self.runtimeMax = runtimeMax
+                self.runtimeMin = runtimeMin
+                self.sort = sort
+                self.titles = titles
+                self.watched = watched
+                self.yearFrom = yearFrom
+                self.yearTo = yearTo
+            }
+            public enum CodingKeys: String, CodingKey {
+                case contentRatings
+                case genres
+                case kind
+                case order
+                case people
+                case runtimeMax
+                case runtimeMin
+                case sort
+                case titles
+                case watched
+                case yearFrom
+                case yearTo
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AskLibraryInputBody`.
+        public struct AskLibraryInputBody: Codable, Hashable, Sendable {
+            /// The app's language (BCP 47), for the words in parts. Absent: the server's.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskLibraryInputBody/language`.
+            public var language: Swift.String?
+            /// The most titles to send.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskLibraryInputBody/limit`.
+            public var limit: Swift.Int64?
+            /// The question, in the person's own words.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskLibraryInputBody/question`.
+            public var question: Swift.String
+            /// Creates a new `AskLibraryInputBody`.
+            ///
+            /// - Parameters:
+            ///   - language: The app's language (BCP 47), for the words in parts. Absent: the server's.
+            ///   - limit: The most titles to send.
+            ///   - question: The question, in the person's own words.
+            public init(
+                language: Swift.String? = nil,
+                limit: Swift.Int64? = nil,
+                question: Swift.String
+            ) {
+                self.language = language
+                self.limit = limit
+                self.question = question
+            }
+            public enum CodingKeys: String, CodingKey {
+                case language
+                case limit
+                case question
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AskPart`.
+        public struct AskPart: Codable, Hashable, Sendable {
+            /// What the part is. Empty for a part whose value says it all, such as watched.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskPart/label`.
+            public var label: Swift.String
+            /// Which part of the filter it is: kind, genres, years, length, contentRatings, people, watched, sort or titles. To take it off, clear that part of filter (years is yearFrom and yearTo, length is runtimeMin and runtimeMax) and send the rest to filterLibrary. A plain string: draw one you don't know with no way to take it off.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskPart/part`.
+            public var part: Swift.String
+            /// What it was read as.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskPart/value`.
+            public var value: Swift.String
+            /// Creates a new `AskPart`.
+            ///
+            /// - Parameters:
+            ///   - label: What the part is. Empty for a part whose value says it all, such as watched.
+            ///   - part: Which part of the filter it is: kind, genres, years, length, contentRatings, people, watched, sort or titles. To take it off, clear that part of filter (years is yearFrom and yearTo, length is runtimeMin and runtimeMax) and send the rest to filterLibrary. A plain string: draw one you don't know with no way to take it off.
+            ///   - value: What it was read as.
+            public init(
+                label: Swift.String,
+                part: Swift.String,
+                value: Swift.String
+            ) {
+                self.label = label
+                self.part = part
+                self.value = value
+            }
+            public enum CodingKeys: String, CodingKey {
+                case label
+                case part
+                case value
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AskPerson`.
+        public struct AskPerson: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AskPerson/name`.
+            public var name: Swift.String
+            /// TMDB's person ID, as getPerson takes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskPerson/personId`.
+            public var personId: Swift.Int64
+            /// Creates a new `AskPerson`.
+            ///
+            /// - Parameters:
+            ///   - name:
+            ///   - personId: TMDB's person ID, as getPerson takes.
+            public init(
+                name: Swift.String,
+                personId: Swift.Int64
+            ) {
+                self.name = name
+                self.personId = personId
+            }
+            public enum CodingKeys: String, CodingKey {
+                case name
+                case personId
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AskWiden`.
+        public struct AskWiden: Codable, Hashable, Sendable {
+            /// The offer in words.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskWiden/label`.
+            public var label: Swift.String
+            /// The part to take off, as AskPart.part.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskWiden/part`.
+            public var part: Swift.String
+            /// Titles that fit the other parts.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AskWiden/total`.
+            public var total: Swift.Int64
+            /// Creates a new `AskWiden`.
+            ///
+            /// - Parameters:
+            ///   - label: The offer in words.
+            ///   - part: The part to take off, as AskPart.part.
+            ///   - total: Titles that fit the other parts.
+            public init(
+                label: Swift.String,
+                part: Swift.String,
+                total: Swift.Int64
+            ) {
+                self.label = label
+                self.part = part
+                self.total = total
+            }
+            public enum CodingKeys: String, CodingKey {
+                case label
+                case part
+                case total
             }
         }
         /// - Remark: Generated from `#/components/schemas/AudioEffects`.
@@ -3724,6 +4776,45 @@ extension Components {
                 case status
                 case title
                 case _type = "type"
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/FilterLibraryInputBody`.
+        public struct FilterLibraryInputBody: Codable, Hashable, Sendable {
+            /// The filter to run: an answer's, with a part taken off or changed.
+            ///
+            /// - Remark: Generated from `#/components/schemas/FilterLibraryInputBody/filter`.
+            public var filter: Components.Schemas.AskFilter
+            /// - Remark: Generated from `#/components/schemas/FilterLibraryInputBody/language`.
+            public var language: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/FilterLibraryInputBody/limit`.
+            public var limit: Swift.Int64?
+            /// The question the filter came from, sent back in the answer.
+            ///
+            /// - Remark: Generated from `#/components/schemas/FilterLibraryInputBody/question`.
+            public var question: Swift.String?
+            /// Creates a new `FilterLibraryInputBody`.
+            ///
+            /// - Parameters:
+            ///   - filter: The filter to run: an answer's, with a part taken off or changed.
+            ///   - language:
+            ///   - limit:
+            ///   - question: The question the filter came from, sent back in the answer.
+            public init(
+                filter: Components.Schemas.AskFilter,
+                language: Swift.String? = nil,
+                limit: Swift.Int64? = nil,
+                question: Swift.String? = nil
+            ) {
+                self.filter = filter
+                self.language = language
+                self.limit = limit
+                self.question = question
+            }
+            public enum CodingKeys: String, CodingKey {
+                case filter
+                case language
+                case limit
+                case question
             }
         }
         /// - Remark: Generated from `#/components/schemas/Follow`.
@@ -9623,6 +10714,97 @@ extension Components {
                 case source
             }
         }
+        /// - Remark: Generated from `#/components/schemas/MyAI`.
+        public struct MyAI: Codable, Hashable, Sendable {
+            /// The name of the admin who manages AI on this server, for words such as "Robin hasn't shared the server's key with you". Absent when there is none to name.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MyAI/admin`.
+            public var admin: Swift.String?
+            /// Every feature, whether the person has it and why not. Leave out the entry point of a feature that isn't available, and of one you don't know.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MyAI/features`.
+            public var features: [Components.Schemas.AIFeatureStatus]
+            /// The key in use for the person, in states own, failing and server. Absent otherwise.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MyAI/key`.
+            public var key: Components.Schemas.AIStatusKey?
+            /// The person's own key, when they have saved one; it stays stored, unused, while own keys are turned off.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MyAI/ownKey`.
+            public var ownKey: Components.Schemas.AIKey?
+            /// The person may add a key of their own: AI is on for the server, an admin allows own keys, and hasn't turned AI off for this person.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MyAI/ownKeysAllowed`.
+            public var ownKeysAllowed: Swift.Bool
+            /// An admin lets this person use the server's key, and it has one: removing their own key returns them to it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MyAI/serverKey`.
+            public var serverKey: Swift.Bool
+            /// While the person uses the server's key: how much of their monthly share is used. Absent on their own key, which has no share.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MyAI/share`.
+            public var share: Components.Schemas.AIShare?
+            /// own (their own key, working), failing (their own key, refused by the provider: the features are off for them until it works), server (the server's key), none (AI is on and they have no key they may use: offer Add your key), off (AI features are off on this server), noaccess (an admin turned them off for this person). A plain string: treat one you don't know as off.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MyAI/state`.
+            public var state: Swift.String
+            /// The person's own switch for each feature they could have. Empty while AI is off for them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MyAI/switches`.
+            public var switches: [Components.Schemas.AIMySwitch]
+            /// This month's use of their own key, by feature. Absent without one. Their use of the server's key is share.
+            ///
+            /// - Remark: Generated from `#/components/schemas/MyAI/use`.
+            public var use: Components.Schemas.AIUse?
+            /// Creates a new `MyAI`.
+            ///
+            /// - Parameters:
+            ///   - admin: The name of the admin who manages AI on this server, for words such as "Robin hasn't shared the server's key with you". Absent when there is none to name.
+            ///   - features: Every feature, whether the person has it and why not. Leave out the entry point of a feature that isn't available, and of one you don't know.
+            ///   - key: The key in use for the person, in states own, failing and server. Absent otherwise.
+            ///   - ownKey: The person's own key, when they have saved one; it stays stored, unused, while own keys are turned off.
+            ///   - ownKeysAllowed: The person may add a key of their own: AI is on for the server, an admin allows own keys, and hasn't turned AI off for this person.
+            ///   - serverKey: An admin lets this person use the server's key, and it has one: removing their own key returns them to it.
+            ///   - share: While the person uses the server's key: how much of their monthly share is used. Absent on their own key, which has no share.
+            ///   - state: own (their own key, working), failing (their own key, refused by the provider: the features are off for them until it works), server (the server's key), none (AI is on and they have no key they may use: offer Add your key), off (AI features are off on this server), noaccess (an admin turned them off for this person). A plain string: treat one you don't know as off.
+            ///   - switches: The person's own switch for each feature they could have. Empty while AI is off for them.
+            ///   - use: This month's use of their own key, by feature. Absent without one. Their use of the server's key is share.
+            public init(
+                admin: Swift.String? = nil,
+                features: [Components.Schemas.AIFeatureStatus],
+                key: Components.Schemas.AIStatusKey? = nil,
+                ownKey: Components.Schemas.AIKey? = nil,
+                ownKeysAllowed: Swift.Bool,
+                serverKey: Swift.Bool,
+                share: Components.Schemas.AIShare? = nil,
+                state: Swift.String,
+                switches: [Components.Schemas.AIMySwitch],
+                use: Components.Schemas.AIUse? = nil
+            ) {
+                self.admin = admin
+                self.features = features
+                self.key = key
+                self.ownKey = ownKey
+                self.ownKeysAllowed = ownKeysAllowed
+                self.serverKey = serverKey
+                self.share = share
+                self.state = state
+                self.switches = switches
+                self.use = use
+            }
+            public enum CodingKeys: String, CodingKey {
+                case admin
+                case features
+                case key
+                case ownKey
+                case ownKeysAllowed
+                case serverKey
+                case share
+                case state
+                case switches
+                case use
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/NewEpisode`.
         public struct NewEpisode: Codable, Hashable, Sendable {
             /// When its first file was linked to it, in any library.
@@ -12211,6 +13393,41 @@ extension Components {
                 case showId
             }
         }
+        /// - Remark: Generated from `#/components/schemas/RecapEpisode`.
+        public struct RecapEpisode: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RecapEpisode/episodeId`.
+            public var episodeId: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/RecapEpisode/episodeNumber`.
+            public var episodeNumber: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/RecapEpisode/seasonNumber`.
+            public var seasonNumber: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/RecapEpisode/title`.
+            public var title: Swift.String
+            /// Creates a new `RecapEpisode`.
+            ///
+            /// - Parameters:
+            ///   - episodeId:
+            ///   - episodeNumber:
+            ///   - seasonNumber:
+            ///   - title:
+            public init(
+                episodeId: Swift.Int64,
+                episodeNumber: Swift.Int64,
+                seasonNumber: Swift.Int64,
+                title: Swift.String
+            ) {
+                self.episodeId = episodeId
+                self.episodeNumber = episodeNumber
+                self.seasonNumber = seasonNumber
+                self.title = title
+            }
+            public enum CodingKeys: String, CodingKey {
+                case episodeId
+                case episodeNumber
+                case seasonNumber
+                case title
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/RelatedRows`.
         public struct RelatedRows: Codable, Hashable, Sendable {
             /// In order: collection (movies only, when the library has another film of the movie's TMDB collection; titled with the collection's name, in release order) and similar (More like this, best first, when at least 3 titles qualify). Both style poster, with items. Empty when neither has anything.
@@ -13112,6 +14329,49 @@ extension Components {
                 case screen
             }
         }
+        /// - Remark: Generated from `#/components/schemas/SaveMyAIKeyInputBody`.
+        public struct SaveMyAIKeyInputBody: Codable, Hashable, Sendable {
+            /// The key, whole. It is never returned.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SaveMyAIKeyInputBody/key`.
+            public var key: Swift.String
+            /// The model to answer with, one of those checkMyAIKey listed for the key.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SaveMyAIKeyInputBody/model`.
+            public var model: Swift.String
+            /// Where the key is from.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SaveMyAIKeyInputBody/provider`.
+            @frozen public enum ProviderPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case anthropic = "anthropic"
+                case openai = "openai"
+                case google = "google"
+            }
+            /// Where the key is from.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SaveMyAIKeyInputBody/provider`.
+            public var provider: Components.Schemas.SaveMyAIKeyInputBody.ProviderPayload
+            /// Creates a new `SaveMyAIKeyInputBody`.
+            ///
+            /// - Parameters:
+            ///   - key: The key, whole. It is never returned.
+            ///   - model: The model to answer with, one of those checkMyAIKey listed for the key.
+            ///   - provider: Where the key is from.
+            public init(
+                key: Swift.String,
+                model: Swift.String,
+                provider: Components.Schemas.SaveMyAIKeyInputBody.ProviderPayload
+            ) {
+                self.key = key
+                self.model = model
+                self.provider = provider
+            }
+            public enum CodingKeys: String, CodingKey {
+                case key
+                case model
+                case provider
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/ScanFailed`.
         public struct ScanFailed: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ScanFailed/error`.
@@ -13292,6 +14552,463 @@ extension Components {
             public enum CodingKeys: String, CodingKey {
                 case libraryId
                 case total
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SceneAnswer`.
+        public struct SceneAnswer: Codable, Hashable, Sendable {
+            /// unsure: who is in the film or episode, when it can't tell which is which.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneAnswer/cast`.
+            public var cast: [Components.Schemas.SceneCast]
+            /// failed: why.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneAnswer/failure`.
+            public var failure: Components.Schemas.AIFailure?
+            /// The frame the answer is about, to draw the people's numbers on: a JPEG about 1,280 wide, tone-mapped from HDR, at a path a media token opens as it does seek thumbnails. Absent when no picture was used.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneAnswer/frame`.
+            public var frame: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/SceneAnswer/frameHeight`.
+            public var frameHeight: Swift.Int64?
+            /// The frame's size in pixels, to lay it out before it loads.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneAnswer/frameWidth`.
+            public var frameWidth: Swift.Int64?
+            /// What was sent to make it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneAnswer/madeFrom`.
+            public var madeFrom: Components.Schemas.SceneMadeFrom
+            /// answer: text, and people for a question about who is there. unsure: it can't tell; text says so, and cast lists who is in the film or episode. failed: nothing was made; failure says why, and with reason limit, until when.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneAnswer/outcome`.
+            @frozen public enum OutcomePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case answer
+                case unsure
+                case failed
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "answer": self = .answer
+                    case "unsure": self = .unsure
+                    case "failed": self = .failed
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .answer: return "answer"
+                    case .unsure: return "unsure"
+                    case .failed: return "failed"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.answer, .unsure, .failed]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// answer: text, and people for a question about who is there. unsure: it can't tell; text says so, and cast lists who is in the film or episode. failed: nothing was made; failure says why, and with reason limit, until when.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneAnswer/outcome`.
+            public var outcome: Components.Schemas.SceneAnswer.OutcomePayload
+            /// The people in the picture, from the left.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneAnswer/people`.
+            public var people: [Components.Schemas.ScenePerson]
+            /// The moment it answers about: where the frame was taken, which may be a little before the position asked.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneAnswer/positionMs`.
+            public var positionMs: Swift.Int64
+            /// The question asked.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneAnswer/question`.
+            @frozen public enum QuestionPayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case who
+                case happened
+                case missed
+                case own
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "who": self = .who
+                    case "happened": self = .happened
+                    case "missed": self = .missed
+                    case "own": self = .own
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .who: return "who"
+                    case .happened: return "happened"
+                    case .missed: return "missed"
+                    case .own: return "own"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.who, .happened, .missed, .own]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// The question asked.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneAnswer/question`.
+            public var question: Components.Schemas.SceneAnswer.QuestionPayload
+            /// The answer, as plain text. Made by AI; nothing in it goes past positionMs on purpose, though a slip from the model's own knowledge can't be ruled out.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneAnswer/text`.
+            public var text: Swift.String
+            /// Creates a new `SceneAnswer`.
+            ///
+            /// - Parameters:
+            ///   - cast: unsure: who is in the film or episode, when it can't tell which is which.
+            ///   - failure: failed: why.
+            ///   - frame: The frame the answer is about, to draw the people's numbers on: a JPEG about 1,280 wide, tone-mapped from HDR, at a path a media token opens as it does seek thumbnails. Absent when no picture was used.
+            ///   - frameHeight:
+            ///   - frameWidth: The frame's size in pixels, to lay it out before it loads.
+            ///   - madeFrom: What was sent to make it.
+            ///   - outcome: answer: text, and people for a question about who is there. unsure: it can't tell; text says so, and cast lists who is in the film or episode. failed: nothing was made; failure says why, and with reason limit, until when.
+            ///   - people: The people in the picture, from the left.
+            ///   - positionMs: The moment it answers about: where the frame was taken, which may be a little before the position asked.
+            ///   - question: The question asked.
+            ///   - text: The answer, as plain text. Made by AI; nothing in it goes past positionMs on purpose, though a slip from the model's own knowledge can't be ruled out.
+            public init(
+                cast: [Components.Schemas.SceneCast],
+                failure: Components.Schemas.AIFailure? = nil,
+                frame: Swift.String? = nil,
+                frameHeight: Swift.Int64? = nil,
+                frameWidth: Swift.Int64? = nil,
+                madeFrom: Components.Schemas.SceneMadeFrom,
+                outcome: Components.Schemas.SceneAnswer.OutcomePayload,
+                people: [Components.Schemas.ScenePerson],
+                positionMs: Swift.Int64,
+                question: Components.Schemas.SceneAnswer.QuestionPayload,
+                text: Swift.String
+            ) {
+                self.cast = cast
+                self.failure = failure
+                self.frame = frame
+                self.frameHeight = frameHeight
+                self.frameWidth = frameWidth
+                self.madeFrom = madeFrom
+                self.outcome = outcome
+                self.people = people
+                self.positionMs = positionMs
+                self.question = question
+                self.text = text
+            }
+            public enum CodingKeys: String, CodingKey {
+                case cast
+                case failure
+                case frame
+                case frameHeight
+                case frameWidth
+                case madeFrom
+                case outcome
+                case people
+                case positionMs
+                case question
+                case text
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SceneBox`.
+        public struct SceneBox: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/SceneBox/height`.
+            public var height: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/SceneBox/width`.
+            public var width: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/SceneBox/x`.
+            public var x: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/SceneBox/y`.
+            public var y: Swift.Double
+            /// Creates a new `SceneBox`.
+            ///
+            /// - Parameters:
+            ///   - height:
+            ///   - width:
+            ///   - x:
+            ///   - y:
+            public init(
+                height: Swift.Double,
+                width: Swift.Double,
+                x: Swift.Double,
+                y: Swift.Double
+            ) {
+                self.height = height
+                self.width = width
+                self.x = x
+                self.y = y
+            }
+            public enum CodingKeys: String, CodingKey {
+                case height
+                case width
+                case x
+                case y
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SceneCast`.
+        public struct SceneCast: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/SceneCast/actor`.
+            public var actor: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SceneCast/character`.
+            public var character: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SceneCast/personId`.
+            public var personId: Swift.Int64?
+            /// - Remark: Generated from `#/components/schemas/SceneCast/profilePath`.
+            public var profilePath: Swift.String?
+            /// Creates a new `SceneCast`.
+            ///
+            /// - Parameters:
+            ///   - actor:
+            ///   - character:
+            ///   - personId:
+            ///   - profilePath:
+            public init(
+                actor: Swift.String,
+                character: Swift.String,
+                personId: Swift.Int64? = nil,
+                profilePath: Swift.String? = nil
+            ) {
+                self.actor = actor
+                self.character = character
+                self.personId = personId
+                self.profilePath = profilePath
+            }
+            public enum CodingKeys: String, CodingKey {
+                case actor
+                case character
+                case personId
+                case profilePath
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SceneMadeFrom`.
+        public struct SceneMadeFrom: Codable, Hashable, Sendable {
+            /// The cast list, with characters, was sent.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneMadeFrom/cast`.
+            public var cast: Swift.Bool
+            /// It had no subtitles to read, so the answer comes from the picture and the summaries alone: say it had less to go on.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneMadeFrom/lessToGoOn`.
+            public var lessToGoOn: Swift.Bool
+            /// One frame of the file at the moment was sent. False with a model that reads no pictures: the answer is from the text alone.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneMadeFrom/picture`.
+            public var picture: Swift.Bool
+            /// With subtitles none: the file does have subtitles, and they are pictures (as on most discs), which can't be read as text. Say its subtitles are pictures rather than that it has none. Absent when it has none at all, and when some were sent.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneMadeFrom/pictureSubtitles`.
+            public var pictureSubtitles: Swift.Bool?
+            /// Their language.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneMadeFrom/subtitleLanguage`.
+            public var subtitleLanguage: Swift.String?
+            /// The subtitles up to the moment that were sent: a text track of the file, a downloaded one, or none because the file's are pictures or it has none.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneMadeFrom/subtitles`.
+            @frozen public enum SubtitlesPayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case file
+                case downloaded
+                case none
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "file": self = .file
+                    case "downloaded": self = .downloaded
+                    case "none": self = .none
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .file: return "file"
+                    case .downloaded: return "downloaded"
+                    case .none: return "none"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.file, .downloaded, .none]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// The subtitles up to the moment that were sent: a text track of the file, a downloaded one, or none because the file's are pictures or it has none.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneMadeFrom/subtitles`.
+            public var subtitles: Components.Schemas.SceneMadeFrom.SubtitlesPayload
+            /// How many summaries of the episodes before this one were sent.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SceneMadeFrom/summaries`.
+            public var summaries: Swift.Int64
+            /// Creates a new `SceneMadeFrom`.
+            ///
+            /// - Parameters:
+            ///   - cast: The cast list, with characters, was sent.
+            ///   - lessToGoOn: It had no subtitles to read, so the answer comes from the picture and the summaries alone: say it had less to go on.
+            ///   - picture: One frame of the file at the moment was sent. False with a model that reads no pictures: the answer is from the text alone.
+            ///   - pictureSubtitles: With subtitles none: the file does have subtitles, and they are pictures (as on most discs), which can't be read as text. Say its subtitles are pictures rather than that it has none. Absent when it has none at all, and when some were sent.
+            ///   - subtitleLanguage: Their language.
+            ///   - subtitles: The subtitles up to the moment that were sent: a text track of the file, a downloaded one, or none because the file's are pictures or it has none.
+            ///   - summaries: How many summaries of the episodes before this one were sent.
+            public init(
+                cast: Swift.Bool,
+                lessToGoOn: Swift.Bool,
+                picture: Swift.Bool,
+                pictureSubtitles: Swift.Bool? = nil,
+                subtitleLanguage: Swift.String? = nil,
+                subtitles: Components.Schemas.SceneMadeFrom.SubtitlesPayload,
+                summaries: Swift.Int64
+            ) {
+                self.cast = cast
+                self.lessToGoOn = lessToGoOn
+                self.picture = picture
+                self.pictureSubtitles = pictureSubtitles
+                self.subtitleLanguage = subtitleLanguage
+                self.subtitles = subtitles
+                self.summaries = summaries
+            }
+            public enum CodingKeys: String, CodingKey {
+                case cast
+                case lessToGoOn
+                case picture
+                case pictureSubtitles
+                case subtitleLanguage
+                case subtitles
+                case summaries
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ScenePerson`.
+        public struct ScenePerson: Codable, Hashable, Sendable {
+            /// Who plays them, from the title's cast list once the character is known; never from the face.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ScenePerson/actor`.
+            public var actor: Swift.String?
+            /// Also in your library: a few other titles with the actor, from what the person can see. Added by the server, not the model.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ScenePerson/alsoIn`.
+            public var alsoIn: [Components.Schemas.BrowseItem]
+            /// Where they are on the frame, when the model said.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ScenePerson/box`.
+            public var box: Components.Schemas.SceneBox?
+            /// The character, when the dialogue, a caption or the scene supports it. Absent: it can't tell which of the cast this is.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ScenePerson/character`.
+            public var character: Swift.String?
+            /// Who they are in the shot, by what they wear and do, as plain text. Made by AI from the frame.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ScenePerson/description`.
+            public var description: Swift.String
+            /// How it knows who this is, as plain text.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ScenePerson/how`.
+            public var how: Swift.String?
+            /// 1, 2, 3 from the left: the number to draw on the frame and beside their lines.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ScenePerson/number`.
+            public var number: Swift.Int64
+            /// TMDB's person ID for the actor, as getPerson takes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ScenePerson/personId`.
+            public var personId: Swift.Int64?
+            /// The actor's picture on TMDB, as a cast row's.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ScenePerson/profilePath`.
+            public var profilePath: Swift.String?
+            /// The character's story so far, from the text up to the moment only, as plain text.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ScenePerson/story`.
+            public var story: Swift.String?
+            /// Creates a new `ScenePerson`.
+            ///
+            /// - Parameters:
+            ///   - actor: Who plays them, from the title's cast list once the character is known; never from the face.
+            ///   - alsoIn: Also in your library: a few other titles with the actor, from what the person can see. Added by the server, not the model.
+            ///   - box: Where they are on the frame, when the model said.
+            ///   - character: The character, when the dialogue, a caption or the scene supports it. Absent: it can't tell which of the cast this is.
+            ///   - description: Who they are in the shot, by what they wear and do, as plain text. Made by AI from the frame.
+            ///   - how: How it knows who this is, as plain text.
+            ///   - number: 1, 2, 3 from the left: the number to draw on the frame and beside their lines.
+            ///   - personId: TMDB's person ID for the actor, as getPerson takes.
+            ///   - profilePath: The actor's picture on TMDB, as a cast row's.
+            ///   - story: The character's story so far, from the text up to the moment only, as plain text.
+            public init(
+                actor: Swift.String? = nil,
+                alsoIn: [Components.Schemas.BrowseItem],
+                box: Components.Schemas.SceneBox? = nil,
+                character: Swift.String? = nil,
+                description: Swift.String,
+                how: Swift.String? = nil,
+                number: Swift.Int64,
+                personId: Swift.Int64? = nil,
+                profilePath: Swift.String? = nil,
+                story: Swift.String? = nil
+            ) {
+                self.actor = actor
+                self.alsoIn = alsoIn
+                self.box = box
+                self.character = character
+                self.description = description
+                self.how = how
+                self.number = number
+                self.personId = personId
+                self.profilePath = profilePath
+                self.story = story
+            }
+            public enum CodingKeys: String, CodingKey {
+                case actor
+                case alsoIn
+                case box
+                case character
+                case description
+                case how
+                case number
+                case personId
+                case profilePath
+                case story
             }
         }
         /// - Remark: Generated from `#/components/schemas/ScreenRow`.
@@ -14431,6 +16148,23 @@ extension Components {
                 case timingMs
             }
         }
+        /// - Remark: Generated from `#/components/schemas/SetTonightInputBody`.
+        public struct SetTonightInputBody: Codable, Hashable, Sendable {
+            /// true: turn Tonight on, which places its row on Home; the first picks follow with tonight.changed. false: turn it off, or answer the offer with Not now: the row and its picks go, and the offer isn't made again.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SetTonightInputBody/on`.
+            public var on: Swift.Bool
+            /// Creates a new `SetTonightInputBody`.
+            ///
+            /// - Parameters:
+            ///   - on: true: turn Tonight on, which places its row on Home; the first picks follow with tonight.changed. false: turn it off, or answer the offer with Not now: the row and its picks go, and the offer isn't made again.
+            public init(on: Swift.Bool) {
+                self.on = on
+            }
+            public enum CodingKeys: String, CodingKey {
+                case on
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/Show`.
         public struct Show: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/Show/backdropPath`.
@@ -15052,6 +16786,133 @@ extension Components {
             public enum CodingKeys: String, CodingKey {
                 case episodes
                 case season
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ShowRecap`.
+        public struct ShowRecap: Codable, Hashable, Sendable {
+            /// failed: why. Nothing was saved.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowRecap/failure`.
+            public var failure: Components.Schemas.AIFailure?
+            /// ready: the language it is in.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowRecap/language`.
+            public var language: Swift.String?
+            /// ready: what happened in upTo itself, about 40 words, as plain text.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowRecap/lastTime`.
+            public var lastTime: Swift.String?
+            /// When the person last watched the show; make the button stand out after two weeks.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowRecap/lastWatchedAt`.
+            public var lastWatchedAt: Foundation.Date?
+            /// - Remark: Generated from `#/components/schemas/ShowRecap/madeAt`.
+            public var madeAt: Foundation.Date?
+            /// none: not made yet for the person's place: offer the button, when upTo is set. making: someone's request is making it now; recap.changed follows. ready: story and lastTime are set. failed: the last try couldn't make it, and failure says why.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowRecap/state`.
+            @frozen public enum StatePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case none
+                case making
+                case ready
+                case failed
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "none": self = .none
+                    case "making": self = .making
+                    case "ready": self = .ready
+                    case "failed": self = .failed
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .none: return "none"
+                    case .making: return "making"
+                    case .ready: return "ready"
+                    case .failed: return "failed"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.none, .making, .ready, .failed]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// none: not made yet for the person's place: offer the button, when upTo is set. making: someone's request is making it now; recap.changed follows. ready: story and lastTime are set. failed: the last try couldn't make it, and failure says why.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowRecap/state`.
+            public var state: Components.Schemas.ShowRecap.StatePayload
+            /// ready: the story so far, about 120 words, as plain text. Made by AI from the episode summaries up to upTo, in language.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowRecap/story`.
+            public var story: Swift.String?
+            /// How many episode summaries the recap is, or would be, made from: those at or before upTo.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowRecap/summaries`.
+            public var summaries: Swift.Int64
+            /// The last episode the person finished, in the order Continue watching uses: the recap goes up to it and no further. Absent when they have finished none, and then there is no recap to offer.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShowRecap/upTo`.
+            public var upTo: Components.Schemas.RecapEpisode?
+            /// Creates a new `ShowRecap`.
+            ///
+            /// - Parameters:
+            ///   - failure: failed: why. Nothing was saved.
+            ///   - language: ready: the language it is in.
+            ///   - lastTime: ready: what happened in upTo itself, about 40 words, as plain text.
+            ///   - lastWatchedAt: When the person last watched the show; make the button stand out after two weeks.
+            ///   - madeAt:
+            ///   - state: none: not made yet for the person's place: offer the button, when upTo is set. making: someone's request is making it now; recap.changed follows. ready: story and lastTime are set. failed: the last try couldn't make it, and failure says why.
+            ///   - story: ready: the story so far, about 120 words, as plain text. Made by AI from the episode summaries up to upTo, in language.
+            ///   - summaries: How many episode summaries the recap is, or would be, made from: those at or before upTo.
+            ///   - upTo: The last episode the person finished, in the order Continue watching uses: the recap goes up to it and no further. Absent when they have finished none, and then there is no recap to offer.
+            public init(
+                failure: Components.Schemas.AIFailure? = nil,
+                language: Swift.String? = nil,
+                lastTime: Swift.String? = nil,
+                lastWatchedAt: Foundation.Date? = nil,
+                madeAt: Foundation.Date? = nil,
+                state: Components.Schemas.ShowRecap.StatePayload,
+                story: Swift.String? = nil,
+                summaries: Swift.Int64,
+                upTo: Components.Schemas.RecapEpisode? = nil
+            ) {
+                self.failure = failure
+                self.language = language
+                self.lastTime = lastTime
+                self.lastWatchedAt = lastWatchedAt
+                self.madeAt = madeAt
+                self.state = state
+                self.story = story
+                self.summaries = summaries
+                self.upTo = upTo
+            }
+            public enum CodingKeys: String, CodingKey {
+                case failure
+                case language
+                case lastTime
+                case lastWatchedAt
+                case madeAt
+                case state
+                case story
+                case summaries
+                case upTo
             }
         }
         /// - Remark: Generated from `#/components/schemas/ShowTracks`.
@@ -15723,6 +17584,143 @@ extension Components {
                 case votesText
             }
         }
+        /// - Remark: Generated from `#/components/schemas/Tonight`.
+        public struct Tonight: Codable, Hashable, Sendable {
+            /// on, stale: the day the picks were made for, in the server's time zone.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Tonight/day`.
+            public var day: Swift.String?
+            /// They were picked for an evening.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Tonight/evening`.
+            public var evening: Swift.Bool?
+            /// stale: why today's picks couldn't be made.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Tonight/failure`.
+            public var failure: Components.Schemas.AIFailure?
+            /// on, stale: the list the row is, as Edit rows names it (list:<id>).
+            ///
+            /// - Remark: Generated from `#/components/schemas/Tonight/listId`.
+            public var listId: Swift.Int64?
+            /// When they were made.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Tonight/pickedAt`.
+            public var pickedAt: Foundation.Date?
+            /// The picks, each with its reason (BrowseItem.reason), in order: about twelve, all from what the person can see. Made by AI from what they finished lately and a shortlist the server chose.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Tonight/picks`.
+            public var picks: [Components.Schemas.BrowseItem]
+            /// Worth asking for: titles the library lacks, found on TMDB, with their request state. Empty unless requests are on for the person; never holds a title that is in the library or asked for by them already.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Tonight/requestable`.
+            public var requestable: [Components.Schemas.TonightAsk]
+            /// The most titles the person finished lately that are sent with the shortlist. In every state.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Tonight/sendsFinished`.
+            public var sendsFinished: Swift.Int64?
+            /// The most titles a day's picks are chosen from and so sent: a shortlist of what the person could watch and hasn't finished. In every state. Absent from a server that doesn't say; say nothing of how many then.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Tonight/sendsTitles`.
+            public var sendsTitles: Swift.Int64?
+            /// off: the person has Tonight and it is off; nothing is drawn on Home (never on a row). offer: they have it, it is off and they haven't answered the offer: the row has no cards and style offer, and draws the offer to turn it on, with what it sends. on: the picks. stale: today's picks couldn't be made, and the last ones are kept: draw them with a line saying so, from failure.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Tonight/state`.
+            @frozen public enum StatePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case off
+                case offer
+                case on
+                case stale
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "off": self = .off
+                    case "offer": self = .offer
+                    case "on": self = .on
+                    case "stale": self = .stale
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .off: return "off"
+                    case .offer: return "offer"
+                    case .on: return "on"
+                    case .stale: return "stale"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.off, .offer, .on, .stale]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// off: the person has Tonight and it is off; nothing is drawn on Home (never on a row). offer: they have it, it is off and they haven't answered the offer: the row has no cards and style offer, and draws the offer to turn it on, with what it sends. on: the picks. stale: today's picks couldn't be made, and the last ones are kept: draw them with a line saying so, from failure.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Tonight/state`.
+            public var state: Components.Schemas.Tonight.StatePayload
+            /// Creates a new `Tonight`.
+            ///
+            /// - Parameters:
+            ///   - day: on, stale: the day the picks were made for, in the server's time zone.
+            ///   - evening: They were picked for an evening.
+            ///   - failure: stale: why today's picks couldn't be made.
+            ///   - listId: on, stale: the list the row is, as Edit rows names it (list:<id>).
+            ///   - pickedAt: When they were made.
+            ///   - picks: The picks, each with its reason (BrowseItem.reason), in order: about twelve, all from what the person can see. Made by AI from what they finished lately and a shortlist the server chose.
+            ///   - requestable: Worth asking for: titles the library lacks, found on TMDB, with their request state. Empty unless requests are on for the person; never holds a title that is in the library or asked for by them already.
+            ///   - sendsFinished: The most titles the person finished lately that are sent with the shortlist. In every state.
+            ///   - sendsTitles: The most titles a day's picks are chosen from and so sent: a shortlist of what the person could watch and hasn't finished. In every state. Absent from a server that doesn't say; say nothing of how many then.
+            ///   - state: off: the person has Tonight and it is off; nothing is drawn on Home (never on a row). offer: they have it, it is off and they haven't answered the offer: the row has no cards and style offer, and draws the offer to turn it on, with what it sends. on: the picks. stale: today's picks couldn't be made, and the last ones are kept: draw them with a line saying so, from failure.
+            public init(
+                day: Swift.String? = nil,
+                evening: Swift.Bool? = nil,
+                failure: Components.Schemas.AIFailure? = nil,
+                listId: Swift.Int64? = nil,
+                pickedAt: Foundation.Date? = nil,
+                picks: [Components.Schemas.BrowseItem],
+                requestable: [Components.Schemas.TonightAsk],
+                sendsFinished: Swift.Int64? = nil,
+                sendsTitles: Swift.Int64? = nil,
+                state: Components.Schemas.Tonight.StatePayload
+            ) {
+                self.day = day
+                self.evening = evening
+                self.failure = failure
+                self.listId = listId
+                self.pickedAt = pickedAt
+                self.picks = picks
+                self.requestable = requestable
+                self.sendsFinished = sendsFinished
+                self.sendsTitles = sendsTitles
+                self.state = state
+            }
+            public enum CodingKeys: String, CodingKey {
+                case day
+                case evening
+                case failure
+                case listId
+                case pickedAt
+                case picks
+                case requestable
+                case sendsFinished
+                case sendsTitles
+                case state
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/TonightAsk`.
         public struct TonightAsk: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/TonightAsk/mediaType`.
@@ -16217,6 +18215,43 @@ extension Components {
                 case dialogueBoost
                 case languages
                 case reduceLoudSounds
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/UpdateMyAIInputBody`.
+        public struct UpdateMyAIInputBody: Codable, Hashable, Sendable {
+            /// The switches to change, by feature (ask, recap, scene, tonight): true on, false off. Features left out stay as they are.
+            ///
+            /// - Remark: Generated from `#/components/schemas/UpdateMyAIInputBody/switches`.
+            public struct SwitchesPayload: Codable, Hashable, Sendable {
+                /// A container of undocumented properties.
+                public var additionalProperties: [String: Swift.Bool]
+                /// Creates a new `SwitchesPayload`.
+                ///
+                /// - Parameters:
+                ///   - additionalProperties: A container of undocumented properties.
+                public init(additionalProperties: [String: Swift.Bool] = .init()) {
+                    self.additionalProperties = additionalProperties
+                }
+                public init(from decoder: any Swift.Decoder) throws {
+                    additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                }
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    try encoder.encodeAdditionalProperties(additionalProperties)
+                }
+            }
+            /// The switches to change, by feature (ask, recap, scene, tonight): true on, false off. Features left out stay as they are.
+            ///
+            /// - Remark: Generated from `#/components/schemas/UpdateMyAIInputBody/switches`.
+            public var switches: Components.Schemas.UpdateMyAIInputBody.SwitchesPayload
+            /// Creates a new `UpdateMyAIInputBody`.
+            ///
+            /// - Parameters:
+            ///   - switches: The switches to change, by feature (ask, recap, scene, tonight): true on, false off. Features left out stay as they are.
+            public init(switches: Components.Schemas.UpdateMyAIInputBody.SwitchesPayload) {
+                self.switches = switches
+            }
+            public enum CodingKeys: String, CodingKey {
+                case switches
             }
         }
         /// - Remark: Generated from `#/components/schemas/UpdatePreferencesInputBody`.

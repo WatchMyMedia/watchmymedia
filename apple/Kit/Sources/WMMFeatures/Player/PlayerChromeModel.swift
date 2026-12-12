@@ -230,6 +230,8 @@ public final class PlayerChromeModel {
     /// The pending tap showed the controls itself, so its second tap doesn't toggle them.
     @ObservationIgnored private var pendingTapShowed = false
     @ObservationIgnored private var resumeAfterPicker = false
+    /// A question about the moment paused the picture, so putting its answer away plays on.
+    @ObservationIgnored private var questionPaused = false
     @ObservationIgnored private var awaitingDownload: String?
     @ObservationIgnored private var tapTask: Task<Void, Never>?
     @ObservationIgnored private var rippleTask: Task<Void, Never>?
@@ -796,5 +798,47 @@ public final class PlayerChromeModel {
             guard let self, !Task.isCancelled else { return }
             self.heldMs = nil
         }
+    }
+}
+
+// MARK: - Questions about the moment
+
+extension PlayerChromeModel {
+    /// Questions about what is on screen fit this play: a library file on
+    /// the server in use, streamed. A recording, another server's copy and a
+    /// download have none.
+    public var asksAboutScenes: Bool {
+        request.recordingID == nil && request.serverID == nil && !state.isOffline && state.durationMs > 0
+    }
+
+    /// The question about this moment: the file, where the picture is, and
+    /// the subtitles showing.
+    public func sceneAsk(_ question: SceneQuestion, text: String? = nil) -> SceneAsk {
+        let subtitle = state.subtitles.first { $0.id == state.selectedSubtitle }
+        return SceneAsk(fileID: request.fileID, question: question, text: text, positionMs: controller.state.positionMs,
+                        subtitleLanguage: subtitle?.language)
+    }
+
+    /// A question is asked: the picture pauses while it is answered, and the
+    /// controls stay as they are until it is put away.
+    public func pauseForQuestion() {
+        input()
+        let status = controller.state.status
+        guard status == .playing || status == .buffering || status == .loading else { return }
+        questionPaused = true
+        controller.pause()
+    }
+
+    /// Resume at …: plays on from the paused moment.
+    public func resumeFromQuestion() {
+        questionPaused = false
+        controller.play()
+        showControls()
+    }
+
+    /// The answer was put away without Resume: plays on only if asking paused it.
+    public func closeQuestion() {
+        if questionPaused { controller.play() }
+        questionPaused = false
     }
 }

@@ -78,6 +78,8 @@ struct WideCard<Overlay: View>: View {
     var width: CGFloat = 220
     /// The gold ring of the iPad's leading card.
     var leading = false
+    /// Lines for the caption: more for Tonight's reasons, which every card in the row keeps room for.
+    var subtitleLines = 1
     @ViewBuilder var overlay: () -> Overlay
     @Environment(\.displayScale) private var displayScale
 
@@ -99,7 +101,7 @@ struct WideCard<Overlay: View>: View {
                 Text(subtitle)
                     .scaledFont(13)
                     .foregroundStyle(Palette.muted)
-                    .lineLimit(1)
+                    .lineLimit(subtitleLines, reservesSpace: subtitleLines > 1)
                     .padding(.top, 1)
             }
         }

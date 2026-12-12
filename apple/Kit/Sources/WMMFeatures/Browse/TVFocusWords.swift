@@ -63,7 +63,7 @@ extension TVFocusWords {
         case .continue:
             guard let item = row.continueItems.first(where: { $0.cardKey == key }) ?? row.continueItems.first else { return nil }
             return TVFocusWords(continuing: item, now: now, clock: clock)
-        case .live:
+        case .live, .offer:
             return nil
         }
     }
@@ -97,7 +97,8 @@ extension TVFocusWords {
             kicker: panel.kicker, title: item.title, lead: lead, facts: facts,
             rating: item.kind == .unmatched ? nil : item.contentRating,
             after: item.kind == .unmatched ? [] : Array(item.genres.prefix(1)),
-            overview: item.overview
+            // Tonight's picks say why each was picked, in the model's words.
+            overview: row.isTonight ? (item.reason ?? item.overview) : item.overview
         )
     }
 

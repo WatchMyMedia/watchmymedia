@@ -25,13 +25,15 @@ struct SearchScreen: View {
     @Environment(Navigator.self) private var navigator
     @Environment(LiveExtrasStore.self) private var extras
     @Environment(ServersModel.self) private var servers
+    @Environment(AIStore.self) private var ai
 
     var body: some View {
         // Recent searches are kept between launches for this account on this server.
         let recents = services.servers.current.flatMap { current in services.auth.user.map { RecentSearches(server: current.server.id, user: $0.id) } }
         SearchView(model: SearchModel(library: services.library, navigator: navigator, requests: services.requests, recents: recents,
                                       servers: services.servers, switcher: servers),
-                   live: LiveSearchModel(repository: services.liveTV, extras: extras))
+                   live: LiveSearchModel(repository: services.liveTV, extras: extras),
+                   ask: AskModel(repository: services.ai, store: ai))
     }
 }
 
@@ -57,8 +59,11 @@ private enum SearchCard: Identifiable, Hashable {
 private struct SearchView: View {
     @State var model: SearchModel
     @State var live: LiveSearchModel
+    /// Ask: answers had this visit stay, so coming back asks nothing again.
+    @State var ask: AskModel
     @Environment(AppServices.self) private var services
     @Environment(Navigator.self) private var navigator
+    @Environment(AIStore.self) private var aiStore
     @Environment(\.scenePhase) private var scenePhase
     /// Search is the screen showing, not a page over it or another tab.
     @State private var onScreen = false
@@ -69,13 +74,25 @@ private struct SearchView: View {
     var body: some View {
         TabPage {
             VStack(alignment: .leading, spacing: Self.rowSpacing) {
-                content
-                // On live TV, after the library's rows.
-                TVSearchLiveRow(model: live)
-                if !model.notInLibrary.isEmpty {
-                    // Set apart: these are not here yet.
-                    ShelfRow(title: "Not in your library", detail: model.notInLibraryDetail, items: model.notInLibrary) { requestCard($0) }
-                        .padding(.top, 40)
+                // A question: Ask first, one move down from the keyboard; typing sends nothing.
+                if ask.offers(model.query) {
+                    TVAskOffer(typed: model.query, provider: aiStore.providerName,
+                               ask: { Task { await ask.ask(model.query) } }, titles: { ask.clear() })
+                        .padding(.horizontal, TVLayout.gutter)
+                }
+                if ask.shows(for: model.query) {
+                    TVAskAnswer(model: ask) { AnyView(askPoster($0)) }
+                    // The call failed: the titles' own search is still there under it.
+                    if case .failed = ask.phase { content }
+                } else {
+                    content
+                    // On live TV, after the library's rows.
+                    TVSearchLiveRow(model: live)
+                    if !model.notInLibrary.isEmpty {
+                        // Set apart: these are not here yet.
+                        ShelfRow(title: "Not in your library", detail: model.notInLibraryDetail, items: model.notInLibrary) { requestCard($0) }
+                            .padding(.top, 40)
+                    }
                 }
             }
             .padding(.top, 20)
@@ -240,6 +257,16 @@ private struct SearchView: View {
                 WatchToggleButton(watched: found.watched) { await model.setWatched(found.item, $0) }
             }
         }
+    }
+
+    /// A title Ask found, in the library on the server in use.
+    private func askPoster(_ item: BrowseItem) -> some View {
+        Button { model.open(item) } label: {
+            GridPoster(item: item, imageURL: url(item.posterPath, .w500, on: nil), line: item.tvSearchLine, centred: false)
+        }
+        .buttonStyle(.borderless)
+        .playPauseCard(.card(item)) { model.open(item) }
+        .accessibilityIdentifier("ask-result-\(item.cardID)")
     }
 
     /// A title not in the library: its poster, dimmed, with Request, Requested or Downloading on it.

@@ -26,6 +26,7 @@ struct ShowScreen: View {
     var episode: Int?
     @Environment(AppServices.self) private var services
     @Environment(Navigator.self) private var navigator
+    @Environment(AIStore.self) private var ai
 
     var body: some View {
         ShowPageView(model: ShowPageModel(
@@ -37,12 +38,17 @@ struct ShowScreen: View {
             },
             oneCard: OneCardContext(services: services, choices: CopyChoices()),
             offersVersions: true
-        ))
+        ),
+        // Recap is the server in use's: another server's page has none.
+        recap: RecapModel(repository: services.ai, store: services.scope == nil ? ai : nil, showID: id))
     }
 }
 
 private struct ShowPageView: View {
     @State var model: ShowPageModel
+    /// Read once when the page opens (reading costs no call); made only when Recap is pressed.
+    @State var recap: RecapModel
+    @Environment(AIStore.self) private var ai
     @State private var scrolled = false
     @State private var seasonDownload: SeasonDownloadModel?
     /// The explainer before iOS's question, for this show's title.
@@ -118,6 +124,9 @@ private struct ShowPageView: View {
             }
         }
         .task { await model.run() }
+        // The recap as it stands (nothing is made), then its changes; Recap turned on reads it then.
+        .task(id: ai.has(.recap)) { await recap.load() }
+        .task { await recap.listen() }
         .onChange(of: model.dialog?.id, initial: true) { _, _ in
             dialogOpenedAsActionSheet = model.dialog.map { !wide && $0.confirm != nil }
         }
@@ -506,16 +515,34 @@ private struct ShowPageView: View {
         }
         .buttonStyle(PrimaryButtonStyle(height: wide ? 46 : 50, fullWidth: !wide))
         VStack(alignment: .leading, spacing: 8) {
+            // A while since they last watched: how long, over Resume and Recap.
+            if recap.offered, let line = AIWords.lastWatchedLine(recap.recap, now: .now) {
+                Text(line).scaledFont(14).foregroundStyle(Palette.textSecondary).accessibilityIdentifier("recap-last-watched")
+            }
             if wide {
                 // On iPad the buttons wrap rather than squeeze, beside a portrait still.
                 FlowLayout(spacing: 10, lineSpacing: 10) {
                     if model.canPlay(episode) { play.fixedSize() }
+                    if recap.offered { RecapButton(model: recap).fixedSize() }
                     if episode.playable { secondaryButtons(episode, actions: actions) }
                 }
             } else {
-                if model.canPlay(episode) { play }
+                if model.canPlay(episode) {
+                    if recap.offered {
+                        // Recap beside Resume: as wide as it once it stands out.
+                        HStack(spacing: 10) {
+                            play
+                            RecapButton(model: recap, height: 50).frame(maxWidth: recap.standsOut ? .infinity : 132)
+                        }
+                    } else {
+                        play
+                    }
+                } else if recap.offered {
+                    RecapButton(model: recap, height: 50)
+                }
                 if episode.playable { HStack(spacing: 8) { secondaryButtons(episode, actions: actions) } }
             }
+            RecapSection(model: recap).padding(.vertical, 4)
             if model.offline {
                 Text("Where you leave off and watched marks will reach the server when you’re back online.")
                     .font(.footnote)

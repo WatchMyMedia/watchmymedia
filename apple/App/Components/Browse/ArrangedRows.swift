@@ -19,6 +19,30 @@ struct RowActions {
     var serverLine: (ContinueItem?, String?) -> String? = { _, _ in nil }
     /// What ends a row filled from every server: still asking, and Try again for one that didn't answer.
     var otherServers: (ScreenRow) -> RowServers = { _ in RowServers() }
+    /// Tonight's offer, where the screen offers it (Home).
+    var tonight: TonightOfferActions?
+    /// Tonight's titles worth asking for, where the screen lists them (Home).
+    var worthAsking: TonightAskActions?
+}
+
+/// Tonight's titles worth asking for, and their Request.
+struct TonightAskActions {
+    /// The row's titles, those asked for here reading Requested.
+    let asks: (ScreenRow) -> [TonightAsk]
+    /// Request shows: it can be asked for, and by this person.
+    let canRequest: (Requestable) -> Bool
+    let request: (Requestable) -> Void
+}
+
+/// What Tonight's offer does and how its answer stands.
+struct TonightOfferActions {
+    /// Turn on Tonight (true) or Not now (false).
+    let answer: (Bool) -> Void
+    /// The answer on its way.
+    var answering: Bool?
+    var error: String?
+    /// Whose key and which service, for what the offer says it sends.
+    var status: AIStatus?
 }
 
 /// The end of a row filled from every server (one card).
@@ -79,6 +103,11 @@ struct ArrangedRow: View {
         let heading = row.heading
         let seeAll = row.style == .continue ? nil : actions.seeAll(row)
         switch row.style {
+        case .offer:
+            // Tonight's offer; any other offer is a later server's and isn't drawn.
+            if row.isTonightOffer, let tonight = actions.tonight {
+                TonightOfferCard(row: row, actions: tonight).padding(.horizontal, margin ?? (wide ? PadLayout.margin : 16))
+            }
         case .live:
             // On now with listings, Live TV's channels without (only one of them draws).
             VStack(alignment: .leading, spacing: 0) {
@@ -104,17 +133,29 @@ struct ArrangedRow: View {
             }
             .accessibilityIdentifier("row-\(row.id)")
         case .wide:
-            CardRow(heading.title, detail: heading.detail, subtitle: row.subtitle, spacing: wide ? 18 : 12, seeAll: seeAll?.open, seeAllLabel: seeAll?.words.accessibilityLabel, counter: counter, leading: leadingCard, margin: margin) {
-                ForEach(row.items, id: \.cardID) { item in
-                    WideItemCard(item: item, actions: actions, width: wideCardWidth, date: row.wideCardDate(item), line: row.wideCardLine(item),
-                                 leading: isLeading(item.cardID, first: row.items.first?.cardID))
+            VStack(alignment: .leading, spacing: 8) {
+                CardRow(heading.title, detail: heading.detail, subtitle: row.headingLine(now: .now), spacing: wide ? 18 : 12, seeAll: seeAll?.open, seeAllLabel: seeAll?.words.accessibilityLabel, counter: counter, leading: leadingCard, margin: margin) {
+                    ForEach(row.items, id: \.cardID) { item in
+                        WideItemCard(item: item, actions: actions, width: wideCardWidth, date: row.wideCardDate(item), line: row.wideCardLine(item),
+                                     lines: row.isTonight ? 3 : 1, leading: isLeading(item.cardID, first: row.items.first?.cardID))
+                    }
+                    ServerEndCards(servers: actions.otherServers(row), size: wideSize)
+                    seeAllCard(seeAll, size: wideSize)
                 }
-                ServerEndCards(servers: actions.otherServers(row), size: wideSize)
-                seeAllCard(seeAll, size: wideSize)
+                if row.isTonight {
+                    TonightMadeBy(row: row).padding(.horizontal, margin ?? (wide ? PadLayout.margin : 16))
+                    if let worth = actions.worthAsking, case let asks = worth.asks(row), !asks.isEmpty {
+                        TonightWorthAsking(asks: asks, actions: worth)
+                            .padding(.horizontal, margin ?? (wide ? PadLayout.margin : 16))
+                            .padding(.top, 14)
+                    }
+                }
             }
+            // An element of its own, or the row's identifier would replace its children's.
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("row-\(row.id)")
         case .poster:
-            CardRow(heading.title, detail: heading.detail, subtitle: row.subtitle, spacing: wide ? 16 : 10, seeAll: seeAll?.open, seeAllLabel: seeAll?.words.accessibilityLabel, counter: counter, leading: leadingCard, margin: margin) {
+            CardRow(heading.title, detail: heading.detail, subtitle: row.headingLine(now: .now), spacing: wide ? 16 : 10, seeAll: seeAll?.open, seeAllLabel: seeAll?.words.accessibilityLabel, counter: counter, leading: leadingCard, margin: margin) {
                 ForEach(row.items, id: \.cardID) { item in
                     PosterItemCard(item: item, actions: actions, width: posterSize.width, leading: isLeading(item.cardID, first: row.items.first?.cardID))
                 }
@@ -240,6 +281,8 @@ struct WideItemCard: View {
     var date: String?
     /// Under the title: what a poster in the same row says (``ScreenRow/wideCardLine(_:)``).
     var line: String?
+    /// The caption's lines: three for Tonight's reasons.
+    var lines = 1
     var leading = false
     @Environment(AppServices.self) private var services
 
@@ -250,7 +293,7 @@ struct WideItemCard: View {
             WideCard(title: item.title, subtitle: words.isEmpty ? nil : words,
                      imageURL: services.library.imageURL(item.backdropPath, size: .w780, on: item.server),
                      posterURL: services.library.imageURL(item.posterPath, size: .w342, on: item.server),
-                     seed: item.title, width: width, leading: leading) {
+                     seed: item.title, width: width, leading: leading, subtitleLines: lines) {
                 if item.isNew { Badge("New", style: .gold).pinned(.topLeading) }
                 if let date { Badge(date).pinned(.bottomLeading) }
                 if item.watched {

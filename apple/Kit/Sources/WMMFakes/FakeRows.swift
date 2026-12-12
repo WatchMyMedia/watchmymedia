@@ -33,6 +33,9 @@ public final class FakeRowsRepository: RowsRepository {
     public var follows: FakeFollowsRepository?
     /// From API level 33, each watchlist is a row: on Home after Continue
     /// watching and New from shows you follow, first on Movies and TV Shows.
+    /// Tonight's row on Home, after Continue watching (API level 44, `-fakesAI`).
+    public weak var ai: FakeAIRepository?
+
     public var watchlists: FakeWatchlistsRepository? {
         didSet { watchlists?.rows = self }
     }
@@ -235,7 +238,17 @@ public final class FakeRowsRepository: RowsRepository {
         }
         let screenLibrary: Int? = if case .library(let id) = screen { id } else { nil }
         let typeFirst = screen == .home && features.rowFormats
-        return merged(screen).filter { !$0.hidden }.compactMap { entry in
+        var drawn = rowsFor(screen, home: home, link: link, screenLibrary: screenLibrary, typeFirst: typeFirst)
+        if screen == .home, var tonight = ai?.homeRow() {
+            tonight.typeFirst = typeFirst
+            let at = drawn.firstIndex { $0.id == "continue" }.map { $0 + 1 } ?? 0
+            drawn.insert(tonight, at: at)
+        }
+        return drawn
+    }
+
+    private func rowsFor(_ screen: RowScreen, home: HomeData, link: (Int, ItemSort) -> RowLink?, screenLibrary: Int?, typeFirst: Bool) -> [ScreenRow] {
+        merged(screen).filter { !$0.hidden }.compactMap { entry in
             let row: ScreenRow? = switch (screen, entry.id) {
             case (.home, "continue"): ScreenRow(id: entry.id, style: .continue, title: entry.title, continueItems: home.continueWatching)
             case (.home, "live"): ScreenRow(id: entry.id, style: .live, title: entry.title)

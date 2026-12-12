@@ -84,6 +84,8 @@ public struct ServerFeatures: Hashable, Sendable {
         /// A Live TV channel change is one start naming the session being
         /// left; the old channel can play on while the new one tunes.
         public static let liveChange = 42
+        /// AI features, on a key an admin or each person enters: getAI says which this person has.
+        public static let ai = 44
     }
 
     /// The server's API level; 0 when it isn't known.
@@ -187,6 +189,11 @@ public struct ServerFeatures: Hashable, Sendable {
     /// names it (``LiveSession/replacing``); otherwise it ends first. Below
     /// it a change stops the old session, then starts the new one.
     public var liveChange: Bool { apiLevel >= Level.liveChange }
+    /// 44: the AI features (``AIRepository``): questions while watching, a
+    /// show's recap, Ask the library and Tonight. Off until an admin turns
+    /// them on; which this person has is getAI's to say
+    /// (``AIStatus/has(_:)``), never this level alone.
+    public var ai: Bool { apiLevel >= Level.ai }
 }
 
 extension Server {

@@ -28,6 +28,8 @@ struct WatchMyMediaApp: App {
     /// The channel being watched, kept for as long as the person is in Live
     /// TV: the full picture and the iPad guide's small one draw it.
     @State private var live: LiveWatch
+    /// What the person has of the AI features, which every entry point reads.
+    @State private var ai: AIStore
 
     init() {
         // Launch to Home's first content, and MetricKit's reports for Copy diagnostics.
@@ -64,6 +66,7 @@ struct WatchMyMediaApp: App {
         _live = State(initialValue: live)
         _extras = State(initialValue: LiveExtrasStore(repository: services.liveTV))
         _recordings = State(initialValue: LiveRecordingsStore(repository: services.liveTV))
+        _ai = State(initialValue: AIStore(repository: services.ai))
     }
 
     var body: some Scene {
@@ -81,6 +84,7 @@ struct WatchMyMediaApp: App {
                 .environment(watchlists)
                 .environment(newEpisodes)
                 .environment(servers)
+                .environment(ai)
                 .environment(\.imageLoader, services.images)
                 .preferredColorScheme(.dark)
                 .tint(Palette.gold)
@@ -101,6 +105,7 @@ struct WatchMyMediaApp: App {
                 .task { await follows.listen() }
                 .task { await watchlists.listen() }
                 .task { await recordings.follow() }
+                .task { await ai.listen() }
                 // Once at launch and on each return to the app.
                 .task(id: scenePhase) { if scenePhase == .active { await cast.refresh() } }
                 // Offline watching reaches the server in a background refresh too.

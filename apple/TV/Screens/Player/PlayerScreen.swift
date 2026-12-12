@@ -14,18 +14,26 @@ import WMMUI
 /// still watching, and the stopped and can't-play states are the app's
 /// own, over it; while it starts, black with a spinner. The controller does
 /// the playing; ``TVPlayerModel`` decides what shows.
+///
+/// With questions while watching on, Up (a click or a swipe) while nothing
+/// of the system's is up shows the questions about the moment along the
+/// top; asking pauses the picture and opens the answer at the side
+/// (``TVSceneQuestionRow``, ``TVSceneAnswer``).
 struct PlayerScreen: View {
     let request: PlayRequest
     @Environment(AppServices.self) private var services
     @Environment(Navigator.self) private var navigator
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(AIStore.self) private var ai
     @State private var model: TVPlayerModel?
     @State private var episodes: TVPlayerEpisodesModel?
+    /// Answers had in this play stay with their moment, so asking again there costs no call.
+    @State private var questions: SceneQuestionsModel?
 
     var body: some View {
         ZStack {
             Color.black
-            if let model, let episodes { PlayerContent(model: model, episodes: episodes) }
+            if let model, let episodes, let questions { PlayerContent(model: model, episodes: episodes, questions: questions) }
         }
         .ignoresSafeArea()
         .onAppear(perform: begin)
@@ -49,6 +57,7 @@ struct PlayerScreen: View {
         let model = TVPlayerModel(controller: controller, request: request, onExit: { navigator.closePlayer() })
         self.model = model
         episodes = TVPlayerEpisodesModel(library: services.library)
+        questions = SceneQuestionsModel(repository: services.ai, store: ai)
         model.start()
         #if DEBUG
         PlayerLaunchArguments.apply(to: model)
@@ -60,6 +69,7 @@ private struct PlayerContent: View {
     let model: TVPlayerModel
     /// The info panel's Episodes tab, for an episode.
     let episodes: TVPlayerEpisodesModel
+    let questions: SceneQuestionsModel
     @Environment(AppServices.self) private var services
     /// The fakes have no video: the system's player runs empty over the backdrop.
     @State private var standIn = AVPlayer()
@@ -82,7 +92,8 @@ private struct PlayerContent: View {
                     player: model.controller.player ?? standIn,
                     contextualActions: model.contextualActions,
                     transportBarActions: model.transportBarActions,
-                    behavior: .film(model, serverName: serverName, episodesTab: episodes.hasTab ? episodesTab : nil),
+                    behavior: .film(model, serverName: serverName, episodesTab: episodes.hasTab ? episodesTab : nil,
+                                    up: .init(takes: { [questions] in questions.offered && model.upShowsQuestions }, act: { model.showQuestions() })),
                     overlay: VideoOverlay(
                         model: model,
                         standIn: model.controller.player == nil,
@@ -96,6 +107,17 @@ private struct PlayerContent: View {
             }
 
             if model.overlay == nil, let panelPreview { preview(panelPreview) }
+
+            if model.showsQuestions {
+                let subtitle = state.subtitle ?? model.request.subtitle
+                if let shown = questions.shown {
+                    TVSceneAnswer(model: questions, shown: shown, title: title, subtitle: subtitle, ask: ask, resume: resume)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else {
+                    TVSceneQuestionRow(title: title, subtitle: subtitle, first: questions.lastQuestion ?? .who, ask: ask, hide: { model.hideQuestions() })
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
 
             switch model.overlay {
             case .upNext(let prompt):
@@ -136,7 +158,15 @@ private struct PlayerContent: View {
             LoadingCover(loading: state.status == .loading && model.overlay == nil)
         }
         .animation(.easeOut(duration: 0.25), value: model.overlay)
+        .animation(.easeOut(duration: 0.25), value: model.showsQuestions)
+        .animation(.easeOut(duration: 0.25), value: questions.shown == nil)
         .task(id: model.request) { await episodes.follow(model.request) }
+        // The questions went (Menu, Down, Resume): so does the answer, kept for its moment.
+        .onChange(of: model.questionsUp) { _, up in if !up { questions.close() } }
+        // Another episode began in place: what was asked was about the last one.
+        .onChange(of: model.request) { _, _ in if model.questionsUp { model.hideQuestions() } }
+        // Questions while watching turned off, or the server stopped offering them.
+        .onChange(of: questions.offered) { _, offered in if !offered, model.questionsUp { model.hideQuestions() } }
         // While the transport bar shows, its title view says when the play would end, to the minute.
         .task(id: model.transportBarVisible) {
             while model.transportBarVisible, !Task.isCancelled {
@@ -146,9 +176,23 @@ private struct PlayerContent: View {
         }
         // What reaches the app once the system's controls have closed what is theirs.
         .onExitCommand {
-            if panelPreview != nil { panelPreview = nil } else { model.back() }
+            if panelPreview != nil { panelPreview = nil } else { model.back(questions: questions) }
         }
         .onPlayPauseCommand { model.playPause() }
+    }
+
+    /// A question about this moment: the picture pauses and the answer opens at the side.
+    private func ask(_ question: SceneQuestion, _ text: String?) {
+        if question == .own, (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+        let asked = model.sceneAsk(question, text: text)
+        model.pauseForQuestion()
+        Task { await questions.ask(asked) }
+    }
+
+    /// Resume: the answer goes, kept for its moment, and the picture plays on.
+    private func resume() {
+        questions.close()
+        model.resumeFromQuestion()
     }
 
     /// The Episodes tab as AVKit hosts it, made when the info panel's tabs are.

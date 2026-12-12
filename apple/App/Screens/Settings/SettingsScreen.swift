@@ -9,7 +9,7 @@ import WMMUI
 
 /// A page pushed from the Settings root, one per row.
 enum SettingsPage: String, Hashable, CaseIterable {
-    case playback, subtitles, notifications, account, requests, downloads, server, inbox, about
+    case playback, subtitles, notifications, ai, account, requests, downloads, server, inbox, about
 
     /// `-settingsPage` takes the pages' names, and the names of the pages
     /// they took in (Skip and Live TV are Playback's; This iPhone and
@@ -29,6 +29,7 @@ enum SettingsPage: String, Hashable, CaseIterable {
         case .languages: self = .subtitles
         case .notifications: self = .notifications
         case .homeRows: return nil
+        case .ai: self = .ai
         case .account: self = .account
         case .requests: self = .requests
         case .downloads: self = .downloads
@@ -260,6 +261,7 @@ struct SettingsPageView: View {
             } else {
                 NotificationSettingsPage(model: model)
             }
+        case .ai: AISettingsPage()
         case .account: AccountSettingsPage(model: model)
         case .server: ServerSettingsPage(model: model)
         case .about: AboutSettingsPage(model: model)
@@ -321,6 +323,7 @@ private struct SettingsRoot: View {
     @Environment(LiveExtrasStore.self) private var extras
     @Environment(NotificationRouter.self) private var notifier
     @Environment(FollowsStore.self) private var follows
+    @Environment(AIStore.self) private var ai
     @Environment(\.openURL) private var openURL
 
     /// - Parameter liveTV: whether the person has Live TV; without it Home rows leaves its row out.
@@ -463,7 +466,7 @@ private struct SettingsRoot: View {
             requests: services.requests.options, requestsWaiting: waiting,
             downloadsEnabled: services.downloads.enabled, downloadCount: downloads.all.count, downloadBytes: downloads.usedBytes,
             remindersAvailable: extras.available, reminderCount: extras.reminders.count,
-            notificationsOff: notifier.status == .denied, dismissedSteps: flow.dismissedSteps
+            notificationsOff: notifier.status == .denied, dismissedSteps: flow.dismissedSteps, ai: ai.status
         )
     }
 
@@ -474,6 +477,7 @@ private struct SettingsRoot: View {
         case .languages: ("captions.bubble", .burgundy)
         case .notifications: ("bell", .neutral)
         case .homeRows: ("rectangle.grid.1x2", .neutral)
+        case .ai: ("sparkles", .gold)
         case .account: ("person.crop.circle", .neutral)
         case .requests: ("tray.and.arrow.down", .neutral)
         case .downloads: ("arrow.down.to.line", .gold)
@@ -835,6 +839,7 @@ private struct SettingsRow: View {
     .environment(LiveExtrasStore(repository: UnavailableLiveTVRepository()))
     .environment(NotificationRouter.shared)
     .environment(FollowsStore(repository: UnavailableFollows()))
+    .environment(AIStore(repository: UnavailableAI()))
     .environment(AppFlow())
     .environment(Navigator())
     .environment(ServersModel(servers: FakeServerRepository(), navigator: Navigator()))

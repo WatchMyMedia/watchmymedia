@@ -9,18 +9,19 @@ import WMMModel
 @Suite struct SettingsIndexTests {
     private let gb: Int64 = 1_073_741_824
 
-    private func server(level: Int = ServerFeatures.Level.passkeys) -> Server {
+    private func server(level: Int = ServerFeatures.Level.ai) -> Server {
         Server(id: "s", name: "Living room server", baseURL: URL(string: "https://home.example.net")!, version: "2.5.1", apiLevel: level)
     }
 
-    /// Everything on: an admin on a new server, with downloads, reminders, follows and passkeys.
-    private func admin(level: Int = ServerFeatures.Level.passkeys) -> SettingsHubFacts {
+    /// Everything on: an admin on a new server, with downloads, reminders, follows, passkeys and their own AI key.
+    private func admin(level: Int = ServerFeatures.Level.ai) -> SettingsHubFacts {
         SettingsHubFacts(
             user: sam, server: server(level: level), device: "iPhone", appVersion: "2.5.1",
             followsAvailable: true, rowsAvailable: true,
             requests: RequestOptions(movies: true, shows: true, manage: true, inbox: 3, inboxAllowed: true),
             downloadsEnabled: true, downloadCount: 7, downloadBytes: 66 * gb,
-            remindersAvailable: true, passkeysShown: true, serverSettingsShown: true
+            remindersAvailable: true, passkeysShown: true, serverSettingsShown: true,
+            ai: AIStatus(state: .own, features: AIFeature.allCases.map { AIFeatureStatus(feature: $0.rawValue, available: true) })
         )
     }
 
@@ -39,7 +40,7 @@ import WMMModel
             let index = settingsIndex(facts)
             #expect(index.groups.map(\.row) == settingsHub(facts).flatMap(\.rows))
         }
-        #expect(settingsIndex(admin()).groups.map(\.heading) == ["You", "You", "You", "You", "You", "You", "This iPhone", "Server", "Server", "About"])
+        #expect(settingsIndex(admin()).groups.map(\.heading) == ["You", "You", "You", "You", "You", "You", "You", "This iPhone", "Server", "Server", "About"])
     }
 
     @Test func everyAnchorIsInTheIndexOnceAndNothingElseIs() {
@@ -181,8 +182,36 @@ import WMMModel
         #expect(names("logout") == ["Signed-in devices", "Sign out of this iPhone"])
         #expect(names("rename") == ["Name"])
         #expect(names("qr") == ["Link a TV"])
-        #expect(names("night") == ["Boost dialogue", "Reduce loud sounds"])
+        #expect(names("night") == ["Boost dialogue", "Reduce loud sounds", "Tonight"], "late-night listening, and AI's Tonight by its name")
         #expect(index.matches("version", serverSettingsOpen: true).groups.map(\.row.title) == ["About WatchMyMedia"])
         #expect(index.matches("parental", serverSettingsOpen: true).count == 0)
+    }
+
+    @Test func aiIsFoundOnlyWhileTheFeaturesAreOnForTheServer() {
+        let on = settingsIndex(admin())
+        #expect(on.group(SettingsDestination.ai.rawValue)?.row.value == "Your key")
+        #expect(on.search("anthropic").count >= 1)
+        #expect(ids(on).contains(SettingsAnchor.aiFeature(.tonight).rawValue))
+        // Off for the server, or a server older than AI: no row, nothing found.
+        var off = admin()
+        off.ai = .off
+        #expect(settingsIndex(off).group(SettingsDestination.ai.rawValue) == nil)
+        #expect(settingsIndex(off).search("anthropic").count == 0)
+        var older = admin(level: ServerFeatures.Level.liveChange)
+        older.ai = admin().ai
+        #expect(settingsIndex(older).group(SettingsDestination.ai.rawValue) == nil)
+        // A key of the person's own: Change model beside it; the server's key has none.
+        #expect(on.search("change model").groups.flatMap(\.items).first?.id == SettingsAnchor.aiModel.rawValue)
+        var server = admin()
+        server.ai = AIStatus(state: .server, features: admin().ai.features)
+        #expect(!ids(settingsIndex(server)).contains(SettingsAnchor.aiModel.rawValue))
+        // No key yet: the key's place only, no switches.
+        var none = admin()
+        none.ai = AIStatus(state: .none, features: [])
+        #expect(ids(settingsIndex(none)).filter { $0.hasPrefix("ai-") } == [SettingsAnchor.aiKey.rawValue])
+        // Turned off for the person: the page says why, and holds nothing to find.
+        var noaccess = admin()
+        noaccess.ai = AIStatus(state: .noaccess, features: [])
+        #expect(settingsIndex(noaccess).group(SettingsDestination.ai.rawValue)?.entries.isEmpty == true)
     }
 }

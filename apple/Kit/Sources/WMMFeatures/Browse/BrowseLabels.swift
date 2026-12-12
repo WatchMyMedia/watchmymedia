@@ -167,8 +167,9 @@ extension HomeData {
 
     /// The arranged rows to draw, in order. Without Live TV (`liveTV` false)
     /// the Live TV row draws nothing, so it is left out.
-    public func drawnRows(liveTV: Bool) -> [ScreenRow] {
-        (rows ?? []).filter { !$0.isEmpty && (liveTV || $0.style != .live) }
+    /// - Parameter offers: whether Tonight's offer is drawn; false once it was answered here.
+    public func drawnRows(liveTV: Bool, offers: Bool = true) -> [ScreenRow] {
+        (rows ?? []).filter { !$0.isEmpty && (liveTV || $0.style != .live) && (offers || $0.style != .offer) }
     }
 
     /// On iPad, Continue watching sits beside the hero only while it is the

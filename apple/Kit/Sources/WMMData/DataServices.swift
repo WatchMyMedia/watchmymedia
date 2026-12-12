@@ -50,6 +50,8 @@ public final class DataServices {
     /// Following shows and their new episodes.
     public let follows: any FollowsRepository
     public let watchlists: any WatchlistsRepository
+    /// The AI features (API level 44).
+    public let ai: any AIRepository
 
     let store: LocalStore
     let serverRepository: RealServerRepository
@@ -110,6 +112,7 @@ public final class DataServices {
         rows = RealRowsRepository(store: store, events: events)
         follows = RealFollowsRepository(store: store, events: events)
         watchlists = RealWatchlistsRepository(store: store, events: events)
+        ai = RealAIRepository(store: store, events: events)
         images = CachedImageLoader(
             session: imageSession ?? session,
             signIn: { [weak store] url in store?.signedIn(for: url) }
@@ -278,7 +281,7 @@ public final class DataServices {
 
     /// The services for the screens, with `playback` from WMMPlayback and `downloads` from WMMDownloads.
     public func makeAppServices(playback: any PlaybackControllerFactory, livePlayback: (any LivePlaybackControllerFactory)? = nil, downloads: any DownloadRepository = UnavailableDownloads()) -> AppServices {
-        AppServices(servers: servers, auth: auth, library: library, requests: requests, preferences: preferences, playback: playback, images: images, client: client, liveTV: liveTV, livePlayback: livePlayback, downloads: downloads, casting: casting, rows: rows, follows: follows, watchlists: watchlists)
+        AppServices(servers: servers, auth: auth, library: library, requests: requests, preferences: preferences, playback: playback, images: images, client: client, liveTV: liveTV, livePlayback: livePlayback, downloads: downloads, casting: casting, rows: rows, follows: follows, watchlists: watchlists, ai: ai)
     }
 
     /// What the person may watch, as their apps hold it: their account (its

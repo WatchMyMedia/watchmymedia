@@ -91,6 +91,11 @@ public final class TVPlayerModel {
     public var request: PlayRequest { session.request }
     /// The system's transport bar is up.
     public private(set) var transportBarVisible = false
+    /// The questions about the moment are over the picture, or an answer is
+    /// open: the app's views have the remote, not the system's controls.
+    public private(set) var questionsUp = false
+    /// Asking paused the picture, so Play/Pause over the questions is Resume.
+    @ObservationIgnored private var questionPaused = false
     /// When the admin's stop message appeared, and where the video was then, for its small print.
     public private(set) var stoppedAt: Date?
     public private(set) var stoppedAtMs: Int?
@@ -160,7 +165,8 @@ public final class TVPlayerModel {
         if let message = s.stopMessage { return .stopped(message) }
         if s.askStillWatching { return .stillWatching }
         // The card waits while the system's controls are up; the Next Episode action stands in for it.
-        if let upNext = s.upNext, !transportBarVisible { return .upNext(upNext) }
+        // It waits too while the questions are up, which have the remote.
+        if let upNext = s.upNext, !transportBarVisible, !questionsUp { return .upNext(upNext) }
         return nil
     }
 
@@ -175,16 +181,20 @@ public final class TVPlayerModel {
     /// The video and its system controls take the remote: not while a prompt asks something.
     public var videoTakesInput: Bool {
         switch overlay {
-        case nil, .upNext?: true
+        case nil: !questionsUp
+        case .upNext?: true
         default: false
         }
     }
+
+    /// The questions, or an answer, are drawn: up, and no prompt has come over them.
+    public var showsQuestions: Bool { questionsUp && overlay == nil }
 
     /// The system's contextual actions: the Skip button while a segment
     /// plays. tvOS shows them while the transport bar is hidden, with focus,
     /// so Select skips.
     public var contextualActions: [TVPlayerAction] {
-        guard overlay == nil, let skip = state.skip else { return [] }
+        guard overlay == nil, !questionsUp, let skip = state.skip else { return [] }
         return [.skip(skip)]
     }
 
@@ -268,6 +278,8 @@ public final class TVPlayerModel {
     /// Play/Pause while a prompt has focus (the system's controls take it
     /// otherwise). It never answers Still watching: only a button does.
     public func playPause() {
+        // The picture was paused for a question still up, or its answer: Play/Pause is Resume.
+        if showsQuestions, questionPaused { return resumeFromQuestion() }
         switch overlay {
         case .stillWatching?, .failed?, .stopped?: break
         default:
@@ -276,9 +288,18 @@ public final class TVPlayerModel {
         }
     }
 
-    /// Menu, once the system has closed its info panel: Stop on Still
-    /// watching, puts the Next Episode card away, or leaves.
-    public func back() {
+    /// Menu, once the system has closed its info panel: closes an answer,
+    /// leaving the picture paused under the questions (as Back does on the
+    /// other TVs); puts the questions away, leaving the picture as it is;
+    /// Stop on Still watching; puts the Next Episode card away; or leaves.
+    public func back(questions: SceneQuestionsModel? = nil) {
+        if showsQuestions {
+            if let questions, questions.shown != nil {
+                controller.noteUserInput()
+                return questions.close()
+            }
+            return hideQuestions()
+        }
         switch overlay {
         case .stillWatching?: answerStillWatching(keepWatching: false)
         case .upNext?: watchCredits()
@@ -348,5 +369,64 @@ public final class TVPlayerModel {
             stoppedAt = nil
             stoppedAtMs = nil
         }
+    }
+}
+
+// MARK: - Questions about the moment
+
+extension TVPlayerModel {
+    /// The play can be asked about: a file of the server in use with a
+    /// length, not a recording (Live TV's, or one still being made) or a
+    /// play on another server.
+    public var asksAboutScenes: Bool {
+        request.recordingID == nil && request.serverID == nil && !state.isOffline && state.durationMs > 0 && state.growing == nil
+    }
+
+    /// Up while watching shows the questions: only with nothing of the
+    /// system's up (its transport bar or info panel, which take Up
+    /// themselves) and no prompt.
+    public var upShowsQuestions: Bool {
+        asksAboutScenes && !questionsUp && !transportBarVisible && overlay == nil && showsVideo
+    }
+
+    /// Shows the questions over the picture, which plays on until one is asked.
+    public func showQuestions() {
+        guard asksAboutScenes, overlay == nil else { return }
+        controller.noteUserInput()
+        questionsUp = true
+    }
+
+    /// Down or Menu: the questions go and the picture stays as it is; one
+    /// paused for a question stays paused, with Play to carry on.
+    public func hideQuestions() {
+        controller.noteUserInput()
+        questionPaused = false
+        questionsUp = false
+    }
+
+    /// The question about this moment: the file, where the picture is, and
+    /// the subtitles showing.
+    public func sceneAsk(_ question: SceneQuestion, text: String? = nil) -> SceneAsk {
+        let s = state
+        let subtitle = s.subtitles.first { $0.id == s.selectedSubtitle }
+        return SceneAsk(fileID: request.fileID, question: question, text: text, positionMs: s.positionMs, subtitleLanguage: subtitle?.language)
+    }
+
+    /// A question is asked: the picture pauses while it is answered.
+    public func pauseForQuestion() {
+        controller.noteUserInput()
+        questionsUp = true
+        let status = state.status
+        guard status == .playing || status == .buffering || status == .loading else { return }
+        questionPaused = true
+        controller.pause()
+    }
+
+    /// Resume, or Play/Pause on an answer: the questions go and the picture plays on.
+    public func resumeFromQuestion() {
+        controller.noteUserInput()
+        questionPaused = false
+        questionsUp = false
+        controller.play()
     }
 }

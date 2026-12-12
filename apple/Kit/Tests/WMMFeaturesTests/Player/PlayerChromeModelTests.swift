@@ -280,4 +280,30 @@ import WMMModel
         #expect(h.spy.calls.dropFirst() == ["skip", "playNext", "watchCredits", "stillWatching true"])
         #expect(h.spy.inputs == 4)
     }
+
+    // MARK: Questions about the moment
+
+    @Test func askingPausesAndResumePlaysOnWithTheControls() {
+        let h = PlayerHarness()
+        h.spy.state.positionMs = 1_420_000
+        #expect(h.model.asksAboutScenes)
+        #expect(h.model.sceneAsk(.happened) == SceneAsk(fileID: 9101, question: .happened, positionMs: 1_420_000))
+        h.model.pauseForQuestion()
+        #expect(h.spy.calls.last == "pause")
+        h.model.resumeFromQuestion()
+        #expect(h.spy.calls.last == "play")
+        #expect(h.model.controlsVisible)
+    }
+
+    @Test func puttingTheAnswerAwayPlaysOnOnlyIfAskingPaused() {
+        let paused = PlayerHarness(status: .paused)
+        paused.model.pauseForQuestion()
+        paused.model.closeQuestion()
+        #expect(!paused.spy.calls.contains("play"), "it was paused before the question")
+
+        let playing = PlayerHarness()
+        playing.model.pauseForQuestion()
+        playing.model.closeQuestion()
+        #expect(playing.spy.calls.suffix(2) == ["pause", "play"])
+    }
 }

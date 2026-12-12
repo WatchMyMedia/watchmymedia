@@ -84,7 +84,7 @@ extension Components.Schemas.BrowseItem {
 
     var model: BrowseItem? {
         guard let itemKind else { return nil }
-        return BrowseItem(
+        var item = BrowseItem(
             kind: itemKind,
             id: Int(id),
             libraryID: Int(libraryId),
@@ -120,6 +120,8 @@ extension Components.Schemas.BrowseItem {
             sortTitle: Mapping.nonBlank(sortTitle),
             leadRating: leadRating?.model
         )
+        item.reason = Mapping.nonBlank(reason)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return item
     }
 }
 

@@ -25,7 +25,7 @@ struct HomeScreen: View {
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
-        HomeView(model: HomeModel(library: services.library, auth: services.auth, navigator: navigator, rows: services.rows, servers: services.servers,
+        HomeView(model: HomeModel(library: services.library, auth: services.auth, navigator: navigator, rows: services.rows, servers: services.servers, ai: services.ai,
                                   oneCard: OneCardContext(services: services, choices: CopyChoices())))
     }
 }
@@ -190,7 +190,8 @@ struct HomeRowsLayout: Equatable {
         switch style {
         case .poster: 427
         case .live: 526
-        case .wide, .episode, .continue: 573
+        // An offer is never drawn on Apple TV; it takes a 16:9 row's place if one is.
+        case .wide, .episode, .continue, .offer: 573
         }
     }
 

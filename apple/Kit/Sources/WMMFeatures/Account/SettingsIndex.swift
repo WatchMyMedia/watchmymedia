@@ -37,6 +37,10 @@ public struct SettingsAnchor: RawRepresentable, Hashable, Sendable {
     // Notifications
     public static let newEpisodes = Self("new-episodes")
     public static let showsYouFollow = Self("shows-you-follow")
+    // AI
+    public static let aiKey = Self("ai-key")
+    public static let aiModel = Self("ai-model")
+    public static func aiFeature(_ feature: AIFeature) -> Self { Self("ai-\(feature.rawValue)") }
     // Account & devices
     public static let deviceName = Self("device-name")
     public static let password = Self("password")
@@ -61,8 +65,9 @@ public struct SettingsAnchor: RawRepresentable, Hashable, Sendable {
     public static var all: [Self] {
         [.quality] + SegmentKind.allCases.map(skip) + [.autoplay, .remindMe, .reminderList, .audioLanguages]
             + SoundSetting.allCases.map(sound)
-            + [.startSubtitles, .subtitleLanguages, .subtitleSize, .automaticDownload, .newEpisodes, .showsYouFollow,
-               .deviceName, .password, .passkeys, .devices, .everyonesDevices, .linkTV, .signOut,
+            + [.startSubtitles, .subtitleLanguages, .subtitleSize, .automaticDownload, .newEpisodes, .showsYouFollow, .aiKey, .aiModel]
+            + AIFeature.allCases.map(aiFeature)
+            + [.deviceName, .password, .passkeys, .devices, .everyonesDevices, .linkTV, .signOut,
                .downloadQuality, .wifiOnly, .removeAllDownloads, .yourServers, .addServer, .serverSettings,
                .privacyPolicy, .diagnostics]
     }
@@ -144,6 +149,7 @@ private func groupWords(_ destination: SettingsDestination) -> [String] {
     case .downloads: ["offline"]
     case .inbox: ["approve", "problems", "reports"]
     case .about: ["version", "update"]
+    case .ai: ["Anthropic", "OpenAI", "Google", "Claude", "ChatGPT", "Gemini", "API key", "recap"]
     case .playback, .notifications, .homeRows, .account, .requests, .server: []
     }
 }
@@ -197,6 +203,26 @@ func settingsEntries(_ destination: SettingsDestination, _ f: SettingsHubFacts) 
             on(.newEpisodes, NewEpisodeWords.switchTitle, heading: NewEpisodeWords.onThisDevice(f.device), words: ["alerts", "push"]),
             on(.showsYouFollow, NewEpisodeWords.followedTitle),
         ]
+    case .ai:
+        // As the page draws them: the key while one is in use or can be added, the switches while a key is in use.
+        var entries: [SettingsEntry] = []
+        switch f.ai.state {
+        case .own, .failing, .server, .none:
+            entries.append(on(.aiKey, AISettingsWords.yourAIKey, words: ["API key", "Anthropic", "OpenAI", "Google", "Claude", "ChatGPT", "Gemini", "model"]))
+        case .off, .noaccess:
+            break
+        }
+        // Change model, beside Replace key: a key of the person's own.
+        if f.ai.state == .own || f.ai.state == .failing {
+            entries.append(on(.aiModel, AISettingsWords.changeModel, heading: AISettingsWords.yourKey, words: ["Claude", "GPT", "Gemini", "Opus", "Sonnet"]))
+        }
+        if [.own, .failing, .server].contains(f.ai.state) {
+            let words: [AIFeature: [String]] = [.scene: ["who is in this scene", "player"], .recap: ["story so far"], .ask: ["search in plain words"], .tonight: ["picks", "Home row"]]
+            for feature in [AIFeature.scene, .recap, .ask, .tonight] {
+                entries.append(on(.aiFeature(feature), AIWords.name(feature), heading: AISettingsWords.whatYouCanUse, words: words[feature] ?? []))
+            }
+        }
+        return entries
     case .account:
         var entries = [
             on(.deviceName, SettingsWords.name, heading: SettingsWords.thisDevice(f.device), words: ["rename", "device name"]),

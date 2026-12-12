@@ -230,7 +230,10 @@ public struct Requestable: Hashable, Sendable, Identifiable {
         self.seasons = seasons
     }
 
-    public var id: String { "\(mediaType.rawValue)-\(tmdbID)" }
+    public var id: String { Self.id(mediaType, tmdbID: tmdbID) }
+
+    /// The id of the title with this kind and TMDB id: "movie-72001".
+    public static func id(_ type: MediaType, tmdbID: Int) -> String { "\(type.rawValue)-\(tmdbID)" }
 }
 
 /// A request made: the new one, or the one that was there already.

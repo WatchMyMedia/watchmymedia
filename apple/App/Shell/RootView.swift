@@ -35,6 +35,10 @@ final class AppFlow {
     /// since a field writes its text back as it loses focus while closing.
     var rename: RenameModel?
     var changePassword: ChangePasswordModel?
+    /// Add your key (or Replace key) while its sheet is up, so a resized
+    /// iPad window keeps the step. The key typed lives only in this model
+    /// and goes when the sheet closes.
+    var addingKey: AddKeyModel?
     /// Next step cards answered Not now, until the app is next launched.
     var dismissedSteps: Set<SettingsNextStep.Kind> = []
     /// Done on Add a server's last step: the root then shows the new server's Home.
@@ -111,6 +115,7 @@ struct RootView: View {
     @Environment(WatchlistStore.self) private var watchlists
     @Environment(NewEpisodeNotifier.self) private var newEpisodes
     @Environment(ServersModel.self) private var servers
+    @Environment(AIStore.self) private var ai
     private var notifier: LiveReminderNotifier { .shared }
     @State private var flow = AppFlow()
     @State private var accountGeneration = 0
@@ -191,8 +196,10 @@ struct RootView: View {
             guard scenePhase == .active else { return }
             await services.servers.refreshCurrent()
             newEpisodes.refreshBackgroundStatus()
-            let services = services, extras = extras, follows = follows, newEpisodes = newEpisodes, watchlists = watchlists
+            let services = services, extras = extras, follows = follows, newEpisodes = newEpisodes, watchlists = watchlists, ai = ai
             await together(
+                // Which AI features the person has: every entry point waits on it.
+                { await ai.refresh() },
                 // The count of watchlists decides between the toggle and the picker.
                 { await watchlists.refresh() },
                 { await services.requests.refreshOptions() },

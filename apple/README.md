@@ -1045,6 +1045,60 @@ kids; `-fakesOneWatchlist` keeps only Watchlist, so the button toggles.
 `UITests/WatchlistsTests.swift` and `TVUITests/WatchlistsTests.swift` drive
 the button and the picker.
 
+## AI features
+
+From API level 44 a server whose admin turned AI on offers four things to
+viewers: Recap on a show, Ask in search, questions about the moment in the
+player, and Tonight on Home. Each person's own page in Settings › You › AI
+says whose key is used and which of them are on.
+
+- **One store** (`AIStore`, WMMFeatures), one for each app in the
+  environment, read at launch, on foreground, when the event stream
+  reconnects and on ai.changed: what the server offers this person
+  (`has(_:)`, `showsSettings`). An entry point shows only when it says so,
+  and is absent otherwise, never greyed. A 403 of problem type
+  `ai-unavailable` reads it again (`checkUnavailable(_:)`). Below level 44,
+  with AI off, or for a person without access nothing changes.
+- **The models** (`MyAIModel`, `AskModel`, `RecapModel`,
+  `SceneQuestionsModel`, WMMFeatures) each hold what was asked and what came
+  back, so a redraw, a rotation, a fold or coming back to the screen shows
+  the answer again without asking: an answer costs a call. A call that
+  failed is drawn in place, with the server's sentence as it comes. The
+  words are `AIWords` and `AISettingsWords` (WMMModel).
+- **A key is typed once** (iPhone and iPad only) and sent to the server: it
+  is never kept on the device, logged or shown again. An Apple TV says
+  whose key is used and where to add one, and takes none. Change model,
+  beside Replace key, lists the models the saved key can use and saves the
+  one chosen; the key stays as it is.
+- **Tonight** on iPhone and iPad lists the titles worth asking for under
+  its picks, as the server found them on TMDB, each with its reason and
+  Request or where its request stands (`HomeModel.worthAsking(_:)`). On
+  the iPad's paged Home they are a screen of their own after Tonight's,
+  since a row's screen has no room left under its panel. Apple TV, like
+  the other TVs, draws the picks alone.
+- **Apple TV's player** takes Up, the clickpad's top or a swipe up on the
+  touch surface, while nothing of the system's is up, to show the questions
+  at the top. AVKit uses Down, Left, Right and Select, and has no use for Up
+  while its transport bar and info panel are away; the recognisers on the
+  player's view pass the press to AVKit whenever its bar is up or focus is
+  in one of its info tabs (`SystemPlayer.swift`, `SystemPlayerBehavior.up`).
+  `XCUIRemote` has no swipe, so only the click is tested. Asking pauses the
+  picture; Menu on the answer closes it and the picture stays paused under
+  the questions, with Resume or Play/Pause to carry on, as on the other
+  TVs (`TVPlayerModel.back(questions:)`).
+
+The fakes: `-fakesAI own|server|none|failing|noaccess|off` puts the
+server at level 44 with the person's own key, the server's, no key, a key
+that fails its check, no access, or AI off. `-fakesAIFails
+limit|key-refused|provider|declined` fails every answer that way;
+`-fakesTonight on|offer|stale|off` sets Home's Tonight row (on by default);
+`-fakesRecapMaking` holds a recap at making. A key that starts with "bad"
+is refused, "broke" has no credit and "offline" can't be reached. Ask's
+words with "nothing" find nothing and with "unclear" can't be read; a
+question about the moment with "unsure" in it can't tell who is who.
+`UITests/AIFeaturesTests.swift` and `TVUITests/AIFeaturesTests.swift`
+drive each screen and its states.
+
 ## First run, audio languages and subtitles
 
 Empty Home explains whether the server has no libraries, is scanning, could not

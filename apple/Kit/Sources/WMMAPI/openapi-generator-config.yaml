@@ -123,3 +123,19 @@ filter:
     - createOfflineDownload
     - createOfflineToken
     - syncOffline
+    - getAI
+    - getMyAI
+    - updateMyAI
+    - checkMyAIKey
+    - saveMyAIKey
+    - listMyAIKeyModels
+    - setMyAIKeyModel
+    - recheckMyAIKey
+    - removeMyAIKey
+    - getShowRecap
+    - makeShowRecap
+    - askLibrary
+    - filterLibrary
+    - getTonight
+    - setTonight
+    - askAboutScene
