@@ -106,15 +106,20 @@ This release changes the server, the web app and every app. The Cast receiver ha
 **Versions**
 
 - The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
-  Windows app are 3.1.0.
+  Windows app are 3.1.0. The Mac and Windows apps of 3.0.4 offer the update under Check for
+  updates.
 - The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app
   and the Samsung and LG TV app are 3.1.0. They show these features on a server at 3.1.0 with
   AI turned on, and work with older servers as before.
 - What was tested. Every feature through the server's own routes, the web at desktop and
   phone width, the Samsung and LG app in a browser, and the Android and Apple apps on
-  emulators and simulators, all against a test server and a stand-in for the model. Not yet
-  with a real provider's key, so no answer made from a frame of the picture has been seen, and
-  not yet on a real phone, tablet or TV.
+  emulators and simulators, all against a test server and a stand-in for the model. A beta of
+  this release then ran on one real server with a key from Anthropic and Claude Opus 5.5: Find
+  matches went through a library's unmatched files once, and one question was asked during a
+  play, without a check that its answer used a frame of the picture. Not tried with a real
+  model: Check matches, Ask the library, Recap, Tonight and why a play stalled, a key from
+  OpenAI or Google, and a model you run yourself. No app is known to have shown these features
+  on a real phone, tablet or TV.
 
 ## 3.0.4
 
