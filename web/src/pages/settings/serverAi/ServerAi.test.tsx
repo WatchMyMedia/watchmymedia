@@ -85,7 +85,7 @@ describe('Settings › Server › AI', () => {
   it('a model at another address: named with a capital, and its address on the card', async () => {
     const key = serverAI('on').key!
     const { words } = await hub('on', false, { key: { ...key, provider: 'compatible', providerName: 'your own model', modelName: 'local-model', address: 'http://192.0.2.10:8080/v1', last4: 'ab12' } })
-    expect(words).toContain('Your own model · local-model')
+    expect(words).toContain('This server’s own model · local-model')
     expect(words).toContain('At http://192.0.2.10:8080/v1 · key ends in ••••ab12 · added')
   })
 

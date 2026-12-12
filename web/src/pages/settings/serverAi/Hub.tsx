@@ -320,7 +320,7 @@ function RemoveServerKeyDialog({ s, me, server, away, onDone, onClose }: { s: Se
   }
   return (
     <ConfirmDialog
-      title={`Remove the server’s ${providerName(key.provider, key.providerName)} key?`}
+      title={key.provider === 'compatible' ? 'Remove the address of this server’s own model?' : `Remove the server’s ${providerName(key.provider, key.providerName)} key?`}
       lede={`The key ${key.last4 ? `ending in ••••${key.last4} ` : ''}is deleted from ${server || 'this server'} at once.`}
       deleted={['the key, from this server. It can’t be brought back here; you would paste it again.']}
       stops={[`the features for ${who.serverKey.length ? nameList(who.serverKey) : 'everyone on the server’s key'}, on every device.`]}

@@ -279,10 +279,21 @@ export async function askAboutScene(fileId: number, body: S['AskAboutSceneInputB
 /** A question asked at a moment in the player; n counts Ask again. */
 export type SceneAsk = { question: SceneQuestion; text?: string; positionMs: number; n: number }
 
-/** One question at one moment: asked once, kept only while its sheet is open. */
+/** Questions asked within the same three seconds are about one moment. */
+export const SCENE_MOMENT_MS = 3_000
+/** How long an answer is kept once its sheet closes. */
+export const SCENE_KEPT_MS = 30 * 60_000
+
+export const sceneMoment = (positionMs: number) => Math.floor(positionMs / SCENE_MOMENT_MS)
+
+/**
+ * One question at one moment, asked once: an answer costs a call, so the same
+ * question at the same moment shows the answer kept for it for half an hour
+ * after its sheet closes. Only Ask again's count (n) asks anew.
+ */
 export const sceneQuery = (fileId: number, ask: SceneAsk, extra: { episodeId?: number; subtitleLanguage?: string }) =>
   queryOptions({
-    queryKey: ['ai', 'scene', fileId, ask.positionMs, ask.question, ask.text ?? '', ask.n],
+    queryKey: ['ai', 'scene', fileId, sceneMoment(ask.positionMs), ask.question, ask.text ?? '', ask.n],
     queryFn: () =>
       askAboutScene(fileId, {
         question: ask.question,
@@ -292,9 +303,29 @@ export const sceneQuery = (fileId: number, ask: SceneAsk, extra: { episodeId?: n
         subtitleLanguage: extra.subtitleLanguage,
       }),
     staleTime: 'static',
-    gcTime: 0,
+    gcTime: SCENE_KEPT_MS,
     retry: false,
   })
+
+/**
+ * The n to ask a question with: that of the last try at this question at this
+ * moment while it is kept, asked or still asking, so asking again shows it and
+ * calls nothing; one past it after Ask again (again), or when it failed, which
+ * cost no answer.
+ */
+export function sceneAskCount(qc: QueryClient, fileId: number, ask: Omit<SceneAsk, 'n'>, again = false): number {
+  const tries = qc.getQueryCache().findAll({ queryKey: ['ai', 'scene', fileId, sceneMoment(ask.positionMs), ask.question, ask.text ?? ''] })
+  let last = -1
+  let kept = false
+  for (const q of tries) {
+    const n = Number(q.queryKey[6])
+    if (n <= last) continue
+    last = n
+    const reply = q.state.data as SceneAnswer | undefined
+    kept = q.state.status === 'pending' || (q.state.status === 'success' && reply?.outcome !== 'failed')
+  }
+  return kept && !again ? last : last + 1
+}
 
 /**
  * After a key, a switch or the server's AI changed (ai.changed): every AI

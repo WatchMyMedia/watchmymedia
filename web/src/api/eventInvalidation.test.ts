@@ -80,6 +80,14 @@ describe('the AI events', () => {
     expect(stale(qc)).toEqual(['["ai","recap",3,""]'])
   })
 
+  it('watch.changed refetches the recaps, which cover what has been watched, and no other AI reply', async () => {
+    const qc = aiClient()
+    eventInvalidations(qc)['watch.changed']({})
+    // Imports send these in bursts, so the table refetches after the current turn.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(stale(qc)).toEqual(['["ai","recap",3,""]', '["ai","recap",4,""]', '["home"]', '["movie",7]'])
+  })
+
   it('tonight.changed refetches the picks and Home, where their row is', () => {
     const qc = aiClient()
     eventInvalidations(qc)['tonight.changed']({})

@@ -358,14 +358,21 @@ the user asks in this conversation; see Authority in the root file.
   (`hasFeature` in `src/lib/ai/words.ts`), so with AI off, as it is by
   default, no page changes. Numbers the server gives (how many titles
   Tonight sends) are read from its reply, and a server that gives none gets
-  words without a number.
+  words without a number. A model at an address holds only the server's
+  key, so every page calls it "this server's own model", whatever the
+  server's words call it (`ownModelWords`).
   The calls and query options are `src/api/ai.ts` (the TV app can read
   them), the words `src/lib/ai/`, the pieces `src/components/ai/`. Every
   key starts with `ai`. An answer that costs a call (Ask, a question in the
   player) is `staleTime: 'static'`, which no invalidation refetches: an
-  event, a reconnect or a second visit never asks again. `ai.changed` also
+  event, a reconnect or a second visit never asks again. A question in the
+  player is kept per moment (`SCENE_MOMENT_MS`, three seconds) for half an
+  hour after its sheet closes (`SCENE_KEPT_MS`); `sceneAskCount` asks anew
+  only on Ask again or after a try that failed. `ai.changed` also
   reads the auth status again; `match.run.changed`, `recap.changed` and
-  `tonight.changed` are in the event table.
+  `tonight.changed` are in the event table, and a watch change
+  (`watch.changed`, or a mark made here) reads the recaps again, since a
+  recap covers what has been watched.
 - **Server features by level**: the web app is served by the same server it
   talks to, so it can rely on the current API. The receiver can't: it is
   deployed separately and loads against any server version, so it reads the

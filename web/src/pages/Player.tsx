@@ -48,7 +48,7 @@ import { useNow } from '../components/useNow'
 import { Icon, IconButton, Tip } from '../components/Icon'
 import { RecordingMark } from '../components/Marks'
 import { SceneAnswerBody, SceneRow } from '../components/ai/Scene'
-import type { SceneAsk, SceneQuestion } from '../api/ai'
+import { sceneAskCount, type SceneAsk, type SceneQuestion } from '../api/ai'
 import { sceneHeading } from '../lib/ai/scene'
 import { hasFeature } from '../lib/ai/words'
 
@@ -1011,11 +1011,13 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   const reportable = !!requestOptions.data?.problems && !!file && (file.movieId != null || file.episodeId != null)
   // Questions while watching: a film's or an episode's file only, never a recording or a trailer.
   const canAsk = hasFeature(auth.user?.ai, 'scene') && !recordingId && !trailer && !!file && (file.movieId != null || file.episodeId != null)
-  const askScene = (question: SceneQuestion, text?: string) => {
+  const askScene = (question: SceneQuestion, text?: string, again = false) => {
     noteInput()
     videoRef.current?.pause()
     // Another question from the open sheet is about the same moment.
-    setSceneAsk((was) => ({ question, text, positionMs: was && sheet === 'ask' ? was.positionMs : time * 1000, n: (was?.n ?? 0) + 1 }))
+    const positionMs = sceneAsk && sheet === 'ask' ? sceneAsk.positionMs : time * 1000
+    // An answer kept for this question at this moment is shown, not asked for again.
+    setSceneAsk({ question, text, positionMs, n: sceneAskCount(qc, fileId, { question, text, positionMs }, again) })
     setSheet('ask')
   }
   const resumeScene = () => {

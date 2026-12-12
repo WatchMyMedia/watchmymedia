@@ -69,16 +69,26 @@ export async function reportProgress(fileId: number, positionMs: number, duratio
 
 const watchKeys = new Set(['home', 'items', 'rows', 'lists', 'movie', 'show', 'related', 'search', 'person', 'collection'])
 
-/** Refetches what shows progress and watched marks: rows, lists, detail pages and their related rows. */
+/**
+ * What shows progress and watched marks: rows, lists, detail pages and their
+ * related rows; and a show's recap, which covers what has been watched before
+ * the next episode, so it comes once episodes are watched with the page open.
+ * Reading a recap again is free: only making one asks the model.
+ */
+function showsWatch({ queryKey }: { queryKey: readonly unknown[] }) {
+  return watchKeys.has(String(queryKey[0])) || (queryKey[0] === 'ai' && queryKey[1] === 'recap')
+}
+
+/** Refetches what shows progress and watched marks. */
 export function invalidateWatch(qc: QueryClient) {
-  void qc.invalidateQueries({ predicate: ({ queryKey }) => watchKeys.has(String(queryKey[0])) })
+  void qc.invalidateQueries({ predicate: showsWatch })
 }
 
 /** Imports commit in batches and can publish many events while a page is
  * loading. Reuse its current request, then refresh after the last commit so
  * its earlier snapshot cannot win. Ordinary local mutations remain immediate. */
 export function watchEventInvalidator(qc: QueryClient): () => void {
-  return queryEventInvalidator(qc, { predicate: ({ queryKey }) => watchKeys.has(String(queryKey[0])) })
+  return queryEventInvalidator(qc, { predicate: showsWatch })
 }
 
 export function useMarkWatched() {

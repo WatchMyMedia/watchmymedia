@@ -6,7 +6,7 @@ import { lastWatchedLine, makingLine, recapFailed, recapStandsOut, upToCode, upT
 import { askingLine, castLine, leadSentence, lessToGoOn, limitWords, madeFromWords, otherQuestions, personHow, sceneFailed, sceneHeading } from './scene'
 import { askAnswer, changes, checks, estimate, matchRun, NOW, playLog, recap, sceneAnswer, status, tonightRow } from './standIns'
 import { tonightMadeBy, tonightNote, tonightOffer } from './tonight'
-import { failureCause, hasFeature } from './words'
+import { failureCause, hasFeature, ownModelWords, providerName, providerWords } from './words'
 
 // The words of the AI features' pages, held to the boards they were drawn to.
 
@@ -209,7 +209,7 @@ describe('Ask the library', () => {
     expect(unclearWords(undefined).title.length).toBeGreaterThan(0)
     expect(unclearWords(undefined).body).toBe('It couldn’t tell what to look for, so these are plain title matches for your words. Nothing else changed.')
     // The server's words come whole, however many sentences they are.
-    expect(unclearWords({ reason: 'provider', providerName: 'your own model', detail: 'Your own model is busy. Try again in a moment.' }).body).toBe('Your own model is busy. Try again in a moment. These are plain title matches for your words. Nothing else changed.')
+    expect(unclearWords({ reason: 'provider', providerName: 'your own model', detail: 'Your own model is busy. Try again in a moment.' }).body).toBe('This server’s own model is busy. Try again in a moment. These are plain title matches for your words. Nothing else changed.')
     expect(unclearWords({ reason: 'key-refused', providerName: 'Anthropic', whose: 'server' }).body).toBe('Anthropic refused the key in use. These are plain title matches for your words. Nothing else changed.')
   })
 })
@@ -262,11 +262,27 @@ describe('Features and failures', () => {
 
   it('says what the server says went wrong, as a sentence, and starts a sentence with a capital', () => {
     // The server's detail is whole sentences, and is shown as it comes.
-    expect(failureCause({ reason: 'provider', providerName: 'your own model', detail: 'Your own model didn\'t answer in time.' }, 'answer')).toBe('Your own model didn\'t answer in time.')
+    expect(failureCause({ reason: 'provider', providerName: 'your own model', detail: 'Your own model didn\'t answer in time.' }, 'answer')).toBe('This server’s own model didn\'t answer in time.')
     // A server from before that sent phrases and lower-case names.
     expect(failureCause({ reason: 'provider', providerName: 'your own model', detail: 'the answer came back without what was asked for' }, 'answer')).toBe('The answer came back without what was asked for.')
-    expect(failureCause({ reason: 'provider', providerName: 'your own model', detail: 'your own model didn’t answer in time.' }, 'answer')).toBe('Your own model didn’t answer in time.')
-    expect(failureCause({ reason: 'provider', providerName: 'your own model' }, 'answer')).toBe('Your own model didn’t reply in time.')
-    expect(failureCause({ reason: 'declined', providerName: 'your own model' }, 'ask')).toBe('Your own model declined to answer this.')
+    expect(failureCause({ reason: 'provider', providerName: 'your own model', detail: 'your own model didn’t answer in time.' }, 'answer')).toBe('This server’s own model didn’t answer in time.')
+    expect(failureCause({ reason: 'provider', providerName: 'your own model' }, 'answer')).toBe('This server’s own model didn’t reply in time.')
+    expect(failureCause({ reason: 'declined', providerName: 'your own model' }, 'ask')).toBe('This server’s own model declined to answer this.')
+  })
+
+  it('names a model at an address this server’s own, never the viewer’s, from older and newer servers alike', () => {
+    // Only the server's key goes to an address in OpenAI's format.
+    for (const name of ['your own model', 'this server\'s own model', 'this server’s own model']) {
+      expect(providerWords(name)).toBe('this server’s own model')
+      expect(providerName('compatible', name)).toBe('this server’s own model')
+      expect(askRowWords('films set at sea', name).note).toBe('From your library. Sends these words to this server’s own model.')
+      expect(failureCause({ reason: 'key-refused', providerName: name, whose: 'server' }, 'ask')).toBe('This server’s own model refused the key in use.')
+    }
+    expect(providerName('compatible')).toBe('this server’s own model')
+    expect(failureCause({ reason: 'provider', providerName: 'this server\'s own model', detail: 'This server\'s own model is busy. Try again in a moment.' }, 'ask')).toBe('This server’s own model is busy. Try again in a moment.')
+    expect(failureCause({ reason: 'provider', providerName: 'your own model', detail: 'The server couldn\'t reach your own model.' }, 'ask')).toBe('The server couldn\'t reach this server’s own model.')
+    // Other providers' names are left as they are.
+    expect(providerWords('Anthropic')).toBe('Anthropic')
+    expect(ownModelWords('Your key works.')).toBe('Your key works.')
   })
 })
