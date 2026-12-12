@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router'
 import { useAuth } from '../../authContext'
 import { askQuery, filterLibrary, type AskAnswer, type AskFilter } from '../../api/ai'
 import { ASK_MADE_BY, askCount, canRemovePart, noneWords, resultsNote, unclearWords, withoutPart } from '../../lib/ai/ask'
-import { isAIUnavailable } from '../../lib/ai/words'
+import { hasFeature, isAIUnavailable } from '../../lib/ai/words'
 import { requestableLine, requestableState } from '../../lib/searchPage'
 import { errorText } from '../settings/hooks'
 import { Icon } from '../Icon'
@@ -142,7 +142,7 @@ export function AskResults({ q }: { q: string }) {
 
       {a.outcome === 'none' && <None a={a} busy={busy} onWiden={(part) => void refilter(withoutPart(a.filter!, part))} />}
 
-      {a.outcome === 'unclear' && <Unclear a={a} q={q} onAgain={() => { setEdited(null); void qc.resetQueries({ queryKey: askQuery(q).queryKey }) }} />}
+      {a.outcome === 'unclear' && <Unclear a={a} q={q} onAgain={hasFeature(auth.user?.ai, 'ask') ? () => { setEdited(null); void qc.resetQueries({ queryKey: askQuery(q).queryKey }) } : undefined} />}
 
       {a.requestable.length > 0 && <Named items={a.requestable} />}
     </div>
@@ -178,7 +178,8 @@ function None({ a, busy, onWiden }: { a: AskAnswer; busy: boolean; onWiden: (par
   )
 }
 
-function Unclear({ a, q, onAgain }: { a: AskAnswer; q: string; onAgain: () => void }) {
+/** onAgain is left out once Ask has gone for this person, as after a refused key. */
+function Unclear({ a, q, onAgain }: { a: AskAnswer; q: string; onAgain?: () => void }) {
   const w = unclearWords(a.failure)
   return (
     <>
@@ -186,7 +187,7 @@ function Unclear({ a, q, onAgain }: { a: AskAnswer; q: string; onAgain: () => vo
         <h2 className="text-lg font-semibold">{w.title}</h2>
         <p className="mt-1.5 max-w-[62ch] text-neutral-400">{w.body}</p>
         <div className="mt-4 flex flex-wrap gap-2.5">
-          <button type="button" className="btn btn-primary" onClick={onAgain}>Ask again</button>
+          {onAgain && <button type="button" className="btn btn-primary" onClick={onAgain}>Ask again</button>}
           <Link to="/movies" className="btn">Browse Movies</Link>
         </div>
       </div>

@@ -22,6 +22,7 @@ import {
 import { episodePath } from '../lib/showPage'
 import { FactText, WatchedMark } from '../components/Marks'
 import { AskResults } from '../components/ai/AskResults'
+import { askQuery } from '../api/ai'
 import { useAuth } from '../authContext'
 import { hasFeature } from '../lib/ai/words'
 
@@ -39,8 +40,11 @@ type SearchEpisode = components['schemas']['SearchEpisode']
 export function Search({ q, ask = false }: { q: string; ask?: boolean }) {
   const auth = useAuth()
   const canAsk = hasFeature(auth.user?.ai, 'ask')
+  // A question whose answer failed in a way that took the feature away (the key was refused) stays on
+  // this visit to say why: the status that hides Ask comes in before the answer is drawn.
+  const failedHere = useQuery({ ...askQuery(q), enabled: false }).data?.failure
   // Asked as a question, by the box's Ask row; without the feature it is a title search as before.
-  const asking = ask && canAsk && q.length > 0
+  const asking = ask && q.length > 0 && (canAsk || !!failedHere)
   const results = useQuery({ ...searchQuery(q), enabled: q.length > 0 && !asking })
   const live = useLiveSearch(asking ? '' : q)
   const missing = useNotInLibrary(asking ? '' : q)

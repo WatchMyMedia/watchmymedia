@@ -220,11 +220,6 @@ export function failureCause(f: AIFailure, where: FailureWhere): string {
   }
 }
 
-/** The cause without its full stop, to go on with ", so …". */
-export function causeClause(f: AIFailure, where: FailureWhere): string {
-  return failureCause(f, where).replace(/[.]$/, '')
-}
-
 function sentenceOf(text: string) {
   const t = text.trim()
   if (!t) return t

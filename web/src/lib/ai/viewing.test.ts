@@ -204,6 +204,10 @@ describe('Ask the library', () => {
     expect(noneWords(askAnswer('none')).offers).toEqual([{ part: 'length', label: 'Any length · 7 movies' }])
     expect(withoutPart({ kind: 'movie', genres: ['Comedy'], runtimeMax: 120 }, 'length')).toEqual({ kind: 'movie', genres: ['Comedy'] })
     expect(unclearWords(undefined).title.length).toBeGreaterThan(0)
+    expect(unclearWords(undefined).body).toBe('It couldn’t tell what to look for, so these are plain title matches for your words. Nothing else changed.')
+    // The server's words come whole, however many sentences they are.
+    expect(unclearWords({ reason: 'provider', providerName: 'your own model', detail: 'Your own model is busy. Try again in a moment.' }).body).toBe('Your own model is busy. Try again in a moment. These are plain title matches for your words. Nothing else changed.')
+    expect(unclearWords({ reason: 'key-refused', providerName: 'Anthropic', whose: 'server' }).body).toBe('Anthropic refused the key in use. These are plain title matches for your words. Nothing else changed.')
   })
 })
 
