@@ -138,6 +138,14 @@ func (g *Gateway) Ask(ctx context.Context, p ai.Person, f ai.Feature, r ai.Reque
 		g.mu.Unlock()
 		return ai.Reply{}, &ai.Error{Reason: ai.ReasonUnsupported, Key: &key}
 	}
+	if len(r.Schema) > 0 {
+		// As the real Gateway does: a schema outside what every provider
+		// takes fails here, not with the first person on another provider.
+		if err := ai.CheckSchema(r.Schema); err != nil {
+			g.mu.Unlock()
+			return ai.Reply{}, err
+		}
+	}
 	respond := g.respond
 	var reply ai.Reply
 	if q := g.replies[f]; len(q) > 0 {

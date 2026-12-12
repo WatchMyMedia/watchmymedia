@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -314,7 +315,7 @@ var aiMySends = map[ai.Feature][2]string{
 	ai.Ask:     {"your question, and this server's genres and ratings", "titles or what you watched"},
 	ai.Recap:   {"that show's episode summaries up to your place", "anything about you"},
 	ai.Scene:   {"one frame of the picture, the subtitles up to that moment, the cast and your question", ""},
-	ai.Tonight: {"about 150 titles you could watch and the last 30 you finished", "your name"},
+	ai.Tonight: {fmt.Sprintf("about %d titles you could watch and the last %d you finished", tonightShortlist, tonightFinished), "your name"},
 }
 
 // myAI reads the person's AI page.
@@ -371,13 +372,40 @@ func registerAIKeys(h huma.API, deps Deps) {
 	huma.Register(h, me("updateMyAI", http.MethodPut, "/me/ai", "Turn AI features on or off for yourself",
 		"A switch applies at once on every device the person is signed in on, and sends ai.changed to them. Turning Tonight on is setTonight's work too; either does it."),
 		func(ctx context.Context, in *UpdateMyAIInput) (*MyAIOutput, error) {
-			return mine(ctx, func(c *core.Service, userID int64) error {
-				switches := make(map[ai.Feature]bool, len(in.Body.Switches))
-				for f, on := range in.Body.Switches {
-					switches[ai.Feature(f)] = on
+			u, err := currentUser(ctx)
+			if err != nil {
+				return nil, err
+			}
+			c, err := aiCore(deps)
+			if err != nil {
+				return nil, err
+			}
+			switches := make(map[ai.Feature]bool, len(in.Body.Switches))
+			for f, on := range in.Body.Switches {
+				switches[ai.Feature(f)] = on
+			}
+			// Tonight's switch has a row on Home behind it. Changed
+			// here, the row follows as it does from its own route: on
+			// places it and starts the day's picks, off takes it and its
+			// picks away. A page that sends every switch back as it was
+			// changes nothing of it.
+			tonight, has := switches[ai.Tonight]
+			if has {
+				was, err := c.SwitchOn(ctx, u.ID, ai.Tonight)
+				if err != nil {
+					return nil, err
 				}
-				return c.SetSwitches(ctx, userID, switches)
-			})
+				has = was != tonight
+			}
+			if err := aiCoreError(c.SetSwitches(ctx, u.ID, switches)); err != nil {
+				return nil, err
+			}
+			if has {
+				if err := turnTonight(ctx, deps, u, tonight); err != nil {
+					return nil, err
+				}
+			}
+			return myAI(ctx, deps)
 		})
 
 	huma.Register(h, me("checkMyAIKey", http.MethodPost, "/me/ai/key/check", "Check a key without saving it",

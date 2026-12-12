@@ -76,6 +76,7 @@ type SceneCast struct {
 type SceneMadeFrom struct {
 	Picture          bool   `json:"picture" doc:"One frame of the file at the moment was sent. False with a model that reads no pictures: the answer is from the text alone."`
 	Subtitles        string `json:"subtitles" enum:"file,downloaded,none" doc:"The subtitles up to the moment that were sent: a text track of the file, a downloaded one, or none because the file's are pictures or it has none."`
+	PictureSubtitles bool   `json:"pictureSubtitles,omitempty" required:"false" doc:"With subtitles none: the file does have subtitles, and they are pictures (as on most discs), which can't be read as text. Say its subtitles are pictures rather than that it has none. Absent when it has none at all, and when some were sent."`
 	SubtitleLanguage string `json:"subtitleLanguage,omitempty" required:"false" example:"en" doc:"Their language."`
 	Cast             bool   `json:"cast" doc:"The cast list, with characters, was sent."`
 	Summaries        int64  `json:"summaries" doc:"How many summaries of the episodes before this one were sent."`
@@ -345,7 +346,7 @@ func (sc *scene) answer(ctx context.Context, deps Deps, p ai.Person, key ai.Key,
 		}
 	}
 	subs := sceneSubtitlesFor(ctx, deps, sc, q, sceneWindow(q.Question))
-	out.MadeFrom = SceneMadeFrom{Picture: pic != nil, Subtitles: subs.source, SubtitleLanguage: subs.language, Cast: len(sc.characters()) > 0,
+	out.MadeFrom = SceneMadeFrom{Picture: pic != nil, Subtitles: subs.source, PictureSubtitles: subs.pictures, SubtitleLanguage: subs.language, Cast: len(sc.characters()) > 0,
 		Summaries: int64(len(sc.before)), LessToGoOn: subs.source == "none"}
 	lang := answerLanguage(q.Language)
 	reply, err := deps.AI.Gateway.Ask(ctx, p, ai.Scene, ai.Request{
@@ -430,7 +431,7 @@ Rules:
 
 var sceneSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["text","unsure","people"],"properties":{` +
 	`"text":{"type":"string"},"unsure":{"type":"boolean"},` +
-	`"people":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["number","description","character","how","story","box"],"properties":{` +
+	`"people":{"type":"array","description":"Eight at most.","items":{"type":"object","additionalProperties":false,"required":["number","description","character","how","story","box"],"properties":{` +
 	`"number":{"type":"integer"},"description":{"type":"string"},"character":{"type":"string"},"how":{"type":"string"},"story":{"type":"string"},` +
 	`"box":{"type":"object","additionalProperties":false,"required":["x","y","width","height"],"properties":{"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}}}}}}}}`)
 
@@ -611,6 +612,9 @@ type sceneCue struct {
 type sceneSubtitles struct {
 	source, language string
 	cues             []sceneCue
+	// pictures: there is nothing to read because the file's subtitles
+	// are all pictures, not because it has none.
+	pictures bool
 }
 
 func (s sceneSubtitles) text() string {
@@ -639,6 +643,11 @@ func sceneSubtitlesFor(ctx context.Context, deps Deps, sc *scene, q sceneQuestio
 	none := sceneSubtitles{source: "none"}
 	tracks := sceneTracks(ctx, deps, sc)
 	if len(tracks) == 0 {
+		// No text track in the file, beside it or downloaded: what
+		// subtitles the file has, if any, are pictures.
+		none.pictures = sc.info != nil && len(sc.info.Subtitles) > 0 && !slices.ContainsFunc(sc.info.Subtitles, func(s probe.SubtitleStream) bool {
+			return playback.HasTextSubtitle(sc.info, s.Index)
+		})
 		return none
 	}
 	wants := []string{q.SubtitleLanguage}

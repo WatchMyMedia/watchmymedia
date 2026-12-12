@@ -133,9 +133,26 @@ func TestRefusalsCarryTheirProblemType(t *testing.T) {
 		e := newAIServer(t, nil)
 		member, _ := securityTestUser(t, e.testEnv, "member")
 		check(t, "checking a key while AI is off", e.do(t, member, "checkMyAIKey", `{"provider":"openai","key":"`+providertest.OpenAIKey+`"}`, nil), http.StatusForbidden, aiUnavailableType)
-		e.do(t, e.client, "turnOnAI", `{"features":["recap"],"ownKeysAllowed":false}`, nil)
+		// The features themselves, of a server with AI off. Find matches
+		// and Explain this play are refused the same way, beside their own
+		// tests, which have the services they need.
+		features := map[string]string{
+			"askLibrary":    `{"question":"something funny"}`,
+			"makeShowRecap": ``,
+			"askAboutScene": `{"positionMs":1000,"question":"who"}`,
+			"getTonight":    ``,
+			"setTonight":    `{"on":true}`,
+		}
+		for id, body := range features {
+			check(t, id+" while AI is off", e.do(t, member, id, body, nil), http.StatusForbidden, aiUnavailableType)
+		}
+		e.do(t, e.client, "turnOnAI", `{"features":["explain"],"ownKeysAllowed":false}`, nil)
 		check(t, "saving a key while own keys are off", e.do(t, member, "saveMyAIKey", `{"provider":"openai","key":"`+providertest.OpenAIKey+`","model":"gpt-6.2-sol"}`, nil), http.StatusForbidden, aiUnavailableType)
 		check(t, "a switch for a feature that is off", e.do(t, member, "updateMyAI", `{"switches":{"ask":true}}`, nil), http.StatusForbidden, aiUnavailableType)
+		// On for the server, and each of these turned off.
+		for id, body := range features {
+			check(t, id+" with the feature off", e.do(t, member, id, body, nil), http.StatusForbidden, aiUnavailableType)
+		}
 	})
 
 	for _, typ := range []string{aiUnavailableType, confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,

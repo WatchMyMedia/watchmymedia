@@ -56,6 +56,16 @@ type TonightRow struct {
 	PickedAt    *time.Time   `json:"pickedAt,omitempty" required:"false" doc:"When they were made."`
 	Requestable []TonightAsk `json:"requestable" nullable:"false" doc:"Worth asking for: titles the library lacks, found on TMDB, with their request state. Empty unless requests are on for the person; never holds a title that is in the library or asked for by them already."`
 	Failure     *AIFailure   `json:"failure,omitempty" required:"false" doc:"stale: why today's picks couldn't be made."`
+	// What a day's picks send at most, for the words of the offer and
+	// the switch: never a number an app keeps of its own.
+	SendsTitles   int `json:"sendsTitles,omitempty" required:"false" example:"150" doc:"The most titles a day's picks are chosen from and so sent: a shortlist of what the person could watch and hasn't finished. In every state. Absent from a server that doesn't say; say nothing of how many then."`
+	SendsFinished int `json:"sendsFinished,omitempty" required:"false" example:"30" doc:"The most titles the person finished lately that are sent with the shortlist. In every state."`
+}
+
+// tonightSends fills in how much a day's picks send at most.
+func (r TonightRow) tonightSends() TonightRow {
+	r.SendsTitles, r.SendsFinished = tonightShortlist, tonightFinished
+	return r
 }
 
 // Tonight is the signed-in person's Tonight row on its own.
@@ -242,7 +252,7 @@ func turnTonight(ctx context.Context, deps Deps, u auth.User, on bool) error {
 
 // tonightView is u's Tonight on its own, as getTonight answers.
 func tonightView(ctx context.Context, deps Deps, u auth.User, state tonightState) (Tonight, error) {
-	out := Tonight{State: "off", Requestable: []TonightAsk{}, Picks: []BrowseItem{}}
+	out := Tonight{TonightRow: TonightRow{State: "off", Requestable: []TonightAsk{}}.tonightSends(), Picks: []BrowseItem{}}
 	switch state {
 	case tonightOffer:
 		out.State = "offer"
@@ -298,7 +308,7 @@ func tonightReasons(ctx context.Context, deps Deps, userID int64) (map[int64]str
 // when the picks were made, whether today's failed, and the titles worth
 // asking for with where each request stands now.
 func tonightRowOf(ctx context.Context, deps Deps, userID int64) (TonightRow, db.AiTonight, error) {
-	row := TonightRow{State: "on", Requestable: []TonightAsk{}}
+	row := TonightRow{State: "on", Requestable: []TonightAsk{}}.tonightSends()
 	t, err := deps.Queries.GetTonight(ctx, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return row, t, nil
@@ -474,14 +484,19 @@ Rules:
 - asks: when asked for, up to four real, well-known titles that are on neither list and that their taste suggests, which their library may lack. Leave it empty when nothing stands out.
 - Plain text only: no markdown, no links.`
 
+// tonightSchema is the form a day's picks fill. How many picks and asks
+// there may be is said in words and held to when the answer is read: a
+// limit written into a form is refused by one of the providers
+// (ai.CheckSchema).
 func tonightSchema(asks bool) json.RawMessage {
 	pick := `{"type":"object","additionalProperties":false,"required":["number","reason"],"properties":{"number":{"type":"integer"},"reason":{"type":"string"}}}`
+	picks := `"picks":{"type":"array","description":"At most ` + strconv.Itoa(tonightPicks) + `.","items":` + pick + `}`
 	if !asks {
-		return json.RawMessage(`{"type":"object","additionalProperties":false,"required":["picks"],"properties":{"picks":{"type":"array","maxItems":12,"items":` + pick + `}}}`)
+		return json.RawMessage(`{"type":"object","additionalProperties":false,"required":["picks"],"properties":{` + picks + `}}`)
 	}
 	ask := `{"type":"object","additionalProperties":false,"required":["title","year","kind","reason"],"properties":{"title":{"type":"string"},"year":{"type":"integer"},"kind":{"type":"string","enum":["movie","show"]},"reason":{"type":"string"}}}`
-	return json.RawMessage(`{"type":"object","additionalProperties":false,"required":["picks","asks"],"properties":{"picks":{"type":"array","maxItems":12,"items":` + pick +
-		`},"asks":{"type":"array","maxItems":4,"items":` + ask + `}}}`)
+	return json.RawMessage(`{"type":"object","additionalProperties":false,"required":["picks","asks"],"properties":{` + picks +
+		`,"asks":{"type":"array","description":"At most ` + strconv.Itoa(tonightAsks) + `; empty when nothing stands out.","items":` + ask + `}}}`)
 }
 
 // tonightInput is what a day's picks send: the day, what the person

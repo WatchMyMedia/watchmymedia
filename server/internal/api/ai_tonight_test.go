@@ -200,12 +200,9 @@ func TestTonightOffer(t *testing.T) {
 	if r := doJSON(t, member, http.MethodGet, srv.URL+"/api/me/tonight", "", &got); r.StatusCode != http.StatusOK || got.State != "offer" {
 		t.Errorf("getTonight: %d %+v", r.StatusCode, got)
 	}
-	// The person's switch is the keys area's; until it is built the
-	// route says so, and nothing changes.
-	r := doJSON(t, member, http.MethodPut, srv.URL+"/api/me/tonight", `{"on":false}`, nil)
-	if r.StatusCode != http.StatusNotImplemented && r.StatusCode != http.StatusOK {
-		t.Errorf("setTonight: %d %s", r.StatusCode, r.Body)
-	}
+	// Not now. The route turns the person's switch first, which is the
+	// core's and not behind this stand-in Gateway: TestTonightSwitch asks
+	// the route itself, on the real one.
 	if err := turnTonight(auth.WithUser(t.Context(), auth.User{ID: m.ID}), viewingDeps(srv), auth.User{ID: m.ID}, false); err != nil {
 		t.Fatal(err)
 	}

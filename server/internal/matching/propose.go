@@ -32,33 +32,39 @@ Answer by filling the form:
 - answer "propose", with tmdbId, files and reason;
 - answer "unsure", with reason, when no candidate fits or you can't tell;
 - answer "more", with searchFor (a title to search TMDB for) and reason, when the right show or movie isn't among the candidates. You can ask for one search only.
+Every part of the form is there in every answer: a part the answer doesn't use is an empty searchFor, a tmdbId of 0 or an empty files, and for a movie library each file's season is 0 and its episodes empty.
 reason is one or two plain sentences for the person who decides, saying what the evidence shows. No markup and no links.`
 
 // lastCall is added to the instructions for the call after a search.
 const lastCall = "\n\nThis is the last call for this group: answer \"propose\" or \"unsure\"."
 
+// proposalSchema is the form an answer fills. Every part is required,
+// since one of the providers takes a form no other way (ai.CheckSchema):
+// a part an answer doesn't use comes back empty or 0, which is how form
+// reads a part that was left out.
 var proposalSchema = json.RawMessage(`{
   "type": "object",
   "properties": {
     "answer": {"type": "string", "enum": ["propose", "unsure", "more"]},
-    "searchFor": {"type": "string"},
-    "tmdbId": {"type": "integer"},
+    "searchFor": {"type": "string", "description": "For more: a title to search TMDB for. Empty otherwise."},
+    "tmdbId": {"type": "integer", "description": "For propose: the candidate's tmdbId. 0 otherwise."},
     "files": {
       "type": "array",
+      "description": "For propose: where each file goes. Empty otherwise.",
       "items": {
         "type": "object",
         "properties": {
           "fileId": {"type": "integer"},
-          "season": {"type": "integer"},
-          "episodes": {"type": "array", "items": {"type": "integer"}}
+          "season": {"type": "integer", "description": "TMDB's season number; 0 for a movie."},
+          "episodes": {"type": "array", "description": "TMDB's episode numbers, four at most; empty for a movie.", "items": {"type": "integer"}}
         },
-        "required": ["fileId"],
+        "required": ["fileId", "season", "episodes"],
         "additionalProperties": false
       }
     },
     "reason": {"type": "string"}
   },
-  "required": ["answer", "reason"],
+  "required": ["answer", "searchFor", "tmdbId", "files", "reason"],
   "additionalProperties": false
 }`)
 

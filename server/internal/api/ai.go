@@ -164,8 +164,3 @@ func aiUnavailable(e *ai.Error) error {
 	}
 	return problem(http.StatusForbidden, aiUnavailableType, words)
 }
-
-// notBuilt is the answer of an AI operation whose work isn't built yet.
-func notBuilt(what string) error {
-	return problem(http.StatusNotImplemented, notBuiltType, what+" is not built on this server yet")
-}

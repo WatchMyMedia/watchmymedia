@@ -552,6 +552,20 @@ func (s *Service) Mine(ctx context.Context, p ai.Person) (Mine, error) {
 	return m, nil
 }
 
+// SwitchOn says whether a person's own switch for a feature is on, as it
+// stands: on for every feature but Tonight until they change it.
+func (s *Service) SwitchOn(ctx context.Context, userID int64, f ai.Feature) (bool, error) {
+	set, err := s.q.GetAISettings(ctx)
+	if err != nil {
+		return false, err
+	}
+	v, err := s.load(ctx, set, userID)
+	if err != nil {
+		return false, err
+	}
+	return v.switchOn(f), nil
+}
+
 // SetSwitches turns a person's own switches on or off, for the features
 // people have switches for, and tells their devices.
 func (s *Service) SetSwitches(ctx context.Context, userID int64, switches map[ai.Feature]bool) error {

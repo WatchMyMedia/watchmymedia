@@ -186,8 +186,11 @@ func (v *view) ownUsable() *db.AiKey {
 	return nil
 }
 
-// needsForm are the features whose every call fills a form.
-func needsForm(f ai.Feature) bool { return f == ai.Ask || f == ai.Tonight || f == ai.Match }
+// needsForm says whether a feature's calls fill a form. Every feature's
+// do: the server checks what a model answers against what it sent, part by
+// part, which takes an answer in parts. So on a model that fills no forms
+// each feature is said to be unavailable, rather than failing when used.
+func needsForm(f ai.Feature) bool { return f.Valid() }
 
 // resolve is the key a call for the person and f uses, or why there is no
 // call: the order the Gateway documents.
@@ -359,10 +362,15 @@ func (s *Service) Ask(ctx context.Context, p ai.Person, f ai.Feature, r ai.Reque
 	switch {
 	case strings.TrimSpace(r.Instructions) == "" || (r.Input == "" && r.Shared == ""):
 		return ai.Reply{}, errors.New("ai: a request needs instructions and input")
-	case len(r.Schema) > 0 && !json.Valid(r.Schema):
-		return ai.Reply{}, errors.New("ai: the request's schema is not JSON")
 	case (len(r.Schema) > 0 && !key.Forms) || (len(r.Picture) > 0 && !key.Pictures):
 		return ai.Reply{}, fail(ai.ReasonUnsupported, "")
+	}
+	if len(r.Schema) > 0 {
+		// A schema one provider would refuse is the feature's mistake,
+		// found here whichever provider the key is from.
+		if err := ai.CheckSchema(r.Schema); err != nil {
+			return ai.Reply{}, err
+		}
 	}
 	if key.Whose == ai.Server {
 		b, err := s.budget(ctx, set, p.ID)

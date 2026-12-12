@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -168,7 +169,7 @@ var aiSends = map[ai.Feature][2]string{
 	ai.Ask:     {"the question, and this server's genres and ratings", "titles, watch history"},
 	ai.Recap:   {"one show's episode summaries up to the person's place", "anything about the person"},
 	ai.Scene:   {"one frame of the picture, the subtitles up to that moment, the cast, earlier summaries and the question", "anything about the person"},
-	ai.Tonight: {"about 150 titles with a line each, and the last 30 titles the person finished", "the person's name, the rest of the library"},
+	ai.Tonight: {fmt.Sprintf("about %d titles with a line each, and the last %d titles the person finished", tonightShortlist, tonightFinished), "the person's name, the rest of the library"},
 }
 
 // The limit a server starts with: 5 million tokens a month, a fifth of it

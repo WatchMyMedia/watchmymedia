@@ -255,8 +255,33 @@ func TestAskAboutSceneEpisode(t *testing.T) {
 	if !strings.Contains(in, "season 2 episode 2") || !strings.Contains(in, "S1E1") || !strings.Contains(in, "S2E1") || strings.Contains(in, futureMarker) {
 		t.Errorf("the input:\n%s", in)
 	}
-	if got.MadeFrom.Summaries == 0 || got.MadeFrom.Subtitles != "none" || !got.MadeFrom.LessToGoOn {
+	if got.MadeFrom.Summaries == 0 || got.MadeFrom.Subtitles != "none" || !got.MadeFrom.LessToGoOn || got.MadeFrom.PictureSubtitles {
 		t.Errorf("madeFrom: %+v", got.MadeFrom)
+	}
+
+	// A file whose only subtitles are pictures has none to send either,
+	// and says which it is; one with a text track beside them doesn't.
+	ask := func(subtitles ...probe.SubtitleStream) SceneMadeFrom {
+		t.Helper()
+		info, err := probe.Encode(&probe.MediaInfo{Subtitles: subtitles})
+		if err != nil {
+			t.Fatal(err)
+		}
+		seedExec(t, srv, `UPDATE media_files SET probe = ? WHERE id = ?`, string(info), v.files[[2]int64{2, 2}])
+		got = SceneAnswer{}
+		if r := doJSON(t, member, http.MethodPost, fmt.Sprintf("%s/api/files/%d/questions", srv.URL, v.files[[2]int64{2, 2}]), `{"positionMs":600000,"question":"missed"}`, &got); r.StatusCode != http.StatusOK {
+			t.Fatalf("askAboutScene: %d %s", r.StatusCode, r.Body)
+		}
+		return got.MadeFrom
+	}
+	pgs := probe.SubtitleStream{Index: 2, Codec: "hdmv_pgs_subtitle", Language: "eng", Image: true}
+	if made := ask(pgs, probe.SubtitleStream{Index: 3, Codec: "dvd_subtitle", Language: "fra", Image: true}); made.Subtitles != "none" || !made.PictureSubtitles || !made.LessToGoOn {
+		t.Errorf("made from a file whose subtitles are pictures: %+v", made)
+	}
+	// This server has nothing to read subtitles with, so the text track
+	// isn't sent; it is still not a file whose subtitles are pictures.
+	if made := ask(pgs, probe.SubtitleStream{Index: 3, Codec: "subrip", Language: "eng"}); made.Subtitles != "none" || made.PictureSubtitles {
+		t.Errorf("made from a file with a text track among pictures: %+v", made)
 	}
 }
 

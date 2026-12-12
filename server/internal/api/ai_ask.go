@@ -283,9 +283,9 @@ var askSchema = json.RawMessage(`{"type":"object","additionalProperties":false,`
 	`"watched":{"type":"string","enum":["any","unwatched","watched","inProgress"],"description":"By the person's own viewing."},` +
 	`"sort":{"type":"string","enum":["rating","year","added","runtime","title"]},` +
 	`"order":{"type":"string","enum":["default","asc","desc"]},` +
-	`"titles":{"type":"array","maxItems":10,"items":{"type":"object","additionalProperties":false,"required":["title","year","kind"],"properties":{` +
+	`"titles":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["title","year","kind"],"properties":{` +
 	`"title":{"type":"string"},"year":{"type":"integer","description":"0 when unknown."},"kind":{"type":"string","enum":["any","movie","show"]}}},` +
-	`"description":"Specific titles the question names, or describes so plainly that there is no doubt which; empty otherwise."},` +
+	`"description":"Specific titles the question names, or describes so plainly that there is no doubt which, ten at most; empty otherwise."},` +
 	`"understood":{"type":"boolean","description":"False when the question isn't a request for films or shows to watch."}}}`)
 
 // askInstructions are the server's own words for reading a question.

@@ -179,6 +179,9 @@ func (e *env) state(p ai.Person) ai.Status {
 	return s
 }
 
+// matchForm is a form the stand-in's answers in TestLimit fill.
+var matchForm = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["match"],"properties":{"match":{"type":"integer"}}}`)
+
 // detail is the words for people in a failed call.
 func detail(err error) string {
 	if failure, ok := errors.AsType[*ai.Error](err); ok {
@@ -438,9 +441,9 @@ func TestSwitches(t *testing.T) {
 	if _, err := e.ask(ai.Person{ID: e.admin.ID}, ai.Match); !errors.Is(err, ai.ErrAdminOnly) {
 		t.Errorf("an admin away from an admin network = %v", err)
 	}
-	if _, err := e.ask(e.admin, ai.Match, func(r *ai.Request) { r.Schema = json.RawMessage(`{"type":"object"}`) }); err == nil {
+	if _, err := e.ask(e.admin, ai.Match, func(r *ai.Request) { r.Schema = matchForm }); !errors.Is(err, ai.ErrProvider) {
 		// The stand-in answers with text, which is not a form.
-		t.Errorf("text where a form was asked for was taken as one")
+		t.Errorf("text where a form was asked for = %v, want the provider's failure", err)
 	}
 
 	// A person's own switches: on to begin with, except Tonight.
@@ -559,7 +562,7 @@ func TestLimit(t *testing.T) {
 
 	// An admin's runs don't count against their share: 4 calls of 150 in
 	// a run, and what they ask outside it is still inside the share.
-	form := func(r *ai.Request) { r.Run, r.Schema = "run-1", json.RawMessage(`{"type":"object"}`) }
+	form := func(r *ai.Request) { r.Run, r.Schema = "run-1", matchForm }
 	e.stand.Answer = func(providertest.Call) providertest.Reply {
 		return providertest.Reply{Text: `{"match":1}`, Usage: ai.Usage{InputTokens: 130, OutputTokens: 20}}
 	}
@@ -756,6 +759,17 @@ func TestAsk(t *testing.T) {
 	want := map[string][2]int64{"ok": {5, 600}, "length": {1, 120}, "declined": {1, 90}, "provider": {6, 240}}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("calls counted = %v, want %v", got, want)
+	}
+
+	// A form one of the providers would refuse reaches none of them,
+	// whichever the key is from: here a limit on a list, which Anthropic
+	// refuses, on a key from the stand-in for it.
+	before = len(e.stand.Calls())
+	_, err = e.ask(e.admin, ai.Ask, func(r *ai.Request) {
+		r.Schema = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["a"],"properties":{"a":{"type":"array","maxItems":3,"items":{"type":"string"}}}}`)
+	})
+	if _, sorted := ai.ReasonOf(err); err == nil || sorted || !strings.Contains(err.Error(), "maxItems") || len(e.stand.Calls()) != before {
+		t.Errorf("a form outside what every provider takes = %v, after %d calls", err, len(e.stand.Calls())-before)
 	}
 
 	// What the model in use can't do is refused before any call.

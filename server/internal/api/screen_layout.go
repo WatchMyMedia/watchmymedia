@@ -819,7 +819,8 @@ func homeRows(ctx context.Context, deps Deps, c screenCat, rows []placedRow, ent
 	return arrangedRows(ctx, deps, c, rows, entries, data, func(id string) (ScreenRow, bool) {
 		switch id {
 		case rowTonight:
-			return ScreenRow{Tonight: &TonightRow{State: "offer", Requestable: []TonightAsk{}}}, true
+			offer := TonightRow{State: "offer", Requestable: []TonightAsk{}}.tonightSends()
+			return ScreenRow{Tonight: &offer}, true
 		case rowContinue:
 			return ScreenRow{Continue: h.ContinueWatching}, empty || len(h.ContinueWatching) > 0
 		case rowFollowed:

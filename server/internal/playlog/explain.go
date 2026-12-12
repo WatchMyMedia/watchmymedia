@@ -148,16 +148,19 @@ Fill the form:
 - lines: the numbers of the lines that show it, at most eight.
 Plain text only: no markup and no links. If the lines don't show a cause, say so.`
 
+// explainSchema is the form an explanation fills. Every part is required,
+// since one of the providers takes a form no other way (ai.CheckSchema):
+// notCause comes back empty when the lines rule nothing out.
 var explainSchema = json.RawMessage(`{
   "type": "object",
   "properties": {
     "summary": {"type": "string"},
     "cause": {"type": "string"},
     "try": {"type": "string"},
-    "notCause": {"type": "string"},
-    "lines": {"type": "array", "items": {"type": "integer"}}
+    "notCause": {"type": "string", "description": "Empty when the lines rule nothing out."},
+    "lines": {"type": "array", "description": "At most eight.", "items": {"type": "integer"}}
   },
-  "required": ["summary", "cause", "try", "lines"],
+  "required": ["summary", "cause", "try", "notCause", "lines"],
   "additionalProperties": false
 }`)
 

@@ -128,12 +128,12 @@ the server logs through, for a play's lines).
   `getAI` again and leaves the entry point out; a call that failed (the
   limit, a refused key, the provider failing or declining) is an
   `AIFailure` in a 200 reply, because pages show those in place.
-- An operation that is declared and not built answers `notBuilt`: 501 with
-  problem type `not-built`, which apps treat as any failure. Each area's
-  test (`ai_keys_test.go`, `ai_matching_test.go`, `ai_viewing_test.go`)
-  lists the ones it has yet to build; take an operation off as it is built.
-  Sign-in and admin guards are real from the start
-  (`TestAIOperationsNeedSignIn`).
+- Every declared operation is built; sign-in and admin guards are checked
+  for all of them by `TestAIOperationsNeedSignIn`. Each area's own tests
+  (`ai_keys_test.go`, `ai_matching_test.go`, `ai_viewing_test.go` and the
+  files beside them) run on the stand-in Gateway, or for the keys on the
+  real one; what the areas do together is in `ai_joined_test.go`, on the
+  real Gateway with the stand-in providers behind it.
 - What a feature sends is built as the person who asks, from what they can
   see; what comes back is a form the server checks against what it sent, or
   text shown as plain text.
@@ -171,9 +171,23 @@ the server logs through, for a play's lines).
   wraps one.
 - A provider's request and reply shapes, model names and prices come from
   its current documentation, never from memory; `catalog.go` says where
-  each list is from and when it was read. A form's schema has to be one
-  every provider takes: objects with `additionalProperties: false` and
-  every property required, since OpenAI is asked with `strict`.
+  each list is from and when it was read.
+- A form's schema has to be one every provider fills, and each takes a
+  different part of JSON Schema and refuses the rest: OpenAI wants every
+  property in `required` and `additionalProperties: false` on every
+  object, and Anthropic refuses a limit on a list, a number or a string's
+  length (`maxItems`, `minimum`, `maxLength`). `ai.CheckSchema` holds the
+  part all of them take, and both the real Gateway and `aitest.Gateway`
+  refuse a request outside it before any call, so a feature's own tests
+  find it. A part the model may leave out is an empty string, a 0 or an
+  empty list, said in its `description`; a limit is said there too, and
+  held to by the feature when the answer is read. Every feature's calls
+  fill a form, so on a model that fills none every feature is
+  unavailable (`needsForm`).
+- Tonight has one switch with two routes to it: `setTonight` (the row and
+  its offer) and the `tonight` switch in `updateMyAI`. Both end in
+  `turnTonight`, so the row, its picks and the offer's answer follow the
+  switch whichever was used (`TestTonightSwitch`).
 - The model gets no tools, and nothing a play waits on calls the Gateway:
   a call can take two minutes (`core.Options.Timeout`).
 
