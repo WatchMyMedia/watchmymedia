@@ -1,5 +1,6 @@
 package media.watchmy.client.mobile.detail
 
+import media.watchmy.client.presentation.detail.RecapViewModel
 import media.watchmy.client.model.at
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -141,6 +142,10 @@ private fun ShowPageBody(
     }
     ReportShown(vm::setShown)
     val state by vm.state.collectAsStateWithLifecycle()
+    // Recap is the server in use's: a show opened in place from another server has none.
+    val recapVm = if (serverId == null) viewModel(key = "recap-$showId") { RecapViewModel(services.ai, showId) } else null
+    recapVm?.let { ReportShown(it::setShown) }
+    val recap = recapVm?.state?.collectAsStateWithLifecycle()?.value
     val downloadsVm = viewModel { DownloadsViewModel(services.downloads) }
     val downloads by downloadsVm.state.collectAsStateWithLifecycle()
     // The request sheet: for one season, or every missing one (ALL_SEASONS); null when closed.
@@ -175,6 +180,7 @@ private fun ShowPageBody(
                         vm.toggleFollow()
                         if (turningOn) followAsk.after(context, show.title)
                     },
+                    recap = if (recapVm != null && recap != null) RecapPart(recap, recapVm) else null,
                 )
                 // The row at the page's end, More like this.
                 val related: @Composable (Modifier) -> Unit = { placed ->
@@ -245,6 +251,8 @@ internal class PageActions(
     val onDownloadSeason: (fileIds: List<Long>, season: Int) -> Unit,
     /** Notify me, which may open the explainer. */
     val onFollow: () -> Unit = {},
+    /** The show's Recap, where the person has it on the server in use. */
+    val recap: RecapPart? = null,
 )
 
 /** How far the page scrolls before the bar turns solid: about where the still meets it. */

@@ -169,6 +169,8 @@ private fun NavDestination.tab(): MobileTab? = when {
     hasRoute<MobileRoutes.SettingsNotifications>() -> MobileTab.Settings
     hasRoute<MobileRoutes.SettingsAccount>() -> MobileTab.Settings
     hasRoute<MobileRoutes.SettingsAbout>() -> MobileTab.Settings
+    hasRoute<MobileRoutes.SettingsAi>() -> MobileTab.Settings
+    hasRoute<MobileRoutes.AiAddKey>() -> MobileTab.Settings
     hasRoute<MobileRoutes.SettingsServers>() -> MobileTab.Settings
     hasRoute<MobileRoutes.SettingsServer>() -> MobileTab.Settings
     else -> null
@@ -180,6 +182,7 @@ private fun SettingsGroup.route(): Any? = when (this) {
     SettingsGroup.Languages -> MobileRoutes.SettingsLanguages
     SettingsGroup.Downloads -> MobileRoutes.SettingsDownloads
     SettingsGroup.Notifications -> MobileRoutes.SettingsNotifications
+    SettingsGroup.Ai -> MobileRoutes.SettingsAi
     SettingsGroup.Account -> MobileRoutes.SettingsAccount
     SettingsGroup.About -> MobileRoutes.SettingsAbout
     else -> null
@@ -598,6 +601,7 @@ fun MobileNavHost(
                                     onOpenPage = nav::openSettingsPage,
                                     onBack = { nav.popBackStack() },
                                     onChangePassword = { dialog -> nav.navigate(if (dialog) MobileRoutes.ChangePasswordDialog else MobileRoutes.ChangePassword) },
+                                    onAddAiKey = { dialog -> nav.navigate(if (dialog) MobileRoutes.AiAddKeyDialog else MobileRoutes.AiAddKey) },
                                     onOpenRequests = { nav.navigate(MobileRoutes.MyRequests) }.takeIf { badge.requests },
                                     onOpenInbox = { nav.navigate(MobileRoutes.Inbox) }.takeIf { badge.inbox != null },
                                     inboxCount = badge.inbox ?: 0,
@@ -610,6 +614,7 @@ fun MobileNavHost(
                         composable<MobileRoutes.SettingsLanguages> { settings(it, SettingsGroup.Languages, null) }
                         composable<MobileRoutes.SettingsDownloads> { settings(it, SettingsGroup.Downloads, null) }
                         composable<MobileRoutes.SettingsNotifications> { settings(it, SettingsGroup.Notifications, null) }
+                        composable<MobileRoutes.SettingsAi> { settings(it, SettingsGroup.Ai, null) }
                         composable<MobileRoutes.SettingsAccount> { settings(it, SettingsGroup.Account, null) }
                         composable<MobileRoutes.SettingsAbout> { settings(it, SettingsGroup.About, null) }
                         // Account & devices' Servers pages, in its place beside the tablet's list.
@@ -622,6 +627,13 @@ fun MobileNavHost(
                         dialog<MobileRoutes.ChangePasswordDialog>(dialogProperties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)) {
                             Box(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp), contentAlignment = Alignment.Center) {
                                 ChangePasswordRoute(nav, it, asDialog = true)
+                            }
+                        }
+                        composable<MobileRoutes.AiAddKey> { AiAddKeyRoute(nav, it, asDialog = false, onOpenSearch = { nav.popBackStack(); go(MobileRoutes.Search) }) }
+                        // Not put away by a tap beside it: a key typed would go. The window pads for the keyboard.
+                        dialog<MobileRoutes.AiAddKeyDialog>(dialogProperties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)) {
+                            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp), contentAlignment = Alignment.Center) {
+                                AiAddKeyRoute(nav, it, asDialog = true, onOpenSearch = { nav.popBackStack(); go(MobileRoutes.Search) })
                             }
                         }
                         composable<MobileRoutes.EditRows> {
@@ -751,6 +763,30 @@ private fun ChangePasswordRoute(nav: NavHostController, entry: NavBackStackEntry
             settings.passwordChanged(signedOut)
             nav.popBackStack()
         },
+        asDialog = asDialog,
+    )
+}
+
+/**
+ * Add your key: what the server says once it is saved goes to Settings › AI's
+ * model, on the Settings entry, so the page shows the new key as the flow
+ * closes. The flow's own model, which holds the key until it is saved, is
+ * this route's and goes with it.
+ */
+@Composable
+private fun AiAddKeyRoute(nav: NavHostController, entry: NavBackStackEntry, asDialog: Boolean, onOpenSearch: () -> Unit) {
+    val services = LocalAppServices.current
+    val owner = remember(entry) { nav.settingsEntry(entry) }
+    val ai = viewModel(owner, key = "settings-ai") { media.watchmy.client.presentation.settings.AiSettingsViewModel(services.ai) }
+    val settings = viewModel(owner) { SettingsViewModel(services.auth, services.servers, services.preferences) }
+    val my by ai.state.collectAsStateWithLifecycle()
+    val server by settings.state.collectAsStateWithLifecycle()
+    media.watchmy.client.mobile.settings.AiAddKeyScreen(
+        my = my.value,
+        serverName = server.server?.server?.name,
+        onSaved = ai::saved,
+        onOpenSearch = onOpenSearch,
+        onClose = { nav.popBackStack() },
         asDialog = asDialog,
     )
 }

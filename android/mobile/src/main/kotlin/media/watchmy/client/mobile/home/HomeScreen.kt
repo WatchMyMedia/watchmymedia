@@ -229,6 +229,7 @@ fun HomeScreen(
                                 liveChannels = liveChannels,
                                 onWatchLive = onWatchLive,
                                 liveListings = liveListings,
+                                onTonightAnswered = { vm.load(quiet = true) },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else LazyColumn(Modifier.fillMaxSize(), state = list, horizontalAlignment = Alignment.CenterHorizontally, contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -237,6 +238,7 @@ fun HomeScreen(
                                 arrangedRows(
                                     home, services.library, services.browseRequests, actions, layout.isTablet, layout.twoPane, onNavigate, live = liveRow.takeIf { liveChannels.isNotEmpty() && !state.isEmpty },
                                     elsewhere = ElsewhereLine(state.stillAsking, state.notAnswered, vm::retryElsewhere).takeIf { state.stillAsking.isNotEmpty() || state.notAnswered.isNotEmpty() },
+                                    onTonightAnswered = { vm.load(quiet = true) },
                                 )
                             } else {
                                 homeRows(home, services.library, vm, actions, onPlay, onOpenShow, onOpenMovie, onOpenEpisode, notMatched, layout.isTablet, layout.twoPane, onNavigate, onNow = liveRow.takeIf { !liveFirst })
@@ -390,6 +392,7 @@ private fun LazyListScope.arrangedRows(
     onNavigate: (Any) -> Unit,
     live: (LazyListScope.() -> Unit)?,
     elsewhere: ElsewhereLine? = null,
+    onTonightAnswered: () -> Unit = {},
 ) {
     val rows = home.rows.orEmpty().drawn(live = live != null)
     // The first row filled from every server ends with what a slow or silent server means for Home.
@@ -407,8 +410,9 @@ private fun LazyListScope.arrangedRows(
         if (row.style == RowStyle.Live) {
             live?.invoke(this)
         } else {
-            item(key = "row-${row.id}", contentType = "row-${row.style}") {
-                ArrangedRow(row, library, tablet, actions, seeAll = homeSeeAll(row, home, requests, onNavigate))
+            item(key = "row-${row.id}", contentType = if (row.tonight != null) "row-tonight" else "row-${row.style}") {
+                if (row.tonight != null) TonightRow(row, library, tablet, actions, onAnswered = onTonightAnswered)
+                else ArrangedRow(row, library, tablet, actions, seeAll = homeSeeAll(row, home, requests, onNavigate))
             }
             if (elsewhere != null && row.id == endsWith) item(key = "elsewhere", contentType = "elsewhere") { ElsewhereNote(elsewhere, tablet) }
         }

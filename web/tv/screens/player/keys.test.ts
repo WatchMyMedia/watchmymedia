@@ -82,6 +82,32 @@ describe('the remote', () => {
     expect(areaOf('scrubber')).toBe('scrubber')
     expect(areaOf('audio')).toBe('buttons')
     expect(areaOf('back')).toBe('buttons')
+    expect(areaOf('scene/who')).toBe('questions')
+  })
+
+  it('goes up from the controls to the questions about the scene where they are drawn, along them, and back down', () => {
+    const q = { questions: true }
+    expect(kind('up', at('none', { area: 'buttons', ...q }))).toBe('toQuestions')
+    expect(kind('up', at('none', { area: 'scrubber', ...q }))).toBe('toQuestions')
+    // Without them, ▲ stays where it is, as before.
+    expect(kind('up', at('none', { area: 'buttons' }))).toBe('swallow')
+    expect(kind('up', at('none', { area: 'scrubber' }))).toBe('swallow')
+    // In the row: ◀ ▶ move along it, OK asks, ▼ goes back down, ▲ stops.
+    expect(kind('left', at('none', { area: 'questions', ...q }))).toBe('pass')
+    expect(kind('right', at('none', { area: 'questions', ...q }))).toBe('pass')
+    expect(kind('ok', at('none', { area: 'questions', ...q }))).toBe('pass')
+    expect(kind('down', at('none', { area: 'questions', ...q }))).toBe('toControls')
+    expect(kind('up', at('none', { area: 'questions', ...q }))).toBe('swallow')
+    // ⏪ ⏩ still seek from there, and with the controls hidden ▲ only brings them back.
+    expect(routeKey('rewind', at('none', { area: 'questions', ...q }))).toEqual({ kind: 'seek', direction: -1 })
+    expect(kind('up', at('none', { controls: false, area: 'root', ...q }))).toBe('show')
+    // The answer open over the video keeps the arrows for itself.
+    expect(kind('up', at('panel', { area: 'questions', ...q }))).toBe('pass')
+  })
+
+  it('hides the controls on Return from the questions, as from any button', () => {
+    expect(backAction('none', true, false)).toBe('hideControls')
+    expect(backAction('panel', true, false)).toBe('closePanel')
   })
 })
 

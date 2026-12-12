@@ -78,6 +78,8 @@ data class BrowseItem(
     val where: Where = Where.Here,
     /** The first of the review scores the server's admin chose that the title has, shown in place of [rating] where one score shows; null while the server sends none, as before API level 43. */
     val leadRating: ReviewScore? = null,
+    /** A Tonight pick: why it was picked for the person, at most 14 words, made by AI ([AI_API_LEVEL]); null elsewhere. */
+    val reason: String? = null,
 )
 
 /**

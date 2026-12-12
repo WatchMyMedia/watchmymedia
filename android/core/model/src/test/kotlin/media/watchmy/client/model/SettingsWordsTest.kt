@@ -9,7 +9,7 @@ class SettingsWordsTest {
     @Test
     fun `the groups are the web's, in its order, with account and app information below the divider`() {
         assertEquals(
-            listOf("Playback", "Audio & subtitles", "Downloads", "Home rows", "Notifications", "Account & devices", "Your requests", "About", "Inbox", "Server settings"),
+            listOf("Playback", "Audio & subtitles", "Downloads", "Home rows", "Notifications", "AI", "Account & devices", "Your requests", "About", "Inbox", "Server settings"),
             SettingsGroup.entries.map { it.title },
         )
         assertEquals(listOf(SettingsGroup.Account, SettingsGroup.Requests, SettingsGroup.About), SettingsGroup.entries.filter { it.belowDivider })

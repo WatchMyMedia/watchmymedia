@@ -64,3 +64,14 @@ export const LEVEL_41 = 41
 export function from41(apiLevel: number | undefined): boolean {
   return (apiLevel ?? 0) >= LEVEL_41
 }
+
+/**
+ * API level 44: the AI features. Each shows only while the person's
+ * `auth/me` carries `ai` and says that feature is theirs, which an older
+ * server, or one with AI off, never does; below it the app asks nothing.
+ */
+export const LEVEL_44 = 44
+
+export function from44(apiLevel: number | undefined): boolean {
+  return (apiLevel ?? 0) >= LEVEL_44
+}

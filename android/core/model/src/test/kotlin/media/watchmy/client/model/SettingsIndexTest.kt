@@ -12,9 +12,10 @@ import org.junit.Test
  * page, and names them as each layout's page does.
  */
 class SettingsIndexTest {
-    private val newest = ServerFeatures(PASSKEYS_API_LEVEL)
+    private val newest = ServerFeatures(maxOf(PASSKEYS_API_LEVEL, AI_API_LEVEL))
     private val admin = SettingsShown(
         newest, downloads = true, downloadsHeld = true, requests = true, inbox = true, serverSettings = true, reminders = true, passkeys = true,
+        ai = AiState.Own,
     )
     private val member = SettingsShown(newest, downloads = true)
 
@@ -72,6 +73,23 @@ class SettingsIndexTest {
         pages.forEach { group -> assertTrue("$group lists its settings", settingsEntries(group, admin, tablet = false, device = "phone").isNotEmpty()) }
         val all = ids(settingsIndex(admin, tablet = true, device = "tablet"))
         assertEquals("no anchor twice in a group", all.size, all.toSet().size)
+    }
+
+    @Test
+    fun `AI is a group only where the person has it, and its rows follow whose key is in use`() {
+        assertFalse("AI off", SettingsGroup.Ai in member.groups)
+        assertFalse("no access", SettingsGroup.Ai in member.copy(ai = AiState.NoAccess).groups)
+        assertFalse("a server older than AI, whose state is Off", SettingsGroup.Ai in SettingsShown(ServerFeatures(AI_API_LEVEL - 1)).groups)
+        fun rows(state: AiState) = settingsEntries(SettingsGroup.Ai, admin.copy(ai = state), tablet = false, device = "phone").map { it.id }
+        assertEquals(listOf("ai-key", "ai-model", "ai-remove", "ai-scene", "ai-recap", "ai-ask", "ai-tonight"), rows(AiState.Own))
+        assertEquals(listOf("ai-add-key", "ai-scene", "ai-recap", "ai-ask", "ai-tonight"), rows(AiState.Server))
+        assertEquals(listOf("ai-add-key"), rows(AiState.NoKey))
+        val index = settingsIndex(admin, tablet = false, device = "phone")
+        fun found(typed: String) = searchGroups(index, typed).groups.flatMap { g -> listOfNotNull(g.id.takeIf { g.matched }) + g.items.map { "${g.id}/${it.id}" } }
+        assertTrue("Ai/ai-key" in found("API key"))
+        assertTrue("Ai" in found("anthropic"))
+        assertTrue("Ai/ai-model" in found("model"))
+        assertTrue("Ai/ai-ask" in found("ask"))
     }
 
     @Test

@@ -253,8 +253,8 @@ func TestExplain(t *testing.T) {
 	was := tk.ai.Key()
 	tk.ai.SetKey(ai.Key{Whose: ai.Server, Provider: ai.Compatible, Model: "local-a", Forms: true})
 	for want, reply := range map[string]ai.Reply{
-		"Your own model's answer couldn't be read.": {Form: json.RawMessage(`["not", "a", "form"]`)},
-		"Your own model gave no explanation.":       aitest.Form(map[string]any{"summary": "", "cause": "", "try": "", "notCause": "", "lines": []int{}}),
+		"This server's own model's answer couldn't be read.": {Form: json.RawMessage(`["not", "a", "form"]`)},
+		"This server's own model gave no explanation.":       aitest.Form(map[string]any{"summary": "", "cause": "", "try": "", "notCause": "", "lines": []int{}}),
 	} {
 		tk.ai.Respond(func(context.Context, ai.Person, ai.Feature, ai.Request) (ai.Reply, error) { return reply, nil })
 		_, err := tk.Explain(ctx, id, p)

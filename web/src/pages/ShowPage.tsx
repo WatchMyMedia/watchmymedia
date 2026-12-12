@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { fileQuery, seasonQuery, serverQuery, showQuery } from '../api/queries'
@@ -12,6 +12,8 @@ import { SortTitleDialog } from '../components/SortTitleDialog'
 import { DeleteDialog, ReplaceFileDialog } from '../components/DeleteDialog'
 import { RecordingProvenance } from '../components/liveTV/RecordingProvenance'
 import { MoreMenu, type MoreItem } from '../components/MoreMenu'
+import { RecapButton, RecapNudge, RecapPanel } from '../components/ai/Recap'
+import { useShowRecap } from '../components/ai/useShowRecap'
 import { useNotifyMe } from '../components/newEpisodeHooks'
 import { FollowExplainer, NotifyMeButton, NotifyMeFailure } from '../components/NotifyMe'
 import { Poster } from '../components/Poster'
@@ -195,6 +197,8 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
   const mark = useMarkWatched()
   const search = useSearchMissing(s.id)
   const monitor = useMonitorEpisodes(s.id)
+  const recap = useShowRecap(s.id)
+  const recapId = useId()
   const manage = useCanManage()
   const canDelete = useCanDelete()
   const auth = useAuth()
@@ -300,6 +304,7 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
         <RecordingProvenance recording={selected?.recording} />
         {e.overview && <p className={`max-w-[66ch] text-[15px] leading-[1.55] ${hidden ? 'text-neutral-400' : 'text-neutral-200'}`}>{hidden ? HIDDEN_SYNOPSIS : e.overview}</p>}
         {why === 'again' && <p className="text-sm text-neutral-300">You&rsquo;ve watched every episode. Start again here, or pick any episode below.</p>}
+        <RecapNudge state={recap} />
         {status && (
           <p className={`mt-1 inline-flex items-center gap-2 text-[15px] font-semibold ${toneText[status.tone]}`}>
             <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${toneDot[status.tone]}`} />
@@ -314,6 +319,7 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
               {playLabel}
             </Link>
           )}
+          <RecapButton state={recap} panelId={recapId} />
           {fromStart && (
             <Link to="/play/$fileId" params={{ fileId: String(fromStart.fileId) }} search={{ start: fromStart.start, title: playTitle, back: here, ...choices }} className="btn btn-clear btn-lg max-md:flex-1">
               <Icon name="restart" />
@@ -359,6 +365,7 @@ function EpisodeTop({ show: s, se, e, why, listed }: { show: ShowDetail; se: Sea
         </div>
         {(mark.error ?? search.error ?? monitor.error) && <p className="text-sm text-warn">{(mark.error ?? search.error ?? monitor.error)?.message}</p>}
         {left ? <p className="text-[13.5px]">{left}</p> : primary.kind === 'play' && durationMs > 0 && <p className="text-[13.5px] text-neutral-300">Start now and it ends at {endsAt(durationMs, now)}.</p>}
+        <RecapPanel state={recap} id={recapId} />
         {selected && (
           <div className="flex flex-wrap items-center gap-2">
             <VersionChoice versions={versions} selectedId={selected.id} onChange={pickVersion} folders={auth.user?.isAdmin ?? false} />

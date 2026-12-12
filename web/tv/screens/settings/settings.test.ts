@@ -17,6 +17,12 @@ describe('Settings’ groups', () => {
     expect(visibleGroups({ isAdmin: true, canRequest: true })).toEqual(['playback', 'languages', 'homeRows', 'notifications', 'account', 'requests', 'about', 'inbox', 'server'])
   })
 
+  it('lists AI only while the server’s AI features are on, above Account & devices', () => {
+    expect(visibleGroups({ isAdmin: false, canRequest: false, ai: true })).toEqual(['playback', 'languages', 'homeRows', 'notifications', 'ai', 'account', 'about'])
+    expect(visibleGroups({ isAdmin: false, canRequest: false, ai: false })).not.toContain('ai')
+    expect(groupOfFocus(paneRowId('ai', 'switch/scene'))).toBe('ai')
+  })
+
   it('opens on the route’s group, else the one focus was in, else Playback', () => {
     expect(openingGroup('homeRows', 'pane/account/password')).toBe('homeRows')
     expect(openingGroup(undefined, paneRowId('account', 'password'))).toBe('account')

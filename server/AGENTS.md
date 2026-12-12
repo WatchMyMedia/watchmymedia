@@ -185,8 +185,8 @@ the server logs through, for a play's lines).
   fill a form, so on a model that fills none every feature is
   unavailable (`needsForm`).
 - A failure's `detail` is whole sentences, a capital first and a full
-  stop last, though it often starts with the provider's name and "your
-  own model" is one: make it with `ai.Sentence`, which `aiOutcome`,
+  stop last, though it often starts with the provider's name and "this
+  server's own model" is one: make it with `ai.Sentence`, which `aiOutcome`,
   `matching.FailureOf` and the replies that read a kept failure apply
   again (`TestAIFailureDetailsAreSentences`). What a feature sends and
   never sends (`sends`, `notSent`) are phrases a page puts in its own

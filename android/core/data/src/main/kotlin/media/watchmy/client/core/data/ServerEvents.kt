@@ -35,6 +35,7 @@ import okhttp3.Request
 import okio.BufferedSource
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.LibraryChange
+import media.watchmy.client.model.RowScreens
 import media.watchmy.client.model.RowsChange
 
 /**
@@ -235,6 +236,13 @@ internal class ServerEvents(
         listeners += listener
     }
 
+    private val recapListeners = java.util.concurrent.CopyOnWriteArrayList<(showId: Long) -> Unit>()
+
+    /** Calls [listener] with the show a recap.changed names: a recap of it was made, or couldn't be. */
+    fun onRecap(listener: (showId: Long) -> Unit) {
+        recapListeners += listener
+    }
+
     private val accessListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
     /**
@@ -278,7 +286,8 @@ internal class ServerEvents(
                                     connected = gate.revision
                                 }
                             }
-                            WATCH_CHANGED, in LIBRARY_EVENTS, in REQUEST_EVENTS, in LIVE_EVENTS, in ROW_EVENTS, FOLLOWS_CHANGED -> {
+                            WATCH_CHANGED, in LIBRARY_EVENTS, in REQUEST_EVENTS, in LIVE_EVENTS, in ROW_EVENTS, FOLLOWS_CHANGED, in AI_EVENTS -> {
+                                if (e.event == RECAP_CHANGED) eventField(e.data, "showId")?.toLongOrNull()?.let { id -> recapListeners.forEach { it(id) } }
                                 listeners.forEach { it(e.event) }
                                 if (everyLibrary(e)) accessListeners.forEach { it() }
                                 emit(e)
@@ -312,16 +321,19 @@ internal class ServerEvents(
 
     /**
      * rows.changed (with its screen) and lists.changed (with its list), to the
-     * person; a reconnection emits both for every
+     * person, and Home's layout for ai.changed and tonight.changed (its Tonight
+     * row); a reconnection emits both for every
      * screen and list, since either may have been missed.
      */
-    val rowChanges: Flow<RowsChange> = events.filter { it.event == RECONNECTED || it.event in ROW_EVENTS }.transform { e ->
+    val rowChanges: Flow<RowsChange> = events.filter { it.event == RECONNECTED || it.event in ROW_EVENTS || it.event in HOME_AI_EVENTS }.transform { e ->
         when (e.event) {
             RECONNECTED -> {
                 emit(RowsChange.Layout(null))
                 emit(RowsChange.Lists(null))
             }
             ROWS_CHANGED -> emit(RowsChange.Layout(eventField(e.data, "screen")?.takeIf { it.isNotBlank() }))
+            // Home's Tonight row: new picks, or the offer or the row come or go with the person's AI.
+            in HOME_AI_EVENTS -> emit(RowsChange.Layout(RowScreens.HOME))
             else -> emit(RowsChange.Lists(eventField(e.data, "listId")?.toLongOrNull()))
         }
     }
@@ -404,6 +416,17 @@ internal class ServerEvents(
         const val LISTS_CHANGED = "lists.changed"
         private val ROW_EVENTS = setOf(ROWS_CHANGED, LISTS_CHANGED)
         const val FOLLOWS_CHANGED = "follows.changed"
+
+        /** The person's AI features, keys or switches changed. */
+        const val AI_CHANGED = "ai.changed"
+
+        /** A recap of the show the data names was made, or couldn't be. */
+        const val RECAP_CHANGED = "recap.changed"
+
+        /** The person's Tonight picks changed. */
+        const val TONIGHT_CHANGED = "tonight.changed"
+        private val AI_EVENTS = setOf(AI_CHANGED, RECAP_CHANGED, TONIGHT_CHANGED)
+        private val HOME_AI_EVENTS = setOf(AI_CHANGED, TONIGHT_CHANGED)
 
         /**
          * The longest line and event data this reads, 1 MB each. The server's

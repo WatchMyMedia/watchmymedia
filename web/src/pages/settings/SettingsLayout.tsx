@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { healthQuery, librariesQuery, serverQuery } from '../../api/queries'
@@ -20,6 +20,8 @@ import { MarkedText, SearchField } from './SettingsSearch'
 import { HIT, moveThroughHits } from './settingsSearchKeys'
 import { useSettingsAccess } from './shared'
 import { Icon } from '../../components/Icon'
+import { NewMark } from '../../components/Marks'
+import { markAITabSeen, seenAITabs, type AITab } from '../../lib/ai/seen'
 
 type SettingsPath = `/settings/${SettingsTab}`
 const tabPath = (tab: SettingsTab): SettingsPath => `/settings/${tab}`
@@ -70,10 +72,13 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
   // Sending to Plex is on for this person: You › Plex has their own switch.
   const mySending = useQuery(myPlexSendingQuery())
   const sending = !!mySending.data?.available
+  // AI features are on for the server: the person's status is there (API level 44).
+  const ai = !!auth.user?.ai
   const holds = useCallback(
-    (c: SettingsCondition) => ({ admin, follows, requests: canRequest, reminders, sound, passkeys, sending })[c],
-    [admin, follows, canRequest, reminders, sound, passkeys, sending],
+    (c: SettingsCondition) => ({ admin, follows, requests: canRequest, reminders, sound, passkeys, sending, ai })[c],
+    [admin, follows, canRequest, reminders, sound, passkeys, sending, ai],
   )
+  const aiSeen = useAITabsSeen(page?.tab)
 
   const field = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLElement>(null)
@@ -101,6 +106,9 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
           {unmatched.toLocaleString()}
         </span>
       ),
+    // New until this browser has opened the tab once.
+    ai: () => !aiSeen.ai && <NewMark />,
+    'server-ai': () => !aiSeen['server-ai'] && <NewMark />,
     security: (current) => protection?.enabled && <span className={`text-xs font-medium ${current ? 'md:text-emerald-700' : ''} text-emerald-400`}>On</span>,
   }
 
@@ -176,11 +184,24 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
   )
 }
 
+/** Which AI tabs this browser has opened: their New mark goes once it has. */
+function useAITabsSeen(tab: SettingsTab | undefined) {
+  const store = typeof window === 'undefined' ? undefined : window.localStorage
+  const [seen, setSeen] = useState(() => seenAITabs(store))
+  const open: AITab | undefined = tab === 'ai' || tab === 'server-ai' ? tab : undefined
+  if (open && !seen[open]) setSeen({ ...seen, [open]: true })
+  useEffect(() => {
+    if (open) markAITabSeen(store, open)
+  }, [open, store])
+  return seen
+}
+
 /**
  * Wraps a Server page: its content for admins the gate lets in, else why it
  * is not shown: the approved away wording for
  * an admin kept out, and one line for a member, with no form and no buttons.
  */
+
 export function ServerOnly({ children, tab }: { children: ReactNode; tab?: SettingsTab }) {
   const { admin, adminLimit } = useSettingsAccess()
   const path = useRouterState({ select: (s) => s.location.pathname })

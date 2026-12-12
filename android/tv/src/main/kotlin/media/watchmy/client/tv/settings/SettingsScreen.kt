@@ -1,5 +1,7 @@
 package media.watchmy.client.tv.settings
 
+import media.watchmy.client.model.aiSettingsLine
+import media.watchmy.client.presentation.settings.AiSettingsViewModel
 import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -261,6 +263,10 @@ fun SettingsScreen(
     val notifications = if (followsAvailable) viewModel(key = "tv-notifications") { NotificationsViewModel(services.follows) } else null
     val notificationsState = notifications?.state?.collectAsStateWithLifecycle()?.value
     var followedShow by rememberSaveable { mutableStateOf<Long?>(null) }
+    // AI: shown once the server has it on for this person; what is on and whose key, never a key typed here.
+    val aiStatus by services.ai.status.collectAsStateWithLifecycle()
+    val aiModel = if (aiStatus.shown) viewModel(key = "tv-settings-ai") { AiSettingsViewModel(services.ai) } else null
+    val aiState = aiModel?.state?.collectAsStateWithLifecycle()?.value
     // The servers this TV is signed in to, for Account & devices' row and its panels.
     val serversModel = viewModel(key = "tv-settings-servers") { ServersViewModel(services.servers, cast = services.cast) }
     val servers by serversModel.state.collectAsStateWithLifecycle()
@@ -285,6 +291,7 @@ fun SettingsScreen(
             }
             add(GroupLine(SettingsGroup.Notifications, SettingsGroup.Notifications.title, line))
         }
+        aiSettingsLine(aiStatus.state)?.let { add(GroupLine(SettingsGroup.Ai, SettingsGroup.Ai.title, it)) }
         add(GroupLine(SettingsGroup.Account, SettingsGroup.Account.title, accountSummary(user?.name.orEmpty(), (state.sessions as? Load.Ready)?.data?.size)))
         if (badge.requests) {
             add(GroupLine(SettingsGroup.Requests, SettingsGroup.Requests.title, requestsLine))
@@ -447,6 +454,7 @@ fun SettingsScreen(
                         onEmptied = { panes.toGroup() },
                         onShown = notifications::setShown,
                     )
+                    SettingsGroup.Ai -> if (aiModel != null && aiState != null) AiPane(aiState, panes.first, remember(aiModel) { aiModel.paneCalls() })
                     SettingsGroup.Account -> AccountPane(state, if (servers.rows.isEmpty()) server?.name else servers.summary, panes.first, calls)
                     SettingsGroup.Requests -> RequestsPane(requestsLine, panes.first, calls)
                     SettingsGroup.About -> AboutPane(

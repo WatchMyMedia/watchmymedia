@@ -157,6 +157,9 @@ internal fun StatusCard(
     action: String? = null,
     onAction: () -> Unit = {},
     onDismiss: (() -> Unit)? = null,
+    /** A second button beside [action] (Check it again beside Replace key). */
+    action2: String? = null,
+    onAction2: () -> Unit = {},
 ) {
     val (ground, rim, icon, tint) = when (tone) {
         NoteTone.Info -> Quad(WmmColors.Surface, WmmColors.Line2, WmmIcons.Info, WmmColors.TextSoft)
@@ -175,7 +178,12 @@ internal fun StatusCard(
                 Text(title, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp, color = WmmColors.Text))
                 if (body != null) Text(body, style = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 19.sp, color = WmmColors.TextSoft), modifier = Modifier.padding(top = 2.dp))
             }
-            if (action != null) GoldTextButton(action, onAction, Modifier.padding(top = 4.dp).padding(start = 0.dp))
+            if (action != null && action2 != null) {
+                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    GoldTextButton(action, onAction)
+                    GoldTextButton(action2, onAction2)
+                }
+            } else if (action != null) GoldTextButton(action, onAction, Modifier.padding(top = 4.dp).padding(start = 0.dp))
         }
         if (onDismiss != null) {
             WithName("Put away") {

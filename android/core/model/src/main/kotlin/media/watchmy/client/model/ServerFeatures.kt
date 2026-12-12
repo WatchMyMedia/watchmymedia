@@ -187,4 +187,11 @@ value class ServerFeatures(val level: Int) {
      * left, which plays on while the new channel tunes when the server has room.
      */
     val liveChange: Boolean get() = level >= LIVE_CHANGE_API_LEVEL
+
+    /**
+     * 44: the AI features, each shown only where [AiStatus.has] says the
+     * person has it: Ask the library, Recap, Tonight, questions while
+     * watching and a person's own key.
+     */
+    val ai: Boolean get() = level >= AI_API_LEVEL
 }

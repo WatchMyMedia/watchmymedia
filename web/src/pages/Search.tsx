@@ -21,6 +21,10 @@ import {
 } from '../lib/searchPage'
 import { episodePath } from '../lib/showPage'
 import { FactText, WatchedMark } from '../components/Marks'
+import { AskResults } from '../components/ai/AskResults'
+import { askQuery } from '../api/ai'
+import { useAuth } from '../authContext'
+import { hasFeature } from '../lib/ai/words'
 
 type SearchResults = components['schemas']['SearchResults']
 type Movie = components['schemas']['Movie']
@@ -33,18 +37,30 @@ type SearchEpisode = components['schemas']['SearchEpisode']
  * TV; then, set apart, what the library doesn't have, with Request. The
  * words are typed in the app bar's box.
  */
-export function Search({ q }: { q: string }) {
-  const results = useQuery({ ...searchQuery(q), enabled: q.length > 0 })
-  const live = useLiveSearch(q)
-  const missing = useNotInLibrary(q)
+export function Search({ q, ask = false }: { q: string; ask?: boolean }) {
+  const auth = useAuth()
+  const canAsk = hasFeature(auth.user?.ai, 'ask')
+  // A question whose answer failed in a way that took the feature away (the key was refused) stays on
+  // this visit to say why: the status that hides Ask comes in before the answer is drawn.
+  const failedHere = useQuery({ ...askQuery(q), enabled: false }).data?.failure
+  // Asked as a question, by the box's Ask row; without the feature it is a title search as before.
+  const asking = ask && q.length > 0 && (canAsk || !!failedHere)
+  const results = useQuery({ ...searchQuery(q), enabled: q.length > 0 && !asking })
+  const live = useLiveSearch(asking ? '' : q)
+  const missing = useNotInLibrary(asking ? '' : q)
   const [chosen, setChosen] = useState<SearchSection | undefined>(undefined)
   if (!q)
     return (
       <section className="flex max-w-[640px] flex-col gap-2.5 pt-9">
         <h1 className="text-[28px] font-bold leading-tight tracking-[-.02em]">Search</h1>
-        <p className="text-[15px] text-neutral-300">Type in the box at the top to search the titles of movies, shows and episodes{live.on ? ', and the live TV guide' : ''}.</p>
+        <p className="text-[15px] text-neutral-300">
+          {canAsk
+            ? `A title, a person${live.on ? ', a channel' : ''}, or a question in your own words.`
+            : `Type in the box at the top to search the titles of movies, shows and episodes${live.on ? ', and the live TV guide' : ''}.`}
+        </p>
       </section>
     )
+  if (asking) return <AskResults q={q} />
   if (results.isPending) return <p className="pt-7 text-neutral-400">Searching…</p>
   if (results.isError) return <p className="pt-7 text-red-400">{results.error.message}</p>
   const r = results.data

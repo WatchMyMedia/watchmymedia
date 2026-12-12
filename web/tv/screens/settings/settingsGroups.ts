@@ -9,6 +9,7 @@ export const GROUP_TITLES: Record<SettingsGroup, string> = {
   languages: 'Audio & subtitles',
   homeRows: 'Home rows',
   notifications: 'Notifications',
+  ai: 'AI',
   account: 'Account & devices',
   requests: 'Your requests',
   about: 'About',
@@ -20,12 +21,15 @@ export const GROUP_TITLES: Record<SettingsGroup, string> = {
 export const SERVER_GROUPS: readonly SettingsGroup[] = ['inbox', 'server']
 
 /**
- * The groups this account sees, in order: Your requests where requests can
- * be made (unknown until the options load), the Inbox and Server settings
- * for admins.
+ * The groups this account sees, in order: AI while the server's AI
+ * features are on (API level 44: the person's auth/me carries `ai`), Your
+ * requests where requests can be made (unknown until the options load), the
+ * Inbox and Server settings for admins.
  */
-export function visibleGroups({ isAdmin, canRequest }: { isAdmin: boolean; canRequest: boolean }): SettingsGroup[] {
-  const groups: SettingsGroup[] = ['playback', 'languages', 'homeRows', 'notifications', 'account']
+export function visibleGroups({ isAdmin, canRequest, ai = false }: { isAdmin: boolean; canRequest: boolean; ai?: boolean }): SettingsGroup[] {
+  const groups: SettingsGroup[] = ['playback', 'languages', 'homeRows', 'notifications']
+  if (ai) groups.push('ai')
+  groups.push('account')
   if (canRequest) groups.push('requests')
   groups.push('about')
   if (isAdmin) groups.push('inbox', 'server')

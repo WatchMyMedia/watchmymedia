@@ -220,6 +220,8 @@ internal fun Actions(show: ShowDetail, ep: EpisodeDetail, state: ShowPageViewMod
     val play = episodePlayLabel(ep)
     val missing = state.missing
     val fromStart = play != null && ep.partway != null
+    // Recap beside Resume, on the person's own next episode.
+    val recap = page.recap?.takeIf { it.state.offered && recapBeside(state.reason) && play != null }
     val menu: @Composable () -> Unit = {
         EpisodeMenu(
             onReport = if (state.canReport) page.onReport else null,
@@ -238,6 +240,10 @@ internal fun Actions(show: ShowDetail, ep: EpisodeDetail, state: ShowPageViewMod
         }
         if (where != null) Text(where, style = TextStyle(fontFamily = Inter, fontSize = 13.sp, color = WmmColors.TextSoft))
         when {
+            play != null && recap != null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledButton(play, { vm.playRequest()?.let(page.onPlay) }, Modifier.weight(1.4f).testTag(TestTags.PLAY), large = true, icon = WmmIcons.Play)
+                RecapButton(recap, Modifier.weight(1f))
+            }
             play != null -> FilledButton(play, { vm.playRequest()?.let(page.onPlay) }, Modifier.fillMaxWidth().testTag(TestTags.PLAY), large = true, icon = WmmIcons.Play)
             missing != null && missing.actions -> {
                 if (missing.request) FilledButton(requestSeasonLabel(ep.season), { page.onAsk(ep.season) }, Modifier.fillMaxWidth(), large = true)
@@ -252,6 +258,10 @@ internal fun Actions(show: ShowDetail, ep: EpisodeDetail, state: ShowPageViewMod
             }
             !ep.aired -> AirsLine(ep)
             else -> FilledButton("Not in library", {}, Modifier.fillMaxWidth(), large = true, enabled = false)
+        }
+        if (recap != null) {
+            RecapLastWatched(recap)
+            if (recap.state.open) RecapPanel(recap, Modifier.padding(vertical = 4.dp))
         }
         if (fromStart || ep.aired || state.hasMore) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -6,6 +6,10 @@ import { seCode } from '../lib/format'
 import { matchRank, moveActive, suggestions, SUGGEST_DELAY_MS, SUGGEST_MIN_CHARS, type Suggestion } from '../lib/searchSuggestions'
 import { Poster } from './Poster'
 import { Icon } from './Icon'
+import { AISpark } from './ai/MadeBy'
+import { useAuth } from '../authContext'
+import { askRowWords, offersAsk } from '../lib/ai/ask'
+import { hasFeature } from '../lib/ai/words'
 
 function useDebounced<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value)
@@ -52,7 +56,11 @@ export function SearchBox({ initial = '', liveTV = false }: { initial?: string; 
   const rows = stale ? all.filter((s) => matchRank(s.title, typed) < 4) : all
   const failed = results.isError && !stale
   const waiting = !failed && (!results.data || stale)
-  const count = rows.length + 1 // and "Search for"
+  const auth = useAuth()
+  // Ask the library: first in the list once a few words are typed. Typing sends nothing; only choosing it does.
+  const ask = hasFeature(auth.user?.ai, 'ask') && offersAsk(typed)
+  const first = ask ? 1 : 0
+  const count = first + rows.length + 1 // Ask, the rows, and "Search for"
 
   useEffect(() => {
     if (active >= 0) document.getElementById(`${id}-option-${active}`)?.scrollIntoView({ block: 'nearest' })
@@ -138,37 +146,60 @@ export function SearchBox({ initial = '', liveTV = false }: { initial?: string; 
           onMouseDown={(e) => e.preventDefault()}
           className="absolute right-0 top-full z-40 mt-1 max-h-[calc(100vh-5rem)] w-full overflow-y-auto rounded-lg border border-line-2 bg-surface p-1 text-sm shadow-xl sm:min-w-[26rem]"
         >
-          {rows.length === 0 && (
+          {rows.length === 0 && !ask && (
             <p role="status" className="px-3 py-2.5 text-neutral-400">
               {failed ? 'Couldn’t search the library.' : waiting ? 'Searching…' : 'Nothing in your library matches.'}
             </p>
           )}
           <div id={listId} role="listbox" aria-label="In your library">
+            {ask && <AskRow typed={typed} provider={auth.user?.ai?.key?.providerName} id={optionId(0)} active={active === 0} onHover={() => setActive(0)} onPick={close} />}
             {rows.map((s, i) => (
-              <SuggestionRow key={`${s.kind}-${s.id}`} s={s} id={optionId(i)} active={active === i} onHover={() => setActive(i)} onPick={picked} />
+              <SuggestionRow key={`${s.kind}-${s.id}`} s={s} id={optionId(first + i)} active={active === first + i} onHover={() => setActive(first + i)} onPick={picked} />
             ))}
             <Link
               to="/search"
               search={{ q: typed }}
-              id={optionId(rows.length)}
+              id={optionId(first + rows.length)}
               role="option"
-              aria-selected={active === rows.length}
+              aria-selected={active === first + rows.length}
               tabIndex={-1}
-              onMouseEnter={() => setActive(rows.length)}
+              onMouseEnter={() => setActive(first + rows.length)}
               onClick={close}
-              className={`${rowClass(active === rows.length)} ${rows.length > 0 ? 'mt-1 border-t border-line' : ''}`}
+              className={`${rowClass(active === first + rows.length)} ${rows.length > 0 || ask ? 'mt-1 border-t border-line' : ''}`}
             >
               <span className="grid w-8 shrink-0 place-items-center text-neutral-400">
                 <Icon name="search" size={16} />
               </span>
               <span className="min-w-0 truncate">
-                Search for “{typed}”
+                {ask ? `Search titles for “${typed}”` : `Search for “${typed}”`}
               </span>
             </Link>
           </div>
+          {ask && <p className="mt-1 border-t border-line px-3 pb-1.5 pt-2 text-[12.5px] text-neutral-400">Typing sends nothing. Only pressing Ask does.</p>}
         </div>
       )}
     </form>
+  )
+}
+
+/** Ask the library: the words as a question, and where they go. Enter on it asks. */
+function AskRow({ typed, provider, id, active, onHover, onPick }: { typed: string; provider?: string; id: string; active: boolean; onHover: () => void; onPick: () => void }) {
+  const words = askRowWords(typed, provider)
+  return (
+    <Link to="/search" search={{ q: typed, ask: true }} id={id} role="option" aria-selected={active} tabIndex={-1} onMouseEnter={onHover} onClick={onPick} className={`${rowClass(active)} min-h-14`}>
+      <span className="grid w-8 shrink-0 place-items-center">
+        <AISpark />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col leading-[1.3]">
+        <span className="truncate font-semibold text-neutral-100">{words.title}</span>
+        <small className="truncate text-[12.5px] text-neutral-400">{words.note}</small>
+      </span>
+      {active && (
+        <kbd aria-hidden="true" className="hidden h-[22px] place-items-center rounded-[5px] border border-line-3 px-1.5 font-sans text-[11px] font-semibold text-neutral-400 md:inline-grid">
+          Enter
+        </kbd>
+      )}
+    </Link>
   )
 }
 

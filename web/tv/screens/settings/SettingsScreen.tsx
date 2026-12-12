@@ -10,6 +10,9 @@ import { useEntry, useFocus, useKeys, useSession } from '../../app/hooks'
 import type { ScreenProps, SettingsGroup } from '../../app/routes'
 import { TV_APP_VERSION } from '../../session/device'
 import { AboutPane } from './AboutPane'
+import { AIPane } from './AIPane'
+import { aiGroupLine } from '../ai/aiWords'
+import { useAIStatus } from '../ai/useAI'
 import { AccountPane } from './AccountPane'
 import { HomeRowsPane } from './HomeRowsPane'
 import { LanguagesPane } from './LanguagesPane'
@@ -41,6 +44,7 @@ function useGroupLines(canRequest: boolean): Record<SettingsGroup, string> {
   const mine = useQuery({ ...myRequestsQuery, enabled: canRequest })
   const options = useQuery(requestOptionsQuery)
   const quality = useDefaultQuality(session.server.apiLevel)
+  const ai = useAIStatus()
   const draft = prefs.data && draftOf(prefs.data)
   const shown = rows.data?.rows.filter((r) => !r.hidden).length
   return {
@@ -48,6 +52,7 @@ function useGroupLines(canRequest: boolean): Record<SettingsGroup, string> {
     languages: draft ? languagesLine(draft.audio, draft.choice) : 'Your languages',
     homeRows: rows.data && shown !== undefined ? rowsLine(shown, rows.data.rows.length - shown) : 'The rows on Home',
     notifications: follows.data ? followsLine(follows.data.follows.length) : 'Shows you follow',
+    ai: ai ? aiGroupLine(ai) : '',
     account: accountLine(session.account.name, sessions.data?.items.length),
     requests: mine.data ? requestsLine(mine.data.items) : 'Where each one stands',
     about: aboutLine(TV_APP_VERSION, session.server.name, session.server.version),
@@ -61,6 +66,7 @@ const PANES: Record<SettingsGroup, (p: PaneProps) => ReactNode> = {
   languages: LanguagesPane,
   homeRows: HomeRowsPane,
   notifications: NotificationsPane,
+  ai: AIPane,
   account: AccountPane,
   requests: RequestsPane,
   about: AboutPane,
@@ -88,7 +94,8 @@ export function SettingsScreen({ route }: ScreenProps<'settings'>) {
   const focus = useFocus()
   const options = useQuery(requestOptionsQuery)
   const canRequest = !!options.data && (options.data.movies || options.data.shows)
-  const groups = visibleGroups({ isAdmin: session.isAdmin, canRequest })
+  const ai = useAIStatus()
+  const groups = visibleGroups({ isAdmin: session.isAdmin, canRequest, ai: !!ai })
   const [remembered] = useState(() => entry?.memory.last)
   const [open, setOpen] = useState(() => openingGroup(route.group, remembered))
   const shown = groups.includes(open) ? open : 'playback'

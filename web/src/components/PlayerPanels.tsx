@@ -17,7 +17,7 @@ type MediaInfo = components['schemas']['MediaInfo']
  * Focus goes to it on opening and back to the button that opened it on
  * closing; Escape closes. The player's own keys leave it alone.
  */
-export function PlayerSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function PlayerSheet({ title, closeLabel = 'Close', onClose, children }: { title: string; closeLabel?: string; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLElement>(null)
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null
@@ -42,7 +42,7 @@ export function PlayerSheet({ title, onClose, children }: { title: string; onClo
     >
       <div className="flex items-center gap-2.5">
         <h2 className="flex-1 text-lg font-[650]">{title}</h2>
-        <IconButton onClick={onClose} label="Close" icon="close" size={20} tip="below-end" className="grid size-10 place-items-center rounded-full text-neutral-100 hover:bg-white/14" />
+        <IconButton onClick={onClose} label={closeLabel} icon="close" size={20} tip="below-end" className="grid size-10 place-items-center rounded-full text-neutral-100 hover:bg-white/14" />
       </div>
       {children}
     </aside>

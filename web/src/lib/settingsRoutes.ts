@@ -8,7 +8,7 @@ export type SettingsTab =
   | 'playback' | 'subtitles' | 'notifications' | 'account' | 'requests' | 'about'
   | 'general' | 'inbox' | 'libraries' | 'lists' | 'ratings' | 'live-tv' | 'users'
   | 'integrations' | 'plex' | 'history' | 'transcoding' | 'security' | 'backups'
-  | 'plex-sending'
+  | 'plex-sending' | 'ai' | 'server-ai'
 
 /** hub: the tab's page; item: one thing's page under it, with the sidebar;
  * flow: a focused task with Exit, which leaves the sidebar. */
@@ -19,15 +19,17 @@ export type SettingsPageKind = 'hub' | 'item' | 'flow'
  * an admin the gate lets in, the server follows shows (API level 29),
  * requests are on, Live TV reminders are offered, the server has the sound
  * settings and Subtitle size (API level 35), passkeys are on, an admin turned
- * on sending what this person watches to Plex.
+ * on sending what this person watches to Plex, an admin turned on AI
+ * features for the server (API level 44: the person's `ai` is there).
  */
-export type SettingsCondition = 'admin' | 'follows' | 'requests' | 'reminders' | 'sound' | 'passkeys' | 'sending'
+export type SettingsCondition = 'admin' | 'follows' | 'requests' | 'reminders' | 'sound' | 'passkeys' | 'sending' | 'ai'
 
 /** Every tab in the sidebar's order. The Server group is for admins; `when` is any other condition a tab is shown under. */
 export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; group: SettingsGroup; when?: SettingsCondition }[] = [
   { tab: 'playback', label: 'Playback', group: 'you' },
   { tab: 'subtitles', label: 'Audio & subtitles', group: 'you' },
   { tab: 'notifications', label: 'Notifications', group: 'you', when: 'follows' },
+  { tab: 'ai', label: 'AI', group: 'you', when: 'ai' },
   { tab: 'account', label: 'Account & devices', group: 'you' },
   { tab: 'requests', label: 'Your requests', group: 'you', when: 'requests' },
   { tab: 'plex-sending', label: 'Plex', group: 'you', when: 'sending' },
@@ -40,6 +42,7 @@ export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; group: S
   { tab: 'live-tv', label: 'Live TV', group: 'server' },
   { tab: 'users', label: 'Users', group: 'server' },
   { tab: 'integrations', label: 'Integrations', group: 'server' },
+  { tab: 'server-ai', label: 'AI', group: 'server' },
   { tab: 'plex', label: 'Plex', group: 'server' },
   { tab: 'history', label: 'Watch history', group: 'server' },
   { tab: 'transcoding', label: 'Transcoding', group: 'server' },
@@ -108,6 +111,8 @@ const PATTERNS: Partial<Record<SettingsTab, Pattern[]>> = {
     { path: 'opensubtitles', kind: 'flow', task: 'opensubtitles' },
     { path: 'fallback-languages', kind: 'flow', task: 'fallback-languages' },
   ],
+  ai: [{ path: 'add/*step', kind: 'flow', task: 'add-key' }],
+  'server-ai': [{ path: 'turn-on/*step', kind: 'flow', task: 'turn-on' }],
   account: [
     { path: 'password', kind: 'flow', task: 'password' },
     { path: 'link/*step', kind: 'flow', task: 'link' },

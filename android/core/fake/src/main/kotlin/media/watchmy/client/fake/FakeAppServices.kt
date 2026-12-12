@@ -33,6 +33,8 @@ class FakeAppServices(
     offline: Boolean = false,
     cast: Boolean = false,
     several: Boolean = true,
+    /** The person's AI on the server, null for AI off (as on every server below [media.watchmy.client.model.AI_API_LEVEL]). */
+    ai: media.watchmy.client.model.AiState? = null,
 ) : AppServices {
     override val servers = FakeServerRepository(signedIn, several)
     override val auth = FakeAuthRepository(signedIn, servers)
@@ -40,11 +42,13 @@ class FakeAppServices(
     private val level = { servers.current.value?.server?.apiLevel ?: 0 }
     override val requests = FakeRequestRepository({ auth.user.value }, arr, backend = if (seerr) RequestBackend.Seerr else RequestBackend.Arr, level = level)
     override val follows = FakeFollowsRepository(level)
+    override val ai = FakeAiRepository(ai)
     private val rowsData = FakeRowsData(
         requestState = requests::requestState,
         follows = follows,
         watchlistsOn = { level() >= WATCHLISTS_API_LEVEL },
         formatsOn = { level() >= ROW_FORMATS_API_LEVEL },
+        tonight = this.ai::tonightNow,
     )
     override val library = FakeLibraryRepository(arr, level, rowsData, user = { auth.user.value?.name }, following = follows::following, servers = servers).also { it.offline = offline }
     override val rows = FakeRowsRepository(rowsData, level)
@@ -73,6 +77,17 @@ class FakeAppServices(
         override suspend fun plansOn(serverId: String?, fileIds: List<Long>): Map<Long, PlaybackPlan> = plans(fileIds)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    init {
+        // Tonight's picks, its offer and the person's AI are Home's Tonight row: Home reads it again, as for ai.changed and tonight.changed.
+        scope.launch {
+            this@FakeAppServices.ai.changes.collect { c ->
+                if (c is media.watchmy.client.model.AiChange.Tonight || c is media.watchmy.client.model.AiChange.Status) {
+                    rowsData.changes.tryEmit(media.watchmy.client.model.RowsChange.Layout(media.watchmy.client.model.RowScreens.HOME))
+                }
+            }
+        }
+    }
 
     /** The phone's downloads, Who can download being admins (Alex is a member), each fake server's account with its own. */
     val fakeDownloads = FakeDownloadRepository({ auth.user.value?.isAdmin == true }, scope = scope, stepMs = 1_500, servers = servers).also { d ->

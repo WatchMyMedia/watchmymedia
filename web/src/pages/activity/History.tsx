@@ -7,6 +7,7 @@ import { Poster } from '../../components/Poster'
 import { Avatar, StreamFacts, StreamReasons, StreamTable } from '../../components/activity/StreamDetail'
 import { Icon, IconButton } from '../../components/Icon'
 import { useNow } from '../../components/useNow'
+import { useAuth } from '../../authContext'
 import { byDay, clockWords, deviceWords, ENDED_WORDS, historyResult, NETWORK_WORDS, playDecision, timeWords, watchedWords } from '../../lib/activityWords'
 import { formatBytes } from '../../lib/format'
 import { day, num, oneOf, toFilters, useActivityAdmin, useActivityManage, type HistorySearch } from './shared'
@@ -500,6 +501,9 @@ function Row({
 
 function Sittings({ groupId, admin }: { groupId: number; admin: boolean }) {
   const group = useQuery(historyGroupQuery(groupId))
+  // With AI features on, each sitting opens its own log lines (admins).
+  const auth = useAuth()
+  const logs = admin && !!auth.user?.ai
   const box = (children: ReactNode) => <div className="my-1 basis-full rounded-[10px] border border-line-2 bg-surface-2 px-4 py-3.5">{children}</div>
   if (group.isPending) return box(<p className="text-sm text-dim">Loading…</p>)
   if (group.isError) return box(<p className="text-sm text-red-400">{group.error.message}</p>)
@@ -519,6 +523,11 @@ function Sittings({ groupId, admin }: { groupId: number; admin: boolean }) {
               <th scope="col">Played</th>
               <th scope="col">Paused</th>
               <th scope="col">How it ended</th>
+              {logs && (
+                <th scope="col">
+                  <span className="sr-only">Log lines</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -535,6 +544,13 @@ function Sittings({ groupId, admin }: { groupId: number; admin: boolean }) {
                   <td className={edge}>{watchedWords(p.playedMs)}</td>
                   <td className={edge}>{p.pausedMs >= 60_000 ? watchedWords(p.pausedMs) : 'None'}</td>
                   <td className={edge}>{ENDED_WORDS[p.endReason] ?? p.endReason}</td>
+                  {logs && (
+                    <td className={`${edge} text-right`}>
+                      <Link to="/activity/history/$groupId/$playId" params={{ groupId: String(groupId), playId: String(p.id) }} className="whitespace-nowrap text-accent underline-offset-2 hover:underline">
+                        Log lines
+                      </Link>
+                    </td>
+                  )}
                 </tr>
               )
             })}

@@ -1,5 +1,6 @@
 package media.watchmy.client.tv.detail
 
+import media.watchmy.client.presentation.detail.RecapViewModel
 import media.watchmy.client.model.at
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -68,7 +69,7 @@ import media.watchmy.client.ui.ReportShown
 import media.watchmy.client.ui.components.WmmIcons
 
 /** Which of the show page's panels is open. */
-private enum class ShowPanel { None, More, Details, Tracks, Report, Replace, About, Copies, Season }
+private enum class ShowPanel { None, More, Details, Tracks, Report, Replace, About, Copies, Season, Recap }
 
 /**
  * One page for a show, its seasons and its episodes on TV.
@@ -113,6 +114,10 @@ fun ShowPageScreen(
     }
     ReportShown(vm::setShown)
     val state by vm.state.collectAsStateWithLifecycle()
+    // Recap, from the server in use only: it is the person's place there that it follows.
+    val recapVm = if (serverId == null) viewModel(key = "recap-$showId") { RecapViewModel(services.ai, showId) } else null
+    if (recapVm != null) ReportShown(recapVm::setShown)
+    val recapState = recapVm?.state?.collectAsStateWithLifecycle()?.value
     val memory = rememberFocusMemory()
     var panel by rememberSaveable { mutableStateOf(ShowPanel.None) }
     var moreFocus by rememberSaveable { mutableStateOf<String?>(null) }
@@ -146,6 +151,14 @@ fun ShowPageScreen(
                         holding = it
                         panel = ShowPanel.Season
                     },
+                    recap = if (recapVm != null && recapState != null) {
+                        TvRecap(recapState) {
+                            recapVm.open()
+                            panel = ShowPanel.Recap
+                        }
+                    } else {
+                        null
+                    },
                 ) {
                     RelatedRows(state.related, library, memory, onOpenMovie, onOpenShow, Modifier.padding(top = 40.dp))
                 }
@@ -169,6 +182,24 @@ fun ShowPageScreen(
     }
     when (panel) {
         ShowPanel.None -> Unit
+        ShowPanel.Recap -> if (recapVm != null && recapState != null) {
+            RecapPanel(
+                recapState,
+                season = ep.season,
+                episode = ep.number,
+                onResume = {
+                    recapVm.close()
+                    panel = ShowPanel.None
+                    play(null)
+                },
+                onRetry = recapVm::retry,
+                onClose = {
+                    recapVm.close()
+                    panel = ShowPanel.None
+                    memory.focus("action:recap")
+                },
+            )
+        }
         ShowPanel.Copies -> state.copies?.let { copies ->
             CopiesPanel(
                 context,
@@ -323,6 +354,7 @@ private fun PageContent(
     onOpenPerson: (media.watchmy.client.model.Person) -> Unit,
     onChooser: () -> Unit,
     onHoldSeason: (Int) -> Unit,
+    recap: TvRecap?,
     related: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -356,7 +388,7 @@ private fun PageContent(
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 64.dp)) {
-                Top(show, ep, state, vm, library, memory, { topButton.value = it }, play, onMore, onAsk, onChooser)
+                Top(show, ep, state, vm, library, memory, { topButton.value = it }, play, onMore, onAsk, onChooser, recap)
                 bar?.let { SeasonTabs(it, vm, memory, { topButton.value }, episodeFocus, onAsk, onHoldSeason, { f -> tabsFocused = f }, Modifier.onFocusChanged { f -> if (f.hasFocus) toTop() }) }
                 EpisodeRow(show, state, vm, library, memory, onOpen = backToPlay, Modifier.onFocusChanged {
                     rowFocused = it.hasFocus

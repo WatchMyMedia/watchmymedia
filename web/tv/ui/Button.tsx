@@ -27,17 +27,19 @@ export type ButtonProps = {
   disabled?: boolean
   /** What a press says while it is disabled ("Type an address first"). */
   why?: string
+  /** Stands out without being the main button: a gold ring inside the pill (Recap after two weeks away). */
+  standOut?: boolean
 }
 
 /** The kit's button: a 76px pill, burgundy (primary) or quiet grey, the gold ring and a little growth on focus. */
-export function Button({ id, children, variant = 'ghost', icon, onPress, onHold, busy, autoFocus, label, pressed, disabled, why }: ButtonProps) {
+export function Button({ id, children, variant = 'ghost', icon, onPress, onHold, busy, autoFocus, label, pressed, disabled, why, standOut }: ButtonProps) {
   const ref = useRef<HTMLButtonElement>(null)
   const off = busy || disabled
   useHold(ref, off ? undefined : onHold)
   const iconOnly = !children
   const press = off ? (disabled && why ? () => showNote(why, 'info') : undefined) : onPress
   return <button ref={ref} type="button" data-focus={id} data-autofocus={autoFocus || undefined} aria-label={label} aria-disabled={disabled || undefined} aria-busy={busy || undefined} aria-pressed={pressed}
-    className={`tv-btn tv-btn--${variant}${iconOnly ? ' tv-btn--icon' : ''}${busy ? ' tv-btn--busy' : ''}`} onClick={press}>
+    className={`tv-btn tv-btn--${variant}${iconOnly ? ' tv-btn--icon' : ''}${busy ? ' tv-btn--busy' : ''}${standOut ? ' tv-btn--out' : ''}`} onClick={press}>
     {busy ? <span className="tv-spinner" aria-hidden="true"/> : icon ? <Icon name={icon}/> : null}
     {children}
     {iconOnly && label && <Tip>{label}</Tip>}

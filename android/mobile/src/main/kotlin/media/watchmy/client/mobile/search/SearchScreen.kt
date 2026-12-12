@@ -1,5 +1,6 @@
 package media.watchmy.client.mobile.search
 
+import media.watchmy.client.presentation.search.AskViewModel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -142,6 +143,11 @@ fun SearchScreen(
     var asking by remember { mutableStateOf<Requestable?>(null) }
     val notMatched = rememberNotMatchedNotice()
     val state by vm.state.collectAsStateWithLifecycle()
+    // Ask the library: offered once the words read as a question, and only where the person has it.
+    val askVm = viewModel { AskViewModel(services.ai) }
+    val ask by askVm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.query) { askVm.typed(state.query) }
+    val askGrid = rememberLazyGridState()
     // Each time Search comes on screen is a new visit: the other servers are asked which they are again before a sign-in goes to them.
     ReportShown(vm::setShown)
     // The field holds its text; the model searches a moment after it changes.
@@ -173,7 +179,7 @@ fun SearchScreen(
                 textStyle = TextStyle(fontFamily = Inter, fontSize = 16.sp, color = WmmColors.Text),
                 leadingIcon = { Icon(WmmIcons.Search, contentDescription = null) },
                 trailingIcon = if (query.text.isNotEmpty()) {
-                    { WithName("Clear") { IconButton(onClick = vm::clear) { Icon(WmmIcons.Close, contentDescription = "Clear") } } }
+                    { WithName("Clear") { IconButton(onClick = { vm.clear(); askVm.clear() }) { Icon(WmmIcons.Close, contentDescription = "Clear") } } }
                 } else {
                     null
                 },
@@ -239,6 +245,41 @@ fun SearchScreen(
                     from = hit.serversLine(state.inUseName),
                 )
             }
+            val askAnswer = ask.answer
+            val askQuestion = ask.question
+            if (askAnswer != null && askQuestion != null) {
+                AskAnswerContent(
+                    question = askQuestion,
+                    answer = askAnswer,
+                    removing = ask.removing,
+                    removeError = ask.removeError,
+                    onRemove = askVm::remove,
+                    onAskAgain = askVm::askAgain,
+                    poster = { item ->
+                        PosterCard(
+                            item, services.library.imageUrl(item.posterPath, ImageSize.W342), item.gridSubtitle(),
+                            onClick = { item.open(onOpenShow, onOpenMovie, onPlay, notMatched) },
+                            onSetWatched = { watched: Boolean -> vm.setWatched(item, watched) },
+                            titleSize = 13.sp, subtitleSize = 11.sp,
+                        )
+                    },
+                    requestRow = { item -> NotInLibraryRow(item, onAsk = { asking = item }, onOpenShow = onOpenShow, onOpenMovie = onOpenMovie) },
+                    tablet = layout.isTablet,
+                    grid = askGrid,
+                    posterMinimum = TabletLayout.posterMinimum,
+                )
+            } else Column(Modifier.fillMaxSize()) {
+            if (ask.offered) {
+                AskRow(
+                    state.query, ask.provider,
+                    onAsk = {
+                        focusManager.clearFocus()
+                        askVm.ask()
+                    },
+                    modifier = Modifier.padding(horizontal = if (layout.isTablet) 24.dp else 16.dp).padding(top = 8.dp, bottom = 4.dp),
+                )
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 state.error != null -> ErrorState(state.error!!, vm::retry, title = "Couldn't search")
                 state.query.isBlank() -> {
@@ -300,6 +341,8 @@ fun SearchScreen(
                       }
                   }
                 }
+            }
+            }
             }
             MessageHost(state.message, vm::messageShown, Modifier.align(Alignment.BottomCenter))
         }

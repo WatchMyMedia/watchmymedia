@@ -1,5 +1,6 @@
 package media.watchmy.client.tv.home
 
+import media.watchmy.client.model.TonightState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
@@ -230,15 +231,15 @@ fun HomeScreen(
  * fixed Home of older servers when it has nothing at all.
  */
 internal fun HomeData.nothingToDraw(liveChannels: List<LiveChannel>): Boolean =
-    if (arranged) rows.orEmpty().drawn(live = liveChannels.any { it.available }).isEmpty() else isEmpty() && liveChannels.isEmpty()
+    if (arranged) rows.orEmpty().drawn(live = liveChannels.any { it.available }, offers = false).isEmpty() else isEmpty() && liveChannels.isEmpty()
 
 private fun HomeData.isEmpty() =
     hero == null && continueWatching.isEmpty() && recentlyAddedShows.isEmpty() && recentlyAired.isEmpty() && recentlyAddedMovies.isEmpty() && recentlyReleased.isEmpty() &&
-        rows.orEmpty().none { it.style != RowStyle.Live && it.hasContent }
+        rows.orEmpty().none { it.style != RowStyle.Live && it.hasContent && it.tonight?.state != TonightState.Offer }
 
 /** Arranged Home's first focus: the first card of the first row drawn (Continue watching's, when anything is in progress). */
 internal fun HomeData.arrangedFirstFocusKey(liveChannels: List<LiveChannel>): String? {
-    val first = rows.orEmpty().drawn(live = liveChannels.any { it.available }).firstOrNull() ?: return null
+    val first = rows.orEmpty().drawn(live = liveChannels.any { it.available }, offers = false).firstOrNull() ?: return null
     if (first.style == RowStyle.Live) return liveChannels.firstOrNull { it.available }?.let { "live:${it.id}" }
     return first.cardKey()
 }

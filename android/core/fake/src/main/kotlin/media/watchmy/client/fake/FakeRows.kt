@@ -57,6 +57,8 @@ class FakeRowsData(
      */
     private val formatsOn: () -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The person's Tonight row on Home ([FakeAiRepository.tonightNow]): its offer, or its picks, after Continue watching. */
+    private val tonight: () -> media.watchmy.client.model.Tonight? = { null },
 ) {
     private class Entry(val type: MediaType, val title: String, val year: Int, val tmdbId: Long? = null, val found: Boolean = true, val addedAtMs: Long? = null) {
         val key: WatchlistKey? get() = tmdbId?.takeIf { found }?.let { WatchlistKey(type, it) }
@@ -229,7 +231,23 @@ class FakeRowsData(
     }
 
     /** What the screen draws: the rows in order that have something to show (and Live TV, which the app fills). */
-    fun rows(screen: String, home: HomeData): List<ScreenRow> = order(screen).filterNot { it.second }.mapNotNull { (id, _) ->
+    fun rows(screen: String, home: HomeData): List<ScreenRow> {
+        val rows = arranged(screen, home)
+        if (screen != RowScreens.HOME) return rows
+        val t = tonight() ?: return rows
+        val row = when (t.state) {
+            media.watchmy.client.model.TonightState.Offer -> ScreenRow(TONIGHT_OFFER_ROW, RowStyle.Wide, "Tonight", tonight = t)
+            media.watchmy.client.model.TonightState.On, media.watchmy.client.model.TonightState.Stale -> ScreenRow(
+                RowIds.list(TONIGHT_LIST), RowStyle.Wide, "Tonight", items = t.picks, source = RowSource("tonight", "AI"),
+                listId = TONIGHT_LIST, tonight = t.copy(picks = emptyList()),
+            )
+            media.watchmy.client.model.TonightState.Off -> return rows
+        }
+        val at = rows.indexOfFirst { it.id == RowIds.CONTINUE } + 1
+        return rows.take(at) + row + rows.drop(at)
+    }
+
+    private fun arranged(screen: String, home: HomeData): List<ScreenRow> = order(screen).filterNot { it.second }.mapNotNull { (id, _) ->
         val libraryId = RowScreens.libraryId(screen)
         val movies = libraryId == FakeData.MOVIE_LIBRARY
         val row = ScreenRow(id, style(screen, id), title(id), typeFirst = formatsOn())
@@ -474,3 +492,9 @@ class FakeRowsRepository(
 
     override val changes: Flow<RowsChange> = data.changes
 }
+
+/** Home's offer to turn Tonight on, a row of its own with no cards. */
+const val TONIGHT_OFFER_ROW = "tonight"
+
+/** The fakes' Tonight list. */
+const val TONIGHT_LIST = 9000L

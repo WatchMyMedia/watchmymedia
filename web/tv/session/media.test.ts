@@ -6,7 +6,7 @@ const base = 'http://192.168.1.20:27587'
 describe('media addresses', () => {
   it('adds a media token only to media routes on the selected server', () => {
     for (const path of ['/api/files/7/stream', '/api/playback/s1/master.m3u8', '/api/files/7/subtitles/2.vtt', '/api/images/w500/a.jpg',
-      '/api/live-tv/art/12', '/api/files/7/trickplay/v3/0.jpg', '/api/live-tv/sessions/abc/hls/index.m3u8']) {
+      '/api/live-tv/art/12', '/api/files/7/trickplay/v3/0.jpg', '/api/files/7/frames/754000.jpg', '/api/live-tv/sessions/abc/hls/index.m3u8']) {
       expect(new URL(tokenedUrl(base, path, 'm1')!).searchParams.get('access_token'), path).toBe('m1')
     }
     for (const path of ['/api/auth/me', '/api/images/../auth/me', '/api/files/7', 'https://other.example/api/images/w500/a.jpg',

@@ -1189,6 +1189,7 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
          @SerialName(value = "unwatched") unwatched("unwatched"),
          @SerialName(value = "inProgress") inProgress("inProgress"),
          @SerialName(value = "following") following("following"),
+         @SerialName(value = "watched") watched("watched"),
          @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
 
         /**
@@ -1212,6 +1213,7 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
          @SerialName(value = "unwatched") unwatched("unwatched"),
          @SerialName(value = "inProgress") inProgress("inProgress"),
          @SerialName(value = "following") following("following"),
+         @SerialName(value = "watched") watched("watched"),
          @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
 
         /**
@@ -1231,13 +1233,19 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
      * @param id Library ID.
      * @param sort  (optional, default to Sort.title)
      * @param order Ascending or descending; absent for the sort&#39;s own direction: A to Z for title, the most or newest first for the rest. \&quot;Shortest first\&quot; is sort&#x3D;runtime&amp;order&#x3D;asc. From API level 34. (optional)
-     * @param filter inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34. (optional)
+     * @param filter inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34. watched (movies the person finished, shows with every available episode finished) is from API level 44. (optional)
      * @param filters More filters, comma separated, all of which an item must meet, with filter as one more. From API level 34. (optional)
      * @param contentRating Ratings to keep, comma separated, as facets.contentRatings lists them: TMDB&#39;s US certification, or unrated. From API level 34. (optional)
      * @param collection Movies: only those of this TMDB collection, as listLibraryCollections lists them. From API level 34. (optional)
      * @param genre  (optional)
      * @param decade e.g. 1990 (optional)
      * @param q Title contains. (optional)
+     * @param runtimeMin Only items at least this many minutes long: a movie&#39;s length, a show&#39;s usual episode. From API level 44. (optional)
+     * @param runtimeMax Only items at most this many minutes long. From API level 44. (optional)
+     * @param people TMDB person IDs, comma separated: only items with all of them in the billed cast. From API level 44. (optional)
+     * @param genres Genres, comma separated, all of which an item must have, with genre as one more. From API level 44. (optional)
+     * @param yearFrom Only items released in this year or after. From API level 44. (optional)
+     * @param yearTo Only items released in this year or before. From API level 44. (optional)
      * @param limit  (optional, default to 100L)
      * @param offset  (optional, default to 0L)
      * @return ItemList
@@ -1249,8 +1257,8 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun listLibraryItems(id: kotlin.Long, sort: SortListLibraryItems? = SortListLibraryItems.title, order: OrderListLibraryItems? = null, filter: FilterListLibraryItems? = null, filters: kotlin.collections.List<FiltersListLibraryItems>? = null, contentRating: kotlin.collections.List<kotlin.String>? = null, collection: kotlin.Long? = null, genre: kotlin.String? = null, decade: kotlin.Long? = null, q: kotlin.String? = null, limit: kotlin.Long? = 100L, offset: kotlin.Long? = 0L) : ItemList = withContext(Dispatchers.IO) {
-        val localVarResponse = listLibraryItemsWithHttpInfo(id = id, sort = sort, order = order, filter = filter, filters = filters, contentRating = contentRating, collection = collection, genre = genre, decade = decade, q = q, limit = limit, offset = offset)
+    suspend fun listLibraryItems(id: kotlin.Long, sort: SortListLibraryItems? = SortListLibraryItems.title, order: OrderListLibraryItems? = null, filter: FilterListLibraryItems? = null, filters: kotlin.collections.List<FiltersListLibraryItems>? = null, contentRating: kotlin.collections.List<kotlin.String>? = null, collection: kotlin.Long? = null, genre: kotlin.String? = null, decade: kotlin.Long? = null, q: kotlin.String? = null, runtimeMin: kotlin.Long? = null, runtimeMax: kotlin.Long? = null, people: kotlin.collections.List<kotlin.Long>? = null, genres: kotlin.collections.List<kotlin.String>? = null, yearFrom: kotlin.Long? = null, yearTo: kotlin.Long? = null, limit: kotlin.Long? = 100L, offset: kotlin.Long? = 0L) : ItemList = withContext(Dispatchers.IO) {
+        val localVarResponse = listLibraryItemsWithHttpInfo(id = id, sort = sort, order = order, filter = filter, filters = filters, contentRating = contentRating, collection = collection, genre = genre, decade = decade, q = q, runtimeMin = runtimeMin, runtimeMax = runtimeMax, people = people, genres = genres, yearFrom = yearFrom, yearTo = yearTo, limit = limit, offset = offset)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as ItemList
@@ -1274,13 +1282,19 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
      * @param id Library ID.
      * @param sort  (optional, default to Sort.title)
      * @param order Ascending or descending; absent for the sort&#39;s own direction: A to Z for title, the most or newest first for the rest. \&quot;Shortest first\&quot; is sort&#x3D;runtime&amp;order&#x3D;asc. From API level 34. (optional)
-     * @param filter inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34. (optional)
+     * @param filter inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34. watched (movies the person finished, shows with every available episode finished) is from API level 44. (optional)
      * @param filters More filters, comma separated, all of which an item must meet, with filter as one more. From API level 34. (optional)
      * @param contentRating Ratings to keep, comma separated, as facets.contentRatings lists them: TMDB&#39;s US certification, or unrated. From API level 34. (optional)
      * @param collection Movies: only those of this TMDB collection, as listLibraryCollections lists them. From API level 34. (optional)
      * @param genre  (optional)
      * @param decade e.g. 1990 (optional)
      * @param q Title contains. (optional)
+     * @param runtimeMin Only items at least this many minutes long: a movie&#39;s length, a show&#39;s usual episode. From API level 44. (optional)
+     * @param runtimeMax Only items at most this many minutes long. From API level 44. (optional)
+     * @param people TMDB person IDs, comma separated: only items with all of them in the billed cast. From API level 44. (optional)
+     * @param genres Genres, comma separated, all of which an item must have, with genre as one more. From API level 44. (optional)
+     * @param yearFrom Only items released in this year or after. From API level 44. (optional)
+     * @param yearTo Only items released in this year or before. From API level 44. (optional)
      * @param limit  (optional, default to 100L)
      * @param offset  (optional, default to 0L)
      * @return ApiResponse<ItemList?>
@@ -1289,8 +1303,8 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun listLibraryItemsWithHttpInfo(id: kotlin.Long, sort: SortListLibraryItems?, order: OrderListLibraryItems?, filter: FilterListLibraryItems?, filters: kotlin.collections.List<FiltersListLibraryItems>?, contentRating: kotlin.collections.List<kotlin.String>?, collection: kotlin.Long?, genre: kotlin.String?, decade: kotlin.Long?, q: kotlin.String?, limit: kotlin.Long?, offset: kotlin.Long?) : ApiResponse<ItemList?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = listLibraryItemsRequestConfig(id = id, sort = sort, order = order, filter = filter, filters = filters, contentRating = contentRating, collection = collection, genre = genre, decade = decade, q = q, limit = limit, offset = offset)
+    suspend fun listLibraryItemsWithHttpInfo(id: kotlin.Long, sort: SortListLibraryItems?, order: OrderListLibraryItems?, filter: FilterListLibraryItems?, filters: kotlin.collections.List<FiltersListLibraryItems>?, contentRating: kotlin.collections.List<kotlin.String>?, collection: kotlin.Long?, genre: kotlin.String?, decade: kotlin.Long?, q: kotlin.String?, runtimeMin: kotlin.Long?, runtimeMax: kotlin.Long?, people: kotlin.collections.List<kotlin.Long>?, genres: kotlin.collections.List<kotlin.String>?, yearFrom: kotlin.Long?, yearTo: kotlin.Long?, limit: kotlin.Long?, offset: kotlin.Long?) : ApiResponse<ItemList?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = listLibraryItemsRequestConfig(id = id, sort = sort, order = order, filter = filter, filters = filters, contentRating = contentRating, collection = collection, genre = genre, decade = decade, q = q, runtimeMin = runtimeMin, runtimeMax = runtimeMax, people = people, genres = genres, yearFrom = yearFrom, yearTo = yearTo, limit = limit, offset = offset)
 
         return@withContext request<Unit, ItemList>(
             localVariableConfig
@@ -1303,18 +1317,24 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
      * @param id Library ID.
      * @param sort  (optional, default to Sort.title)
      * @param order Ascending or descending; absent for the sort&#39;s own direction: A to Z for title, the most or newest first for the rest. \&quot;Shortest first\&quot; is sort&#x3D;runtime&amp;order&#x3D;asc. From API level 34. (optional)
-     * @param filter inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34. (optional)
+     * @param filter inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34. watched (movies the person finished, shows with every available episode finished) is from API level 44. (optional)
      * @param filters More filters, comma separated, all of which an item must meet, with filter as one more. From API level 34. (optional)
      * @param contentRating Ratings to keep, comma separated, as facets.contentRatings lists them: TMDB&#39;s US certification, or unrated. From API level 34. (optional)
      * @param collection Movies: only those of this TMDB collection, as listLibraryCollections lists them. From API level 34. (optional)
      * @param genre  (optional)
      * @param decade e.g. 1990 (optional)
      * @param q Title contains. (optional)
+     * @param runtimeMin Only items at least this many minutes long: a movie&#39;s length, a show&#39;s usual episode. From API level 44. (optional)
+     * @param runtimeMax Only items at most this many minutes long. From API level 44. (optional)
+     * @param people TMDB person IDs, comma separated: only items with all of them in the billed cast. From API level 44. (optional)
+     * @param genres Genres, comma separated, all of which an item must have, with genre as one more. From API level 44. (optional)
+     * @param yearFrom Only items released in this year or after. From API level 44. (optional)
+     * @param yearTo Only items released in this year or before. From API level 44. (optional)
      * @param limit  (optional, default to 100L)
      * @param offset  (optional, default to 0L)
      * @return RequestConfig
      */
-    fun listLibraryItemsRequestConfig(id: kotlin.Long, sort: SortListLibraryItems?, order: OrderListLibraryItems?, filter: FilterListLibraryItems?, filters: kotlin.collections.List<FiltersListLibraryItems>?, contentRating: kotlin.collections.List<kotlin.String>?, collection: kotlin.Long?, genre: kotlin.String?, decade: kotlin.Long?, q: kotlin.String?, limit: kotlin.Long?, offset: kotlin.Long?) : RequestConfig<Unit> {
+    fun listLibraryItemsRequestConfig(id: kotlin.Long, sort: SortListLibraryItems?, order: OrderListLibraryItems?, filter: FilterListLibraryItems?, filters: kotlin.collections.List<FiltersListLibraryItems>?, contentRating: kotlin.collections.List<kotlin.String>?, collection: kotlin.Long?, genre: kotlin.String?, decade: kotlin.Long?, q: kotlin.String?, runtimeMin: kotlin.Long?, runtimeMax: kotlin.Long?, people: kotlin.collections.List<kotlin.Long>?, genres: kotlin.collections.List<kotlin.String>?, yearFrom: kotlin.Long?, yearTo: kotlin.Long?, limit: kotlin.Long?, offset: kotlin.Long?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -1344,6 +1364,24 @@ open class BrowseApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
                 }
                 if (q != null) {
                     put("q", listOf(q.toString()))
+                }
+                if (runtimeMin != null) {
+                    put("runtimeMin", listOf(runtimeMin.toString()))
+                }
+                if (runtimeMax != null) {
+                    put("runtimeMax", listOf(runtimeMax.toString()))
+                }
+                if (people != null) {
+                    put("people", toMultiValue(people.toList(), "csv"))
+                }
+                if (genres != null) {
+                    put("genres", toMultiValue(genres.toList(), "csv"))
+                }
+                if (yearFrom != null) {
+                    put("yearFrom", listOf(yearFrom.toString()))
+                }
+                if (yearTo != null) {
+                    put("yearTo", listOf(yearTo.toString()))
                 }
                 if (limit != null) {
                     put("limit", listOf(limit.toString()))
