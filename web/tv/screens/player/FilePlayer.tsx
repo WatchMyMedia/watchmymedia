@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FocusEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { liveTVRecordingQuery, preferencesQuery } from '../../../src/api/queries'
 import { fileOn, movieOn, seasonOn } from '../../session/sourceQueries'
 import { meOn } from '../../session/viewer'
@@ -27,7 +27,7 @@ import { useSelect } from './select'
 import { Cues, SkipButton } from './Ticking'
 import './player.css'
 import { usePointerMove } from '../../app/pointer'
-import type { SceneAsk, SceneQuestion } from '../../../src/api/ai'
+import { sceneAskCount, type SceneAsk, type SceneQuestion } from '../../../src/api/ai'
 import { ScenePanel } from '../ai/Scene'
 import { useFeature } from '../ai/useAI'
 
@@ -125,6 +125,7 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
 
   // What the file is: an episode's show and season (the Episodes panel, Previous), a trailer's movie, a recording's channel.
   const fileId = m.request?.kind === 'file' ? m.request.fileId : undefined
+  const qc = useQueryClient()
   const file = useQuery({ ...fileOn(source, fileId ?? 0), enabled: fileId !== undefined })
   const context = fileId !== undefined ? episodeContext(file.data) : undefined
   const season = useQuery({ ...seasonOn(source, context?.showId ?? 0, context?.season ?? 0), enabled: !!context })
@@ -224,11 +225,15 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
   }
 
   /** A question about the scene: the picture pauses where it is and the answer opens at the side. */
-  const askScene = (question: SceneQuestion) => {
+  const askScene = (question: SceneQuestion, again = false) => {
+    if (fileId === undefined) return
     const s = playback.snapshot()
     if (s.scrub) { hold.cancel(); playback.cancelScrub() }
     playback.pause()
-    setScene({ question, positionMs: playback.snapshot().positionMs, n: 0 })
+    // Another question from the open answer is about the same moment.
+    const positionMs = scene && panel === 'scene' ? scene.positionMs : playback.snapshot().positionMs
+    // An answer kept for this question at this moment is shown, not asked for again; Ask again asks anew.
+    setScene({ question, positionMs, n: sceneAskCount(qc, fileId, { question, positionMs }, again) })
     setPanel('scene')
   }
   /** Resume: the answer closes, the picture plays on and the controls go. */
@@ -391,7 +396,7 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
       <EpisodesPanel playback={playback} context={context} fileId={fileId} onPlay={playEpisode} onClose={closePanel} onKey={onPanelKey}/>}
     {overlay === 'panel' && panel === 'scene' && scene && fileId !== undefined &&
       <ScenePanel fileId={fileId} ask={scene} episodeId={playingEp?.id} subtitleLanguage={subtitleLanguage}
-        onAsk={askScene} onAgain={() => setScene((was) => was && { ...was, n: was.n + 1 })} onResume={resumeScene} onClose={closePanel} onKey={onSceneKey}/>}
+        onAsk={askScene} onAgain={() => askScene(scene.question, true)} onResume={resumeScene} onClose={closePanel} onKey={onSceneKey}/>}
     {overlay === 'panel' && panel && panel !== 'episodes' && panel !== 'scene' &&
       <PickerPanel picker={panel} state={m} playback={playback} onClose={closePanel} onKey={onPanelKey}/>}
   </div>

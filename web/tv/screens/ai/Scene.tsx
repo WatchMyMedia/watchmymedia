@@ -39,8 +39,6 @@ export function SceneUpHint() {
 }
 
 const rem = (px: number) => `${px / 16}rem`
-/** How long an answer is kept once its panel closes: about as long as a pause lasts. */
-const SCENE_KEPT_MS = 30 * 60_000
 
 /** The frame's width in the panel, in the boards' pixels. */
 const FRAME_W = 420
@@ -128,12 +126,10 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
   const status = useAIStatus()
   const refused = useAIRefused()
   const now = new Date(useNow())
-  // An answer costs a call. Its key is the file, the moment, the question and
-  // Ask again's count, so the same question at the same paused moment, asked
-  // again after Return, shows the answer kept here rather than asking again
-  // (the shared options drop it once nothing reads it). A refusal stays as it
-  // came: drawn again, it isn't asked again.
-  const reply = useQuery({ ...sceneQuery(fileId, ask, { episodeId, subtitleLanguage }), gcTime: SCENE_KEPT_MS, retryOnMount: false })
+  // An answer costs a call: the shared options keep it for half an hour by
+  // the file, the moment, the question and the try (sceneAskCount picks it).
+  // A refusal stays as it came: drawn again, it isn't asked again.
+  const reply = useQuery({ ...sceneQuery(fileId, ask, { episodeId, subtitleLanguage }), retryOnMount: false })
   const focus = useFocus()
   // Ask again goes once the answer comes: focus moves to Resume, not out of the panel.
   useEffect(() => {

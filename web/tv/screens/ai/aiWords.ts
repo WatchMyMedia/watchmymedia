@@ -43,7 +43,7 @@ export function aiPaneTop(my: Pick<MyAI, 'admin' | 'ownKey' | 'key'> | undefined
     case 'own':
       return { lede: `On for you, using your own ${p} key. The same on every device you sign in on.` }
     case 'server':
-      // A model the server runs is "your own model" in the server's words, which is the admin's, not this person's.
+      // A model the server runs is already "this server's own model", so it isn't put in "this server's … key".
       return { lede: key?.provider === 'compatible'
         ? 'On for you, using this server’s own model. The same on every device you sign in on.'
         : `On for you, using this server’s ${p} key. The same on every device you sign in on.` }

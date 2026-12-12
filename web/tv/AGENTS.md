@@ -528,10 +528,10 @@ holds the TV's own words (`aiWords.ts`) and pieces.
   `retryOnMount: false`, so a redraw, a reconnect, coming back or a refusal
   drawn again never asks again. Ask's answer, and what it became as filters
   came off (which asks the library, never the AI), are kept with the Search
-  (`screens/search/askState.ts`). The player keeps an answer for half an
-  hour by its file, moment, question and Ask again's count, so Return and
-  the same question at the same paused moment show it again; another moment
-  or Ask again is a new call.
+  (`screens/search/askState.ts`). The player asks through `sceneAskCount`
+  in `../src/api/ai.ts`, as the web does: an answer is kept for half an hour by
+  its file, its three-second moment and its question, so Return and the same
+  question again show it; Ask again, or a try that failed, is a new call.
 - **No key is ever typed on a TV.** Settings › AI says whose key is used and
   where to add one (Settings › You › AI on the web or a phone).
 - **Current server only**: Recap and questions in the player are offered
