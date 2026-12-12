@@ -14,6 +14,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.util.Rational
 import android.view.Window
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -97,6 +98,22 @@ internal fun HideSystemBars(window: Window) {
             lifecycle.removeObserver(observer)
             bars.show(WindowInsetsCompat.Type.systemBars())
         }
+    }
+}
+
+/**
+ * While shown, the window leaves the keyboard to the player's content,
+ * which pads for it (a question's answer and its field). The activity pans
+ * for the keyboard otherwise: on a phone emulator that hid half the field
+ * without the padding, and pushed the answer off the top of the screen
+ * with it. Puts back the activity's own mode on leaving.
+ */
+@Composable
+internal fun KeyboardPaddedByContent(window: Window) {
+    DisposableEffect(window) {
+        val previous = window.attributes.softInputMode
+        window.setSoftInputMode((previous and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        onDispose { window.setSoftInputMode(previous) }
     }
 }
 

@@ -328,6 +328,7 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
     if (activity != null && local) {
         LandscapeLock(activity, pinned = rotationLocked)
         HideSystemBars(activity.window)
+        KeyboardPaddedByContent(activity.window)
     }
     if (local) {
         KeepScreenOn(playing || state.status == PlayerStatus.Loading)
