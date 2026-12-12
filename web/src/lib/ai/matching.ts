@@ -19,22 +19,31 @@ export function whoseKey(key: Pick<AIStatusKey, 'whose'> | undefined): string {
 export function beforeBar(e: FindMatchesEstimate): { title: string; body: string; button: string; blocked?: string } {
   const p = providerWords(e.key?.providerName)
   const sends = splitSends(e.sends)
+  // What is never sent comes in notSent; a server from before it put that sentence after sends.
+  const never = e.notSent ? `It never sends ${e.notSent}.` : sends.more
   const cost = e.costLowUsd !== undefined && e.costHighUsd !== undefined ? `, about ${roughDollars(e.costLowUsd)} to ${roughDollars(e.costHighUsd)}` : ''
   return {
     title: `${files(e.files)} ${e.files === 1 ? 'has' : 'have'} no match`,
-    body: `Find matches works through them in ${groups(e.groups)} and proposes a match for each, with its reason. You approve before anything changes. It sends ${sends.what} to ${p}: roughly ${tokens(e.tokensLow)} to ${tokens(e.tokensHigh)} tokens${cost} on ${whoseKey(e.key)}.${sends.more ? ` ${sends.more}` : ''}`,
+    body: `Find matches works through them in ${groups(e.groups)} and proposes a match for each, with its reason. You approve before anything changes. It sends ${sends.what} to ${p}: roughly ${tokens(e.tokensLow)} to ${tokens(e.tokensHigh)} tokens${cost} on ${whoseKey(e.key)}.${never ? ` ${never}` : ''}${e.held ? ` ${heldWords(e.held)}` : ''}`,
     button: `Find matches for ${files(e.files)}`,
     blocked: e.failure ? failureCause(e.failure, 'match') : undefined,
   }
 }
 
+/** The unmatched files a run leaves out, which the estimate's held counts. */
+function heldWords(held: number): string {
+  return `It leaves out ${files(held)} an admin’s own choice keeps unmatched, as after an Undo: match ${held === 1 ? 'it' : 'them'} by hand.`
+}
+
 /**
- * Find matches leaves out files a person left unmatched, by hand or with
- * Undo, so the list can hold files it has none of: say so in place of the bar.
+ * Find matches leaves out files an admin's own choice keeps unmatched, as
+ * after an Undo, so the list can hold files it has none of: say so in place
+ * of the bar. held counts them; a server from before it gives only files 0.
  */
-export function nothingToFind(unmatched: number): string {
-  const these = unmatched === 1 ? 'this file' : `these ${n(unmatched)} files`
-  return `Find matches leaves alone files a person left unmatched, by hand or with Undo, so it has none of ${these} to work through. Match ${unmatched === 1 ? 'it' : 'them'} below.`
+export function nothingToFind(unmatched: number, held?: number): string {
+  const count = held || unmatched
+  const these = count === 1 ? 'this file' : `these ${n(count)} files`
+  return `Find matches leaves out files an admin’s own choice keeps unmatched, as after an Undo, so it has none of ${these} to work through. Match ${count === 1 ? 'it' : 'them'} below.`
 }
 
 /** The bar while a run works. */

@@ -15,7 +15,8 @@ describe('Fix matches', () => {
     const w = beforeBar(estimate())
     expect(w.title).toBe('38 files have no match')
     expect(w.body).toContain('Find matches works through them in 9 groups and proposes a match for each, with its reason. You approve before anything changes.')
-    expect(w.body).toContain('to Anthropic: roughly 60,000 to 90,000 tokens, about $0.40 to $0.60 on the server’s key.')
+    expect(w.body).toContain('to Anthropic: roughly 60,000 to 90,000 tokens, about $0.40 to $0.60 on the server’s key. It never sends who watched what.')
+    expect(w.body).not.toContain('leaves out')
     expect(w.button).toBe('Find matches for 38 files')
     expect(w.blocked).toBeUndefined()
     expect(beforeBar(estimate({ key: { ...estimate().key!, whose: 'own' } })).body).toContain('on your own key')
@@ -33,10 +34,20 @@ describe('Fix matches', () => {
     expect(todayNote(0, 3, 3)).toBe('3 files')
   })
 
-  it('finishes its sentence before any the server put after what it sends', () => {
-    const w = beforeBar(estimate({ sends: 'each group’s file names and TMDB’s candidates. It never sends who watched what.' }))
+  it('says what it leaves out because an admin’s own choice holds it', () => {
+    expect(beforeBar(estimate({ held: 2 })).body).toMatch(/It never sends who watched what\. It leaves out 2 files an admin’s own choice keeps unmatched, as after an Undo: match them by hand\.$/)
+    expect(beforeBar(estimate({ held: 1 })).body).toMatch(/It leaves out 1 file .*: match it by hand\.$/)
+    // In place of the bar when the run would have nothing: held counts them, and a server without held gives files 0 alone.
+    expect(nothingToFind(3, 2)).toBe('Find matches leaves out files an admin’s own choice keeps unmatched, as after an Undo, so it has none of these 2 files to work through. Match them below.')
+    expect(nothingToFind(2)).toMatch(/none of these 2 files to work through\. Match them below\.$/)
+    expect(nothingToFind(1)).toMatch(/none of this file to work through\. Match it below\.$/)
+  })
+
+  it('reads a server from before notSent, which put that sentence after what it sends', () => {
+    const w = beforeBar(estimate({ notSent: undefined, sends: 'each group’s file names and TMDB’s candidates. It never sends who watched what.' }))
     expect(w.body).toContain('It sends each group’s file names and TMDB’s candidates to Anthropic: roughly 60,000 to 90,000 tokens, about $0.40 to $0.60 on the server’s key. It never sends who watched what.')
-    expect(beforeBar(estimate({ sends: 'file names.' })).body).toContain('It sends file names to Anthropic: roughly')
+    expect(w.body).not.toContain('what. It never')
+    expect(beforeBar(estimate({ notSent: undefined, sends: 'file names.' })).body).toMatch(/It sends file names to Anthropic: roughly .* on the server’s key\.$/)
   })
 
   it('counts the running group from one', () => {
@@ -103,9 +114,6 @@ describe('Fix matches', () => {
   it('says why Fix matches is missing while AI is on', () => {
     expect(noMatchLine(undefined)).toMatch(/^Fix matches needs a key/)
     expect(noMatchLine('feature-off')).toMatch(/^Fix matches is turned off/)
-    // Undo leaves files unmatched as a person's choice, and Find matches leaves those alone.
-    expect(nothingToFind(2)).toBe('Find matches leaves alone files a person left unmatched, by hand or with Undo, so it has none of these 2 files to work through. Match them below.')
-    expect(nothingToFind(1)).toMatch(/none of this file to work through\. Match it below\.$/)
   })
 })
 
@@ -131,9 +139,12 @@ describe('A play’s log lines', () => {
   it('offers Explain this play with what it sends, and words its answer', () => {
     const o = explainOffer(playLog('lines'), status('server'), 'Casey')
     expect(o.title).toBe('Why did it stall?')
-    expect(o.body).toBe('Explain this play sends this play’s record, the file’s format, what the TV said it can play and the 212 log lines to Anthropic. Addresses, tokens, folder paths and Casey’s name are taken out first.')
-    const told = explainOffer({ ...playLog('lines'), sends: 'this play’s record and its 12 log lines. The person’s name is left out.' }, status('server'), 'Casey')
+    expect(o.body).toBe('Explain this play sends this play’s record, the file’s format, what the TV said it can play and the 212 log lines to Anthropic. It never sends addresses, folder paths or the person’s name.')
+    // A server from before notSent put its own sentence after what it sends, or none.
+    const told = explainOffer({ ...playLog('lines'), notSent: undefined, sends: 'this play’s record and its 12 log lines. The person’s name is left out.' }, status('server'), 'Casey')
     expect(told.body).toBe('Explain this play sends this play’s record and its 12 log lines to Anthropic. The person’s name is left out.')
+    const bare = explainOffer({ ...playLog('lines'), notSent: undefined }, status('server'), 'Casey')
+    expect(bare.body).toMatch(/log lines to Anthropic\. Addresses, tokens, folder paths and Casey’s name are taken out first\.$/)
     const e = playLog('explained').explanation!
     expect(explainedMadeBy(e.linesIn, e.lines.length)).toEqual({ bold: 'Made by AI from this play’s record and 212 log lines.', rest: 'The two lines it points to are marked below. Kept with this play, so it is made once.' })
     expect(linesNote(11, 212)).toBe('11 of 212 shown · kept as long as Activity keeps the play')
@@ -243,6 +254,9 @@ describe('Features and failures', () => {
   })
 
   it('says what the server says went wrong, as a sentence, and starts a sentence with a capital', () => {
+    // The server's detail is whole sentences, and is shown as it comes.
+    expect(failureCause({ reason: 'provider', providerName: 'your own model', detail: 'Your own model didn\'t answer in time.' }, 'answer')).toBe('Your own model didn\'t answer in time.')
+    // A server from before that sent phrases and lower-case names.
     expect(failureCause({ reason: 'provider', providerName: 'your own model', detail: 'the answer came back without what was asked for' }, 'answer')).toBe('The answer came back without what was asked for.')
     expect(failureCause({ reason: 'provider', providerName: 'your own model', detail: 'your own model didn’t answer in time.' }, 'answer')).toBe('Your own model didn’t answer in time.')
     expect(failureCause({ reason: 'provider', providerName: 'your own model' }, 'answer')).toBe('Your own model didn’t reply in time.')

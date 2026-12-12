@@ -66,8 +66,9 @@ export function isAIUnavailable(error: unknown): boolean {
 
 /**
  * What a call sends, as the server words it to follow "It sends": the
- * phrase, and any sentences the server put after it ("It never sends who
- * watched what."), so a page can finish its own sentence first.
+ * phrase alone, and from a server from before notSent, any sentences it put
+ * after the phrase ("It never sends who watched what."), so a page can
+ * finish its own sentence first.
  */
 export function splitSends(sends: string): { what: string; more?: string } {
   const text = sends.trim()
@@ -183,7 +184,10 @@ export function capital(s: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : s
 }
 
-/** The server's words as a sentence: a capital first and a full stop last. */
+/**
+ * The server's words as a sentence: a capital first and a full stop last.
+ * A failure's detail comes that way; a server from before that didn't always.
+ */
 export function asSentence(s: string): string {
   const t = capital(s.trim())
   return /[.!?]$/.test(t) ? t : `${t}.`
