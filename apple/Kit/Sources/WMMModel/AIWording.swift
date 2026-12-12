@@ -507,6 +507,32 @@ extension AIWords {
         ("Picked by AI from \(titlesWords(t))", "and \(finishedWords(t)). The reasons are its own words.")
     }
 
+    // Worth asking for: under Tonight's picks on iPhone and iPad, as the web and Android word it.
+
+    public static let worthAskingTitle = "Worth asking for"
+    public static let worthAskingNote = "not in your library · looked up on TMDB"
+    public static let worthAskingFoot = "A model knows nothing released after it was trained, so these lean older than TMDB’s own lists."
+    public static let request = "Request"
+
+    /// Under a title worth asking for: "2019 · Show · 2 seasons", "2021 · Movie".
+    public static func worthAskingLine(_ r: Requestable) -> String {
+        let seasons = r.seasons.filter { $0.number > 0 }.count
+        return [r.year.map(String.init), r.mediaType == .movie ? "Movie" : "Show",
+                r.mediaType == .tv && seasons > 0 ? plural(seasons, "season") : nil].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Where a title worth asking for stands, in place of Request: "Requested
+    /// by Jordan", "Requested", "Downloading", "In your library"; nil while
+    /// it can be asked for.
+    public static func worthAskingState(_ r: Requestable) -> String? {
+        switch r.state {
+        case .requestable: nil
+        case .requested: r.request.map { "Requested by \($0.mine ? "you" : $0.requestedBy)" } ?? "Requested"
+        case .downloading: "Downloading"
+        case .available: "In your library"
+        }
+    }
+
     /// The offer to turn Tonight on: what it sends, to whom, on whose key.
     public static func tonightOffer(_ status: AIStatus?, _ t: TonightInfo?) -> (title: String, body: String) {
         let p = providerWords(status?.key?.providerName)

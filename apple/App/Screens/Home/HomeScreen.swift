@@ -17,7 +17,7 @@ struct HomeScreen: View {
 
     var body: some View {
         HomeView(model: HomeModel(library: services.library, auth: services.auth, navigator: navigator, rows: services.rows, servers: services.servers, ai: services.ai,
-                                  oneCard: OneCardContext(services: services, choices: CopyChoices()), undoesRemoval: true))
+                                  requests: services.requests, oneCard: OneCardContext(services: services, choices: CopyChoices()), undoesRemoval: true))
     }
 }
 
@@ -102,6 +102,13 @@ private struct HomeView: View {
             if phase == .active && model.state.value?.isEmpty == true { Task { await model.refresh() } }
         }
         .sheet(isPresented: $editingRows) { RowEditorSheet(screen: .home, screenName: "Home") }
+        // Request, from Tonight's titles worth asking for.
+        .sheet(item: RequestSheet.presenting($model.requestSheet, centred: wide)) { sheet in
+            RequestSheet(model: sheet, centred: wide) {
+                model.requestSheetClosed(sheet)
+                model.requestSheet = nil
+            }
+        }
     }
 
     private var content: some View {
@@ -513,7 +520,9 @@ private struct HomeView: View {
                 })
             },
             tonight: TonightOfferActions(answer: { on in Task { await model.answerTonight(on) } },
-                                         answering: model.tonightAnswering, error: model.tonightError, status: ai.status)
+                                         answering: model.tonightAnswering, error: model.tonightError, status: ai.status),
+            worthAsking: TonightAskActions(asks: { model.worthAsking($0) }, canRequest: { model.canRequest($0) },
+                                           request: { model.openRequest($0) })
         )
     }
 

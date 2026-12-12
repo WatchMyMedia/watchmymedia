@@ -270,7 +270,8 @@ extension Components.Schemas.AskAnswer {
 extension Components.Schemas.TonightRow {
     var domain: TonightInfo {
         TonightInfo(state: .init(server: state.rawValue), day: Mapping.nonBlank(day), evening: evening ?? false, failure: failure?.domain,
-                    pickedAt: pickedAt, sendsTitles: Mapping.positive(sendsTitles), sendsFinished: Mapping.positive(sendsFinished))
+                    pickedAt: pickedAt, sendsTitles: Mapping.positive(sendsTitles), sendsFinished: Mapping.positive(sendsFinished),
+                    asks: requestable.compactMap(\.model))
     }
 }
 
@@ -278,9 +279,25 @@ extension Components.Schemas.Tonight {
     var domain: Tonight {
         Tonight(
             info: TonightInfo(state: .init(server: state.rawValue), day: Mapping.nonBlank(day), evening: evening ?? false, failure: failure?.domain,
-                              pickedAt: pickedAt, sendsTitles: Mapping.positive(sendsTitles), sendsFinished: Mapping.positive(sendsFinished)),
+                              pickedAt: pickedAt, sendsTitles: Mapping.positive(sendsTitles), sendsFinished: Mapping.positive(sendsFinished),
+                              asks: requestable.compactMap(\.model)),
             picks: picks.compactMap(\.model)
         )
+    }
+}
+
+extension Components.Schemas.TonightAsk {
+    /// Nil for a state or kind this app doesn't know, or a request it can't read.
+    var model: TonightAsk? {
+        guard let state = Requestable.State(rawValue: state.rawValue), let type = MediaType(rawValue: mediaType.rawValue),
+              request == nil || request?.model != nil, !title.isEmpty else { return nil }
+        let title = Requestable(
+            mediaType: type, tmdbID: Int(tmdbId), title: title, year: Mapping.positive(year),
+            overview: overview, posterPath: Mapping.nonBlank(posterPath), state: state,
+            movieID: Mapping.positive(movieId), showID: Mapping.positive(showId), request: request.flatMap(\.model),
+            seasons: (seasons ?? []).compactMap(\.model)
+        )
+        return TonightAsk(title: title, reason: reason)
     }
 }
 

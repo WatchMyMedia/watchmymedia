@@ -21,6 +21,17 @@ struct RowActions {
     var otherServers: (ScreenRow) -> RowServers = { _ in RowServers() }
     /// Tonight's offer, where the screen offers it (Home).
     var tonight: TonightOfferActions?
+    /// Tonight's titles worth asking for, where the screen lists them (Home).
+    var worthAsking: TonightAskActions?
+}
+
+/// Tonight's titles worth asking for, and their Request.
+struct TonightAskActions {
+    /// The row's titles, those asked for here reading Requested.
+    let asks: (ScreenRow) -> [TonightAsk]
+    /// Request shows: it can be asked for, and by this person.
+    let canRequest: (Requestable) -> Bool
+    let request: (Requestable) -> Void
 }
 
 /// What Tonight's offer does and how its answer stands.
@@ -131,7 +142,14 @@ struct ArrangedRow: View {
                     ServerEndCards(servers: actions.otherServers(row), size: wideSize)
                     seeAllCard(seeAll, size: wideSize)
                 }
-                if row.isTonight { TonightMadeBy(row: row).padding(.horizontal, margin ?? (wide ? PadLayout.margin : 16)) }
+                if row.isTonight {
+                    TonightMadeBy(row: row).padding(.horizontal, margin ?? (wide ? PadLayout.margin : 16))
+                    if let worth = actions.worthAsking, case let asks = worth.asks(row), !asks.isEmpty {
+                        TonightWorthAsking(asks: asks, actions: worth)
+                            .padding(.horizontal, margin ?? (wide ? PadLayout.margin : 16))
+                            .padding(.top, 14)
+                    }
+                }
             }
             // An element of its own, or the row's identifier would replace its children's.
             .accessibilityElement(children: .contain)

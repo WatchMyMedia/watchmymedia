@@ -576,9 +576,13 @@ public struct TonightInfo: Hashable, Sendable {
     public var sendsTitles: Int?
     /// The most titles finished lately sent with them.
     public var sendsFinished: Int?
+    /// Worth asking for: up to four titles the library lacks, found on
+    /// TMDB, with where each request stands. Empty unless requests are on
+    /// for the person; never one in the library or asked for by them.
+    public var asks: [TonightAsk]
 
     public init(state: TonightState, day: String? = nil, evening: Bool = false, failure: AIFailure? = nil, pickedAt: Date? = nil,
-                sendsTitles: Int? = nil, sendsFinished: Int? = nil) {
+                sendsTitles: Int? = nil, sendsFinished: Int? = nil, asks: [TonightAsk] = []) {
         self.state = state
         self.day = day
         self.evening = evening
@@ -586,7 +590,23 @@ public struct TonightInfo: Hashable, Sendable {
         self.pickedAt = pickedAt
         self.sendsTitles = sendsTitles
         self.sendsFinished = sendsFinished
+        self.asks = asks
     }
+}
+
+/// One of Tonight's titles worth asking for: TMDB's, through the server,
+/// with why it was suggested.
+public struct TonightAsk: Hashable, Sendable, Identifiable {
+    public var title: Requestable
+    /// Why it was suggested, at most 14 words. Made by AI.
+    public var reason: String
+
+    public init(title: Requestable, reason: String) {
+        self.title = title
+        self.reason = reason
+    }
+
+    public var id: String { title.id }
 }
 
 /// The person's Tonight (GET and PUT /api/me/tonight).

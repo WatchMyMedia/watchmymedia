@@ -142,7 +142,14 @@ import WMMModel
               "rows": [
                 { "id": "tonight", "style": "offer", "title": "Tonight", "tonight": { "state": "offer", "requestable": [], "sendsTitles": 150, "sendsFinished": 30 } },
                 { "id": "list:9", "style": "wide", "title": "Tonight", "items": [\(Self.movie)], "listId": 9, "source": { "kind": "tonight", "name": "AI" },
-                  "tonight": { "state": "stale", "day": "2026-12-11", "evening": true, "requestable": [], "failure": { "reason": "provider", "detail": "Anthropic didn’t answer." } } },
+                  "tonight": { "state": "stale", "day": "2026-12-11", "evening": true, "failure": { "reason": "provider", "detail": "Anthropic didn’t answer." },
+                    "requestable": [
+                      { "reason": "Four short seasons, warm.", "mediaType": "tv", "tmdbId": 71001, "title": "Harbourside", "year": 2019, "overview": "", "state": "requestable",
+                        "seasons": [ { "number": 1, "name": "Season 1", "episodeCount": 8, "state": "missing" } ] },
+                      { "reason": "Quiet and patient.", "mediaType": "movie", "tmdbId": 72002, "title": "The Harbour Keeper", "overview": "", "state": "requested",
+                        "request": { "id": 12, "status": "pending", "requestedBy": "Alex", "mine": false, "seasons": [], "createdAt": "2026-12-11T09:00:00Z" } },
+                      { "reason": "From a later server.", "mediaType": "movie", "tmdbId": 72003, "title": "Low Water", "overview": "", "state": "archived" }
+                    ] } },
                 { "id": "offer-later", "style": "offer", "title": "An offer of a later server" }
               ] }
             """))
@@ -153,6 +160,11 @@ import WMMModel
         #expect(rows[1].isTonight && rows[1].tonight?.state == .stale)
         #expect(rows[1].tonight?.failure?.detail == "Anthropic didn’t answer.")
         #expect(rows[1].items.first?.reason == "Short and warm.", "a pick's reason is its words, trimmed")
+        let asks = try #require(rows[1].tonight?.asks)
+        #expect(asks.map(\.title.title) == ["Harbourside", "The Harbour Keeper"], "a state the app doesn't know is left out")
+        #expect(asks[0].reason == "Four short seasons, warm." && asks[0].title.mediaType == .tv && asks[0].title.seasons.count == 1)
+        #expect(asks[1].title.state == .requested && asks[1].title.request?.requestedBy == "Alex" && asks[1].title.request?.mine == false)
+        #expect(rows[0].tonight?.asks.isEmpty == true)
     }
 
     @Test func aQuestionAboutAMomentSendsWhereAndReadsWhoIsInIt() async throws {

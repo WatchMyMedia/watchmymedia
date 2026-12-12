@@ -223,6 +223,32 @@ final class AIFeaturesTests: XCTestCase {
     }
 
     @MainActor
+    func testTonightsTitlesWorthAskingForSayWhereEachStandsAndRequestOne() {
+        let app = launch(["-fakesAI", "own", "-tab", "home"])
+        let worth = any(app, "tonight-worth-asking")
+        XCTAssertTrue(worth.waitForExistence(timeout: 20), "listed under Tonight's picks")
+        let ghosts = any(app, "tonight-ask-movie-72001")
+        let request = ghosts.buttons["tonight-request"]
+        XCTAssertTrue(reveal(request, in: app))
+        XCTAssertTrue(worth.staticTexts["Worth asking for"].exists)
+        // Where each stands, in place of Request; the badge's label also names its icon.
+        let state = { (id: String) in self.any(app, id).descendants(matching: .any)["tonight-ask-state"].firstMatch.label }
+        XCTAssertTrue(state("tonight-ask-movie-72002").hasSuffix("Requested by Alex"), "asked for by someone else: \(state("tonight-ask-movie-72002"))")
+        XCTAssertTrue(state("tonight-ask-tv-71002").hasSuffix("Downloading"))
+        XCTAssertFalse(any(app, "tonight-ask-movie-72002").buttons["tonight-request"].exists)
+        request.tap()
+        let send = app.buttons["Request movie"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10), "the request sheet opens on the title")
+        XCTAssertTrue(eventually { send.isEnabled })
+        send.tap()
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        done.tap()
+        XCTAssertTrue(eventually { state("tonight-ask-movie-72001").hasSuffix("Requested") }, "asked for here, it reads Requested")
+        XCTAssertFalse(ghosts.buttons["tonight-request"].exists)
+    }
+
+    @MainActor
     func testTonightsOfferGoesWithNotNow() {
         let app = launch(["-fakesAI", "own", "-fakesTonight", "offer", "-tab", "home"])
         let offer = any(app, "tonight-offer")

@@ -26,6 +26,10 @@ public final class HomeModel {
     public private(set) var tonightAnswering: Bool?
     /// Why the answer to Tonight's offer didn't go through.
     public private(set) var tonightError: String?
+    /// The request sheet for one of Tonight's titles worth asking for.
+    public var requestSheet: RequestSheetModel?
+    /// Tonight's titles asked for here, which read Requested before Home comes again.
+    private var askedHere: Set<String> = []
 
     @ObservationIgnored private let library: any LibraryRepository
     @ObservationIgnored private let auth: any AuthRepository
@@ -34,6 +38,8 @@ public final class HomeModel {
     @ObservationIgnored private let servers: (any ServerRepository)?
     /// Tonight's offer, and tonight.changed: Home comes again with the picks.
     @ObservationIgnored private let ai: (any AIRepository)?
+    /// Request for Tonight's titles worth asking for (iPhone and iPad; Apple TV draws none).
+    @ObservationIgnored private let requests: (any RequestsRepository)?
     @ObservationIgnored private let changes: ScreenChanges
     @ObservationIgnored private let loads = LoadController<HomeData>()
     @ObservationIgnored private let oneCard: OneCardContext?
@@ -63,8 +69,10 @@ public final class HomeModel {
     /// `servers` says what the server in use offers (Remove from Continue watching).
     /// With `oneCard`, Home's rows built the same way on every server are filled from all of them.
     /// With `undoesRemoval` (phones and tablets), Remove from Continue watching offers Undo.
+    /// With `requests` (phones and tablets), Tonight's titles worth asking for are listed, with Request.
     public init(library: any LibraryRepository, auth: any AuthRepository, navigator: Navigator, rows: (any RowsRepository)? = nil,
-                servers: (any ServerRepository)? = nil, ai: (any AIRepository)? = nil, oneCard: OneCardContext? = nil, undoesRemoval: Bool = false,
+                servers: (any ServerRepository)? = nil, ai: (any AIRepository)? = nil, requests: (any RequestsRepository)? = nil,
+                oneCard: OneCardContext? = nil, undoesRemoval: Bool = false,
                 now: @escaping @MainActor () -> Date = { Date() },
                 clock: @escaping @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now },
                 sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
@@ -78,6 +86,7 @@ public final class HomeModel {
         self.rows = rows
         self.servers = servers
         self.ai = ai
+        self.requests = requests
         changes = ScreenChanges(now: now)
     }
 
@@ -145,6 +154,38 @@ public final class HomeModel {
 
     /// The offer row shows: the server offers it and it wasn't answered here.
     public func showsTonightOffer(_ row: ScreenRow) -> Bool { row.isTonightOffer && !tonightAnswered }
+
+    /// Worth asking for, under Tonight's picks: the titles the server found,
+    /// those asked for here reading Requested. None without requests (Apple
+    /// TV) or while the row is the offer.
+    public func worthAsking(_ row: ScreenRow) -> [TonightAsk] {
+        guard requests != nil, let tonight = row.tonight, tonight.state == .on || tonight.state == .stale else { return [] }
+        return tonight.asks.map { ask in
+            guard askedHere.contains(ask.id), ask.title.state == .requestable else { return ask }
+            var copy = ask
+            copy.title.state = .requested
+            return copy
+        }
+    }
+
+    /// Request shows for a title that can be asked for, of a kind the person may ask for.
+    public func canRequest(_ title: Requestable) -> Bool {
+        title.state == .requestable && requests?.options.canRequest(title.mediaType) == true
+    }
+
+    /// Opens the request sheet for one of Tonight's titles worth asking for.
+    public func openRequest(_ title: Requestable) {
+        guard let requests, canRequest(title) else { return }
+        let sheet = RequestSheetModel(requests: requests, mediaType: title.mediaType, tmdbID: title.tmdbID, placeholder: title)
+        requestSheet = sheet
+        Task { await sheet.loadOnce() }
+    }
+
+    /// The sheet has gone: a title asked for reads Requested.
+    public func requestSheetClosed(_ sheet: RequestSheetModel) {
+        guard sheet.sent != nil else { return }
+        askedHere.insert(Requestable.id(sheet.mediaType, tmdbID: sheet.tmdbID))
+    }
 
     /// Home is arranged (``rowsAPILevel``): Edit Home is offered.
     public var canEditRows: Bool { state.value?.isArranged == true }

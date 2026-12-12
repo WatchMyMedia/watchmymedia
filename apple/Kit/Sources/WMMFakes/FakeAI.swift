@@ -389,7 +389,31 @@ public final class FakeAIRepository: AIRepository {
         let day = stale ? now - 86_400 : now
         return TonightInfo(state: tonightState, day: tonightState == .offer || tonightState == .off ? nil : f.string(from: day), evening: true,
                            failure: stale ? AIFailure(reason: .provider, detail: "Anthropic didn’t answer in time.", providerName: "Anthropic", whose: .own) : nil,
-                           pickedAt: tonightState == .offer || tonightState == .off ? nil : day, sendsTitles: 150, sendsFinished: 30)
+                           pickedAt: tonightState == .offer || tonightState == .off ? nil : day, sendsTitles: 150, sendsFinished: 30,
+                           asks: tonightState == .on || tonightState == .stale ? asks : [])
+    }
+
+    /// Worth asking for: the fake requests' catalogue's titles, so Request
+    /// opens its sheet on them. One asked for by someone else, one coming in.
+    private var asks: [TonightAsk] {
+        let alex = RequestState(id: 12, status: .pending, requestedBy: "Alex", mine: false, createdAt: now - 5 * 3600)
+        return [
+            TonightAsk(title: Requestable(mediaType: .tv, tmdbID: 71_001, title: "Harbourside", year: 2019,
+                                          overview: "Two sisters reopen their late mother’s seafront guesthouse.", state: .requestable, seasons: [
+                                              RequestableSeason(number: 1, name: "Season 1", episodeCount: 8, state: .missing),
+                                              RequestableSeason(number: 2, name: "Season 2", episodeCount: 8, state: .missing),
+                                          ]),
+                       reason: "Short seasons with the seaside warmth of the shows you finish."),
+            TonightAsk(title: Requestable(mediaType: .movie, tmdbID: 72_001, title: "Harbor Ghosts", year: 2024,
+                                          overview: "A lighthouse keeper’s daughter hears voices on a silent channel.", state: .requestable),
+                       reason: "A slow ghost story, like the last two you finished."),
+            TonightAsk(title: Requestable(mediaType: .movie, tmdbID: 72_002, title: "The Harbour Keeper", year: 1987,
+                                          overview: "A keeper who never left his rock is asked to leave it.", state: .requested, request: alex),
+                       reason: "Quiet and patient, as the films you rate highest are."),
+            TonightAsk(title: Requestable(mediaType: .tv, tmdbID: 71_002, title: "Harbor Bells", year: 2016,
+                                          overview: "A bell foundry on the estuary casts its last commission.", state: .downloading),
+                       reason: "One more small-town drama, coming in already."),
+        ]
     }
 
     /// Home's Tonight row, after Continue watching: the picks, or the offer; nil when off or AI isn't there.

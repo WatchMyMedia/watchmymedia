@@ -81,3 +81,124 @@ struct TonightMadeBy: View {
             .accessibilityIdentifier("tonight-made-by")
     }
 }
+
+/// Worth asking for, under Tonight's picks on iPhone and iPad: titles the
+/// library lacks, found on TMDB, each with its reason and Request, or where
+/// its request stands. Two panels side by side where the width allows, so
+/// the iPad's row screen keeps room for the panel above.
+struct TonightWorthAsking: View {
+    let asks: [TonightAsk]
+    let actions: TonightAskActions
+    @Environment(AppServices.self) private var services
+    @State private var width: CGFloat = 0
+
+    private var columns: Int { width >= 900 && asks.count > 1 ? 2 : 1 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) { heading; note }
+                VStack(alignment: .leading, spacing: 2) { heading; note }
+            }
+            HStack(alignment: .top, spacing: 12) {
+                let perColumn = (asks.count + columns - 1) / columns
+                ForEach(0..<columns, id: \.self) { column in
+                    panel(Array(asks.dropFirst(column * perColumn).prefix(perColumn)))
+                }
+            }
+            Text(AIWords.worthAskingFoot)
+                .font(.footnote)
+                .foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: columns > 1 ? .infinity : 720, alignment: .leading)
+        // The width there is to fill, not the block's own: one column stops at 720.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tonight-worth-asking")
+    }
+
+    private var heading: some View {
+        Text(AIWords.worthAskingTitle)
+            .scaledFont(17, weight: .semibold)
+            .foregroundStyle(Palette.text)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var note: some View {
+        Text(AIWords.worthAskingNote)
+            .scaledFont(13)
+            .foregroundStyle(Palette.muted)
+            .lineLimit(1)
+    }
+
+    private func panel(_ asks: [TonightAsk]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(asks.enumerated()), id: \.element.id) { index, ask in
+                if index > 0 { Divider().overlay(Palette.separator) }
+                row(ask)
+            }
+        }
+        .background(Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.separator))
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private func row(_ ask: TonightAsk) -> some View {
+        let title = ask.title
+        return HStack(alignment: .center, spacing: 12) {
+            Artwork(url: services.library.imageURL(title.posterPath, size: .w185), seed: title.title, maxPixel: 200)
+                .frame(width: 40, height: 60)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title.title).scaledFont(15, weight: .semibold).foregroundStyle(Palette.text).lineLimit(1)
+                Text(AIWords.worthAskingLine(title)).scaledFont(13).foregroundStyle(Palette.muted).lineLimit(1)
+                Text(ask.reason)
+                    .scaledFont(13)
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            stateOrRequest(title)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tonight-ask-\(title.id)")
+    }
+
+    @ViewBuilder private func stateOrRequest(_ title: Requestable) -> some View {
+        if let state = AIWords.worthAskingState(title) {
+            let symbol: Symbol = title.state == .downloading ? .download : title.state == .available ? .downloaded : .chosen
+            Text("\(Image(symbol: symbol)) \(state)")
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(title.state == .requested ? Palette.textSecondary : Palette.gold)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 30)
+                .background(title.state == .requested ? Palette.outline : Palette.gold.opacity(0.14), in: Capsule())
+                .fixedSize()
+                .accessibilityIdentifier("tonight-ask-state")
+        } else if actions.canRequest(title) {
+            Button { actions.request(title) } label: {
+                Text("\(Image(symbol: .add)) \(AIWords.request)")
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(Palette.gold)
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(Palette.gold.opacity(0.14), in: Capsule().inset(by: 7))
+            .fixedSize()
+            .accessibilityLabel("\(AIWords.request) \(title.title)")
+            .accessibilityIdentifier("tonight-request")
+        }
+    }
+}

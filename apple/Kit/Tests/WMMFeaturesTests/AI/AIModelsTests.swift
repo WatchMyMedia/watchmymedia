@@ -388,6 +388,59 @@ import WMMModel
         #expect(plain.headingLine(now: friday, calendar: utc) == "12 new")
     }
 
+    @Test func tonightListsTitlesWorthAskingForAndOneAskedForHereReadsRequested() async throws {
+        let services = AppServices.fake(rows: true, ai: .own)
+        let model = HomeModel(library: services.library, auth: services.auth, navigator: Navigator(), rows: services.rows, ai: services.ai,
+                              requests: services.requests)
+        await model.retry()
+        let row = try #require(model.state.value?.rows?.first { $0.isTonight })
+        let asks = model.worthAsking(row)
+        #expect(asks.map(\.title.title) == ["Harbourside", "Harbor Ghosts", "The Harbour Keeper", "Harbor Bells"])
+        #expect(asks.allSatisfy { !$0.reason.isEmpty })
+        #expect(asks.map { model.canRequest($0.title) } == [true, true, false, false], "only those not asked for yet offer Request")
+
+        let ghosts = asks[1].title
+        model.openRequest(ghosts)
+        let sheet = try #require(model.requestSheet)
+        #expect(sheet.tmdbID == 72_001 && sheet.mediaType == .movie)
+        await sheet.loadOnce()
+        await sheet.send()
+        #expect(sheet.sent != nil)
+        model.requestSheetClosed(sheet)
+        let after = model.worthAsking(row)
+        #expect(after[1].title.state == .requested && !model.canRequest(after[1].title))
+        #expect(after[0].title.state == .requestable, "the others stay as they were")
+    }
+
+    @Test func aSheetClosedWithoutSendingChangesNothing() async throws {
+        let services = AppServices.fake(rows: true, ai: .own)
+        let model = HomeModel(library: services.library, auth: services.auth, navigator: Navigator(), rows: services.rows, ai: services.ai,
+                              requests: services.requests)
+        await model.retry()
+        let row = try #require(model.state.value?.rows?.first { $0.isTonight })
+        model.openRequest(model.worthAsking(row)[0].title)
+        let sheet = try #require(model.requestSheet)
+        model.requestSheetClosed(sheet)
+        #expect(model.worthAsking(row)[0].title.state == .requestable)
+    }
+
+    @Test func withoutRequestsOrBeforeItIsOnTonightListsNothingWorthAskingFor() async throws {
+        let services = AppServices.fake(rows: true, ai: .own)
+        // Apple TV makes Home without requests.
+        let tv = HomeModel(library: services.library, auth: services.auth, navigator: Navigator(), rows: services.rows, ai: services.ai)
+        await tv.retry()
+        let row = try #require(tv.state.value?.rows?.first { $0.isTonight })
+        #expect(!row.tonight!.asks.isEmpty && tv.worthAsking(row).isEmpty)
+
+        let fake = try #require(services.ai as? FakeAIRepository)
+        fake.tonightState = .offer
+        let phone = HomeModel(library: services.library, auth: services.auth, navigator: Navigator(), rows: services.rows, ai: services.ai,
+                              requests: services.requests)
+        await phone.retry()
+        let offer = try #require(phone.state.value?.rows?.first { $0.isTonightOffer })
+        #expect(phone.worthAsking(offer).isEmpty)
+    }
+
     @Test func theOfferIsLeftOutOnceAnswered() async throws {
         let services = AppServices.fake(rows: true, ai: .own)
         let fake = try #require(services.ai as? FakeAIRepository)

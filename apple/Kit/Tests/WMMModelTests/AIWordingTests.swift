@@ -109,6 +109,31 @@ import WMMModel
         #expect(offer.body == "Once a day, on a day you open Home. It sends up to 150 titles you could watch and the last 30 you finished to Anthropic, on Robin’s key. Never your name.")
     }
 
+    @Test func worthAskingForSaysWhatEachTitleIsAndWhereItsRequestStands() {
+        let show = Requestable(mediaType: .tv, tmdbID: 1, title: "Harbourside", year: 2019, state: .requestable, seasons: [
+            RequestableSeason(number: 0, name: "Specials", episodeCount: 2, state: .missing),
+            RequestableSeason(number: 1, name: "Season 1", episodeCount: 8, state: .missing),
+            RequestableSeason(number: 2, name: "Season 2", episodeCount: 8, state: .missing),
+        ])
+        #expect(AIWords.worthAskingLine(show) == "2019 · Show · 2 seasons", "specials aren't a season")
+        #expect(AIWords.worthAskingLine(Requestable(mediaType: .movie, tmdbID: 2, title: "Tin Sky", year: 2021, state: .requestable)) == "2021 · Movie")
+        #expect(AIWords.worthAskingLine(Requestable(mediaType: .tv, tmdbID: 3, title: "Untold", state: .requestable)) == "Show")
+        #expect(AIWords.worthAskingState(show) == nil, "Request instead")
+        var asked = show
+        asked.state = .requested
+        #expect(AIWords.worthAskingState(asked) == "Requested")
+        asked.request = RequestState(id: 1, status: .pending, requestedBy: "Jordan", mine: false, createdAt: saturday)
+        #expect(AIWords.worthAskingState(asked) == "Requested by Jordan")
+        asked.request?.mine = true
+        #expect(AIWords.worthAskingState(asked) == "Requested by you")
+        asked.state = .downloading
+        #expect(AIWords.worthAskingState(asked) == "Downloading")
+        asked.state = .available
+        #expect(AIWords.worthAskingState(asked) == "In your library")
+        #expect(AIWords.worthAskingTitle == "Worth asking for" && AIWords.worthAskingNote == "not in your library · looked up on TMDB")
+        #expect(AIWords.worthAskingFoot == "A model knows nothing released after it was trained, so these lean older than TMDB’s own lists.")
+    }
+
     @Test func appleTVsTonightLineSaysWhatThePicksCameFrom() {
         let on = TonightInfo(state: .on, day: "2026-12-11", evening: true, pickedAt: at("2026-12-11T09:00:00Z"))
         #expect(AIWords.tvTonightNote(on, now: at("2026-12-11T18:00:00Z"), calendar: utc) == "for Friday evening · from what you could watch and what you finished")
