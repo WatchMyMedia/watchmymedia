@@ -199,7 +199,10 @@ func (p Provider) Name() string {
 	case Google:
 		return "Google"
 	case Compatible:
-		return "your own model"
+		// Only the server's key is ever at another address, so the model
+		// there is the server's, also to the people who use it and don't
+		// run it.
+		return "this server's own model"
 	}
 	return string(p)
 }
@@ -322,7 +325,7 @@ func (e *Error) Unwrap() error { return e.Err }
 
 // Sentence is words for people as one shape: a capital first and a full
 // stop last. A failure's detail often starts with a provider's name, and
-// "your own model" is one, so whoever makes a detail passes it through
+// "this server's own model" is one, so whoever makes a detail passes it through
 // here, and so does whatever hands one to an app.
 func Sentence(s string) string {
 	s = strings.TrimSpace(s)
