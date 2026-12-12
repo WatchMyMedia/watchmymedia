@@ -14,10 +14,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -120,8 +124,10 @@ internal fun AskAnswerResults(
     inset: Dp,
     notInLibraryCard: @Composable (Requestable, () -> Unit) -> Unit,
 ) {
-    val first = androidx.compose.runtime.remember { FocusRequester() }
+    val first = remember { FocusRequester() }
+    val chips = remember { ChipsFocus() }
     val answer = state.answer ?: return
+    FollowRemovedChip(chips, (answer as? Load.Ready)?.data?.parts.orEmpty().map(::chipKey), first)
     LazyColumn(
         Modifier.fillMaxSize().padding(start = ContentStart - inset),
         state = rememberLazyListState(),
@@ -139,7 +145,7 @@ internal fun AskAnswerResults(
                     TvButton(ASK_AGAIN, calls::askAgain, Modifier.focusRequester(first))
                 }
             }
-            is Load.Ready -> answered(answer.data, state, library, memory, calls, onOpen, onRequest, inset, first, notInLibraryCard)
+            is Load.Ready -> answered(answer.data, state, library, memory, calls, onOpen, onRequest, inset, first, chips, notInLibraryCard)
         }
     }
     LaunchedEffect(answer is Load.Ready, answer is Load.Failed) {
@@ -159,6 +165,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.answered(
     onRequest: (Requestable) -> Unit,
     inset: Dp,
     first: FocusRequester,
+    chips: ChipsFocus,
     notInLibraryCard: @Composable (Requestable, () -> Unit) -> Unit,
 ) {
     // Focus starts on the first title; with none, the first filter, else Ask again.
@@ -167,8 +174,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.answered(
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(ASK_READ_AS.uppercase(), style = TvType.Group, color = TvPalette.Muted, modifier = Modifier.padding(start = inset))
             LazyRow(contentPadding = PaddingValues(start = inset, end = ContentEnd), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                itemsIndexed(a.parts, key = { _, p -> p.part + p.value }) { i, p ->
-                    FilterChipTv(p, state.removing, calls, if (i == 0 && !firstOnTitles) Modifier.focusRequester(first) else Modifier)
+                itemsIndexed(a.parts, key = { _, p -> chipKey(p) }) { i, p ->
+                    FilterChipTv(p, state.removing, calls, Modifier.chipFocus(chips, chipKey(p)).then(if (i == 0 && !firstOnTitles) Modifier.focusRequester(first) else Modifier))
                 }
             }
             state.removeError?.let { Text(it, style = TvType.Second, color = WmmColors.Warn, modifier = Modifier.padding(start = inset)) }
@@ -235,6 +242,46 @@ private fun androidx.compose.foundation.lazy.LazyListScope.answered(
         }
     }
 }
+
+private fun chipKey(p: AskPart) = p.part + p.value
+
+/**
+ * Where focus goes when OK takes the focused filter off: its chip leaves
+ * with focus on it, and the window gave focus to the search box. The chip
+ * now in its place takes it, else the one before, else the first title.
+ * Worked out from the chips as they were last composed, and moved in a
+ * SideEffect of the composition that removed it, before the window acts.
+ */
+@Stable
+internal class ChipsFocus {
+    private val requesters = mutableMapOf<String, FocusRequester>()
+    var shown = emptyList<String>()
+    var focused: String? = null
+
+    fun requester(key: String): FocusRequester = requesters.getOrPut(key) { FocusRequester() }
+
+    fun focusChanged(key: String, isFocused: Boolean) {
+        if (isFocused) focused = key else if (focused == key) focused = null
+    }
+}
+
+/** Moves focus on from a filter that OK took off ([ChipsFocus]); [keys] are the chips now shown. */
+@Composable
+private fun FollowRemovedChip(chips: ChipsFocus, keys: List<String>, fallback: FocusRequester) {
+    val gone = chips.focused?.takeIf { it !in keys }
+    if (gone != null) {
+        val at = chips.shown.indexOf(gone)
+        SideEffect {
+            chips.focused = null
+            val next = keys.getOrNull(at) ?: keys.lastOrNull()
+            if (next?.let { chips.requester(it).tryFocus() } != true) fallback.tryFocus()
+        }
+    }
+    chips.shown = keys
+}
+
+private fun Modifier.chipFocus(chips: ChipsFocus, key: String): Modifier =
+    focusRequester(chips.requester(key)).onFocusChanged { chips.focusChanged(key, it.isFocused) }
 
 /** A filter the words were read as: its kind and value, and × when OK takes it off. */
 @Composable

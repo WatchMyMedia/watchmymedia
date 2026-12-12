@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
@@ -14,6 +15,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import media.watchmy.client.model.ownEpisodeTitle
 import media.watchmy.client.model.plural
 import media.watchmy.client.tv.components.ContentEnd
@@ -232,6 +234,9 @@ fun SearchScreen(
     val tvKeyboard = remember { TvKeyboardOpener() }
 
     val micFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    // Whether a key has focus, read at once after a move (a plain field, so no frame waits for it).
+    val keysHold = remember { KeysHold() }
     val resultsFocus = remember { FocusRequester() }
     // The first result, or the first recent search: where ▶ from the microphone lands.
     val resultsEntry = remember { FocusRequester() }
@@ -269,9 +274,21 @@ fun SearchScreen(
                 }
             }
             voiceLine(voice.state)?.let { line -> VoiceLine(line, listening, Modifier.padding(top = 16.dp)) }
+            // While Ask is offered, ▶ out of the keyboard goes to it, the results' way in: the nearest
+            // row from every key is Search titles for these words, under it. The key is caught and
+            // the move made here, since a redirect in focusProperties' onExit didn't take.
+            val askFirst = ask.offered && ask.answer == null
             OnScreenKeyboard(
                 field = query,
-                modifier = Modifier.padding(top = 28.dp).alpha(if (listening) 0.4f else 1f),
+                modifier = Modifier
+                    .padding(top = 28.dp)
+                    .alpha(if (listening) 0.4f else 1f)
+                    .onFocusChanged { keysHold.focused = it.hasFocus }
+                    .onPreviewKeyEvent { e ->
+                        if (!askFirst || e.key != Key.DirectionRight) return@onPreviewKeyEvent false
+                        if (e.type == KeyEventType.KeyDown && focusManager.moveFocus(FocusDirection.Right) && !keysHold.focused) resultsEntry.tryFocus()
+                        true
+                    },
                 onDone = vm::clear,
                 doneLabel = "Clear",
                 firstKey = firstKey,
@@ -728,4 +745,9 @@ private fun KeyHints(modifier: Modifier = Modifier) {
         modifier.width(KeyboardWidth),
         vertical = true,
     )
+}
+
+/** Whether the on-screen keyboard holds focus, as its last focus change said. */
+private class KeysHold {
+    var focused = false
 }

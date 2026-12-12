@@ -3,6 +3,7 @@ package media.watchmy.client.tv.search
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -11,9 +12,11 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import media.watchmy.client.fake.FakeAppServices
@@ -99,6 +102,43 @@ class SearchAskTest {
         assertEquals("taking a filter off asks no model", 1, services.ai.asks)
     }
 
+    @Test fun `taking a filter off with OK keeps focus on the filters, then the titles`() {
+        val services = open(AiState.Own)
+        type("crime movies I haven't seen")
+        compose.onNode(hasText("Ask: crime movies I haven't seen")).performClick()
+        compose.waitUntil(5_000) { exists("In your library", substring = true) }
+        press(Key.DirectionUp)
+        assertEquals("Remove: Kind Movies", focusedName())
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { !exists("Remove: Kind Movies", substring = true, description = true) }
+        assertEquals("the filter now in its place", "Remove: Genre Crime", focusedName())
+        press(Key.DirectionRight)
+        assertEquals("Remove: Not watched by you", focusedName())
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { !exists("Remove: Not watched by you", description = true) }
+        assertEquals("the last filter's place goes to the one before it", "Remove: Genre Crime", focusedName())
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { !exists("Remove: Genre Crime", substring = true, description = true) }
+        assertTrue("with no filters left, a title: ${focused()}", focused().isNotEmpty() && !focusedName().startsWith("Remove"))
+        assertEquals("taking filters off asks no model", 1, services.ai.asks)
+    }
+
+    @Test fun `right from the end of every keyboard row reaches Ask, the way in to the results`() {
+        open(AiState.Own)
+        type("crime movies I haven't seen")
+        val rows = listOf("1" to "0", "q" to "p", "a" to "'", "z" to "-", "abc" to "Clear", "Use the TV’s keyboard" to "Use the TV’s keyboard")
+        for ((first, last) in rows) {
+            compose.onAllNodes(hasText(first)).onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.waitForIdle()
+            repeat(10) { if (focused() != last) press(Key.DirectionRight) }
+            assertEquals("the end of the row that starts at $first", last, focused())
+            press(Key.DirectionRight)
+            assertEquals("right from $last", "Ask: crime movies I haven't seen", focused())
+            press(Key.DirectionDown)
+            assertEquals("down from Ask", "Search titles for these words", focused())
+        }
+    }
+
     @Test fun `without AI Search is as it was`() {
         open(null)
         type("crime movies I haven't seen")
@@ -115,6 +155,10 @@ class SearchAskTest {
             ?: node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
             ?: ""
     }
+
+    /** The focused element's spoken name, where a chip says what OK does. */
+    private fun focusedName(): String =
+        compose.onNode(isFocused()).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull() ?: focused()
 
     private fun press(key: Key) {
         compose.onRoot().performKeyInput { pressKey(key) }
