@@ -28,7 +28,11 @@ data class SettingsShown(
     val reminders: Boolean = false,
     /** Account & devices has the Passkeys row. */
     val passkeys: Boolean = false,
-    /** The person's AI state; the AI page is there while it is [AiStatus.shown]. */
+    /**
+     * The person's AI state; the AI page is there while it is [AiStatus.shown].
+     * It is Off on a server below [AI_API_LEVEL], which is never asked, so
+     * the state alone decides, as on the TV.
+     */
     val ai: AiState = AiState.Off,
 ) {
     fun has(group: SettingsGroup): Boolean = when (group) {
@@ -36,7 +40,7 @@ data class SettingsShown(
         SettingsGroup.Downloads -> downloads
         SettingsGroup.HomeRows -> features.rows
         SettingsGroup.Notifications -> features.follows
-        SettingsGroup.Ai -> features.ai && ai != AiState.Off && ai != AiState.NoAccess
+        SettingsGroup.Ai -> ai != AiState.Off && ai != AiState.NoAccess
         SettingsGroup.Requests -> requests
         SettingsGroup.Inbox -> inbox
         SettingsGroup.ServerSettings -> serverSettings
