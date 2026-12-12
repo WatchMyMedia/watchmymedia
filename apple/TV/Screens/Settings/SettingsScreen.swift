@@ -17,13 +17,15 @@ import WMMUI
 /// typed, a name, takes the screen.
 struct SettingsScreen: View {
     @Environment(AppServices.self) private var services
+    @Environment(AIStore.self) private var aiStore
 
     var body: some View {
         SettingsView(
             model: SettingsModel(servers: services.servers, auth: services.auth, preferences: services.preferences,
                                  facts: .current(client: services.client)),
             homeRows: RowEditorModel(rows: services.rows, screen: .home, screenName: "Home", liveTV: { services.liveTV.capabilities?.withheld != true }),
-            requests: MyRequestsModel(requests: services.requests)
+            requests: MyRequestsModel(requests: services.requests),
+            ai: MyAIModel(repository: services.ai, store: aiStore)
         )
     }
 }
@@ -74,6 +76,9 @@ private struct SettingsView: View {
     @State var homeRows: RowEditorModel
     /// Your requests, for the group's "2 waiting".
     @State var requests: MyRequestsModel
+    /// The person's AI: what is on and whose key. No key is entered on a TV.
+    @State var ai: MyAIModel
+    @Environment(AIStore.self) private var aiStore
     /// The group whose page is shown.
     @State private var chosen: SettingsDestination = .playback
     /// Each group's row that last had focus.
@@ -116,6 +121,8 @@ private struct SettingsView: View {
         .task(id: services.requests.options.hasYourRequests) { if services.requests.options.hasYourRequests { await requests.run() } }
         .task(id: extras.available) { if extras.available { await extras.refresh() } }
         .task(id: follows.available) { if follows.available { await follows.refresh() } }
+        // Read again when another device changes a key or a switch.
+        .task(id: aiStore.status) { if aiStore.showsSettings { await ai.load() } }
         .fullScreenCover(item: $task, onDismiss: { if services.rows.available { Task { await homeRows.load() } } }) { taskView($0) }
         .question($question)
         // A registered server's page takes the screen, like a task; it is in
@@ -147,7 +154,7 @@ private struct SettingsView: View {
             homeRowsShown: hidden.map { homeRows.rows.count - $0 }, homeRowsHidden: hidden,
             requests: services.requests.options,
             requestsWaiting: requests.state.value.map { $0.filter { $0.status == .pending }.count },
-            remindersAvailable: extras.available, reminderCount: extras.reminders.count
+            remindersAvailable: extras.available, reminderCount: extras.reminders.count, ai: aiStore.status
         )
         return tvSettingsGroups(facts)
     }
@@ -230,6 +237,7 @@ private struct SettingsView: View {
         case .languages: SettingsWords.languagesLede(audio: model.audio.languages, subtitles: model.subtitles.languages, choice: model.subtitleChoice)
         case .notifications: NewEpisodeWords.tvLine
         case .homeRows: "Your rows are the same on all your devices."
+        case .ai: AISettingsWords.tvLede(aiStore.status, serverName: model.server?.name)
         case .account: model.accountLede
         case .requests: "What you asked for, and where each one is."
         case .server: model.serverLede
@@ -246,6 +254,7 @@ private struct SettingsView: View {
         case .languages: languagesPage
         case .notifications: notificationsPage
         case .homeRows: homeRowsPage
+        case .ai: aiPage
         case .account: accountPage
         case .requests: requestsPage
         case .server: serverPage
@@ -583,6 +592,45 @@ private struct SettingsView: View {
         }
     }
 
+    // MARK: AI
+
+    /// What is on for the person, each with where it is and what it sends;
+    /// whose key is used; and where a key is added, which is never here.
+    @ViewBuilder private var aiPage: some View {
+        if let message = ai.message ?? ai.loadError {
+            TVMessage(title: message)
+        }
+        if ai.showsSwitches {
+            SettingsGroup(nil) {
+                ForEach(ai.switches) { s in
+                    if let feature = AIFeature(rawValue: s.feature) {
+                        let on = ai.isOn(s)
+                        toggleRow(.ai, "ai-\(s.feature)", title: AIWords.name(feature),
+                                  detail: AIWords.tvSwitchLine(feature, sends: s.sends, notSent: s.notSent, on: on),
+                                  note: RowNote(ai.saves[feature]), on: on) {
+                            Task { await ai.set(feature, on: !on) }
+                        }
+                        .disabled(ai.saves[feature].isSaving)
+                    }
+                }
+            }
+        }
+        if let key = aiStore.status.key, [.own, .failing, .server].contains(ai.state) {
+            SettingsGroup(nil) {
+                SettingsRow(title: ai.state == .server ? AISettingsWords.serverKeyTitle(admin: aiStore.status.admin) : AISettingsWords.yourKey,
+                            detail: AISettingsWords.tvKeyLine(key, last4: ai.state == .server ? nil : ai.my?.ownKey?.last4)) {
+                    RowValue(text: AISettingsWords.tvKeyValue(ai.state), chevron: false)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("settings-row-ai-key")
+            }
+        }
+        if [.own, .failing, .server, .none].contains(ai.state) {
+            TVMessage(title: AISettingsWords.tvKeyNote.title, message: AISettingsWords.tvKeyNote.body)
+                .accessibilityIdentifier("settings-ai-key-note")
+        }
+    }
+
     // MARK: About
 
     @ViewBuilder private var aboutPage: some View {
@@ -665,6 +713,7 @@ private struct SettingsView: View {
         case .notifications:
             if !follows.loaded { follows.error != nil ? ["follows-retry"] : [] } else { follows.follows.map { "follow-\($0.tmdbID)" } }
         case .homeRows: ["edit"]
+        case .ai: ai.showsSwitches ? ai.switches.map { "ai-\($0.feature)" } : []
         case .account:
             ["name"] + (model.canSeeEveryone ? ["everyone"] : []) + deviceKeys + ["password", "signout"]
         case .requests: ["mine"]
@@ -757,6 +806,12 @@ private struct SettingsView: View {
     private func rowHelp(_ section: SettingsDestination, _ key: String) -> SettingsHelp? {
         let changes = SettingsWords.tvHintChange
         let opens = PanelWords.hintOpens
+        if key.hasPrefix("ai-"), let feature = AIFeature(rawValue: String(key.dropFirst(3))),
+           let s = ai.switches.first(where: { $0.feature == feature.rawValue }) {
+            return SettingsHelp(title: AIWords.name(feature),
+                                paragraphs: [AIWords.tvSwitchLine(feature, sends: s.sends, notSent: s.notSent, on: ai.isOn(s)), AISettingsWords.tvAbout],
+                                hint: changes)
+        }
         if key.hasPrefix("skip-"), let kind = SegmentKind(rawValue: String(key.dropFirst(5))) {
             return SettingsHelp(title: kind.settingsLabel, paragraphs: SettingsWords.skipAbout(kind, mode: model.skipMode(kind)), hint: changes)
         }
