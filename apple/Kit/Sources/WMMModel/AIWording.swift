@@ -253,9 +253,12 @@ extension AIWords {
     }
 
     /// Couldn't turn the question into a search: why, and what the titles below are.
-    public static func unclearWords(_ failure: AIFailure?) -> (title: String, body: String) {
+    /// The question couldn't be read: the titles shown under it are plain title
+    /// matches for the words, or there are none (`matches` 0).
+    public static func unclearWords(_ failure: AIFailure?, matches: Int) -> (title: String, body: String) {
         let why = failure.map { causeClause($0, where: .ask) } ?? "It couldn’t tell what to look for"
-        return ("Couldn’t turn that into a search", "\(why), so these are plain title matches for your words. Nothing else changed.")
+        let then = matches == 0 ? "and no title has these words" : "so these are plain title matches for your words"
+        return ("Couldn’t turn that into a search", "\(why), \(then). Nothing else changed.")
     }
 
     public static let titlesWithTheseWords = "Titles with these words"

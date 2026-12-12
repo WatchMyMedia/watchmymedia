@@ -106,7 +106,7 @@ struct AskAnswerView: View {
                 nothingFits(answer)
             }
         case .unclear:
-            let words = AIWords.unclearWords(answer.failure)
+            let words = AIWords.unclearWords(answer.failure, matches: answer.items.count)
             notice(title: words.title, body: words.body, id: "ask-unclear")
             if !answer.items.isEmpty {
                 SectionHeading(AIWords.titlesWithTheseWords, detail: formatCount(answer.items.count)).padding(.top, 6)

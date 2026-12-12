@@ -48,6 +48,13 @@ import WMMModel
         #expect(AIWords.removeChip(AskPart(part: "watched", label: "", value: "Not watched by you")) == "Remove: Not watched by you")
     }
 
+    @Test func aQuestionThatCouldntBeReadSaysWhatTheTitlesUnderItAre() {
+        #expect(AIWords.unclearWords(nil, matches: 3).body
+            == "It couldn’t tell what to look for, so these are plain title matches for your words. Nothing else changed.")
+        #expect(AIWords.unclearWords(nil, matches: 0).body
+            == "It couldn’t tell what to look for, and no title has these words. Nothing else changed.", "with none, it points at nothing")
+    }
+
     @Test func recapSaysWhereItStopsAndThatNothingLaterWasSent() {
         let place = RecapEpisode(episodeID: 7, season: 3, episode: 6, title: "Slack Water")
         #expect(AIWords.upTo(place) == "up to Season 3, Episode 6")
