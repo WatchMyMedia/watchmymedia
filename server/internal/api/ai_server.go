@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"watchmymedia/server/internal/ai"
+	"watchmymedia/server/internal/ai/core"
 )
 
 // AI on this server, for admins: the master switch, the server's key, a
@@ -158,69 +159,220 @@ type ServerAIUseInput struct {
 
 type ServerAIUseOutput struct{ Body AIServerUse }
 
+// What each feature sends to the provider of the key in use, and never
+// does, as an admin reads it before turning the feature on. The features
+// are held to these lines: one that sends more has to change them first.
+var aiSends = map[ai.Feature][2]string{
+	ai.Match:   {"file and folder names, file dates and lengths, TMDB's candidates and episode lists", "watch history, people's names, addresses"},
+	ai.Explain: {"one play's record and log lines, the file's name and format, the device's model", "addresses, tokens, folder paths, the person's name"},
+	ai.Ask:     {"the question, and this server's genres and ratings", "titles, watch history"},
+	ai.Recap:   {"one show's episode summaries up to the person's place", "anything about the person"},
+	ai.Scene:   {"one frame of the picture, the subtitles up to that moment, the cast, earlier summaries and the question", "anything about the person"},
+	ai.Tonight: {"about 150 titles with a line each, and the last 30 titles the person finished", "the person's name, the rest of the library"},
+}
+
+// The limit a server starts with: 5 million tokens a month, a fifth of it
+// a person.
+const (
+	aiDefaultMonthlyTokens = 5_000_000
+	aiDefaultSharePercent  = 20
+)
+
+// adminAICore is the core for the admin's settings, or the refusal of a
+// server built without one.
+func adminAICore(deps Deps) (*core.Service, error) {
+	if deps.AI.Keys.Core == nil {
+		return nil, huma.Error503ServiceUnavailable("AI features aren't set up on this server")
+	}
+	return deps.AI.Keys.Core, nil
+}
+
+func aiPersonOf(p core.Person) AIPerson {
+	return AIPerson{ID: p.ID, Name: p.Name, IsAdmin: p.Admin, Limited: p.Limited, Access: p.Access, OwnKey: p.OwnKey, Share: p.Share}
+}
+
+func aiServerUse(u core.ServerUse) AIServerUse {
+	out := AIServerUse{Month: u.Month, People: make([]AIPersonUse, 0, len(u.People)), Total: aiUseRow(u.Total)}
+	for _, p := range u.People {
+		person := AIPersonUse{ID: p.ID, Name: p.Name, Other: aiUseRow(p.Other), Share: p.Share, Features: aiUseRows(p.Features)}
+		if p.Runs != nil {
+			runs := aiUseRow(*p.Runs)
+			person.Runs = &runs
+		}
+		out.People = append(out.People, person)
+	}
+	return out
+}
+
+func aiLimitInput(l *AILimitBody) *core.LimitInput {
+	if l == nil {
+		return nil
+	}
+	return &core.LimitInput{MonthlyTokens: l.MonthlyTokens, SharePercent: l.SharePercent}
+}
+
+// serverAI reads the admin's AI page.
+func serverAI(ctx context.Context, deps Deps) (*ServerAIOutput, error) {
+	c, err := adminAICore(deps)
+	if err != nil {
+		return nil, err
+	}
+	sv, err := c.Server(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := ServerAI{
+		On: sv.On, Key: aiKey(sv.Key), OwnKeysAllowed: sv.OwnKeysAllowed,
+		Features: make([]AIFeatureSwitch, 0, len(sv.Features)), People: make([]AIPerson, 0, len(sv.People)),
+		Limit: AILimit{MonthlyTokens: sv.Limit.MonthlyTokens, SharePercent: sv.Limit.SharePercent, MonthlyCostUSD: cents(sv.Limit.MonthlyCost),
+			UsedTokens: sv.Limit.UsedTokens, UsedCostUSD: cents(sv.Limit.UsedCost), Until: sv.Limit.Until.UTC()},
+		Use:  aiServerUse(sv.Use),
+		Kept: AIKept{OwnKeys: sv.OwnKeys},
+	}
+	if sv.TurnedOnAt != nil {
+		t := sv.TurnedOnAt.UTC()
+		out.TurnedOnAt = &t
+	}
+	if sv.Limit.ReachedAt != nil {
+		t := sv.Limit.ReachedAt.UTC()
+		out.Limit.ReachedAt = &t
+	}
+	for _, f := range sv.Features {
+		words := aiSends[f.Feature]
+		out.Features = append(out.Features, AIFeatureSwitch{Feature: string(f.Feature), On: f.On, Admins: f.Feature.AdminOnly(), Sends: words[0], NotSent: words[1]})
+	}
+	for _, p := range sv.People {
+		out.People = append(out.People, aiPersonOf(p))
+	}
+	if out.Kept.Recaps, err = recapsKept(ctx, deps); err != nil {
+		return nil, err
+	}
+	// The files on libraries' Unmatched pages: present, not a trailer,
+	// not set aside, and still without a match.
+	waiting, err := deps.Queries.CountMediaFilesByMatch(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range waiting {
+		out.UnmatchedFiles += w.Count
+	}
+	return &ServerAIOutput{Body: out}, nil
+}
+
 func registerServerAI(h huma.API, deps Deps) {
 	admin := func(id, method, path, summary, description string) huma.Operation {
 		return adminOp(h, huma.Operation{OperationID: id, Method: method, Path: Prefix + path, Summary: summary + " (admin)", Description: description + " From API level 44.", Tags: []string{aiTag}})
 	}
+	// change runs an admin's change, then answers with the page as it now
+	// stands.
+	change := func(ctx context.Context, do func(c *core.Service) error) (*ServerAIOutput, error) {
+		c, err := adminAICore(deps)
+		if err != nil {
+			return nil, err
+		}
+		if err := aiCoreError(do(c)); err != nil {
+			return nil, err
+		}
+		return serverAI(ctx, deps)
+	}
 
 	huma.Register(h, admin("getServerAI", http.MethodGet, "/settings/ai", "AI on this server",
 		"The master switch, the server's key (never the key itself), each feature's switch with what it sends, every account's access, whether people may add their own keys, the monthly limit and this month's use of the server's key. While AI is off, features and people are as turning it on would start them, for the steps that turn it on."),
-		func(context.Context, *struct{}) (*ServerAIOutput, error) {
-			return nil, notBuilt("the server's AI settings")
+		func(ctx context.Context, _ *struct{}) (*ServerAIOutput, error) {
+			return serverAI(ctx, deps)
 		})
 
 	huma.Register(h, admin("turnOnAI", http.MethodPost, "/settings/ai/on", "Turn AI features on for this server",
 		"The last of the steps that turn AI on: the features, the server's key or none, who can use them and the limit, saved together or not at all. Nothing is sent to a provider by turning on but the check of the key. Away from trusted networks requires HTTPS and password confirmation (403 confirm-password). 422 when the provider refuses the key. Sends ai.changed to everyone."),
-		func(ctx context.Context, _ *TurnOnAIInput) (*ServerAIOutput, error) {
+		func(ctx context.Context, in *TurnOnAIInput) (*ServerAIOutput, error) {
 			if err := requireConfirmed(ctx, deps, "turnOnAI", nil); err != nil {
 				return nil, err
 			}
-			return nil, notBuilt("turning AI on")
+			on := core.TurnOnInput{OwnKeysAllowed: in.Body.OwnKeysAllowed,
+				Limit: &core.LimitInput{MonthlyTokens: aiDefaultMonthlyTokens, SharePercent: aiDefaultSharePercent}}
+			for _, f := range in.Body.Features {
+				on.Features = append(on.Features, ai.Feature(f))
+			}
+			for _, p := range in.Body.People {
+				on.People = append(on.People, core.PersonAccess{UserID: p.UserID, Access: p.Access})
+			}
+			if in.Body.Limit != nil {
+				on.Limit = aiLimitInput(in.Body.Limit)
+			}
+			if k := in.Body.Key; k != nil {
+				key := aiKeyInput(k.Provider, k.Key, k.Address)
+				on.Key, on.Model = &key, k.Model
+			}
+			return change(ctx, func(c *core.Service) error { return c.TurnOn(ctx, on) })
 		})
 
 	huma.Register(h, admin("turnOffAI", http.MethodPost, "/settings/ai/off", "Turn AI features off for this server",
 		"Nothing more is sent from the server to any AI service, starting now, and the features leave every app. Nothing is deleted: the server's key and people's own stay stored and unused, and recaps and applied matches stay, so turning on again needs no setup. Sends ai.changed to everyone."),
-		func(context.Context, *struct{}) (*ServerAIOutput, error) {
-			return nil, notBuilt("turning AI off")
+		func(ctx context.Context, _ *struct{}) (*ServerAIOutput, error) {
+			return change(ctx, func(c *core.Service) error { return c.TurnOff(ctx) })
 		})
 
 	huma.Register(h, admin("updateServerAI", http.MethodPut, "/settings/ai", "Change feature switches, own keys and the limit",
 		"A switch saves at once. Turning own keys off stops people's keys being used and removes none. 409 while AI is off: turn it on first. Sends ai.changed to everyone."),
-		func(context.Context, *UpdateServerAIInput) (*ServerAIOutput, error) {
-			return nil, notBuilt("the server's AI switches")
+		func(ctx context.Context, in *UpdateServerAIInput) (*ServerAIOutput, error) {
+			update := core.UpdateInput{OwnKeysAllowed: in.Body.OwnKeysAllowed, Limit: aiLimitInput(in.Body.Limit)}
+			if len(in.Body.Features) > 0 {
+				update.Features = make(map[ai.Feature]bool, len(in.Body.Features))
+				for f, on := range in.Body.Features {
+					update.Features[ai.Feature(f)] = on
+				}
+			}
+			return change(ctx, func(c *core.Service) error { return c.Update(ctx, update) })
 		})
 
 	huma.Register(h, admin("checkServerAIKey", http.MethodPost, "/settings/ai/key/check", "Check a key for the server without saving it",
 		"Asks the provider, or the address, which models the key can use, which costs nothing, and saves nothing. A key that is refused, or an address where nothing answers, is ok false with the problem, not an error."),
-		func(context.Context, *CheckServerAIKeyInput) (*AIKeyCheckOutput, error) {
-			return nil, notBuilt("checking the server's key")
+		func(ctx context.Context, in *CheckServerAIKeyInput) (*AIKeyCheckOutput, error) {
+			c, err := adminAICore(deps)
+			if err != nil {
+				return nil, err
+			}
+			check, err := c.CheckKey(ctx, aiKeyInput(in.Body.Provider, in.Body.Key, in.Body.Address), true)
+			if err != nil {
+				return nil, aiCoreError(err)
+			}
+			return aiKeyCheck(check), nil
 		})
 
 	huma.Register(h, admin("saveServerAIKey", http.MethodPut, "/settings/ai/key", "Save or replace the server's key",
 		"Checks the key once more, then keeps it; no reply carries it again. Away from trusted networks requires HTTPS and password confirmation (403 confirm-password). 422 when it is refused or the model isn't one it can use; 409 while AI is off, where turnOnAI saves the key. Sends ai.changed to everyone."),
-		func(ctx context.Context, _ *SaveServerAIKeyInput) (*ServerAIOutput, error) {
+		func(ctx context.Context, in *SaveServerAIKeyInput) (*ServerAIOutput, error) {
 			if err := requireConfirmed(ctx, deps, "saveServerAIKey", nil); err != nil {
 				return nil, err
 			}
-			return nil, notBuilt("saving the server's key")
+			key := aiKeyInput(in.Body.Provider, in.Body.Key, in.Body.Address)
+			return change(ctx, func(c *core.Service) error { return c.SaveServerKey(ctx, key, in.Body.Model) })
 		})
 
 	huma.Register(h, admin("listServerAIKeyModels", http.MethodGet, "/settings/ai/key/models", "The models the server's key can use",
 		"For Change model: asks the provider with the saved key. 404 without a server key; 502 when the provider can't be asked."),
-		func(context.Context, *struct{}) (*AIModelListOutput, error) {
-			return nil, notBuilt("the server key's models")
+		func(ctx context.Context, _ *struct{}) (*AIModelListOutput, error) {
+			c, err := adminAICore(deps)
+			if err != nil {
+				return nil, err
+			}
+			models, err := c.KeyModels(ctx, nil)
+			if err != nil {
+				return nil, aiCoreError(err)
+			}
+			return &AIModelListOutput{Body: AIModelList{Models: aiModels(models)}}, nil
 		})
 
 	huma.Register(h, admin("setServerAIKeyModel", http.MethodPut, "/settings/ai/key/model", "Choose another model for the server's key",
 		"Keeps the key. 404 without a server key; 422 for a model it can't use. Sends ai.changed to everyone, since what the model can do may differ."),
-		func(context.Context, *SetAIKeyModelInput) (*ServerAIOutput, error) {
-			return nil, notBuilt("changing the server key's model")
+		func(ctx context.Context, in *SetAIKeyModelInput) (*ServerAIOutput, error) {
+			return change(ctx, func(c *core.Service) error { return c.SetKeyModel(ctx, nil, in.Body.Model) })
 		})
 
 	huma.Register(h, admin("recheckServerAIKey", http.MethodPost, "/settings/ai/key/recheck", "Check the server's saved key again",
 		"After the provider refused it: asks the provider again, and the key works again when it answers. The reply's key says how it went. 404 without a server key."),
-		func(context.Context, *struct{}) (*ServerAIOutput, error) {
-			return nil, notBuilt("checking the server's key again")
+		func(ctx context.Context, _ *struct{}) (*ServerAIOutput, error) {
+			return change(ctx, func(c *core.Service) error { return c.RecheckKey(ctx, nil) })
 		})
 
 	huma.Register(h, admin("removeServerAIKey", http.MethodDelete, "/settings/ai/key", "Remove the server's key",
@@ -229,24 +381,51 @@ func registerServerAI(h huma.API, deps Deps) {
 			if err := requireConfirmed(ctx, deps, "removeServerAIKey", nil); err != nil {
 				return nil, err
 			}
-			return nil, notBuilt("removing the server's key")
+			return change(ctx, func(c *core.Service) error { return c.RemoveKey(ctx, nil) })
 		})
 
 	huma.Register(h, admin("getServerAIUse", http.MethodGet, "/settings/ai/use", "The server key's use in a month",
 		"By person and feature. People who use their own key aren't listed."),
-		func(context.Context, *ServerAIUseInput) (*ServerAIUseOutput, error) {
-			return nil, notBuilt("the server key's use")
+		func(ctx context.Context, in *ServerAIUseInput) (*ServerAIUseOutput, error) {
+			c, err := adminAICore(deps)
+			if err != nil {
+				return nil, err
+			}
+			use, err := c.ServerUseIn(ctx, in.Month)
+			if err != nil {
+				return nil, aiCoreError(err)
+			}
+			return &ServerAIUseOutput{Body: aiServerUse(use)}, nil
 		})
 
 	huma.Register(h, admin("getUserAI", http.MethodGet, "/users/{id}/ai", "One person's AI access",
 		"Their access, whether they use a key of their own (all an admin learns of it), and their share of the server's key. 404 for no such account."),
-		func(context.Context, *UserIDInput) (*AIPersonOutput, error) {
-			return nil, notBuilt("a person's AI access")
+		func(ctx context.Context, in *UserIDInput) (*AIPersonOutput, error) {
+			c, err := adminAICore(deps)
+			if err != nil {
+				return nil, err
+			}
+			p, err := c.Person(ctx, in.ID)
+			if err != nil {
+				return nil, aiCoreError(err)
+			}
+			return &AIPersonOutput{Body: aiPersonOf(p)}, nil
 		})
 
 	huma.Register(h, admin("setUserAI", http.MethodPut, "/users/{id}/ai", "Set one person's AI access",
 		"none, own or server. Their own key, when they have one, is never removed by this: on none it stops being used. 404 for no such account. Sends ai.changed to the person."),
-		func(context.Context, *SetUserAIInput) (*AIPersonOutput, error) {
-			return nil, notBuilt("setting a person's AI access")
+		func(ctx context.Context, in *SetUserAIInput) (*AIPersonOutput, error) {
+			c, err := adminAICore(deps)
+			if err != nil {
+				return nil, err
+			}
+			if err := c.SetAccess(ctx, in.ID, in.Body.Access); err != nil {
+				return nil, aiCoreError(err)
+			}
+			p, err := c.Person(ctx, in.ID)
+			if err != nil {
+				return nil, aiCoreError(err)
+			}
+			return &AIPersonOutput{Body: aiPersonOf(p)}, nil
 		})
 }

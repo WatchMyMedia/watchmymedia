@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"testing"
 
+	"watchmymedia/server/internal/ai/provider/providertest"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 )
@@ -128,7 +129,16 @@ func TestRefusalsCarryTheirProblemType(t *testing.T) {
 		check(t, "saving limits opened before another admin's save", doJSON(t, srv.client, http.MethodPut, path, `{"allFolders":true,"titles":[],"version":0}`, nil), http.StatusConflict, limitsChangedType)
 	})
 
-	for _, typ := range []string{confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
+	t.Run("AI", func(t *testing.T) {
+		e := newAIServer(t, nil)
+		member, _ := securityTestUser(t, e.testEnv, "member")
+		check(t, "checking a key while AI is off", e.do(t, member, "checkMyAIKey", `{"provider":"openai","key":"`+providertest.OpenAIKey+`"}`, nil), http.StatusForbidden, aiUnavailableType)
+		e.do(t, e.client, "turnOnAI", `{"features":["recap"],"ownKeysAllowed":false}`, nil)
+		check(t, "saving a key while own keys are off", e.do(t, member, "saveMyAIKey", `{"provider":"openai","key":"`+providertest.OpenAIKey+`","model":"gpt-6.2-sol"}`, nil), http.StatusForbidden, aiUnavailableType)
+		check(t, "a switch for a feature that is off", e.do(t, member, "updateMyAI", `{"switches":{"ask":true}}`, nil), http.StatusForbidden, aiUnavailableType)
+	})
+
+	for _, typ := range []string{aiUnavailableType, confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
 		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType, limitsChangedType} {
 		if !seen[typ] {
 			t.Errorf("no refusal checked for %s", typ)

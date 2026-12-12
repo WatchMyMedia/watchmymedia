@@ -59,6 +59,7 @@ Under `internal/`:
 | `sorting` | How titles sort by name: the Leave out The, A and An switch (`Articles`, `Deps.Articles`), what a title sorts as (`Title`), how two are compared (`Key`) and the A–Z bar's letter (`Letter`). The sort titles admins set on movies and shows (`sort_title`, never written by the upserts, so refreshes keep it; folded by library moves) win over the rule: `internal/api/sorting.go`'s `titleOrder`, loaded per request with `loadTitleOrder`, is what every sort by name calls, so a library's grid, its A–Z offsets, collections, lists and the limits' title lists agree; a library's items carry the result as `sortTitle` |
 | `discovery`, `events`, `backup`, `updates`, `webui` | mDNS, the in-process event bus behind `/api/events`, backups, update checks, the embedded web app |
 | `ai`, `internal/ai/aitest` | The one place a feature asks a model through. `ai.Gateway` takes the person, the feature and the request (text in; text, or a form filled to a JSON Schema, out; a picture optionally in) and decides whose key the call uses: the person's own when they have one, and then never the server's; otherwise the server's when an admin allows it. It honours the server's switch, the feature's, the person's and the monthly limit, counts the use, and fails with an `*ai.Error` whose `Reason` says why (`ai.ErrOff`, `ErrNoKey`, `ErrKeyRefused`, `ErrLimit`, `ErrProvider` and the rest). `ai.Off` is a server with AI off, which is what the API gets when no Gateway is given. `aitest.Gateway` is the stand-in features are tested with: scripted replies and errors, and a record of every call. The package imports nothing of the server's, so anything may import it |
+| `internal/ai/core`, `internal/ai/keystore`, `internal/ai/provider`, `internal/ai/provider/providertest` | The real Gateway and what stands behind it. `core.Service` decides each call (`resolve`, in the order `ai.Gateway` documents), counts it in `ai_calls`, holds the server key's limit (a calendar month in the server's time zone, each person's share of it, runs counted toward the month and not against a share) and is what Settings reads and changes: the switches, each person's access, the keys' records, use. `keystore` keeps each key as a file under `<data_dir>/ai-keys`, named by an opaque reference that `ai_keys.key_ref` holds; a key in memory is a `keystore.Secret`, which never prints. `provider` is the only code that talks to a provider: Anthropic and OpenAI through their official Go SDKs, Google over its REST API, and another address in OpenAI's format (the server's key only); `catalog.go` holds the models offered, their notes and listed prices. `providertest` is one local server that answers as all four do, with made-up keys; tests of the core and of the API's key routes (`newAIServer` in `internal/api/ai_keys_test.go`) run against it |
 | `watchstate` | Every change to watch state, with the guards that keep local choices safe from imports, and offline progress applied by when it happened (`ReportAt`, `MarkAt`) |
 | `offline` | Offline downloads outside the database: who may download (`offline.access`) and the transfers running now; the records, routes and sync are in `api` (`offline.go`, `offline_media.go`) |
 | `livetv` | Live TV: HDHomeRun tuners, channels and live HLS sessions; listings in `internal/livetv/guide`: SiliconDust's XMLTV feed (`internal/livetv/guide/xmltv`), its pictures (`internal/livetv/guide/art`), the refresh schedule and TMDB pictures and descriptions matched to listings (`internal/livetv/guide/enrich`), and each person's favourites, reminders and listings search (`internal/livetv/guide/personal.go`), with fakes in `internal/livetv/guide/guidetest` and `internal/livetv/hdhomerun/hdhrtest`. The tuner's `DeviceAuth` is a `hdhomerun.Secret`, which never prints. `internal/livetv/dvr` owns schedules, capture, shared tuners, finalization, deletion and progress handoff; `internal/growing` follows owned recording files, and `internal/bgwork` gates optional background analysis |
@@ -137,6 +138,42 @@ the server logs through, for a play's lines).
 - The areas' migrations are separate files, but sqlc writes every table
   into the one `internal/db/models.go`: when two areas' branches meet,
   regenerate it (`make gen-sqlc`) rather than merge it by hand.
+- A key is never in the database, a backup, a reply, a log line or an
+  error. It comes in once as a request's `key`, becomes a
+  `keystore.Secret` in the handler (`aiKeyInput`), and is read again only
+  by `core`, for a call its owner caused. Backups leave `ai-keys` out and
+  delete `ai_keys` from their copy of the database (`internal/backup`), so
+  a restored server has each key added again. huma quotes a value that
+  fails the document's checks back in its 422, a field it doesn't know
+  included, so the refusal of a request that carries a key has those
+  values taken out (`withoutKeyValues`): add an operation that takes a key
+  to `aiKeyOperations`. `TestKeysStayInTheirFiles`
+  (`internal/ai/core`), `TestAIKeysAndSettings` (`internal/api`) and
+  `TestArchiveHoldsNoAIKey` (`internal/backup`) look for keys in
+  everything said, logged, stored and archived; a new place a key could
+  show goes into them.
+- Of a person's own key an admin learns only that there is one
+  (`AIPerson.ownKey`). Its provider, model, last four characters and use
+  are in replies to its owner alone, and the log says of a failed call on
+  it only that it failed.
+- No test calls a real provider or holds a real key: `providertest` stands
+  in, and its keys are made up. The providers' SDKs read keys, addresses
+  and extra headers from the environment unless told not to: Anthropic's
+  client is built with `option.WithoutEnvironmentDefaults()`, and OpenAI's
+  has no such option, so its services are built from explicit options
+  (`openai.NewChatService`, `NewModelService`) and never with
+  `openai.NewClient` (`TestEnvironmentIsNotRead`). Anthropic's SDK sends a
+  key as `Authorization: Bearer`, not `X-Api-Key`. An SDK's error holds
+  the request it failed on, key and all: `provider` turns each into its
+  own `*provider.Error` with the key taken out of the words, and never
+  wraps one.
+- A provider's request and reply shapes, model names and prices come from
+  its current documentation, never from memory; `catalog.go` says where
+  each list is from and when it was read. A form's schema has to be one
+  every provider takes: objects with `additionalProperties: false` and
+  every property required, since OpenAI is asked with `strict`.
+- The model gets no tools, and nothing a play waits on calls the Gateway:
+  a call can take two minutes (`core.Options.Timeout`).
 
 **Cross-origin requests.** `sameOrigin` (`internal/api/api.go`) refuses
 writes a browser makes for another site, which the session cookie would

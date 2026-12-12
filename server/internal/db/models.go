@@ -29,6 +29,67 @@ type ActivityMonthly struct {
 	PlayedMs   int64  `json:"played_ms"`
 }
 
+type AiAccess struct {
+	UserID int64  `json:"user_id"`
+	Access string `json:"access"`
+}
+
+type AiCall struct {
+	ID               int64  `json:"id"`
+	At               string `json:"at"`
+	UserID           *int64 `json:"user_id"`
+	Whose            string `json:"whose"`
+	Feature          string `json:"feature"`
+	Provider         string `json:"provider"`
+	Model            string `json:"model"`
+	InputTokens      int64  `json:"input_tokens"`
+	OutputTokens     int64  `json:"output_tokens"`
+	CacheReadTokens  int64  `json:"cache_read_tokens"`
+	CacheWriteTokens int64  `json:"cache_write_tokens"`
+	Outcome          string `json:"outcome"`
+	DurationMs       int64  `json:"duration_ms"`
+	Run              string `json:"run"`
+}
+
+type AiFeatureSwitch struct {
+	Feature string `json:"feature"`
+	Enabled int64  `json:"enabled"`
+}
+
+type AiKey struct {
+	ID         int64  `json:"id"`
+	Whose      string `json:"whose"`
+	UserID     *int64 `json:"user_id"`
+	KeyRef     string `json:"key_ref"`
+	Provider   string `json:"provider"`
+	Model      string `json:"model"`
+	ModelName  string `json:"model_name"`
+	Pictures   int64  `json:"pictures"`
+	Forms      int64  `json:"forms"`
+	Last4      string `json:"last4"`
+	Address    string `json:"address"`
+	AddedAt    string `json:"added_at"`
+	LastUsedAt string `json:"last_used_at"`
+	RefusedAt  string `json:"refused_at"`
+	Refusal    string `json:"refusal"`
+}
+
+type AiSetting struct {
+	ID             int64  `json:"id"`
+	Enabled        int64  `json:"enabled"`
+	TurnedOnAt     string `json:"turned_on_at"`
+	OwnKeys        int64  `json:"own_keys"`
+	MonthlyTokens  int64  `json:"monthly_tokens"`
+	SharePercent   int64  `json:"share_percent"`
+	LimitReachedAt string `json:"limit_reached_at"`
+}
+
+type AiUserSwitch struct {
+	UserID  int64  `json:"user_id"`
+	Feature string `json:"feature"`
+	Enabled int64  `json:"enabled"`
+}
+
 type AudioFingerprint struct {
 	MediaFileID int64  `json:"media_file_id"`
 	Region      string `json:"region"`
