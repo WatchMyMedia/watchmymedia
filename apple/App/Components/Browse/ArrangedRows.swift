@@ -133,6 +133,8 @@ struct ArrangedRow: View {
                 }
                 if row.isTonight { TonightMadeBy(row: row).padding(.horizontal, margin ?? (wide ? PadLayout.margin : 16)) }
             }
+            // An element of its own, or the row's identifier would replace its children's.
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("row-\(row.id)")
         case .poster:
             CardRow(heading.title, detail: heading.detail, subtitle: row.headingLine(now: .now), spacing: wide ? 16 : 10, seeAll: seeAll?.open, seeAllLabel: seeAll?.words.accessibilityLabel, counter: counter, leading: leadingCard, margin: margin) {
