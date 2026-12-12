@@ -107,6 +107,8 @@ final class AIFeaturesTests: XCTestCase {
         offer.tap()
         XCTAssertTrue(any(app, "ask-results-heading").waitForExistence(timeout: 10))
         XCTAssertTrue(any(app, "ask-made-by").exists)
+        let readAs = app.staticTexts["ask-read-as"].label
+        XCTAssertTrue(readAs.hasSuffix("Read as") && !readAs.contains("SwiftUI"), "the line before the chips is words: \(readAs)")
         let chips = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'ask-chip-' AND isEnabled == true"))
         let before = chips.count
         XCTAssertGreaterThan(before, 0, "filters that can be taken off")

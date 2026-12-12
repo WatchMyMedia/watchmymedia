@@ -118,9 +118,10 @@ struct AskAnswerView: View {
     /// "Read as" and a chip for each part; a removable one comes off on a tap.
     private func chips(_ answer: AskAnswer) -> some View {
         FlowLayout(spacing: 8, lineSpacing: 8) {
-            Text("\(Image(systemName: "sparkles").foregroundStyle(Palette.gold)) \(AIWords.readAs)")
+            Text("\(Text(Image(systemName: "sparkles")).foregroundStyle(Palette.gold)) \(AIWords.readAs)")
                 .scaledFont(13, weight: .semibold)
                 .foregroundStyle(Palette.textSecondary)
+                .accessibilityIdentifier("ask-read-as")
             ForEach(answer.parts) { part in
                 Button { Task { await model.remove(part.part) } } label: { chipLabel(part) }
                     .buttonStyle(CardButtonStyle())
