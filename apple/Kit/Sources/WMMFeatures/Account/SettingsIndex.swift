@@ -39,6 +39,7 @@ public struct SettingsAnchor: RawRepresentable, Hashable, Sendable {
     public static let showsYouFollow = Self("shows-you-follow")
     // AI
     public static let aiKey = Self("ai-key")
+    public static let aiModel = Self("ai-model")
     public static func aiFeature(_ feature: AIFeature) -> Self { Self("ai-\(feature.rawValue)") }
     // Account & devices
     public static let deviceName = Self("device-name")
@@ -64,7 +65,7 @@ public struct SettingsAnchor: RawRepresentable, Hashable, Sendable {
     public static var all: [Self] {
         [.quality] + SegmentKind.allCases.map(skip) + [.autoplay, .remindMe, .reminderList, .audioLanguages]
             + SoundSetting.allCases.map(sound)
-            + [.startSubtitles, .subtitleLanguages, .subtitleSize, .automaticDownload, .newEpisodes, .showsYouFollow, .aiKey]
+            + [.startSubtitles, .subtitleLanguages, .subtitleSize, .automaticDownload, .newEpisodes, .showsYouFollow, .aiKey, .aiModel]
             + AIFeature.allCases.map(aiFeature)
             + [.deviceName, .password, .passkeys, .devices, .everyonesDevices, .linkTV, .signOut,
                .downloadQuality, .wifiOnly, .removeAllDownloads, .yourServers, .addServer, .serverSettings,
@@ -210,6 +211,10 @@ func settingsEntries(_ destination: SettingsDestination, _ f: SettingsHubFacts) 
             entries.append(on(.aiKey, AISettingsWords.yourAIKey, words: ["API key", "Anthropic", "OpenAI", "Google", "Claude", "ChatGPT", "Gemini", "model"]))
         case .off, .noaccess:
             break
+        }
+        // Change model, beside Replace key: a key of the person's own.
+        if f.ai.state == .own || f.ai.state == .failing {
+            entries.append(on(.aiModel, AISettingsWords.changeModel, heading: AISettingsWords.yourKey, words: ["Claude", "GPT", "Gemini", "Opus", "Sonnet"]))
         }
         if [.own, .failing, .server].contains(f.ai.state) {
             let words: [AIFeature: [String]] = [.scene: ["who is in this scene", "player"], .recap: ["story so far"], .ask: ["search in plain words"], .tonight: ["picks", "Home row"]]

@@ -32,6 +32,8 @@ private struct AISettingsContent: View {
     }
 
     var body: some View {
+        // Read here, not in the binding's getter, so the sheet follows the model.
+        let changingModel = model.modelChoices != nil
         SettingsScroll(lede: model.lede(serverName: serverName)) {
             if let banner = model.failingBanner {
                 SettingsBanner(kind: .problem, title: banner.title, message: banner.body,
@@ -62,6 +64,9 @@ private struct AISettingsContent: View {
             if let task = flow.addingKey {
                 AddKeySheet(task: task, close: closeAddKey)
             }
+        }
+        .sheet(isPresented: Binding(get: { changingModel }, set: { if !$0 { model.closeModels() } })) {
+            ChangeModelSheet(model: model)
         }
     }
 
@@ -126,6 +131,13 @@ private struct AISettingsContent: View {
                     .buttonStyle(SettingsRowStyle())
                     .disabled(model.working)
                     .accessibilityIdentifier("ai-replace-key")
+                if model.offersChangeModel {
+                    Button { Task { await model.openModels() } } label: { LinkRowLabel(title: AISettingsWords.changeModel) }
+                        .buttonStyle(SettingsRowStyle())
+                        .disabled(model.working)
+                        .accessibilityIdentifier("ai-change-model")
+                        .settingAnchor(.aiModel)
+                }
                 removeButton
             }
         case .server:
@@ -317,8 +329,7 @@ private struct AddKeySheet: View {
                          problem: problem, busy: task.saving) {
             RoundedGroup {
                 ForEach(task.models) { choice in
-                    let line = [choice.note, choice.pictures ? nil : AISettingsWords.readsNoPictures].compactMap(\.self).joined(separator: " ")
-                    choiceRow(title: choice.name, line: line.isEmpty ? nil : line, badge: choice.suggested ? AISettingsWords.suggested : nil,
+                    choiceRow(title: choice.name, line: modelLine(choice), badge: choice.suggested ? AISettingsWords.suggested : nil,
                               selected: task.model == choice.id) { task.model = choice.id }
                         .accessibilityIdentifier("ai-model-\(choice.id)")
                 }
@@ -362,34 +373,87 @@ private struct AddKeySheet: View {
         }
     }
 
-    /// A choice with a round mark, its line under it, and a badge.
-    private func choiceRow(title: String, line: String?, badge: String? = nil, selected: Bool, choose: @escaping () -> Void) -> some View {
-        Button(action: choose) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(selected ? Palette.gold : Palette.faint)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
-                        Text(title).font(.body.weight(.medium)).foregroundStyle(Palette.text)
-                        if let badge { Badge(badge, style: .gold) }
-                    }
-                    if let line {
-                        Text(line).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    }
+}
+
+/// A model's line under its name: the provider's note, and "Reads no pictures."
+private func modelLine(_ choice: AIModelChoice) -> String? {
+    let line = [choice.note, choice.pictures ? nil : AISettingsWords.readsNoPictures].compactMap(\.self).joined(separator: " ")
+    return line.isEmpty ? nil : line
+}
+
+/// A choice with a round mark, its line under it, and a badge.
+@MainActor
+private func choiceRow(title: String, line: String?, badge: String? = nil, selected: Bool, choose: @escaping () -> Void) -> some View {
+    Button(action: choose) {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                .font(.title3)
+                .foregroundStyle(selected ? Palette.gold : Palette.faint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(title).font(.body.weight(.medium)).foregroundStyle(Palette.text)
+                    if let badge { Badge(badge, style: .gold) }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .multilineTextAlignment(.leading)
+                if let line {
+                    Text(line).font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .contentShape(Rectangle())
-            .background(selected ? Palette.gold.opacity(0.08) : .clear)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(.leading)
         }
-        .buttonStyle(SettingsRowStyle())
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        .contentShape(Rectangle())
+        .background(selected ? Palette.gold.opacity(0.08) : .clear)
+    }
+    .buttonStyle(SettingsRowStyle())
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+}
+
+/// Change model: the models the saved key can use, the one in use chosen.
+/// Use this model saves the choice; the key stays as it is.
+private struct ChangeModelSheet: View {
+    @Bindable var model: MyAIModel
+
+    var body: some View {
+        NavigationStack {
+            TaskFrame(title: AISettingsWords.changeModel, lede: model.my?.ownKey.map(AISettingsWords.changeModelLede),
+                      cancel: { model.closeModels() },
+                      problem: model.modelError.map { TaskProblem(title: $0.title, message: $0.body) }, busy: model.modelSaving) {
+                switch model.modelChoices {
+                case .loaded(let models):
+                    RoundedGroup {
+                        ForEach(models) { choice in
+                            choiceRow(title: choice.name, line: modelLine(choice), badge: choice.suggested ? AISettingsWords.suggested : nil,
+                                      selected: model.chosenModel == choice.id) { model.chosenModel = choice.id }
+                                .accessibilityIdentifier("ai-model-\(choice.id)")
+                        }
+                    }
+                    .disabled(model.modelSaving)
+                    if model.chosenReadsNoPictures {
+                        SectionNote(AISettingsWords.picturesNote).padding(.horizontal, 4)
+                    }
+                case .failed(let message):
+                    NoticeBox(systemImage: Symbol.warning.name, title: AISettingsWords.changeModel, message: message,
+                              action: (SettingsWords.tryAgain, { Task { await model.loadModels() } }))
+                        .accessibilityIdentifier("ai-models-failed")
+                case .loading, nil:
+                    ProgressView().tint(Palette.muted).frame(maxWidth: .infinity, minHeight: 120)
+                }
+            } actions: {
+                Button { Task { await model.saveModel() } } label: {
+                    BusyLabel(title: model.modelSaving ? AISettingsWords.saving : AISettingsWords.useThisModel, busy: model.modelSaving)
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .disabled(!model.canSaveModel)
+                .accessibilityIdentifier("ai-use-model")
+            }
+        }
+        .taskSheet()
+        .interactiveDismissDisabled(model.modelSaving)
     }
 }

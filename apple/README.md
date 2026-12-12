@@ -1067,14 +1067,23 @@ says whose key is used and which of them are on.
   words are `AIWords` and `AISettingsWords` (WMMModel).
 - **A key is typed once** (iPhone and iPad only) and sent to the server: it
   is never kept on the device, logged or shown again. An Apple TV says
-  whose key is used and where to add one, and takes none.
+  whose key is used and where to add one, and takes none. Change model,
+  beside Replace key, lists the models the saved key can use and saves the
+  one chosen; the key stays as it is.
+- **Tonight** on iPhone and iPad lists the titles worth asking for under
+  its picks, as the server found them on TMDB, each with its reason and
+  Request or where its request stands (`HomeModel.worthAsking(_:)`).
+  Apple TV, like the other TVs, draws the picks alone.
 - **Apple TV's player** takes Up, the clickpad's top or a swipe up on the
   touch surface, while nothing of the system's is up, to show the questions
   at the top. AVKit uses Down, Left, Right and Select, and has no use for Up
   while its transport bar and info panel are away; the recognisers on the
   player's view pass the press to AVKit whenever its bar is up or focus is
   in one of its info tabs (`SystemPlayer.swift`, `SystemPlayerBehavior.up`).
-  `XCUIRemote` has no swipe, so only the click is tested.
+  `XCUIRemote` has no swipe, so only the click is tested. Asking pauses the
+  picture; Menu on the answer closes it and the picture stays paused under
+  the questions, with Resume or Play/Pause to carry on, as on the other
+  TVs (`TVPlayerModel.back(questions:)`).
 
 The fakes: `-fakesAI own|server|none|failing|noaccess|off` puts the
 server at level 44 with the person's own key, the server's, no key, a key

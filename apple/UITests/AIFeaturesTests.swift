@@ -56,6 +56,24 @@ final class AIFeaturesTests: XCTestCase {
     }
 
     @MainActor
+    func testChangeModelKeepsTheKeyAndSaysTheNewModel() {
+        let app = launch(["-fakesAI", "own", "-tab", "settings", "-settingsPage", "ai"])
+        let key = any(app, "ai-key")
+        XCTAssertTrue(key.waitForExistence(timeout: 20))
+        XCTAssertTrue(key.label.contains("Claude Opus 5.5") && key.label.contains("7Q2f"), key.label)
+        let change = app.buttons["ai-change-model"]
+        XCTAssertTrue(change.exists, "beside Replace key")
+        change.tap()
+        let sonnet = any(app, "ai-model-claude-sonnet-5-5")
+        XCTAssertTrue(sonnet.waitForExistence(timeout: 10), "the key's models are listed")
+        XCTAssertTrue(any(app, "ai-model-claude-opus-5-5").isSelected, "the model in use is chosen")
+        sonnet.tap()
+        app.buttons["ai-use-model"].tap()
+        XCTAssertTrue(sonnet.waitForNonExistence(timeout: 10), "the sheet closes")
+        XCTAssertTrue(eventually { key.label.contains("Claude Sonnet 5.5") && key.label.contains("7Q2f") }, "the same key, the new model: \(key.label)")
+    }
+
+    @MainActor
     func testOnTheServersKeyYouCanAddYourOwn() {
         let app = launch(["-fakesAI", "server", "-tab", "settings", "-settingsPage", "ai"])
         XCTAssertTrue(any(app, "ai-server-key").waitForExistence(timeout: 20), "whose key is in use")

@@ -134,6 +134,71 @@ import WMMModel
         #expect(model.state == .server && model.offersAddKey)
     }
 
+    // MARK: Change model
+
+    @Test func changeModelListsTheKeysModelsAndSavesTheOneChosenKeepingTheKey() async throws {
+        let fake = FakeAIRepository(setup: .own)
+        let store = await store(fake)
+        let model = MyAIModel(repository: fake, store: store)
+        await model.load()
+        #expect(model.offersChangeModel)
+        let last4 = model.my?.ownKey?.last4
+        await model.openModels()
+        #expect(model.modelChoices?.value?.map(\.id) == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
+        #expect(model.chosenModel == "claude-opus-5-5", "the model in use is chosen")
+        model.chosenModel = "claude-sonnet-5-5"
+        #expect(model.canSaveModel)
+        await model.saveModel()
+        #expect(fake.calls.contains("setModel:claude-sonnet-5-5"))
+        #expect(model.modelChoices == nil, "the sheet closes")
+        #expect(model.my?.ownKey?.modelName == "Claude Sonnet 5.5" && model.my?.ownKey?.last4 == last4, "the key stays")
+        #expect(model.keyTitle == "Anthropic · Claude Sonnet 5.5")
+        #expect(!fake.calls.contains { $0.hasPrefix("saveKey") || $0.hasPrefix("removeKey") })
+    }
+
+    @Test func theModelInUseClosesWithNoCallAndAFailureSaysWhatStillAnswers() async {
+        let fake = FakeAIRepository(setup: .own)
+        let model = MyAIModel(repository: fake, store: await store(fake))
+        await model.load()
+        await model.openModels()
+        await model.saveModel()
+        #expect(model.modelChoices == nil && !fake.calls.contains { $0.hasPrefix("setModel") })
+
+        await model.openModels()
+        model.chosenModel = "claude-haiku-5-5"
+        fake.failsNext = APIError(status: 500, message: "Something went wrong.")
+        await model.saveModel()
+        #expect(model.modelError?.title == "Couldn’t change the model")
+        #expect(model.modelError?.body == "Claude Opus 5.5 still answers. Something went wrong.")
+        #expect(model.modelChoices != nil && !model.modelSaving, "the sheet stays, to try again")
+        await model.saveModel()
+        #expect(model.modelError == nil && model.my?.ownKey?.modelName == "Claude Haiku 5.5")
+    }
+
+    @Test func modelsThatCouldntBeListedSaySoWithTryAgain() async {
+        let fake = FakeAIRepository(setup: .own)
+        let model = MyAIModel(repository: fake, store: await store(fake))
+        await model.load()
+        fake.failsNext = APIError(status: nil, message: "The server couldn’t be reached.")
+        await model.openModels()
+        guard case .failed(let message)? = model.modelChoices else { Issue.record("not failed"); return }
+        #expect(message == "Couldn’t list this key’s models. The server couldn’t be reached.")
+        #expect(!model.canSaveModel)
+        await model.loadModels()
+        #expect(model.modelChoices?.value?.isEmpty == false)
+        model.closeModels()
+        #expect(model.modelChoices == nil)
+    }
+
+    @Test func changeModelIsOfferedOnlyForAKeyOfThePersonsOwn() async {
+        for (setup, offered) in [(FakeAIRepository.Setup.own, true), (.failing, true), (.server, false), (.none, false)] {
+            let fake = FakeAIRepository(setup: setup)
+            let model = MyAIModel(repository: fake, store: await store(fake))
+            await model.load()
+            #expect(model.offersChangeModel == offered, "\(setup)")
+        }
+    }
+
     // MARK: Add your key
 
     @Test func aRefusedKeyIsSaidInPlaceAndNothingIsSaved() async {

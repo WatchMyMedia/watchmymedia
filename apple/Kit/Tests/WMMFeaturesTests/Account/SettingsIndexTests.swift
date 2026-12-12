@@ -200,6 +200,11 @@ import WMMModel
         var older = admin(level: ServerFeatures.Level.liveChange)
         older.ai = admin().ai
         #expect(settingsIndex(older).group(SettingsDestination.ai.rawValue) == nil)
+        // A key of the person's own: Change model beside it; the server's key has none.
+        #expect(on.search("change model").groups.flatMap(\.items).first?.id == SettingsAnchor.aiModel.rawValue)
+        var server = admin()
+        server.ai = AIStatus(state: .server, features: admin().ai.features)
+        #expect(!ids(settingsIndex(server)).contains(SettingsAnchor.aiModel.rawValue))
         // No key yet: the key's place only, no switches.
         var none = admin()
         none.ai = AIStatus(state: .none, features: [])

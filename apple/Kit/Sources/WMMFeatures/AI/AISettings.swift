@@ -16,6 +16,8 @@ public enum AISettingsWords {
     public static let whatYouCanUse = "What you can use"
     public static let whoCanSee = "Who can see your key"
     public static let replaceKey = "Replace key"
+    public static let changeModel = "Change model"
+    public static let useThisModel = "Use this model"
     public static let removeKey = "Remove key…"
     public static let addYourKey = "Add your key"
     public static let addYourOwnKey = "Add your own key"
@@ -247,6 +249,21 @@ public enum AISettingsWords {
         SettingsNotice(title: checking ? "Couldn’t check this key" : "Couldn’t save the key", body: "Nothing was saved. \(AIWords.asSentence(error.displayMessage))")
     }
 
+    /// Over Change model's choices: the key stays as it is.
+    public static func changeModelLede(_ key: AIOwnKey) -> String {
+        "\(AIWords.capital(AIWords.providerName(key.provider, name: key.providerName))) listed the models this key can use. Changing the model keeps the key."
+    }
+
+    /// Change model couldn't list the key's models.
+    public static func modelsFailed(_ error: any Error) -> String {
+        "Couldn’t list this key’s models. \(AIWords.asSentence(error.displayMessage))"
+    }
+
+    /// Change model didn't save: the model in use still answers.
+    public static func modelFailed(_ error: any Error, still name: String?) -> SettingsNotice {
+        SettingsNotice(title: "Couldn’t change the model", body: "\(name ?? "The model in use") still answers. \(AIWords.asSentence(error.displayMessage))")
+    }
+
     /// Recheck or Remove failed.
     public static func actionFailed(_ error: any Error, removing: Bool) -> String {
         removing ? "Couldn’t remove the key, so it is still saved. \(AIWords.asSentence(error.displayMessage))"
@@ -267,6 +284,13 @@ public final class MyAIModel {
     public private(set) var working = false
     /// Why Check again or Remove failed.
     public var message: String?
+    /// Change model: the models the saved key can use, while its sheet is open.
+    public private(set) var modelChoices: Loadable<[AIModelChoice]>?
+    /// The model chosen in Change model's sheet: the one in use until another is.
+    public var chosenModel: String?
+    public private(set) var modelSaving = false
+    /// Why Change model didn't save, in its sheet.
+    public private(set) var modelError: SettingsNotice?
     /// Each switch's save.
     public let saves: SaveStates<AIFeature>
 
@@ -348,6 +372,65 @@ public final class MyAIModel {
             guard saves.isCurrent(feature, token) else { return }
             pending[feature] = nil
             saves.failed(feature, token, AISettingsWords.switchFailed(feature, on: !on, error: error))
+            await store?.checkUnavailable(error)
+        }
+    }
+
+    // MARK: Change model
+
+    /// Change model is offered beside Replace key, for a key of the person's own.
+    public var offersChangeModel: Bool { (state == .own || state == .failing) && my?.ownKey != nil }
+
+    /// Opens Change model on the model in use, and lists the key's models. Asking for them costs nothing.
+    public func openModels() async {
+        guard let key = my?.ownKey else { return }
+        chosenModel = key.model
+        modelError = nil
+        await loadModels()
+    }
+
+    /// Lists the key's models again (Try again).
+    public func loadModels() async {
+        modelChoices = .loading
+        do {
+            let models = try await repository.keyModels()
+            guard modelChoices != nil else { return }
+            modelChoices = .loaded(models)
+        } catch {
+            guard modelChoices != nil else { return }
+            modelChoices = .failed(AISettingsWords.modelsFailed(error))
+            await store?.checkUnavailable(error)
+        }
+    }
+
+    public func closeModels() {
+        guard !modelSaving else { return }
+        modelChoices = nil
+        modelError = nil
+    }
+
+    public var canSaveModel: Bool { chosenModel != nil && modelChoices?.value != nil && !modelSaving }
+
+    /// The chosen model's line when it reads no pictures, as Add your key says it.
+    public var chosenReadsNoPictures: Bool {
+        modelChoices?.value?.first { $0.id == chosenModel }?.pictures == false
+    }
+
+    /// Use this model: the key answers with the chosen model from now on and
+    /// stays as it is. The model in use already closes the sheet with no call.
+    public func saveModel() async {
+        guard let chosen = chosenModel, !modelSaving else { return }
+        guard chosen != my?.ownKey?.model else { return closeModels() }
+        modelSaving = true
+        modelError = nil
+        do {
+            my = try await repository.setModel(chosen)
+            modelSaving = false
+            closeModels()
+            await store?.refresh()
+        } catch {
+            modelSaving = false
+            modelError = AISettingsWords.modelFailed(error, still: my?.ownKey?.modelName)
             await store?.checkUnavailable(error)
         }
     }

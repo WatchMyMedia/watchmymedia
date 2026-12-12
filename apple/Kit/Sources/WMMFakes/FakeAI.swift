@@ -67,7 +67,8 @@ public final class FakeAIRepository: AIRepository {
     }
 
     static func key(now: Date, refused: Bool, provider: AIProvider = .anthropic, last4: String = "7Q2f", model: String = "Claude Opus 5.5") -> AIOwnKey {
-        AIOwnKey(provider: provider.rawValue, providerName: name(provider), model: model.lowercased().replacingOccurrences(of: " ", with: "-"),
+        AIOwnKey(provider: provider.rawValue, providerName: name(provider),
+                 model: models(provider).first { $0.name == model }?.id ?? model.lowercased().replacingOccurrences(of: " ", with: "-"),
                  modelName: model, last4: last4, addedAt: now - 9 * 86_400, lastUsedAt: refused ? nil : now - 2 * 3_600,
                  refused: refused, refusedAt: refused ? now - 3 * 3_600 : nil, refusal: refused ? "refused" : nil)
     }
@@ -223,14 +224,21 @@ public final class FakeAIRepository: AIRepository {
 
     public func keyModels() async throws -> [AIModelChoice] {
         calls.append("keyModels")
+        try refuseIfAsked()
+        await FakeLatency.wait()
         return Self.models(AIProvider(rawValue: ownKey?.provider ?? "anthropic") ?? .anthropic)
     }
 
+    /// Changes the key's model; the key stays as it is.
     public func setModel(_ id: String) async throws -> MyAI {
         calls.append("setModel:\(id)")
+        try refuseIfAsked()
+        await FakeLatency.wait()
         if let p = AIProvider(rawValue: ownKey?.provider ?? ""), let m = Self.models(p).first(where: { $0.id == id }) {
             ownKey?.model = m.id
             ownKey?.modelName = m.name
+            ownKey?.pictures = m.pictures
+            notify(.status)
         }
         return mineNow
     }
