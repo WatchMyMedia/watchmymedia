@@ -197,6 +197,7 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
     val scene by sceneModel.state.collectAsStateWithLifecycle()
     val sceneOffered = scene.available && local && !state.isOffline && request.recordingId == null && request.serverId == null
     var typingQuestion by remember { mutableStateOf(false) }
+    var resumeAfterTyping by remember(playingFileId, selection) { mutableStateOf(false) }
     var controls by remember(playingFileId, selection) { mutableStateOf(ControlsState(lastInputMs = now())) }
     var picker by remember(playingFileId, selection) { mutableStateOf<PickerTab?>(null) }
     var resumeAfterPicker by remember(playingFileId, selection) { mutableStateOf(false) }
@@ -245,10 +246,29 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
         picker = tab
     }
 
+    /**
+     * The field for a question of one's own opens or closes. The picture
+     * pauses while it is open, so the question is about the moment it was
+     * opened at, and the keyboard covers most of it anyway; × plays on if it
+     * was playing.
+     */
+    fun typeQuestion(on: Boolean) {
+        input()
+        typingQuestion = on
+        if (on) {
+            resumeAfterTyping = state.status == PlayerStatus.Playing || state.status == PlayerStatus.Buffering
+            if (resumeAfterTyping) controller.pause()
+        } else {
+            if (resumeAfterTyping) controller.play()
+            resumeAfterTyping = false
+        }
+    }
+
     /** Asks about this moment: the picture pauses, and the answer opens over it. */
     fun askScene(question: SceneQuestion, text: String?) {
         input()
         typingQuestion = false
+        resumeAfterTyping = false
         if (state.status == PlayerStatus.Playing || state.status == PlayerStatus.Buffering) controller.pause()
         val subtitle = state.subtitles.firstOrNull { it.id == state.selectedSubtitle }?.language
         sceneModel.ask(SceneAsk(playingFileId, scene.asked?.positionMs ?: progress.value.positionMs, question, text, subtitleLanguage = subtitle))
@@ -441,7 +461,7 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                             rotationLocked = rotationLocked,
                             rotationLockWorks = rotationLockWorks,
                             filled = filling,
-                            questions = if (sceneOffered) ({ placed -> SceneRow(onAsk = ::askScene, onTyping = { typingQuestion = it; input() }, modifier = placed) }) else null,
+                            questions = if (sceneOffered) ({ placed -> SceneRow(onAsk = ::askScene, onTyping = ::typeQuestion, modifier = placed) }) else null,
                             actions = ControlsActions(
                                 onBack = { leave(stop = true) },
                                 onTogglePlay = { act { togglePlayPause() } },

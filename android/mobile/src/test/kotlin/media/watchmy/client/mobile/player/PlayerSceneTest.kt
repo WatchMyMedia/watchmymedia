@@ -2,9 +2,12 @@ package media.watchmy.client.mobile.player
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import media.watchmy.client.fake.FakeAppServices
 import media.watchmy.client.fake.fakeLatencyMs
 import media.watchmy.client.model.AiFailure
@@ -97,6 +100,22 @@ class PlayerSceneTest {
         compose.onNode(hasText("Resume at", substring = true) and hasClickAction()).performClick()
         compose.waitForIdle()
         assertTrue(exists("Skip Intro"))
+    }
+
+    @Test fun `typing a question pauses, × plays on, and Ask keeps it paused for the answer`() {
+        play(FakeAppServices(ai = AiState.Own))
+        compose.onNode(hasContentDescription("Type a question") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        assertEquals(PlayerStatus.Paused, player!!.state.value.status)
+        compose.onNode(hasContentDescription("Close") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        assertEquals(PlayerStatus.Playing, player!!.state.value.status)
+
+        compose.onNode(hasContentDescription("Type a question") and hasClickAction()).performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("What light does he mean?")
+        compose.onNode(hasText("Ask") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { exists("north buoy", substring = true) }
+        assertEquals(PlayerStatus.Paused, player!!.state.value.status)
     }
 
     @Test fun `a failure is drawn in the answer with Try again`() {

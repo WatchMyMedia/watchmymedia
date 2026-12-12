@@ -105,7 +105,8 @@ private val Heading = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Semi
  * The row of questions at the top of the player, under its title, whenever
  * the controls show: the three questions and Ask…, which becomes a field to
  * type one. [onTyping] tells the screen the field is open, so the controls
- * stay up while it is.
+ * stay up and the picture waits while it is, and that × closed it; Ask
+ * goes to [onAsk] alone, which keeps the picture paused for the answer.
  */
 @Composable
 internal fun SceneRow(onAsk: (SceneQuestion, String?) -> Unit, onTyping: (Boolean) -> Unit, modifier: Modifier = Modifier) {
@@ -116,7 +117,8 @@ internal fun SceneRow(onAsk: (SceneQuestion, String?) -> Unit, onTyping: (Boolea
     }
     Box(modifier.semantics { paneTitle = SCENE_ROW_LABEL }) {
         if (typing) {
-            OwnQuestion(onAsk = { text -> set(false); onAsk(SceneQuestion.Own, text) }, onClose = { set(false) })
+            // Asking keeps the picture paused for the answer; only × lets it play on.
+            OwnQuestion(onAsk = { text -> typing = false; onAsk(SceneQuestion.Own, text) }, onClose = { set(false) })
         } else {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(WmmIcons.Ai, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(18.dp))
