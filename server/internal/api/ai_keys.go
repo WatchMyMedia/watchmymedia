@@ -318,6 +318,17 @@ var aiMySends = map[ai.Feature][2]string{
 	ai.Tonight: {fmt.Sprintf("about %d titles you could watch and the last %d you finished", tonightShortlist, tonightFinished), "your name"},
 }
 
+// mySends is what a feature sends for the person, on the key in use for
+// them: a question while watching takes a frame of the picture only to a
+// model that reads pictures, so on one that doesn't, the line has none.
+// Without a key in use it is what the feature sends where it can.
+func mySends(f ai.Feature, key *ai.StatusKey) [2]string {
+	if f == ai.Scene && key != nil && !key.Pictures {
+		return [2]string{"the subtitles up to that moment, the cast and your question", aiMySends[f][1]}
+	}
+	return aiMySends[f]
+}
+
 // myAI reads the person's AI page.
 func myAI(ctx context.Context, deps Deps) (*MyAIOutput, error) {
 	p, err := aiPerson(ctx)
@@ -333,7 +344,7 @@ func myAI(ctx context.Context, deps Deps) (*MyAIOutput, error) {
 	}
 	out := MyAI{Status: m.Status, OwnKeysAllowed: m.OwnKeysAllowed, ServerKey: m.ServerKey, OwnKey: aiKey(m.OwnKey), Switches: make([]AIMySwitch, 0, len(m.Switches))}
 	for _, sw := range m.Switches {
-		words := aiMySends[sw.Feature]
+		words := mySends(sw.Feature, m.Status.Key)
 		out.Switches = append(out.Switches, AIMySwitch{Feature: string(sw.Feature), On: sw.On, Sends: words[0], NotSent: words[1]})
 	}
 	if m.Use != nil {

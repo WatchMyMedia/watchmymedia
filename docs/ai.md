@@ -86,7 +86,7 @@ titles outside their limits. Settings shows the same lines beside each switch.
 | Why a play stuttered | Admins | One play's record and log lines, the file's name and format, the device's model | Addresses, tokens, folder paths, the person's name |
 | Ask the library | Everyone with access | The question, and the library's genres and ratings | Titles, watch history |
 | Recap | Everyone with access | One show's episode summaries up to the person's place | Anything about the person |
-| Questions while watching | Everyone with access | One frame of the picture, the subtitles up to that moment, the cast, earlier episodes' summaries and the question | Anything about the person, actors' names |
+| Questions while watching | Everyone with access | One frame of the picture (to a model that reads pictures), the subtitles up to that moment, the cast, earlier episodes' summaries and the question | Anything about the person, actors' names |
 | Tonight | Each person who turns it on | About 150 titles with a line each, and the last 30 the person finished | The person's name, the rest of the library |
 
 What comes back is checked by the server before anyone sees it: a match, a pick or a title
@@ -182,9 +182,10 @@ At the top of the player, a person can ask who is in this scene, what just happe
 missed, or a question of their own. The player pauses while the answer comes, which takes a
 few seconds.
 
-- One frame is taken from the file at that moment. It is sent, kept 15 minutes for the
-  answer's picture, and never stored. With a model that reads no pictures, the answer comes
-  from the text alone and says so.
+- With a model that reads pictures, one frame is taken from the file at that moment. It is
+  sent, kept 15 minutes for the answer's picture, and never stored. A model that reads none
+  gets no frame: the answer comes from the text alone and says so, and a person's AI page
+  leaves the frame out of what the feature sends for them.
 - The subtitles sent go back up to 4 minutes for who and what just happened, and up to 12 for
   what you missed and your own question. They come from a text track in the file, a file
   beside it or a downloaded one. A file whose only subtitles are pictures (as on most discs)

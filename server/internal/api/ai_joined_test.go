@@ -263,3 +263,41 @@ func TestServerModelName(t *testing.T) {
 func onAtAddress(address string, userID int64) string {
 	return fmt.Sprintf(`{"features":["ask","scene"],"key":{"provider":"compatible","address":%q,"model":"local-a"},"ownKeysAllowed":true,"people":[{"userId":%d,"access":"server"}]}`, address, userID)
 }
+
+// A question while watching sends a frame only to a model that reads
+// pictures, so a person's AI page says what goes on the key in use for
+// them: no frame on a model that reads none, and the frame on one that
+// does.
+func TestSceneSendsFollowTheKey(t *testing.T) {
+	t.Parallel()
+	e := newAIServer(t, nil)
+	member, account := securityTestUser(t, e.testEnv, "member")
+	if r := e.do(t, e.client, "turnOnAI", onAtAddress(e.stand.CompatibleAddress(), account.ID), nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("turnOnAI -> %d %s", r.StatusCode, r.Body)
+	}
+	mine := func() (MyAI, map[string]string) {
+		t.Helper()
+		var my MyAI
+		if r := e.do(t, member, "getMyAI", "", &my); r.StatusCode != http.StatusOK {
+			t.Fatalf("getMyAI -> %d %s", r.StatusCode, r.Body)
+		}
+		sends := map[string]string{}
+		for _, s := range my.Switches {
+			sends[s.Feature] = s.Sends
+		}
+		return my, sends
+	}
+
+	my, sends := mine()
+	if want := "the subtitles up to that moment, the cast and your question"; my.Key == nil || my.Key.Pictures || sends["scene"] != want || sends["ask"] != aiMySends[ai.Ask][0] {
+		t.Errorf("on a model that reads no pictures (%+v): scene sends %q, ask %q", my.Key, sends["scene"], sends["ask"])
+	}
+
+	// Their own key's model reads pictures: the frame is in the line.
+	if r := e.do(t, member, "saveMyAIKey", `{`+ownKeyBody+`,"model":"gpt-6.2-sol"}`, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("saveMyAIKey -> %d %s", r.StatusCode, r.Body)
+	}
+	if my, sends = mine(); my.State != ai.StateOwn || my.Key == nil || !my.Key.Pictures || sends["scene"] != aiMySends[ai.Scene][0] {
+		t.Errorf("on their own key (%+v): scene sends %q", my.Key, sends["scene"])
+	}
+}
