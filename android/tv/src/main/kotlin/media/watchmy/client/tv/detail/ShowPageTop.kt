@@ -1,5 +1,8 @@
 package media.watchmy.client.tv.detail
 
+import androidx.compose.ui.graphics.Color
+import media.watchmy.client.model.recapLastWatched
+import media.watchmy.client.model.recapStandsOut
 import media.watchmy.client.model.episodeCodeTitle
 import media.watchmy.client.model.watchedLine
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +95,7 @@ internal fun Top(
     onMore: () -> Unit,
     onAsk: (Int) -> Unit,
     onChooser: () -> Unit = {},
+    recap: TvRecap? = null,
 ) {
     val now by rememberNow()
     val format = rememberLiveClockFormat()
@@ -132,13 +136,17 @@ internal fun Top(
                 state.reason == OnTopReason.WatchedItAll -> Text(WATCHED_IT_ALL_NOTE, style = TvType.Body, color = WmmColors.TextSoft, modifier = line, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 !ep.aired -> WhenLine(airedLabel(ep.airDate) ?: "Not aired yet", null, line)
                 !ep.hasFile -> WhenLine("Not in library", null, line)
-                partway != null -> WhenLine(timeLeft(partway.durationMs - partway.positionMs), " · ${endsAt(partway.durationMs - partway.positionMs, now, format)}", line)
+                partway != null -> WhenLine(
+                    timeLeft(partway.durationMs - partway.positionMs),
+                    " · ${endsAt(partway.durationMs - partway.positionMs, now, format)}" + lastWatched(recap, state.reason, now).orEmpty(),
+                    line,
+                )
                 ep.watched -> WhenLine(ep.watch?.watchedLine() ?: "Watched", runtime?.let { " · ${wouldEndAt(it, now, format)} if you watched it again" }, line)
                 else -> WhenLine("Not watched yet", runtime?.let { " · ${wouldEndAt(it, now, format)} if you started now" }, line)
             }
             Overview(ep.overview, lines = 2, Modifier.padding(top = 16.dp))
             Spacer(Modifier.height(28.dp))
-            Buttons(ep, state, vm, missing, memory, onButtonFocused, onPlay, onMore, onAsk, onChooser)
+            Buttons(ep, state, vm, missing, memory, onButtonFocused, onPlay, onMore, onAsk, onChooser, recap)
         }
     }
 }
@@ -192,7 +200,7 @@ internal fun nextEpisodeDay(iso: String?, today: LocalDate = LocalDate.now(), lo
 private fun weekday(day: DayOfWeek): String = day.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
 
 /** One of the episode's buttons; the first is keyed "play", where focus starts. */
-private class Action(val key: String, val label: String, val onClick: () -> Unit, val style: TvButtonStyle = TvButtonStyle.Ghost, val icon: ImageVector? = null, val enabled: Boolean = true)
+private class Action(val key: String, val label: String, val onClick: () -> Unit, val style: TvButtonStyle = TvButtonStyle.Ghost, val icon: ImageVector? = null, val enabled: Boolean = true, val iconTint: Color = Color.White)
 
 /**
  * Resume or Play, From the start, Mark watched and More, or for a missing
@@ -210,6 +218,7 @@ private fun Buttons(
     onMore: () -> Unit,
     onAsk: (Int) -> Unit,
     onChooser: () -> Unit,
+    recap: TvRecap?,
 ) {
     val play = episodePlayLabel(ep)
     val copies = state.copies
@@ -217,6 +226,10 @@ private fun Buttons(
         if (play != null) {
             val further = copies?.latest?.takeIf { it.serverId != copies.all.firstOrNull()?.serverId && ep.where.serverId == null }
             add(Action("play", (if (further != null) copies.resumeLabel(copies.all.firstOrNull()?.registeredId) else null) ?: play, { onPlay(null) }, TvButtonStyle.Primary, WmmIcons.Play))
+            // Recap, beside Resume on the person's next episode: gold once they last watched two weeks ago or more.
+            if (recap != null && recap.besideOn(state.reason)) {
+                add(Action("recap", "Recap", recap.onOpen, icon = WmmIcons.Ai, iconTint = if (recapStandsOut(recap.state.recap, System.currentTimeMillis())) WmmColors.Accent else Color.White))
+            }
             // While the show is on two servers, every episode has the button naming the copy Play uses, so the row doesn't move along the episodes.
             if (state.onSeveral) {
                 val label = copies?.buttonLabel()
@@ -248,9 +261,14 @@ private fun Buttons(
                 nav.focusMemory(memory, key).onFocused { onButtonFocused(key) }.then(tag),
                 style = a.style,
                 icon = a.icon,
+                iconTint = a.iconTint,
                 enabled = a.enabled,
                 growFrom = if (i == 0) TransformOrigin(0f, 0.5f) else TransformOrigin.Center,
             )
         }
     }
 }
+
+/** " · You last watched 3 weeks ago", after the time left, once it has been two weeks and Recap is offered. */
+private fun lastWatched(recap: TvRecap?, reason: OnTopReason?, now: Long): String? =
+    recap?.takeIf { it.besideOn(reason) }?.let { recapLastWatched(it.state.recap, now) }?.let { " · " + it.replaceFirstChar { c -> c.uppercaseChar() } }
