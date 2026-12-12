@@ -167,17 +167,17 @@ func drain(sub <-chan events.Event) {
 
 // Every failure reaches an app with its detail as whole sentences, a
 // capital first and a full stop last, whichever place made it: the
-// Gateway's own (here from the address, whose name, "your own model",
-// starts in lower case), an answer a feature can't use, Find matches'
+// Gateway's own (here from the address, whose name, "this server's own
+// model", starts in lower case), an answer a feature can't use, Find matches'
 // estimate and runs, one kept with a run, and Tonight's when nothing it
 // picked is in the library.
 func TestAIFailureDetailsAreSentences(t *testing.T) {
 	t.Parallel()
-	own := &ai.Key{Whose: ai.Own, Provider: ai.Compatible}
-	lower := &ai.Error{Reason: ai.ReasonProvider, Key: own, Detail: "your own model didn't answer in time"}
-	const want = "Your own model didn't answer in time."
+	own := &ai.Key{Whose: ai.Server, Provider: ai.Compatible}
+	lower := &ai.Error{Reason: ai.ReasonProvider, Key: own, Detail: "this server's own model didn't answer in time"}
+	const want = "This server's own model didn't answer in time."
 
-	if f, err := aiOutcome(lower); err != nil || f.Detail != want || f.ProviderName != "your own model" {
+	if f, err := aiOutcome(lower); err != nil || f.Detail != want || f.ProviderName != "this server's own model" {
 		t.Errorf("aiOutcome = %+v, %v", f, err)
 	}
 	if f := answerUnusable(ai.Reply{Key: *own}); !ai.IsSentence(f.Detail) {
@@ -224,4 +224,42 @@ func TestAISendsWords(t *testing.T) {
 			t.Errorf("%q is not a phrase in the server's words", w)
 		}
 	}
+}
+
+// A model at another address can only be the server's key, so it is named
+// as the server's own to everyone: the admin who set it, on the check and
+// the key card, and the people who use it and don't run it, on their AI
+// page and in their status.
+func TestServerModelName(t *testing.T) {
+	t.Parallel()
+	e := newAIServer(t, nil)
+	member, account := securityTestUser(t, e.testEnv, "member")
+	const name = "this server's own model"
+	address := e.stand.CompatibleAddress()
+
+	var check AIKeyCheck
+	e.do(t, e.client, "checkServerAIKey", `{"provider":"compatible","address":"`+address+`"}`, &check)
+	if !check.OK || check.ProviderName != name {
+		t.Errorf("the address's check = %+v", check)
+	}
+	var page ServerAI
+	if r := e.do(t, e.client, "turnOnAI", onAtAddress(address, account.ID), &page); r.StatusCode != http.StatusOK {
+		t.Fatalf("turnOnAI -> %d %s", r.StatusCode, r.Body)
+	}
+	if page.Key == nil || page.Key.ProviderName != name {
+		t.Errorf("the server's key card = %+v", page.Key)
+	}
+	var my MyAI
+	e.do(t, member, "getMyAI", "", &my)
+	var status ai.Status
+	e.do(t, member, "getAI", "", &status)
+	if my.State != ai.StateServer || my.Key == nil || my.Key.ProviderName != name || status.Key == nil || status.Key.ProviderName != name {
+		t.Errorf("a member on the server's key: page %+v, getAI %+v", my.Key, status.Key)
+	}
+}
+
+// onAtAddress turns AI on with the model at address as the server's key,
+// for the person userID.
+func onAtAddress(address string, userID int64) string {
+	return fmt.Sprintf(`{"features":["ask","scene"],"key":{"provider":"compatible","address":%q,"model":"local-a"},"ownKeysAllowed":true,"people":[{"userId":%d,"access":"server"}]}`, address, userID)
 }

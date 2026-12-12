@@ -127,11 +127,11 @@ func TestStandIn(t *testing.T) {
 
 func TestSentence(t *testing.T) {
 	for in, want := range map[string]string{
-		"":                                      "",
-		"  ":                                    "",
-		"your own model didn't answer in time.": "Your own model didn't answer in time.",
-		"the answer picked nothing from the library": "The answer picked nothing from the library.",
-		"Anthropic is busy. Try again in a moment.":  "Anthropic is busy. Try again in a moment.",
+		"":   "",
+		"  ": "",
+		"this server's own model didn't answer in time.": "This server's own model didn't answer in time.",
+		"the answer picked nothing from the library":     "The answer picked nothing from the library.",
+		"Anthropic is busy. Try again in a moment.":      "Anthropic is busy. Try again in a moment.",
 		"élan is a word": "Élan is a word.",
 		"Is it there?":   "Is it there?",
 	} {
@@ -144,5 +144,20 @@ func TestSentence(t *testing.T) {
 	}
 	if ai.IsSentence("") || ai.IsSentence("lowercase.") || ai.IsSentence("No full stop") {
 		t.Error("IsSentence holds for words that aren't a sentence")
+	}
+}
+
+// A model at another address is only ever the server's key, so pages name
+// it as the server's own, for the people who use it as well as the admin
+// who set it.
+func TestProviderNames(t *testing.T) {
+	t.Parallel()
+	for p, want := range map[ai.Provider]string{ai.Anthropic: "Anthropic", ai.OpenAI: "OpenAI", ai.Google: "Google", ai.Compatible: "this server's own model"} {
+		if got := p.Name(); got != want {
+			t.Errorf("%s is named %q, want %q", p, got, want)
+		}
+	}
+	if got := ai.Sentence(ai.Compatible.Name() + " didn't answer in time"); got != "This server's own model didn't answer in time." {
+		t.Errorf("a sentence that starts with it = %q", got)
 	}
 }

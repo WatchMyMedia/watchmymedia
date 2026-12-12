@@ -17,8 +17,8 @@ An admin turns AI on in **Settings › Server › AI** with a key and a model:
 - a key from [Anthropic](https://console.anthropic.com/), [OpenAI](https://platform.openai.com/)
   or [Google](https://aistudio.google.com/);
 - or the address of a model you run yourself that answers in OpenAI's format (Ollama, LM Studio,
-  vLLM and others can). An address can be the server's key only, not a person's own. A model
-  at an address is taken to read no pictures.
+  vLLM and others can). An address can be the server's key only, not a person's own, so pages
+  name it as this server's own model. A model at an address is taken to read no pictures.
 
 **Check key** asks the provider which models the key can use, with a suggested one first, and
 costs nothing. Every feature fills in a form the server reads, so a model has to be one that

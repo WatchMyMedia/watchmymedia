@@ -791,7 +791,7 @@ func TestAsk(t *testing.T) {
 	}
 
 	// Every failure's detail is a whole sentence: here on the address,
-	// whose name, "your own model", starts in lower case.
+	// whose name, "this server's own model", starts in lower case.
 	e.stand.Script(
 		providertest.Reply{Declined: true},
 		providertest.Reply{Status: 503},
@@ -806,7 +806,7 @@ func TestAsk(t *testing.T) {
 			adjust = append(adjust, schema)
 		}
 		_, err := e.ask(e.admin, ai.Scene, adjust...)
-		if d := detail(err); !ai.IsSentence(d) || !strings.HasPrefix(d, "Your own model") {
+		if d := detail(err); !ai.IsSentence(d) || !strings.HasPrefix(d, "This server's own model") {
 			t.Errorf("failure %d on the address: detail %q (%v)", i, d, err)
 		}
 	}
