@@ -277,11 +277,13 @@ private fun ServerKeyCard(my: MyAi, tablet: Boolean, onAddKey: () -> Unit) {
 /** No key for the person yet: what one turns on, and Add your key. */
 @Composable
 private fun NoKeyYet(tablet: Boolean, inset: androidx.compose.ui.unit.Dp, onAddKey: () -> Unit) {
-    Text(AI_ADD_KEY_STEP, style = LedeStyle, modifier = Modifier.padding(horizontal = inset).padding(top = 8.dp))
-    SettingAnchor(SettingsAnchor.AI_ADD_KEY, fill = false, modifier = Modifier.padding(horizontal = inset).padding(top = 12.dp)) { FilledButton(AI_ADD_KEY, onAddKey) }
-    PageHeading("What a key turns on", tablet)
-    SettingsRows(tablet) {
-        AI_WHAT_A_KEY_TURNS_ON.forEach { (name, line) -> ListRow(name, subtitle = line, minHeight = 60.dp) }
+    Column(Modifier.fillMaxWidth()) {
+        Text(AI_ADD_KEY_STEP, style = LedeStyle, modifier = Modifier.padding(horizontal = inset).padding(top = 8.dp))
+        SettingAnchor(SettingsAnchor.AI_ADD_KEY, fill = false, modifier = Modifier.padding(horizontal = inset).padding(top = 12.dp)) { FilledButton(AI_ADD_KEY, onAddKey) }
+        PageHeading("What a key turns on", tablet)
+        SettingsRows(tablet) {
+            AI_WHAT_A_KEY_TURNS_ON.forEach { (name, line) -> ListRow(name, subtitle = line, minHeight = 60.dp) }
+        }
     }
 }
 

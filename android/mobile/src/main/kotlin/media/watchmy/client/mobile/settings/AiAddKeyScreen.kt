@@ -134,7 +134,7 @@ internal fun AiAddKeyScreen(
                 FilledButton(if (state.checking) "Checking…" else "Check this key", vm::check, Modifier.fillMaxWidth(), enabled = state.typed, busy = state.checking)
             }
             Step.Model -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                GoldTextButton("← Key", vm::backToKey, enabled = !state.saving, color = WmmColors.TextSoft)
+                GoldTextButton("Key", vm::backToKey, enabled = !state.saving, color = WmmColors.TextSoft, icon = WmmIcons.Back)
                 FilledButton(if (state.saving) "Saving…" else "Save key and use it", vm::save, Modifier.weight(1f), enabled = state.model != null, busy = state.saving)
             }
             Step.Saved -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
@@ -178,45 +178,49 @@ internal fun AiAddKeyScreen(
 /** The bar of three steps and "Step 1 of 3 · Key · next: Model". */
 @Composable
 private fun StepLine(step: Int) {
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        repeat(3) { i ->
-            Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (i < step) WmmColors.Accent else WmmColors.Line2))
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(3) { i ->
+                Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (i < step) WmmColors.Accent else WmmColors.Line2))
+            }
         }
+        Text(aiAddKeyStep(step), style = FootStyle.copy(color = WmmColors.TextMuted), modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
     }
-    Text(aiAddKeyStep(step), style = FootStyle.copy(color = WmmColors.TextMuted), modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
 }
 
 /** Step 1: whose service, then the key, with why it wasn't taken when the provider refused it. */
 @Composable
 private fun KeyStep(state: AiAddKeyViewModel.State, vm: AiAddKeyViewModel, serverName: String?, admin: String?) {
-    Text("Whose AI service do you want to use?", style = Question, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp).semantics { heading() })
-    Column(Modifier.clip(RoundedCornerShape(12.dp)).background(WmmColors.Surface).border(1.dp, WmmColors.Line, RoundedCornerShape(12.dp)).selectableGroup()) {
-        AiProvider.entries.forEach { p ->
-            Row(
-                Modifier.fillMaxWidth().selectable(selected = p == state.provider, enabled = !state.checking, role = Role.RadioButton, onClick = { vm.chooseProvider(p) })
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                RadioButton(selected = p == state.provider, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = WmmColors.Accent))
-                Column {
-                    Text(p.label, style = Heading)
-                    Text(p.models, style = FootStyle.copy(color = WmmColors.TextMuted))
+    Column(Modifier.fillMaxWidth()) {
+        Text("Whose AI service do you want to use?", style = Question, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp).semantics { heading() })
+        Column(Modifier.clip(RoundedCornerShape(12.dp)).background(WmmColors.Surface).border(1.dp, WmmColors.Line, RoundedCornerShape(12.dp)).selectableGroup()) {
+            AiProvider.entries.forEach { p ->
+                Row(
+                    Modifier.fillMaxWidth().selectable(selected = p == state.provider, enabled = !state.checking, role = Role.RadioButton, onClick = { vm.chooseProvider(p) })
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    RadioButton(selected = p == state.provider, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = WmmColors.Accent))
+                    Column {
+                        Text(p.label, style = Heading)
+                        Text(p.models, style = FootStyle.copy(color = WmmColors.TextMuted))
+                    }
                 }
             }
         }
-    }
-    Text("Your ${state.provider.label} key", style = Heading, modifier = Modifier.padding(top = 20.dp).semantics { heading() })
-    KeyField(state, vm)
-    val check = state.check
-    when {
-        check != null && !check.ok -> {
-            val problem = aiKeyProblem(check, serverName, admin)
-            ProblemNote(problem.title, problem.body, Modifier.padding(top = 12.dp), action = problem.retry, onAction = vm::check)
+        Text("Your ${state.provider.label} key", style = Heading, modifier = Modifier.padding(top = 20.dp).semantics { heading() })
+        KeyField(state.step, checking = state.checking, refused = state.check?.ok == false, onTyped = vm::typed, onDone = vm::check)
+        val check = state.check
+        when {
+            check != null && !check.ok -> {
+                val problem = aiKeyProblem(check, serverName, admin)
+                ProblemNote(problem.title, problem.body, Modifier.padding(top = 12.dp), action = problem.retry, onAction = vm::check)
+            }
+            state.checkError != null -> ProblemNote("Couldn’t check this key", "Nothing was saved. " + state.checkError!!.trimEnd('.') + ".", Modifier.padding(top = 12.dp), action = "Try again", onAction = vm::check)
         }
-        state.checkError != null -> ProblemNote("Couldn’t check this key", "Nothing was saved. " + state.checkError!!.trimEnd('.') + ".", Modifier.padding(top = 12.dp), action = "Try again", onAction = vm::check)
+        Text(AI_KEY_BILLING, style = FootStyle, modifier = Modifier.padding(top = 16.dp))
     }
-    Text(AI_KEY_BILLING, style = FootStyle, modifier = Modifier.padding(top = 16.dp))
 }
 
 /**
@@ -226,20 +230,20 @@ private fun KeyStep(state: AiAddKeyViewModel.State, vm: AiAddKeyViewModel, serve
  * holds it only until it is saved.
  */
 @Composable
-private fun KeyField(state: AiAddKeyViewModel.State, vm: AiAddKeyViewModel) {
-    val field = remember(state.step) { TextFieldState() }
-    val report by rememberUpdatedState(vm::typed)
+private fun KeyField(step: AiAddKeyViewModel.Step, checking: Boolean, refused: Boolean, onTyped: (String) -> Unit, onDone: () -> Unit) {
+    val field = remember(step) { TextFieldState() }
+    val report by rememberUpdatedState(onTyped)
     LaunchedEffect(field) { snapshotFlow { field.text.toString() }.collect { report(it) } }
     OutlinedSecureTextField(
         state = field,
         label = { Text("API key", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)) },
         labelPosition = TextFieldLabelPosition.Above(),
-        enabled = !state.checking,
-        isError = state.check?.ok == false,
+        enabled = !checking,
+        isError = refused,
         supportingText = { Text(AI_KEY_FIELD_NOTE) },
         textObfuscationMode = TextObfuscationMode.Hidden,
         colors = fieldColors(),
-        onKeyboardAction = { vm.check() },
+        onKeyboardAction = { onDone() },
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
     )
 }
@@ -247,13 +251,15 @@ private fun KeyField(state: AiAddKeyViewModel.State, vm: AiAddKeyViewModel) {
 /** Step 2: the models the key can use, what will be saved, and why a save failed. */
 @Composable
 private fun ModelStep(state: AiAddKeyViewModel.State, vm: AiAddKeyViewModel, my: MyAi?) {
-    val provider = state.check?.providerName?.takeIf { it.isNotBlank() } ?: state.provider.label
-    Text("Your key works. Which model should answer?", style = Question, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
-    Text("$provider listed the models this key can use. Asking for that list cost nothing.", style = Body, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-    ModelChoices(state.models, state.model, enabled = !state.saving, onChoose = vm::chooseModel)
-    Text("A model that can’t read pictures answers questions while you watch from the subtitles alone, and says so.", style = FootStyle, modifier = Modifier.padding(top = 8.dp))
-    WillBeSaved(provider, state, my, Modifier.padding(top = 16.dp))
-    if (state.saveFailed) ProblemNote(AI_SAVE_FAILED_TITLE, AI_SAVE_FAILED_BODY, Modifier.padding(top = 12.dp), action = "Try again", onAction = vm::save)
+    Column(Modifier.fillMaxWidth()) {
+        val provider = state.check?.providerName?.takeIf { it.isNotBlank() } ?: state.provider.label
+        Text("Your key works. Which model should answer?", style = Question, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+        Text("$provider listed the models this key can use. Asking for that list cost nothing.", style = Body, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+        ModelChoices(state.models, state.model, enabled = !state.saving, onChoose = vm::chooseModel)
+        Text("A model that can’t read pictures answers questions while you watch from the subtitles alone, and says so.", style = FootStyle, modifier = Modifier.padding(top = 8.dp))
+        WillBeSaved(provider, state, my, Modifier.padding(top = 16.dp))
+        if (state.saveFailed) ProblemNote(AI_SAVE_FAILED_TITLE, AI_SAVE_FAILED_BODY, Modifier.padding(top = 12.dp), action = "Try again", onAction = vm::save)
+    }
 }
 
 @Composable
@@ -282,13 +288,15 @@ private fun Fact(label: String, value: String) {
 /** Step 3: the key is in use, what changed and what happens next. */
 @Composable
 private fun SavedStep(state: AiAddKeyViewModel.State, my: MyAi?, serverName: String?) {
-    val now = state.saved ?: my
-    val provider = now?.ownKey?.providerName?.takeIf { it.isNotBlank() } ?: state.provider.label
-    val model = now?.ownKey?.modelName ?: state.chosen?.name ?: ""
-    Text(aiSavedTitle(provider), style = Question, modifier = Modifier.padding(top = 8.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite })
-    Text(aiSavedLede(serverName), style = Body, modifier = Modifier.padding(top = 4.dp))
-    ListCard("What changed", aiSavedChanged(model, now?.switches.orEmpty(), now?.status?.admin), Modifier.padding(top = 16.dp))
-    ListCard("What happens next", aiSavedNext(provider), Modifier.padding(top = 12.dp))
+    Column(Modifier.fillMaxWidth()) {
+        val now = state.saved ?: my
+        val provider = now?.ownKey?.providerName?.takeIf { it.isNotBlank() } ?: state.provider.label
+        val model = now?.ownKey?.modelName ?: state.chosen?.name ?: ""
+        Text(aiSavedTitle(provider), style = Question, modifier = Modifier.padding(top = 8.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite })
+        Text(aiSavedLede(serverName), style = Body, modifier = Modifier.padding(top = 4.dp))
+        ListCard("What changed", aiSavedChanged(model, now?.switches.orEmpty(), now?.status?.admin), Modifier.padding(top = 16.dp))
+        ListCard("What happens next", aiSavedNext(provider), Modifier.padding(top = 12.dp))
+    }
 }
 
 @Composable
