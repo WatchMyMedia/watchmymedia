@@ -1,0 +1,105 @@
+package media.watchmy.client.mobile.player
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performClick
+import media.watchmy.client.fake.FakeAppServices
+import media.watchmy.client.fake.fakeLatencyMs
+import media.watchmy.client.model.AiFailure
+import media.watchmy.client.model.AiState
+import media.watchmy.client.model.AppServices
+import media.watchmy.client.model.PlayRequest
+import media.watchmy.client.model.PlaybackController
+import media.watchmy.client.model.PlaybackControllerFactory
+import media.watchmy.client.model.PlayerStatus
+import media.watchmy.client.ui.ProvideAppServices
+import media.watchmy.client.ui.WatchMyMediaPhoneTheme
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Questions about the scene in a phone's player, on the fakes: the row is
+ * at the top whenever the controls show; asking pauses and the answer rises
+ * from the bottom with Resume; Resume plays on. Without AI the player is as
+ * it was.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w891dp-h411dp-land-xxhdpi")
+class PlayerSceneTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private var latency = 0L
+    private var player: PlaybackController? = null
+
+    @Before fun noLatency() {
+        latency = fakeLatencyMs
+        fakeLatencyMs = 0
+    }
+
+    @After fun restoreLatency() {
+        fakeLatencyMs = latency
+    }
+
+    /** Harbor Lights at 10:00, playing, with the controls up. */
+    private fun play(services: FakeAppServices) {
+        services.ai.modelMs = 0
+        val counted = object : AppServices by services {
+            override val playback = object : PlaybackControllerFactory by services.playback {
+                override fun create(): PlaybackController = services.playback.create().also { player = it }
+
+                override fun createOn(serverId: String?): PlaybackController = create()
+            }
+        }
+        compose.setContent {
+            ProvideAppServices(counted) {
+                WatchMyMediaPhoneTheme { PlayerScreen(PlayRequest(9101, startMs = 600_000, title = "Harbor Lights", subtitle = "S03 E07 · The Long Dark"), onExit = {}) }
+            }
+        }
+        compose.waitUntil(5_000) { player != null }
+        compose.runOnIdle {
+            player!!.play()
+            player!!.seekTo(600_000)
+        }
+        compose.waitForIdle()
+    }
+
+    private fun exists(text: String, substring: Boolean = false) = compose.onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty()
+
+    @Test fun `asking pauses, the answer rises with Resume, and Resume plays on`() {
+        play(FakeAppServices(ai = AiState.Own))
+        assertTrue(exists("Who is in this scene?"))
+        compose.onNode(hasText("What just happened?") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { exists("The harbourmaster told Maren", substring = true) }
+        assertEquals(PlayerStatus.Paused, player!!.state.value.status)
+        assertTrue(exists("Made by AI", substring = true))
+        compose.onNode(hasText("Resume at", substring = true) and hasClickAction()).performClick()
+        compose.waitForIdle()
+        assertFalse(exists("The harbourmaster told Maren", substring = true))
+        assertEquals(PlayerStatus.Playing, player!!.state.value.status)
+    }
+
+    @Test fun `a failure is drawn in the answer with Try again`() {
+        val services = FakeAppServices(ai = AiState.Server)
+        services.ai.sceneFailure = AiFailure("provider", own = false, providerName = "Anthropic")
+        play(services)
+        compose.onNode(hasText("Who is in this scene?") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { exists("Try again") }
+        services.ai.sceneFailure = null
+        compose.onNode(hasText("Try again") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { exists("Maren and the harbourmaster", substring = true) }
+    }
+
+    @Test fun `without AI there is no row of questions`() {
+        play(FakeAppServices())
+        assertFalse(exists("Who is in this scene?"))
+    }
+}

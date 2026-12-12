@@ -132,6 +132,12 @@ class RowsTest {
         val rows = listOf(ScreenRow("live", RowStyle.Live, "Live TV"), ScreenRow("list:1", RowStyle.Poster, "Science fiction", items = listOf(movie)))
         assertEquals(listOf("list:1"), rows.drawn(live = false).map { it.id })
         assertEquals(listOf("live", "list:1"), rows.drawn(live = true).map { it.id })
+        // Tonight's offer is a row on the phone and the tablet; the TV leaves it to Settings, and keeps the picks.
+        val offer = ScreenRow("tonight", RowStyle.Wide, "Tonight", tonight = Tonight(TonightState.Offer))
+        val picks = ScreenRow("tonight", RowStyle.Wide, "Tonight", items = listOf(movie), tonight = Tonight(TonightState.On, picks = listOf(movie)))
+        assertEquals(listOf("tonight", "list:1"), (listOf(offer) + rows).drawn(live = false).map { it.id })
+        assertEquals(listOf("list:1"), (listOf(offer) + rows).drawn(live = false, offers = false).map { it.id })
+        assertEquals(listOf("tonight", "list:1"), (listOf(picks) + rows).drawn(live = false, offers = false).map { it.id })
         assertTrue(home(listOf(rows[0])).isEmpty())
         assertFalse(home(rows).isEmpty())
         assertTrue("every row hidden", home(emptyList()).isEmpty())
