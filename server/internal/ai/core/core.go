@@ -357,7 +357,7 @@ func (s *Service) Ask(ctx context.Context, p ai.Person, f ai.Feature, r ai.Reque
 	}
 	key := keyOf(k)
 	fail := func(reason ai.Reason, detail string) *ai.Error {
-		return &ai.Error{Reason: reason, Key: &key, Detail: detail}
+		return &ai.Error{Reason: reason, Key: &key, Detail: ai.Sentence(detail)}
 	}
 	switch {
 	case strings.TrimSpace(r.Instructions) == "" || (r.Input == "" && r.Shared == ""):
@@ -485,9 +485,9 @@ func formOf(text string) (json.RawMessage, bool) {
 
 func refusedWords(p ai.Provider, refusal string) string {
 	if refusal == string(provider.KindNoCredit) {
-		return p.Name() + " won't answer with this key until its account has credit."
+		return ai.Sentence(p.Name() + " won't answer with this key until its account has credit.")
 	}
-	return p.Name() + " refused the key."
+	return ai.Sentence(p.Name() + " refused the key.")
 }
 
 // refuse marks a key as refused by its provider, so nothing is asked with

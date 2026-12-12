@@ -65,6 +65,11 @@ func TestPlayLogRoutes(t *testing.T) {
 	if got := doJSON(t, srv.client, http.MethodGet, path(id, "log?all=true"), "", &l); got.StatusCode != 200 || l.Total != 3 || len(l.Lines) != 3 || l.Explanation != nil || l.Sends == "" {
 		t.Fatalf("all lines -> %d %+v", got.StatusCode, l)
 	}
+	// What Explain would send, and never sends, as phrases a page puts in
+	// its own sentences.
+	if l.Sends != "this play's record, the file's format, what the device said it can play and its 3 log lines" || l.NotSent != "addresses, folder paths or the person's name" {
+		t.Errorf("sends %q, never %q", l.Sends, l.NotSent)
+	}
 	if strings.Contains(string(mustJSON(t, l)), "192.168") {
 		t.Errorf("a line keeps an address: %+v", l.Lines)
 	}

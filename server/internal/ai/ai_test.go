@@ -124,3 +124,25 @@ func TestStandIn(t *testing.T) {
 		t.Errorf("a picture to a model without pictures: %v", err)
 	}
 }
+
+func TestSentence(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                                      "",
+		"  ":                                    "",
+		"your own model didn't answer in time.": "Your own model didn't answer in time.",
+		"the answer picked nothing from the library": "The answer picked nothing from the library.",
+		"Anthropic is busy. Try again in a moment.":  "Anthropic is busy. Try again in a moment.",
+		"élan is a word": "Élan is a word.",
+		"Is it there?":   "Is it there?",
+	} {
+		if got := ai.Sentence(in); got != want {
+			t.Errorf("Sentence(%q) = %q, want %q", in, got, want)
+		}
+		if want != "" && !ai.IsSentence(want) {
+			t.Errorf("IsSentence(%q) = false", want)
+		}
+	}
+	if ai.IsSentence("") || ai.IsSentence("lowercase.") || ai.IsSentence("No full stop") {
+		t.Error("IsSentence holds for words that aren't a sentence")
+	}
+}

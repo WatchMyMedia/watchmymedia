@@ -728,8 +728,8 @@ func TestAsk(t *testing.T) {
 	}
 	for _, want := range []string{"busy", "busy", "couldn't answer", "didn't answer in time"} {
 		_, err := e.ask(e.admin, ai.Recap)
-		if failure, ok := errors.AsType[*ai.Error](err); !ok || failure.Reason != ai.ReasonProvider || !strings.Contains(failure.Detail, want) {
-			t.Errorf("a provider failure = %v, want %q", err, want)
+		if failure, ok := errors.AsType[*ai.Error](err); !ok || failure.Reason != ai.ReasonProvider || !strings.Contains(failure.Detail, want) || !ai.IsSentence(failure.Detail) {
+			t.Errorf("a provider failure = %v, want %q in a sentence", err, want)
 		}
 	}
 	// None of those marked the key refused.
@@ -790,10 +790,31 @@ func TestAsk(t *testing.T) {
 		t.Errorf("the status on a model that reads no pictures = %+v", s.Key)
 	}
 
+	// Every failure's detail is a whole sentence: here on the address,
+	// whose name, "your own model", starts in lower case.
+	e.stand.Script(
+		providertest.Reply{Declined: true},
+		providertest.Reply{Status: 503},
+		providertest.Reply{Status: 400},
+		providertest.Reply{Hold: true},
+		providertest.Reply{Text: "Not a form."},
+		providertest.Reply{Text: `{"a":"b`, Length: true},
+	)
+	for i, form := range []bool{false, false, false, false, true, true} {
+		var adjust []func(*ai.Request)
+		if form {
+			adjust = append(adjust, schema)
+		}
+		_, err := e.ask(e.admin, ai.Scene, adjust...)
+		if d := detail(err); !ai.IsSentence(d) || !strings.HasPrefix(d, "Your own model") {
+			t.Errorf("failure %d on the address: detail %q (%v)", i, d, err)
+		}
+	}
+
 	// A provider that can't be reached is said to be that, not slow.
 	e.stand.Close()
 	_, err = e.ask(e.admin, ai.Scene)
-	if failure, ok := errors.AsType[*ai.Error](err); !ok || failure.Reason != ai.ReasonProvider || !strings.Contains(failure.Detail, "couldn't reach") {
+	if failure, ok := errors.AsType[*ai.Error](err); !ok || failure.Reason != ai.ReasonProvider || !strings.Contains(failure.Detail, "couldn't reach") || !ai.IsSentence(failure.Detail) {
 		t.Errorf("a provider that can't be reached = %v", err)
 	}
 }

@@ -5336,7 +5336,7 @@ export interface components {
         };
         AIChanged: Record<string, never>;
         AIFailure: {
-            /** @description Words for people about what went wrong. Never holds a key. */
+            /** @description Words for people about what went wrong: whole sentences, a capital first and a full stop last. Never holds a key. */
             detail?: string;
             /** @description anthropic, openai, google or compatible. A plain string. */
             provider?: string;
@@ -7437,9 +7437,19 @@ export interface components {
              * @description The groups they fall into: one call a group, and at most one more.
              */
             groups: number;
+            /**
+             * Format: int64
+             * @description For the scope unmatched: unmatched files the run leaves out, and files doesn't count, because an admin's own choice holds them, as when a match was undone. They stay unmatched until someone matches them by hand. Absent when there are none.
+             */
+            held?: number;
             /** @description The key the run would use: the admin's own if they have one, else the server's. Absent when there is none, and then failure or a 403 says why. */
             key?: components["schemas"]["AIStatusKey"];
-            /** @description What the run sends, in English, to follow "It sends". */
+            /**
+             * @description What the run never sends, in English, to follow "It never sends": a phrase, with no full stop.
+             * @example who watched what
+             */
+            notSent?: string;
+            /** @description What the run sends, in English, to follow "It sends": a phrase, with no full stop. */
             sends: string;
             /**
              * Format: int64
@@ -10891,9 +10901,14 @@ export interface components {
             explanation?: components["schemas"]["PlayExplanation"];
             /** @description In time order. Without all: the lines worth reading first, the marked ones among them. */
             lines: components["schemas"]["PlayLogLine"][];
+            /**
+             * @description What it never sends, in English, to follow "It never sends": a phrase, with no full stop. An address goes as at home or away, and a folder path as the file's name.
+             * @example addresses, folder paths or the person's name
+             */
+            notSent?: string;
             /** Format: int64 */
             playId: number;
-            /** @description What Explain this play would send, in English, to follow "It sends". */
+            /** @description What Explain this play would send, in English, to follow "It sends": a phrase, with no full stop. */
             sends: string;
             /**
              * Format: int64

@@ -172,7 +172,7 @@ func TestAIOutcome(t *testing.T) {
 
 	for _, reason := range []ai.Reason{ai.ReasonLimit, ai.ReasonKeyRefused, ai.ReasonProvider, ai.ReasonDeclined} {
 		f, err := aiOutcome(fmt.Errorf("asking: %w", &ai.Error{Reason: reason, Key: key, Until: until, Detail: "words"}))
-		if err != nil || f == nil || f.Reason != string(reason) || f.Whose != "own" || f.Provider != "openai" || f.ProviderName != "OpenAI" || f.Until == nil || !f.Until.Equal(until) || f.Detail != "words" {
+		if err != nil || f == nil || f.Reason != string(reason) || f.Whose != "own" || f.Provider != "openai" || f.ProviderName != "OpenAI" || f.Until == nil || !f.Until.Equal(until) || f.Detail != "Words." {
 			t.Errorf("%s -> %+v, %v, want a failure to show", reason, f, err)
 		}
 	}

@@ -67,6 +67,15 @@ WHERE library_id = ? AND match_status IN ('unmatched', 'failed') AND extra_kind 
   AND match_ignored = 0 AND match_locked = 0
 ORDER BY path;
 
+-- name: ListFindMatchHeldIDs :many
+-- The unmatched files Find matches leaves out because an admin's own choice
+-- holds them: present, unmatched or failed, not ignored, and locked so, as
+-- an undone match leaves a file.
+SELECT id FROM media_files INDEXED BY media_files_match_idx
+WHERE library_id = ? AND match_status IN ('unmatched', 'failed') AND extra_kind IS NULL AND status = 'present'
+  AND match_ignored = 0 AND match_locked = 1
+ORDER BY id;
+
 -- name: ListFilesInFolder :many
 -- A library's present files under a folder, from lo up to hi (library.Range),
 -- through the path index.

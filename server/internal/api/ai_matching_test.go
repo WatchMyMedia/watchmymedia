@@ -283,7 +283,7 @@ func TestMatchChecks(t *testing.T) {
 		checks[f.Check] = f.Words
 	}
 	if item.FileID != odd.ID || item.RelativePath != "Harbor Lights/Season 1/Harbor Lights - S01E01 - Tide.mkv" || item.Matched.EpisodeTitle != "Pilot" ||
-		!strings.Contains(checks["title"], "Episode 2") || !strings.Contains(checks["date"], "before the episode aired") || item.FileDate == nil {
+		checks["title"] != "The name says “Tide”, which is Episode 2's title." || checks["date"] != "The file is from 1 June 2007, 7 months before the episode aired." || item.FileDate == nil {
 		t.Errorf("failing file = %+v", item)
 	}
 
@@ -467,6 +467,26 @@ func TestFindMatches(t *testing.T) {
 		est.Key == nil || est.Key.Whose != "server" || est.CostLowUSD == nil || est.CostHighUSD == nil || *est.CostHighUSD <= *est.CostLowUSD || est.TokensHigh <= est.TokensLow || est.Sends == "" || est.Failure != nil {
 		t.Fatalf("estimate -> %d %+v", got.StatusCode, est)
 	}
+	// What it sends and never sends, as phrases a page puts in its own
+	// sentences; nothing held out yet.
+	if strings.Contains(est.Sends, ".") || est.NotSent != "who watched what" || est.Held != 0 {
+		t.Errorf("estimate words = %q, %q, held %d", est.Sends, est.NotSent, est.Held)
+	}
+	// A file an admin's own choice holds unmatched, as an undo leaves one,
+	// is left out of the run and counted apart, for a whole library and
+	// for the files asked about.
+	seedExec(t, srv.testEnv, `UPDATE media_files SET match_locked = 1 WHERE id = ?`, crafted.ID)
+	for body, want := range map[string][2]int64{
+		`{"scope":"unmatched"}`: {2, 1},
+		fmt.Sprintf(`{"scope":"unmatched","fileIds":[%d]}`, crafted.ID): {0, 1},
+		fmt.Sprintf(`{"scope":"unmatched","fileIds":[%d]}`, pilot.ID):   {1, 0},
+	} {
+		var held FindMatchesEstimate
+		if got := doJSON(t, srv.client, http.MethodPost, base+"/estimate", body, &held); got.StatusCode != 200 || held.Files != want[0] || held.Held != want[1] {
+			t.Errorf("estimate of %s with a file held -> %d: files %d, held %d; want %v", body, got.StatusCode, held.Files, held.Held, want)
+		}
+	}
+	seedExec(t, srv.testEnv, `UPDATE media_files SET match_locked = 0 WHERE id = ?`, crafted.ID)
 	if len(srv.ai.Calls()) != 0 {
 		t.Fatal("the estimate asked the model")
 	}

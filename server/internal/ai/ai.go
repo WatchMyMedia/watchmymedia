@@ -28,7 +28,10 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Feature is one of the AI features. Each has its own switch, says what it
@@ -297,8 +300,8 @@ type Error struct {
 	// Until is, for ReasonLimit, when the features work again: the start
 	// of next month.
 	Until time.Time
-	// Detail is words for people, such as "Anthropic didn't answer in
-	// time".
+	// Detail is words for people, a whole sentence (Sentence), such as
+	// "Anthropic didn't answer in time.".
 	Detail string
 	// Err is the cause, for the log.
 	Err error
@@ -316,6 +319,26 @@ func (e *Error) Error() string {
 }
 
 func (e *Error) Unwrap() error { return e.Err }
+
+// Sentence is words for people as one shape: a capital first and a full
+// stop last. A failure's detail often starts with a provider's name, and
+// "your own model" is one, so whoever makes a detail passes it through
+// here, and so does whatever hands one to an app.
+func Sentence(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	r, size := utf8.DecodeRuneInString(s)
+	s = string(unicode.ToUpper(r)) + s[size:]
+	if !strings.HasSuffix(s, ".") && !strings.HasSuffix(s, "!") && !strings.HasSuffix(s, "?") {
+		s += "."
+	}
+	return s
+}
+
+// IsSentence says whether s is in the shape Sentence gives.
+func IsSentence(s string) bool { return s != "" && Sentence(s) == s }
 
 // Is matches another *Error of the same reason, so errors.Is(err, ErrLimit)
 // holds for any limit reached.

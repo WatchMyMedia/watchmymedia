@@ -184,6 +184,14 @@ the server logs through, for a play's lines).
   held to by the feature when the answer is read. Every feature's calls
   fill a form, so on a model that fills none every feature is
   unavailable (`needsForm`).
+- A failure's `detail` is whole sentences, a capital first and a full
+  stop last, though it often starts with the provider's name and "your
+  own model" is one: make it with `ai.Sentence`, which `aiOutcome`,
+  `matching.FailureOf` and the replies that read a kept failure apply
+  again (`TestAIFailureDetailsAreSentences`). What a feature sends and
+  never sends (`sends`, `notSent`) are phrases a page puts in its own
+  sentences, with no full stop. The server's words use the straight
+  apostrophe.
 - Tonight has one switch with two routes to it: `setTonight` (the row and
   its offer) and the `tonight` switch in `updateMyAI`. Both end in
   `turnTonight`, so the row, its picks and the offer's answer follow the

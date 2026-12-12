@@ -324,6 +324,9 @@ func tonightRowOf(ctx context.Context, deps Deps, userID int64) (TonightRow, db.
 		if json.Unmarshal([]byte(*t.Failure), row.Failure) != nil {
 			row.Failure = &AIFailure{Reason: "provider"}
 		}
+		// Kept from the day's try, so one kept before details were whole
+		// sentences is made one here.
+		row.Failure.Detail = ai.Sentence(row.Failure.Detail)
 	}
 	s, p, movies, shows := requestsFor(ctx, deps)
 	if s == nil || !movies && !shows {
@@ -622,7 +625,7 @@ func pickTonight(ctx context.Context, deps Deps, u auth.User, admin bool, now ti
 		picks = append(picks, pick{shortlist[f.Number-1], firstWords(f.Reason, tonightReasonWords)})
 	}
 	if len(shortlist) > 0 && len(picks) == 0 {
-		return tonightFailed(ctx, deps, u.ID, today, nil, &AIFailure{Reason: "provider", Detail: "the answer picked nothing from the library"})
+		return tonightFailed(ctx, deps, u.ID, today, nil, &AIFailure{Reason: "provider", Detail: "The answer picked nothing from the library."})
 	}
 	// Titles worth asking for: found on TMDB, and neither in the library
 	// nor asked for by the person already.

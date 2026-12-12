@@ -348,7 +348,7 @@ func (s *Service) suggestions(ctx context.Context, lib db.Library, files []db.Me
 		if tv {
 			t.Kind = KindEpisodes
 		}
-		add(FromSearch, fmt.Sprintf("TMDB’s best result for “%s”", g.Title), t)
+		add(FromSearch, fmt.Sprintf("TMDB's best result for “%s”", g.Title), t)
 	}
 	if !tv || len(shows) == 0 {
 		return nil

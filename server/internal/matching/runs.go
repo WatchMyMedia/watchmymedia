@@ -159,7 +159,11 @@ type Estimate struct {
 	CostHighUSD *float64
 	Key         *ai.StatusKey
 	Sends       string
-	Failure     *Failure
+	NotSent     string
+	// Held is the unmatched files left out because an admin's own choice
+	// holds them (scope unmatched only).
+	Held    int64
+	Failure *Failure
 }
 
 // Applied is what applying proposals did.
@@ -175,8 +179,13 @@ type Applied struct {
 	Run            Run
 }
 
-// Sends is what a run sends, in words to follow "It sends".
-const Sends = "each group's file names, folder names, dates and lengths, what the files beside them are matched to, the server's own suggestions, and TMDB's candidates with their episode lists. It never sends who watched what."
+// Sends is what a run sends, in words to follow "It sends", and NotSent
+// what it never sends, to follow "It never sends": phrases, so a page puts
+// them in its own sentences.
+const (
+	Sends   = "each group's file names, folder names, dates and lengths, what the files beside them are matched to, the server's own suggestions, and TMDB's candidates with their episode lists"
+	NotSent = "who watched what"
+)
 
 // runRegistry keeps one run a library from starting twice at once.
 type runRegistry struct {
@@ -205,7 +214,7 @@ func FailureOf(err error) (*Failure, error) {
 }
 
 func failureFrom(e *ai.Error) *Failure {
-	f := &Failure{Reason: string(e.Reason), Detail: e.Detail}
+	f := &Failure{Reason: string(e.Reason), Detail: ai.Sentence(e.Detail)}
 	if e.Key != nil {
 		f.Whose, f.Provider, f.ProviderName = string(e.Key.Whose), string(e.Key.Provider), e.Key.Provider.Name()
 	}
@@ -333,7 +342,7 @@ const (
 
 // EstimateRun says what a run would send and about what it would cost.
 func (s *Service) EstimateRun(ctx context.Context, libraryID int64, scope string, only []int64, p ai.Person) (Estimate, error) {
-	est := Estimate{Sends: Sends}
+	est := Estimate{Sends: Sends, NotSent: NotSent}
 	lib, roots, err := s.libraryAndRoots(ctx, libraryID)
 	if err != nil {
 		return est, err
@@ -354,6 +363,19 @@ func (s *Service) EstimateRun(ctx context.Context, libraryID int64, scope string
 	}
 	groups := groupFiles(lib, roots, files)
 	est.Files, est.Groups = int64(len(files)), int64(len(groups))
+	if scope == ScopeUnmatched {
+		// An undone match leaves its files unmatched and locked, and a run
+		// leaves them be, so the admin's undo stands; a page says how many,
+		// beside an Unmatched list that still shows them.
+		held, err := s.q.ListFindMatchHeldIDs(ctx, lib.ID)
+		if err != nil {
+			return est, err
+		}
+		if len(only) > 0 {
+			held = slices.DeleteFunc(held, func(id int64) bool { return !slices.Contains(only, id) })
+		}
+		est.Held = int64(len(held))
+	}
 	est.TokensLow = est.Groups*groupTokensLow + est.Files*fileTokensLow
 	est.TokensHigh = est.Groups*groupTokensHigh + est.Files*fileTokensHigh
 	if key.Price != nil && est.Groups > 0 {
@@ -451,16 +473,16 @@ func failureWords(f *Failure) string {
 	switch f.Reason {
 	case string(ai.ReasonLimit):
 		if f.Until != nil {
-			return "The AI limit is reached until " + f.Until.Format("2 January")
+			return "The AI limit is reached until " + f.Until.Format("2 January") + "."
 		}
-		return "The AI limit is reached"
+		return "The AI limit is reached."
 	case string(ai.ReasonKeyRefused):
-		return f.ProviderName + " refused the key"
+		return ai.Sentence(f.ProviderName + " refused the key.")
 	}
 	if f.Detail != "" {
-		return f.Detail
+		return ai.Sentence(f.Detail)
 	}
-	return "The AI provider can't be asked now"
+	return "The AI provider can't be asked now."
 }
 
 // work runs a run's groups, one call each and at most one more, until
@@ -530,7 +552,7 @@ func (s *Service) work(ctx context.Context, run db.MatchRun, lib db.Library, roo
 				return
 			}
 			s.log.Warn("Find matches run failed", "run", run.ID, "err", err)
-			finish(RunFailed, &Failure{Reason: string(ai.ReasonProvider), Detail: "The server couldn't work through the files: " + err.Error()})
+			finish(RunFailed, &Failure{Reason: string(ai.ReasonProvider), Detail: ai.Sentence("The server couldn't work through the files: " + err.Error())})
 			return
 		}
 		body, err := json.Marshal(prop)
@@ -541,7 +563,7 @@ func (s *Service) work(ctx context.Context, run db.MatchRun, lib db.Library, roo
 			})
 		}
 		if err != nil {
-			finish(RunFailed, &Failure{Reason: string(ai.ReasonProvider), Detail: "The server couldn't keep a proposal"})
+			finish(RunFailed, &Failure{Reason: string(ai.ReasonProvider), Detail: "The server couldn't keep a proposal."})
 			return
 		}
 		run.GroupsDone = int64(i + 1)

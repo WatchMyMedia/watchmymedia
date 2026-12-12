@@ -472,7 +472,7 @@ func askRecap(ctx context.Context, deps Deps, p ai.Person, place recapPlace, k r
 func readForm(reply ai.Reply, v any) bool { return json.Unmarshal(reply.Form, v) == nil }
 
 func answerUnusable(reply ai.Reply) *AIFailure {
-	f := &AIFailure{Reason: "provider", Detail: "the answer came back without what was asked for"}
+	f := &AIFailure{Reason: "provider", Detail: "The answer came back without what was asked for."}
 	if reply.Key.Provider != "" {
 		f.Whose, f.Provider, f.ProviderName = string(reply.Key.Whose), string(reply.Key.Provider), reply.Key.Provider.Name()
 	}

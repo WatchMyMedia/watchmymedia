@@ -247,6 +247,23 @@ func TestExplain(t *testing.T) {
 		t.Error("a failed call kept something")
 	}
 	tk.ai.Fail(ai.Explain, nil)
+
+	// An answer that can't be used is said in a whole sentence, on the
+	// address too, whose name starts in lower case.
+	was := tk.ai.Key()
+	tk.ai.SetKey(ai.Key{Whose: ai.Server, Provider: ai.Compatible, Model: "local-a", Forms: true})
+	for want, reply := range map[string]ai.Reply{
+		"Your own model's answer couldn't be read.": {Form: json.RawMessage(`["not", "a", "form"]`)},
+		"Your own model gave no explanation.":       aitest.Form(map[string]any{"summary": "", "cause": "", "try": "", "notCause": "", "lines": []int{}}),
+	} {
+		tk.ai.Respond(func(context.Context, ai.Person, ai.Feature, ai.Request) (ai.Reply, error) { return reply, nil })
+		_, err := tk.Explain(ctx, id, p)
+		if d, ok := errors.AsType[*ai.Error](err); !ok || d.Detail != want || !ai.IsSentence(d.Detail) {
+			t.Errorf("an unusable answer: %v, want %q", err, want)
+		}
+	}
+	tk.ai.Respond(nil)
+	tk.ai.SetKey(was)
 	tk.ai.Script(ai.Explain, aitest.Form(map[string]any{"summary": "The converter ran slower than the play.", "cause": "4K HEVC converted in software.",
 		"try": "Turn on hardware conversion.", "notCause": "", "lines": []int{2, 99, 2, 1}}))
 	e, err := tk.Explain(ctx, id, p)

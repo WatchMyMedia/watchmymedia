@@ -14,7 +14,7 @@ extension Components {
         public typealias AIChanged = OpenAPIRuntime.OpenAPIObjectContainer
         /// - Remark: Generated from `#/components/schemas/AIFailure`.
         public struct AIFailure: Codable, Hashable, Sendable {
-            /// Words for people about what went wrong. Never holds a key.
+            /// Words for people about what went wrong: whole sentences, a capital first and a full stop last. Never holds a key.
             ///
             /// - Remark: Generated from `#/components/schemas/AIFailure/detail`.
             public var detail: Swift.String?
@@ -81,7 +81,7 @@ extension Components {
             /// Creates a new `AIFailure`.
             ///
             /// - Parameters:
-            ///   - detail: Words for people about what went wrong. Never holds a key.
+            ///   - detail: Words for people about what went wrong: whole sentences, a capital first and a full stop last. Never holds a key.
             ///   - provider: anthropic, openai, google or compatible. A plain string.
             ///   - providerName: The provider as pages show it, for words such as "Anthropic didn't answer".
             ///   - reason: limit (the server's key, or the person's share of it, is used up until until), key-refused (the provider refused the key in use), provider (the provider failed or didn't answer in time), declined (the provider declined to answer this). A plain string: show a general failure for one you don't know.
