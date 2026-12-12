@@ -18,6 +18,7 @@ From `web/`. Node 24 and pnpm 9, as CI uses.
 | As CI's `samsung` job does: the TV app alone, and the check that its Samsung build loads on the TV | `pnpm lint:tv && pnpm test:tv && pnpm build:tizen && pnpm check:tizen` ([tv/AGENTS.md](tv/AGENTS.md)) |
 | As CI's `lg` job does: the LG build, its check and its `.ipk` | `pnpm build:webos && pnpm check:webos && pnpm package:webos` (`package:webos` needs LG's `ares-package`) |
 | One test file | `pnpm vitest run src/lib/quality.test.ts` |
+| Clear Vitest's caches, the module cache included (see Rules) | `pnpm exec vitest --clearCache` |
 | Two dev servers against two backends in one browser | Give the second its own host name (`vite --host 127.0.0.1 --port 5291`, opened as `http://live.localhost:5291`): cookies don't separate by port, so signing in on one `localhost` port signs the other out |
 | Regenerate the API types | `make gen-api` from the root (never `pnpm gen:api` alone: it reads a copy of the document the server writes) |
 | Embed in the server | `make web` from the root |
@@ -51,6 +52,17 @@ the user asks in this conversation; see Authority in the root file.
 - **Logic in `src/lib`**, tested with Vitest; components render. A rule that
   decides something (which quality, which episode, whether a sign-in may
   continue) belongs in a tested function, not inline in JSX.
+- **Vitest's module cache** keeps each file it transforms in
+  `node_modules/.vitest-cache` (`fsModuleCache`, on by default) and reuses
+  it while that file's own text is unchanged. A test that reads other files
+  through `import.meta.glob` is transformed with the list of files the glob
+  found then: `src/lib/securitySettings.test.ts` reads the server's Go
+  handlers that way, and locally it kept passing on the handlers as they
+  were before a new guarded route, which CI, starting with no cache, failed
+  on. After the files such a test reads change, and before the checks for a
+  pull request, clear it with `pnpm exec vitest --clearCache`, or run once
+  with `--no-fsModuleCache`. `--no-cache` doesn't touch it: that flag only
+  stops the record of past results that orders test files.
 - **Styling**: Tailwind v4 classes and the `@theme` tokens in
   `src/index.css`, no new hex values. Burgundy (`brand`) is only ever a fill,
   never text or a thin line (1.4:1 on the ground); gold (`accent`) marks
