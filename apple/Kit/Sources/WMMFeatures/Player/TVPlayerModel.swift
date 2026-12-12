@@ -94,7 +94,7 @@ public final class TVPlayerModel {
     /// The questions about the moment are over the picture, or an answer is
     /// open: the app's views have the remote, not the system's controls.
     public private(set) var questionsUp = false
-    /// Asking paused the picture, so putting the questions away plays on.
+    /// Asking paused the picture, so Play/Pause over the questions is Resume.
     @ObservationIgnored private var questionPaused = false
     /// When the admin's stop message appeared, and where the video was then, for its small print.
     public private(set) var stoppedAt: Date?
@@ -278,7 +278,7 @@ public final class TVPlayerModel {
     /// Play/Pause while a prompt has focus (the system's controls take it
     /// otherwise). It never answers Still watching: only a button does.
     public func playPause() {
-        // An answer is open with the picture paused for it: Play/Pause is its Resume.
+        // The picture was paused for a question still up, or its answer: Play/Pause is Resume.
         if showsQuestions, questionPaused { return resumeFromQuestion() }
         switch overlay {
         case .stillWatching?, .failed?, .stopped?: break
@@ -288,10 +288,18 @@ public final class TVPlayerModel {
         }
     }
 
-    /// Menu, once the system has closed its info panel: Stop on Still
-    /// watching, puts the Next Episode card away, or leaves.
-    public func back() {
-        if showsQuestions { return hideQuestions() }
+    /// Menu, once the system has closed its info panel: closes an answer,
+    /// leaving the picture paused under the questions (as Back does on the
+    /// other TVs); puts the questions away, leaving the picture as it is;
+    /// Stop on Still watching; puts the Next Episode card away; or leaves.
+    public func back(questions: SceneQuestionsModel? = nil) {
+        if showsQuestions {
+            if let questions, questions.shown != nil {
+                controller.noteUserInput()
+                return questions.close()
+            }
+            return hideQuestions()
+        }
         switch overlay {
         case .stillWatching?: answerStillWatching(keepWatching: false)
         case .upNext?: watchCredits()
@@ -388,10 +396,10 @@ extension TVPlayerModel {
         questionsUp = true
     }
 
-    /// Down or Menu: the questions go; the picture plays on if asking paused it.
+    /// Down or Menu: the questions go and the picture stays as it is; one
+    /// paused for a question stays paused, with Play to carry on.
     public func hideQuestions() {
         controller.noteUserInput()
-        if questionPaused { controller.play() }
         questionPaused = false
         questionsUp = false
     }

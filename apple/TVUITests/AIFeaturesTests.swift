@@ -129,9 +129,14 @@ final class AIFeaturesTests: XCTestCase {
         XCTAssertTrue(any(app, "scene-paused-at").exists, "the picture paused")
         XCTAssertTrue(app.buttons["scene-resume"].waitForFocus(timeout: 5), "focus on Resume")
         remote.press(.menu)
-        XCTAssertTrue(any(app, "scene-answer").waitUntilGone(timeout: 5), "Menu puts the answer away")
-        XCTAssertFalse(questions.exists)
-        XCTAssertTrue(app.staticTexts["Playing"].waitUntilExists(timeout: 10), "and the player stays, playing on")
+        XCTAssertTrue(any(app, "scene-answer").waitUntilGone(timeout: 5), "Menu closes the answer")
+        XCTAssertTrue(who.waitForFocus(timeout: 5), "the questions come back, focus on the one asked")
+        XCTAssertTrue(app.staticTexts["Paused"].exists, "and the picture stays paused")
+        remote.press(.menu)
+        XCTAssertTrue(questions.waitUntilGone(timeout: 5), "Menu again puts the questions away")
+        XCTAssertTrue(app.staticTexts["Paused"].waitUntilExists(timeout: 5), "the player stays, still paused")
+        remote.press(.playPause)
+        XCTAssertTrue(app.staticTexts["Playing"].waitUntilExists(timeout: 10), "Play carries on")
     }
 
     @MainActor

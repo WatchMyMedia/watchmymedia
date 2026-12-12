@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import WMMFeatures
 import WMMModel
+import WMMFakes
 
 /// The Apple TV player's model on a spy and a manual clock, started.
 @MainActor
@@ -319,18 +320,43 @@ private struct TVHarness {
         #expect(!h.model.questionsUp)
     }
 
-    @Test func menuOnAnAnswerPlaysOnOnlyIfAskingPaused() {
-        let paused = TVHarness(status: .paused)
-        paused.model.showQuestions()
-        paused.model.pauseForQuestion()
-        paused.model.back()
-        #expect(!paused.spy.calls.contains("play"), "it was paused before the question")
+    @Test func menuOnAnAnswerClosesItAndThePictureStaysPausedUnderTheQuestions() async {
+        let h = TVHarness()
+        let scene = SceneQuestionsModel(repository: FakeAIRepository(setup: .own))
+        h.model.showQuestions()
+        let ask = h.model.sceneAsk(.happened)
+        h.model.pauseForQuestion()
+        await scene.ask(ask)
+        #expect(scene.shown != nil)
 
-        let playing = TVHarness()
-        playing.model.showQuestions()
-        playing.model.pauseForQuestion()
-        playing.model.back()
-        #expect(playing.spy.calls.suffix(2) == ["pause", "play"])
+        h.model.back(questions: scene)
+        #expect(scene.shown == nil, "Menu closes the answer")
+        #expect(h.model.showsQuestions, "the questions are back")
+        #expect(scene.lastQuestion == .happened, "with focus on the one asked")
+        #expect(h.spy.calls.last == "pause", "and the picture stays paused")
+        #expect(h.exits.count == 0)
+
+        // Play/Pause over them is still Resume.
+        h.model.playPause()
+        #expect(h.spy.calls.last == "play")
+        #expect(!h.model.questionsUp)
+    }
+
+    @Test func menuOnTheQuestionsAfterAnAnswerLeavesThePicturePaused() async {
+        let h = TVHarness()
+        let scene = SceneQuestionsModel(repository: FakeAIRepository(setup: .own))
+        h.model.showQuestions()
+        let ask = h.model.sceneAsk(.who)
+        h.model.pauseForQuestion()
+        await scene.ask(ask)
+        h.model.back(questions: scene)
+        h.model.back(questions: scene)
+        #expect(!h.model.questionsUp, "the second Menu puts the questions away")
+        #expect(!h.spy.calls.contains("play"), "the picture stays paused, as on the other TVs")
+        #expect(h.exits.count == 0)
+        // Play/Pause plays on from there.
+        h.model.playPause()
+        #expect(h.spy.calls.last == "play")
     }
 
     @Test func theNextEpisodeCardWaitsForTheQuestions() {

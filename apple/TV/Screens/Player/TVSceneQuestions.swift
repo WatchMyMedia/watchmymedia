@@ -8,11 +8,14 @@ import WMMUI
 /// Ask something else, which opens tvOS's keyboard screen, where the Siri
 /// Remote's microphone dictates. The picture plays on until one is asked.
 ///
-/// Focus opens on the first question; Left and Right move along them;
-/// Down or Menu puts them away.
+/// Focus opens on the first question, or the one asked last; Left and
+/// Right move along them; Down or Menu puts them away, leaving the picture
+/// as it is.
 struct TVSceneQuestionRow: View {
     let title: String
     let subtitle: String?
+    /// Where focus opens: Who, or the question whose answer just closed.
+    let first: SceneQuestion
     let ask: (SceneQuestion, String?) -> Void
     let hide: () -> Void
     @State private var typed = ""
@@ -62,7 +65,7 @@ struct TVSceneQuestionRow: View {
         .frame(maxHeight: .infinity, alignment: .top)
         // The player under them was just disabled, and focus left with nowhere set to go:
         // asked for until it lands (tvOS 27.2 simulator, where `defaultFocus` alone left it nowhere).
-        .task { await focusOn(.who) }
+        .task { await focusOn(first) }
         .onMoveCommand { if $0 == .down { hide() } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(AIWords.sceneRowLabel)
@@ -88,7 +91,9 @@ extension TVSceneQuestionRow {
 ///
 /// Focus: Resume first; Up from it reaches what the answer says, a block at
 /// a time, so a long one scrolls; Down reaches the other questions. Menu
-/// puts the answer away and plays on, Play/Pause resumes.
+/// closes the answer and the picture stays paused, with the questions back
+/// and focus on the one asked (as Back does on the other TVs); Resume or
+/// Play/Pause plays on.
 struct TVSceneAnswer: View {
     let model: SceneQuestionsModel
     let shown: SceneQuestionsModel.Shown

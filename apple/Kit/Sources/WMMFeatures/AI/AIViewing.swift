@@ -276,6 +276,8 @@ public final class SceneQuestionsModel {
 
     /// The answer's sheet or panel, while it is open.
     public private(set) var shown: Shown?
+    /// The question asked last: focus goes back to it when its answer closes.
+    public private(set) var lastQuestion: SceneQuestion?
 
     @ObservationIgnored private let repository: any AIRepository
     @ObservationIgnored private let store: AIStore?
@@ -304,6 +306,7 @@ public final class SceneQuestionsModel {
         } else {
             ask.text = nil
         }
+        lastQuestion = ask.question
         if let answer = answers[ask] {
             shown = .answered(ask, answer)
             return

@@ -114,7 +114,7 @@ private struct PlayerContent: View {
                     TVSceneAnswer(model: questions, shown: shown, title: title, subtitle: subtitle, ask: ask, resume: resume)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 } else {
-                    TVSceneQuestionRow(title: title, subtitle: subtitle, ask: ask, hide: { model.hideQuestions() })
+                    TVSceneQuestionRow(title: title, subtitle: subtitle, first: questions.lastQuestion ?? .who, ask: ask, hide: { model.hideQuestions() })
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
@@ -176,7 +176,7 @@ private struct PlayerContent: View {
         }
         // What reaches the app once the system's controls have closed what is theirs.
         .onExitCommand {
-            if panelPreview != nil { panelPreview = nil } else { model.back() }
+            if panelPreview != nil { panelPreview = nil } else { model.back(questions: questions) }
         }
         .onPlayPauseCommand { model.playPause() }
     }
