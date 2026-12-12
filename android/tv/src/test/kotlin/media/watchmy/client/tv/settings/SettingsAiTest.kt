@@ -97,6 +97,8 @@ class SettingsAiTest {
         repeat(4) { press(Key.DirectionDown) }
         assertTrue(exists("On for you, on this server’s key. The same on every device you sign in on."))
         assertTrue(exists(AI_TV_ADD_KEY_TITLE))
+        // Places that exist: the phone app's page and the web's.
+        assertTrue(exists("Open Settings › AI in the phone app, or Settings › You › AI on the web.", substring = true))
     }
 
     @Test fun `a person who needs a key is told what one turns on`() {

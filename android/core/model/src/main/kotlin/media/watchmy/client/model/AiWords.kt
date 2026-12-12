@@ -250,7 +250,7 @@ const val AI_SWITCHES_NOTE = "A switch saves at once and applies on every device
 
 /** A TV's note: where a key is added. */
 const val AI_TV_ADD_KEY_TITLE = "Add, replace or remove a key on the web or your phone"
-const val AI_TV_ADD_KEY_BODY = "Open Settings › You › AI there. A key is long, and is never typed or shown on a TV."
+const val AI_TV_ADD_KEY_BODY = "Open Settings › AI in the phone app, or Settings › You › AI on the web. A key is long, and is never typed or shown on a TV."
 
 /** Remove your key: the dialog's words. */
 data class AiRemoveWords(val title: String, val lede: String, val deleted: String, val changes: String, val stays: String, val untouched: String)
@@ -588,7 +588,7 @@ fun scenePersonName(p: ScenePerson): String = p.character?.takeIf { it.isNotBlan
 fun sceneLimit(f: AiFailure, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): Triple<String, String, String> = Triple(
     f.untilMs?.let { "Answers are paused until ${aiDayWords(it, zone)}" } ?: "Answers are paused for now",
     "You have used your share of this server’s key for ${aiMonthWords(nowMs, zone)}. Nothing was sent for this question.",
-    "With a key of your own there is no share to run out. Add one in Settings › You › AI, on the web or your phone.",
+    "With a key of your own there is no share to run out. Add one in Settings › AI in the phone app, or Settings › You › AI on the web.",
 )
 
 const val SCENE_FAILED_TITLE = "Couldn’t get an answer"

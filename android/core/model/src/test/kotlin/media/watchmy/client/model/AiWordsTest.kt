@@ -77,4 +77,12 @@ class AiWordsTest {
         assertEquals(tonightNote(stale, now, zone), tonightNoteTv(stale, now, zone))
         assertEquals("not turned on", tonightNote(Tonight(TonightState.Offer), now, zone))
     }
+
+    @Test
+    fun `where a key is added names places that exist`() {
+        val (_, _, todo) = sceneLimit(AiFailure("limit"), nowMs = 0, zone = ZoneOffset.UTC)
+        val places = "Settings › AI in the phone app, or Settings › You › AI on the web"
+        assertTrue(todo, places in todo)
+        assertTrue(AI_TV_ADD_KEY_BODY, places in AI_TV_ADD_KEY_BODY)
+    }
 }
