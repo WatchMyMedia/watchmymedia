@@ -6,10 +6,13 @@ public struct APIError: Error, LocalizedError, Equatable, Sendable {
     /// The HTTP status; nil when the request never got an answer.
     public let status: Int?
     public let message: String
+    /// The refusal's problem type (`https://watchmy.media/problems/…`), when the server named one.
+    public let problemType: String?
 
-    public init(status: Int?, message: String) {
+    public init(status: Int?, message: String, problemType: String? = nil) {
         self.status = status
         self.message = message
+        self.problemType = problemType
     }
 
     public var errorDescription: String? { message }

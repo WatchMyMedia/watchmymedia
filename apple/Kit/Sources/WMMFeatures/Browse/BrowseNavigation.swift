@@ -168,6 +168,34 @@ final class ScreenChanges {
     }
 }
 
+/// Two signals as one; nil when neither is there.
+@MainActor
+func signals(_ a: AsyncStream<Void>?, _ b: AsyncStream<Void>?) -> AsyncStream<Void>? {
+    guard let a else { return b }
+    guard let b else { return a }
+    return AsyncStream { continuation in
+        let tasks = [
+            Task { for await _ in a { continuation.yield() } },
+            Task { for await _ in b { continuation.yield() } },
+        ]
+        continuation.onTermination = { _ in tasks.forEach { $0.cancel() } }
+    }
+}
+
+/// tonight.changed as a signal: new picks, or Tonight turned on or off.
+@MainActor
+func tonightChanges(_ ai: (any AIRepository)?) -> AsyncStream<Void>? {
+    guard let ai, ai.available else { return nil }
+    let changes = ai.changes()
+    return AsyncStream { continuation in
+        let task = Task {
+            for await change in changes where change == .tonight { continuation.yield() }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+    }
+}
+
 /// Cancels its task when it goes, with the model that holds it.
 final class TaskBox: @unchecked Sendable {
     var task: Task<Void, Never>?

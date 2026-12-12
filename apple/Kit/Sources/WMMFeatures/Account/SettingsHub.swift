@@ -9,7 +9,7 @@ import WMMModel
 
 /// Where a row of the Settings root goes.
 public enum SettingsDestination: String, Hashable, Sendable, CaseIterable {
-    case playback, languages, notifications, homeRows, account, requests, downloads, server, inbox, about
+    case playback, languages, notifications, homeRows, ai, account, requests, downloads, server, inbox, about
 }
 
 /// One row of the root: the page's name and how it stands.
@@ -88,6 +88,8 @@ public struct SettingsHubFacts: Hashable, Sendable {
     public var passkeysShown: Bool
     /// Server shows Server settings: an admin, once the server has said where they stand (``SettingsModel/serverSettingsRow``).
     public var serverSettingsShown: Bool
+    /// What the person has of the AI features (``AIStore/status``): AI shows while they are on for the server.
+    public var ai: AIStatus
 
     public init(user: User?, server: Server?, device: String, appVersion: String,
                 quality: StreamQuality = .auto, autoplayNext: Bool = true,
@@ -98,7 +100,8 @@ public struct SettingsHubFacts: Hashable, Sendable {
                 signedInDevices: Int? = nil, requests: RequestOptions = .none, requestsWaiting: Int? = nil,
                 downloadsEnabled: Bool = false, downloadCount: Int = 0, downloadBytes: Int64 = 0,
                 remindersAvailable: Bool = false, reminderCount: Int = 0, notificationsOff: Bool = false,
-                dismissedSteps: Set<SettingsNextStep.Kind> = [], passkeysShown: Bool = false, serverSettingsShown: Bool = false) {
+                dismissedSteps: Set<SettingsNextStep.Kind> = [], passkeysShown: Bool = false, serverSettingsShown: Bool = false,
+                ai: AIStatus = .off) {
         self.user = user
         self.server = server
         self.device = device
@@ -126,7 +129,11 @@ public struct SettingsHubFacts: Hashable, Sendable {
         self.dismissedSteps = dismissedSteps
         self.passkeysShown = passkeysShown
         self.serverSettingsShown = serverSettingsShown
+        self.ai = ai
     }
+
+    /// AI's row shows: the features are on for the server (API level 44), whatever the person has of them.
+    var aiShown: Bool { features.ai && ai.state != .off }
 
     var features: ServerFeatures { ServerFeatures(apiLevel: server?.apiLevel) }
     var playableQuality: StreamQuality { quality.playable(apiLevel: server?.apiLevel) }
@@ -182,6 +189,9 @@ public func settingsHub(_ f: SettingsHubFacts, locale: Locale = .current) -> [Se
     if f.rowsAvailable {
         you.append(SettingsHubRow(destination: .homeRows, title: SettingsWords.homeRows, value: f.homeRowsShown.map { "\(formatCount($0)) shown" }))
     }
+    if f.aiShown {
+        you.append(SettingsHubRow(destination: .ai, title: AISettingsWords.title, value: AISettingsWords.rowValue(f.ai.state)))
+    }
     you.append(SettingsHubRow(destination: .account, title: SettingsWords.accountAndDevices, value: f.devicesValue))
     if f.requests.hasYourRequests {
         you.append(SettingsHubRow(destination: .requests, title: SettingsWords.yourRequests, value: f.requestsValue))
@@ -231,6 +241,9 @@ public func tvSettingsGroups(_ f: SettingsHubFacts, locale: Locale = .current) -
         let line = f.homeRowsShown.map { shown in "\(formatCount(shown)) shown · \(formatCount(f.homeRowsHidden ?? 0)) hidden" }
         rows.append(SettingsHubRow(destination: .homeRows, title: SettingsWords.homeRows, value: line,
                                    about: "Which rows Home shows, and in what order. Yours, on every device."))
+    }
+    if f.aiShown {
+        rows.append(SettingsHubRow(destination: .ai, title: AISettingsWords.title, value: AISettingsWords.tvRowValue(f.ai.state), about: AISettingsWords.tvAbout))
     }
     rows.append(SettingsHubRow(destination: .account, title: SettingsWords.accountAndDevices,
                                value: f.signedInDevices.map { "\(plural($0, "device")) signed in" },
@@ -346,7 +359,7 @@ extension SettingsModel {
                          requests: RequestOptions = .none, requestsWaiting: Int? = nil,
                          downloadsEnabled: Bool = false, downloadCount: Int = 0, downloadBytes: Int64 = 0,
                          remindersAvailable: Bool = false, reminderCount: Int = 0, notificationsOff: Bool = false,
-                         dismissedSteps: Set<SettingsNextStep.Kind> = []) -> SettingsHubFacts {
+                         dismissedSteps: Set<SettingsNextStep.Kind> = [], ai: AIStatus = .off) -> SettingsHubFacts {
         SettingsHubFacts(
             user: user, server: server, device: facts.family, appVersion: facts.appVersion,
             quality: quality, autoplayNext: autoplayNext, audioLanguages: audio.languages, subtitleChoice: subtitleChoice,
@@ -356,7 +369,7 @@ extension SettingsModel {
             signedInDevices: accountDeviceCount, requests: requests, requestsWaiting: requestsWaiting,
             downloadsEnabled: downloadsEnabled, downloadCount: downloadCount, downloadBytes: downloadBytes,
             remindersAvailable: remindersAvailable, reminderCount: reminderCount, notificationsOff: notificationsOff,
-            dismissedSteps: dismissedSteps, passkeysShown: passkeysRow != nil, serverSettingsShown: serverSettingsRow != nil
+            dismissedSteps: dismissedSteps, passkeysShown: passkeysRow != nil, serverSettingsShown: serverSettingsRow != nil, ai: ai
         )
     }
 

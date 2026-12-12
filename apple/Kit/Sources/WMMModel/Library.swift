@@ -89,6 +89,9 @@ public struct BrowseItem: Hashable, Sendable, Identifiable {
     public var sortTitle: String?
     /// The server the card is on when it isn't the one in use (one card
     /// across servers): it opens in place from there, and its id is that server's.
+    /// A Tonight pick: why it was picked for the person, at most 14 words,
+    /// made by AI (API level 44). A wide card's words are the reason. Nil elsewhere.
+    public var reason: String?
     public var server: String?
     /// The first of the review scores the server's admin chose that the
     /// title has, shown in ``rating``'s place where one score shows (iPad

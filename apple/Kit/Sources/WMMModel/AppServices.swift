@@ -33,6 +33,8 @@ public final class AppServices {
     public let follows: any FollowsRepository
     /// The person's watchlists; ``UnavailableWatchlists`` below ``watchlistsAPILevel``.
     public let watchlists: any WatchlistsRepository
+    /// The AI features; ``UnavailableAI`` below API level 44 and for another server's services.
+    public let ai: any AIRepository
     /// The server these services talk to when it isn't the one in use: a
     /// title opened in place from another server, or a copy played from
     /// there. Nil for the server in use.
@@ -43,7 +45,7 @@ public final class AppServices {
     /// The app's services, from those for another server, which ask them for every other.
     @ObservationIgnored public private(set) weak var root: AppServices?
 
-    public init(servers: any ServerRepository, auth: any AuthRepository, library: any LibraryRepository, requests: any RequestsRepository, preferences: any PreferencesRepository, playback: any PlaybackControllerFactory, images: any ImageLoader, client: ClientInfo, liveTV: (any LiveTVRepository)? = nil, livePlayback: (any LivePlaybackControllerFactory)? = nil, downloads: any DownloadRepository = UnavailableDownloads(), casting: any CastGateway = UnavailableCastGateway(), rows: (any RowsRepository)? = nil, follows: (any FollowsRepository)? = nil, watchlists: (any WatchlistsRepository)? = nil, scope: String? = nil) {
+    public init(servers: any ServerRepository, auth: any AuthRepository, library: any LibraryRepository, requests: any RequestsRepository, preferences: any PreferencesRepository, playback: any PlaybackControllerFactory, images: any ImageLoader, client: ClientInfo, liveTV: (any LiveTVRepository)? = nil, livePlayback: (any LivePlaybackControllerFactory)? = nil, downloads: any DownloadRepository = UnavailableDownloads(), casting: any CastGateway = UnavailableCastGateway(), rows: (any RowsRepository)? = nil, follows: (any FollowsRepository)? = nil, watchlists: (any WatchlistsRepository)? = nil, ai: (any AIRepository)? = nil, scope: String? = nil) {
         self.servers = servers
         self.auth = auth
         self.library = library
@@ -59,6 +61,7 @@ public final class AppServices {
         self.rows = rows ?? UnavailableRows()
         self.follows = follows ?? UnavailableFollows()
         self.watchlists = watchlists ?? UnavailableWatchlists()
+        self.ai = ai ?? UnavailableAI()
         self.scope = scope
     }
 

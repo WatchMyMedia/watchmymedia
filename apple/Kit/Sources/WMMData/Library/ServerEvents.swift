@@ -106,6 +106,9 @@ enum EventTopic: Hashable, Sendable {
     case rows
     /// The shows the person follows (follows.changed, API level 29).
     case follows
+    /// The person's AI features, a show's recap and Tonight (ai.changed,
+    /// recap.changed, tonight.changed, API level 44).
+    case ai
 }
 
 /// A change this device made, whose echo from the server is not news:
@@ -141,6 +144,7 @@ final class ServerEvents {
         case signal(AsyncStream<Void>.Continuation)
         case library(AsyncStream<LibraryChange>.Continuation)
         case live(AsyncStream<LiveTVChange>.Continuation)
+        case ai(AsyncStream<AIChange>.Continuation)
     }
 
     /// The events some listener handles; the rest (progress, activity, Plex)
@@ -150,6 +154,7 @@ final class ServerEvents {
         "ratings.changed", "requests.changed", "problems.changed",
         "live.favourites.changed", "live.reminders.changed", "live.recordings.changed",
         "rows.changed", "lists.changed", "follows.changed",
+        "ai.changed", "recap.changed", "tonight.changed",
     ]
 
     /// How long a change made here waits for its echo.
@@ -239,6 +244,14 @@ final class ServerEvents {
         }
     }
 
+    /// A new listener to the person's AI, told what changed.
+    func aiChanges() -> AsyncStream<AIChange> {
+        AsyncStream { continuation in
+            let id = add(.ai, .ai(continuation))
+            continuation.onTermination = { [weak self] _ in Task { @MainActor in self?.remove(id) } }
+        }
+    }
+
     /// How many listen now.
     var listenerCount: Int { listeners.count }
 
@@ -258,6 +271,18 @@ final class ServerEvents {
             case .signal(let c): c.yield()
             case .library(let c): c.yield(.unknown)
             case .live(let c): c.yield(.all)
+            case .ai(let c): c.yield(.all)
+            }
+        }
+    }
+
+    /// Tells the AI's listeners what changed.
+    func notify(_ change: AIChange) {
+        for listener in listeners.values where listener.topic == .ai {
+            switch listener.delivery {
+            case .signal(let c): c.yield()
+            case .ai(let c): c.yield(change)
+            case .library, .live: break
             }
         }
     }
@@ -268,7 +293,7 @@ final class ServerEvents {
             switch listener.delivery {
             case .signal(let c): c.yield()
             case .library(let c): c.yield(change)
-            case .live: break
+            case .live, .ai: break
             }
         }
     }
@@ -279,7 +304,7 @@ final class ServerEvents {
             switch listener.delivery {
             case .signal(let c): c.yield()
             case .live(let c): c.yield(change)
-            case .library: break
+            case .library, .ai: break
             }
         }
     }
@@ -396,7 +421,7 @@ final class ServerEvents {
             guard !pinged else { break }
             pinged = true
             if connectedBefore {
-                for topic in [EventTopic.library, .requests, .liveTV, .rows, .follows] { received[topic, default: 0] += 1 }
+                for topic in [EventTopic.library, .requests, .liveTV, .rows, .follows, .ai] { received[topic, default: 0] += 1 }
                 // A restart is usually an upgrade: its level first, so what
                 // listeners load next uses what the server now offers.
                 Task { [weak self] in
@@ -451,6 +476,16 @@ final class ServerEvents {
         case "follows.changed":
             received[.follows, default: 0] += 1
             notify(.follows)
+        case "ai.changed":
+            received[.ai, default: 0] += 1
+            notify(AIChange.status)
+        case "recap.changed":
+            received[.ai, default: 0] += 1
+            guard let changed = Self.decode(Components.Schemas.RecapChanged.self, event.data) else { return notify(AIChange.all) }
+            notify(AIChange.recap(showID: Int(changed.showId)))
+        case "tonight.changed":
+            received[.ai, default: 0] += 1
+            notify(AIChange.tonight)
         default:
             break
         }

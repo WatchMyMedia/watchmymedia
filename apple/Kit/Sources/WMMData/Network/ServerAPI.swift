@@ -196,9 +196,10 @@ public struct ServerAPI: Sendable {
 
     /// The error for a refused request: the problem+json `detail` as a sentence, or a plain one.
     static func error(status: Int, body: Data?) -> APIError {
-        let detail = body.flatMap { try? JSONDecoder().decode(Problem.self, from: $0) }?.detail
-        if let detail, !detail.trimmingCharacters(in: .whitespaces).isEmpty {
-            return APIError(status: status, message: sentence(detail))
+        let problem = body.flatMap { try? JSONDecoder().decode(Problem.self, from: $0) }
+        let type = problem?.type.flatMap { $0.isEmpty || $0 == "about:blank" ? nil : $0 }
+        if let detail = problem?.detail, !detail.trimmingCharacters(in: .whitespaces).isEmpty {
+            return APIError(status: status, message: sentence(detail), problemType: type)
         }
         let message = switch status {
         case 401: "Sign in required."
@@ -208,7 +209,7 @@ public struct ServerAPI: Sendable {
         case 500...: "The server had a problem (\(status)). Try again."
         default: "The server refused the request (\(status))."
         }
-        return APIError(status: status, message: message)
+        return APIError(status: status, message: message, problemType: type)
     }
 
     /// "invalid name or password" → "Invalid name or password."
@@ -221,6 +222,7 @@ public struct ServerAPI: Sendable {
 
     private struct Problem: Decodable {
         var detail: String?
+        var type: String?
     }
 }
 

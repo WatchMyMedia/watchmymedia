@@ -238,7 +238,7 @@ extension RowPanel {
         case .continue:
             guard let item = row.continueItems.first(where: { $0.cardKey == key }) ?? row.continueItems.first else { return nil }
             return RowPanel(row: row, continuing: item)
-        case .live:
+        case .live, .offer:
             return nil
         }
     }
@@ -254,7 +254,7 @@ extension RowPanel {
         case .poster, .wide: keys = row.items.map(\.cardID)
         case .episode: keys = row.episodes.map(\.cardKey)
         case .continue: keys = row.continueItems.map(\.cardKey)
-        case .live: return []
+        case .live, .offer: return []
         }
         let index = keys.firstIndex { $0 == key } ?? 0
         return [index - 1, index + 1].filter { keys.indices.contains($0) }.compactMap { panel(for: row, card: keys[$0], today: today) }
@@ -291,6 +291,7 @@ extension ScreenRow {
         case .episode: first = episodes.first?.cardKey
         case .continue: first = continueItems.first?.cardKey
         case .live: return false
+        case .offer: return true
         }
         return key == nil || key == first
     }
@@ -302,6 +303,7 @@ extension ScreenRow {
         case .episode: episodes.count > 1
         case .continue: continueItems.count > 1
         case .live: true
+        case .offer: false
         }
     }
 }

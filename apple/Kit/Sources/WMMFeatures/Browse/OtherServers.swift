@@ -283,7 +283,7 @@ extension HomeModel {
             return (row.episodes.first { $0.cardKey == key } ?? row.episodes.first).flatMap(whereLine)
         case .poster, .wide:
             return (row.items.first { $0.cardID == key } ?? row.items.first).flatMap(whereLine)
-        case .live:
+        case .live, .offer:
             return nil
         }
     }

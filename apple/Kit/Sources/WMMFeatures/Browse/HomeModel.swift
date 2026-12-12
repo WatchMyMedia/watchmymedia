@@ -20,12 +20,20 @@ public final class HomeModel {
     public private(set) var removal: ContinueRemoval?
     /// Shown instead of navigating: an unmatched folder has nowhere to go.
     public var notice: Notice?
+    /// Tonight's offer was answered here: it goes at once, before Home comes again.
+    public private(set) var tonightAnswered = false
+    /// Turn on Tonight (true) or Not now (false), while the server answers.
+    public private(set) var tonightAnswering: Bool?
+    /// Why the answer to Tonight's offer didn't go through.
+    public private(set) var tonightError: String?
 
     @ObservationIgnored private let library: any LibraryRepository
     @ObservationIgnored private let auth: any AuthRepository
     @ObservationIgnored private let navigator: Navigator
     @ObservationIgnored private let rows: (any RowsRepository)?
     @ObservationIgnored private let servers: (any ServerRepository)?
+    /// Tonight's offer, and tonight.changed: Home comes again with the picks.
+    @ObservationIgnored private let ai: (any AIRepository)?
     @ObservationIgnored private let changes: ScreenChanges
     @ObservationIgnored private let loads = LoadController<HomeData>()
     @ObservationIgnored private let oneCard: OneCardContext?
@@ -56,7 +64,7 @@ public final class HomeModel {
     /// With `oneCard`, Home's rows built the same way on every server are filled from all of them.
     /// With `undoesRemoval` (phones and tablets), Remove from Continue watching offers Undo.
     public init(library: any LibraryRepository, auth: any AuthRepository, navigator: Navigator, rows: (any RowsRepository)? = nil,
-                servers: (any ServerRepository)? = nil, oneCard: OneCardContext? = nil, undoesRemoval: Bool = false,
+                servers: (any ServerRepository)? = nil, ai: (any AIRepository)? = nil, oneCard: OneCardContext? = nil, undoesRemoval: Bool = false,
                 now: @escaping @MainActor () -> Date = { Date() },
                 clock: @escaping @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now },
                 sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
@@ -69,6 +77,7 @@ public final class HomeModel {
         self.navigator = navigator
         self.rows = rows
         self.servers = servers
+        self.ai = ai
         changes = ScreenChanges(now: now)
     }
 
@@ -105,7 +114,7 @@ public final class HomeModel {
     /// panel shows a card's lead score.
     public func run() async {
         await changes.run(
-            subscribe: { merge(library.libraryChanges(), unknown: rows?.changes()) },
+            subscribe: { merge(library.libraryChanges(), unknown: signals(rows?.changes(), tonightChanges(ai))) },
             hasContent: state.value != nil,
             load: { quiet in await load(quiet: quiet) },
             apply: { changes in
@@ -115,6 +124,27 @@ public final class HomeModel {
             }
         )
     }
+
+    /// Answers Tonight's offer: Turn on Tonight places its row, whose first
+    /// picks follow; Not now takes the offer away for good. Home comes again
+    /// either way, on the server's tonight.changed.
+    public func answerTonight(_ on: Bool) async {
+        guard let ai, tonightAnswering == nil else { return }
+        tonightAnswering = on
+        tonightError = nil
+        defer { tonightAnswering = nil }
+        do {
+            _ = try await ai.setTonight(on)
+            tonightAnswered = true
+            await load(quiet: true)
+            changes.loaded()
+        } catch {
+            tonightError = AIWords.tonightAnswerFailed
+        }
+    }
+
+    /// The offer row shows: the server offers it and it wasn't answered here.
+    public func showsTonightOffer(_ row: ScreenRow) -> Bool { row.isTonightOffer && !tonightAnswered }
 
     /// Home is arranged (``rowsAPILevel``): Edit Home is offered.
     public var canEditRows: Bool { state.value?.isArranged == true }

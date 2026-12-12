@@ -63,7 +63,7 @@ extension TVFocusWords {
         case .continue:
             guard let item = row.continueItems.first(where: { $0.cardKey == key }) ?? row.continueItems.first else { return nil }
             return TVFocusWords(continuing: item, now: now, clock: clock)
-        case .live:
+        case .live, .offer:
             return nil
         }
     }

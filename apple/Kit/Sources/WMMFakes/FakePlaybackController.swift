@@ -484,12 +484,15 @@ extension AppServices {
     /// `rowFormats` puts it at API level 41: each row of titles as posters or
     /// wide cards, and Home's titles led by what the row holds. `ratings` (or
     /// `-fakesRatings`) gives some titles review scores (``FakeRatings``).
-    public static func fake(signedIn: Bool = true, chosen: Bool = true, client: ClientInfo = .fakePhone, admin: Bool = true, seerr: Bool = false, seerrLinked: Bool = true, liveTV: Bool = false, liveGuide: FakeLiveGuide? = nil, downloads: Bool = false, apiLevel: Int? = nil, recordings: Bool = false, liveAutomatic: Bool = false, rows: Bool = false, follows: Bool = false, related: Bool = false, watchlists: Bool = false, several: Bool = false, redesign: Bool = false, dialogue: Bool = false, nextUp: Bool = false, rowFormats: Bool = false, ratings: Bool = false) -> AppServices {
+    public static func fake(signedIn: Bool = true, chosen: Bool = true, client: ClientInfo = .fakePhone, admin: Bool = true, seerr: Bool = false, seerrLinked: Bool = true, liveTV: Bool = false, liveGuide: FakeLiveGuide? = nil, downloads: Bool = false, apiLevel: Int? = nil, recordings: Bool = false, liveAutomatic: Bool = false, rows: Bool = false, follows: Bool = false, related: Bool = false, watchlists: Bool = false, several: Bool = false, redesign: Bool = false, dialogue: Bool = false, nextUp: Bool = false, rowFormats: Bool = false, ratings: Bool = false, ai aiSetup: FakeAIRepository.Setup? = nil) -> AppServices {
         let liveTV = liveTV || liveGuide != nil || liveAutomatic
-        let level = rowFormats ? ServerFeatures.Level.rowFormats : nextUp ? ServerFeatures.Level.nextUp : dialogue ? ServerFeatures.Level.dialogueAndSubtitles : redesign ? ServerFeatures.Level.redesign : watchlists ? ServerFeatures.Level.watchlists : related ? ServerFeatures.Level.related : follows ? ServerFeatures.Level.follows : rows ? ServerFeatures.Level.rows : nil
+        // `-fakesAI <state>` (read here, as `-fakesLargeLibrary` is) puts the server at API level 44.
+        let aiArguments = ProcessInfo.processInfo.arguments
+        let ai = aiSetup != nil || aiArguments.contains("-fakesAI")
+        let level = ai ? ServerFeatures.Level.ai : rowFormats ? ServerFeatures.Level.rowFormats : nextUp ? ServerFeatures.Level.nextUp : dialogue ? ServerFeatures.Level.dialogueAndSubtitles : redesign ? ServerFeatures.Level.redesign : watchlists ? ServerFeatures.Level.watchlists : related ? ServerFeatures.Level.related : follows ? ServerFeatures.Level.follows : rows ? ServerFeatures.Level.rows : nil
         let servers = FakeServerRepository(signedIn: signedIn, chosen: chosen, admin: admin, liveTV: liveTV, liveGuide: liveGuide != nil,
                                            liveExtras: liveGuide?.extras ?? false,
-                                           apiLevel: rowFormats ? ServerFeatures.Level.rowFormats : nextUp ? ServerFeatures.Level.nextUp : dialogue ? ServerFeatures.Level.dialogueAndSubtitles : redesign ? ServerFeatures.Level.redesign : apiLevel ?? level, several: several)
+                                           apiLevel: ai ? ServerFeatures.Level.ai : rowFormats ? ServerFeatures.Level.rowFormats : nextUp ? ServerFeatures.Level.nextUp : dialogue ? ServerFeatures.Level.dialogueAndSubtitles : redesign ? ServerFeatures.Level.redesign : apiLevel ?? level, several: several)
         let library = FakeLibraryRepository()
         library.servers = servers
         // Read here rather than passed, so both apps' fakes take it with no change to their factories.
@@ -503,6 +506,8 @@ extension AppServices {
         let watchlistsRepository = FakeWatchlistsRepository(servers: servers)
         library.watchlists = watchlistsRepository
         rowsRepository.watchlists = watchlistsRepository
+        let aiRepository = FakeAIRepository.from(aiArguments, servers: servers) ?? aiSetup.map { FakeAIRepository(servers: servers, setup: $0) }
+        rowsRepository.ai = aiRepository
         let preferences = FakePreferencesRepository()
         let downloadRepository: any DownloadRepository = downloads ? FakeDownloadRepository(servers: servers) : UnavailableDownloads()
         let liveRepository = liveTV ? FakeLiveTVRepository(servers: servers, guide: liveGuide) : nil
@@ -523,7 +528,8 @@ extension AppServices {
             downloads: downloadRepository,
             rows: rowsRepository,
             follows: followsRepository,
-            watchlists: watchlistsRepository
+            watchlists: watchlistsRepository,
+            ai: aiRepository
         )
         // `-fakesSaveFails` and `-fakesPasswordFails`, read here as `-fakesLargeLibrary` is.
         services.applyFakeRefusals(ProcessInfo.processInfo.arguments)

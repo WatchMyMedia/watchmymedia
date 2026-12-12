@@ -164,7 +164,8 @@ public func keptOutReason(_ destination: SettingsDestination, server: Server?, r
     case .downloads:
         if !features.offline { return tooOld(.downloads) }
         return downloadsEnabled ? nil : .downloadsOff
-    case .playback, .account, .server, .inbox, .about:
+    case .playback, .account, .server, .inbox, .about, .ai:
+        // AI's page says itself when the features are off, for the server or the person.
         return nil
     case .notifications:
         // `-settingsPage notifications` and an iPad's kept selection can still open it.

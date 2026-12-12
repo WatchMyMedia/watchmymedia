@@ -41,6 +41,9 @@ public enum RowStyle: String, Hashable, Sendable {
     case `continue`
     /// No items: the app draws its Live TV row in this place.
     case live
+    /// No items: the person's offer to turn Tonight on (``ScreenRow/tonight``,
+    /// API level 44), drawn where the apps offer it.
+    case offer
 }
 
 /// Where a row's See all goes.
@@ -87,8 +90,12 @@ public struct ScreenRow: Hashable, Sendable, Identifiable {
     /// ``ServerFeatures/rowFormats``. Before that the category led
     /// ("Recently added · Movies"). It decides ``category``.
     public var typeFirst: Bool
+    /// The person's Tonight row (API level 44): its picks are ``items``,
+    /// each with its reason, and this says when they were made; or, in
+    /// style ``RowStyle/offer``, the offer to turn it on.
+    public var tonight: TonightInfo?
 
-    public init(id: String, style: RowStyle, title: String, subtitle: String? = nil, items: [BrowseItem] = [], episodes: [EpisodeCard] = [], continueItems: [ContinueItem] = [], seeAll: RowLink? = nil, source: RowSource? = nil, listID: Int? = nil, typeFirst: Bool = false) {
+    public init(id: String, style: RowStyle, title: String, subtitle: String? = nil, items: [BrowseItem] = [], episodes: [EpisodeCard] = [], continueItems: [ContinueItem] = [], seeAll: RowLink? = nil, source: RowSource? = nil, listID: Int? = nil, typeFirst: Bool = false, tonight: TonightInfo? = nil) {
         self.id = id
         self.style = style
         self.title = title
@@ -100,6 +107,7 @@ public struct ScreenRow: Hashable, Sendable, Identifiable {
         self.source = source
         self.listID = listID
         self.typeFirst = typeFirst
+        self.tonight = tonight
     }
 
     /// A row made from a list.
@@ -112,8 +120,12 @@ public struct ScreenRow: Hashable, Sendable, Identifiable {
         case .episode: episodes.isEmpty
         case .continue: continueItems.isEmpty
         case .live: false
+        case .offer: tonight?.state != .offer
         }
     }
+
+    /// Tonight's picks or its offer.
+    public var isTonight: Bool { tonight != nil }
 
     /// The heading as the apps draw it: a built-in row's title split at its
     /// last " · " ("Movies" in bold, "Recently added" beside it, or from older
