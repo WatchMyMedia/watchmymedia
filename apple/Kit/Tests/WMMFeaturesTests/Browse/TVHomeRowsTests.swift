@@ -51,6 +51,14 @@ import WMMModel
         #expect(empty.isEmpty && empty.opening == nil, "no rows: Home says it has nothing yet")
     }
 
+    @Test func tonightsOfferIsNotDrawnButItsPicksAre() {
+        // Apple TV turns Tonight on in Settings: the offer to, a row of two buttons elsewhere, isn't drawn.
+        let offer = ScreenRow(id: "tonight", style: .offer, title: "Tonight", tonight: TonightInfo(state: .offer))
+        #expect(TVHomeRows(Self.rows() + [offer], liveTV: false).rows.map(\.id) == ["continue", "recentlyAddedShows", "recentlyAddedMovies"])
+        let picks = ScreenRow(id: "tonight", style: .wide, title: "Tonight", items: [Self.film], tonight: TonightInfo(state: .on))
+        #expect(TVHomeRows([picks] + Self.rows(), liveTV: false).rows.map(\.id) == ["tonight", "continue", "recentlyAddedShows", "recentlyAddedMovies"])
+    }
+
     @Test func theSliceUnderARowIsTheNextRows() {
         let home = TVHomeRows(Self.rows(), liveTV: false)
         #expect(home.slice(under: .row("continue"))?.id == "recentlyAddedShows")

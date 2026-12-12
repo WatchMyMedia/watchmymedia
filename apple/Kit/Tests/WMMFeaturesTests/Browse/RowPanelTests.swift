@@ -54,6 +54,18 @@ import WMMModel
         #expect(released.screenName == "Recently released · Movies")
     }
 
+    /// Tonight's picks say who picked them and why each was, in place of the overview.
+    @Test func aTonightPickSaysWhyItWasPicked() throws {
+        var pick = home.recentlyAddedMovies[0]
+        pick.reason = "Short and light after a long week."
+        let row = ScreenRow(id: "tonight", style: .wide, title: "Tonight", items: [pick], tonight: TonightInfo(state: .on))
+        let panel = try #require(RowPanel.panel(for: row, card: nil, today: testToday))
+        #expect(panel.kicker == AIWords.tonightEyebrow)
+        #expect(panel.overview == "Short and light after a long week.")
+        let words = try #require(TVFocusWords.words(for: row, card: nil))
+        #expect(words.overview == "Short and light after a long week.")
+    }
+
     /// The lead review score takes the star's place after the tags, and
     /// VoiceOver hears it worded by the server; a card without one keeps the star.
     @Test func aCardsLeadScoreTakesTheStarsPlace() throws {

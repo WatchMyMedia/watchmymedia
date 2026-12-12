@@ -115,7 +115,10 @@ extension RowPanel {
     public init(row: ScreenRow, item: BrowseItem, position: Int, today: Date = .now) {
         let category = row.category
         let kicker: String
-        if row.isList {
+        if row.isTonight {
+            // Tonight's picks: who picked them, and the reason in place of the overview.
+            kicker = AIWords.tonightEyebrow
+        } else if row.isList {
             kicker = "#\(position + 1) on the list"
         } else if row.isRecentlyReleased, let released = formatDate(item.releaseDate) {
             kicker = "Released \(released)"
@@ -160,7 +163,8 @@ extension RowPanel {
         self.init(
             kicker: kicker, title: item.title, facts: facts,
             tags: item.kind == .unmatched ? [] : [item.quality, item.hdr ? "HDR" : nil].compactMap { $0 },
-            score: Score(item.rating, reviews: [item.leadRating].compactMap { $0 }), lead: item.leadRating, overview: item.overview,
+            score: Score(item.rating, reviews: [item.leadRating].compactMap { $0 }), lead: item.leadRating,
+            overview: row.isTonight ? (item.reason ?? item.overview) : item.overview,
             picturePath: item.backdropPath, seed: item.title, opens: opens, buttons: buttons
         )
         server = item.server

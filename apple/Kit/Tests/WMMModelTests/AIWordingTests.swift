@@ -101,4 +101,18 @@ import WMMModel
         #expect(offer.title == "Get picks for tonight, with a reason for each")
         #expect(offer.body == "Once a day, on a day you open Home. It sends up to 150 titles you could watch and the last 30 you finished to Anthropic, on Robin’s key. Never your name.")
     }
+
+    @Test func appleTVsTonightLineSaysWhatThePicksCameFrom() {
+        let on = TonightInfo(state: .on, day: "2026-12-11", evening: true, pickedAt: at("2026-12-11T09:00:00Z"))
+        #expect(AIWords.tvTonightNote(on, now: at("2026-12-11T18:00:00Z"), calendar: utc) == "for Friday evening · from what you could watch and what you finished")
+        // Yesterday's picks say why, as everywhere else.
+        let stale = TonightInfo(state: .stale, day: "2026-12-11", failure: AIFailure(reason: .provider))
+        #expect(AIWords.tvTonightNote(stale, now: saturday, calendar: utc) == AIWords.tonightNote(stale, now: saturday, calendar: utc))
+    }
+
+    @Test func appleTVsRecapResumeNamesTheEpisode() {
+        #expect(AIWords.recapResume(resumes: true, season: 3, episode: 7) == "Resume S3 E7")
+        #expect(AIWords.recapResume(resumes: false, season: 3, episode: 7) == "Play S3 E7")
+        #expect(AIWords.pausedAt(1_420_000) == "Paused at 23:40")
+    }
 }

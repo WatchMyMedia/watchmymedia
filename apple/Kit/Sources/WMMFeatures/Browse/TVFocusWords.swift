@@ -97,7 +97,8 @@ extension TVFocusWords {
             kicker: panel.kicker, title: item.title, lead: lead, facts: facts,
             rating: item.kind == .unmatched ? nil : item.contentRating,
             after: item.kind == .unmatched ? [] : Array(item.genres.prefix(1)),
-            overview: item.overview
+            // Tonight's picks say why each was picked, in the model's words.
+            overview: row.isTonight ? (item.reason ?? item.overview) : item.overview
         )
     }
 

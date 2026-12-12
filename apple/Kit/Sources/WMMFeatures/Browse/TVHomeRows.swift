@@ -108,8 +108,11 @@ public struct TVHomeRows: Hashable, Sendable {
     ///     taken away with focus in it leaves focus where tvOS chooses. A
     ///     row that empties while focus is elsewhere (its last title played
     ///     to the end) isn't drawn.
+    ///
+    /// Tonight's offer isn't drawn: on Apple TV Tonight is turned on in
+    /// Settings, and its row shows once it has picks.
     public init(_ rows: [ScreenRow], liveTV: Bool, keeping: String? = nil) {
-        self.rows = rows.filter { (!$0.isEmpty || $0.id == keeping) && (liveTV || $0.style != .live) }
+        self.rows = rows.filter { (!$0.isEmpty || $0.id == keeping) && (liveTV || $0.style != .live) && $0.style != .offer }
     }
 
     /// Home's rows: the person's arranged rows, or a server's fixed rows

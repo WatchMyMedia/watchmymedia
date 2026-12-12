@@ -354,6 +354,32 @@ import WMMModel
         #expect(model.showsTonightOffer(offer), "the offer stays")
     }
 
+    @Test func tonightsCardsSayWhyAndItsLineSaysWhenThePicksAreFor() throws {
+        var pick = BrowseItem(kind: .movie, id: 500, libraryID: 1, title: "Tin Sky")
+        pick.reason = "Short and light after a long week."
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let friday = ISO8601DateFormatter().date(from: "2026-12-11T18:00:00Z")!
+        let row = ScreenRow(id: "tonight", style: .wide, title: "Tonight", subtitle: "the server's line", items: [pick],
+                            tonight: TonightInfo(state: .on, day: "2026-12-11", evening: true, pickedAt: friday))
+        #expect(row.wideCardLine(pick) == "Short and light after a long week.")
+        #expect(row.headingLine(now: friday, calendar: utc) == "for Friday evening · picked today")
+        let plain = ScreenRow(id: "recentlyAddedMovies", style: .wide, title: "Movies · Recently added", subtitle: "12 new", items: [pick])
+        #expect(plain.wideCardLine(pick) != pick.reason)
+        #expect(plain.headingLine(now: friday, calendar: utc) == "12 new")
+    }
+
+    @Test func theOfferIsLeftOutOnceAnswered() async throws {
+        let services = AppServices.fake(rows: true, ai: .own)
+        let fake = try #require(services.ai as? FakeAIRepository)
+        fake.tonightState = .offer
+        let model = HomeModel(library: services.library, auth: services.auth, navigator: Navigator(), rows: services.rows, ai: services.ai)
+        await model.retry()
+        let home = try #require(model.state.value)
+        #expect(home.drawnRows(liveTV: true).contains { $0.isTonightOffer })
+        #expect(!home.drawnRows(liveTV: true, offers: false).contains { $0.isTonightOffer })
+    }
+
     @Test func withoutAINoRowIsAdded() async throws {
         let services = AppServices.fake(rows: true)
         let model = HomeModel(library: services.library, auth: services.auth, navigator: Navigator(), rows: services.rows, ai: services.ai)

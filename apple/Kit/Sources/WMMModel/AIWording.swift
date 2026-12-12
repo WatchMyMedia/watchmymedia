@@ -329,6 +329,12 @@ extension AIWords {
     }
 
     public static let recapButton = "Recap"
+    /// Apple TV's button that puts the recap away.
+    public static let close = "Close"
+    /// Apple TV's Resume under the recap: "Resume S3 E7", "Play S3 E7".
+    public static func recapResume(resumes: Bool, season: Int, episode: Int) -> String {
+        "\(resumes ? "Resume" : "Play") S\(season) E\(episode)"
+    }
     public static let closeRecap = "Close the recap"
 }
 
@@ -353,6 +359,8 @@ extension AIWords {
     public static let typeQuestionLabel = "Type a question"
     /// Apple TV's fourth choice, dictated.
     public static let askSomethingElse = "Ask something else"
+    /// Apple TV's line under the questions.
+    public static let tvQuestionsHint = "Swipe up while watching to show these. Swipe down to hide them."
 
     /// While it waits: a model that reads no pictures isn't sent the frame.
     public static func asking(positionMs: Int, pictures: Bool) -> String {
@@ -511,4 +519,12 @@ extension AIWords {
 
     /// Apple TV's eyebrow over the focused pick.
     public static let tonightEyebrow = "Tonight · picked for you by AI"
+
+    /// Apple TV's line beside the row's name: "for Friday evening · from what
+    /// you could watch and what you finished"; with yesterday's picks, why.
+    public static func tvTonightNote(_ t: TonightInfo, now: Date, calendar: Calendar = .current) -> String {
+        guard t.state == .on || t.state == .off else { return tonightNote(t, now: now, calendar: calendar) }
+        let forWhen = t.day.flatMap { localDay($0, calendar: calendar) }.map { "for \(weekday($0, calendar: calendar))\(t.evening ? " evening" : "")" }
+        return [forWhen, "from what you could watch and what you finished"].compactMap { $0 }.joined(separator: " · ")
+    }
 }
