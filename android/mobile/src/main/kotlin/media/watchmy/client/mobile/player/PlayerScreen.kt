@@ -506,7 +506,8 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                     else SceneSheet(scene, sceneActions, Modifier.fillMaxSize())
                 }
                 val upNext = latest(state.upNext)
-                val cardShown = state.upNext != null && !controls.visible && picker == null && !showEpisodes && state.error == null
+                // A question's answer has the picture paused under it: the card and Skip wait until it closes.
+                val cardShown = state.upNext != null && !controls.visible && picker == null && !showEpisodes && !sceneOpen && state.error == null
                 androidx.compose.animation.AnimatedVisibility(cardShown, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 20.dp), enter = fadeIn(), exit = fadeOut()) {
                     MiniProgress(readProgress)
                 }
@@ -530,7 +531,7 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                 val skipBottom by animateDpAsState(if (controls.visible) { if (portrait) 64.dp else 112.dp } else 24.dp, label = "skipBottom")
                 androidx.compose.animation.AnimatedVisibility(
                     // It makes way for a seek thumbnail (PlayerScrub).
-                    state.skip != null && picker == null && !showEpisodes && !cardShown && state.error == null && !(scrubbing && state.trickplay != null),
+                    state.skip != null && picker == null && !showEpisodes && !sceneOpen && !cardShown && state.error == null && !(scrubbing && state.trickplay != null),
                     Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = skipBottom),
                     enter = fadeIn(),
                     exit = fadeOut(),

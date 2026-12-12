@@ -49,8 +49,8 @@ class PlayerSceneTest {
         fakeLatencyMs = latency
     }
 
-    /** Harbor Lights at 10:00, playing, with the controls up. */
-    private fun play(services: FakeAppServices) {
+    /** Harbor Lights at [atMs] (10:00 unless said), playing, with the controls up. */
+    private fun play(services: FakeAppServices, atMs: Long = 600_000) {
         services.ai.modelMs = 0
         val counted = object : AppServices by services {
             override val playback = object : PlaybackControllerFactory by services.playback {
@@ -67,7 +67,7 @@ class PlayerSceneTest {
         compose.waitUntil(5_000) { player != null }
         compose.runOnIdle {
             player!!.play()
-            player!!.seekTo(600_000)
+            player!!.seekTo(atMs)
         }
         compose.waitForIdle()
     }
@@ -85,6 +85,18 @@ class PlayerSceneTest {
         compose.waitForIdle()
         assertFalse(exists("The harbourmaster told Maren", substring = true))
         assertEquals(PlayerStatus.Playing, player!!.state.value.status)
+    }
+
+    @Test fun `Skip Intro waits under an answer and comes back with Resume`() {
+        // The fakes' intro runs from 1:00 to 1:45.
+        play(FakeAppServices(ai = AiState.Own), atMs = 70_000)
+        assertTrue(exists("Skip Intro"))
+        compose.onNode(hasText("What just happened?") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { exists("The harbourmaster told Maren", substring = true) }
+        assertFalse(exists("Skip Intro"))
+        compose.onNode(hasText("Resume at", substring = true) and hasClickAction()).performClick()
+        compose.waitForIdle()
+        assertTrue(exists("Skip Intro"))
     }
 
     @Test fun `a failure is drawn in the answer with Try again`() {
