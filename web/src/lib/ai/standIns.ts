@@ -140,6 +140,7 @@ export const estimate = (over: Partial<FindMatchesEstimate> = {}): FindMatchesEs
   files: 38,
   groups: 9,
   sends: 'file and folder names, file dates and lengths, and TMDB’s candidates and episode lists',
+  notSent: 'who watched what',
   tokensLow: 60_000,
   tokensHigh: 90_000,
   costLowUsd: 0.4,
@@ -271,6 +272,7 @@ export function playLog(state: 'explained' | 'lines', over: Partial<PlayLog> = {
     playId: 501,
     total: 212,
     sends: 'this play’s record, the file’s format, what the TV said it can play and the 212 log lines',
+    notSent: 'addresses, folder paths or the person’s name',
     waits: [
       { positionMs: 1_390_000, waitedMs: 9_100, afterSeekMs: 1_390_000 },
       { positionMs: 1_452_000, waitedMs: 6_400, afterSeekMs: 1_390_000 },

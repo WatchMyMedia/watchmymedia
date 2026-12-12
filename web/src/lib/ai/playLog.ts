@@ -44,13 +44,15 @@ export function waitsWords(all: readonly Wait[]): string {
 }
 
 /** The bar that offers Explain this play: its question and what it sends. */
-export function explainOffer(log: Pick<PlayLog, 'sends' | 'waits'>, status: Pick<AIStatus, 'key'> | undefined, viewer: string | undefined): { title: string; body: string } {
+export function explainOffer(log: Pick<PlayLog, 'sends' | 'notSent' | 'waits'>, status: Pick<AIStatus, 'key'> | undefined, viewer: string | undefined): { title: string; body: string } {
   const p = providerWords(status?.key?.providerName)
   const name = viewer ? `${viewer}’s name` : 'the person’s name'
   const sends = splitSends(log.sends)
+  // What is never sent comes in notSent; a server from before it put that sentence after sends.
+  const never = log.notSent ? `It never sends ${log.notSent}.` : sends.more ?? `Addresses, tokens, folder paths and ${name} are taken out first.`
   return {
     title: stalls(log.waits).length ? 'Why did it stall?' : 'Why did it play like this?',
-    body: `Explain this play sends ${sends.what} to ${p}. ${sends.more ?? `Addresses, tokens, folder paths and ${name} are taken out first.`}`,
+    body: `Explain this play sends ${sends.what} to ${p}. ${never}`,
   }
 }
 

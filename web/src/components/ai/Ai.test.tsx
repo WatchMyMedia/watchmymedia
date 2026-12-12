@@ -163,7 +163,7 @@ describe('A play’s log lines', () => {
     const { words } = await page('lines', adminAI())
     expect(words).toContain('Why did it stall?')
     expect(words).toContain('Explain this play sends this play’s record')
-    expect(words).toContain('Casey’s name are taken out first.')
+    expect(words).toContain('to Anthropic. It never sends addresses, folder paths or the person’s name.')
   })
 
   it('without the feature: the lines alone', async () => {

@@ -4,7 +4,7 @@
 // question is made by AI.
 
 import type { AIFailure, AskAnswer, AskFilter } from '../../api/ai'
-import { causeClause, providerWords } from './words'
+import { failureCause, providerWords } from './words'
 
 /** Words before the box offers Ask: a question, not a title's first word. */
 export const ASK_MIN_WORDS = 3
@@ -109,8 +109,11 @@ export function noneWords(a: Pick<AskAnswer, 'parts' | 'widen' | 'filter'>): { t
 
 /** Couldn't turn the question into a search: why, and what the titles below are. */
 export function unclearWords(failure: AIFailure | undefined): { title: string; body: string } {
-  const why = failure ? causeClause(failure, 'ask') : 'It couldn’t tell what to look for'
-  return { title: 'Couldn’t turn that into a search', body: `${why}, so these are plain title matches for your words. Nothing else changed.` }
+  // The server's words for a failure can be more than one sentence ("… is busy. Try again in a moment."), so they come first, whole.
+  const body = failure
+    ? `${failureCause(failure, 'ask')} These are plain title matches for your words. Nothing else changed.`
+    : 'It couldn’t tell what to look for, so these are plain title matches for your words. Nothing else changed.'
+  return { title: 'Couldn’t turn that into a search', body }
 }
 
 /** The line under the chips. */

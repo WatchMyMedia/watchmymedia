@@ -66,8 +66,9 @@ export function isAIUnavailable(error: unknown): boolean {
 
 /**
  * What a call sends, as the server words it to follow "It sends": the
- * phrase, and any sentences the server put after it ("It never sends who
- * watched what."), so a page can finish its own sentence first.
+ * phrase alone, and from a server from before notSent, any sentences it put
+ * after the phrase ("It never sends who watched what."), so a page can
+ * finish its own sentence first.
  */
 export function splitSends(sends: string): { what: string; more?: string } {
   const text = sends.trim()
@@ -78,7 +79,8 @@ export function splitSends(sends: string): { what: string; more?: string } {
 
 /** The provider by name, for "Anthropic didn’t answer". */
 export function providerWords(name: string | undefined): string {
-  return name || 'The AI service'
+  // Pages put it inside a sentence; one that starts with it capitalises it.
+  return name || 'the AI service'
 }
 
 /** The provider's name for a key, from its code when the server sends no name. */
@@ -183,7 +185,10 @@ export function capital(s: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : s
 }
 
-/** The server's words as a sentence: a capital first and a full stop last. */
+/**
+ * The server's words as a sentence: a capital first and a full stop last.
+ * A failure's detail comes that way; a server from before that didn't always.
+ */
 export function asSentence(s: string): string {
   const t = capital(s.trim())
   return /[.!?]$/.test(t) ? t : `${t}.`
@@ -214,11 +219,6 @@ export function failureCause(f: AIFailure, where: FailureWhere): string {
     default:
       return f.detail ? sentenceOf(f.detail) : 'It didn’t work.'
   }
-}
-
-/** The cause without its full stop, to go on with ", so …". */
-export function causeClause(f: AIFailure, where: FailureWhere): string {
-  return failureCause(f, where).replace(/[.]$/, '')
 }
 
 function sentenceOf(text: string) {

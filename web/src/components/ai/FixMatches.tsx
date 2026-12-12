@@ -147,7 +147,7 @@ export function UnmatchedAI({ libraryId, library, type, unmatched, list }: { lib
     // What Apply did shows alone once nothing is left to decide.
   } else if (match?.available && unmatched > 0) {
     if (estimate.data?.files === 0) {
-      bar = <p className="max-w-[76ch] text-[13.5px] text-neutral-400">{nothingToFind(unmatched)}</p>
+      bar = <p className="max-w-[76ch] text-[13.5px] text-neutral-400">{nothingToFind(unmatched, estimate.data.held)}</p>
     } else if (estimate.data) {
       const w = beforeBar(estimate.data)
       bar = (
