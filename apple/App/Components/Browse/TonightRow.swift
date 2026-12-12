@@ -84,8 +84,9 @@ struct TonightMadeBy: View {
 
 /// Worth asking for, under Tonight's picks on iPhone and iPad: titles the
 /// library lacks, found on TMDB, each with its reason and Request, or where
-/// its request stands. Two panels side by side where the width allows, so
-/// the iPad's row screen keeps room for the panel above.
+/// its request stands. On the iPad's paged Home they are a screen of their
+/// own after Tonight's; two panels side by side where the width allows, so
+/// a short screen (an iPhone Duo held wide) still holds them.
 struct TonightWorthAsking: View {
     let asks: [TonightAsk]
     let actions: TonightAskActions

@@ -1072,8 +1072,10 @@ says whose key is used and which of them are on.
   one chosen; the key stays as it is.
 - **Tonight** on iPhone and iPad lists the titles worth asking for under
   its picks, as the server found them on TMDB, each with its reason and
-  Request or where its request stands (`HomeModel.worthAsking(_:)`).
-  Apple TV, like the other TVs, draws the picks alone.
+  Request or where its request stands (`HomeModel.worthAsking(_:)`). On
+  the iPad's paged Home they are a screen of their own after Tonight's,
+  since a row's screen has no room left under its panel. Apple TV, like
+  the other TVs, draws the picks alone.
 - **Apple TV's player** takes Up, the clickpad's top or a swipe up on the
   touch surface, while nothing of the system's is up, to show the questions
   at the top. AVKit uses Down, Left, Right and Select, and has no use for Up
