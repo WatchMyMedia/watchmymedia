@@ -60,11 +60,24 @@ struct TVSceneQuestionRow: View {
                 .ignoresSafeArea()
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .defaultFocus($focus, .who)
+        // The player under them was just disabled, and focus left with nowhere set to go:
+        // asked for until it lands (tvOS 27.2 simulator, where `defaultFocus` alone left it nowhere).
+        .task { await focusOn(.who) }
         .onMoveCommand { if $0 == .down { hide() } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(AIWords.sceneRowLabel)
         .accessibilityIdentifier("scene-questions")
+    }
+}
+
+extension TVSceneQuestionRow {
+    /// Moves focus to `question`, asking again until it lands, unless it already went to another.
+    private func focusOn(_ question: SceneQuestion) async {
+        for _ in 0..<20 {
+            if focus != nil { return }
+            focus = question
+            try? await Task.sleep(for: .milliseconds(150))
+        }
     }
 }
 
@@ -115,7 +128,14 @@ struct TVSceneAnswer: View {
             }
             panel
         }
-        .defaultFocus($focus, .resume)
+        // The question that had focus went with the row: Resume is asked for until focus lands.
+        .task {
+            for _ in 0..<20 {
+                if focus != nil { return }
+                focus = .resume
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("scene-answer")
     }

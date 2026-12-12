@@ -81,6 +81,8 @@ private struct SettingsView: View {
     @Environment(AIStore.self) private var aiStore
     /// The group whose page is shown.
     @State private var chosen: SettingsDestination = .playback
+    /// A group asked for at launch that isn't listed yet (AI, until the server says it is on).
+    @State private var launchGroup: SettingsDestination?
     /// Each group's row that last had focus.
     @State private var remembered: [SettingsDestination: String] = [:]
     /// Where focus was last in Settings, for when it comes back from the top
@@ -123,6 +125,13 @@ private struct SettingsView: View {
         .task(id: follows.available) { if follows.available { await follows.refresh() } }
         // Read again when another device changes a key or a switch.
         .task(id: aiStore.status) { if aiStore.showsSettings { await ai.load() } }
+        .onChange(of: sections) { _, listed in
+            if let group = launchGroup, listed.contains(group) {
+                launchGroup = nil
+                chosen = group
+                focus = .group(group)
+            }
+        }
         .fullScreenCover(item: $task, onDismiss: { if services.rows.available { Task { await homeRows.load() } } }) { taskView($0) }
         .question($question)
         // A registered server's page takes the screen, like a task; it is in
@@ -956,9 +965,13 @@ private struct SettingsView: View {
         flow.appliedSettingsLaunch = true
         let arguments = ProcessInfo.processInfo.arguments
         if let i = arguments.firstIndex(of: "-settingsGroup"), arguments.indices.contains(i + 1),
-           let section = SettingsDestination(rawValue: arguments[i + 1]), sections.contains(section) {
-            chosen = section
-            focus = .group(section)
+           let section = SettingsDestination(rawValue: arguments[i + 1]) {
+            if sections.contains(section) {
+                chosen = section
+                focus = .group(section)
+            } else {
+                launchGroup = section
+            }
         }
         if arguments.contains("-subtitlesSettings") && model.supportsSubtitlePreferences { task = .languages }
         if arguments.contains("-homeRowsSettings") && services.rows.available { task = .homeRows }
