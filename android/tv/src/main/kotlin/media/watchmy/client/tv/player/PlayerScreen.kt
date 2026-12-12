@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -484,6 +485,9 @@ private fun PlayerContent(
             }
             return event.type == KeyEventType.KeyDown || event.type == KeyEventType.KeyUp
         }
+        // A question being typed takes a keyboard's letters and spaces: Space, K, J and L are the player's
+        // shortcuts otherwise, and Space closed the keyboard and played on.
+        if (typing && event.utf16CodePoint >= 32) return false
         val key = playerKey(native.keyCode)
         if (event.type == KeyEventType.KeyUp) {
             if (!consumedKeys.remove(native.keyCode)) return false

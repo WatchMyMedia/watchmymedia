@@ -33,6 +33,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+import java.util.concurrent.TimeUnit
 
 /**
  * Questions about the scene on the TV's player, on the fakes at a 1080p TV's
@@ -183,6 +185,24 @@ class PlayerSceneTest {
         back()
         assertTrue(!shows("About this moment. The picture stays paused until you ask."))
         assertEquals("Who is in this scene?", focused())
+    }
+
+    @Test fun `a keyboard's letters and spaces type the question, not the player's shortcuts`() {
+        play()
+        // The fake starts playing by itself a moment after it loads: let that pass before the keyboard pauses it.
+        compose.waitUntil(5_000) {
+            ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
+            status() == PlayerStatus.Playing && player!!.state.value.online != null
+        }
+        press(Key.DirectionUp)
+        repeat(3) { press(Key.DirectionRight) }
+        press(Key.DirectionCenter)
+        assertEquals(PlayerStatus.Paused, status())
+        // Space, K, J and L play, pause and seek with nothing open.
+        for (k in listOf(Key.K, Key.Spacebar, Key.J, Key.L)) press(k)
+        assertTrue("the keyboard is still open", shows("About this moment. The picture stays paused until you ask."))
+        assertEquals(PlayerStatus.Paused, status())
+        assertTrue("the field has what was typed", shows("k jl"))
     }
 
     @Test fun `without AI the player is as it was`() {
