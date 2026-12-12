@@ -267,7 +267,8 @@ func onAtAddress(address string, userID int64) string {
 // A question while watching sends a frame only to a model that reads
 // pictures, so a person's AI page says what goes on the key in use for
 // them: no frame on a model that reads none, and the frame on one that
-// does.
+// does. Either way the line lists everything else that is sent, earlier
+// episodes' summaries included.
 func TestSceneSendsFollowTheKey(t *testing.T) {
 	t.Parallel()
 	e := newAIServer(t, nil)
@@ -289,7 +290,7 @@ func TestSceneSendsFollowTheKey(t *testing.T) {
 	}
 
 	my, sends := mine()
-	if want := "the subtitles up to that moment, the cast and your question"; my.Key == nil || my.Key.Pictures || sends["scene"] != want || sends["ask"] != aiMySends[ai.Ask][0] {
+	if want := "the subtitles up to that moment, the cast, earlier episodes' summaries and your question"; my.Key == nil || my.Key.Pictures || sends["scene"] != want || sends["ask"] != aiMySends[ai.Ask][0] {
 		t.Errorf("on a model that reads no pictures (%+v): scene sends %q, ask %q", my.Key, sends["scene"], sends["ask"])
 	}
 
@@ -297,7 +298,8 @@ func TestSceneSendsFollowTheKey(t *testing.T) {
 	if r := e.do(t, member, "saveMyAIKey", `{`+ownKeyBody+`,"model":"gpt-6.2-sol"}`, nil); r.StatusCode != http.StatusOK {
 		t.Fatalf("saveMyAIKey -> %d %s", r.StatusCode, r.Body)
 	}
-	if my, sends = mine(); my.State != ai.StateOwn || my.Key == nil || !my.Key.Pictures || sends["scene"] != aiMySends[ai.Scene][0] {
+	my, sends = mine()
+	if want := "one frame of the picture, the subtitles up to that moment, the cast, earlier episodes' summaries and your question"; my.State != ai.StateOwn || my.Key == nil || !my.Key.Pictures || sends["scene"] != want {
 		t.Errorf("on their own key (%+v): scene sends %q", my.Key, sends["scene"])
 	}
 }

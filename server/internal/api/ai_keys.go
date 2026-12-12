@@ -314,9 +314,14 @@ func cents(v *float64) *float64 {
 var aiMySends = map[ai.Feature][2]string{
 	ai.Ask:     {"your question, and this server's genres and ratings", "titles or what you watched"},
 	ai.Recap:   {"that show's episode summaries up to your place", "anything about you"},
-	ai.Scene:   {"one frame of the picture, the subtitles up to that moment, the cast and your question", ""},
+	ai.Scene:   {"one frame of the picture, " + sceneSendsText, ""},
 	ai.Tonight: {fmt.Sprintf("about %d titles you could watch and the last %d you finished", tonightShortlist, tonightFinished), "your name"},
 }
+
+// sceneSendsText is what a question while watching sends besides the
+// frame: all of it, since the line is a promise about what leaves the
+// server.
+const sceneSendsText = "the subtitles up to that moment, the cast, earlier episodes' summaries and your question"
 
 // mySends is what a feature sends for the person, on the key in use for
 // them: a question while watching takes a frame of the picture only to a
@@ -324,7 +329,7 @@ var aiMySends = map[ai.Feature][2]string{
 // Without a key in use it is what the feature sends where it can.
 func mySends(f ai.Feature, key *ai.StatusKey) [2]string {
 	if f == ai.Scene && key != nil && !key.Pictures {
-		return [2]string{"the subtitles up to that moment, the cast and your question", aiMySends[f][1]}
+		return [2]string{sceneSendsText, aiMySends[f][1]}
 	}
 	return aiMySends[f]
 }
