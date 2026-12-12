@@ -124,7 +124,7 @@ struct TVAskAnswer: View {
                 .padding(.horizontal, TVLayout.gutter)
             }
         case .unclear:
-            let words = AIWords.unclearWords(answer.failure)
+            let words = AIWords.unclearWords(answer.failure, matches: answer.items.count)
             notice(words.title, words.body, id: "ask-unclear")
             if !answer.items.isEmpty {
                 ShelfRow(title: AIWords.titlesWithTheseWords, detail: formatCount(answer.items.count), items: answer.items.map(AskCard.init)) { card in
@@ -143,9 +143,7 @@ struct TVAskAnswer: View {
                 .foregroundStyle(Palette.gold)
                 .padding(.trailing, 8)
             ForEach(answer.parts) { part in
-                Button { Task { await model.remove(part.part) } } label: {
-                    Text(part.label.isEmpty ? part.value : "\(Text(part.label).foregroundStyle(Palette.muted)) \(part.value)")
-                }
+                Button { Task { await model.remove(part.part) } } label: { chipText(part) }
                 .buttonStyle(TVChipStyle(selected: false, height: 56, fontSize: TVText.caption1.rawValue))
                 .disabled(!part.removable || model.refiltering)
                 .accessibilityLabel(part.removable ? AIWords.removeChip(part) : [part.label, part.value].filter { !$0.isEmpty }.joined(separator: " "))
@@ -158,6 +156,14 @@ struct TVAskAnswer: View {
         .focusSection()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("What your question was read as")
+    }
+
+    /// The part's label, dimmer than its value in the chip's own colour, so
+    /// it reads on the focused chip's white too. Both are `Text`: a label
+    /// joined into a `String` drew the `Text`'s description instead.
+    private func chipText(_ part: AskPart) -> Text {
+        if part.label.isEmpty { return Text(part.value) }
+        return Text("\(Text(part.label).foregroundStyle(.secondary)) \(part.value)")
     }
 
     private var madeBy: some View {
