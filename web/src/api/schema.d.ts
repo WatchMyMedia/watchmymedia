@@ -81,6 +81,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which AI features the signed-in person has
+         * @description For apps' entry points: each feature, whether the person has it and why not, and the key in use for them (never the key itself). Off on a server where an admin hasn't turned AI features on, which is the default. getMe carries the same as user.ai while AI is on. From API level 44.
+         */
+        get: operations["getAI"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the library a question in plain words
+         * @description Sends the question, with the library's genres and content ratings, to a model on the key the person's calls use, and answers with what it was read as and the titles that fit, from what the person can see. Search offers it once a few words are typed; nothing is sent until the person presses it. A call that fails is outcome unclear with the failure and plain title matches, not an error. 403 ai-unavailable while the person has no Ask the library. From API level 44.
+         */
+        post: operations["askLibrary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ask/filter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a filter an answer was read as, with a part taken off or changed
+         * @description Calls no model and sends nothing: the titles that fit the filter, across the libraries the person can see, as askLibrary answers. 422 for a filter that names a genre, rating or person the library doesn't have. From API level 44.
+         */
+        post: operations["filterLibrary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/cast-token": {
         parameters: {
             query?: never;
@@ -636,6 +696,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/files/{id}/match/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say a matched file's match is right (admin)
+         * @description Keeps the match and stops the checks listing the file, until it is matched again. 404 for no such file; 409 for one that isn't matched. From API level 44.
+         */
+        post: operations["acceptFileMatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/files/{id}/offline": {
         parameters: {
             query?: never;
@@ -710,6 +790,26 @@ export interface paths {
          */
         put: operations["reportProgress"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/files/{id}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask about what is on screen at a moment of a file
+         * @description Takes one frame of the file at the position and sends it, with the subtitles up to then, the cast and the summaries of the episodes before, to a model on the key the person's calls use, and waits for the answer, a few seconds; the player pauses meanwhile. The frame is sent and not kept. A call that fails, or runs into the limit, is outcome failed with the failure, not an error. With a model that reads no pictures the answer is made from the text alone, and madeFrom says so. 403 ai-unavailable while the person has no questions while watching; 404 for a file they can't see. From API level 44.
+         */
+        post: operations["askAboutScene"];
         delete?: never;
         options?: never;
         head?: never;
@@ -931,6 +1031,46 @@ export interface paths {
          * @description The same filters as the history list, every matching row up to 100,000.
          */
         get: operations["exportHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/history/plays/{id}/explain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Explain a play from its log lines (admin)
+         * @description Sends the play's record, the file's format, what the device said it can play and the play's log lines to a model, on the acting admin's own key if they have one, else the server's; addresses become at home or away, tokens and query strings are dropped, paths are cut to file names and the person's name is left out. The answer is kept with the play, so it is made once: asking again returns the one kept. A call that fails is a failure in the reply, not an error. 403 ai-unavailable while the acting admin has no Why a play stuttered; 404 for no such play; 409 for a play with no log lines. From API level 44.
+         */
+        post: operations["explainPlay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/history/plays/{id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A play's own log lines (admin)
+         * @description The lines the server wrote while serving the play and the end of its converter's output, kept as long as Activity keeps the play, with the explanation when one was made. Uses no AI. 404 for no such play. A play from before the server kept lines has none. From API level 44.
+         */
+        get: operations["getPlayLog"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1620,6 +1760,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/libraries/{id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a match for a file or a folder is judged on (admin)
+         * @description For the files asked for: each one's name, dates, length and what the server read from its name; what the files beside them are matched to; the server's own suggestions with where each came from; and TMDB's candidates. Give fileId or folder. Uses no AI: it is what Find matches sends, and what a person matching by hand wants to see. From API level 44.
+         */
+        get: operations["getMatchEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/libraries/{id}/files": {
         parameters: {
             query?: never;
@@ -1631,6 +1791,50 @@ export interface paths {
         get: operations["listLibraryFiles"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{id}/find-matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A library's Find matches run and its proposals (admin)
+         * @description The newest run: its progress while it runs, and its proposals with the server's checks of each. Works with AI off, when it shows what an earlier run left. From API level 44.
+         */
+        get: operations["getFindMatches"];
+        put?: never;
+        /**
+         * Start a Find matches run (admin)
+         * @description Works through the files group by group in the background, on the acting admin's own key if they have one, else the server's, and proposes a match for each with its reason. Nothing in the library changes while it runs or when it ends. One run a library at a time: 409 while one runs. Starting a new run discards the open proposals of the one before. 403 ai-unavailable while the acting admin has no Fix matches. Sends match.run.changed to admins as it moves on. From API level 44.
+         */
+        post: operations["startFindMatches"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{id}/find-matches/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a Find matches run would send and about what it would cost (admin)
+         * @description Sends nothing. 403 ai-unavailable while the acting admin has no Fix matches. From API level 44.
+         */
+        post: operations["estimateFindMatches"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1792,6 +1996,50 @@ export interface paths {
          * @description Queues metadata matching for pending files; with rematch=true, unmatched and failed files are retried too. Progress is reported on the events stream.
          */
         post: operations["matchLibrary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{id}/match-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every change to what a library's files are matched to (admin)
+         * @description Whoever made it: a person by hand, a person applying an AI proposal, or the server after a scan or by a remembered rule. Newest first. Uses no AI. From API level 44.
+         */
+        get: operations["listMatchChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{id}/match-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Matched files that fail the server's own checks (admin)
+         * @description The server compares each matched file that no person matched or accepted with what it is matched to: the episode title in its name, its date against the air date, its length against TMDB's running time. Those that fail one are listed with the reason. Uses no AI. From API level 44.
+         */
+        get: operations["listMatchChecks"];
+        put?: never;
+        /**
+         * Run the server's checks over a library's matched files again (admin)
+         * @description They also run after a scan that changed something. Replies at once with running true; library.changed follows when the list has changed. From API level 44.
+         */
+        post: operations["runMatchChecks"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2439,6 +2687,274 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/match-changes/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo one match change (admin)
+         * @description Puts the files, and the watched marks that moved with them, back as they were, through the matcher's own paths; the undo is a change of its own in the record. 409, with the reason in its words and nothing changed, when something since stands in the way, such as an episode given a newer file; 404 for no such change. From API level 44.
+         */
+        post: operations["undoMatchChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/match-proposals/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply one proposal (admin)
+         * @description The server checks the proposal again against the files as they are now, then matches them through the matcher's own paths, as a match change that can be undone. A proposal that needs a look is applied only with anyway. 409 for one already applied or dismissed, for one that needs a look without anyway, and for one whose files changed since it was made. From API level 44.
+         */
+        post: operations["applyMatchProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/match-proposals/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss one proposal (admin)
+         * @description Its files stay as they are, on the Unmatched page. 409 for one already applied. From API level 44.
+         */
+        post: operations["dismissMatchProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/match-runs/{id}/apply-ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply every proposal of a run that is ready (admin)
+         * @description Each as applyMatchProposal does; those that need a look and those the model couldn't tell are left. One that can't be applied any more is listed in failed and doesn't stop the rest. From API level 44.
+         */
+        post: operations["applyReadyMatchProposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/match-runs/{id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discard a run's open proposals (admin)
+         * @description Applied ones stay applied, and in the record. 409 while the run still runs: stop it first. From API level 44.
+         */
+        post: operations["discardMatchProposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/match-runs/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a Find matches run after the group in hand (admin)
+         * @description The group being worked on finishes, so what was paid for isn't lost; the proposals made so far stay. 409 for a run that isn't running. From API level 44.
+         */
+        post: operations["stopFindMatches"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/match-runs/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo every change a Find matches run made (admin)
+         * @description Each of the run's changes that can be undone is; the others come back in skipped with the reason. 404 for no such run. From API level 44.
+         */
+        post: operations["undoMatchRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in person's AI page
+         * @description What getAI says, with their own key as they may see it (never the key), their own switch for each feature with what it sends, and this month's use of their own key. From API level 44.
+         */
+        get: operations["getMyAI"];
+        /**
+         * Turn AI features on or off for yourself
+         * @description A switch applies at once on every device the person is signed in on, and sends ai.changed to them. Turning Tonight on is setTonight's work too; either does it. From API level 44.
+         */
+        put: operations["updateMyAI"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/ai/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save your own key, with the model to use
+         * @description Checks the key once more, then keeps it for this person's questions only, in place of the server's key, and replaces one they had. No reply carries it again. 422 when the provider refuses it or the model isn't one it can use; 403 ai-unavailable while the person may not add a key. Sends ai.changed to the person. From API level 44.
+         */
+        put: operations["saveMyAIKey"];
+        post?: never;
+        /**
+         * Remove your own key
+         * @description Deleted from the server at once. The person goes back to the server's key if an admin lets them use it; recaps already made, their Tonight picks and the month's totals stay. The key at the provider is not touched. 404 without a saved key. Sends ai.changed to the person. From API level 44.
+         */
+        delete: operations["removeMyAIKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/ai/key/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a key without saving it
+         * @description Asks the provider which models the key can use, which costs nothing, and saves nothing. A key the provider refuses is ok false with the problem, not an error. 403 ai-unavailable while the person may not add a key. From API level 44.
+         */
+        post: operations["checkMyAIKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/ai/key/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose another model for your saved key
+         * @description Keeps the key. 404 without a saved key; 422 for a model it can't use. From API level 44.
+         */
+        put: operations["setMyAIKeyModel"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/ai/key/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The models your saved key can use
+         * @description For Change model: asks the provider with the saved key. 404 without a saved key; 502 when the provider can't be asked. From API level 44.
+         */
+        get: operations["listMyAIKeyModels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/ai/key/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check your saved key again
+         * @description After the provider refused it: asks the provider again, and the key works again when it answers. The reply's ownKey says how it went. 404 without a saved key. From API level 44.
+         */
+        post: operations["recheckMyAIKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/follows": {
         parameters: {
             query?: never;
@@ -2558,6 +3074,30 @@ export interface paths {
         post?: never;
         /** Put a screen's rows back to the household's default for the signed-in person */
         delete: operations["resetRowLayout"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/tonight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in person's Tonight row: whether it is on, and its picks
+         * @description Makes nothing and sends nothing; getHome carries the same row among the others, and is what starts a day's picks. 403 ai-unavailable while the person can't have Tonight (their own switch being off is state off or offer, not a refusal). From API level 44.
+         */
+        get: operations["getTonight"];
+        /**
+         * Turn the signed-in person's Tonight row on or off
+         * @description The same switch as the person's tonight switch in updateMyAI, with the row's place on Home and the offer's answer. Turning it on sends, from then on and at most once a day, the last 30 titles the person finished and a shortlist of the library to a model, on the key the person's calls use. 403 ai-unavailable while the person can't have Tonight. From API level 44.
+         */
+        put: operations["setTonight"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3457,6 +3997,194 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * AI on this server (admin)
+         * @description The master switch, the server's key (never the key itself), each feature's switch with what it sends, every account's access, whether people may add their own keys, the monthly limit and this month's use of the server's key. While AI is off, features and people are as turning it on would start them, for the steps that turn it on. From API level 44.
+         */
+        get: operations["getServerAI"];
+        /**
+         * Change feature switches, own keys and the limit (admin)
+         * @description A switch saves at once. Turning own keys off stops people's keys being used and removes none. 409 while AI is off: turn it on first. Sends ai.changed to everyone. From API level 44.
+         */
+        put: operations["updateServerAI"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/ai/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save or replace the server's key (admin)
+         * @description Checks the key once more, then keeps it; no reply carries it again. Away from trusted networks requires HTTPS and password confirmation (403 confirm-password). 422 when it is refused or the model isn't one it can use; 409 while AI is off, where turnOnAI saves the key. Sends ai.changed to everyone. From API level 44.
+         */
+        put: operations["saveServerAIKey"];
+        post?: never;
+        /**
+         * Remove the server's key (admin)
+         * @description Deleted at once. People with their own keys carry on; everyone else loses the features. Away from trusted networks requires HTTPS and password confirmation (403 confirm-password). 404 without a server key. Sends ai.changed to everyone. From API level 44.
+         */
+        delete: operations["removeServerAIKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/ai/key/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a key for the server without saving it (admin)
+         * @description Asks the provider, or the address, which models the key can use, which costs nothing, and saves nothing. A key that is refused, or an address where nothing answers, is ok false with the problem, not an error. From API level 44.
+         */
+        post: operations["checkServerAIKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/ai/key/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose another model for the server's key (admin)
+         * @description Keeps the key. 404 without a server key; 422 for a model it can't use. Sends ai.changed to everyone, since what the model can do may differ. From API level 44.
+         */
+        put: operations["setServerAIKeyModel"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/ai/key/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The models the server's key can use (admin)
+         * @description For Change model: asks the provider with the saved key. 404 without a server key; 502 when the provider can't be asked. From API level 44.
+         */
+        get: operations["listServerAIKeyModels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/ai/key/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the server's saved key again (admin)
+         * @description After the provider refused it: asks the provider again, and the key works again when it answers. The reply's key says how it went. 404 without a server key. From API level 44.
+         */
+        post: operations["recheckServerAIKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/ai/off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn AI features off for this server (admin)
+         * @description Nothing more is sent from the server to any AI service, starting now, and the features leave every app. Nothing is deleted: the server's key and people's own stay stored and unused, and recaps and applied matches stay, so turning on again needs no setup. Sends ai.changed to everyone. From API level 44.
+         */
+        post: operations["turnOffAI"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/ai/on": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn AI features on for this server (admin)
+         * @description The last of the steps that turn AI on: the features, the server's key or none, who can use them and the limit, saved together or not at all. Nothing is sent to a provider by turning on but the check of the key. Away from trusted networks requires HTTPS and password confirmation (403 confirm-password). 422 when the provider refuses the key. Sends ai.changed to everyone. From API level 44.
+         */
+        post: operations["turnOnAI"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/ai/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The server key's use in a month (admin)
+         * @description By person and feature. People who use their own key aren't listed. From API level 44.
+         */
+        get: operations["getServerAIUse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/browse": {
         parameters: {
             query?: never;
@@ -4020,6 +4748,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shows/{id}/recap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A show's recap up to the person's place, and whether it is made
+         * @description Makes nothing and sends nothing. 403 ai-unavailable while the person has no Recap; 404 for a show they can't see. From API level 44.
+         */
+        get: operations["getShowRecap"];
+        put?: never;
+        /**
+         * Make a show's recap up to the person's place
+         * @description Returns the one kept for the show, episode and language when there is one; else sends the episode summaries up to the person's place to a model, on the key the person's calls use, and waits for the answer, a few seconds. A call that fails is state failed with the failure, not an error. A person who left the page gets recap.changed when it ends. 403 ai-unavailable while the person has no Recap; 404 for a show they can't see; 409 when they have finished no episode of it. From API level 44.
+         */
+        post: operations["makeShowRecap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shows/{id}/recap/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report a spoiler or a mistake in a show's recap
+         * @description Throws the kept recap for the person's place away, so the next ask makes it again, and tells admins as a reported problem does. 404 for a show they can't see or with no recap at their place. From API level 44.
+         */
+        post: operations["reportShowRecap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shows/{id}/related": {
         parameters: {
             query?: never;
@@ -4275,6 +5047,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tmdb/shows/{tmdbId}/episodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A TMDB show's seasons and episodes, specials included (admin)
+         * @description Every episode's title, air date and running time, for a show whether or not the library has it. 404 when TMDB has no such show; 502 when TMDB can't be asked. From API level 44.
+         */
+        get: operations["getTMDBShowEpisodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/trickplay": {
         parameters: {
             query?: never;
@@ -4336,6 +5128,30 @@ export interface paths {
          * @description recordHistory off keeps the user's plays out of history from now on; they still show in Now playing. seerrUserId is checked against Seerr's users.
          */
         patch: operations["updateUser"];
+        trace?: never;
+    };
+    "/api/users/{id}/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One person's AI access (admin)
+         * @description Their access, whether they use a key of their own (all an admin learns of it), and their share of the server's key. 404 for no such account. From API level 44.
+         */
+        get: operations["getUserAI"];
+        /**
+         * Set one person's AI access (admin)
+         * @description none, own or server. Their own key, when they have one, is never removed by this: on none it stops being used. 404 for no such account. Sends ai.changed to the person. From API level 44.
+         */
+        put: operations["setUserAI"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/users/{id}/limits": {
@@ -4512,7 +5328,362 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AIAccessBody: {
+            /** @enum {string} */
+            access: "none" | "own" | "server";
+            /** Format: int64 */
+            userId: number;
+        };
+        AIChanged: Record<string, never>;
+        AIFailure: {
+            /** @description Words for people about what went wrong. Never holds a key. */
+            detail?: string;
+            /** @description anthropic, openai, google or compatible. A plain string. */
+            provider?: string;
+            /**
+             * @description The provider as pages show it, for words such as "Anthropic didn't answer".
+             * @example Anthropic
+             */
+            providerName?: string;
+            /** @description limit (the server's key, or the person's share of it, is used up until until), key-refused (the provider refused the key in use), provider (the provider failed or didn't answer in time), declined (the provider declined to answer this). A plain string: show a general failure for one you don't know. */
+            reason: string;
+            /**
+             * Format: date-time
+             * @description limit: when the month turns and answers work again.
+             */
+            until?: string;
+            /**
+             * @description Whose key the call used: own or server.
+             * @enum {string}
+             */
+            whose?: "own" | "server";
+        };
+        AIFeatureStatus: {
+            /** @description The person has it: show its entry point. */
+            available: boolean;
+            /** @description match (Fix matches, admins), explain (Why a play stuttered, admins), ask (Ask the library), recap (Recap), scene (questions while watching) or tonight (Tonight). A plain string: skip one you don't know. */
+            feature: string;
+            /** @description Why it isn't available: off (AI is off for the server), feature-off (an admin turned this feature off), no-access (an admin gave this person no AI features), admin-only, turned-off (the person turned it off; Tonight starts so, and Home offers to turn it on), no-key, own-keys-off (their own key only, and own keys are turned off), key-refused, unsupported (the model in use can't do it). A plain string. */
+            reason?: string;
+            /**
+             * Format: date-time
+             * @description Set while the server's key or the person's share of it is used up: available stays true, and a question answers with failure limit until this time.
+             */
+            until?: string;
+        };
+        AIFeatureSwitch: {
+            /** @description It is for admins only (match, explain). */
+            admins: boolean;
+            /** @description match, explain, ask, recap, scene or tonight, as getAI names them. */
+            feature: string;
+            /**
+             * @description What it never sends, to follow "Never".
+             * @example watch history, people's names, addresses
+             */
+            notSent: string;
+            /** @description The feature is on for the people who have AI features. */
+            on: boolean;
+            /**
+             * @description What the feature sends to the provider of the key in use, in English, to follow "Sends".
+             * @example file and folder names, file dates and lengths, TMDB's candidates and episode lists
+             */
+            sends: string;
+        };
+        AIKept: {
+            /**
+             * Format: int64
+             * @description People's own keys stored on the server, which stay, unused, until their owners remove them.
+             */
+            ownKeys: number;
+            /**
+             * Format: int64
+             * @description Recaps already made, which stay.
+             */
+            recaps: number;
+        };
+        AIKey: {
+            /** Format: date-time */
+            addedAt: string;
+            /**
+             * @description compatible: the address the server calls.
+             * @example http://10.0.0.20:11434/v1
+             */
+            address?: string;
+            /** @description The model fills in forms. */
+            forms: boolean;
+            /**
+             * @description The key's last four characters, all of it that is ever shown again. Empty for an address that takes no key.
+             * @example 7Q2f
+             */
+            last4: string;
+            /**
+             * Format: date-time
+             * @description When a call last used it. Absent until one has.
+             */
+            lastUsedAt?: string;
+            /** @example claude-opus-5-5 */
+            model: string;
+            /** @example Claude Opus 5.5 */
+            modelName: string;
+            /** @description The model reads pictures. */
+            pictures: boolean;
+            /** @description anthropic, openai, google or compatible (the server's key only: another address, for a model an admin runs). A plain string. */
+            provider: string;
+            /** @example Anthropic */
+            providerName: string;
+            /** @description refused: why, as checkMyAIKey's problem: refused, no-credit or other. */
+            refusal?: string;
+            /**
+             * Format: date-time
+             * @description refused: when.
+             */
+            refusedAt?: string;
+            /**
+             * @description refused: the provider refused it the last time it was used or checked, and the features that need it are off until it works; a person's own key is not replaced by the server's.
+             * @enum {string}
+             */
+            state: "working" | "refused";
+        };
+        AIKeyBody: {
+            /** @description The key, whole. It is never returned. */
+            key: string;
+            /**
+             * @description Where the key is from.
+             * @enum {string}
+             */
+            provider: "anthropic" | "openai" | "google";
+        };
+        AIKeyCheck: {
+            /** @description Words for people about the problem. Never holds the key. */
+            detail?: string;
+            /** @description The models the key can use, the suggested one first. Empty when not ok. */
+            models: components["schemas"]["AIModel"][];
+            /** @description The provider accepted the key, and models lists what it can use. */
+            ok: boolean;
+            /** @description When not ok: refused (the provider doesn't know the key: deleted there, or copied with a character missing), no-credit (accepted, but it won't answer until credit is added), unreachable (the server couldn't reach the provider, or nothing answered at the address) or other. A plain string. */
+            problem?: string;
+            /** @description anthropic, openai, google or compatible. */
+            provider: string;
+            /** @example Anthropic */
+            providerName: string;
+        };
+        AILimit: {
+            /**
+             * Format: double
+             * @description About what the monthly limit costs in US dollars, from the provider's listed prices for the server key's model. An estimate. Absent with no limit, no key, or a model whose price isn't known.
+             */
+            monthlyCostUsd?: number;
+            /**
+             * Format: int64
+             * @description The most the server's key may use in a calendar month, in tokens; 0 is no limit. At the limit, features on the server's key pause until the month turns.
+             */
+            monthlyTokens: number;
+            /**
+             * Format: date-time
+             * @description When the limit was reached this month: the server key's features are paused until until.
+             */
+            reachedAt?: string;
+            /**
+             * Format: int64
+             * @description The most one person may use of the monthly limit, as a percentage. Runs an admin starts don't count against a share.
+             */
+            sharePercent: number;
+            /**
+             * Format: date-time
+             * @description When the month turns and the count starts again.
+             */
+            until: string;
+            /**
+             * Format: double
+             * @description About what they cost. An estimate.
+             */
+            usedCostUsd?: number;
+            /**
+             * Format: int64
+             * @description Tokens the server's key has used this month.
+             */
+            usedTokens: number;
+        };
+        AILimitBody: {
+            /**
+             * Format: int64
+             * @description Tokens a calendar month; 0 is no limit.
+             */
+            monthlyTokens: number;
+            /**
+             * Format: int64
+             * @description The most one person may use of it, as a percentage.
+             */
+            sharePercent: number;
+        };
+        AIModel: {
+            /** @description It fills in forms, which Ask the library, Tonight and Fix matches need. */
+            forms: boolean;
+            /**
+             * @description The provider's name for the model: send it back as model.
+             * @example claude-opus-5-5
+             */
+            id: string;
+            /**
+             * @description The model as pages show it.
+             * @example Claude Opus 5.5
+             */
+            name: string;
+            /**
+             * @description A line about the model, when the server has one.
+             * @example Quicker, and about half the price a question.
+             */
+            note?: string;
+            /** @description It reads pictures. Without, questions while watching are answered from the subtitles alone. */
+            pictures: boolean;
+            /** @description The one to choose unless the key's owner prefers another: the provider's most capable general model. */
+            suggested: boolean;
+        };
+        AIModelBody: {
+            /** @description One of the models the saved key can use. */
+            model: string;
+        };
+        AIModelList: {
+            models: components["schemas"]["AIModel"][];
+        };
+        AIMySwitch: {
+            /** @description ask, recap, scene or tonight, as getAI names them. */
+            feature: string;
+            /**
+             * @description What it never sends, to follow "Never".
+             * @example titles or what you watched
+             */
+            notSent?: string;
+            /** @description The person has it on. Tonight is off until they turn it on, because it sends what they watched; the others start on. */
+            on: boolean;
+            /**
+             * @description What the feature sends to the provider, in English, to follow "Sends".
+             * @example your question, and this server's genres and ratings
+             */
+            sends: string;
+        };
+        AIPerson: {
+            /**
+             * @description What an admin allows the person: none (no AI features), own (their own key only), server (the server's key too; their own, once they add one, is used instead). Admins start on server, accounts with limits on none, everyone else on own.
+             * @enum {string}
+             */
+            access: "none" | "own" | "server";
+            /** Format: int64 */
+            id: number;
+            isAdmin: boolean;
+            /** @description An admin has limited what the person can watch. Such accounts start with no AI features. */
+            limited: boolean;
+            name: string;
+            /** @description The person uses a key of their own. That is all an admin can see of it: their use isn't counted here. */
+            ownKey: boolean;
+            /** @description How much of their monthly share of the server's key the person has used. Absent for a person who doesn't use the server's key. */
+            share?: components["schemas"]["AIShare"];
+        };
+        AIPersonUse: {
+            /** @description The same use by feature, runs included. */
+            features: components["schemas"]["AIUseRow"][];
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description Everything else they asked, which counts against their share. */
+            other: components["schemas"]["AIUseRow"];
+            /** @description Admins: the Fix matches runs they started (times is the number of runs), which don't count against a share. Absent when they started none. */
+            runs?: components["schemas"]["AIUseRow"];
+            /** @description How much of their share other has used. */
+            share?: components["schemas"]["AIShare"];
+        };
+        AIServerUse: {
+            /**
+             * @description The calendar month, YYYY-MM, in the server's time zone.
+             * @example 2026-12
+             */
+            month: string;
+            /** @description Each person who used the server's key that month, the most tokens first. */
+            people: components["schemas"]["AIPersonUse"][];
+            total: components["schemas"]["AIUseRow"];
+        };
+        AIShare: {
+            /**
+             * Format: date-time
+             * @description When the month turns and the share starts again.
+             */
+            until: string;
+            /**
+             * Format: int64
+             * @description How much of their monthly share is used, 0 to 100. At 100 the features pause for them until until.
+             */
+            usedPercent: number;
+        };
+        AIStatus: {
+            /** @description The name of the admin who manages AI on this server, for words such as "Robin hasn't shared the server's key with you". Absent when there is none to name. */
+            admin?: string;
+            /** @description Every feature, whether the person has it and why not. Leave out the entry point of a feature that isn't available, and of one you don't know. */
+            features: components["schemas"]["AIFeatureStatus"][];
+            /** @description The key in use for the person, in states own, failing and server. Absent otherwise. */
+            key?: components["schemas"]["AIStatusKey"];
+            /** @description While the person uses the server's key: how much of their monthly share is used. Absent on their own key, which has no share. */
+            share?: components["schemas"]["AIShare"];
+            /** @description own (their own key, working), failing (their own key, refused by the provider: the features are off for them until it works), server (the server's key), none (AI is on and they have no key they may use: offer Add your key), off (AI features are off on this server), noaccess (an admin turned them off for this person). A plain string: treat one you don't know as off. */
+            state: string;
+        };
+        AIStatusKey: {
+            /**
+             * @description The provider's name for the model.
+             * @example claude-opus-5-5
+             */
+            model: string;
+            /**
+             * @description The model as pages show it.
+             * @example Claude Opus 5.5
+             */
+            modelName: string;
+            /** @description The model reads pictures. Without, questions while watching are answered from the subtitles alone, and say so. */
+            pictures: boolean;
+            /** @description anthropic, openai, google or compatible (another address an admin set). A plain string. */
+            provider: string;
+            /**
+             * @description The provider as pages show it.
+             * @example Anthropic
+             */
+            providerName: string;
+            /**
+             * @description own: the person's own key; server: the server's key.
+             * @enum {string}
+             */
+            whose: "own" | "server";
+        };
+        AIUse: {
+            /** @description By feature, the most tokens first; features not used are left out. */
+            features: components["schemas"]["AIUseRow"][];
+            /**
+             * @description The calendar month, YYYY-MM, in the server's time zone.
+             * @example 2026-12
+             */
+            month: string;
+            total: components["schemas"]["AIUseRow"];
+        };
+        AIUseRow: {
+            /**
+             * Format: double
+             * @description About what they cost in US dollars, from the provider's listed prices for the model. An estimate: the provider's bill is the real figure. Absent when the model's price isn't known.
+             */
+            costUsd?: number;
+            /** @description The feature these calls were for, as getAI names them. Absent on a total. */
+            feature?: string;
+            /**
+             * Format: int64
+             * @description Calls made, or for Fix matches the runs started.
+             */
+            times: number;
+            /**
+             * Format: int64
+             * @description Tokens read and written, the unit providers bill and limits count in.
+             */
+            tokens: number;
+        };
         Account: {
+            /** @description Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then. */
+            ai?: components["schemas"]["AIStatus"];
             /** Format: int64 */
             id: number;
             isAdmin: boolean;
@@ -5142,6 +6313,163 @@ export interface components {
              */
             tmdbId: number;
         };
+        ApplyMatchProposalInputBody: {
+            /** @description Apply a proposal that needs a look. Without it only a ready one is applied. */
+            anyway?: boolean;
+        };
+        AskAboutSceneInputBody: {
+            /**
+             * Format: int64
+             * @description The episode being watched, for a file that holds more than one.
+             */
+            episodeId?: number;
+            /**
+             * @description The language to answer in, as the app's (BCP 47). Absent: the server's.
+             * @example en-GB
+             */
+            language?: string;
+            /**
+             * Format: int64
+             * @description Where the person is in the file.
+             */
+            positionMs: number;
+            /**
+             * @description who: who is in this scene; happened: what just happened; missed: what have I missed; own: the question in text.
+             * @enum {string}
+             */
+            question: "who" | "happened" | "missed" | "own";
+            /** @description The language of the subtitles showing, when some are; else the person's subtitle language is tried first. */
+            subtitleLanguage?: string;
+            /** @description own: the question, in the person's words, typed or spoken. */
+            text?: string;
+        };
+        AskAnswer: {
+            /** @description unclear because the call failed: why. */
+            failure?: components["schemas"]["AIFailure"];
+            /** @description What the question was read as. Absent when unclear. */
+            filter?: components["schemas"]["AskFilter"];
+            /** @description The titles that fit, from what the person can see, in the filter's order; at most limit. */
+            items: components["schemas"]["BrowseItem"][];
+            /**
+             * @description results: items fit. none: the question was understood and nothing in the library fits every part; widen says what would. unclear: it couldn't be read as a filter, because the model couldn't tell or the call failed (failure), and items are plain title matches for its words, as search finds them.
+             * @enum {string}
+             */
+            outcome: "results" | "none" | "unclear";
+            /** @description The filter in words, a chip each, in the order to show them. Made by AI from the question; the titles are the library's own. */
+            parts: components["schemas"]["AskPart"][];
+            /** @description The question as asked. Empty from filterLibrary without one. */
+            question: string;
+            /** @description Titles the question seems to mean that the library lacks, found on TMDB, each with its request state. Empty unless requests are on for the person. */
+            requestable: components["schemas"]["Requestable"][];
+            /**
+             * Format: int64
+             * @description How many fit in all.
+             */
+            total: number;
+            /** @description none: for each part whose removal finds something, how many titles the others fit. */
+            widen: components["schemas"]["AskWiden"][];
+        };
+        AskFilter: {
+            /** @description Content ratings to keep, as listLibraryItems' contentRating. */
+            contentRatings?: string[];
+            /** @description Genres a title must all have, as the library names them. */
+            genres?: string[];
+            /**
+             * @description Movies or shows only. Absent: both.
+             * @enum {string}
+             */
+            kind?: "movie" | "show";
+            /**
+             * @description Absent: the sort's own direction, as listLibraryItems' order.
+             * @enum {string}
+             */
+            order?: "asc" | "desc";
+            /** @description People who must all be in a title's billed cast. */
+            people?: components["schemas"]["AskPerson"][];
+            /**
+             * Format: int64
+             * @description At most this many minutes long.
+             */
+            runtimeMax?: number;
+            /**
+             * Format: int64
+             * @description At least this many minutes long.
+             */
+            runtimeMin?: number;
+            /**
+             * @description The order. Absent: rating, the highest score first.
+             * @enum {string}
+             */
+            sort?: "rating" | "year" | "added" | "runtime" | "title";
+            /** @description Titles the question seems to mean by name or by description. With some, the answer is those the library has, and requestable carries the others found on TMDB. */
+            titles?: string[];
+            /**
+             * @description By the person's own watch state: unwatched (not finished by them), watched (finished) or inProgress.
+             * @enum {string}
+             */
+            watched?: "unwatched" | "watched" | "inProgress";
+            /**
+             * Format: int64
+             * @description Released in this year or after.
+             */
+            yearFrom?: number;
+            /**
+             * Format: int64
+             * @description Released in this year or before.
+             */
+            yearTo?: number;
+        };
+        AskLibraryInputBody: {
+            /**
+             * @description The app's language (BCP 47), for the words in parts. Absent: the server's.
+             * @example en-GB
+             */
+            language?: string;
+            /**
+             * Format: int64
+             * @description The most titles to send.
+             * @default 60
+             */
+            limit: number;
+            /** @description The question, in the person's own words. */
+            question: string;
+        };
+        AskPart: {
+            /**
+             * @description What the part is. Empty for a part whose value says it all, such as watched.
+             * @example Length
+             */
+            label: string;
+            /** @description Which part of the filter it is: kind, genres, years, length, contentRatings, people, watched, sort or titles. To take it off, clear that part of filter (years is yearFrom and yearTo, length is runtimeMin and runtimeMax) and send the rest to filterLibrary. A plain string: draw one you don't know with no way to take it off. */
+            part: string;
+            /**
+             * @description What it was read as.
+             * @example Under 1 h 40 min
+             */
+            value: string;
+        };
+        AskPerson: {
+            name: string;
+            /**
+             * Format: int64
+             * @description TMDB's person ID, as getPerson takes.
+             */
+            personId: number;
+        };
+        AskWiden: {
+            /**
+             * @description The offer in words.
+             * @example Any length
+             */
+            label: string;
+            /** @description The part to take off, as AskPart.part. */
+            part: string;
+            /**
+             * Format: int64
+             * @description Titles that fit the other parts.
+             */
+            total: number;
+        };
         AudioEffects: {
             /** @description Boost dialogue: medium or high. Absent when off. */
             dialogue?: string;
@@ -5321,6 +6649,8 @@ export interface components {
             quality?: "" | "4K" | "1080p" | "720p" | "SD";
             /** Format: double */
             rating?: number;
+            /** @description A Tonight pick: why it was picked for the person, at most 14 words, as plain text made by AI. A wide card's words are the reason; a poster shows it when focused. Absent elsewhere. */
+            reason?: string;
             releaseDate?: string;
             /** Format: int64 */
             runtimeMin?: number;
@@ -6000,6 +7330,65 @@ export interface components {
              */
             type: string;
         };
+        EvidenceFile: {
+            /**
+             * Format: date-time
+             * @description When the server first saw it.
+             */
+            addedAt: string;
+            /** Format: int64 */
+            durationMs?: number;
+            /**
+             * Format: date-time
+             * @description The file's own date, which a match's air date should not be after.
+             */
+            fileDate?: string;
+            /** Format: int64 */
+            id: number;
+            /** @description A person matched it; the server's checks and Find matches leave it alone. */
+            locked: boolean;
+            /** @description As MediaFile.matchStatus. */
+            matchStatus: string;
+            /** @description What it is matched to now, when it is. */
+            matched?: components["schemas"]["MatchTarget"];
+            /** @description The file's name. */
+            name: string;
+            parsed: components["schemas"]["EvidenceParsed"];
+            /** @description From the library folder the file is in. */
+            relativePath: string;
+            /** Format: int64 */
+            size: number;
+        };
+        EvidenceNeighbour: {
+            /**
+             * Format: int64
+             * @description Files in it matched to this.
+             */
+            files: number;
+            /** @description The folder, from the library folder. */
+            folder: string;
+            matched: components["schemas"]["MatchTarget"];
+        };
+        EvidenceParsed: {
+            /** @description For files named by air date, YYYY-MM-DD. */
+            airDate?: string;
+            /** @description The episode title in the name, when it carries one. */
+            episodeTitle?: string;
+            episodes?: number[];
+            /** Format: int64 */
+            season?: number;
+            /** @description The show's or movie's title, from the folder or the name. */
+            title?: string;
+            /** Format: int64 */
+            year?: number;
+        };
+        EvidenceSuggestion: {
+            /** @description Where it came from: lineup (suggestSeasonLineUps), remembered (a show or line-up remembered for the folder), integration (Radarr or Sonarr knows the file), name (the name's own numbers) or search (TMDB's best result). A plain string. */
+            source: string;
+            target: components["schemas"]["MatchTarget"];
+            /** @description The suggestion in words. */
+            words: string;
+        };
         FileGroupBody: {
             fileIds: number[] | null;
             /**
@@ -6015,6 +7404,66 @@ export interface components {
             effective: components["schemas"]["Segment"][];
             /** @description Every stored segment, by start. */
             segments: components["schemas"]["StoredSegment"][];
+        };
+        FilterLibraryInputBody: {
+            /** @description The filter to run: an answer's, with a part taken off or changed. */
+            filter: components["schemas"]["AskFilter"];
+            language?: string;
+            /**
+             * Format: int64
+             * @default 60
+             */
+            limit: number;
+            /** @description The question the filter came from, sent back in the answer. */
+            question?: string;
+        };
+        FindMatchesEstimate: {
+            /** Format: double */
+            costHighUsd?: number;
+            /**
+             * Format: double
+             * @description About what tokensLow costs in US dollars, from the provider's listed prices. Absent when the model's price isn't known.
+             */
+            costLowUsd?: number;
+            /** @description Why a run couldn't start now though the feature is on: the limit is reached, or the key refused. */
+            failure?: components["schemas"]["AIFailure"];
+            /**
+             * Format: int64
+             * @description Files the run would work through.
+             */
+            files: number;
+            /**
+             * Format: int64
+             * @description The groups they fall into: one call a group, and at most one more.
+             */
+            groups: number;
+            /** @description The key the run would use: the admin's own if they have one, else the server's. Absent when there is none, and then failure or a 403 says why. */
+            key?: components["schemas"]["AIStatusKey"];
+            /** @description What the run sends, in English, to follow "It sends". */
+            sends: string;
+            /**
+             * Format: int64
+             * @description Roughly the most.
+             */
+            tokensHigh: number;
+            /**
+             * Format: int64
+             * @description Roughly the fewest tokens the run would use.
+             */
+            tokensLow: number;
+        };
+        FindMatchesScope: {
+            /** @description Only these of them. Absent: all. */
+            fileIds?: number[];
+            /**
+             * @description unmatched: the library's unmatched files; checks: the matched files that fail the server's checks (listMatchChecks).
+             * @enum {string}
+             */
+            scope: "unmatched" | "checks";
+        };
+        FindMatchesState: {
+            /** @description The library's newest run, while it runs or has proposals open or applied. Absent before the first, and once its proposals are discarded. */
+            run?: components["schemas"]["MatchRun"];
         };
         Follow: {
             /** Format: date-time */
@@ -7651,6 +9100,172 @@ export interface components {
             /** Format: int64 */
             startMs: number;
         };
+        MatchApplied: {
+            /** @description Proposals that couldn't be applied, a line each, such as one whose files changed since it was made. */
+            failed: string[];
+            /**
+             * Format: int64
+             * @description Files matched.
+             */
+            files: number;
+            /**
+             * Format: int64
+             * @description Files a watched mark moved with.
+             */
+            marksFiles: number;
+            /**
+             * Format: int64
+             * @description People whose watched marks moved with a file.
+             */
+            marksPeople: number;
+            /**
+             * Format: int64
+             * @description Proposals applied by this request.
+             */
+            proposals: number;
+            /**
+             * @description What was remembered for new files, a line each.
+             * @example [
+             *       "New Season 4 files in Harbor Lights will go to Low Tide too."
+             *     ]
+             */
+            remembered: string[];
+            /** @description The run as it is now. */
+            run: components["schemas"]["MatchRun"];
+            /** Format: int64 */
+            runId: number;
+            /**
+             * Format: int64
+             * @description Files of the library still unmatched.
+             */
+            stillUnmatched: number;
+        };
+        MatchChange: {
+            /** @description What they are matched to since. */
+            after: components["schemas"]["MatchTarget"];
+            /** Format: date-time */
+            at: string;
+            /** @description What they were matched to. */
+            before: components["schemas"]["MatchTarget"];
+            by: components["schemas"]["MatchChangeBy"];
+            /** @description Undo is offered: it isn't undone, and nothing since stands in its way. */
+            canUndo: boolean;
+            /** @description The files, at most the first 100. */
+            fileIds: number[];
+            /**
+             * Format: int64
+             * @description How many files the change moved.
+             */
+            files: number;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            libraryId: number;
+            /**
+             * Format: int64
+             * @description Watched marks that moved with the files to their new episodes: a person's mark made from a file follows it, unless they already have one there. Undo moves them back.
+             */
+            marksMoved: number;
+            /**
+             * Format: int64
+             * @description The Find matches run whose proposal this applied; undoMatchRun undoes all of a run's changes.
+             */
+            runId?: number;
+            /**
+             * @description What changed, in words: the file's name, or the folder as its files name it.
+             * @example Harbor Lights, Season 4
+             */
+            subject: string;
+            /**
+             * @description Why it can't be undone as things are, in words.
+             * @example Episode 5 has a newer file now
+             */
+            undoBlocked?: string;
+            /**
+             * Format: date-time
+             * @description When it was undone.
+             */
+            undoneAt?: string;
+            /** @description Who undid it. */
+            undoneBy?: string;
+        };
+        MatchChangeBy: {
+            /** @description hand (a person matched it by hand), proposal (a person applied a proposal made by AI), scan (the server, matching after a scan), rule (the server, by a line-up or a show remembered for the folder) or undo (a person undid an earlier change). A plain string. */
+            kind: string;
+            /** @description The person's name as it was. */
+            name?: string;
+            /**
+             * Format: int64
+             * @description The person, for hand, proposal and undo.
+             */
+            userId?: number;
+            /**
+             * @description proposal: whose key the proposal was made on.
+             * @enum {string}
+             */
+            whose?: "own" | "server";
+        };
+        MatchChangeList: {
+            /** @description Newest first. A run's changes carry its runId and come together. */
+            items: components["schemas"]["MatchChange"][];
+            /** @description Pass back as cursor for the next page; absent on the last. */
+            nextCursor?: string;
+            /** @description The runs the items belong to. */
+            runs: components["schemas"]["MatchRunSummary"][];
+            /**
+             * Format: int64
+             * @description Changes kept for the library.
+             */
+            total: number;
+        };
+        MatchCheckFailure: {
+            /** @description title (the episode title in the file's name is another episode's), date (the file is older than the episode's air date) or length (the file's length is far from TMDB's running time). A plain string. */
+            check: string;
+            /**
+             * @description What the check found, in words.
+             * @example The name says "Relay", which is Episode 7's title.
+             */
+            words: string;
+        };
+        MatchCheckFile: {
+            /** Format: int64 */
+            durationMs?: number;
+            /** @description The checks it fails, at least one. */
+            failures: components["schemas"]["MatchCheckFailure"][];
+            /**
+             * Format: date-time
+             * @description The file's own date.
+             */
+            fileDate?: string;
+            /** Format: int64 */
+            fileId: number;
+            /** @description What it is matched to. */
+            matched: components["schemas"]["MatchTarget"];
+            /** @description From the library folder the file is in. */
+            relativePath: string;
+        };
+        MatchCheckList: {
+            /**
+             * Format: date-time
+             * @description When the checks last ran over the library. Absent before the first run.
+             */
+            checkedAt?: string;
+            items: components["schemas"]["MatchCheckFile"][];
+            /** @description The checks are running now; the list is the last run's until they finish. */
+            running: boolean;
+            /**
+             * Format: int64
+             * @description Matched files that fail a check, for the tab's count.
+             */
+            total: number;
+        };
+        MatchEvidence: {
+            /** @description TMDB's candidates for the files' title, as listUnmatchedGroups gives them. */
+            candidates: components["schemas"]["Candidate"][];
+            files: components["schemas"]["EvidenceFile"][];
+            neighbours: components["schemas"]["EvidenceNeighbour"][];
+            suggestions: components["schemas"]["EvidenceSuggestion"][];
+        };
         MatchFilesInputBody: {
             fileIds: number[] | null;
             /** @description Use this show or movie for new files in the files' shared folder. */
@@ -7682,6 +9297,182 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        MatchProposal: {
+            /**
+             * Format: int64
+             * @description applied: the match change it made, for undoMatchChange.
+             */
+            changeId?: number;
+            /** @description The server's own checks, in order. Empty when unsure. */
+            checks: components["schemas"]["ProposalCheck"][];
+            fileIds: number[];
+            /** Format: int64 */
+            files: number;
+            /**
+             * @description The folder, or the file when there is one, from the library folder.
+             * @example TV/Harbor Lights/Season 04/
+             */
+            folder: string;
+            /** @description What the files are now: unmatched, or for a file the checks found, what it is on. */
+            from: components["schemas"]["MatchTarget"];
+            /**
+             * @description The files in a line.
+             * @example 8 files, E01 to E08, added 14 November
+             */
+            fromNote?: string;
+            /**
+             * @description The proposal in a line.
+             * @example Line up Season 4 with another show's season 1
+             */
+            headline: string;
+            /** Format: int64 */
+            id: number;
+            /** @description season (line a season's files up with a season of a show), episodes (match files to episodes), special (match a file to a special), show (the files are this show, each by its own numbers), movie or none (unsure). A plain string. */
+            kind: string;
+            /**
+             * @description What applying would leave undone, when it needs a look.
+             * @example Applying would leave episodes 5 and 10 without a file.
+             */
+            leaves?: string;
+            /** @description The model's reason, a sentence or two, as plain text. Made by AI. */
+            reason: string;
+            /** @description Applying also remembers the match for the folder, so new files there follow it: a line-up that runs consecutively, or a show for a folder. */
+            remember: boolean;
+            /** Format: int64 */
+            runId: number;
+            /**
+             * @description open until an admin applies or dismisses it.
+             * @enum {string}
+             */
+            state: "open" | "applied" | "dismissed";
+            /** @description The proposed match. Absent when unsure. */
+            to?: components["schemas"]["MatchTarget"];
+            /**
+             * @description ready: candidate and free pass, none of the other checks fails and at least two pass. look: it needs a look, and applying takes anyway. unsure: the model said it can't tell, and there is no target: match by hand.
+             * @enum {string}
+             */
+            verdict: "ready" | "look" | "unsure";
+        };
+        MatchRun: {
+            /** @description The admin who started it. */
+            by: string;
+            /**
+             * Format: double
+             * @description About what they cost. An estimate.
+             */
+            costUsd?: number;
+            counts: components["schemas"]["MatchRunCounts"];
+            /**
+             * @description running: the group in hand.
+             * @example Copperline, Season 3
+             */
+            current?: string;
+            /** @description Its open proposals were discarded. */
+            discarded: boolean;
+            /** @description failed: why. */
+            failure?: components["schemas"]["AIFailure"];
+            /**
+             * Format: int64
+             * @description Files the run works through.
+             */
+            files: number;
+            /** Format: date-time */
+            finishedAt?: string;
+            /** Format: int64 */
+            groups: number;
+            /** Format: int64 */
+            groupsDone: number;
+            /** Format: int64 */
+            id: number;
+            /** @description The key the run uses: that admin's own, else the server's. */
+            key?: components["schemas"]["AIStatusKey"];
+            /** Format: int64 */
+            libraryId: number;
+            /** @description Ready first, then those that need a look, then unsure; applied and dismissed ones last. */
+            proposals: components["schemas"]["MatchProposal"][];
+            /** @enum {string} */
+            scope: "unmatched" | "checks";
+            /** Format: date-time */
+            startedAt: string;
+            /**
+             * @description stopping: Stop after this group was pressed, and the group in hand is finishing. stopped and done have proposals to apply; failed has those made before it failed, and failure says why.
+             * @enum {string}
+             */
+            state: "running" | "stopping" | "stopped" | "done" | "failed";
+            /**
+             * Format: int64
+             * @description Tokens the run has used.
+             */
+            tokens: number;
+        };
+        MatchRunChanged: {
+            /** Format: int64 */
+            libraryId: number;
+            /** Format: int64 */
+            runId: number;
+        };
+        MatchRunCounts: {
+            /** Format: int64 */
+            applied: number;
+            /** Format: int64 */
+            dismissed: number;
+            /** Format: int64 */
+            look: number;
+            /** Format: int64 */
+            lookFiles: number;
+            /**
+             * Format: int64
+             * @description Open proposals that are ready.
+             */
+            ready: number;
+            /**
+             * Format: int64
+             * @description Files they would match.
+             */
+            readyFiles: number;
+            /** Format: int64 */
+            unsure: number;
+            /** Format: int64 */
+            unsureFiles: number;
+        };
+        MatchRunSummary: {
+            /**
+             * Format: date-time
+             * @description When its proposals were last applied.
+             */
+            appliedAt: string;
+            /** @description Who applied them. */
+            by: string;
+            /** @description Undo the whole run is offered: some of its changes can still be undone. */
+            canUndo: boolean;
+            /**
+             * Format: int64
+             * @description Files they moved.
+             */
+            files: number;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Files a watched mark moved with.
+             */
+            marksFiles: number;
+            /**
+             * Format: int64
+             * @description Proposals applied.
+             */
+            proposals: number;
+            /**
+             * Format: date-time
+             * @description When the whole run was undone.
+             */
+            undoneAt?: string;
+            /**
+             * @description Whose key the proposals were made on.
+             * @enum {string}
+             */
+            whose: "own" | "server";
+        };
         MatchSeasonsInputBody: {
             lineUps: components["schemas"]["SeasonLineUpBody"][] | null;
             /** @description Use each line-up for new files of its season in the files' shared folder. */
@@ -7692,6 +9483,81 @@ export interface components {
             libraryId: number;
             /** Format: int64 */
             total: number;
+        };
+        MatchTarget: {
+            /** @description When the episode, or the first of them, aired: YYYY-MM-DD. */
+            airedFrom?: string;
+            /** @description When the last of them aired. */
+            airedTo?: string;
+            /**
+             * Format: int64
+             * @description season: how many episodes TMDB lists in it.
+             */
+            episodeCount?: number;
+            /** @description A single episode's title. */
+            episodeTitle?: string;
+            /**
+             * Format: int64
+             * @description episodes: the first episode; season: the episode the first file goes to.
+             */
+            firstEpisode?: number;
+            /** @description unmatched (no match), movie, episodes (one or more episodes of a show) or season (a season's files lined up with a season of a show, from firstEpisode on). A plain string. */
+            kind: string;
+            /**
+             * Format: int64
+             * @description episodes: the last, when more than one.
+             */
+            lastEpisode?: number;
+            /**
+             * Format: int64
+             * @description The library's movie, when it has it.
+             */
+            movieId?: number;
+            /**
+             * Format: int64
+             * @description A single episode's or the movie's running time on TMDB.
+             */
+            runtimeMin?: number;
+            /**
+             * Format: int64
+             * @description episodes and season: the season; 0 is specials.
+             */
+            season?: number;
+            /**
+             * Format: int64
+             * @description The library's show, when it has it.
+             */
+            showId?: number;
+            /** @description The movie's or show's title. */
+            title?: string;
+            /**
+             * Format: int64
+             * @description The movie's or show's TMDB id.
+             */
+            tmdbId?: number;
+            /**
+             * @description The target in words, as a list shows it.
+             * @example Harbor Lights: Low Tide, Season 1
+             */
+            words: string;
+            /** Format: int64 */
+            year?: number;
+        };
+        MatchUndo: {
+            /** @description The changes undone, as they are now. */
+            changes: components["schemas"]["MatchChange"][];
+            /**
+             * Format: int64
+             * @description Files put back as they were.
+             */
+            files: number;
+            /**
+             * Format: int64
+             * @description Watched marks moved back with them.
+             */
+            marksMoved: number;
+            /** @description A run's changes that couldn't be undone, each with undoBlocked. Empty for one change, which is refused with 409 instead. */
+            skipped: components["schemas"]["MatchChange"][];
         };
         MediaFile: {
             /**
@@ -8369,6 +10235,28 @@ export interface components {
             /** @description "youtube": Key is a YouTube video id, played by YouTube's own player or app. "file": play FileID like any other file. Apps skip sources they don't know. */
             source: string;
         };
+        MyAI: {
+            /** @description The name of the admin who manages AI on this server, for words such as "Robin hasn't shared the server's key with you". Absent when there is none to name. */
+            admin?: string;
+            /** @description Every feature, whether the person has it and why not. Leave out the entry point of a feature that isn't available, and of one you don't know. */
+            features: components["schemas"]["AIFeatureStatus"][];
+            /** @description The key in use for the person, in states own, failing and server. Absent otherwise. */
+            key?: components["schemas"]["AIStatusKey"];
+            /** @description The person's own key, when they have saved one; it stays stored, unused, while own keys are turned off. */
+            ownKey?: components["schemas"]["AIKey"];
+            /** @description The person may add a key of their own: AI is on for the server, an admin allows own keys, and hasn't turned AI off for this person. */
+            ownKeysAllowed: boolean;
+            /** @description An admin lets this person use the server's key, and it has one: removing their own key returns them to it. */
+            serverKey: boolean;
+            /** @description While the person uses the server's key: how much of their monthly share is used. Absent on their own key, which has no share. */
+            share?: components["schemas"]["AIShare"];
+            /** @description own (their own key, working), failing (their own key, refused by the provider: the features are off for them until it works), server (the server's key), none (AI is on and they have no key they may use: offer Add your key), off (AI features are off on this server), noaccess (an admin turned them off for this person). A plain string: treat one you don't know as off. */
+            state: string;
+            /** @description The person's own switch for each feature they could have. Empty while AI is off for them. */
+            switches: components["schemas"]["AIMySwitch"][];
+            /** @description This month's use of their own key, by feature. Absent without one. Their use of the server's key is share. */
+            use?: components["schemas"]["AIUse"];
+        };
         MyPlexSending: {
             /** @description Linked to a Plex person with the admin's switch on. Otherwise there is nothing to show. */
             available: boolean;
@@ -8916,6 +10804,8 @@ export interface components {
             quality?: "" | "4K" | "1080p" | "720p" | "SD";
             /** Format: double */
             rating?: number;
+            /** @description A Tonight pick: why it was picked for the person, at most 14 words, as plain text made by AI. A wide card's words are the reason; a poster shows it when focused. Absent elsewhere. */
+            reason?: string;
             releaseDate?: string;
             /** Format: int64 */
             runtimeMin?: number;
@@ -8968,6 +10858,85 @@ export interface components {
         PlanList: {
             /** @description In the order asked; files that are missing, not probed yet or unknown are left out. */
             items: components["schemas"]["PlaybackPlan"][];
+        };
+        PlayExplained: {
+            /** @description The explanation, now kept with the play. */
+            explanation?: components["schemas"]["PlayExplanation"];
+            /** @description Why none could be made. The log lines are unchanged, and nothing was kept. */
+            failure?: components["schemas"]["AIFailure"];
+        };
+        PlayExplanation: {
+            /** @description The likely cause. */
+            cause: string;
+            /** @description The key and model that made it. */
+            key?: components["schemas"]["AIStatusKey"];
+            /** @description The numbers of the log lines that show it. */
+            lines: number[];
+            /**
+             * Format: int64
+             * @description How many log lines it was made from.
+             */
+            linesIn: number;
+            /** Format: date-time */
+            madeAt: string;
+            /** @description What it was not, when the lines rule something out. */
+            notCause?: string;
+            /** @description What happened, a few sentences, as plain text. Made by AI. */
+            summary: string;
+            /** @description What to try. */
+            try: string;
+        };
+        PlayLog: {
+            /** @description The explanation kept with the play. Absent until explainPlay makes one. */
+            explanation?: components["schemas"]["PlayExplanation"];
+            /** @description In time order. Without all: the lines worth reading first, the marked ones among them. */
+            lines: components["schemas"]["PlayLogLine"][];
+            /** Format: int64 */
+            playId: number;
+            /** @description What Explain this play would send, in English, to follow "It sends". */
+            sends: string;
+            /**
+             * Format: int64
+             * @description Lines kept for the play; at most a few hundred are kept.
+             */
+            total: number;
+            /** @description Each time the player waited for the server, read from the lines. */
+            waits: components["schemas"]["PlayWait"][];
+        };
+        PlayLogLine: {
+            /**
+             * @description What wrote it: play, decide, convert, seek, serve, quality or ffmpeg (the end of the converter's own output). A plain string.
+             * @example convert
+             */
+            area: string;
+            /** Format: date-time */
+            at: string;
+            /** @description The explanation points at this line. */
+            marked: boolean;
+            /**
+             * Format: int64
+             * @description The line's number in the play's log, from 1; an explanation points at lines by it.
+             */
+            n: number;
+            /**
+             * @description The line, with addresses as at home or away and paths cut to file names.
+             * @example run 2: first segment after 9.1 s (limit 6 s)
+             */
+            text: string;
+        };
+        PlayWait: {
+            /**
+             * Format: int64
+             * @description The position jumped to just before, when the wait followed a jump.
+             */
+            afterSeekMs?: number;
+            /**
+             * Format: int64
+             * @description Where in the title it waited.
+             */
+            positionMs: number;
+            /** Format: int64 */
+            waitedMs: number;
         };
         PlaybackCacheLoad: {
             /** Format: int64 */
@@ -9907,6 +11876,30 @@ export interface components {
              */
             throughputBps?: number;
         };
+        ProposalCheck: {
+            /** @description candidate (the target is one the server supplied), free (no target episode already has another file), title (episode titles in the names agree with the target's), date (the target aired on or before the files' dates), length (within 15% or five minutes of TMDB's running time) or count (a line-up's files number the season's episodes, or its first part). A plain string. */
+            check: string;
+            /**
+             * Format: int64
+             * @description Files checked.
+             */
+            of?: number;
+            /**
+             * Format: int64
+             * @description Files that pass, where the check is made file by file.
+             */
+            passed?: number;
+            /**
+             * @description none: there was nothing to check it on, such as no title in the names.
+             * @enum {string}
+             */
+            result: "pass" | "fail" | "none";
+            /**
+             * @description The result in words.
+             * @example Titles agree · 8 of 8
+             */
+            words: string;
+        };
         ProviderAccount: {
             /** Format: int64 */
             allowedDownloads: number;
@@ -10032,6 +12025,19 @@ export interface components {
              */
             titlesWithScores: number;
         };
+        RecapChanged: {
+            /** Format: int64 */
+            showId: number;
+        };
+        RecapEpisode: {
+            /** Format: int64 */
+            episodeId: number;
+            /** Format: int64 */
+            episodeNumber: number;
+            /** Format: int64 */
+            seasonNumber: number;
+            title: string;
+        };
         RelatedRows: {
             /** @description In order: collection (movies only, when the library has another film of the movie's TMDB collection; titled with the collection's name, in release order) and similar (More like this, best first, when at least 3 titles qualify). Both style poster, with items. Empty when neither has anything. */
             rows: components["schemas"]["ScreenRow"][];
@@ -10119,6 +12125,17 @@ export interface components {
             itemType: "movie" | "episode";
             /** @enum {string} */
             kind: "video" | "audio" | "subtitles" | "other";
+            note?: string;
+        };
+        ReportShowRecapInputBody: {
+            /**
+             * @description spoiler: it gives away something after the person's place; mistake: it says something wrong.
+             * @enum {string}
+             */
+            kind: "spoiler" | "mistake";
+            /** @description The language of the recap they read. */
+            language?: string;
+            /** @description What is wrong, in the person's words. */
             note?: string;
         };
         Request: {
@@ -10308,6 +12325,17 @@ export interface components {
             /** @description The screen whose layout changed: home or library-<id>. home also when a watchlist was made, renamed or deleted, which changes every screen. */
             screen: string;
         };
+        SaveMyAIKeyInputBody: {
+            /** @description The key, whole. It is never returned. */
+            key: string;
+            /** @description The model to answer with, one of those checkMyAIKey listed for the key. */
+            model: string;
+            /**
+             * @description Where the key is from.
+             * @enum {string}
+             */
+            provider: "anthropic" | "openai" | "google";
+        };
         ScanFailed: {
             error: string;
             /** @description The one of the library's folders that could not be read. The library's other folders are scanned all the same. */
@@ -10376,6 +12404,119 @@ export interface components {
              */
             total: number;
         };
+        SceneAnswer: {
+            /** @description unsure: who is in the film or episode, when it can't tell which is which. */
+            cast: components["schemas"]["SceneCast"][];
+            /** @description failed: why. */
+            failure?: components["schemas"]["AIFailure"];
+            /**
+             * @description The frame the answer is about, to draw the people's numbers on: a JPEG about 1,280 wide, tone-mapped from HDR, at a path a media token opens as it does seek thumbnails. Absent when no picture was used.
+             * @example /api/files/12/frames/754000.jpg
+             */
+            frame?: string;
+            /** Format: int64 */
+            frameHeight?: number;
+            /**
+             * Format: int64
+             * @description The frame's size in pixels, to lay it out before it loads.
+             */
+            frameWidth?: number;
+            /** @description What was sent to make it. */
+            madeFrom: components["schemas"]["SceneMadeFrom"];
+            /**
+             * @description answer: text, and people for a question about who is there. unsure: it can't tell; text says so, and cast lists who is in the film or episode. failed: nothing was made; failure says why, and with reason limit, until when.
+             * @enum {string}
+             */
+            outcome: "answer" | "unsure" | "failed";
+            /** @description The people in the picture, from the left. */
+            people: components["schemas"]["ScenePerson"][];
+            /**
+             * Format: int64
+             * @description The moment it answers about: where the frame was taken, which may be a little before the position asked.
+             */
+            positionMs: number;
+            /**
+             * @description The question asked.
+             * @enum {string}
+             */
+            question: "who" | "happened" | "missed" | "own";
+            /** @description The answer, as plain text. Made by AI; nothing in it goes past positionMs on purpose, though a slip from the model's own knowledge can't be ruled out. */
+            text: string;
+        };
+        SceneBox: {
+            /** Format: double */
+            height: number;
+            /** Format: double */
+            width: number;
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+        };
+        SceneCast: {
+            actor: string;
+            character: string;
+            /** Format: int64 */
+            personId?: number;
+            profilePath?: string;
+        };
+        SceneMadeFrom: {
+            /** @description The cast list, with characters, was sent. */
+            cast: boolean;
+            /** @description It had no subtitles to read, so the answer comes from the picture and the summaries alone: say it had less to go on. */
+            lessToGoOn: boolean;
+            /** @description One frame of the file at the moment was sent. False with a model that reads no pictures: the answer is from the text alone. */
+            picture: boolean;
+            /**
+             * @description Their language.
+             * @example en
+             */
+            subtitleLanguage?: string;
+            /**
+             * @description The subtitles up to the moment that were sent: a text track of the file, a downloaded one, or none because the file's are pictures or it has none.
+             * @enum {string}
+             */
+            subtitles: "file" | "downloaded" | "none";
+            /**
+             * Format: int64
+             * @description How many summaries of the episodes before this one were sent.
+             */
+            summaries: number;
+        };
+        ScenePerson: {
+            /** @description Who plays them, from the title's cast list once the character is known; never from the face. */
+            actor?: string;
+            /** @description Also in your library: a few other titles with the actor, from what the person can see. Added by the server, not the model. */
+            alsoIn: components["schemas"]["BrowseItem"][];
+            /** @description Where they are on the frame, when the model said. */
+            box?: components["schemas"]["SceneBox"];
+            /** @description The character, when the dialogue, a caption or the scene supports it. Absent: it can't tell which of the cast this is. */
+            character?: string;
+            /**
+             * @description Who they are in the shot, by what they wear and do, as plain text. Made by AI from the frame.
+             * @example In the grey coat, at the window
+             */
+            description: string;
+            /**
+             * @description How it knows who this is, as plain text.
+             * @example Named in the dialogue a moment ago
+             */
+            how?: string;
+            /**
+             * Format: int64
+             * @description 1, 2, 3 from the left: the number to draw on the frame and beside their lines.
+             */
+            number: number;
+            /**
+             * Format: int64
+             * @description TMDB's person ID for the actor, as getPerson takes.
+             */
+            personId?: number;
+            /** @description The actor's picture on TMDB, as a cast row's. */
+            profilePath?: string;
+            /** @description The character's story so far, from the text up to the moment only, as plain text. */
+            story?: string;
+        };
         ScreenRow: {
             /** @description Style continue. */
             continue?: components["schemas"]["ContinueItem"][];
@@ -10406,6 +12547,8 @@ export interface components {
              * @example Movies · Recently added
              */
             title: string;
+            /** @description The person's Tonight row: a list row whose source kind is tonight and whose cards each carry a reason, with when the picks were made and the titles worth asking for; or, with state offer, a row of style offer and no cards that offers to turn Tonight on. Apps that don't know it draw the picks as any list row and skip the offer. From API level 44. */
+            tonight?: components["schemas"]["TonightRow"];
         };
         ScreenRowLink: {
             /** Format: int64 */
@@ -10687,6 +12830,60 @@ export interface components {
             /** Format: int64 */
             startMs: number;
         };
+        ServerAI: {
+            /** @description Every feature with its switch and what it sends, in the order Settings shows them. While AI is off: as turning it on would start them. */
+            features: components["schemas"]["AIFeatureSwitch"][];
+            /** @description What turning AI off leaves stored. */
+            kept: components["schemas"]["AIKept"];
+            /** @description The server's key, never the key itself. Absent with none: people use keys of their own, and the admin features use the acting admin's own key. */
+            key?: components["schemas"]["AIKey"];
+            limit: components["schemas"]["AILimit"];
+            /** @description AI features are on for this server. Off, which is how every server starts, nothing is sent to any AI service and no one can add a key. */
+            on: boolean;
+            /** @description People may add keys of their own. Turned off, their keys stop being used and stay stored until their owners remove them. */
+            ownKeysAllowed: boolean;
+            /** @description Every account with its access. While AI is off: as turning it on would start them. */
+            people: components["schemas"]["AIPerson"][];
+            /** Format: date-time */
+            turnedOnAt?: string;
+            /**
+             * Format: int64
+             * @description Files waiting on libraries' Unmatched pages, for which Find matches can propose a match.
+             */
+            unmatchedFiles: number;
+            /** @description The server key's use this month. */
+            use: components["schemas"]["AIServerUse"];
+        };
+        ServerAIKeyBody: {
+            /**
+             * @description compatible: the address to call, with its port. Not for the others.
+             * @example http://10.0.0.20:11434/v1
+             */
+            address?: string;
+            /** @description The key, whole. It is never returned. Needed for all but a compatible address that takes none. */
+            key?: string;
+            /**
+             * @description Where the key is from. compatible is another address that speaks the OpenAI format, for a model the admin runs; only the server's key can be one, so no account can point the server at a machine on its network.
+             * @enum {string}
+             */
+            provider: "anthropic" | "openai" | "google" | "compatible";
+        };
+        ServerAIKeyWithModel: {
+            /**
+             * @description compatible: the address to call, with its port. Not for the others.
+             * @example http://10.0.0.20:11434/v1
+             */
+            address?: string;
+            /** @description The key, whole. It is never returned. Needed for all but a compatible address that takes none. */
+            key?: string;
+            /** @description The model to answer with, one of those checkServerAIKey listed. One model answers everything on the key. */
+            model: string;
+            /**
+             * @description Where the key is from. compatible is another address that speaks the OpenAI format, for a model the admin runs; only the server's key can be one, so no account can point the server at a machine on its network.
+             * @enum {string}
+             */
+            provider: "anthropic" | "openai" | "google" | "compatible";
+        };
         ServerInfo: {
             /**
              * Format: int64
@@ -10766,6 +12963,14 @@ export interface components {
              * @description Milliseconds: positive shows each cue later, negative earlier. Without everyone, 0 is the person's own "in step", which wins over a timing saved for everyone.
              */
             timingMs: number;
+        };
+        SetTonightInputBody: {
+            /** @description true: turn Tonight on, which places its row on Home; the first picks follow with tonight.changed. false: turn it off, or answer the offer with Not now: the row and its picks go, and the offer isn't made again. */
+            on: boolean;
+        };
+        SetUserAIInputBody: {
+            /** @enum {string} */
+            access: "none" | "own" | "server";
         };
         Settings: {
             activity: components["schemas"]["ActivitySettings"];
@@ -11000,6 +13205,38 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        ShowRecap: {
+            /** @description failed: why. Nothing was saved. */
+            failure?: components["schemas"]["AIFailure"];
+            /**
+             * @description ready: the language it is in.
+             * @example en
+             */
+            language?: string;
+            /** @description ready: what happened in upTo itself, about 40 words, as plain text. */
+            lastTime?: string;
+            /**
+             * Format: date-time
+             * @description When the person last watched the show; make the button stand out after two weeks.
+             */
+            lastWatchedAt?: string;
+            /** Format: date-time */
+            madeAt?: string;
+            /**
+             * @description none: not made yet for the person's place: offer the button, when upTo is set. making: someone's request is making it now; recap.changed follows. ready: story and lastTime are set. failed: the last try couldn't make it, and failure says why.
+             * @enum {string}
+             */
+            state: "none" | "making" | "ready" | "failed";
+            /** @description ready: the story so far, about 120 words, as plain text. Made by AI from the episode summaries up to upTo, in language. */
+            story?: string;
+            /**
+             * Format: int64
+             * @description How many episode summaries the recap is, or would be, made from: those at or before upTo.
+             */
+            summaries: number;
+            /** @description The last episode the person finished, in the order Continue watching uses: the recap goes up to it and no further. Absent when they have finished none, and then there is no recap to offer. */
+            upTo?: components["schemas"]["RecapEpisode"];
+        };
         ShowRef: {
             posterPath?: string;
             /**
@@ -11036,6 +13273,8 @@ export interface components {
             subtitlesOff?: boolean;
         };
         SignIn: {
+            /** @description Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then. */
+            ai?: components["schemas"]["AIStatus"];
             /**
              * Format: date-time
              * @description Device sign-ins only: when the token lapses if unused; every use slides it forward.
@@ -11231,6 +13470,34 @@ export interface components {
              */
             tmdbId: number;
         };
+        TMDBEpisode: {
+            /** @description YYYY-MM-DD. */
+            airDate?: string;
+            /** Format: int64 */
+            number: number;
+            /** Format: int64 */
+            runtimeMin?: number;
+            title: string;
+        };
+        TMDBSeason: {
+            airDate?: string;
+            episodes: components["schemas"]["TMDBEpisode"][];
+            name: string;
+            /**
+             * Format: int64
+             * @description 0 is specials.
+             */
+            number: number;
+        };
+        TMDBShowEpisodes: {
+            /** @description In order, specials (season 0) first when the show has them. */
+            seasons: components["schemas"]["TMDBSeason"][];
+            title: string;
+            /** Format: int64 */
+            tmdbId: number;
+            /** Format: int64 */
+            year?: number;
+        };
         TestIntegrationInputBody: {
             /** @description Omit with id to test the saved key. */
             apiKey?: string;
@@ -11310,6 +13577,90 @@ export interface components {
         };
         TitleViewersOutputBody: {
             items: components["schemas"]["TitleViewer"][];
+        };
+        Tonight: {
+            /**
+             * @description on, stale: the day the picks were made for, in the server's time zone.
+             * @example 2026-12-11
+             */
+            day?: string;
+            /** @description They were picked for an evening. */
+            evening?: boolean;
+            /** @description stale: why today's picks couldn't be made. */
+            failure?: components["schemas"]["AIFailure"];
+            /**
+             * Format: int64
+             * @description on, stale: the list the row is, as Edit rows names it (list:<id>).
+             */
+            listId?: number;
+            /**
+             * Format: date-time
+             * @description When they were made.
+             */
+            pickedAt?: string;
+            /** @description The picks, each with its reason (BrowseItem.reason), in order: about twelve, all from what the person can see. Made by AI from what they finished lately and a shortlist the server chose. */
+            picks: components["schemas"]["BrowseItem"][];
+            /** @description Worth asking for: titles the library lacks, found on TMDB, with their request state. Empty unless requests are on for the person; never holds a title that is in the library or asked for by them already. */
+            requestable: components["schemas"]["TonightAsk"][];
+            /**
+             * @description off: the person has Tonight and it is off; nothing is drawn on Home (never on a row). offer: they have it, it is off and they haven't answered the offer: the row has no cards and style offer, and draws the offer to turn it on, with what it sends. on: the picks. stale: today's picks couldn't be made, and the last ones are kept: draw them with a line saying so, from failure.
+             * @enum {string}
+             */
+            state: "off" | "offer" | "on" | "stale";
+        };
+        TonightAsk: {
+            /** @enum {string} */
+            mediaType: "movie" | "tv";
+            /**
+             * Format: int64
+             * @description The library's movie, when it has one.
+             */
+            movieId?: number;
+            overview: string;
+            posterPath?: string;
+            /** @description Why it was suggested, at most 14 words, as plain text. Made by AI. */
+            reason: string;
+            /** @description The newest open request. */
+            request?: components["schemas"]["RequestState"];
+            seasons?: components["schemas"]["RequestableSeason"][] | null;
+            /**
+             * Format: int64
+             * @description The library's show, when it has one.
+             */
+            showId?: number;
+            /** @enum {string} */
+            state: "requestable" | "requested" | "downloading" | "available";
+            title: string;
+            /** Format: int64 */
+            tmdbId: number;
+            /** @description It is on one of the signed-in person's watchlists. */
+            watchlisted?: boolean;
+            /** Format: int64 */
+            year?: number;
+        };
+        TonightChanged: Record<string, never>;
+        TonightRow: {
+            /**
+             * @description on, stale: the day the picks were made for, in the server's time zone.
+             * @example 2026-12-11
+             */
+            day?: string;
+            /** @description They were picked for an evening. */
+            evening?: boolean;
+            /** @description stale: why today's picks couldn't be made. */
+            failure?: components["schemas"]["AIFailure"];
+            /**
+             * Format: date-time
+             * @description When they were made.
+             */
+            pickedAt?: string;
+            /** @description Worth asking for: titles the library lacks, found on TMDB, with their request state. Empty unless requests are on for the person; never holds a title that is in the library or asked for by them already. */
+            requestable: components["schemas"]["TonightAsk"][];
+            /**
+             * @description off: the person has Tonight and it is off; nothing is drawn on Home (never on a row). offer: they have it, it is off and they haven't answered the offer: the row has no cards and style offer, and draws the offer to turn it on, with what it sends. on: the picks. stale: today's picks couldn't be made, and the last ones are kept: draw them with a line saying so, from failure.
+             * @enum {string}
+             */
+            state: "off" | "offer" | "on" | "stale";
         };
         TranscoderLoad: {
             /** @description Owned temporary playback output and volume headroom; shown to admins only. A missing freeBytes means measurement failed. */
@@ -11440,6 +13791,18 @@ export interface components {
             /** @description The job is working through files now, or paused in the middle. */
             running: boolean;
         };
+        TurnOnAIInputBody: {
+            /** @description The features to turn on, as getAI names them; the others start off. */
+            features: string[];
+            /** @description The server's key, checked first with checkServerAIKey, saved only if everything else is. Absent: no server key, and only people who add their own get the features. */
+            key?: components["schemas"]["ServerAIKeyWithModel"];
+            /** @description The server key's limit. Absent: 5 million tokens a month, 20% a person. */
+            limit?: components["schemas"]["AILimitBody"];
+            /** @description People may add keys of their own. */
+            ownKeysAllowed: boolean;
+            /** @description Each person's access. People left out start as low as makes sense: admins on server, accounts with limits on none, everyone else on own. */
+            people?: components["schemas"]["AIAccessBody"][];
+        };
         TurnstileSettings: {
             /** @description auth.turnstile.disabled or auth.recaptcha.disabled (WATCHMYMEDIA_AUTH_TURNSTILE_DISABLED, WATCHMYMEDIA_AUTH_RECAPTCHA_DISABLED) turns sign-in protection off whatever keys are set. */
             disabled: boolean;
@@ -11539,6 +13902,12 @@ export interface components {
             /** @description The whole source, replaced; the list is fetched again. An import's text can't be changed: make a new list. */
             source?: components["schemas"]["MediaListSource"];
         };
+        UpdateMyAIInputBody: {
+            /** @description The switches to change, by feature (ask, recap, scene, tonight): true on, false off. Features left out stay as they are. */
+            switches: {
+                [key: string]: boolean;
+            };
+        };
         UpdatePreferencesInputBody: {
             /** @description Audio fields to change; omitted fields keep their values. From API level 21; older servers reject it. */
             audio?: components["schemas"]["UpdateAudioPreferences"];
@@ -11560,6 +13929,14 @@ export interface components {
         UpdateRowLayoutInputBody: {
             /** @description Rows in order. Rows left out keep their default place, shown, and the style saved for them. Unknown IDs are refused. */
             rows: components["schemas"]["RowPlacement"][];
+        };
+        UpdateServerAIInputBody: {
+            /** @description Feature switches to change, by feature: true on, false off. Features left out stay as they are. */
+            features?: {
+                [key: string]: boolean;
+            };
+            limit?: components["schemas"]["AILimitBody"];
+            ownKeysAllowed?: boolean;
         };
         UpdateSettingsInputBody: {
             activity?: components["schemas"]["ActivitySettings"];
@@ -11668,6 +14045,8 @@ export interface components {
             expectedPolicyRevision?: number;
         };
         User: {
+            /** @description Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then. */
+            ai?: components["schemas"]["AIStatus"];
             /** Format: int64 */
             id: number;
             isAdmin: boolean;
@@ -12056,6 +14435,101 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    askLibrary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskLibraryInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskAnswer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    filterLibrary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilterLibraryInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskAnswer"];
+                };
             };
             /** @description Error */
             default: {
@@ -12962,6 +15436,17 @@ export interface operations {
                         /** @description The retry time in milliseconds. */
                         retry?: number;
                     } | {
+                        data: components["schemas"]["AIChanged"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "ai.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
                         data: components["schemas"]["FollowsChanged"];
                         /**
                          * @description The event name.
@@ -13050,6 +15535,17 @@ export interface operations {
                         /** @description The retry time in milliseconds. */
                         retry?: number;
                     } | {
+                        data: components["schemas"]["MatchRunChanged"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "match.run.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
                         data: components["schemas"]["MatchStarted"];
                         /**
                          * @description The event name.
@@ -13127,6 +15623,17 @@ export interface operations {
                         /** @description The retry time in milliseconds. */
                         retry?: number;
                     } | {
+                        data: components["schemas"]["RecapChanged"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "recap.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
                         data: components["schemas"]["RequestsChanged"];
                         /**
                          * @description The event name.
@@ -13188,6 +15695,17 @@ export interface operations {
                          * @constant
                          */
                         event: "scan.started";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["TonightChanged"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "tonight.changed";
                         /** @description The event ID. */
                         id?: number | string;
                         /** @description The retry time in milliseconds. */
@@ -13333,6 +15851,36 @@ export interface operations {
             };
         };
     };
+    acceptFileMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Media file ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     createOfflineDownload: {
         parameters: {
             query?: never;
@@ -13464,6 +16012,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Progress"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    askAboutScene: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file being watched. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskAboutSceneInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneAnswer"];
                 };
             };
             /** @description Error */
@@ -13967,6 +16551,73 @@ export interface operations {
                 };
                 content: {
                     "text/csv": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    explainPlay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The play, as HistoryRow.id. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayExplained"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getPlayLog: {
+        parameters: {
+            query?: {
+                /** @description Every line kept, for Show all and for saving them as a file. */
+                all?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The play, as HistoryRow.id. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayLog"];
                 };
             };
             /** @description Error */
@@ -15475,6 +18126,43 @@ export interface operations {
             };
         };
     };
+    getMatchEvidence: {
+        parameters: {
+            query?: {
+                /** @description The files, comma separated, 500 at most. */
+                fileId?: number[] | null;
+                /** @description Or every file under this folder, from the library folder it is in. */
+                folder?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Library ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchEvidence"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     listLibraryFiles: {
         parameters: {
             query?: {
@@ -15505,6 +18193,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MediaFileList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getFindMatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Library ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindMatchesState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    startFindMatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Library ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindMatchesScope"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchRun"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    estimateFindMatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Library ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindMatchesScope"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindMatchesEstimate"];
                 };
             };
             /** @description Error */
@@ -15731,10 +18523,10 @@ export interface operations {
                 sort?: "title" | "added" | "year" | "rating" | "released" | "runtime" | "aired";
                 /** @description Ascending or descending; absent for the sort's own direction: A to Z for title, the most or newest first for the rest. "Shortest first" is sort=runtime&order=asc. From API level 34. */
                 order?: "" | "asc" | "desc";
-                /** @description inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34. */
-                filter?: "" | "continuing" | "ended" | "4k" | "hdr" | "unwatched" | "inProgress" | "following";
+                /** @description inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34. watched (movies the person finished, shows with every available episode finished) is from API level 44. */
+                filter?: "" | "continuing" | "ended" | "4k" | "hdr" | "unwatched" | "inProgress" | "following" | "watched";
                 /** @description More filters, comma separated, all of which an item must meet, with filter as one more. From API level 34. */
-                filters?: ("continuing" | "ended" | "4k" | "hdr" | "unwatched" | "inProgress" | "following")[] | null;
+                filters?: ("continuing" | "ended" | "4k" | "hdr" | "unwatched" | "inProgress" | "following" | "watched")[] | null;
                 /** @description Ratings to keep, comma separated, as facets.contentRatings lists them: TMDB's US certification, or unrated. From API level 34. */
                 contentRating?: string[] | null;
                 /** @description Movies: only those of this TMDB collection, as listLibraryCollections lists them. From API level 34. */
@@ -15744,6 +18536,18 @@ export interface operations {
                 decade?: number;
                 /** @description Title contains. */
                 q?: string;
+                /** @description Only items at least this many minutes long: a movie's length, a show's usual episode. From API level 44. */
+                runtimeMin?: number;
+                /** @description Only items at most this many minutes long. From API level 44. */
+                runtimeMax?: number;
+                /** @description TMDB person IDs, comma separated: only items with all of them in the billed cast. From API level 44. */
+                people?: number[] | null;
+                /** @description Genres, comma separated, all of which an item must have, with genre as one more. From API level 44. */
+                genres?: string[] | null;
+                /** @description Only items released in this year or after. From API level 44. */
+                yearFrom?: number;
+                /** @description Only items released in this year or before. From API level 44. */
+                yearTo?: number;
                 limit?: number;
                 offset?: number;
             };
@@ -15834,6 +18638,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScanRequested"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listMatchChanges: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Library ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchChangeList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listMatchChecks: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Library ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchCheckList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    runMatchChecks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Library ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchCheckList"];
                 };
             };
             /** @description Error */
@@ -17406,6 +20312,482 @@ export interface operations {
             };
         };
     };
+    undoMatchChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The change. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchUndo"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    applyMatchProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The proposal. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyMatchProposalInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchApplied"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    dismissMatchProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The proposal. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchRun"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    applyReadyMatchProposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchApplied"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    discardMatchProposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchRun"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    stopFindMatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchRun"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    undoMatchRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchUndo"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getMyAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateMyAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMyAIInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    saveMyAIKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMyAIKeyInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeMyAIKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    checkMyAIKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIKeyBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIKeyCheck"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setMyAIKeyModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIModelBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listMyAIKeyModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIModelList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    recheckMyAIKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     listFollows: {
         parameters: {
             query?: never;
@@ -17707,6 +21089,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RowLayout"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getTonight: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tonight"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTonight: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetTonightInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tonight"];
                 };
             };
             /** @description Error */
@@ -19564,6 +23008,348 @@ export interface operations {
             };
         };
     };
+    getServerAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateServerAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateServerAIInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    saveServerAIKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServerAIKeyWithModel"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeServerAIKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    checkServerAIKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServerAIKeyBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIKeyCheck"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setServerAIKeyModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIModelBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listServerAIKeyModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIModelList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    recheckServerAIKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    turnOffAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    turnOnAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TurnOnAIInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerAI"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getServerAIUse: {
+        parameters: {
+            query?: {
+                /** @description The calendar month, YYYY-MM; absent for this month. */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIServerUse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     browseFolders: {
         parameters: {
             query?: {
@@ -20771,6 +24557,110 @@ export interface operations {
             };
         };
     };
+    getShowRecap: {
+        parameters: {
+            query?: {
+                /** @description The language to read it in, as the app's (BCP 47). Absent: the server's. */
+                language?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Show ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowRecap"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    makeShowRecap: {
+        parameters: {
+            query?: {
+                /** @description The language to read it in, as the app's (BCP 47). Absent: the server's. */
+                language?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Show ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowRecap"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    reportShowRecap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Show ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportShowRecapInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     getShowRelated: {
         parameters: {
             query?: never;
@@ -21340,6 +25230,38 @@ export interface operations {
             };
         };
     };
+    getTMDBShowEpisodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description TMDB show ID. */
+                tmdbId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TMDBShowEpisodes"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     getTrickplayStatus: {
         parameters: {
             query?: never;
@@ -21509,6 +25431,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getUserAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIPerson"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setUserAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetUserAIInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIPerson"];
                 };
             };
             /** @description Error */

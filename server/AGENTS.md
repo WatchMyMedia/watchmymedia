@@ -58,6 +58,7 @@ Under `internal/`:
 | `settings`, `config` | Settings kept in the database; `config.yaml` and `WATCHMYMEDIA_*` variables |
 | `sorting` | How titles sort by name: the Leave out The, A and An switch (`Articles`, `Deps.Articles`), what a title sorts as (`Title`), how two are compared (`Key`) and the A–Z bar's letter (`Letter`). The sort titles admins set on movies and shows (`sort_title`, never written by the upserts, so refreshes keep it; folded by library moves) win over the rule: `internal/api/sorting.go`'s `titleOrder`, loaded per request with `loadTitleOrder`, is what every sort by name calls, so a library's grid, its A–Z offsets, collections, lists and the limits' title lists agree; a library's items carry the result as `sortTitle` |
 | `discovery`, `events`, `backup`, `updates`, `webui` | mDNS, the in-process event bus behind `/api/events`, backups, update checks, the embedded web app |
+| `ai`, `internal/ai/aitest` | The one place a feature asks a model through. `ai.Gateway` takes the person, the feature and the request (text in; text, or a form filled to a JSON Schema, out; a picture optionally in) and decides whose key the call uses: the person's own when they have one, and then never the server's; otherwise the server's when an admin allows it. It honours the server's switch, the feature's, the person's and the monthly limit, counts the use, and fails with an `*ai.Error` whose `Reason` says why (`ai.ErrOff`, `ErrNoKey`, `ErrKeyRefused`, `ErrLimit`, `ErrProvider` and the rest). `ai.Off` is a server with AI off, which is what the API gets when no Gateway is given. `aitest.Gateway` is the stand-in features are tested with: scripted replies and errors, and a record of every call. The package imports nothing of the server's, so anything may import it |
 | `watchstate` | Every change to watch state, with the guards that keep local choices safe from imports, and offline progress applied by when it happened (`ReportAt`, `MarkAt`) |
 | `offline` | Offline downloads outside the database: who may download (`offline.access`) and the transfers running now; the records, routes and sync are in `api` (`offline.go`, `offline_media.go`) |
 | `livetv` | Live TV: HDHomeRun tuners, channels and live HLS sessions; listings in `internal/livetv/guide`: SiliconDust's XMLTV feed (`internal/livetv/guide/xmltv`), its pictures (`internal/livetv/guide/art`), the refresh schedule and TMDB pictures and descriptions matched to listings (`internal/livetv/guide/enrich`), and each person's favourites, reminders and listings search (`internal/livetv/guide/personal.go`), with fakes in `internal/livetv/guide/guidetest` and `internal/livetv/hdhomerun/hdhrtest`. The tuner's `DeviceAuth` is a `hdhomerun.Secret`, which never prints. `internal/livetv/dvr` owns schedules, capture, shared tuners, finalization, deletion and progress handoff; `internal/growing` follows owned recording files, and `internal/bgwork` gates optional background analysis |
@@ -86,6 +87,56 @@ searches behind them) is admin work, GETs included. What members' lists
 fetch from MDBList, on the admin's key, is limited in
 `internal/api/media_list_limits.go`. Media tokens (`?access_token=`) open
 GET and HEAD media routes only.
+
+**AI features.** Off until an admin turns them on, and with them off no
+reply a released app reads changes: `user.ai` on `getMe` and the auth
+status is left out, and `getAI` says off. Three areas are built and changed
+apart, and each keeps to its own files, queries (`internal/db/queries`) and
+packages:
+
+- keys and the core: `internal/api/ai_keys.go` and `ai_server.go` (a
+  person's own key and switches; the server's key, switches, people, limit
+  and use), `cmd/server/ai_core.go`, and the Gateway behind `internal/ai`;
+- matching and a play's log: `internal/api/ai_matching.go` and
+  `ai_playlog.go`, `cmd/server/ai_matching.go`;
+- what viewers see: `internal/api/ai_recap.go`, `ai_ask.go`,
+  `library_filters.go`, `ai_tonight.go`, `ai_scene.go` and `ai_viewing.go`,
+  `cmd/server/ai_viewing.go`.
+
+What they share is `internal/api/ai.go` (`AIDeps`, `registerAI`, the
+helpers below), `internal/ai/ai.go` and `cmd/server/ai.go` (`aiInputs`,
+`startAI`): add to those, don't change what is there, since the other
+areas and every app are written against them. Each area's services go in
+its own struct (`AIKeysDeps`, `AIMatchingDeps`, `AIViewingDeps`), built by
+its own `startAI...` function, so adding one touches no shared file. Where
+one area needs another's work it calls a function the other owns, declared
+from the start: `forgetAIKey` (a password reset and a deleted account call
+it first, so whoever sets a password never gains the person's key),
+`setAISwitch` (Tonight's own route turns the person's switch through it),
+`recapsKept`, `filterItemsMore` (the library grid's filters by length, cast,
+several genres, years and finished titles) and `withPlayLog` (the logger
+the server logs through, for a play's lines).
+
+- A feature asks a model only through `deps.AI.Gateway`. Nothing outside
+  the core's own package talks to a provider or reads a key, and no reply,
+  log line or error carries one.
+- Sort a Gateway error with `aiOutcome`: a feature the person can't use at
+  all is a 403 of problem type `ai-unavailable`, after which an app reads
+  `getAI` again and leaves the entry point out; a call that failed (the
+  limit, a refused key, the provider failing or declining) is an
+  `AIFailure` in a 200 reply, because pages show those in place.
+- An operation that is declared and not built answers `notBuilt`: 501 with
+  problem type `not-built`, which apps treat as any failure. Each area's
+  test (`ai_keys_test.go`, `ai_matching_test.go`, `ai_viewing_test.go`)
+  lists the ones it has yet to build; take an operation off as it is built.
+  Sign-in and admin guards are real from the start
+  (`TestAIOperationsNeedSignIn`).
+- What a feature sends is built as the person who asks, from what they can
+  see; what comes back is a form the server checks against what it sent, or
+  text shown as plain text.
+- The areas' migrations are separate files, but sqlc writes every table
+  into the one `internal/db/models.go`: when two areas' branches meet,
+  regenerate it (`make gen-sqlc`) rather than merge it by hand.
 
 **Cross-origin requests.** `sameOrigin` (`internal/api/api.go`) refuses
 writes a browser makes for another site, which the session cookie would

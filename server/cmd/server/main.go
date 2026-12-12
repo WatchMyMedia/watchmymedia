@@ -166,7 +166,7 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	log := newLogger(cfg.Log)
+	log := withPlayLog(cfg, newLogger(cfg.Log))
 	slog.SetDefault(log)
 
 	for _, dir := range []string{cfg.DataDir, cfg.Transcode.Dir} {
@@ -501,6 +501,12 @@ func serve() error {
 	if cfg.Network.RemoteAdmin != nil {
 		guard.SetRemoteAdmin(*cfg.Network.RemoteAdmin)
 	}
+	aiDeps, aiWait, err := startAI(aiInputs{ctx: ctx, cfg: cfg, version: version, log: log, conn: conn, queries: queries, settings: store, bus: bus, auth: authSvc, access: limits,
+		tmdb: tmdbClient, matcher: matcher, scanner: sc, watch: watch, activity: tracker, lists: listService, integrations: links,
+		playback: sessions, prober: prober, subtitles: subtitles, online: online})
+	if err != nil {
+		return fmt.Errorf("start the AI features: %w", err)
+	}
 	router, _ := api.New(api.Deps{Version: version, Host: cfg.Updates.Host, Queries: queries, Log: log, Bus: bus, Scanner: sc, Matcher: matcher,
 		AdaptiveHLS: cfg.Transcode.AdaptiveHLS, Images: imageCache.Handler(), Artwork: customArt, ImagesDir: imageCache.Dir(), Playback: sessions, Subtitles: subtitles, OnlineSubtitles: online, Keyframes: keyframes, Sidecars: subtitleFiles, Prober: prober, Auth: authSvc,
 		Settings: store, TMDB: tmdbClient, Conn: conn, DataDir: cfg.DataDir, ConfigFile: cfg.File, DefaultHWAccel: cfg.Transcode.HWAccel, DefaultHWDevice: cfg.Transcode.HWDevice,
@@ -509,7 +515,7 @@ func serve() error {
 		HSTS:   cfg.Auth.SecureCookies, Activity: tracker, Discovery: discoveryDep(advertiser), Challenge: bot,
 		Cast: api.CastOptions{Enabled: cfg.Cast.Enabled, AppID: cfg.Cast.AppID, URL: cfg.Cast.URL, ReceiverOrigins: cfg.Cast.ReceiverOrigins,
 			Host: cfg.Host, Port: cfg.Port},
-		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService, Ratings: ratingJob, Access: limits})
+		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService, Ratings: ratingJob, Access: limits, AI: aiDeps})
 	log.Info("network", "trusted_proxies", cfg.Network.TrustedProxies, "admin_networks", cfg.Network.AdminNetworks, "secure_cookies", cfg.Auth.SecureCookies)
 	check := "off"
 	if p, _, _ := bot.Keys(); p != nil {
@@ -612,6 +618,7 @@ func serve() error {
 	case <-shutdownCtx.Done():
 		log.Warn("the review score fetch did not stop in time")
 	}
+	aiWait(shutdownCtx)
 	keyframes.Close()
 	subtitles.Close()
 	if advertiser != nil {

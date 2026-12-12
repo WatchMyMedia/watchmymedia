@@ -5370,7 +5370,7 @@ public enum Operations {
                 ///
                 /// - Remark: Generated from `#/paths/api/libraries/{id}/items/GET/query/order`.
                 public var order: Operations.ListLibraryItems.Input.Query.OrderPayload?
-                /// inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34.
+                /// inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34. watched (movies the person finished, shows with every available episode finished) is from API level 44.
                 ///
                 /// - Remark: Generated from `#/paths/api/libraries/{id}/items/GET/query/filter`.
                 @frozen public enum FilterPayload: String, Codable, Hashable, Sendable, CaseIterable {
@@ -5382,8 +5382,9 @@ public enum Operations {
                     case unwatched = "unwatched"
                     case inProgress = "inProgress"
                     case following = "following"
+                    case watched = "watched"
                 }
-                /// inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34.
+                /// inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34. watched (movies the person finished, shows with every available episode finished) is from API level 44.
                 ///
                 /// - Remark: Generated from `#/paths/api/libraries/{id}/items/GET/query/filter`.
                 public var filter: Operations.ListLibraryItems.Input.Query.FilterPayload?
@@ -5396,6 +5397,7 @@ public enum Operations {
                     case unwatched = "unwatched"
                     case inProgress = "inProgress"
                     case following = "following"
+                    case watched = "watched"
                 }
                 /// More filters, comma separated, all of which an item must meet, with filter as one more. From API level 34.
                 ///
@@ -5423,6 +5425,30 @@ public enum Operations {
                 ///
                 /// - Remark: Generated from `#/paths/api/libraries/{id}/items/GET/query/q`.
                 public var q: Swift.String?
+                /// Only items at least this many minutes long: a movie's length, a show's usual episode. From API level 44.
+                ///
+                /// - Remark: Generated from `#/paths/api/libraries/{id}/items/GET/query/runtimeMin`.
+                public var runtimeMin: Swift.Int64?
+                /// Only items at most this many minutes long. From API level 44.
+                ///
+                /// - Remark: Generated from `#/paths/api/libraries/{id}/items/GET/query/runtimeMax`.
+                public var runtimeMax: Swift.Int64?
+                /// TMDB person IDs, comma separated: only items with all of them in the billed cast. From API level 44.
+                ///
+                /// - Remark: Generated from `#/paths/api/libraries/{id}/items/GET/query/people`.
+                public var people: [Swift.Int64]?
+                /// Genres, comma separated, all of which an item must have, with genre as one more. From API level 44.
+                ///
+                /// - Remark: Generated from `#/paths/api/libraries/{id}/items/GET/query/genres`.
+                public var genres: [Swift.String]?
+                /// Only items released in this year or after. From API level 44.
+                ///
+                /// - Remark: Generated from `#/paths/api/libraries/{id}/items/GET/query/yearFrom`.
+                public var yearFrom: Swift.Int64?
+                /// Only items released in this year or before. From API level 44.
+                ///
+                /// - Remark: Generated from `#/paths/api/libraries/{id}/items/GET/query/yearTo`.
+                public var yearTo: Swift.Int64?
                 /// - Remark: Generated from `#/paths/api/libraries/{id}/items/GET/query/limit`.
                 public var limit: Swift.Int64?
                 /// - Remark: Generated from `#/paths/api/libraries/{id}/items/GET/query/offset`.
@@ -5432,13 +5458,19 @@ public enum Operations {
                 /// - Parameters:
                 ///   - sort:
                 ///   - order: Ascending or descending; absent for the sort's own direction: A to Z for title, the most or newest first for the rest. "Shortest first" is sort=runtime&order=asc. From API level 34.
-                ///   - filter: inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34.
+                ///   - filter: inProgress (movies part watched, shows started and not finished) and following (TV: shows the person follows) are from API level 34. watched (movies the person finished, shows with every available episode finished) is from API level 44.
                 ///   - filters: More filters, comma separated, all of which an item must meet, with filter as one more. From API level 34.
                 ///   - contentRating: Ratings to keep, comma separated, as facets.contentRatings lists them: TMDB's US certification, or unrated. From API level 34.
                 ///   - collection: Movies: only those of this TMDB collection, as listLibraryCollections lists them. From API level 34.
                 ///   - genre:
                 ///   - decade: e.g. 1990
                 ///   - q: Title contains.
+                ///   - runtimeMin: Only items at least this many minutes long: a movie's length, a show's usual episode. From API level 44.
+                ///   - runtimeMax: Only items at most this many minutes long. From API level 44.
+                ///   - people: TMDB person IDs, comma separated: only items with all of them in the billed cast. From API level 44.
+                ///   - genres: Genres, comma separated, all of which an item must have, with genre as one more. From API level 44.
+                ///   - yearFrom: Only items released in this year or after. From API level 44.
+                ///   - yearTo: Only items released in this year or before. From API level 44.
                 ///   - limit:
                 ///   - offset:
                 public init(
@@ -5451,6 +5483,12 @@ public enum Operations {
                     genre: Swift.String? = nil,
                     decade: Swift.Int64? = nil,
                     q: Swift.String? = nil,
+                    runtimeMin: Swift.Int64? = nil,
+                    runtimeMax: Swift.Int64? = nil,
+                    people: [Swift.Int64]? = nil,
+                    genres: [Swift.String]? = nil,
+                    yearFrom: Swift.Int64? = nil,
+                    yearTo: Swift.Int64? = nil,
                     limit: Swift.Int64? = nil,
                     offset: Swift.Int64? = nil
                 ) {
@@ -5463,6 +5501,12 @@ public enum Operations {
                     self.genre = genre
                     self.decade = decade
                     self.q = q
+                    self.runtimeMin = runtimeMin
+                    self.runtimeMax = runtimeMax
+                    self.people = people
+                    self.genres = genres
+                    self.yearFrom = yearFrom
+                    self.yearTo = yearTo
                     self.limit = limit
                     self.offset = offset
                 }

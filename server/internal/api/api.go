@@ -23,6 +23,7 @@ import (
 
 	"watchmymedia/server/internal/access"
 	"watchmymedia/server/internal/activity"
+	"watchmymedia/server/internal/ai"
 	"watchmymedia/server/internal/artwork"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/challenge"
@@ -166,6 +167,9 @@ type Deps struct {
 	Ratings *ratings.Service
 	// Access decides what each person with limits can see; nil makes one.
 	Access *access.Service
+	// AI is the AI features' services (ai.go); the zero value is AI off,
+	// with every feature's routes answering as on a server without it.
+	AI AIDeps
 	// listsState keeps the list routes' caches.
 	listsState *listsState
 	// automaticSubtitles binds opt-in work to the exact sign-in and play.
@@ -213,6 +217,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	if deps.listsState == nil {
 		deps.listsState = newListsState()
 	}
+	deps.AI.defaults()
 	if deps.Lists == nil && deps.Queries != nil {
 		deps.Lists = lists.New(lists.Options{Queries: deps.Queries, Conn: deps.Conn, TMDB: deps.TMDB, Bus: deps.Bus, Log: deps.Log, Changed: ListsChangedPublisher(deps.Bus)})
 	}
@@ -322,6 +327,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	registerLiveTVGuide(h, r, deps)
 	registerLiveTVPersonal(h, deps)
 	registerLiveTVRecordings(h, deps)
+	registerAI(h, r, deps)
 	if deps.Images != nil {
 		r.Get(Prefix+"/images/{size}/{file}", deps.Images.ServeHTTP)
 	}
@@ -330,6 +336,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 
 var (
 	activityPkg     = reflect.TypeFor[activity.Item]().PkgPath()
+	aiPkg           = reflect.TypeFor[ai.Status]().PkgPath()
 	integrationsPkg = reflect.TypeFor[integrations.Connection]().PkgPath()
 	trickplayPkg    = reflect.TypeFor[trickplay.Status]().PkgPath()
 )
@@ -351,7 +358,8 @@ var integrationNames = map[string]string{
 // schemaName is huma's default, except that types from the activity package
 // are prefixed Activity: their short names (Item, Device, MediaInfo) would
 // collide with other packages' in the one OpenAPI namespace, and so are
-// trickplay's (Status, Current, Ready) with Trickplay. Some
+// trickplay's (Status, Current, Ready) with Trickplay and the ai
+// package's (Status, Share) with AI. Some
 // integrations types are renamed for the same reason.
 func schemaName(t reflect.Type, hint string) string {
 	name := huma.DefaultSchemaNamer(t, hint)
@@ -379,6 +387,9 @@ func schemaName(t reflect.Type, hint string) string {
 	}
 	if t.PkgPath() == reflect.TypeFor[guide.Status]().PkgPath() {
 		return "LiveTVGuide" + name
+	}
+	if t.PkgPath() == aiPkg && !strings.HasPrefix(name, "AI") {
+		return "AI" + name
 	}
 	if t.PkgPath() == activityPkg && !strings.HasPrefix(name, "Activity") {
 		return "Activity" + name
