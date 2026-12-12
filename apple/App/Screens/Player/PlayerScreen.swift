@@ -17,13 +17,16 @@ struct PlayerScreen: View {
     @Environment(Navigator.self) private var navigator
     @Environment(\.horizontalSizeClass) private var horizontal
     @Environment(\.verticalSizeClass) private var vertical
+    @Environment(AIStore.self) private var ai
     @State private var model: PlayerChromeModel?
     @State private var episodes: PlayerEpisodesModel?
+    /// The questions about the moment and their answers, kept for the whole play: a rotation or a fold asks nothing again.
+    @State private var questions: SceneQuestionsModel?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if let model, let episodes { PlayerContent(model: model, episodes: episodes) }
+            if let model, let episodes, let questions { PlayerContent(model: model, episodes: episodes, questions: questions) }
         }
         .onAppear(perform: begin)
         .onDisappear { model?.dispose() }
@@ -39,6 +42,7 @@ struct PlayerScreen: View {
         let model = PlayerChromeModel(controller: controller, request: request, thumbnails: SeekThumbnails(images: services.images), onExit: { navigator.closePlayer() })
         self.model = model
         episodes = PlayerEpisodesModel(library: services.library)
+        questions = SceneQuestionsModel(repository: services.ai, store: ai)
         model.start()
         #if DEBUG
         PlayerLaunchArguments.apply(to: model, pausesPicker: !PlayerMetrics.for(horizontal: horizontal, vertical: vertical).sidePanelPicker)
@@ -59,6 +63,7 @@ struct PlayerScreen: View {
 private struct PlayerContent: View {
     let model: PlayerChromeModel
     let episodes: PlayerEpisodesModel
+    let questions: SceneQuestionsModel
     /// The Episodes panel over the video (an iPad full screen, the Duo's outer screen turned).
     @State private var showsEpisodes = false
     /// The panel beside the picture, which is the tab under the fold.
@@ -92,6 +97,14 @@ private struct PlayerContent: View {
         }
         .onChange(of: model.overlay) { _, overlay in
             if overlay != nil { showsEpisodes = false }
+        }
+        // While an answer shows the controls stay as they are; another file closes it.
+        .onChange(of: questions.shown != nil) { _, open in
+            model.hold("answer", open && metrics.sidePanelPicker)
+            if open { showsEpisodes = false }
+        }
+        .onChange(of: model.request.fileID) { _, _ in
+            if questions.shown != nil { questions.close() }
         }
         #if DEBUG
         .onAppear { if let panel = PlayerLaunchArguments.panel { panels.open(panel) } }
@@ -157,6 +170,9 @@ private struct PlayerContent: View {
                 if showsEpisodes, model.overlay == nil {
                     PlayerEpisodesPanel(model: model, episodes: episodes, safe: frame.safeArea) { showsEpisodes = false }
                 }
+                if let shown = questions.shown, asksQuestions {
+                    answer(shown, frame: frame, side: metrics.sidePanelPicker && !tabletop)
+                }
             }
         }
         .frame(width: frame.size.width, height: frame.size.height, alignment: .topLeading)
@@ -180,10 +196,73 @@ private struct PlayerContent: View {
         .animation(.easeInOut(duration: 0.2), value: model.showsUpNext)
         .animation(.easeInOut(duration: 0.2), value: model.showsSkip)
         .animation(.easeOut(duration: 0.25), value: model.overlay)
+        .animation(.easeOut(duration: 0.25), value: questions.shown != nil)
         .animation(.easeOut(duration: 0.2), value: model.ripple)
         .animation(.easeInOut(duration: 0.25), value: state.qualityNote)
         // A tick for each double tap that seeks.
         .sensoryFeedback(.impact(weight: .light), trigger: model.ripple) { _, burst in burst != nil }
+    }
+
+    // MARK: Questions about the moment
+
+    /// The person has the questions, and this play can be asked about.
+    private var asksQuestions: Bool { questions.offered && model.asksAboutScenes }
+
+    private func questionRow(large: Bool, questions offered: [SceneQuestion] = SceneQuestion.offered) -> SceneQuestionRow {
+        SceneQuestionRow(ask: ask, typing: { model.hold("typing", $0) }, questions: offered, large: large)
+    }
+
+    /// Asking pauses the picture; an answer already had at this moment shows without a call.
+    private func ask(_ question: SceneQuestion, _ text: String?) {
+        model.pauseForQuestion()
+        let ask = model.sceneAsk(question, text: text)
+        Task { await questions.ask(ask) }
+    }
+
+    private func resume() {
+        questions.close()
+        model.resumeFromQuestion()
+    }
+
+    /// The iPad's answer at the side: the controls keep clear of it.
+    private func answerInsets(_ insets: PlayerInsets, frame: PlayerFrame, metrics: PlayerMetrics) -> PlayerInsets {
+        guard questions.shown != nil, metrics.sidePanelPicker else { return insets }
+        var moved = insets
+        moved.trailing += sideAnswerWidth(frame)
+        return moved
+    }
+
+    private func sideAnswerWidth(_ frame: PlayerFrame) -> CGFloat { min(400, (frame.size.width * 0.4).rounded()) }
+
+    /// The answer: at the side on iPad, rising from the bottom on iPhone.
+    @ViewBuilder private func answer(_ shown: SceneQuestionsModel.Shown, frame: PlayerFrame, side: Bool) -> some View {
+        let panel = SceneAnswerPanel(model: questions, shown: shown, side: side, ask: ask, resume: resume, close: resume,
+                                     typing: { model.hold("typing", $0) })
+        if side {
+            panel
+                .padding(.top, frame.safeArea.top)
+                .padding(.bottom, frame.safeArea.bottom)
+                .padding(.trailing, frame.safeArea.trailing)
+                .background(Color(hex: 0x141416).opacity(0.97))
+                .frame(width: sideAnswerWidth(frame) + frame.safeArea.trailing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .transition(slide(.trailing))
+        } else {
+            panel
+                .frame(maxWidth: 560)
+                .frame(maxHeight: frame.size.height - max(frame.safeArea.top, 12) - 8)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, max(frame.safeArea.leading, frame.safeArea.trailing, 12))
+                .padding(.bottom, max(frame.safeArea.bottom, 8))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                // A swipe down puts it away; it plays on if asking paused it.
+                .gesture(DragGesture(minimumDistance: 24).onEnded { drag in
+                    guard drag.translation.height > 80 else { return }
+                    questions.close()
+                    model.closeQuestion()
+                })
+                .transition(slide(.bottom))
+        }
     }
 
     /// Slides in from `edge`, or only fades with Reduce Motion.
@@ -201,7 +280,9 @@ private struct PlayerContent: View {
         let portrait = kind == .portrait
         let tabletop = kind == .tabletop
         let insets = frame.insets(portrait: false)
-        let controlsOver = model.showsControls && !tabletop
+        // On a phone the answer takes the controls' place until Resume.
+        let answerOver = questions.shown != nil && !metrics.sidePanelPicker
+        let controlsOver = model.showsControls && !tabletop && !answerOver
         // Over the controls' bottom bar, and the row of buttons under it where there is one.
         let chipRow: CGFloat = if case .chips = options { 52 } else { 0 }
         let lift = (portrait ? 56 : metrics.skipLift) + chipRow
@@ -234,9 +315,11 @@ private struct PlayerContent: View {
                     }
 
                     if controlsOver {
-                        PlayerControlsView(model: model, pictureInPicture: pictureInPicture, insets: insets, metrics: metrics, portrait: portrait, options: options,
+                        PlayerControlsView(model: model, pictureInPicture: pictureInPicture, insets: answerInsets(insets, frame: frame, metrics: metrics),
+                                           metrics: metrics, portrait: portrait, options: options,
                                            onEpisodes: episodes.season == nil && episodes.error == nil ? nil : { showsEpisodes = true },
-                                           fitButton: VideoFitButton(frame: frame, area: frame.size, metrics: metrics) { model.showControls() })
+                                           fitButton: VideoFitButton(frame: frame, area: frame.size, metrics: metrics) { model.showControls() },
+                                           questions: asksQuestions ? questionRow(large: metrics.sidePanelPicker) : nil)
                             .transition(.opacity)
                     } else if model.isWaiting, model.overlay == nil {
                         SpinnerRing()
