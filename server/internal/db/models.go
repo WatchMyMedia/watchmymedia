@@ -74,6 +74,17 @@ type AiKey struct {
 	Refusal    string `json:"refusal"`
 }
 
+type AiRecap struct {
+	ShowTmdbID    int64  `json:"show_tmdb_id"`
+	SeasonNumber  int64  `json:"season_number"`
+	EpisodeNumber int64  `json:"episode_number"`
+	Language      string `json:"language"`
+	Story         string `json:"story"`
+	LastTime      string `json:"last_time"`
+	Summaries     int64  `json:"summaries"`
+	MadeAt        string `json:"made_at"`
+}
+
 type AiSetting struct {
 	ID             int64  `json:"id"`
 	Enabled        int64  `json:"enabled"`
@@ -82,6 +93,39 @@ type AiSetting struct {
 	MonthlyTokens  int64  `json:"monthly_tokens"`
 	SharePercent   int64  `json:"share_percent"`
 	LimitReachedAt string `json:"limit_reached_at"`
+}
+
+type AiTonight struct {
+	UserID    int64   `json:"user_id"`
+	Answered  int64   `json:"answered"`
+	ListID    *int64  `json:"list_id"`
+	Day       string  `json:"day"`
+	Evening   int64   `json:"evening"`
+	PickedAt  *string `json:"picked_at"`
+	Shortlist int64   `json:"shortlist"`
+	Finished  int64   `json:"finished"`
+	TriedDay  string  `json:"tried_day"`
+	Failure   *string `json:"failure"`
+}
+
+type AiTonightAsk struct {
+	UserID     int64  `json:"user_id"`
+	Rank       int64  `json:"rank"`
+	MediaType  string `json:"media_type"`
+	TmdbID     int64  `json:"tmdb_id"`
+	Title      string `json:"title"`
+	Year       int64  `json:"year"`
+	Overview   string `json:"overview"`
+	PosterPath string `json:"poster_path"`
+	Reason     string `json:"reason"`
+}
+
+type AiTonightPick struct {
+	UserID    int64  `json:"user_id"`
+	Rank      int64  `json:"rank"`
+	MediaType string `json:"media_type"`
+	TmdbID    int64  `json:"tmdb_id"`
+	Reason    string `json:"reason"`
 }
 
 type AiUserSwitch struct {
