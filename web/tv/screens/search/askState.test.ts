@@ -35,6 +35,11 @@ describe('the answer', () => {
     expect(askShown(false, QUESTION, { asked: QUESTION })).toBe(false)
   })
 
+  it('stays when its own call failed and took Ask away, to say why', () => {
+    expect(askShown(false, QUESTION, { asked: QUESTION }, true)).toBe(true)
+    expect(askShown(false, `${QUESTION}s`, { asked: QUESTION }, true)).toBe(false)
+  })
+
   it('is kept with its Search, so coming back from a title asks nothing again', () => {
     keepAsk('search-1', { asked: QUESTION })
     expect(keptAsk('search-1')).toEqual({ asked: QUESTION })

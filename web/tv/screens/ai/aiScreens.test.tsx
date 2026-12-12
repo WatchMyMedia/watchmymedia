@@ -127,8 +127,18 @@ describe('Ask in Search', () => {
   it('when nothing fits, offers to widen it; when it couldn’t be read, offers to ask again', () => {
     qc.setQueryData(askQuery(QUESTION).queryKey, askAnswer('none'))
     expect(focusIds(ask().html)).toContain('search/ask/widen/length')
+    person(status('server'))
     qc.setQueryData(askQuery(QUESTION).queryKey, askAnswer('unclear'))
     expect(focusIds(ask().html)).toContain('search/ask/again')
+  })
+
+  it('a refused key took Ask away: says why, with no Ask again', () => {
+    person(status('failing', { features: [] }))
+    qc.setQueryData(askQuery(QUESTION).queryKey, askAnswer('unclear', { failure: { reason: 'key-refused', whose: 'own', providerName: 'Anthropic' } }))
+    const { html, words } = ask()
+    expect(words).toContain('Anthropic refused your key')
+    expect(words).toContain('plain title matches for your words')
+    expect(focusIds(html)).not.toContain('search/ask/again')
   })
 
   it('draws a refusal in place, with no server words, and says when Ask went away', () => {
@@ -209,6 +219,11 @@ describe('questions while watching', () => {
     expect(firstFocus(html)).toBe('answer/resume')
   })
 
+  it('who, answered without naming anyone: the words, not an empty list', () => {
+    const { words } = panel(asked(), sceneAnswer('answer', { people: [], text: 'Nobody is on screen: only the empty harbour at night.' }))
+    expect(words).toContain('Nobody is on screen: only the empty harbour at night.')
+  })
+
   it('unsure: its first sentence in bold, why it had less to go on, and the cast', () => {
     const { html, words } = panel(asked(), sceneAnswer('unsure'))
     expect(html).toContain('<b>Two people are in the shot, and I can’t tell you which characters they are.</b>')
@@ -227,6 +242,8 @@ describe('questions while watching', () => {
     const { html, words } = panel(asked(), sceneAnswer('failed', { failure: { reason: 'provider', providerName: 'Anthropic', detail: 'Anthropic is busy. Try again in a minute.' } }))
     expect(words).toContain('Couldn’t get an answer')
     expect(words).toContain('Anthropic is busy. Try again in a minute. Your place is kept at 23:40.')
+    // The line over the paused picture names the same moment as the answer.
+    expect(words).toMatch(/^Paused at 23:40 /)
     expect(focusIds(html)).toEqual(['answer/resume', 'answer/again'])
   })
 

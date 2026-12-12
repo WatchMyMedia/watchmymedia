@@ -1,5 +1,5 @@
 import { TonightOfferRow, TonightOfferWords } from '../ai/TonightOffer'
-import { useFeature } from '../ai/useAI'
+import { useAIStatus } from '../ai/useAI'
 import { FactText } from '../../ui/Marks'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
@@ -189,9 +189,11 @@ function HomeRows({ home, rows, base, onShown }: { home: HomeData; rows: readonl
   const focus = useFocus()
   const root = useRef<HTMLDivElement>(null)
   const live = base.channels.length > 0
-  // Tonight's offer (API level 44) shows only while the server says Tonight is the person's.
-  const tonight = useFeature('tonight')
-  const items = useMemo(() => homeItems(rows, live, tonight), [rows, live, tonight])
+  // Tonight's offer (API level 44): the server sends it only while the person
+  // may have Tonight and hasn't answered, when the feature itself reads
+  // turned off; the TV adds only that AI is on for them.
+  const aiOn = useAIStatus() !== undefined
+  const items = useMemo(() => homeItems(rows, live, aiOn), [rows, live, aiOn])
   const tops = useMemo(() => trackTops(items), [items])
   // The rows drawn, for each one's place ("Row 2 of 7") that a screen reader hears.
   const drawnRows = useMemo(() => items.flatMap((i) => (i.kind === 'row' ? [i.row] : [])), [items])

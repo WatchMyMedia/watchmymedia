@@ -37,9 +37,13 @@ export function askOffered(on: boolean, words: string, k: AskKept): boolean {
   return on && offersAsk(w) && k.asked !== w && k.dismissed !== w
 }
 
-/** The answer replaces the results while the box still holds the words asked. */
-export function askShown(on: boolean, words: string, k: AskKept): boolean {
-  return on && !!k.asked && k.asked === words.trim()
+/**
+ * The answer replaces the results while the box still holds the words asked.
+ * One that failed stays even once Ask has gone (a refused key takes it away,
+ * and the status saying so comes before the answer is drawn), to say why.
+ */
+export function askShown(on: boolean, words: string, k: AskKept, failed = false): boolean {
+  return (on || failed) && !!k.asked && k.asked === words.trim()
 }
 
 /** The offer's two rows: Ask, and plain title search, which sends nothing. */

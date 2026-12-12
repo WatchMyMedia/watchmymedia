@@ -136,7 +136,7 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
 
   const options = useQuery({ ...requestOptionsQuery, enabled: own })
   // Recap (API level 44): the current server's show only, for a person with the feature who has finished an episode.
-  const recap = useRecap(show.id, own)
+  const recap = useRecap(show.id, own, `${show.seasons.map((s) => s.watchedCount ?? 0).join(',')}:${show.nextEpisode?.episodeId ?? ''}`)
   const can = abilities(own && session.isAdmin, own ? options.data : undefined)
   const [showMissing, setShowMissing] = useShowMissing(show.id)
   const missingOn = showMissing && (can.requests || can.admin)

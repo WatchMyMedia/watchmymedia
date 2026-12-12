@@ -62,6 +62,10 @@ describe('Settings’ AI group', () => {
     expect(aiKeyRow(myAI('failing'), status('failing'))).toMatchObject({ value: 'Refused', warn: true })
     expect(aiKeyRow(myAI('server'), status('server'))).toMatchObject({ label: 'Key in use', detail: expect.stringMatching(/^This server’s key · /), value: '38% of your share used' })
     expect(aiKeyRow(myAI('none'), status('none'))).toBeUndefined()
+    // A model the server runs is the server's, not "your own model" as the person would read it.
+    const runs = { ...status('server'), key: { whose: 'server' as const, provider: 'compatible', providerName: 'your own model', model: 'local-7b', modelName: 'local-7b', pictures: false } }
+    expect(aiKeyRow(undefined, runs)?.detail).toBe('This server’s own model · local-7b')
+    expect(aiPaneTop(undefined, runs, false, NOW).lede).toBe('On for you, using this server’s own model. The same on every device you sign in on.')
     expect(aiKeyNote(myAI('server'))?.title).toBe('Add a key of your own on the web or your phone')
     expect(aiKeyNote(myAI('own'))?.title).toBe('Add, replace or remove a key on the web or your phone')
     expect(aiKeyNote(myAI('own'))?.body).toContain('never typed or shown on a TV')

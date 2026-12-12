@@ -46,7 +46,8 @@
    and the hint under the controls. */
 .ai-qrow { position: absolute; left: var(--safe-x); top: 11rem; z-index: 1; display: flex; align-items: center; gap: 1.125rem; }
 .ai-q svg { color: var(--accent); }
-.ai-qhint { position: absolute; left: var(--safe-x); top: 17rem; z-index: 1; display: flex; align-items: center; gap: 2.25rem; font-size: var(--t-small); color: var(--muted); white-space: nowrap; }
+/* Below the top shade, on the picture itself: the seek time's shadow keeps it readable on a bright frame. */
+.ai-qhint { position: absolute; left: var(--safe-x); top: 17rem; z-index: 1; display: flex; align-items: center; gap: 2.25rem; font-size: var(--t-small); color: var(--text-2); text-shadow: 0 .125rem .75rem rgba(0, 0, 0, .8); white-space: nowrap; }
 .ai-uphint { display: flex; justify-content: flex-end; margin-top: 1.125rem; font-size: var(--t-small); color: var(--muted); white-space: nowrap; }
 .ai-paused { position: absolute; left: var(--safe-x); bottom: var(--safe-y); z-index: 1; font-size: var(--t-small); color: var(--text-2); }
 

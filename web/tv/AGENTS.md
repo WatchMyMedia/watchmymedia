@@ -514,8 +514,10 @@ From API level 44 (`from44` in `session/features.ts`), while an admin has
 turned AI on. `useAIStatus()` (`screens/ai/useAI.ts`) reads `user.ai` from
 the auth/me the shell already loads, and is undefined below 44 or while AI
 is off; an entry point shows only for a feature the server says is the
-person's (`useFeature`), never greyed. With AI off nothing on any screen
-changes. `ai.changed` reads auth/me again (`session/viewer.ts`); the shared
+person's (`useFeature`), never greyed. Tonight's offer is the one
+exception: the feature reads turned off until the person turns it on, so the
+offer row the server sends is its own gate. With AI off nothing on any
+screen changes. `ai.changed` reads auth/me again (`session/viewer.ts`); the shared
 event table refetches the replies. A 403 `ai-unavailable` reads it again too
 (`useAIRefused`), so the entry point goes. The calls, query options and
 words are the web's (`../src/api/ai.ts`, `../src/lib/ai/`); `screens/ai/`
@@ -526,8 +528,10 @@ holds the TV's own words (`aiWords.ts`) and pieces.
   `retryOnMount: false`, so a redraw, a reconnect, coming back or a refusal
   drawn again never asks again. Ask's answer, and what it became as filters
   came off (which asks the library, never the AI), are kept with the Search
-  (`screens/search/askState.ts`). The player's answer is kept only while its
-  panel is open.
+  (`screens/search/askState.ts`). The player keeps an answer for half an
+  hour by its file, moment, question and Ask again's count, so Return and
+  the same question at the same paused moment show it again; another moment
+  or Ask again is a new call.
 - **No key is ever typed on a TV.** Settings › AI says whose key is used and
   where to add one (Settings › You › AI on the web or a phone).
 - **Current server only**: Recap and questions in the player are offered
@@ -535,7 +539,10 @@ holds the TV's own words (`aiWords.ts`) and pieces.
   server, whose AI status this TV doesn't read.
 - **Failures are drawn in place**: the limit, a refused key, the provider
   failing or declining, unsure answers, each in the panel or row it belongs
-  to, with Ask again or Try again where another call could help.
+  to, with Ask again or Try again where another call could help. A refused
+  key takes the feature away, and the status saying so arrives before the
+  answer is drawn: Search keeps a failed answer for the words asked
+  (`askShown`) so it can say why, without Ask again.
 - The answer's frame is a media route (`/api/files/{id}/frames/{ms}.jpg`,
   in `session/media.ts`'s list), so it is loaded with the media token.
 

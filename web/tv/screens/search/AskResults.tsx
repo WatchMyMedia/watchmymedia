@@ -12,7 +12,7 @@ import { Card } from '../../ui/Card'
 import { FactText } from '../../ui/Marks'
 import { problemWords } from '../../ui/problemWords'
 import { AIEyebrow, AIProblem, MadeBy } from '../ai/AIParts'
-import { useAIRefused } from '../ai/useAI'
+import { useAIRefused, useFeature } from '../ai/useAI'
 import { titleMarks } from '../browse/titleMarks'
 import { ASK_LANDING, ASK_READING, ASK_TV_MADE_BY, askItemFacts, chipWords } from './askState'
 import { NotInLibraryCard } from './NotInLibraryCard'
@@ -43,6 +43,8 @@ export function AskResults({ question, edited, onEdited, onOpen, onRequest, onSe
   const focus = useFocus()
   const media = useMediaUrls()
   const refused = useAIRefused()
+  // Ask again goes once Ask has gone for this person, as after a refused key; the answer stays to say why.
+  const askOn = useFeature('ask')
   // Kept for the session: a Search left and come back to finds it without asking again.
   const asked = useQuery({ ...askQuery(question), gcTime: Infinity, retry: false, retryOnMount: false })
   const [busy, setBusy] = useState<string>()
@@ -138,9 +140,9 @@ export function AskResults({ question, edited, onEdited, onOpen, onRequest, onSe
 
     {a.outcome === 'unclear' && <div className="search-askq" data-vitem data-ask-land="search/ask/again">
       <AIProblem title={unclearWords(a.failure).title} body={unclearWords(a.failure).body}>
-        <div className="tv-actions search-ask__actions" data-edge>
+        {askOn && <div className="tv-actions search-ask__actions" data-edge>
           <Button id="search/ask/again" variant="primary" onPress={askAgain}>Ask again</Button>
-        </div>
+        </div>}
       </AIProblem>
     </div>}
 

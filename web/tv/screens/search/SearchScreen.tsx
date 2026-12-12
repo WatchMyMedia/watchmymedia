@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { askQuery } from '../../../src/api/ai'
 import { liveTVCapabilitiesQuery, liveTVRemindersQuery, liveTVSearchQuery, searchQuery, tvHomeQuery, useLiveReminder } from '../../../src/api/queries'
 import { requestableSearchQuery, requestOptionsQuery, type Requestable } from '../../../src/api/requests'
 import type { components } from '../../../src/api/schema'
@@ -179,6 +180,9 @@ export function SearchScreen() {
   const updateAsk = (change: (k: AskKept) => AskKept) => setAskState((k) => { const next = change(k); keepAsk(scope, next); return next })
   const aiStatus = useAIStatus()
   const askOn = featureOn(aiStatus, 'ask')
+  // The answer kept for the words asked, read and never fetched here: one that failed stays to say why.
+  const askedReply = useQuery({ ...askQuery(ask.asked ?? ''), enabled: false })
+  const askFailed = !!ask.asked && (askedReply.isError || askedReply.data?.failure !== undefined)
   const q = useDebounced(text).trim()
   const searching = q.length >= SUGGEST_MIN_CHARS
   const { peers, cross, leftOut } = useOtherServers()
@@ -368,7 +372,7 @@ export function SearchScreen() {
   // With several servers the rows keep room for a card's server line, so one that grows moves nothing.
   const room = (card: string) => several ? `calc(${card} + 4.5rem)` : undefined
   const bestItem = best?.item
-  const showingAsk = askShown(askOn, text, ask)
+  const showingAsk = askShown(askOn, text, ask, askFailed)
   const offered = searching && !showingAsk && askOffered(askOn, q, ask)
   const offer = askOfferRows(q, aiStatus?.key?.providerName)
   const askIt = () => { used(); updateAsk(() => ({ asked: q })) }

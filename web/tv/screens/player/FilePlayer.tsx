@@ -29,7 +29,6 @@ import './player.css'
 import { usePointerMove } from '../../app/pointer'
 import type { SceneAsk, SceneQuestion } from '../../../src/api/ai'
 import { ScenePanel } from '../ai/Scene'
-import { pausedAt } from '../ai/aiWords'
 import { useFeature } from '../ai/useAI'
 
 type Episode = components['schemas']['Episode']
@@ -378,7 +377,6 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
       <div className="pl-shade pl-shade--top"/>
       <TitleBlock heading={heading} dim={overlay === 'panel'} paused={overlay === 'panel' && panel !== 'scene' && m.phase === 'paused'}/>
     </>}
-    {overlay === 'panel' && panel === 'scene' && scene && <p className="ai-paused">{pausedAt(scene.positionMs)}</p>}
     {skipShown && <SkipButton playback={playback}/>}
     {chromeVisible && kind === 'recording' && model.atEdge && !skipShown && <div className="pl-atnow" role="status"><span className="pl-dot pl-dot--live"/>At now. More plays as it records.</div>}
     {overlay === 'next' && m.next && <NextCard playback={playback} episode={m.next.episode} title={heading.title} line={creditsWhat}/>}

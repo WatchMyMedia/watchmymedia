@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { sceneQuery, type SceneAnswer, type SceneAsk, type SceneQuestion } from '../../../src/api/ai'
 import { askingLine, at, castLine, leadSentence, lessToGoOn, limitWords, madeFromWords, SCENE_QUESTIONS, SCENE_ROW_LABEL, sceneFailed, sceneHeading } from '../../../src/lib/ai/scene'
 import { isAIUnavailable } from '../../../src/lib/ai/words'
-import { useKeys, useMediaUrls } from '../../app/hooks'
+import { useFocus, useKeys, useMediaUrls } from '../../app/hooks'
 import type { KeyInput } from '../../app/keys'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
@@ -13,7 +13,7 @@ import { problemWords } from '../../ui/problemWords'
 import { useNow } from '../live/clock'
 import { questionId } from '../player/keys'
 import { AIProblem, MadeBy } from './AIParts'
-import { nextQuestion, personWords, SCENE_FAILED_TITLE, SCENE_GONE, SCENE_HINTS } from './aiWords'
+import { nextQuestion, pausedAt, personWords, SCENE_FAILED_TITLE, SCENE_GONE, SCENE_HINTS } from './aiWords'
 import { useAIRefused, useAIStatus } from './useAI'
 import './ai.css'
 
@@ -39,6 +39,9 @@ export function SceneUpHint() {
 }
 
 const rem = (px: number) => `${px / 16}rem`
+/** How long an answer is kept once its panel closes: about as long as a pause lasts. */
+const SCENE_KEPT_MS = 30 * 60_000
+
 /** The frame's width in the panel, in the boards' pixels. */
 const FRAME_W = 420
 
@@ -74,6 +77,7 @@ const READ_ID = 'answer/read'
  */
 function ReadArea({ children, version }: { children: ReactNode; version: string }) {
   const ref = useRef<HTMLDivElement>(null)
+  const focus = useFocus()
   const [long, setLong] = useState(false)
   useLayoutEffect(() => {
     const el = ref.current
@@ -92,7 +96,8 @@ function ReadArea({ children, version }: { children: ReactNode; version: string 
     if (!long || !el || document.activeElement !== el) return false
     const step = Math.round(el.clientHeight * 0.6)
     if (input.action === 'up') { move(-step); return true }
-    if (input.action === 'down') return move(step)
+    // At the end, Down goes to Resume, whatever is nearest below.
+    if (input.action === 'down') return move(step) || focus.focusId('answer/resume')
     return false
   })
   const onWheel = (e: WheelEvent) => { move(e.deltaY) }
@@ -105,8 +110,9 @@ function ReadArea({ children, version }: { children: ReactNode; version: string 
  * question, the frame, then the people in the shot, the answer, or why
  * there is none, and the line saying what AI made it from. Resume has
  * focus; beside it the next question. One question at one moment is asked
- * once: the answer is kept while the panel is open, so a redraw or a
- * reconnect doesn't ask again. A failure says so here, with Ask again.
+ * once: the answer is kept for a while after the panel closes, so a redraw,
+ * a reconnect or the same question again doesn't ask again. A failure says
+ * so here, with Ask again.
  */
 export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, onAgain, onResume, onClose, onKey }: {
   fileId: number
@@ -122,8 +128,17 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
   const status = useAIStatus()
   const refused = useAIRefused()
   const now = new Date(useNow())
-  // A refusal stays as it came: drawn again, it isn't asked again.
-  const reply = useQuery({ ...sceneQuery(fileId, ask, { episodeId, subtitleLanguage }), retryOnMount: false })
+  // An answer costs a call. Its key is the file, the moment, the question and
+  // Ask again's count, so the same question at the same paused moment, asked
+  // again after Return, shows the answer kept here rather than asking again
+  // (the shared options drop it once nothing reads it). A refusal stays as it
+  // came: drawn again, it isn't asked again.
+  const reply = useQuery({ ...sceneQuery(fileId, ask, { episodeId, subtitleLanguage }), gcTime: SCENE_KEPT_MS, retryOnMount: false })
+  const focus = useFocus()
+  // Ask again goes once the answer comes: focus moves to Resume, not out of the panel.
+  useEffect(() => {
+    if (!document.activeElement || document.activeElement === document.body) focus.focusId('answer/resume')
+  })
   const a = reply.data
   const gone = reply.isError && isAIUnavailable(reply.error)
   useEffect(() => { if (reply.isError) refused(reply.error) }, [reply.isError, reply.error, refused])
@@ -165,8 +180,9 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
           </div>
         </div>
       })}
-      {a.outcome === 'answer' && !who && <p className="ai-panel__text ai-panel__text--lines">{a.text}</p>}
-      {a.outcome === 'unsure' && <p className="ai-panel__text"><b>{lead.lead}</b> {lead.rest}</p>}
+      {/* Who is answered by its people; a who answer that names none still has its words. */}
+      {a.outcome === 'answer' && (!who || a.people.length === 0) && <p className="ai-panel__text ai-panel__text--lines">{a.text}</p>}
+      {a.outcome === 'unsure' && <p className="ai-panel__text ai-panel__text--lines"><b>{lead.lead}</b> {lead.rest}</p>}
       {less && <AIProblem warn title={less.title} body={less.body}/>}
       {a.outcome === 'unsure' && a.cast.length > 0 && <>
         <h3 className="ai-panel__head">{episodeId ? 'In this episode' : 'In this film'}</h3>
@@ -175,7 +191,9 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
     </>
   }
 
-  return <SidePanel title={sceneHeading(ask.question)} className="ai-scene" onClose={onClose}>
+  // Bottom left over the paused picture, the moment the answer is about: the
+  // server's frame can be a little before the position asked.
+  return <><p className="ai-paused">{pausedAt(position)}</p><SidePanel title={sceneHeading(ask.question)} className="ai-scene" onClose={onClose}>
     <PanelKeys onKey={onKey}/>
     {frame && <Frame answer={a} positionMs={position}/>}
     <ReadArea version={`${reply.status}/${a?.outcome ?? ''}/${ask.n}`}>{body}</ReadArea>
@@ -185,5 +203,5 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
       {next && <Button id={`answer/${next.id}`} onPress={() => onAsk(next.id)}>{next.words}</Button>}
       {again && <Button id="answer/again" onPress={onAgain}>Ask again</Button>}
     </div>
-  </SidePanel>
+  </SidePanel></>
 }

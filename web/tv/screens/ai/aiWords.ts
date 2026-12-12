@@ -43,7 +43,10 @@ export function aiPaneTop(my: Pick<MyAI, 'admin' | 'ownKey' | 'key'> | undefined
     case 'own':
       return { lede: `On for you, using your own ${p} key. The same on every device you sign in on.` }
     case 'server':
-      return { lede: `On for you, using this server’s ${p} key. The same on every device you sign in on.` }
+      // A model the server runs is "your own model" in the server's words, which is the admin's, not this person's.
+      return { lede: key?.provider === 'compatible'
+        ? 'On for you, using this server’s own model. The same on every device you sign in on.'
+        : `On for you, using this server’s ${p} key. The same on every device you sign in on.` }
     case 'failing':
       return { lede: myLede({ admin: my?.admin ?? status.admin, ownKey: my?.ownKey }, 'failing', now), notice: { ...myFailingBanner(my?.ownKey, now), tone: 'warn' } }
     case 'none':
@@ -97,7 +100,8 @@ export function aiKeyRow(my: Pick<MyAI, 'ownKey' | 'key' | 'share'> | undefined,
   const key = my?.key ?? status.key
   if (state === 'server' && key) {
     const share = my?.share ?? status.share
-    return { label: 'Key in use', detail: `This server’s key · ${keyTitle(key)}`, value: share ? `${share.usedPercent}% of your share used` : 'Working' }
+    const detail = key.provider === 'compatible' ? `This server’s own model · ${key.modelName}` : `This server’s key · ${keyTitle(key)}`
+    return { label: 'Key in use', detail, value: share ? `${share.usedPercent}% of your share used` : 'Working' }
   }
   return undefined
 }

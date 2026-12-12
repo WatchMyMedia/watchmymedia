@@ -55,12 +55,14 @@ export type HomeItem =
  * with nothing in it isn't drawn. `rows` are all of Home's, merged from
  * every server, the empty ones too: a row that fills later takes its place.
  */
-export function homeItems(rows: readonly ScreenRow[], live = false, tonight = false): HomeItem[] {
+export function homeItems(rows: readonly ScreenRow[], live = false, aiOn = false): HomeItem[] {
   const items: HomeItem[] = []
   for (const row of rows) {
     if (homeDrawable(row, live)) items.push({ kind: 'row', key: `row-${row.id}`, row })
-    // Tonight's offer has no cards: drawn only while the server says Tonight is the person's.
-    else if (tonight && row.tonight?.state === 'offer') items.push({ kind: 'tonight', key: `row-${row.id}`, row })
+    // Tonight's offer has no cards. The server sends it only to someone who
+    // may turn Tonight on and hasn't answered; `aiOn` is the person's AI
+    // status being there at all (level 44, AI on).
+    else if (aiOn && row.tonight?.state === 'offer') items.push({ kind: 'tonight', key: `row-${row.id}`, row })
   }
   items.push({ kind: 'end', key: 'end' })
   return items
