@@ -28,6 +28,7 @@ import media.watchmy.client.core.api.models.ContinueItem
 import media.watchmy.client.core.api.models.EpisodeCard
 import media.watchmy.client.core.api.models.ScreenRowLink
 import media.watchmy.client.core.api.models.ScreenRowSource
+import media.watchmy.client.core.api.models.TonightRow
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -49,6 +50,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param seeAll
  * @param source
  * @param subtitle Lists: how many of the list's titles the library has, and where it is from.
+ * @param tonight
  */
 @Serializable
 
@@ -90,7 +92,10 @@ data class ScreenRow (
 
     /* Lists: how many of the list's titles the library has, and where it is from. */
     @SerialName(value = "subtitle")
-    val subtitle: kotlin.String? = null
+    val subtitle: kotlin.String? = null,
+
+    @SerialName(value = "tonight")
+    val tonight: TonightRow? = null
 
 ) {
 

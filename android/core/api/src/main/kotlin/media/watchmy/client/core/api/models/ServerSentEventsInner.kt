@@ -27,6 +27,7 @@ import media.watchmy.client.core.api.models.EventActivityStarted
 import media.watchmy.client.core.api.models.EventActivityStartedId
 import media.watchmy.client.core.api.models.EventActivityStopped
 import media.watchmy.client.core.api.models.EventActivityUpdated
+import media.watchmy.client.core.api.models.EventAiChanged
 import media.watchmy.client.core.api.models.EventFollowsChanged
 import media.watchmy.client.core.api.models.EventLibraryChanged
 import media.watchmy.client.core.api.models.EventListsChanged
@@ -35,6 +36,7 @@ import media.watchmy.client.core.api.models.EventLiveRecordingsChanged
 import media.watchmy.client.core.api.models.EventLiveRemindersChanged
 import media.watchmy.client.core.api.models.EventMatchFinished
 import media.watchmy.client.core.api.models.EventMatchProgress
+import media.watchmy.client.core.api.models.EventMatchRunChanged
 import media.watchmy.client.core.api.models.EventMatchStarted
 import media.watchmy.client.core.api.models.EventPing
 import media.watchmy.client.core.api.models.EventPlexChanged
@@ -42,12 +44,14 @@ import media.watchmy.client.core.api.models.EventPlexHistoryChanged
 import media.watchmy.client.core.api.models.EventPlexSendingChanged
 import media.watchmy.client.core.api.models.EventProblemsChanged
 import media.watchmy.client.core.api.models.EventRatingsChanged
+import media.watchmy.client.core.api.models.EventRecapChanged
 import media.watchmy.client.core.api.models.EventRequestsChanged
 import media.watchmy.client.core.api.models.EventRowsChanged
 import media.watchmy.client.core.api.models.EventScanFailed
 import media.watchmy.client.core.api.models.EventScanFinished
 import media.watchmy.client.core.api.models.EventScanProgress
 import media.watchmy.client.core.api.models.EventScanStarted
+import media.watchmy.client.core.api.models.EventTonightChanged
 import media.watchmy.client.core.api.models.EventTrickplayReady
 import media.watchmy.client.core.api.models.EventWatchChanged
 import media.watchmy.client.core.api.models.WatchChanged
