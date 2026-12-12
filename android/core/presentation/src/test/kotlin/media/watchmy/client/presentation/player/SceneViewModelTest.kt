@@ -57,6 +57,30 @@ class SceneViewModelTest {
     }
 
     @Test
+    fun `the same question a moment on, at the paused picture, is the same moment`() = runTest(main.dispatcher) {
+        val ai = FakeAiRepository(AiState.Own)
+        val vm = SceneViewModel(ai)
+        runCurrent()
+        // Asked while playing at 23:40.0; the pause landed at 23:40.6, and Back closed the answer there.
+        vm.ask(who)
+        advanceUntilIdle()
+        vm.close()
+        vm.ask(who.copy(positionMs = who.positionMs + 600))
+        runCurrent()
+        assertEquals(SceneOutcome.Answer, vm.state.value.answer!!.outcome)
+        assertEquals(who.positionMs, vm.state.value.asked!!.positionMs)
+        assertEquals(1, ai.sceneAsks)
+        // Further on it is another moment, and so is another question.
+        vm.close()
+        vm.ask(who.copy(positionMs = who.positionMs + 10_000))
+        advanceUntilIdle()
+        vm.close()
+        vm.ask(who.copy(question = SceneQuestion.Happened))
+        advanceUntilIdle()
+        assertEquals(3, ai.sceneAsks)
+    }
+
+    @Test
     fun `closing while it waits doesn't drop the call, and its answer is kept`() = runTest(main.dispatcher) {
         val ai = FakeAiRepository(AiState.Own)
         val vm = SceneViewModel(ai)

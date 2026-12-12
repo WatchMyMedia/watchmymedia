@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import media.watchmy.client.model.AiFeature
 import media.watchmy.client.model.AiRepository
 import media.watchmy.client.model.AiUnavailableException
@@ -65,11 +66,18 @@ class SceneViewModel(private val ai: AiRepository) : ViewModel() {
      * before. A call on its way is never dropped: closing the panel or
      * asking something else leaves it to finish, and its answer is kept for
      * when the same is asked again.
+     *
+     * A moment is a few seconds wide ([SAME_MOMENT_MS]): the first question
+     * reads the position while the picture still plays and the pause lands
+     * a little later, so the same question after Back, at the paused
+     * picture, comes a fraction of a second on. A phone emulator asked the
+     * model twice that way, at 0:31.2 and 0:31.8.
      */
     fun ask(ask: SceneAsk) {
         if (!state.value.available) return
-        val normal = ask.copy(text = ask.text?.trim()?.takeIf { ask.question == SceneQuestion.Own && it.isNotEmpty() })
-        if (normal.question == SceneQuestion.Own && normal.text == null) return
+        val asked = ask.copy(text = ask.text?.trim()?.takeIf { ask.question == SceneQuestion.Own && it.isNotEmpty() })
+        if (asked.question == SceneQuestion.Own && asked.text == null) return
+        val normal = (answered.keys + pending).firstOrNull { it.sameMomentAs(asked) } ?: asked
         answered[normal]?.let { a ->
             own.update { it.copy(asked = normal, answer = a, error = null) }
             return
@@ -104,5 +112,13 @@ class SceneViewModel(private val ai: AiRepository) : ViewModel() {
     /** Resume, Close, Back: the panel goes; the screen plays on itself. */
     fun close() {
         own.update { it.copy(asked = null, answer = null, error = null) }
+    }
+
+    private fun SceneAsk.sameMomentAs(other: SceneAsk): Boolean =
+        copy(positionMs = other.positionMs) == other && abs(positionMs - other.positionMs) <= SAME_MOMENT_MS
+
+    companion object {
+        /** How far apart two asks of one question can be and still be one moment. */
+        const val SAME_MOMENT_MS = 3_000L
     }
 }
