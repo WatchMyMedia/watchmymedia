@@ -840,23 +840,7 @@ func sceneSubtitlesFor(ctx context.Context, deps Deps, sc *scene, q sceneQuestio
 			}
 		}
 	}
-	best, bestScore := -1, 0
-	for i, t := range tracks {
-		score := 0
-		for j, w := range wants {
-			if m := playback.LanguageMatch(t.language, w); m > 0 {
-				score = (len(wants)-j)*4 + m
-				break
-			}
-		}
-		if !t.forced {
-			score += 1000
-		}
-		if score > bestScore {
-			best, bestScore = i, score
-		}
-	}
-	t := tracks[best]
+	t := tracks[bestTrack(tracks, wants)]
 	from := max(sc.ms-window.Milliseconds(), 0)
 	b, whole, err := t.read(ctx, from, sc.ms+1)
 	if err != nil {
@@ -883,6 +867,29 @@ func sceneSubtitlesFor(ctx context.Context, deps Deps, sc *scene, q sceneQuestio
 		out.language = base.String()
 	}
 	return out
+}
+
+// bestTrack is the track to read of some, at least one: a whole track
+// before a forced one, and among those the one in the first of the wanted
+// languages that any is in.
+func bestTrack(tracks []sceneTrack, wants []string) int {
+	best, bestScore := 0, -1
+	for i, t := range tracks {
+		score := 0
+		for j, w := range wants {
+			if m := playback.LanguageMatch(t.language, w); m > 0 {
+				score = (len(wants)-j)*4 + m
+				break
+			}
+		}
+		if !t.forced {
+			score += 1000
+		}
+		if score > bestScore {
+			best, bestScore = i, score
+		}
+	}
+	return best
 }
 
 // sceneTracks are a file's text subtitle tracks.

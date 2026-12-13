@@ -93,7 +93,7 @@ titles outside their limits. Settings shows the same lines beside each switch.
 | Fix matches | Admins | File and folder names, file dates and lengths, TMDB's candidates and episode lists | Watch history, people's names, addresses |
 | Why a play stuttered | Admins | One play's record and log lines, the file's name and format, the device's model | Addresses, tokens, folder paths, the person's name |
 | Ask the library | Everyone with access | The question, and the library's genres and ratings | Titles, watch history |
-| Recap | Everyone with access | One show's episode summaries up to the person's place | Anything about the person |
+| Recap | Everyone with access | One show's description and cast, its episode summaries up to the person's place and the subtitles of the last episode they finished | Anything about the person, anything of a later episode |
 | Questions while watching | Everyone with access | One frame of the picture (to a model that reads pictures), the title and its description, the subtitles up to that moment, the cast with who plays them, earlier episodes' summaries and the question | Anything about the person |
 | Tonight | Each person who turns it on | About 150 titles with a line each, and the last 30 the person finished | The person's name, the rest of the library |
 
@@ -167,11 +167,26 @@ finds.
 
 ## Recap
 
-On a show's page, **Recap** tells the story so far, made from the episode summaries up to the
-episode you reached and nothing after it. It needs a place in the show and summaries to work
-from. A recap is kept for the show, the episode and the language, and shared by everyone at
-the same place, so it is made once. **Report** throws a recap away and tells the admins, as a
-problem on the episode.
+On a show's page, **Recap** tells the story so far, up to the episode you reached and nothing
+after it. It needs a place in the show and summaries to work from. A recap is kept for the
+show, the episode and the language, and shared by everyone at the same place, so it is made
+once. **Report** throws a recap away and tells the admins, as a problem on the episode.
+
+It is made from what the server has of the show up to your place:
+
+- the show's own description, who made it and its main cast;
+- what the pages of the seasons you finished say;
+- the summaries of the episodes up to your place. These are written to advertise an episode,
+  so they seldom say how it ended;
+- the subtitles of the last episode you finished, when the server has read them, which it
+  does in the background from a file's first play. This is what lets "Last time" say how the
+  episode ended. A file that holds two episodes is left out, and so are subtitles that are
+  pictures.
+
+The model is told that the one mistake that matters is giving away what comes later, and to
+leave out whatever it isn't sure had happened by your place. It may use what it knows of the
+show to read those summaries rightly. Under a recap, the apps name the episode summaries as
+its source; the rest of this list is in Settings beside the feature's switch.
 
 ## Tonight
 
