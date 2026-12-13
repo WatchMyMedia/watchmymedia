@@ -273,3 +273,17 @@ func (c *Client) wait(ctx context.Context, try int) bool {
 		return true
 	}
 }
+
+// formAsWritten is a form's schema to send as its own bytes, so its parts
+// reach the provider in the order they were written. A model fills a form
+// in that order: a form that asks for what was seen before the verdict
+// gets an answer that was thought through, and one read into a map first
+// goes out with its parts sorted by name, the verdict wherever its name
+// happens to fall.
+func formAsWritten(schema json.RawMessage) (json.RawMessage, error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(schema, &object); err != nil || object == nil {
+		return nil, &Error{Kind: KindOther, Detail: "the form's schema is not a JSON object"}
+	}
+	return schema, nil
+}

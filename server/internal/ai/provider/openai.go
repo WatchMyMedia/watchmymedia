@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -116,9 +115,9 @@ func (c *Client) openAIAsk(ctx context.Context, cred Credential, call Call) (Res
 		}
 	}
 	if len(call.Schema) > 0 {
-		var schema map[string]any
-		if err := json.Unmarshal(call.Schema, &schema); err != nil {
-			return Result{}, &Error{Kind: KindOther, Detail: "the form's schema is not a JSON object"}
+		schema, err := formAsWritten(call.Schema)
+		if err != nil {
+			return Result{}, err
 		}
 		params.ResponseFormat = openai.ChatCompletionNewParamsResponseFormatUnion{
 			OfJSONSchema: &shared.ResponseFormatJSONSchemaParam{JSONSchema: shared.ResponseFormatJSONSchemaJSONSchemaParam{

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -108,9 +107,9 @@ func (c *Client) anthropicAsk(ctx context.Context, cred Credential, call Call) (
 		Betas:        []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01},
 	}
 	if len(call.Schema) > 0 {
-		var schema map[string]any
-		if err := json.Unmarshal(call.Schema, &schema); err != nil {
-			return Result{}, &Error{Kind: KindOther, Detail: "the form's schema is not a JSON object"}
+		schema, err := formAsWritten(call.Schema)
+		if err != nil {
+			return Result{}, err
 		}
 		params.OutputConfig.Format = anthropic.BetaJSONOutputFormatParam{Schema: schema}
 	}

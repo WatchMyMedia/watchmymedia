@@ -168,6 +168,38 @@ func TestAsk(t *testing.T) {
 }
 
 // What each provider is sent, by the names its documentation gives.
+// A form reaches every provider with its parts in the order they were
+// written, since a model fills them in that order: what was seen comes
+// before the verdict only if the form is sent that way.
+func TestFormOrderKept(t *testing.T) {
+	t.Parallel()
+	const ordered = `{"type":"object","additionalProperties":false,"required":["seen","because","verdict"],"properties":{` +
+		`"seen":{"type":"string"},"because":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["why","answer"],` +
+		`"properties":{"why":{"type":"string"},"answer":{"type":"string"}}}},"verdict":{"type":"string"}}}`
+	for p, model := range models {
+		t.Run(string(p), func(t *testing.T) {
+			t.Parallel()
+			s := providertest.New(t)
+			s.Script(providertest.Reply{Text: `{"seen":"a","because":[],"verdict":"b"}`})
+			if _, err := s.Client().Ask(context.Background(), credentials(s)[p], provider.Call{Model: model, Instructions: "Fill the form.", Input: "x",
+				Schema: json.RawMessage(ordered), MaxTokens: 100, Effort: ai.EffortLow}); err != nil {
+				t.Fatal(err)
+			}
+			raw := s.Calls()[0].Raw
+			at := func(name string) int { return strings.Index(raw, `"`+name+`":{`) }
+			if at("seen") < 0 || !(at("seen") < at("because") && at("because") < at("verdict")) || !(strings.Index(raw, `"why":`) < strings.Index(raw, `"answer":`)) {
+				t.Errorf("the form's parts were sent out of the order written: %s", raw)
+			}
+		})
+	}
+	s := providertest.New(t)
+	_, err := s.Client().Ask(context.Background(), credentials(s)[ai.Anthropic],
+		provider.Call{Model: models[ai.Anthropic], Input: "x", Schema: json.RawMessage(`["not","an","object"]`), MaxTokens: 10})
+	if e, ok := errors.AsType[*provider.Error](err); !ok || e.Kind != provider.KindOther {
+		t.Errorf("a form that is no object: %v", err)
+	}
+}
+
 func TestRequestShapes(t *testing.T) {
 	t.Parallel()
 	s := providertest.New(t)

@@ -57,6 +57,8 @@ type Call struct {
 	// Body is the request as sent, and Header what it came with.
 	Body   map[string]any
 	Header http.Header
+	// Raw is the request's own bytes, for the order things were sent in.
+	Raw string
 }
 
 // Text is everything the request said, to look for what was or wasn't
@@ -286,7 +288,7 @@ func (s *Server) ask(p ai.Provider) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := requestKey(p, r)
 		raw, _ := io.ReadAll(r.Body)
-		call := Call{Provider: p, Key: key, Header: r.Header.Clone()}
+		call := Call{Provider: p, Key: key, Header: r.Header.Clone(), Raw: string(raw)}
 		_ = json.Unmarshal(raw, &call.Body)
 		call.Model, _ = call.Body["model"].(string)
 		if p == ai.Google {
