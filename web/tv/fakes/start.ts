@@ -1,7 +1,7 @@
 import type { components } from '../../src/api/schema'
 import { REQUIRED_API_LEVEL } from '../session/session'
 import { WATCHLISTS_API_LEVEL } from '../screens/watchlists/watchlistTv'
-import { LEVEL_34, LEVEL_35, LEVEL_40, LEVEL_41 } from '../session/features'
+import { LEVEL_34, LEVEL_35, LEVEL_40, LEVEL_41, LEVEL_44 } from '../session/features'
 import { FakeServer, problem } from './server'
 import { FAKE_USER } from './data'
 import { RATINGS_LEVEL } from './ratings'
@@ -21,7 +21,8 @@ const APPROVE_AFTER_MS = 8000
  * ?fakes=level34 one without level 35's sound settings, subtitle size and
  * timing; ?fakes=nextup is one at level 40, whose Continue watching offers
  * the next episode of a show, and ?fakes=formats one at level 41, which
- * keeps a format for each row of titles and words Home's titles type first.
+ * keeps a format for each row of titles and words Home's titles type first;
+ * ?fakes=ai is one at level 44 with the AI features on (fakes/ai.ts).
  */
 export function fakeApiLevel(mode: string): number {
   switch (mode) {
@@ -32,6 +33,7 @@ export function fakeApiLevel(mode: string): number {
     case 'nextup': return LEVEL_40
     case 'formats': return LEVEL_41
     case 'ratings': return RATINGS_LEVEL
+    case 'ai': return LEVEL_44
     default: return LEVEL_35
   }
 }

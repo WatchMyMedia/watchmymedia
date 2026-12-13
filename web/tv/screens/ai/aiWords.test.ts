@@ -90,11 +90,14 @@ describe('the recap', () => {
 })
 
 describe('the answer in the player', () => {
-  it('names each person by their character with the actor after, and says where they are and why', () => {
+  it('names each person by their character with the actor after, then why they are here, then what picks them out', () => {
     const [maren, tobias] = sceneAnswer('answer').people
-    expect(personWords(maren)).toEqual({ name: 'Maren Voss', actor: 'Ines Calder', about: 'The woman in the yellow oilskin at the chart table. Tobias called her by name a moment ago. The harbour pilot.' })
-    expect(personWords(tobias).about).toBe('The man by the door with the radio. Named in the subtitles at 22:51.')
-    expect(personWords({ number: 3, description: 'At the window' })).toEqual({ name: 'Person 3', actor: undefined, about: 'At the window.' })
+    // The story comes first: who they are and why they are in the scene. What
+    // they look like, and how the answer knows, are kept apart, to come after.
+    expect(personWords(maren)).toEqual({ name: 'Maren Voss', actor: 'Ines Calder', story: 'The harbour pilot.', how: 'The woman in the yellow oilskin at the chart table. Tobias called her by name a moment ago.' })
+    expect(personWords({ ...maren, story: '  ' }).story).toBeUndefined()
+    expect(personWords(tobias)).toEqual({ name: 'Tobias Voss', actor: 'Okon Bassey', story: undefined, how: 'The man by the door with the radio. Named in the subtitles at 22:51.' })
+    expect(personWords({ number: 3, description: 'At the window' })).toEqual({ name: 'Person 3', actor: undefined, story: undefined, how: 'At the window.' })
   })
 
   it('offers one other question beside Resume, and says where the picture stopped', () => {

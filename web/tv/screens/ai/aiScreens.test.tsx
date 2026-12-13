@@ -5,10 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { askQuery, myAIQuery, sceneQuery, type AIStatus, type SceneAnswer, type SceneAsk } from '../../../src/api/ai'
 import { ApiError } from '../../../src/api/client'
 import { askAnswer, myAI, NOW, recap, sceneAnswer, status, tonightRow } from '../../../src/lib/ai/standIns'
+import { STILL_WORKING } from '../../../src/lib/ai/waiting'
 import { ME_KEY } from '../../session/viewer'
 import { AskResults } from '../search/AskResults'
 import { AIPane } from '../settings/AIPane'
 import { row } from '../browse/testData'
+import { Waiting } from './AIParts'
 import { RecapPanel } from './RecapPanel'
 import { ScenePanel, SceneRow } from './Scene'
 import { TonightOfferRow, TonightOfferWords } from './TonightOffer'
@@ -22,6 +24,8 @@ import type { RecapState } from './useRecap'
 
 const fake = vi.hoisted(() => ({
   session: { server: { id: 'srv-1', name: 'Lantern House', apiLevel: 44 }, isAdmin: false, api: {}, media: {} },
+  /** What the last side panel drawn does on Return. */
+  panelClose: undefined as (() => void) | undefined,
 }))
 
 vi.mock('../../app/hooks', async (importOriginal) => {
@@ -40,7 +44,10 @@ vi.mock('../../app/hooks', async (importOriginal) => {
 })
 vi.mock('../../ui/Overlays', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../ui/Overlays')>()),
-  SidePanel: ({ title, children, className }: { title: string; children: ReactNode; className?: string }) => <aside aria-label={title} className={className}><h2>{title}</h2>{children}</aside>,
+  SidePanel: ({ title, children, className, onClose }: { title: string; children: ReactNode; className?: string; onClose(): void }) => {
+    fake.panelClose = onClose
+    return <aside aria-label={title} className={className}><h2>{title}</h2>{children}</aside>
+  },
 }))
 vi.mock('../live/clock', () => ({ useNow: () => Date.UTC(2026, 11, 11, 20) }))
 
@@ -111,8 +118,13 @@ describe('Ask in Search', () => {
   const ask = (node?: Partial<Parameters<typeof AskResults>[0]>) =>
     draw(<AskResults question={QUESTION} onEdited={() => {}} onOpen={() => {}} onRequest={() => {}} onSearchTitles={() => {}} {...node}/>)
 
-  it('while it reads the question, says so', () => {
-    expect(ask().words).toContain('Reading your question…')
+  it('while it reads the question: the row asked keeps focus, with lines where the answer will be and what is being done', () => {
+    const { html, words } = ask()
+    expect(words).toBe('Ask: a funny movie under two hours that nobody here has seen Reading your question…')
+    expect(focusIds(html)).toEqual(['search/ask/go'])
+    expect(html).toContain('aria-busy="true"')
+    expect(html.match(/<i style="width:/g)).toHaveLength(3)
+    expect(html).toContain('class="ai-doing" role="status"')
   })
 
   it('shows the filters it read, each one to take off, the line that AI made them, and the titles', () => {
@@ -158,12 +170,17 @@ describe('Recap on a show’s page', () => {
     expect(words).toContain('The story so far')
     expect(words).toContain('Up to Season 3, Episode 6')
     expect(words).toContain('Last time · Slack Water')
-    expect(words).toContain('Nothing after your place was sent. It could still be wrong.')
+    expect(words).toContain('Made by AI from what the server has of the show up to S3 E6. Nothing after your place was sent. It can be wrong.')
     expect(firstFocus(html)).toBe('recap/resume')
   })
 
-  it('while it is made, says from what; when it failed, says why with Try again focused', () => {
-    expect(draw(<RecapPanel recap={state({ recap: recap('making'), making: true })} resume="Resume S3 E7" onResume={() => {}}/>).html).toContain('tv-spinner')
+  it('while it is made, lines where the story will be and what is read; when it failed, says why with Try again focused', () => {
+    const making = draw(<RecapPanel recap={state({ recap: recap('making'), making: true })} resume="Resume S3 E7" onResume={() => {}}/>)
+    expect(making.html).toContain('aria-busy="true"')
+    expect(making.html.match(/<i style="width:/g)).toHaveLength(4)
+    expect(making.words).toContain('Made once, the first time anyone asks at this episode.')
+    expect(making.words).not.toContain(STILL_WORKING)
+    expect(firstFocus(making.html)).toBe('recap/resume')
     const failed = draw(<RecapPanel recap={state({ recap: recap('failed') })} resume="Resume S3 E7" onResume={() => {}}/>)
     expect(failed.words).toContain('Anthropic')
     expect(firstFocus(failed.html)).toBe('recap/again')
@@ -202,18 +219,58 @@ describe('questions while watching', () => {
     expect(draw(<SceneRow focused onAsk={() => {}}/>).words).toContain('Ask. The picture pauses while you read. Back to the controls')
   })
 
-  it('while it asks: the frame to come, what it reads, and Resume focused', () => {
+  it('while it asks: the frame to come, lines where the answer will be, what it reads, Resume focused, and what Back does', () => {
     const { html, words } = panel(asked())
     expect(words).toContain('Looking at this frame, the subtitles up to 23:40 and the cast. Paused while you wait.')
+    expect(words).not.toContain(STILL_WORKING)
     expect(html).toContain('class="ai-frame"')
+    expect(html).toContain('aria-busy="true"')
+    // Three lines beside the frame, then three for each of two people to come.
+    expect(html.match(/<i style="width:/g)).toHaveLength(9)
+    expect(focusIds(html)).toEqual(['answer/resume'])
     expect(firstFocus(html)).toBe('answer/resume')
+    expect(words).toMatch(/Resume .*Stops waiting and plays on$/)
   })
 
-  it('who: the frame with the numbers, each person by character and actor, the made-by line, Resume and the next question', () => {
-    const { html, words } = panel(asked(), sceneAnswer('answer'))
+  it('Back while it asks stops waiting and plays on; once answered, it closes the answer and stays paused', () => {
+    const resume = vi.fn()
+    const close = vi.fn()
+    const at = (answer?: SceneAnswer) => {
+      person(status('server'))
+      if (answer) qc.setQueryData(sceneQuery(12, asked(), {}).queryKey, answer)
+      draw(<ScenePanel fileId={12} ask={asked()} onAsk={() => {}} onAgain={() => {}} onResume={resume} onClose={close} onKey={() => false}/>)
+      fake.panelClose?.()
+    }
+    at()
+    expect(resume).toHaveBeenCalledOnce()
+    expect(close).not.toHaveBeenCalled()
+    at(sceneAnswer('answer'))
+    expect(close).toHaveBeenCalledOnce()
+    expect(resume).toHaveBeenCalledOnce()
+    expect(panel(asked(), sceneAnswer('answer')).words).not.toContain('Stops waiting and plays on')
+  })
+
+  it('says it is still working once the wait has run long', () => {
+    expect(draw(<Waiting line="Reading your question…" lines={[60, 90]}/>).words).toBe('Reading your question…')
+    expect(draw(<Waiting line="Reading your question…" lines={[60, 90]} startSlow/>).words).toBe(`Reading your question… ${STILL_WORKING}`)
+  })
+
+  it('who: the frame with the numbers, the scene, each person’s story before what picks them out, the made-by line, Resume and the next question', () => {
+    const scene = 'Maren is checking her father’s logbook against the tide tables when Tobias comes in from the quay.'
+    const { html, words } = panel(asked(), sceneAnswer('answer', { text: scene }))
     expect(html).toContain('src="https://media.test/api/files/12/frames/1420000.jpg?access_token=m"')
-    expect(words).toContain('Maren Voss · Ines Calder')
-    expect(words).toContain('The woman in the yellow oilskin at the chart table. Tobias called her by name a moment ago. The harbour pilot.')
+    const place = (part: string) => {
+      const i = words.indexOf(part)
+      expect(i, part).toBeGreaterThan(-1)
+      return i
+    }
+    // The scene beside the frame, then each person: name, why they are here, then what picks them out, smaller.
+    expect(place(scene)).toBeLessThan(place('Maren Voss · Ines Calder'))
+    expect(place('Maren Voss · Ines Calder')).toBeLessThan(place('The harbour pilot.'))
+    expect(place('The harbour pilot.')).toBeLessThan(place('The woman in the yellow oilskin at the chart table. Tobias called her by name a moment ago.'))
+    expect(html).toContain('<p class="ai-who__story">The harbour pilot.</p><p class="ai-who__how">The woman in the yellow oilskin')
+    // Someone with no story still has what picks them out, at the story's size.
+    expect(html).toContain('<p class="ai-who__how ai-who__how--alone">The man by the door with the radio. Named in the subtitles at 22:51.</p>')
     expect(words).toContain('Made by AI from this frame, the subtitles up to 23:40, 6 earlier episodes’ summaries and the cast list. Nothing after this moment was sent. It can be wrong.')
     expect(focusIds(html)).toEqual(['answer/resume', 'answer/happened'])
     expect(firstFocus(html)).toBe('answer/resume')

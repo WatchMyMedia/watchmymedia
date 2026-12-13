@@ -112,6 +112,7 @@
 .search-chip .tv-spinner { width: 1.375rem; height: 1.375rem; border-width: .1875rem; }
 .search-chip:focus { position: relative; z-index: 2; background: var(--quiet-focus); outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); transform: scale(var(--grow-button)); box-shadow: var(--focus-shadow); }
 .search-ask__error { font-size: var(--t-small); color: var(--warn); }
+.search-ask__wait { padding: .75rem 1.5rem 0; }
 .search-ask__actions { margin-top: .5rem; gap: 1.125rem; flex-wrap: wrap; }
 .search-ask__actions .tv-btn { height: 4.25rem; }
 .search-ask__cell { display: block; }

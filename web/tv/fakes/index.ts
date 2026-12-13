@@ -10,6 +10,7 @@ import { registerDetails } from './details'
 import { registerPlayer } from './player'
 import { registerWatchlists } from './watchlists'
 import { registerDialogue } from './dialogue'
+import { registerAI } from './ai'
 import { FAKE_USER } from './data'
 import { ATTIC, CABIN, CABIN_TITLES, CABIN_TOKEN, DEN, DEN_TOKEN, LAKESIDE, LAKESIDE_TOKEN, registerCabin, type FakeIdentity } from './others'
 import { CABIN_AWAY, DEN_SILENT, registerCabinOneCard, registerLakesideCopies, silentServer } from './onecard'
@@ -36,6 +37,8 @@ function oneCard(mode: string) {
 
 export function createFakeServer(mode = '', identity: FakeIdentity = LAKESIDE): FakeServer {
   const server = new FakeServer(identity.origin)
+  // ?fakes=ai's auth/me carries the AI status, so it answers before the start's.
+  if (mode === 'ai') registerAI(server)
   registerStart(server, mode, identity)
   // ?fakes=onecard's Cabin shares titles with Lakeside; ?fakes=servers' has only its own.
   if (identity.id === CABIN.id) { if (oneCard(mode)) registerCabinOneCard(server, mode === 'latecontinue'); else registerCabin(server) }

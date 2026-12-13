@@ -153,12 +153,17 @@ export const SCENE_FAILED_TITLE = 'Couldn’t get an answer'
 
 /**
  * A person in the shot as a TV lists them: "Maren Voss" with "· Ines
- * Calder" after it, then where they are, how the answer knows, and their
- * story so far, in one paragraph.
+ * Calder" after it; under it their story, who they are and why they are in
+ * the scene now, which is what someone asking who is there wants to know;
+ * last, smaller, what picks them out in the shot and how the answer knows,
+ * which they can mostly see for themselves.
  */
-export function personWords(p: Pick<ScenePerson, 'number' | 'character' | 'actor' | 'description' | 'how' | 'story'>): { name: string; actor?: string; about: string } {
-  return { name: p.character || p.actor || `Person ${p.number}`, actor: p.character ? p.actor : undefined, about: [personHow(p), p.story?.trim()].filter(Boolean).join(' ') }
+export function personWords(p: Pick<ScenePerson, 'number' | 'character' | 'actor' | 'description' | 'how' | 'story'>): { name: string; actor?: string; story?: string; how: string } {
+  return { name: p.character || p.actor || `Person ${p.number}`, actor: p.character ? p.actor : undefined, story: p.story?.trim() || undefined, how: personHow(p) }
 }
+
+/** The line under the buttons while an answer is awaited in the player: Back stops waiting and plays on. */
+export const SCENE_WAIT_BACK = 'Stops waiting and plays on'
 
 /** The one other question a TV offers beside Resume: the next of the three. */
 export function nextQuestion(asked: SceneQuestion): { id: Exclude<SceneQuestion, 'own'>; words: string } | undefined {
@@ -171,7 +176,7 @@ export function recapUpTo(upTo: { seasonNumber: number; episodeNumber: number } 
 }
 
 /** Under the story on a TV: the web's first sentence, then a shorter rest. */
-export const RECAP_TV_REST = 'Nothing after your place was sent. It could still be wrong.'
+export const RECAP_TV_REST = 'Nothing after your place was sent. It can be wrong.'
 
 /** The panel's Resume: "Resume S3 E7", with the page's own word for Play. */
 export function recapResume(play: string, season: number, episode: number): string {
