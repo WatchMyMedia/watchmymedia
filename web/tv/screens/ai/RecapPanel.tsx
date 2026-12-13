@@ -5,17 +5,19 @@ import { useFocus } from '../../app/hooks'
 import { Button } from '../../ui/Button'
 import { SidePanel } from '../../ui/Overlays'
 import { problemWords } from '../../ui/problemWords'
-import { AIProblem, MadeBy } from './AIParts'
+import { AIProblem, MadeBy, Waiting } from './AIParts'
 import { RECAP_TV_REST, recapUpTo } from './aiWords'
 import type { RecapState } from './useRecap'
 
 /**
  * The story so far, in a wide side panel over the show's page: up to the
  * last episode the person finished, then what happened in it, and the line
- * saying AI made it from the summaries up to there. Resume (the page's Play
- * for the episode on top) is focused; Return or Close goes back to Recap.
- * While it is made, and when it couldn't be, it says so here, with Try
- * again.
+ * saying AI made it from what the server has of the show up to there.
+ * Resume (the page's Play for the episode on top) is focused; Return or
+ * Close goes back to Recap. While it is made, lines stand where the story
+ * will be and the line under them says what is read, and after a while that
+ * the model is still working; when it couldn't be made, it says so here,
+ * with Try again.
  */
 export function RecapPanel({ recap, resume, onResume }: { recap: RecapState; resume?: string; onResume(): void }) {
   const r = recap.recap
@@ -39,7 +41,7 @@ export function RecapPanel({ recap, resume, onResume }: { recap: RecapState; res
     </>
   } else if (recap.making || !r || r.state === 'none') {
     body = <>
-      <p className="ai-panel__wait" role="status"><span className="tv-spinner" aria-hidden="true"/>{makingLine(r?.summaries ?? 0)}</p>
+      <Waiting line={makingLine(r?.summaries ?? 0)} lines={[96, 88, 92, 60]}/>
       {actions('resume')}
     </>
   } else if (r.state === 'failed') {

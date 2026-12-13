@@ -7,7 +7,7 @@ export type ClientOptions = {
   token?: string
   /** A 401 from any route but signing in: the session was ended elsewhere. */
   onUnauthorized?: () => void
-  /** Each request's bound; TVs have no AbortSignal.timeout to lean on everywhere. */
+  /** Each request's bound, but for a call that waits on a model; TVs have no AbortSignal.timeout to lean on everywhere. */
   timeoutMs?: number
   /** Stands in for the global fetch (tests); by default the global one, looked up per request. */
   fetch?: typeof fetch
@@ -23,11 +23,33 @@ export type ClientOptions = {
 const SIGN_IN = /^\/api\/auth\/(login|pair)/
 
 /**
+ * How long a call that waits on a model may take. The server gives a model
+ * two minutes, and a slow one takes most of that; these calls get that and
+ * a margin, so the server's own answer, or its words for why there is
+ * none, arrives before this app gives up.
+ */
+export const MODEL_TIMEOUT_MS = 130_000
+
+/** The calls whose answer a model writes while the request waits: a question in the player, Ask, and making a recap. */
+const MODEL_CALLS: readonly { method: string; path: RegExp }[] = [
+  { method: 'POST', path: /\/api\/files\/\d+\/questions$/ },
+  { method: 'POST', path: /\/api\/ask$/ },
+  { method: 'POST', path: /\/api\/shows\/\d+\/recap$/ },
+]
+
+/** Whether a request waits on a model, so gets `MODEL_TIMEOUT_MS` in place of the usual bound. */
+export function waitsOnModel(method: string, url: string): boolean {
+  const path = new URL(url).pathname
+  return MODEL_CALLS.some((c) => c.method === method.toUpperCase() && c.path.test(path))
+}
+
+/**
  * The typed client for one server, as the TV calls it: cross-origin, bearer
  * auth, never cookies (`credentials: 'omit'`), and a bound on every request
- * so a server that went away can't leave a screen waiting. It is the same
- * openapi-fetch client type as the web app's, so `setApiClient` can hand it to
- * the web's query options.
+ * so a server that went away can't leave a screen waiting: 20 s, and for a
+ * call that waits on a model, longer than the server waits on one. It is
+ * the same openapi-fetch client type as the web app's, so `setApiClient`
+ * can hand it to the web's query options.
  */
 export function bearerClient(baseUrl: string, { token, onUnauthorized, timeoutMs = 20_000, fetch: fetcher, beforeSignIn }: ClientOptions = {}): ApiClient {
   const timers = new WeakMap<Request, ReturnType<typeof setTimeout>>()
@@ -42,7 +64,7 @@ export function bearerClient(baseUrl: string, { token, onUnauthorized, timeoutMs
       if (request.signal.aborted) abort()
       else request.signal.addEventListener('abort', abort, { once: true })
       const bounded = new Request(request, { signal: controller.signal })
-      timers.set(bounded, setTimeout(abort, timeoutMs))
+      timers.set(bounded, setTimeout(abort, waitsOnModel(request.method, request.url) ? MODEL_TIMEOUT_MS : timeoutMs))
       return bounded
     },
     onResponse({ request, response }) {

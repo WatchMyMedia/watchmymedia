@@ -545,6 +545,23 @@ holds the TV's own words (`aiWords.ts`) and pieces.
   (`askShown`) so it can say why, without Ask again.
 - The answer's frame is a media route (`/api/files/{id}/frames/{ms}.jpg`,
   in `session/media.ts`'s list), so it is loaded with the media token.
+- **A wait on a model looks the same everywhere**: a question in the
+  player, Ask in Search and a recap being made draw `Waiting` (or its
+  parts, `WaitLines` and `WaitingLine`, in `screens/ai/AIParts.tsx`):
+  lines where the answer will be with a light passing along them, then
+  what is being read with the spark breathing, which after
+  `SLOW_AFTER_MS` adds `STILL_WORKING` (`../src/lib/ai/waiting.ts`, the
+  web's too). Under reduced motion nothing moves. The light is a
+  background moved along a few small lines and the spark's opacity and
+  transform, which old TVs draw cheaply.
+- **Calls that wait on a model get 130 s** (`MODEL_TIMEOUT_MS` and
+  `MODEL_CALLS` in `session/client.ts`: a question in the player, Ask,
+  and making a recap), longer than the server gives a model, so its own
+  answer or failure arrives first; every other request keeps its 20 s.
+- **Who is in a scene leads with the story**: the scene's words beside the
+  frame, then each person's name, their story, and last, smaller and
+  grey, what picks them out and how the answer knows (`personWords`). The
+  panel is 900px wide for it.
 
 Where focus goes:
 
@@ -575,7 +592,9 @@ Where focus goes:
   are a stop above Resume: ▲ reaches them, ▲ ▼ move them, and ▼ at their end
   goes back to Resume. Resume, or the remote's Play, plays on and hides the
   controls; Return closes the answer and leaves the picture paused, with
-  focus on the question. LG's pointer clicks the questions and the panel's
+  focus on the question. While the answer is awaited, Resume keeps focus
+  and Return stops waiting and plays on, as a hint beside Resume says; the
+  answer is kept for that moment if it comes. LG's pointer clicks the questions and the panel's
   buttons, and its wheel moves the answer's words.
 
 ### Fakes

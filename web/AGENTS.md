@@ -363,7 +363,10 @@ the user asks in this conversation; see Authority in the root file.
   server's words call it (`ownModelWords`).
   The calls and query options are `src/api/ai.ts` (the TV app can read
   them), the words `src/lib/ai/`, the pieces `src/components/ai/`. Every
-  key starts with `ai`. An answer that costs a call (Ask, a question in the
+  key starts with `ai`. A wait on a model is `Waiting`
+  (`src/components/ai/Waiting.tsx`); what it says, and when it says the
+  model is still working, are `src/lib/ai/waiting.ts`, which the TV app
+  shares. An answer that costs a call (Ask, a question in the
   player) is `staleTime: 'static'`, which no invalidation refetches: an
   event, a reconnect or a second visit never asks again. A question in the
   player is kept per moment (`SCENE_MOMENT_MS`, three seconds) for half an

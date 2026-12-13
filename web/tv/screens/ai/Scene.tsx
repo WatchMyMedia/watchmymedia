@@ -12,8 +12,8 @@ import { SidePanel } from '../../ui/Overlays'
 import { problemWords } from '../../ui/problemWords'
 import { useNow } from '../live/clock'
 import { questionId } from '../player/keys'
-import { AIProblem, MadeBy } from './AIParts'
-import { nextQuestion, pausedAt, personWords, SCENE_FAILED_TITLE, SCENE_GONE, SCENE_HINTS } from './aiWords'
+import { AIProblem, MadeBy, WaitingLine, WaitLines } from './AIParts'
+import { nextQuestion, pausedAt, personWords, SCENE_FAILED_TITLE, SCENE_GONE, SCENE_HINTS, SCENE_WAIT_BACK } from './aiWords'
 import { useAIRefused, useAIStatus } from './useAI'
 import './ai.css'
 
@@ -40,8 +40,8 @@ export function SceneUpHint() {
 
 const rem = (px: number) => `${px / 16}rem`
 
-/** The frame's width in the panel, in the boards' pixels. */
-const FRAME_W = 420
+/** The frame's width in the panel, in the boards' pixels: small, with the scene's words beside it. */
+const FRAME_W = 300
 
 /** The frame the answer is about, with each person's number where they are; the time at its corner. */
 function Frame({ answer, positionMs }: { answer?: SceneAnswer; positionMs: number }) {
@@ -73,7 +73,7 @@ const READ_ID = 'answer/read'
  * a few lines at a time, and ▼ at the end goes back down to Resume. The
  * pointer's wheel moves them too.
  */
-function ReadArea({ children, version }: { children: ReactNode; version: string }) {
+function ReadArea({ children, version, busy }: { children: ReactNode; version: string; busy?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const focus = useFocus()
   const [long, setLong] = useState(false)
@@ -100,17 +100,22 @@ function ReadArea({ children, version }: { children: ReactNode; version: string 
   })
   const onWheel = (e: WheelEvent) => { move(e.deltaY) }
   return <div ref={ref} className={`ai-read${long ? ' ai-read--long' : ''}`} data-focus={long ? READ_ID : undefined} tabIndex={long ? -1 : undefined}
-    aria-label={long ? 'The answer. Up and down move it.' : undefined} onWheel={onWheel}>{children}</div>
+    aria-label={long ? 'The answer. Up and down move it.' : undefined} aria-busy={busy || undefined} onWheel={onWheel}>{children}</div>
 }
 
 /**
  * The answer at the side, with the picture paused (API level 44): the
- * question, the frame, then the people in the shot, the answer, or why
- * there is none, and the line saying what AI made it from. Resume has
+ * question, the frame small with the answer's words beside it, then for
+ * who is there each person's story before what picks them out, or why
+ * there is no answer, and the line saying what AI made it from. Resume has
  * focus; beside it the next question. One question at one moment is asked
  * once: the answer is kept for a while after the panel closes, so a redraw,
  * a reconnect or the same question again doesn't ask again. A failure says
  * so here, with Ask again.
+ *
+ * While it is asked, lines stand where the answer will be and the line
+ * under them says what is read, and after a while that the model is still
+ * working; Resume keeps focus, and Return stops waiting and plays on.
  */
 export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, onAgain, onResume, onClose, onKey }: {
   fileId: number
@@ -150,9 +155,16 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
   const next = answered ? nextQuestion(ask.question) : undefined
   const again = !gone && (reply.isError || (failure && failure.reason !== 'limit'))
 
-  let body
+  // Beside the frame, the answer's words; under it, the rest.
+  let top: ReactNode
+  let body: ReactNode
   if (reply.isPending) {
-    body = <p className="ai-panel__wait" role="status"><span className="tv-spinner" aria-hidden="true"/>{askingLine(ask.positionMs, pictures)}</p>
+    top = <WaitLines widths={[100, 92, 64]}/>
+    body = <>
+      <WaitLines widths={[46, 96, 88]}/>
+      <WaitLines widths={[40, 94, 58]}/>
+      <WaitingLine line={askingLine(ask.positionMs, pictures)}/>
+    </>
   } else if (reply.isError) {
     body = <AIProblem title={SCENE_FAILED_TITLE} body={gone ? SCENE_GONE : sceneFailed(undefined, position, problemWords(reply.error).body)}/>
   } else if (failure?.reason === 'limit') {
@@ -165,6 +177,12 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
     body = <AIProblem title={SCENE_FAILED_TITLE} body={sceneFailed(failure, position)}/>
   } else {
     const lead = leadSentence(a.text)
+    // Who is there: the scene first, then each person's story, and what
+    // picks them out after it, smaller; they can see what people look like,
+    // and ask because they don't know why this person is here now. An
+    // answer that names no one still has its words.
+    if (a.outcome === 'unsure') top = <p className="ai-top__text ai-panel__text--lines"><b>{lead.lead}</b> {lead.rest}</p>
+    else if (a.text.trim()) top = <p className="ai-top__text ai-panel__text--lines">{a.text}</p>
     body = <>
       {who && a.people.map((p) => {
         const w = personWords(p)
@@ -172,13 +190,11 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
           <b className="ai-n" aria-hidden="true">{p.number}</b>
           <div className="ai-who__text">
             <h4 className="ai-who__name">{w.name}{w.actor && <small> · {w.actor}</small>}</h4>
-            <p className="ai-who__about">{w.about}</p>
+            {w.story && <p className="ai-who__story">{w.story}</p>}
+            <p className={`ai-who__how${w.story ? '' : ' ai-who__how--alone'}`}>{w.how}</p>
           </div>
         </div>
       })}
-      {/* Who is answered by its people; a who answer that names none still has its words. */}
-      {a.outcome === 'answer' && (!who || a.people.length === 0) && <p className="ai-panel__text ai-panel__text--lines">{a.text}</p>}
-      {a.outcome === 'unsure' && <p className="ai-panel__text ai-panel__text--lines"><b>{lead.lead}</b> {lead.rest}</p>}
       {less && <AIProblem warn title={less.title} body={less.body}/>}
       {a.outcome === 'unsure' && a.cast.length > 0 && <>
         <h3 className="ai-panel__head">{episodeId ? 'In this episode' : 'In this film'}</h3>
@@ -187,17 +203,24 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
     </>
   }
 
+  // Return while it is asked stops waiting and plays on, as Resume does; the
+  // answer is still kept for this moment if it comes. Once it has come,
+  // Return closes it and leaves the picture paused.
+  const waiting = reply.isPending
   // Bottom left over the paused picture, the moment the answer is about: the
   // server's frame can be a little before the position asked.
-  return <><p className="ai-paused">{pausedAt(position)}</p><SidePanel title={sceneHeading(ask.question)} className="ai-scene" onClose={onClose}>
+  return <><p className="ai-paused">{pausedAt(position)}</p><SidePanel title={sceneHeading(ask.question)} className="ai-scene" onClose={waiting ? onResume : onClose}>
     <PanelKeys onKey={onKey}/>
-    {frame && <Frame answer={a} positionMs={position}/>}
-    <ReadArea version={`${reply.status}/${a?.outcome ?? ''}/${ask.n}`}>{body}</ReadArea>
+    <ReadArea version={`${reply.status}/${a?.outcome ?? ''}/${ask.n}`} busy={waiting}>
+      {(frame || top) && <div className="ai-top">{frame && <Frame answer={a} positionMs={position}/>}{top}</div>}
+      {body}
+    </ReadArea>
     {answered && a && <MadeBy bold="Made by AI" rest={madeFromWords(a)}/>}
     <div className="ai-panel__actions">
       <Button id="answer/resume" variant="primary" icon="play" autoFocus onPress={onResume}>Resume</Button>
       {next && <Button id={`answer/${next.id}`} onPress={() => onAsk(next.id)}>{next.words}</Button>}
       {again && <Button id="answer/again" onPress={onAgain}>Ask again</Button>}
+      {waiting && <p className="ai-panel__hint"><Hint keys="back">{SCENE_WAIT_BACK}</Hint></p>}
     </div>
   </SidePanel></>
 }

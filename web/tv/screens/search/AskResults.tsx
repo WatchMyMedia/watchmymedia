@@ -9,9 +9,10 @@ import { leadFact } from '../../../src/lib/score'
 import { useFocus, useMediaUrls } from '../../app/hooks'
 import { Button } from '../../ui/Button'
 import { Card } from '../../ui/Card'
+import { Icon } from '../../ui/Icon'
 import { FactText } from '../../ui/Marks'
 import { problemWords } from '../../ui/problemWords'
-import { AIEyebrow, AIProblem, MadeBy } from '../ai/AIParts'
+import { AIEyebrow, AIProblem, MadeBy, Waiting } from '../ai/AIParts'
 import { useAIRefused, useFeature } from '../ai/useAI'
 import { titleMarks } from '../browse/titleMarks'
 import { ASK_LANDING, ASK_READING, ASK_TV_MADE_BY, askItemFacts, chipWords } from './askState'
@@ -86,12 +87,15 @@ export function AskResults({ question, edited, onEdited, onOpen, onRequest, onSe
     }).finally(() => setBusy(undefined))
   }
 
+  // While it is read: the row that was pressed keeps focus, and under it
+  // lines stand where the answer will be, with what is being done.
   if (asked.isPending && !edited) {
     return <div className="search-askq" data-vitem>
       <button type="button" data-focus="search/ask/go" data-edge aria-busy="true" className="search-rowi search-rowi--busy">
-        <span className="tv-spinner" aria-hidden="true"/>
-        <span className="search-rowi__text"><span className="search-rowi__title">Ask: {question}</span><span className="search-rowi__note">{ASK_READING}</span></span>
+        <Icon name="ai"/>
+        <span className="search-rowi__text"><span className="search-rowi__title">Ask: {question}</span></span>
       </button>
+      <Waiting line={ASK_READING} lines={[62, 94, 78]} className="search-ask__wait"/>
     </div>
   }
 

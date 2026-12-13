@@ -61,6 +61,9 @@
   --scroll-track: #232327;
   --scroll-thumb: #8e8e96;
   --scrim: rgba(0, 0, 0, .66);
+  /* A wait on a model: its lines, and the light passing along them. */
+  --wait-line: #232327;
+  --wait-light: #655535;
 
   /* The safe area: text and anything focusable stays inside it. */
   --safe-x: 6rem;
