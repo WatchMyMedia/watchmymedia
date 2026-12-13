@@ -236,8 +236,14 @@ private struct PlayerContent: View {
 
     /// The answer: at the side on iPad, rising from the bottom on iPhone.
     @ViewBuilder private func answer(_ shown: SceneQuestionsModel.Shown, frame: PlayerFrame, side: Bool) -> some View {
-        let panel = SceneAnswerPanel(model: questions, shown: shown, side: side, ask: ask, resume: resume, close: resume,
-                                     typing: { model.hold("typing", $0) })
+        let margin = max(frame.safeArea.leading, frame.safeArea.trailing, 12)
+        // In landscape on a phone (or above the fold, half open) the picture sits
+        // beside the answer across the screen, so the scene's words aren't pushed
+        // under a picture as tall as the screen.
+        let usable = frame.size.width - 2 * margin
+        let columns = !side && (usable >= 600 || (frame.size.width > frame.size.height && usable >= 480))
+        let panel = SceneAnswerPanel(model: questions, shown: shown, side: side, columnsWidth: columns ? usable : nil,
+                                     ask: ask, resume: resume, close: resume, typing: { model.hold("typing", $0) })
         if side {
             panel
                 .padding(.top, frame.safeArea.top)
@@ -249,10 +255,10 @@ private struct PlayerContent: View {
                 .transition(slide(.trailing))
         } else {
             panel
-                .frame(maxWidth: 560)
+                .frame(maxWidth: columns ? .infinity : 560)
                 .frame(maxHeight: frame.size.height - max(frame.safeArea.top, 12) - 8)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, max(frame.safeArea.leading, frame.safeArea.trailing, 12))
+                .padding(.horizontal, margin)
                 .padding(.bottom, max(frame.safeArea.bottom, 8))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 // A swipe down puts it away; it plays on if asking paused it.

@@ -170,6 +170,26 @@ final class AIFeaturesTests: XCTestCase {
     }
 
     @MainActor
+    func testWhileAnAnswerIsAwaitedResumeKeepsFocusAndMenuPlaysOn() {
+        let app = launch(["-fakesAI", "own", "-fakesAIWaits", "60", "-open", "watchmymedia://play/9101"])
+        let questions = any(app, "scene-questions")
+        XCTAssertTrue(eventually(timeout: 30) {
+            if questions.exists { return true }
+            remote.press(.up)
+            return questions.waitUntilExists(timeout: 2)
+        })
+        XCTAssertTrue(app.buttons["scene-question-who"].waitForFocus(timeout: 5))
+        remote.press(.select)
+        XCTAssertTrue(any(app, "scene-asking").waitUntilExists(timeout: 10), "lines where the answer will be, and what is being read")
+        XCTAssertTrue(app.buttons["scene-resume"].waitForFocus(timeout: 5), "focus on Resume while it waits")
+        XCTAssertTrue(any(app, "scene-stop-waiting").exists, "the hint says what Menu does")
+        remote.press(.menu)
+        XCTAssertTrue(any(app, "scene-answer").waitUntilGone(timeout: 5), "Menu stops waiting")
+        XCTAssertFalse(questions.exists, "the questions go")
+        XCTAssertTrue(app.staticTexts["Playing"].waitUntilExists(timeout: 10), "and the picture plays on")
+    }
+
+    @MainActor
     func testAnAnswerThatCouldntBeMadeSaysWhyInPlace() {
         let app = launch(["-fakesAI", "own", "-fakesAIFails", "limit", "-open", "watchmymedia://play/9101"])
         let questions = any(app, "scene-questions")

@@ -39,11 +39,26 @@ public final class AskModel {
     /// Every answer had this visit, by question, so asking the same again costs nothing.
     @ObservationIgnored private var answers: [String: AskAnswer] = [:]
     @ObservationIgnored private var asked = 0
+    @ObservationIgnored private let waiting: AIWaiting
 
-    public init(repository: any AIRepository, store: AIStore? = nil, language: String? = aiAnswerLanguage()) {
+    public init(repository: any AIRepository, store: AIStore? = nil, language: String? = aiAnswerLanguage(),
+                sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.repository = repository
         self.store = store
         self.language = language
+        waiting = AIWaiting(sleep: sleep)
+    }
+
+    /// While the question is read: what is happening, and once the wait has
+    /// run long, that the model is still working.
+    public var waitingLine: String? {
+        guard case .asking = phase else { return nil }
+        return AIWords.waiting(AIWords.asking, slow: waiting.slow)
+    }
+
+    private func show(_ next: Phase) {
+        phase = next
+        if case .asking = next { waiting.follow(asked) } else { waiting.follow(nil) }
     }
 
     /// The person has Ask and the words are a question.
@@ -78,28 +93,28 @@ public final class AskModel {
         let key = Self.key(question)
         refilterError = nil
         if !again, let answer = answers[key] {
-            phase = .answered(answer)
+            show(.answered(answer))
             return
         }
         asked += 1
         let mine = asked
-        phase = .asking(question)
+        show(.asking(question))
         do {
             let answer = try await repository.ask(question, language: language)
             guard mine == asked else { return }
             answers[key] = answer
-            phase = .answered(answer)
+            show(.answered(answer))
         } catch {
             guard mine == asked else { return }
             let gone = await store?.checkUnavailable(error) == true
-            phase = .failed(question: question, gone: gone, message: gone ? nil : error.displayMessage)
+            show(.failed(question: question, gone: gone, message: gone ? nil : error.displayMessage))
         }
     }
 
     /// Back to the titles: the field changed. Answers are kept for this visit.
     public func clear() {
         asked += 1
-        phase = .idle
+        show(.idle)
         refilterError = nil
         refiltering = false
     }
@@ -116,11 +131,11 @@ public final class AskModel {
             guard mine == asked else { return }
             next.question = answer.question
             answers[Self.key(answer.question)] = next
-            phase = .answered(next)
+            show(.answered(next))
         } catch {
             guard mine == asked else { return }
             if await store?.checkUnavailable(error) == true {
-                phase = .failed(question: answer.question, gone: true, message: nil)
+                show(.failed(question: answer.question, gone: true, message: nil))
             } else {
                 refilterError = AIWords.refilterFailed
             }
@@ -150,14 +165,24 @@ public final class RecapModel {
     @ObservationIgnored private let language: String?
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private var loaded = false
+    @ObservationIgnored private let waiting: AIWaiting
 
     public init(repository: any AIRepository, store: AIStore? = nil, showID: Int, language: String? = aiAnswerLanguage(),
-                now: @escaping @MainActor () -> Date = { Date() }) {
+                now: @escaping @MainActor () -> Date = { Date() },
+                sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.repository = repository
         self.store = store
         self.showID = showID
         self.language = language
         self.now = now
+        waiting = AIWaiting(sleep: sleep)
+    }
+
+    /// Counts the wait while it is being made, by this press or someone
+    /// else's; closing it while it is made keeps counting, so opening it
+    /// again says how long it has been.
+    private func followWaiting() {
+        waiting.follow(making ? showID : nil)
     }
 
     private var has: Bool { store?.has(.recap) ?? repository.available }
@@ -185,15 +210,20 @@ public final class RecapModel {
         } catch {
             if await store?.checkUnavailable(error) == true { close() }
         }
+        followWaiting()
     }
 
     /// Recap pressed: shows the story so far, made now if it isn't yet.
     public func press() async {
         open = true
         error = nil
-        guard let recap, recap.state != .ready, recap.state != .making, !pressing else { return }
+        guard let recap, recap.state != .ready, recap.state != .making, !pressing else { return followWaiting() }
         pressing = true
-        defer { pressing = false }
+        followWaiting()
+        defer {
+            pressing = false
+            followWaiting()
+        }
         do {
             self.recap = try await repository.makeRecap(showID: showID, language: language)
         } catch {
@@ -248,7 +278,7 @@ public final class RecapModel {
             let w = AIWords.recapFailed(recap.failure)
             return .failed(title: w.title, body: w.body)
         case .none, .making:
-            return .making(AIWords.recapMaking(recap.summaries))
+            return .making(AIWords.waiting(AIWords.recapMaking(recap.summaries), slow: waiting.slow))
         }
     }
 }
@@ -272,6 +302,11 @@ public final class SceneQuestionsModel {
             case .asking(let a), .answered(let a, _), .failed(let a, _): a
             }
         }
+
+        /// The answer is still awaited.
+        public var waits: Bool {
+            if case .asking = self { true } else { false }
+        }
     }
 
     /// The answer's sheet or panel, while it is open.
@@ -284,11 +319,27 @@ public final class SceneQuestionsModel {
     @ObservationIgnored private let language: String?
     @ObservationIgnored private var answers: [SceneAsk: SceneAnswer] = [:]
     @ObservationIgnored private var asked = 0
+    @ObservationIgnored private let waiting: AIWaiting
 
-    public init(repository: any AIRepository, store: AIStore? = nil, language: String? = aiAnswerLanguage()) {
+    public init(repository: any AIRepository, store: AIStore? = nil, language: String? = aiAnswerLanguage(),
+                sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.repository = repository
         self.store = store
         self.language = language
+        waiting = AIWaiting(sleep: sleep)
+    }
+
+    /// While the answer is awaited: what is being read (a model that reads
+    /// no pictures isn't sent the frame), and once the wait has run long,
+    /// that the model is still working.
+    public var waitingLine: String? {
+        guard case .asking(let ask) = shown else { return nil }
+        return AIWords.waiting(AIWords.asking(positionMs: ask.positionMs, pictures: readsPictures), slow: waiting.slow)
+    }
+
+    private func show(_ next: Shown?) {
+        shown = next
+        waiting.follow(next?.waits == true ? asked : nil)
     }
 
     /// The row shows: the person has questions while watching.
@@ -308,31 +359,32 @@ public final class SceneQuestionsModel {
         }
         lastQuestion = ask.question
         if let answer = answers[ask] {
-            shown = .answered(ask, answer)
+            show(.answered(ask, answer))
             return
         }
         asked += 1
         let mine = asked
-        shown = .asking(ask)
+        show(.asking(ask))
         do {
             let answer = try await repository.askAboutScene(ask, language: language)
             answers[ask] = answer
             guard mine == asked else { return }
-            shown = .answered(ask, answer)
+            show(.answered(ask, answer))
         } catch {
             guard mine == asked else { return }
             if await store?.checkUnavailable(error) == true {
-                shown = nil
+                show(nil)
             } else {
-                shown = .failed(ask, AIWords.sceneFailed(nil, positionMs: ask.positionMs, message: error.displayMessage))
+                show(.failed(ask, AIWords.sceneFailed(nil, positionMs: ask.positionMs, message: error.displayMessage)))
             }
         }
     }
 
-    /// Resume or Close: the answer goes; it is kept for its moment.
+    /// Resume or Close: the answer goes; it is kept for its moment. An
+    /// answer still awaited is kept when it comes, and the wait stops.
     public func close() {
         asked += 1
-        shown = nil
+        show(nil)
     }
 
     /// The frame to draw the people's numbers on, signed for the server in use.

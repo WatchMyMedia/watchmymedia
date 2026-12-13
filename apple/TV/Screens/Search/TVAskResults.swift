@@ -73,13 +73,13 @@ struct TVAskAnswer: View {
         case .idle:
             EmptyView()
         case .asking:
-            HStack(spacing: 20) {
-                TVSpinner()
-                Text(AIWords.asking).font(.tv(.body)).foregroundStyle(Palette.textSecondary)
-            }
-            .padding(.horizontal, TVLayout.gutter)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("ask-asking")
+            // Lines where the answer will be, and what is being done; it says once
+            // the wait has run long that the model is still working.
+            AIWaitingView(groups: AIWaitingView.answer, text: model.waitingLine ?? AIWords.asking, font: .tv(.body), metrics: .tv)
+                .frame(maxWidth: 1000, alignment: .leading)
+                .padding(.horizontal, TVLayout.gutter)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("ask-asking")
         case .answered(let answer):
             answered(answer)
         case .failed(_, let gone, let message):

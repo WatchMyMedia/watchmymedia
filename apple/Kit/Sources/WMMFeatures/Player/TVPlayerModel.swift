@@ -288,15 +288,19 @@ public final class TVPlayerModel {
         }
     }
 
-    /// Menu, once the system has closed its info panel: closes an answer,
+    /// Menu, once the system has closed its info panel: stops waiting for
+    /// an answer and plays on, since a slow model can take most of a minute
+    /// and the person shouldn't have to sit through it; closes an answer,
     /// leaving the picture paused under the questions (as Back does on the
     /// other TVs); puts the questions away, leaving the picture as it is;
     /// Stop on Still watching; puts the Next Episode card away; or leaves.
     public func back(questions: SceneQuestionsModel? = nil) {
         if showsQuestions {
-            if let questions, questions.shown != nil {
+            if let questions, let shown = questions.shown {
+                questions.close()
+                if shown.waits { return resumeFromQuestion() }
                 controller.noteUserInput()
-                return questions.close()
+                return
             }
             return hideQuestions()
         }

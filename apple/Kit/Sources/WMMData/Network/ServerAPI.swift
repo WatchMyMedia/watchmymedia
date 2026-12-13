@@ -43,9 +43,13 @@ public struct ServerAPI: Sendable {
         self.init(baseURL: baseURL, session: session, userAgent: userAgent, token: token, onSignedOut: onSignedOut, localNetwork: nil)
     }
 
+    /// - Parameter modelSession: the calls that wait on an AI model
+    ///   (``ModelCalls``), which need a longer time limit than `session`'s;
+    ///   nil sends them on `session`.
     init(
         baseURL: URL,
         session: URLSession,
+        modelSession: URLSession? = nil,
         userAgent: String?,
         token: @escaping @Sendable () -> String?,
         onSignedOut: @escaping @Sendable () async -> Void = {},
@@ -58,10 +62,16 @@ public struct ServerAPI: Sendable {
         let signer = RequestSigner(baseURL: baseURL, token: token, userAgent: userAgent, check: check)
         self.signer = signer
         self.onSignedOut = onSignedOut
+        let usual = URLSessionTransport(configuration: .init(session: session))
+        let transport: any ClientTransport = if let modelSession, modelSession !== session {
+            ModelCallsTransport(usual: usual, models: URLSessionTransport(configuration: .init(session: modelSession)))
+        } else {
+            usual
+        }
         client = Client(
             serverURL: baseURL,
             configuration: Configuration(dateTranscoder: LenientISO8601()),
-            transport: URLSessionTransport(configuration: .init(session: session)),
+            transport: transport,
             middlewares: [
                 HeadersMiddleware(signer: signer),
                 ErrorMiddleware(),

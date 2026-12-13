@@ -167,6 +167,23 @@ public enum AIWords {
     }
 }
 
+// MARK: - Waiting on a model
+
+extension AIWords {
+    /// How long a wait on a model runs before its line says it is still working.
+    public static let slowAfter: Duration = .seconds(8)
+
+    /// Added once a wait has run long: a small or busy model can take most of a minute.
+    public static let stillWorking = "Still working. Some models take up to a minute."
+
+    /// What a wait says beside its spark: what is being read, and once it has
+    /// run ``slowAfter``, that it is still working, since a screen that stays
+    /// the same for most of a minute reads as stuck.
+    public static func waiting(_ doing: String, slow: Bool) -> String {
+        slow ? "\(doing) \(stillWorking)" : doing
+    }
+}
+
 // MARK: - Ask the library
 
 extension AIWords {
@@ -313,16 +330,19 @@ extension AIWords {
         return own.isEmpty ? "Last time" : "Last time · \(own)"
     }
 
-    /// "Made by AI from the episode summaries up to S3 E6." and the rest of the line.
+    /// "Made by AI from what the server has of the show up to S3 E6." and the
+    /// rest of the line. A server sends the show's description and cast, the
+    /// episode summaries and the last finished episode's subtitles (an older
+    /// one the summaries alone), so the words name no one source.
     public static func recapMadeBy(_ e: RecapEpisode?) -> (bold: String, rest: String) {
         let code = e.map { "S\($0.season) E\($0.episode)" } ?? ""
-        return ("Made by AI from the episode summaries up to \(code).", "Nothing after your place was sent. It could still be wrong.")
+        return ("Made by AI from what the server has of the show up to \(code).", "Nothing after your place was sent. It can be wrong.")
     }
 
-    /// While it is being made.
+    /// While it is being made. A slow model takes most of a minute, so it promises no time.
     public static func recapMaking(_ summaries: Int) -> String {
-        guard summaries > 0 else { return "Reading the episode summaries. A few seconds, the first time anyone asks at this episode." }
-        return "Reading \(summaries.formatted()) episode summar\(summaries == 1 ? "y" : "ies"). A few seconds, the first time anyone asks at this episode."
+        guard summaries > 0 else { return "Reading the episode summaries. Made once, the first time anyone asks at this episode." }
+        return "Reading \(summaries.formatted()) episode summar\(summaries == 1 ? "y" : "ies"). Made once, the first time anyone asks at this episode."
     }
 
     /// It couldn't be made: why, and that nothing changed.
@@ -408,11 +428,38 @@ extension AIWords {
         return named.isEmpty ? "Person \(p.number)" : named.joined(separator: " · ")
     }
 
-    /// Who they are in the shot and how it knows.
+    /// What picks them out in the shot and how it knows who they are.
     public static func personHow(_ p: ScenePerson) -> String {
+        let how = p.how.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : asSentence($0) }
         let d = trimStop(p.description)
-        guard let how = p.how, !how.isEmpty else { return "\(d)." }
-        return "\(d). \(asSentence(how))"
+        return [d.isEmpty ? nil : asSentence(d), how].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// One line under a person's name in an answer about who is in a scene.
+    public enum PersonLine: Hashable, Sendable {
+        /// Who they are in the story and why they are in the scene now: in the main text colour.
+        case story(String)
+        /// What picks them out in the shot and how the answer knows: smaller
+        /// and secondary under a story, at the story's size without one.
+        case identifies(String)
+    }
+
+    /// A person's lines in the order they are drawn: their story first, then
+    /// what picks them out. Someone who asks who is in a scene can see what
+    /// the people look like; what they have lost is who each one is and why
+    /// they are there at this point.
+    public static func personLines(_ p: ScenePerson) -> [PersonLine] {
+        let story = p.story.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let identifies = personHow(p)
+        return (story.isEmpty ? [] : [.story(story)]) + (identifies.isEmpty ? [] : [.identifies(identifies)])
+    }
+
+    /// The answer's own words, trimmed; nil when it has none. For a question
+    /// about who is in the scene they say what is happening and why these
+    /// people are in it, and come before the people.
+    public static func sceneText(_ a: SceneAnswer) -> String? {
+        let text = a.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
     }
 
     /// "The picture at 23:40", for VoiceOver.
@@ -423,6 +470,12 @@ extension AIWords {
 
     /// Apple TV's line over the answer: "Paused at 23:40".
     public static func pausedAt(_ positionMs: Int) -> String { "Paused at \(formatClock(ms: positionMs))" }
+
+    /// Apple TV's Resume under the answer, where "Paused at 23:40" already says the moment.
+    public static let resume = "Resume"
+
+    /// Apple TV's hint beside Resume while an answer is awaited: the key, and what it does.
+    public static let tvStopWaiting = (key: "Menu", does: "Stops waiting and plays on")
 
     /// iPad's close button.
     public static let closeAndResume = "Close and resume"

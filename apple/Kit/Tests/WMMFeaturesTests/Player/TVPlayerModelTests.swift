@@ -342,6 +342,29 @@ private struct TVHarness {
         #expect(!h.model.questionsUp)
     }
 
+    @Test func menuWhileAnAnswerIsAwaitedStopsWaitingAndPlaysOn() async {
+        let h = TVHarness()
+        let fake = FakeAIRepository(setup: .own)
+        fake.holdsAnswers = true
+        let scene = SceneQuestionsModel(repository: fake)
+        h.model.showQuestions()
+        let ask = h.model.sceneAsk(.who)
+        h.model.pauseForQuestion()
+        let asking = Task { await scene.ask(ask) }
+        for _ in 0..<30 { await Task.yield() }
+        #expect(scene.shown?.waits == true, "the answer is awaited")
+
+        h.model.back(questions: scene)
+        #expect(scene.shown == nil, "Menu stops waiting")
+        #expect(!h.model.questionsUp, "the questions go")
+        #expect(h.spy.calls.last == "play", "and the picture plays on: a slow model can take most of a minute")
+        #expect(h.exits.count == 0)
+
+        fake.releaseAnswers()
+        await asking.value
+        #expect(scene.shown == nil, "the answer that comes later doesn't open over the picture")
+    }
+
     @Test func menuOnTheQuestionsAfterAnAnswerLeavesThePicturePaused() async {
         let h = TVHarness()
         let scene = SceneQuestionsModel(repository: FakeAIRepository(setup: .own))

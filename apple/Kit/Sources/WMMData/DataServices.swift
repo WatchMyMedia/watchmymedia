@@ -68,6 +68,8 @@ public final class DataServices {
     ///   - client: how this device describes itself; the ID is replaced by the
     ///     stored one, and the name is the first device name.
     ///   - session: API calls and the event stream's requests.
+    ///   - modelSession: the API calls that wait on an AI model, which need a
+    ///     longer time limit (``ModelCalls``); nil sends them on `session`.
     ///   - apiCache: `session`'s HTTP cache, emptied whenever the sign-in in
     ///     use changes (another server or account, or signed out), so one
     ///     account's replies are never on disk under another.
@@ -78,6 +80,7 @@ public final class DataServices {
         client: ClientInfo,
         userAgent: String,
         session: URLSession,
+        modelSession: URLSession? = nil,
         probeSession: URLSession? = nil,
         eventSession: URLSession? = nil,
         imageSession: URLSession? = nil,
@@ -86,7 +89,7 @@ public final class DataServices {
         network: (any NetworkPath)? = nil,
         tuning: DataTuning = DataTuning()
     ) {
-        let store = LocalStore(storage: storage, session: session, userAgent: userAgent, client: client)
+        let store = LocalStore(storage: storage, session: session, modelSession: modelSession, userAgent: userAgent, client: client)
         self.store = store
         events = ServerEvents(store: store, session: eventSession ?? session, backoff: tuning.eventBackoff, linger: tuning.eventLinger,
                               now: tuning.now, network: network, sleep: tuning.eventSleep)
@@ -162,17 +165,23 @@ public final class DataServices {
         return URLCache(memoryCapacity: 4 << 20, diskCapacity: 64 << 20, directory: folder)
     }
 
+    /// How API calls go: `timeLimit` without a byte from the server, no
+    /// waiting for a connection, and `cache` for the replies.
+    static func apiConfiguration(cache: URLCache?, timeLimit: TimeInterval) -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = timeLimit
+        config.waitsForConnectivity = false
+        config.urlCache = cache
+        return config
+    }
+
     /// The device's storage, the system's sessions and Bonjour.
     public static func live() -> DataServices {
         let storage = DeviceStorage()
         let cache = apiCache()
-        let session = URLSession(configuration: {
-            let config = URLSessionConfiguration.default
-            config.timeoutIntervalForRequest = 30
-            config.waitsForConnectivity = false
-            config.urlCache = cache
-            return config
-        }())
+        let session = URLSession(configuration: apiConfiguration(cache: cache, timeLimit: ModelCalls.usualLimit))
+        // The calls that wait on a model get longer: see ModelCalls.
+        let models = URLSession(configuration: apiConfiguration(cache: cache, timeLimit: ModelCalls.timeLimit))
         let events = URLSession(configuration: {
             let config = URLSessionConfiguration.default
             // The server pings every 15 s, so silence for longer means the connection is gone.
@@ -183,7 +192,7 @@ public final class DataServices {
         }())
         let client = ClientIdentity.client(deviceID: storage.deviceID(), name: ClientIdentity.defaultName)
         let data = DataServices(
-            storage: storage, client: client, userAgent: ClientIdentity.userAgent(), session: session,
+            storage: storage, client: client, userAgent: ClientIdentity.userAgent(), session: session, modelSession: models,
             eventSession: events, imageSession: CachedImageLoader.makeSession(), discovery: BonjourDiscovery(),
             apiCache: cache, network: SystemNetworkPath()
         )

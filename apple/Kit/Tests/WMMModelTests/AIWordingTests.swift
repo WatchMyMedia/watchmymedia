@@ -62,7 +62,10 @@ import WMMModel
         #expect(AIWords.lastTime(place) == "Last time · Slack Water")
         #expect(AIWords.lastTime(RecapEpisode(episodeID: 7, season: 3, episode: 6, title: "Episode 6")) == "Last time", "a numbered title is no title")
         let made = AIWords.recapMadeBy(place)
-        #expect(made.bold + " " + made.rest == "Made by AI from the episode summaries up to S3 E6. Nothing after your place was sent. It could still be wrong.")
+        #expect(made.bold + " " + made.rest == "Made by AI from what the server has of the show up to S3 E6. Nothing after your place was sent. It can be wrong.",
+                "a recap is made from more than the episode summaries")
+        #expect(AIWords.recapMaking(18) == "Reading 18 episode summaries. Made once, the first time anyone asks at this episode.",
+                "a slow model takes most of a minute, so it promises no time")
         let recap = ShowRecap(state: .none, upTo: place, lastWatchedAt: saturday.addingTimeInterval(-21 * 86_400), summaries: 18)
         #expect(AIWords.recapStandsOut(recap, now: saturday) && AIWords.lastWatchedAgo(recap, now: saturday) == "3 weeks ago")
         let recent = ShowRecap(state: .none, upTo: place, lastWatchedAt: saturday.addingTimeInterval(-2 * 86_400), summaries: 18)
@@ -82,6 +85,35 @@ import WMMModel
         let person = ScenePerson(number: 1, description: "The woman in the yellow coat.", character: "Maren Voss", actor: "Ines Calder", how: "she is called Maren")
         #expect(AIWords.personName(person) == "Maren Voss · Ines Calder")
         #expect(AIWords.personHow(person) == "The woman in the yellow coat. She is called Maren.")
+    }
+
+    @Test func aPersonIsWhoTheyAreInTheStoryFirstThenWhatPicksThemOut() {
+        let person = ScenePerson(number: 1, description: "In the yellow oilskin", character: "Maren Voss", actor: "Ines Calder",
+                                 how: "Tobias named her a moment ago.",
+                                 story: "  The harbour pilot, here to work out who was on the water that night.  ")
+        #expect(AIWords.personLines(person) == [
+            .story("The harbour pilot, here to work out who was on the water that night."),
+            .identifies("In the yellow oilskin. Tobias named her a moment ago."),
+        ], "why they are in the scene leads; what they look like and how it knows comes after")
+
+        let noStory = ScenePerson(number: 2, description: "By the door with the radio.", character: "Tobias Voss", how: "named at 22:51", story: " ")
+        #expect(AIWords.personLines(noStory) == [.identifies("By the door with the radio. Named at 22:51.")],
+                "an answer from an older server, or one without a story, shows what picks them out alone")
+        let bare = ScenePerson(number: 3, description: "", story: "Her brother.")
+        #expect(AIWords.personLines(bare) == [.story("Her brother.")], "nothing to pick them out by draws no empty line")
+
+        let answer = SceneAnswer(outcome: .answer, question: .who, positionMs: 1_420_000,
+                                 text: "  Maren is checking the logbook when Tobias comes in.\n", people: [person])
+        #expect(AIWords.sceneText(answer) == "Maren is checking the logbook when Tobias comes in.", "what is happening comes before the people")
+        #expect(AIWords.sceneText(SceneAnswer(outcome: .answer, question: .who, positionMs: 0, text: " ")) == nil)
+    }
+
+    @Test func aLongWaitSaysTheModelIsStillWorking() {
+        let doing = AIWords.asking(positionMs: 1_420_000, pictures: true)
+        #expect(AIWords.waiting(doing, slow: false) == doing)
+        #expect(AIWords.waiting(doing, slow: true)
+            == "Looking at this frame, the subtitles up to 23:40 and the cast. Paused while you wait. Still working. Some models take up to a minute.")
+        #expect(AIWords.slowAfter == .seconds(8))
     }
 
     @Test func theServersShareRunsOutWithAWayOnAndYourOwnKeyHasNone() {

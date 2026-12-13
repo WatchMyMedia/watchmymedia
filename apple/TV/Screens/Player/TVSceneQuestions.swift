@@ -86,14 +86,19 @@ extension TVSceneQuestionRow {
 
 /// The answer, at the side of the paused picture: on the left the title and
 /// "Paused at 23:40"; on the right the question, the picture it was asked
-/// at with the people numbered on it, who they are, what AI made it from,
-/// then Resume (where focus opens) and the other questions.
+/// at with the people numbered on it beside what is happening, who each one
+/// is in the story and then what picks them out, what AI made it from, then
+/// Resume (where focus opens) and the next question.
+///
+/// While the answer is awaited the panel holds lines where it will be and
+/// what is being read; focus stays on Resume, and Menu stops waiting and
+/// plays on, as the hint beside Resume says.
 ///
 /// Focus: Resume first; Up from it reaches what the answer says, a block at
-/// a time, so a long one scrolls; Down reaches the other questions. Menu
-/// closes the answer and the picture stays paused, with the questions back
-/// and focus on the one asked (as Back does on the other TVs); Resume or
-/// Play/Pause plays on.
+/// a time, so a long one scrolls; Right reaches the next question. Menu on
+/// an answer closes it and the picture stays paused, with the questions
+/// back and focus on the one asked (as Back does on the other TVs); Resume
+/// or Play/Pause plays on.
 struct TVSceneAnswer: View {
     let model: SceneQuestionsModel
     let shown: SceneQuestionsModel.Shown
@@ -108,7 +113,13 @@ struct TVSceneAnswer: View {
         case question(SceneQuestion)
     }
 
-    static let width: CGFloat = 780
+    /// Wide enough for two people and what made the answer at tvOS's text
+    /// sizes, with the picture small beside what is happening.
+    static let width: CGFloat = 900
+    /// The picture beside what is happening.
+    private static let frameWidth: CGFloat = 300
+    /// The picture above an answer that is all words.
+    private static let wideFrameWidth: CGFloat = 420
     private var positionMs: Int { shown.ask.positionMs }
 
     var body: some View {
@@ -148,7 +159,7 @@ struct TVSceneAnswer: View {
     private var panel: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(AIWords.question(shown.ask.question, text: shown.ask.text))
-                .font(.tv(.headline))
+                .font(.tv(.headline, .bold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(2)
                 .accessibilityAddTraits(.isHeader)
@@ -161,7 +172,8 @@ struct TVSceneAnswer: View {
             .scrollClipDisabled(false)
             footer.padding(.top, 20)
         }
-        .padding(.horizontal, 48)
+        .padding(.leading, 48)
+        .padding(.trailing, 96)
         .padding(.top, TVLayout.safeTop)
         .padding(.bottom, TVLayout.safeBottom)
         .frame(width: Self.width)
@@ -172,21 +184,42 @@ struct TVSceneAnswer: View {
 
     @ViewBuilder private var content: some View {
         switch shown {
-        case .asking(let ask):
-            HStack(alignment: .top, spacing: 20) {
-                TVSpinner()
-                Text(AIWords.asking(positionMs: ask.positionMs, pictures: model.readsPictures))
-                    .font(.tv(.body))
-                    .foregroundStyle(Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("scene-asking")
+        case .asking:
+            waiting
         case .failed(_, let message):
             failure(title: nil, body: message, own: nil)
         case .answered(_, let answer):
             answered(answer)
         }
+    }
+
+    /// Lines where the answer will be, the first beside where the picture
+    /// will be when the model reads it, and what is being read.
+    @ViewBuilder private var waiting: some View {
+        if model.readsPictures {
+            HStack(alignment: .top, spacing: 24) {
+                framePlaceholder
+                AIWaitingLines([1, 0.92, 0.64], metrics: .tv).padding(.top, 8)
+            }
+        } else {
+            AIWaitingLines([1, 0.92, 0.64], metrics: .tv)
+        }
+        AIWaitingLines([0.46, 0.96, 0.88], metrics: .tv)
+        AIWaitingLines([0.4, 0.94, 0.58], metrics: .tv)
+        AIWaitingStatus(model.waitingLine ?? "", font: .tv(.caption1), metrics: .tv)
+            .padding(.top, 10)
+            .accessibilityIdentifier("scene-asking")
+    }
+
+    /// Where the picture at the moment will be, with its time.
+    private var framePlaceholder: some View {
+        RoundedRectangle(cornerRadius: 14)
+            .fill(Color(hex: 0x1C1C1F))
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .frame(width: Self.frameWidth)
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.14), lineWidth: 2))
+            .overlay(alignment: .bottomTrailing) { time(positionMs) }
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder private func answered(_ answer: SceneAnswer) -> some View {
@@ -198,7 +231,25 @@ struct TVSceneAnswer: View {
                 failure(title: nil, body: AIWords.sceneFailed(answer.failure, positionMs: answer.positionMs), own: nil)
             }
         } else {
-            if let url = model.frameURL(answer) { frame(answer, url: url) }
+            let people = answer.outcome == .unsure ? [] : answer.people
+            let text = AIWords.sceneText(answer)
+            let url = model.frameURL(answer)
+            if !people.isEmpty {
+                // Who is in the scene: the picture small beside what is happening.
+                if let url {
+                    Readable {
+                        HStack(alignment: .top, spacing: 24) {
+                            frame(answer, url: url).frame(width: Self.frameWidth)
+                            if let text { sceneText(text) }
+                        }
+                    }
+                    .accessibilityIdentifier("scene-answer-text")
+                } else if let text {
+                    Readable { sceneText(text) }.accessibilityIdentifier("scene-answer-text")
+                }
+            } else if let url {
+                frame(answer, url: url).frame(width: Self.wideFrameWidth)
+            }
             if let less = AIWords.lessToGoOn(answer.madeFrom) {
                 Readable {
                     VStack(alignment: .leading, spacing: 4) {
@@ -208,10 +259,10 @@ struct TVSceneAnswer: View {
                 }
                 .accessibilityIdentifier("scene-less-to-go-on")
             }
-            if answer.people.isEmpty || answer.outcome == .unsure {
-                if !answer.text.isEmpty {
+            if people.isEmpty {
+                if let text {
                     Readable {
-                        Text(answer.text).font(.tv(.body)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+                        Text(text).font(.tv(.body)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityIdentifier("scene-answer-text")
                 }
@@ -219,12 +270,20 @@ struct TVSceneAnswer: View {
                     Text(AIWords.castLine(answer.cast)).font(.tv(.caption1)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                ForEach(answer.people) { person in
+                ForEach(people) { person in
                     Readable { personRow(person) }.accessibilityIdentifier("scene-person-\(person.number)")
                 }
             }
             madeBy(answer)
         }
+    }
+
+    private func sceneText(_ text: String) -> some View {
+        Text(text)
+            .font(.tv(.caption1))
+            .foregroundStyle(Palette.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The picture at the moment, the people's numbers where the model put them.
@@ -237,67 +296,80 @@ struct TVSceneAnswer: View {
                 GeometryReader { proxy in
                     ForEach(answer.people) { person in
                         if let box = person.box {
-                            numberMark(person.number)
-                                .position(x: proxy.size.width * (box.x + box.width / 2), y: proxy.size.height * max(box.y, 0.08))
+                            numberMark(person.number, size: 34)
+                                .position(x: proxy.size.width * (box.x + box.width / 2), y: proxy.size.height * max(box.y, 0.12))
                         }
                     }
                 }
             }
-            .overlay(alignment: .bottomTrailing) {
-                Text(formatClock(ms: answer.positionMs))
-                    .font(.system(size: TVText.caption2.rawValue, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
-                    .padding(10)
-            }
+            .overlay(alignment: .bottomTrailing) { time(answer.positionMs) }
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(AIWords.framePicture(answer.positionMs))
             .accessibilityIdentifier("scene-frame")
     }
 
-    private func numberMark(_ number: Int) -> some View {
+    private func time(_ positionMs: Int) -> some View {
+        Text(formatClock(ms: positionMs))
+            .font(.system(size: TVText.caption2.rawValue, weight: .semibold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 2)
+            .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+            .padding(10)
+    }
+
+    private func numberMark(_ number: Int, size: CGFloat = 40) -> some View {
         Text("\(number)")
             .font(.system(size: 22, weight: .bold))
             .foregroundStyle(.black)
-            .frame(width: 40, height: 40)
+            .frame(width: size, height: size)
             .background(Palette.gold, in: Circle())
             .overlay(Circle().strokeBorder(.black.opacity(0.4), lineWidth: 2))
     }
 
     private func madeBy(_ answer: SceneAnswer) -> some View {
         let words = AIWords.madeFrom(answer)
-        return Text("\(Image(systemName: "sparkles")) \(Text(words.bold).bold()) \(words.rest)")
-            .font(.tv(.caption1))
+        return Text("\(Text(Image(systemName: "sparkles")).foregroundStyle(Palette.gold)) \(Text(words.bold).bold().foregroundStyle(Palette.text)) \(words.rest)")
+            .font(.tv(.caption2))
             .foregroundStyle(Palette.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel("\(words.bold) \(words.rest)")
             .accessibilityIdentifier("scene-made-by")
     }
 
+    /// The number, the name and who plays them; under it who they are in the
+    /// story and why they are here now; last, smaller, what picks them out.
     private func personRow(_ person: ScenePerson) -> some View {
-        HStack(alignment: .top, spacing: 18) {
-            numberMark(person.number)
-            VStack(alignment: .leading, spacing: 6) {
-                personName(person).font(.tv(.body))
-                Text(AIWords.personHow(person))
-                    .font(.tv(.caption1))
-                    .foregroundStyle(Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .top, spacing: 16) {
+            numberMark(person.number, size: 36)
+            VStack(alignment: .leading, spacing: 4) {
+                personName(person)
+                let lines = AIWords.personLines(person)
+                ForEach(lines, id: \.self) { line in
+                    switch line {
+                    case .story(let story):
+                        Text(story).font(.tv(.caption1)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+                    case .identifies(let how):
+                        Text(how)
+                            .font(.tv(lines.count > 1 ? .caption2 : .caption1))
+                            .foregroundStyle(lines.count > 1 ? Palette.muted : Palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         }
     }
 
-    /// "Maren Voss · Ines Calder": the character bold, who plays them after.
+    /// "Maren Voss · Ines Calder": the character bold, who plays them after, smaller.
     private func personName(_ person: ScenePerson) -> Text {
         let character = person.character.flatMap { $0.isEmpty ? nil : $0 }
         let actor = person.actor.flatMap { $0.isEmpty ? nil : $0 }
         switch (character, actor) {
-        case (let c?, let a?): return Text("\(Text(c).bold().foregroundStyle(Palette.text)) \(Text("· \(a)").foregroundStyle(Palette.textSecondary))")
-        case (let c?, nil): return Text(c).bold().foregroundStyle(Palette.text)
-        default: return Text(AIWords.personName(person)).bold().foregroundStyle(Palette.text)
+        case (let c?, let a?):
+            return Text("\(Text(c).font(.tv(.body, .bold)).foregroundStyle(Palette.text)) \(Text("· \(a)").font(.tv(.caption2)).foregroundStyle(Palette.textSecondary))")
+        case (let c?, nil): return Text(c).font(.tv(.body, .bold)).foregroundStyle(Palette.text)
+        default: return Text(AIWords.personName(person)).font(.tv(.body, .bold)).foregroundStyle(Palette.text)
         }
     }
 
@@ -311,22 +383,47 @@ struct TVSceneAnswer: View {
         .accessibilityIdentifier("scene-failed")
     }
 
-    /// Resume, then the other two questions.
+    /// Resume, then the next question; while the answer is awaited, Resume
+    /// and what Menu does instead.
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Button(action: resume) { Text("\(Image(symbol: .play)) \(AIWords.resumeAt(positionMs))") }
+        HStack(spacing: 16) {
+            Button(action: resume) { Text("\(Image(symbol: .play)) \(AIWords.resume)") }
                 .buttonStyle(TVButtonStyle(kind: .primary))
                 .focused($focus, equals: .resume)
+                .accessibilityLabel(AIWords.resumeAt(positionMs))
                 .accessibilityIdentifier("scene-resume")
-            ForEach(AIWords.otherQuestions(shown.ask.question), id: \.self) { question in
-                Button { ask(question, nil) } label: { Text(AIWords.question(question)) }
-                    .buttonStyle(TVButtonStyle(height: 68, fontSize: TVText.caption1.rawValue))
-                    .focused($focus, equals: .question(question))
-                    .accessibilityIdentifier("scene-question-\(question.rawValue)")
+            if shown.waits {
+                Spacer(minLength: 16)
+                stopWaitingHint
+            } else if let next = AIWords.otherQuestions(shown.ask.question).first {
+                Button { ask(next, nil) } label: { Text(AIWords.question(next)) }
+                    .buttonStyle(TVButtonStyle(fontSize: TVText.caption1.rawValue))
+                    .focused($focus, equals: .question(next))
+                    .accessibilityIdentifier("scene-question-\(next.rawValue)")
+                Spacer(minLength: 0)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .focusSection()
+    }
+
+    /// "[Menu] Stops waiting and plays on".
+    private var stopWaitingHint: some View {
+        HStack(spacing: 10) {
+            Text(AIWords.tvStopWaiting.key)
+                .font(.tv(.caption2, .bold))
+                .foregroundStyle(Palette.text)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.textSecondary, lineWidth: 2))
+            Text(AIWords.tvStopWaiting.does)
+                .font(.tv(.caption2))
+                .foregroundStyle(Palette.textSecondary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(AIWords.tvStopWaiting.key): \(AIWords.tvStopWaiting.does)")
+        .accessibilityIdentifier("scene-stop-waiting")
     }
 }
 
