@@ -240,6 +240,10 @@ func detail(cred Credential, text string) string {
 func transportError(ctx context.Context, cred Credential, err error) *Error {
 	var netErr net.Error
 	switch {
+	case errors.Is(ctx.Err(), context.Canceled):
+		// Whoever asked went away: an app that stopped waiting, or a
+		// page that was closed. The provider may have been about to answer.
+		return &Error{Kind: KindUnreachable, Detail: "the app stopped waiting before the answer came"}
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &netErr) && netErr.Timeout()):
 		return &Error{Kind: KindUnreachable, Detail: "no answer in time"}
 	case errors.As(err, new(*url.Error)) || errors.As(err, &netErr):
