@@ -37,16 +37,19 @@ export function upToCode(upTo: ShowRecap['upTo']): string {
   return upTo ? `S${upTo.seasonNumber} E${upTo.episodeNumber}` : ''
 }
 
+// The Samsung and LG app shares these words and may be talking to an older
+// server, which makes a recap from the summaries alone; a newer one adds the
+// show's page and the last episode's subtitles. So the words name neither.
 export function recapMadeBy(upTo: ShowRecap['upTo']): { bold: string; rest: string } {
   return {
-    bold: `Made by AI from the episode summaries up to ${upToCode(upTo)}.`,
-    rest: 'Nothing after your place was sent. It is told to use only those; it could still be wrong, or know more than it should about a well-known show.',
+    bold: `Made by AI from what the server has of the show up to ${upToCode(upTo)}.`,
+    rest: 'Nothing after your place was sent. It can be wrong, and may know more than it was sent about a well-known show.',
   }
 }
 
 /** While it is being made. */
 export function makingLine(summaries: number): string {
-  return `Reading ${summaries.toLocaleString('en-US')} episode summar${summaries === 1 ? 'y' : 'ies'}. A few seconds, the first time anyone asks at this episode.`
+  return `Reading ${summaries.toLocaleString('en-US')} episode summar${summaries === 1 ? 'y' : 'ies'}. Made once, the first time anyone asks at this episode.`
 }
 
 /** It couldn't be made: why, and that nothing changed. */

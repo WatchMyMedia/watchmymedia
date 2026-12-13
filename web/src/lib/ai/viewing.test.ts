@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { askCount, askRowWords, noneWords, offersAsk, unclearWords, withoutPart } from './ask'
 import { appliedBar, beforeBar, changeWas, changeWhat, changeWhen, changeWho, checksBar, marksWords, noMatchLine, nothingToFind, proposalsBar, runLine, runningBar, targetNote, todayNote, undoneLine, undoneWords, verdictChips } from './matching'
 import { explainedMadeBy, explainOffer, linesNote, logLine, playSpan, playTitle, stallBadge, stoppedWords, waitsWords } from './playLog'
-import { lastWatchedLine, makingLine, recapFailed, recapStandsOut, upToCode, upToWords } from './recap'
+import { lastWatchedLine, makingLine, recapFailed, recapMadeBy, recapStandsOut, upToCode, upToWords } from './recap'
 import { askingLine, castLine, leadSentence, lessToGoOn, limitWords, madeFromWords, otherQuestions, personHow, sceneFailed, sceneHeading } from './scene'
 import { askAnswer, changes, checks, estimate, matchRun, NOW, playLog, recap, sceneAnswer, status, tonightRow } from './standIns'
 import { tonightMadeBy, tonightNote, tonightOffer } from './tonight'
@@ -223,6 +223,9 @@ describe('Recap', () => {
     expect(upToWords(r.upTo)).toBe('up to Season 3, Episode 6')
     expect(upToCode(r.upTo)).toBe('S3 E6')
     expect(makingLine(6)).toContain('6')
+    expect(makingLine(1)).toBe('Reading 1 episode summary. Made once, the first time anyone asks at this episode.')
+    expect(recapMadeBy(r.upTo).bold).toBe('Made by AI from what the server has of the show up to S3 E6.')
+    expect(recapMadeBy(r.upTo).rest).toContain('Nothing after your place was sent.')
     expect(recapFailed(recap('failed').failure).title).toBe('Couldn’t make the recap')
   })
 })
