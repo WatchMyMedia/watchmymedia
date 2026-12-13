@@ -94,7 +94,7 @@ titles outside their limits. Settings shows the same lines beside each switch.
 | Why a play stuttered | Admins | One play's record and log lines, the file's name and format, the device's model | Addresses, tokens, folder paths, the person's name |
 | Ask the library | Everyone with access | The question, and the library's genres and ratings | Titles, watch history |
 | Recap | Everyone with access | One show's episode summaries up to the person's place | Anything about the person |
-| Questions while watching | Everyone with access | One frame of the picture (to a model that reads pictures), the subtitles up to that moment, the cast, earlier episodes' summaries and the question | Anything about the person, actors' names |
+| Questions while watching | Everyone with access | One frame of the picture (to a model that reads pictures), the title and its description, the subtitles up to that moment, the cast with who plays them, earlier episodes' summaries and the question | Anything about the person |
 | Tonight | Each person who turns it on | About 150 titles with a line each, and the last 30 the person finished | The person's name, the rest of the library |
 
 What comes back is checked by the server before anyone sees it: a match, a pick or a title
@@ -195,13 +195,26 @@ few seconds.
   sent, kept 15 minutes for the answer's picture, and never stored. A model that reads none
   gets no frame: the answer comes from the text alone and says so, and a person's AI page
   leaves the frame out of what the feature sends for them.
+- What is being watched is sent as its own page describes it: the title and year, its genres,
+  tagline and description, who directed or created it, and how far in the moment is. For an
+  episode that is the show's description; the episode's own summary is never sent, because
+  it tells what is still to come.
 - The subtitles sent go back up to 4 minutes for who and what just happened, and up to 12 for
   what you missed and your own question. They come from a text track in the file, a file
   beside it or a downloaded one. A file whose only subtitles are pictures (as on most discs)
   has none to send, and the answer says it had less to go on.
-- The cast is sent by character only; actors' names are never sent. A character is named only
-  when the dialogue sent or the cast list supports it, and the actor is added by the server
-  from the cast list, never from the face.
+- People are named when they come into a story and seldom after, so the lines just before a
+  moment rarely say who is in it. Once the server has read the whole track, which it does in
+  the background from a file's first play, the earlier lines that name a character are sent
+  too, each with the line either side of it, up to about 3,000 characters.
+- The cast is sent with who plays each character, so that a model which knows the film or
+  its actors can use what it knows. It is asked to work out who is who from all of it: the
+  picture, the dialogue, the description and the cast list, and to say "probably" when it
+  isn't certain. Some models won't say who a real person is from a picture, whatever they
+  are asked; those answer from the story alone. The actor shown beside a character always
+  comes from the cast list.
 - For an episode, the summaries of up to six earlier episodes are sent, never this one's own.
+- The instructions are written for small models: what to look at in what order, and a form
+  that is filled in that order. A larger model still answers better, above all on who is who.
 
 It doesn't work for Live TV or for a file played offline.

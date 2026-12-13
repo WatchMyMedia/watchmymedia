@@ -39,9 +39,9 @@ import kotlinx.serialization.encoding.Encoder
  * @param alsoIn Also in your library: a few other titles with the actor, from what the person can see. Added by the server, not the model.
  * @param description Who they are in the shot, by what they wear and do, as plain text. Made by AI from the frame.
  * @param number 1, 2, 3 from the left: the number to draw on the frame and beside their lines.
- * @param actor Who plays them, from the title's cast list once the character is known; never from the face.
+ * @param actor Who plays them, from the title's cast list once the character is known.
  * @param box
- * @param character The character, when the dialogue, a caption or the scene supports it. Absent: it can't tell which of the cast this is.
+ * @param character The character, as the model worked it out from the picture, the dialogue, the story and the cast list. Absent: it can't tell which of the cast this is.
  * @param how How it knows who this is, as plain text.
  * @param personId TMDB's person ID for the actor, as getPerson takes.
  * @param profilePath The actor's picture on TMDB, as a cast row's.
@@ -63,14 +63,14 @@ data class ScenePerson (
     @SerialName(value = "number")
     val number: kotlin.Long,
 
-    /* Who plays them, from the title's cast list once the character is known; never from the face. */
+    /* Who plays them, from the title's cast list once the character is known. */
     @SerialName(value = "actor")
     val actor: kotlin.String? = null,
 
     @SerialName(value = "box")
     val box: SceneBox? = null,
 
-    /* The character, when the dialogue, a caption or the scene supports it. Absent: it can't tell which of the cast this is. */
+    /* The character, as the model worked it out from the picture, the dialogue, the story and the cast list. Absent: it can't tell which of the cast this is. */
     @SerialName(value = "character")
     val character: kotlin.String? = null,
 

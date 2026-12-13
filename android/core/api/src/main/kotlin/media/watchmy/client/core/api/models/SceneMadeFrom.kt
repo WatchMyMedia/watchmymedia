@@ -34,7 +34,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * @param cast The cast list, with characters, was sent.
+ * @param cast The cast list, with characters and who plays them, was sent.
  * @param lessToGoOn It had no subtitles to read, so the answer comes from the picture and the summaries alone: say it had less to go on.
  * @param picture One frame of the file at the moment was sent. False with a model that reads no pictures: the answer is from the text alone.
  * @param subtitles The subtitles up to the moment that were sent: a text track of the file, a downloaded one, or none because the file's are pictures or it has none.
@@ -46,7 +46,7 @@ import kotlinx.serialization.encoding.Encoder
 
 data class SceneMadeFrom (
 
-    /* The cast list, with characters, was sent. */
+    /* The cast list, with characters and who plays them, was sent. */
     @SerialName(value = "cast")
     val cast: kotlin.Boolean,
 
