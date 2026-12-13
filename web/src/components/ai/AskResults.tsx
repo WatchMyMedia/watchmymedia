@@ -13,6 +13,7 @@ import { Poster } from '../Poster'
 import { RequestDialog } from '../RequestDialog'
 import type { Requestable } from '../../api/requests'
 import { AISpark, MadeByAI } from './MadeBy'
+import { Waiting } from './Waiting'
 
 /** Filters the page can add without asking again: none sends anything to the AI service. */
 const ADDABLE: { part: string; label: string; set: (f: AskFilter) => AskFilter; when: (f: AskFilter) => boolean }[] = [
@@ -66,10 +67,7 @@ export function AskResults({ q }: { q: string }) {
     return (
       <div className="flex flex-col pb-6 pt-7">
         {heading()}
-        <p role="status" className="mt-4 inline-flex items-center gap-2 text-neutral-400">
-          <AISpark size={14} />
-          Reading your question…
-        </p>
+        <Waiting line="Reading your question…" lines={[46, 38]} className="mt-4 max-w-[520px]" />
       </div>
     )
   if (asked.isError || !a) {

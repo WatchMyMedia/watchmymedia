@@ -431,11 +431,31 @@ body {
   0%, 55% { outline-color: var(--color-accent); }
   100% { outline-color: transparent; }
 }
+/* A wait on a model: lines where the answer will be, with a light passing
+   along them, and a spark that breathes beside what is being done. */
+.ai-wait-line {
+  background: linear-gradient(90deg, var(--color-raise) 0%, var(--color-raise) 30%, color-mix(in srgb, var(--color-accent) 22%, var(--color-line-3)) 50%, var(--color-raise) 70%, var(--color-raise) 100%);
+  background-size: 220% 100%;
+  animation: ai-wait-line 1.6s ease-in-out infinite;
+}
+@keyframes ai-wait-line {
+  0% { background-position: 110% 0; }
+  100% { background-position: -110% 0; }
+}
+.ai-wait-spark {
+  animation: ai-wait-spark 1.6s ease-in-out infinite;
+}
+@keyframes ai-wait-spark {
+  0%, 100% { opacity: 0.45; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
 @media (prefers-reduced-motion: reduce) {
   .settings-fade,
   .settings-step-forward,
   .settings-step-back,
-  .setting-found {
+  .setting-found,
+  .ai-wait-line,
+  .ai-wait-spark {
     animation: none;
   }
 }

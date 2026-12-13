@@ -7,6 +7,7 @@ import { historyGroupQuery } from '../../api/activity'
 import { serverQuery } from '../../api/queries'
 import { AuthContext, type AuthContextValue } from '../../authContext'
 import { askQuery, findMatchesEstimateQuery, findMatchesQuery, matchChangesQuery, matchChecksQuery, playLogQuery, sceneQuery, type AIStatus, type SceneAsk } from '../../api/ai'
+import { STILL_WORKING, Waiting } from './Waiting'
 import { askAnswer, changes, checks, estimate, features, item, matchRun, NOW, playLog, recap, sceneAnswer, status, tonightRow } from '../../lib/ai/standIns'
 import type { ScreenRow } from '../../lib/screenRows'
 import { PlayLog } from '../../pages/activity/PlayLog'
@@ -305,6 +306,19 @@ describe('Questions while watching', () => {
     expect(words).toContain('Resume at 23:40')
   })
 
+  it('answer: the scene and each person’s story come before what they look like', async () => {
+    const scene = 'The storm has shut the harbour, and Maren has to decide whether to bring the ferry in.'
+    const { words } = await sheet(sceneAnswer('answer', { text: scene }))
+    const at = (part: string) => words.indexOf(part)
+    expect(at(scene)).toBeGreaterThan(-1)
+    expect(at(scene)).toBeLessThan(at('Maren Voss · played by Ines Calder'))
+    // Her story sits under her name, and what picks her out in the shot after it.
+    expect(at('Maren Voss · played by Ines Calder')).toBeLessThan(at('The harbour pilot.'))
+    expect(at('The harbour pilot.')).toBeLessThan(at('The woman in the yellow oilskin at the chart table.'))
+    // Someone with no story still has what picks them out.
+    expect(words).toContain('The man by the door with the radio. Named in the subtitles at 22:51.')
+  })
+
   it('unsure: what it can see, less to go on, and the cast', async () => {
     const { words } = await sheet(sceneAnswer('unsure'))
     expect(words).toContain('Two people are in the shot, and I can’t tell you which characters they are.')
@@ -325,5 +339,22 @@ describe('Questions while watching', () => {
     expect(words).toContain('Anthropic didn’t reply in time. Your place is kept at 23:40.')
     expect(words).toContain('Ask again')
     expect(words).not.toContain('Made by AI')
+  })
+})
+
+describe('Waiting for a model', () => {
+  it('says what is being done, over lines where the answer will be', async () => {
+    const { html, words } = await draw(<Waiting line="Reading your question…" lines={[46, 38]} />, person(status('server')))
+    expect(words).toContain('Reading your question…')
+    expect(words).not.toContain(STILL_WORKING)
+    expect(html).toContain('aria-busy="true"')
+    expect(html).toContain('role="status"')
+    expect(html.match(/ai-wait-line/g)).toHaveLength(2)
+    expect(html).toContain('ai-wait-spark')
+  })
+
+  it('says it is still working once the wait has run long', async () => {
+    const { words } = await draw(<Waiting line="Reading your question…" startSlow />, person(status('server')))
+    expect(words).toContain(`Reading your question… ${STILL_WORKING}`)
   })
 })

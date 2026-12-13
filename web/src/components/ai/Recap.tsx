@@ -6,6 +6,7 @@ import { errorText } from '../settings/hooks'
 import { IconButton } from '../Icon'
 import { useNow } from '../useNow'
 import { AISpark, MadeByAI } from './MadeBy'
+import { Waiting } from './Waiting'
 import type { ShowRecapState } from './useShowRecap'
 
 
@@ -50,10 +51,7 @@ export function RecapPanel({ state, id }: { state: ShowRecapState; id: string })
     return (
       <section id={id} aria-label="Making the recap" aria-busy="true" className={box}>
         <div className="flex items-start gap-3">{head}{close}</div>
-        {[96, 88, 92, 60].map((w) => (
-          <span key={w} aria-hidden="true" className="block h-3 rounded-md bg-gradient-to-r from-raise via-line-2 to-raise" style={{ width: `${w}%` }} />
-        ))}
-        <p className="text-[13px] text-neutral-400">{makingLine(r.summaries)}</p>
+        <Waiting line={makingLine(r.summaries)} lines={[96, 88, 92, 60]} />
       </section>
     )
   if (state.error || r.state === 'failed' || r.state === 'none') {
