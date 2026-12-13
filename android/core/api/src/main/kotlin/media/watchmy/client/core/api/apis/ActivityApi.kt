@@ -147,7 +147,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * POST /api/history/plays/{id}/explain
      * Explain a play from its log lines (admin)
-     * Sends the play&#39;s record, the file&#39;s format, what the device said it can play and the play&#39;s log lines to a model, on the acting admin&#39;s own key if they have one, else the server&#39;s; addresses become at home or away, tokens and query strings are dropped, paths are cut to file names and the person&#39;s name is left out. The answer is kept with the play, so it is made once: asking again returns the one kept. A call that fails is a failure in the reply, not an error. 403 ai-unavailable while the acting admin has no Why a play stuttered; 404 for no such play; 409 for a play with no log lines. From API level 44.
+     * Sends the play&#39;s record, the file&#39;s format, the kind of device and the play&#39;s log lines to a model, on the acting admin&#39;s own key if they have one, else the server&#39;s; addresses become at home or away, tokens and query strings are dropped, paths are cut to file names and the person&#39;s name is left out. The answer is kept with the play, so it is made once: asking again returns the one kept. A call that fails is a failure in the reply, not an error. 403 ai-unavailable while the acting admin has no Why a play stuttered; 404 for no such play; 409 for a play with no log lines. From API level 44.
      * @param id The play, as HistoryRow.id.
      * @return PlayExplained
      * @throws IllegalStateException If the request is not correctly configured
@@ -179,7 +179,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * POST /api/history/plays/{id}/explain
      * Explain a play from its log lines (admin)
-     * Sends the play&#39;s record, the file&#39;s format, what the device said it can play and the play&#39;s log lines to a model, on the acting admin&#39;s own key if they have one, else the server&#39;s; addresses become at home or away, tokens and query strings are dropped, paths are cut to file names and the person&#39;s name is left out. The answer is kept with the play, so it is made once: asking again returns the one kept. A call that fails is a failure in the reply, not an error. 403 ai-unavailable while the acting admin has no Why a play stuttered; 404 for no such play; 409 for a play with no log lines. From API level 44.
+     * Sends the play&#39;s record, the file&#39;s format, the kind of device and the play&#39;s log lines to a model, on the acting admin&#39;s own key if they have one, else the server&#39;s; addresses become at home or away, tokens and query strings are dropped, paths are cut to file names and the person&#39;s name is left out. The answer is kept with the play, so it is made once: asking again returns the one kept. A call that fails is a failure in the reply, not an error. 403 ai-unavailable while the acting admin has no Why a play stuttered; 404 for no such play; 409 for a play with no log lines. From API level 44.
      * @param id The play, as HistoryRow.id.
      * @return ApiResponse<PlayExplained?>
      * @throws IllegalStateException If the request is not correctly configured

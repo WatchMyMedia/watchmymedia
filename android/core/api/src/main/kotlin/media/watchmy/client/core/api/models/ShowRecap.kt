@@ -43,7 +43,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param lastTime ready: what happened in upTo itself, about 40 words, as plain text.
  * @param lastWatchedAt When the person last watched the show; make the button stand out after two weeks.
  * @param madeAt
- * @param story ready: the story so far, about 120 words, as plain text. Made by AI from the episode summaries up to upTo, in language.
+ * @param story ready: the story so far, about 120 words, as plain text. Made by AI from what the server has of the show up to upTo, in language.
  * @param upTo
  */
 @Serializable
@@ -76,7 +76,7 @@ data class ShowRecap (
     @SerialName(value = "madeAt")
     val madeAt: kotlin.String? = null,
 
-    /* ready: the story so far, about 120 words, as plain text. Made by AI from the episode summaries up to upTo, in language. */
+    /* ready: the story so far, about 120 words, as plain text. Made by AI from what the server has of the show up to upTo, in language. */
     @SerialName(value = "story")
     val story: kotlin.String? = null,
 

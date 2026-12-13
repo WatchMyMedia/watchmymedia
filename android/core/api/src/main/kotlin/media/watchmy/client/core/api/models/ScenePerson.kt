@@ -37,7 +37,7 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param alsoIn Also in your library: a few other titles with the actor, from what the person can see. Added by the server, not the model.
- * @param description Who they are in the shot, by what they wear and do, as plain text. Made by AI from the frame.
+ * @param description What picks them out in the shot, in a few words, as plain text: to tell which person is meant, and second to story. Made by AI from the frame.
  * @param number 1, 2, 3 from the left: the number to draw on the frame and beside their lines.
  * @param actor Who plays them, from the title's cast list once the character is known.
  * @param box
@@ -45,7 +45,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param how How it knows who this is, as plain text.
  * @param personId TMDB's person ID for the actor, as getPerson takes.
  * @param profilePath The actor's picture on TMDB, as a cast row's.
- * @param story The character's story so far, from the text up to the moment only, as plain text.
+ * @param story Who the character is in the story and why they are in this scene now, from what was sent up to the moment only, as plain text. What someone asking who is there most wants: show it ahead of description and how.
  */
 @Serializable
 
@@ -55,7 +55,7 @@ data class ScenePerson (
     @SerialName(value = "alsoIn")
     val alsoIn: kotlin.collections.List<BrowseItem>,
 
-    /* Who they are in the shot, by what they wear and do, as plain text. Made by AI from the frame. */
+    /* What picks them out in the shot, in a few words, as plain text: to tell which person is meant, and second to story. Made by AI from the frame. */
     @SerialName(value = "description")
     val description: kotlin.String,
 
@@ -86,7 +86,7 @@ data class ScenePerson (
     @SerialName(value = "profilePath")
     val profilePath: kotlin.String? = null,
 
-    /* The character's story so far, from the text up to the moment only, as plain text. */
+    /* Who the character is in the story and why they are in this scene now, from what was sent up to the moment only, as plain text. What someone asking who is there most wants: show it ahead of description and how. */
     @SerialName(value = "story")
     val story: kotlin.String? = null
 
