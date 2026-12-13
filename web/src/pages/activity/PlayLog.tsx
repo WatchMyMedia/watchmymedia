@@ -7,6 +7,7 @@ import { Poster } from '../../components/Poster'
 import { Icon } from '../../components/Icon'
 import { useNow } from '../../components/useNow'
 import { AISpark, MadeByAI } from '../../components/ai/MadeBy'
+import { Waiting } from '../../components/ai/Waiting'
 import { errorText } from '../../components/settings/hooks'
 import { explainPlay, playLogQuery, type PlayExplained, type PlayLog as Log } from '../../api/ai'
 import { explainedMadeBy, explainedTitle, explainOffer, linesNote, logFile, logLine, playSpan, playTitle, stallBadge, stoppedWords, waitsWords } from '../../lib/ai/playLog'
@@ -120,6 +121,7 @@ export function PlayLog({ groupId, playId }: { groupId: number; playId: number }
             <AISpark className="text-current" />
             {explaining ? 'Explaining…' : 'Explain this play'}
           </button>
+          {explaining && <Waiting line="Reading this play’s record and its log lines." lines={[100, 94, 70]} className="basis-full" />}
         </section>
       )}
 
