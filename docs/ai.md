@@ -207,8 +207,10 @@ It is made from what the server has of the show up to your place:
 
 The model is told that the one mistake that matters is giving away what comes later, and to
 leave out whatever it isn't sure had happened by your place. It may use what it knows of the
-show to read those summaries rightly. Under a recap, the apps name the episode summaries as
-its source; the rest of this list is in Settings beside the feature's switch.
+show to read those summaries rightly. Under a recap, the page says it was made from what the
+server has of the show up to your place; this list is what that is, and it is also in
+Settings beside the feature's switch. An app before its own 3.1.1 names the episode summaries
+alone.
 
 ## Tonight
 
@@ -247,10 +249,11 @@ in the frame, and how the model knows who they are, are asked for in a few words
   sent, kept 15 minutes for the answer's picture, and never stored. A model that reads none
   gets no frame: the answer comes from the text alone and says so, and a person's AI page
   leaves the frame out of what the feature sends for them.
-- What is being watched is sent as its own page describes it: the title and year, its genres,
-  tagline and description, who directed or created it, and how far in the moment is. For an
-  episode that is the show's description; the episode's own summary is never sent, because
-  it tells what is still to come.
+- What is being watched is sent as its own page describes it: the title and year, its
+  original title where that differs, its genres, tagline and description, who directed or
+  created it, the collection a film is part of, when an episode first aired, and how far in
+  the moment is. For an episode that is the show's description; the episode's own summary is
+  never sent, because it tells what is still to come.
 - The subtitles sent go back up to 4 minutes for who and what just happened, and up to 12 for
   what you missed and your own question. They come from a text track in the file, a file
   beside it or a downloaded one. A file whose only subtitles are pictures (as on most discs)
