@@ -47,6 +47,10 @@ what was.
 - Find matches. Each request also carries the other titles TMDB's search found, by name and
   year, and each candidate's country, so a model can ask for one of those when none of the
   candidates sent in full is right.
+- Explain this play. It now also sends, for each subtitle track in the file, its format and
+  language and whether it is pictures or forced; the video's Dolby Vision profile; the furthest
+  point the play reached; and each log line's level. It still sends the play's record, the
+  file's format, the kind of device and the play's log lines.
 - Ask the library sends what it did: your question, and the server's genres and ratings. It
   never sends your titles or what you watched, and that holds for the new kind of answer below.
 
