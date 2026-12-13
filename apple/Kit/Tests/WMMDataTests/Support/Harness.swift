@@ -32,9 +32,11 @@ final class Router: Sendable {
     private let fixed = Mutex<[String: Reply]>([:])
 
     /// A session that answers from the stub servers, with whole request bodies.
-    static func stubSession(hanging: Bool = false) -> URLSession {
+    /// - Parameter marked: put on every request as `X-Test-Session`, to tell which session sent it.
+    static func stubSession(hanging: Bool = false, marked: String? = nil) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = (hanging ? [HangingURLProtocol.self] : []) + [BodyReadingURLProtocol.self, StubURLProtocol.self]
+        if let marked { config.httpAdditionalHeaders = ["X-Test-Session": marked] }
         return URLSession(configuration: config)
     }
 
@@ -150,6 +152,8 @@ final class Harness {
     var tuning: DataTuning
     /// The event stream's session; the main one when nil.
     var eventSession: URLSession?
+    /// The session of the calls that wait on an AI model; the main one when nil.
+    var modelSession: URLSession?
     /// The device's network path, when a test drives it.
     var network: FakeNetworkPath?
     /// The API's HTTP cache, when a test looks in it.
@@ -176,7 +180,7 @@ final class Harness {
 
     private func make() -> DataServices {
         DataServices(
-            storage: storage, client: client, userAgent: "WatchMyMedia/1.0 (ios; iOS 18.0)", session: router.session,
+            storage: storage, client: client, userAgent: "WatchMyMedia/1.0 (ios; iOS 18.0)", session: router.session, modelSession: modelSession,
             probeSession: probeSession, eventSession: eventSession, discovery: discovery, apiCache: apiCache, network: network, tuning: tuning
         )
     }

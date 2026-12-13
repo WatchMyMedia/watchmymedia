@@ -167,6 +167,41 @@ import WMMModel
         #expect(rows[0].tonight?.asks.isEmpty == true)
     }
 
+    /// A slow model takes most of the server's two minutes; the app's usual
+    /// limit gave up first and threw the answer away.
+    @Test func callsThatWaitOnAModelWaitPastTheServersTwoMinutesAndNoOtherDoes() async throws {
+        #expect(ModelCalls.timeLimit == 130 && ModelCalls.usualLimit == 30)
+        let cache = URLCache(memoryCapacity: 0, diskCapacity: 0)
+        let usual = DataServices.apiConfiguration(cache: cache, timeLimit: ModelCalls.usualLimit)
+        let models = DataServices.apiConfiguration(cache: cache, timeLimit: ModelCalls.timeLimit)
+        #expect(usual.timeoutIntervalForRequest == 30 && models.timeoutIntervalForRequest == 130)
+        #expect(usual.urlCache === cache && models.urlCache === cache, "the same cache, so a sign-out empties both")
+        #expect(!usual.waitsForConnectivity && !models.waitsForConnectivity)
+
+        h.modelSession = Router.stubSession(marked: "models")
+        h.reopen()
+        try await ready()
+        h.router.on("POST /api/files/5/questions", .json(#"{ "outcome": "answer", "question": "who", "positionMs": 1420000, "text": "On the pier.", "people": [], "cast": [], "madeFrom": { "picture": true, "subtitles": "file", "cast": true, "summaries": 0, "lessToGoOn": false } }"#))
+        h.router.on("POST /api/ask", .json(#"{ "question": "short comedies", "outcome": "results", "parts": [], "items": [], "total": 0, "widen": [], "requestable": [] }"#))
+        h.router.on("POST /api/ask/filter", .json(#"{ "question": "short comedies", "outcome": "results", "parts": [], "items": [], "total": 0, "widen": [], "requestable": [] }"#))
+        h.router.on("GET /api/shows/100/recap", .json(#"{ "state": "none", "summaries": 6 }"#))
+        h.router.on("POST /api/shows/100/recap", .json(#"{ "state": "making", "summaries": 6 }"#))
+
+        _ = try await ai.askAboutScene(SceneAsk(fileID: 5, question: .who, positionMs: 1_420_000), language: nil)
+        let answer = try await ai.ask("short comedies", language: nil)
+        _ = try await ai.filter(answer.filter ?? AskFilter(), question: answer.question, language: nil)
+        _ = try await ai.recap(showID: 100, language: nil)
+        _ = try await ai.makeRecap(showID: 100, language: nil)
+
+        func session(_ route: String) throws -> String? { try h.router.last(route).value(forHTTPHeaderField: "X-Test-Session") }
+        #expect(try session("POST /api/files/5/questions") == "models")
+        #expect(try session("POST /api/ask") == "models")
+        #expect(try session("POST /api/shows/100/recap") == "models")
+        #expect(try session("POST /api/ask/filter") == nil, "taking a chip off asks the library, not a model")
+        #expect(try session("GET /api/shows/100/recap") == nil, "reading a recap makes nothing")
+        #expect(try h.router.last("POST /api/ask").value(forHTTPHeaderField: "Authorization") != nil, "the sign-in goes on them as on any call")
+    }
+
     @Test func aQuestionAboutAMomentSendsWhereAndReadsWhoIsInIt() async throws {
         try await ready()
         h.router.on("POST /api/files/5/questions", .json("""

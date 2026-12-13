@@ -24,6 +24,8 @@ final class LocalStore {
 
     @ObservationIgnored let storage: any LocalStorage
     @ObservationIgnored let session: URLSession
+    /// The calls that wait on an AI model, with a longer time limit (``ModelCalls``).
+    @ObservationIgnored let modelSession: URLSession
     @ObservationIgnored let userAgent: String
     @ObservationIgnored let deviceID: String
     /// Local Network access as discovery last heard it, for the APIs made here.
@@ -70,9 +72,10 @@ final class LocalStore {
 
     /// - Parameter client: how this device describes itself; its ID is
     ///   replaced by the stored one and its name is the first device name.
-    init(storage: any LocalStorage, session: URLSession, userAgent: String, client: ClientInfo) {
+    init(storage: any LocalStorage, session: URLSession, modelSession: URLSession? = nil, userAgent: String, client: ClientInfo) {
         self.storage = storage
         self.session = session
+        self.modelSession = modelSession ?? session
         self.userAgent = userAgent
         deviceID = storage.deviceID()
         baseClient = client
@@ -431,7 +434,7 @@ final class LocalStore {
     /// goes, unless its answer stands.
     func api(serverID: String, baseURL: URL, token: String, session: URLSession? = nil) -> ServerAPI {
         ServerAPI(
-            baseURL: baseURL, session: session ?? self.session, userAgent: userAgent, token: { token },
+            baseURL: baseURL, session: session ?? self.session, modelSession: session ?? modelSession, userAgent: userAgent, token: { token },
             onSignedOut: { [weak self] in await self?.tokenRejected(serverID: serverID, token: token) }, localNetwork: localNetwork,
             check: check(serverID: serverID, baseURL: baseURL)
         )
