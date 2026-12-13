@@ -89,9 +89,10 @@ func seedSceneWith(t *testing.T, ffmpeg, path string, info []byte, durationMs in
 	srv := w.srv
 	seedAskMovies(t, srv)
 	w.member, _ = securityTestUser(t, srv, "member")
-	w.movie = seedExec(t, srv, `INSERT INTO movies (library_id, tmdb_id, title, original_title, year, genres, tagline, rating, runtime_min, content_rating, overview, credits)
+	w.movie = seedExec(t, srv, `INSERT INTO movies (library_id, tmdb_id, title, original_title, year, genres, tagline, rating, runtime_min, content_rating, overview, credits, crew, collection_name)
 		VALUES (1, 7810, 'Harbour Bell', 'La cloche du port', 2019, '["Drama","Mystery"]', 'The last ferry waits for nobody.', 7, 1, 'PG',
-		'A bell-ringer and a ferry captain keep an island''s last crossing running.', '{}')`)
+		'A bell-ringer and a ferry captain keep an island''s last crossing running.', '{}',
+		'[{"personId":601,"name":"Ila Marsh","job":"Director"},{"personId":602,"name":"Wen Oduya","job":"Writer"}]', 'The Harbour Films')`)
 	w.file = seedExec(t, srv, `INSERT INTO media_files (library_id, path, size, mtime, status, parsed, probe, height, width, video_codec, container, duration_ms, added_at, match_status, movie_id)
 		VALUES (1, ?, 1000, '2020-01-01T00:00:00.000Z', 'present', '{"kind":"movie"}', ?, 360, 640, 'h264', 'matroska', ?, '2026-11-01T10:00:00.000Z', 'matched', ?)`,
 		path, string(info), durationMs, w.movie)
@@ -111,10 +112,11 @@ func (w sceneWorld) ask(t *testing.T, body string) (int, SceneAnswer) {
 	return r.StatusCode, out
 }
 
-// Who is in the scene: one frame, what the film is and the lines up to the
-// moment are sent, and no line after it. A character comes back only as
-// the dialogue or the cast list has it, with the actor from the cast list;
-// an actor the model names instead is dropped.
+// Who is in the scene: one frame, what the film is, its cast with who plays
+// them and the lines up to the moment are sent, and no line after it. A
+// character comes back only as the cast list or the dialogue has it, with
+// the actor from the cast list; a model that gives who plays someone gets
+// that actor's character, and a name that is neither is dropped.
 func TestAskAboutScene(t *testing.T) {
 	t.Parallel()
 	w := seedScene(t)
@@ -138,12 +140,14 @@ func TestAskAboutScene(t *testing.T) {
 	req := calls[0].Request
 	for _, want := range []string{"Watching: Harbour Bell (2019), a film\n", "Original title: La cloche du port\n", "Genres: Drama, Mystery\n", "Tagline: The last ferry waits for nobody.\n",
 		"What it is about, as its own page says: A bell-ringer and a ferry captain keep an island's last crossing running.\n",
-		"The moment: 0:12 into 0:20, about 60% of the way through\n", "[0:02] Wait for me, the ferry won't.", "[0:08] Ann, it's leaving!", "- Ann Tern", "Who is in this scene?"} {
+		"Directed by: Ila Marsh\n", "Part of: The Harbour Films\n",
+		"The moment: 0:12 into 0:20, about 60% of the way through\n", "[0:02] Wait for me, the ferry won't.", "[0:08] Ann, it's leaving!",
+		"- Ann Tern, played by Mara Quill\n- The Captain, played by Odo Brann\n- Harbour Master, played by Lio Vance\n", "Who is in this scene?"} {
 		if !strings.Contains(req.Input, want) {
 			t.Errorf("the input lacks %q:\n%s", want, req.Input)
 		}
 	}
-	for _, leak := range []string{futureMarker, "Mara Quill", "Odo Brann", "<i>", "Earlier lines"} {
+	for _, leak := range []string{futureMarker, "Wen Oduya", "<i>", "Earlier lines"} {
 		if strings.Contains(req.Input, leak) || strings.Contains(req.Instructions, leak) {
 			t.Errorf("the request carries %q:\n%s", leak, req.Input)
 		}
@@ -163,8 +167,8 @@ func TestAskAboutScene(t *testing.T) {
 		t.Fatalf("people: %+v", got.People)
 	}
 	first, ann, back := got.People[0], got.People[1], got.People[2]
-	if first.Number != 1 || first.Description != "In the grey coat" || first.Character != "" || first.Actor != "" || first.How != "" {
-		t.Errorf("the one the model named by an actor: %+v", first)
+	if first.Number != 1 || first.Description != "In the grey coat" || first.Character != "The Captain" || first.Actor != "Odo Brann" || first.PersonID != 502 || first.How != "Looks like him" {
+		t.Errorf("the one the model named by who plays them: %+v", first)
 	}
 	if ann.Number != 2 || ann.Character != "Ann Tern" || ann.Actor != "Mara Quill" || ann.PersonID != 501 || ann.Box == nil || ann.Story != "Running for the ferry." {
 		t.Errorf("Ann: %+v", ann)
@@ -370,9 +374,27 @@ func TestAskAboutSceneEarlierLines(t *testing.T) {
 			t.Errorf("the input lacks %q:\n%s", want, in)
 		}
 	}
-	for _, leak := range []string{futureMarker, "sails west", "Fog on the water", "Pim Sorrel"} {
+	for _, leak := range []string{futureMarker, "sails west", "Fog on the water"} {
 		if strings.Contains(in, leak) {
 			t.Errorf("the input carries %q:\n%s", leak, in)
+		}
+	}
+}
+
+// A name a model gives is a character, who plays one, or a line of the
+// cast list given back whole; someone who plays two parts says neither.
+func TestSceneCastNamed(t *testing.T) {
+	t.Parallel()
+	sc := &scene{cast: []SceneCast{
+		{Character: "Ann Tern", Actor: "Mara Quill", PersonID: 1}, {Character: "The Captain", Actor: "Odo Brann", PersonID: 2},
+		{Character: "Twin One", Actor: "Lio Vance", PersonID: 3}, {Character: "Twin Two", Actor: "Lio Vance", PersonID: 3},
+	}}
+	for name, want := range map[string]string{
+		"Ann Tern": "Ann Tern", "ann": "Ann Tern", "Mara Quill": "Ann Tern", "Ann Tern, played by Mara Quill": "Ann Tern", "The Captain (Odo Brann)": "The Captain",
+		"Odo Brann - probably": "The Captain", "Ann Tern (probably)": "Ann Tern", "Lio Vance": "", "Twin Two": "Twin Two", "Somebody Else": "", "": "",
+	} {
+		if got, _ := sc.castNamed(name); got.Character != want {
+			t.Errorf("castNamed(%q) = %q, want %q", name, got.Character, want)
 		}
 	}
 }

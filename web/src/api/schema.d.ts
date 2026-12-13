@@ -807,7 +807,7 @@ export interface paths {
         put?: never;
         /**
          * Ask about what is on screen at a moment of a file
-         * @description Takes one frame of the file at the position and sends it, with the subtitles up to then, the cast and the summaries of the episodes before, to a model on the key the person's calls use, and waits for the answer, a few seconds; the player pauses meanwhile. The frame is sent and not kept. A call that fails, or runs into the limit, is outcome failed with the failure, not an error. With a model that reads no pictures the answer is made from the text alone, and madeFrom says so. 403 ai-unavailable while the person has no questions while watching; 404 for a file they can't see. From API level 44.
+         * @description Takes one frame of the file at the position and sends it, with the title and its description, the subtitles up to then, the cast and the summaries of the episodes before, to a model on the key the person's calls use, and waits for the answer, a few seconds; the player pauses meanwhile. The frame is sent and not kept. A call that fails, or runs into the limit, is outcome failed with the failure, not an error. With a model that reads no pictures the answer is made from the text alone, and madeFrom says so. 403 ai-unavailable while the person has no questions while watching; 404 for a file they can't see. From API level 44.
          */
         post: operations["askAboutScene"];
         delete?: never;
@@ -12476,7 +12476,7 @@ export interface components {
             profilePath?: string;
         };
         SceneMadeFrom: {
-            /** @description The cast list, with characters, was sent. */
+            /** @description The cast list, with characters and who plays them, was sent. */
             cast: boolean;
             /** @description It had no subtitles to read, so the answer comes from the picture and the summaries alone: say it had less to go on. */
             lessToGoOn: boolean;
@@ -12501,13 +12501,13 @@ export interface components {
             summaries: number;
         };
         ScenePerson: {
-            /** @description Who plays them, from the title's cast list once the character is known; never from the face. */
+            /** @description Who plays them, from the title's cast list once the character is known. */
             actor?: string;
             /** @description Also in your library: a few other titles with the actor, from what the person can see. Added by the server, not the model. */
             alsoIn: components["schemas"]["BrowseItem"][];
             /** @description Where they are on the frame, when the model said. */
             box?: components["schemas"]["SceneBox"];
-            /** @description The character, when the dialogue, a caption or the scene supports it. Absent: it can't tell which of the cast this is. */
+            /** @description The character, as the model worked it out from the picture, the dialogue, the story and the cast list. Absent: it can't tell which of the cast this is. */
             character?: string;
             /**
              * @description Who they are in the shot, by what they wear and do, as plain text. Made by AI from the frame.

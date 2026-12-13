@@ -321,7 +321,7 @@ var aiMySends = map[ai.Feature][2]string{
 // sceneSendsText is what a question while watching sends besides the
 // frame: all of it, since the line is a promise about what leaves the
 // server.
-const sceneSendsText = "the title and its description, the subtitles up to that moment, the cast, earlier episodes' summaries and your question"
+const sceneSendsText = "the title and its description, the subtitles up to that moment, the cast with who plays them, earlier episodes' summaries and your question"
 
 // mySends is what a feature sends for the person, on the key in use for
 // them: a question while watching takes a frame of the picture only to a

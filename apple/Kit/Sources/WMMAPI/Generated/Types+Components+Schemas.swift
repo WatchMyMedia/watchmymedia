@@ -14812,7 +14812,7 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/SceneMadeFrom`.
         public struct SceneMadeFrom: Codable, Hashable, Sendable {
-            /// The cast list, with characters, was sent.
+            /// The cast list, with characters and who plays them, was sent.
             ///
             /// - Remark: Generated from `#/components/schemas/SceneMadeFrom/cast`.
             public var cast: Swift.Bool
@@ -14886,7 +14886,7 @@ extension Components {
             /// Creates a new `SceneMadeFrom`.
             ///
             /// - Parameters:
-            ///   - cast: The cast list, with characters, was sent.
+            ///   - cast: The cast list, with characters and who plays them, was sent.
             ///   - lessToGoOn: It had no subtitles to read, so the answer comes from the picture and the summaries alone: say it had less to go on.
             ///   - picture: One frame of the file at the moment was sent. False with a model that reads no pictures: the answer is from the text alone.
             ///   - pictureSubtitles: With subtitles none: the file does have subtitles, and they are pictures (as on most discs), which can't be read as text. Say its subtitles are pictures rather than that it has none. Absent when it has none at all, and when some were sent.
@@ -14922,7 +14922,7 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/ScenePerson`.
         public struct ScenePerson: Codable, Hashable, Sendable {
-            /// Who plays them, from the title's cast list once the character is known; never from the face.
+            /// Who plays them, from the title's cast list once the character is known.
             ///
             /// - Remark: Generated from `#/components/schemas/ScenePerson/actor`.
             public var actor: Swift.String?
@@ -14934,7 +14934,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ScenePerson/box`.
             public var box: Components.Schemas.SceneBox?
-            /// The character, when the dialogue, a caption or the scene supports it. Absent: it can't tell which of the cast this is.
+            /// The character, as the model worked it out from the picture, the dialogue, the story and the cast list. Absent: it can't tell which of the cast this is.
             ///
             /// - Remark: Generated from `#/components/schemas/ScenePerson/character`.
             public var character: Swift.String?
@@ -14965,10 +14965,10 @@ extension Components {
             /// Creates a new `ScenePerson`.
             ///
             /// - Parameters:
-            ///   - actor: Who plays them, from the title's cast list once the character is known; never from the face.
+            ///   - actor: Who plays them, from the title's cast list once the character is known.
             ///   - alsoIn: Also in your library: a few other titles with the actor, from what the person can see. Added by the server, not the model.
             ///   - box: Where they are on the frame, when the model said.
-            ///   - character: The character, when the dialogue, a caption or the scene supports it. Absent: it can't tell which of the cast this is.
+            ///   - character: The character, as the model worked it out from the picture, the dialogue, the story and the cast list. Absent: it can't tell which of the cast this is.
             ///   - description: Who they are in the shot, by what they wear and do, as plain text. Made by AI from the frame.
             ///   - how: How it knows who this is, as plain text.
             ///   - number: 1, 2, 3 from the left: the number to draw on the frame and beside their lines.

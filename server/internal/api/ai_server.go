@@ -168,7 +168,7 @@ var aiSends = map[ai.Feature][2]string{
 	ai.Explain: {"one play's record and log lines, the file's name and format, the device's model", "addresses, tokens, folder paths, the person's name"},
 	ai.Ask:     {"the question, and this server's genres and ratings", "titles, watch history"},
 	ai.Recap:   {"one show's episode summaries up to the person's place", "anything about the person"},
-	ai.Scene:   {"one frame of the picture, the title and its description, the subtitles up to that moment, the cast, earlier summaries and the question", "anything about the person"},
+	ai.Scene:   {"one frame of the picture, the title and its description, the subtitles up to that moment, the cast with who plays them, earlier summaries and the question", "anything about the person"},
 	ai.Tonight: {fmt.Sprintf("about %d titles with a line each, and the last %d titles the person finished", tonightShortlist, tonightFinished), "the person's name, the rest of the library"},
 }
 
