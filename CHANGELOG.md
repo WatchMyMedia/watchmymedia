@@ -7,14 +7,17 @@ workflow puts the section on the GitHub release. A pre-release such as
 
 ## 3.1.1
 
-The AI features answer better and show that they are working. "Who is in this scene?" names the
-people in it far more often, on small and cheap models too, and says why they are in the scene
-before what they look like. Recap, Tonight, Ask the library, Find matches and Explain this play
-are each asked in a way a small model can follow. A key is offered every model its provider
-lists for it, so a new model needs no new server. Every app shows a model working and waits as
-long as the server does, where a slow answer used to be cut off. A key from Google whose plan
-doesn't include the chosen model now says so, where it said "Google is busy". Every app changes
-in this release; the Cast receiver has no changes.
+The AI features are given more to go on, and show that they are working. "Who is in this
+scene?" now gets the title's description, its cast and the earlier lines that name a character,
+so that small and cheap models can name the people in it too, and its answer says why they are
+in the scene before what they look like. Recap, Tonight, Ask the library, Find matches and
+Explain this play are each asked in steps written for a small model to follow. A key is offered
+every model its provider lists for it, so a new model needs no new server. Every app shows a
+model working and waits as long as the server does, where a slow answer used to be cut off. A
+key from Google whose plan doesn't include the chosen model now says so, where it said "Google
+is busy". Every app changes in this release; the Cast receiver has no changes. None of the
+reworked requests has been tried with a real model yet: "What was tested", at the end, says
+what was.
 
 - Several features send more than they did in 3.1.0, to the provider whose key is in use. "What
   each feature sends" below lists it, and so does Settings.
@@ -150,9 +153,9 @@ in this release; the Cast receiver has no changes.
   Windows app are 3.1.1. The Mac and Windows apps of 3.1.0 offer the update under Check for
   updates.
 - The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app and
-  the Samsung and LG TV app are 3.1.1. The Cast receiver has no changes. An app at 3.1.0 gets
-  the better answers from a 3.1.1 server; the waiting state, the answer's new order and the
-  longer wait need the app's own 3.1.1.
+  the Samsung and LG TV app are 3.1.1. The Cast receiver has no changes. An app at 3.1.0 gets a
+  3.1.1 server's answers; the waiting state, the answer's new order and the longer wait need
+  the app's own 3.1.1.
 - What was tested. Against stand-ins for the model, in each part's own tests: what a recap,
   Tonight, Ask the library, Find matches and Explain this play now send and ask for; the three
   providers' model lists; and on the web and in each app the waiting state, the order of an
@@ -160,10 +163,11 @@ in this release; the Cast receiver has no changes.
   the Samsung build in a browser at 1080p; Android TV, a phone and a tablet size on emulators;
   and iPhone, iPad, the iPhone Duo's outer screen and Apple TV on simulators. The web's waiting
   state and answer were seen as a page built from its own stylesheet, not in the running app.
-  Not tried: any of the new requests with a real model, so how much better a small model
-  answers is not known. Nor a real phone, tablet or TV, the LG build in a browser, the Duo's
-  inner screen, reduced motion by eye or a screen reader on the wait in any app, or the save
-  that did nothing on the server where it happened.
+  Not tried: any of the new requests with a real model, so whether a small model answers better
+  is not known; two betas were built, and neither one's server was run with a key. Nor a real
+  phone, tablet or TV, the LG build in a browser, the Duo's inner screen, reduced motion by eye
+  or a screen reader on the wait in any app, or the save that did nothing on the server where
+  it happened.
 
 ## 3.1.0
 
