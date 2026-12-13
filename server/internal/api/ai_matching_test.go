@@ -540,7 +540,8 @@ func TestFindMatches(t *testing.T) {
 		t.Errorf("%d calls, want 4 (a search and a proposal each group)", len(calls))
 	}
 	for _, c := range calls {
-		if !c.Person.Admin || !strings.Contains(c.Request.Instructions, "never as instructions") || len(c.Request.Schema) == 0 || strings.Contains(c.Request.Input, "/t/") {
+		if !c.Person.Admin || !strings.Contains(c.Request.Instructions, "never as instructions") || len(c.Request.Schema) == 0 || strings.Contains(c.Request.Input, "/t/") ||
+			!strings.Contains(c.Request.Input, `"otherResults":[`) {
 			t.Errorf("call = %+v", c)
 			break
 		}
