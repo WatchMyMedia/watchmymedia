@@ -10,6 +10,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import media.watchmy.client.fake.FakeAppServices
 import media.watchmy.client.fake.fakeLatencyMs
+import media.watchmy.client.model.AI_SLOW_AFTER_MS
+import media.watchmy.client.model.AI_STILL_WORKING
 import media.watchmy.client.model.AiFailure
 import media.watchmy.client.model.AiState
 import media.watchmy.client.model.AppServices
@@ -33,8 +35,8 @@ import org.robolectric.annotation.Config
 /**
  * Questions about the scene in a phone's player, on the fakes: the row is
  * at the top whenever the controls show; asking pauses and the answer rises
- * from the bottom with Resume; Resume plays on. Without AI the player is as
- * it was.
+ * from the bottom with Resume; Resume plays on, and is in reach while the
+ * answer is awaited. Without AI the player is as it was.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w891dp-h411dp-land-xxhdpi")
@@ -128,6 +130,44 @@ class PlayerSceneTest {
         compose.onNode(hasText("Try again") and hasClickAction()).performClick()
         compose.waitUntil(5_000) { exists("Maren and the harbourmaster", substring = true) }
     }
+
+    @Test fun `while it waits Resume is in reach, and after eight seconds it says it is still working`() {
+        val services = FakeAppServices(ai = AiState.Own)
+        play(services)
+        services.ai.modelMs = 60_000
+        compose.onNode(hasText("Who is in this scene?") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { exists("Paused while you wait.", substring = true) }
+        assertFalse("not at once", exists(AI_STILL_WORKING, substring = true))
+        compose.mainClock.advanceTimeBy(AI_SLOW_AFTER_MS - 1_000)
+        compose.waitForIdle()
+        assertFalse("not before eight seconds", exists(AI_STILL_WORKING, substring = true))
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.waitForIdle()
+        assertTrue("after them", exists(AI_STILL_WORKING, substring = true))
+
+        compose.onNode(hasText("Resume at", substring = true) and hasClickAction()).performClick()
+        compose.waitForIdle()
+        assertFalse(exists("Paused while you wait.", substring = true))
+        assertEquals(PlayerStatus.Playing, player!!.state.value.status)
+    }
+
+    @Test fun `who is in the scene leads with the scene, then each person's story, then what picks them out`() {
+        play(FakeAppServices(ai = AiState.Own))
+        compose.onNode(hasText("Who is in this scene?") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { exists("Maren and the harbourmaster", substring = true) }
+        val scene = top("Maren and the harbourmaster")
+        val name = top("Maren Holt")
+        val story = top("The ferry’s skipper.")
+        val how = top("On the left, at the wheel.")
+        assertTrue("the scene first: $scene, $name", scene < name)
+        assertTrue("the story under the name: $name, $story", name < story)
+        assertTrue("what picks her out last: $story, $how", story < how)
+        assertTrue("and how it knows, with it", exists("Named in the subtitles a minute before.", substring = true))
+    }
+
+    /** Where the first text holding [text] starts, down the screen. */
+    private fun top(text: String) =
+        compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot.top
 
     @Test fun `without AI there is no row of questions`() {
         play(FakeAppServices())

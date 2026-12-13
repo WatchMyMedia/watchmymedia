@@ -15,6 +15,8 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import media.watchmy.client.fake.FakeAppServices
 import media.watchmy.client.fake.fakeLatencyMs
+import media.watchmy.client.model.AI_SLOW_AFTER_MS
+import media.watchmy.client.model.AI_STILL_WORKING
 import media.watchmy.client.model.AiFailure
 import media.watchmy.client.model.AiState
 import media.watchmy.client.model.PlayRequest
@@ -43,7 +45,8 @@ import java.util.concurrent.TimeUnit
  * back to the scrubber. OK asks: the picture pauses and the answer opens at
  * the side on Resume, with the next question beside it. Back closes it with
  * the picture still paused and focus on the questions; Resume, or Play,
- * plays on with the controls away.
+ * plays on with the controls away. While the answer is awaited Resume keeps
+ * focus and Back stops waiting and plays on.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -159,6 +162,43 @@ class PlayerSceneTest {
         assertTrue("the controls went with it", !shows("Who is in this scene?"))
         assertEquals(PlayerStatus.Playing, status())
     }
+
+    @Test fun `while the answer is awaited Resume keeps focus, it says when it is still working, and Back plays on`() {
+        val services = play()
+        services.ai.modelMs = 60_000
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { shows("Paused while you wait.", substring = true) }
+        assertEquals("Resume", focused())
+        assertTrue("the hint says what Back does", shows(SCENE_BACK_PLAYS_ON))
+        assertTrue("not at once", !shows(AI_STILL_WORKING, substring = true))
+        compose.mainClock.advanceTimeBy(AI_SLOW_AFTER_MS + 500)
+        compose.waitForIdle()
+        assertTrue("after eight seconds", shows(AI_STILL_WORKING, substring = true))
+        assertEquals("Resume", focused())
+
+        back()
+        assertTrue("it stopped waiting", !shows("Paused while you wait.", substring = true))
+        assertEquals(PlayerStatus.Playing, status())
+    }
+
+    @Test fun `who is in the scene leads with the scene, then each person's story, then what picks them out`() {
+        play()
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { shows("Maren and the harbourmaster", substring = true) }
+        val scene = top("Maren and the harbourmaster")
+        val name = top("Maren Holt")
+        val story = top("The ferry’s skipper.")
+        val how = top("On the left, at the wheel.")
+        assertTrue("the scene first: $scene, $name", scene < name)
+        assertTrue("the story under the name: $name, $story", name < story)
+        assertTrue("what picks her out last: $story, $how", story < how)
+    }
+
+    /** Where the first text holding [text] starts, down the screen. */
+    private fun top(text: String) =
+        compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot.top
 
     @Test fun `a failure is drawn in the panel with Try again`() {
         val services = FakeAppServices(tv = true, ai = AiState.Server)

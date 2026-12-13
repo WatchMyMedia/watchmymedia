@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import media.watchmy.client.model.OnTopReason
 import media.watchmy.client.model.RECAP_STORY_SO_FAR
@@ -35,6 +37,7 @@ import media.watchmy.client.model.recapMaking
 import media.watchmy.client.model.recapResume
 import media.watchmy.client.model.recapUpTo
 import media.watchmy.client.presentation.detail.RecapViewModel
+import media.watchmy.client.tv.components.TvAiWaiting
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvDialog
@@ -44,6 +47,7 @@ import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.WidePanelWidth
 import media.watchmy.client.tv.components.tryFocus
 import media.watchmy.client.ui.WmmColors
+import media.watchmy.client.ui.components.WmmIcons
 
 /** The show's Recap, for the episode on top's buttons: what it is, and opening it. */
 @Immutable
@@ -69,8 +73,9 @@ internal fun RecapPanel(state: RecapViewModel.State, season: Int?, episode: Int?
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 when {
                     state.error != null -> Failed("Couldn’t make the recap", state.error!!)
+                    // Lines where the story will be, and what is being read: a slow model takes most of a minute.
                     recap == null || recap.state == RecapState.Making || recap.state == RecapState.None ->
-                        Text(recapMaking(recap?.summaries ?: 0), style = TvType.Body, color = WmmColors.TextSoft, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        TvAiWaiting(recapMaking(recap?.summaries ?: 0), RecapWait, key = recap?.upTo)
                     recap.state == RecapState.Failed -> recapFailed(recap.failure).let { (t, b) -> Failed(t, b) }
                     else -> {
                         recap.story?.split("\n\n")?.filter { it.isNotBlank() }?.forEach { Text(it.trim(), style = TvType.Body, color = WmmColors.Text) }
@@ -79,16 +84,18 @@ internal fun RecapPanel(state: RecapViewModel.State, season: Int?, episode: Int?
                             Text(recap.lastTime!!, style = TvType.Body, color = WmmColors.TextSoft)
                         }
                         val (made, rest) = recapMadeBy(recap.upTo)
-                        Text(
-                            buildAnnotatedString {
-                                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = WmmColors.TextSoft)) { append(made) }
-                                append(" ")
-                                append(rest)
-                            },
-                            style = TvType.Caption,
-                            color = TvPalette.Muted,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
+                        Row(Modifier.padding(top = 8.dp).semantics(mergeDescendants = true) { }, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(WmmIcons.Ai, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.padding(top = 3.dp).size(24.dp))
+                            Text(
+                                buildAnnotatedString {
+                                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = WmmColors.TextSoft)) { append(made) }
+                                    append(" ")
+                                    append(rest)
+                                },
+                                style = TvType.Caption,
+                                color = TvPalette.Muted,
+                            )
+                        }
                     }
                 }
             }
@@ -105,6 +112,9 @@ internal fun RecapPanel(state: RecapViewModel.State, season: Int?, episode: Int?
         }
     }
 }
+
+/** The lines where the story will be while it is made. */
+private val RecapWait = listOf(listOf(0.96f, 0.88f, 0.92f, 0.6f))
 
 @Composable
 private fun Failed(title: String, body: String) {

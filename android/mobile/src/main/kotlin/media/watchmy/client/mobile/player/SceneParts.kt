@@ -30,7 +30,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -45,6 +44,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -62,8 +63,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import media.watchmy.client.mobile.components.AiWaiting
 import media.watchmy.client.mobile.components.FilledButton
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.mobile.components.WithName
@@ -80,6 +83,7 @@ import media.watchmy.client.model.SceneAnswer
 import media.watchmy.client.model.SceneOutcome
 import media.watchmy.client.model.ScenePerson
 import media.watchmy.client.model.SceneQuestion
+import media.watchmy.client.model.formatClock
 import media.watchmy.client.model.sceneAsking
 import media.watchmy.client.model.sceneCastLine
 import media.watchmy.client.model.sceneFailed
@@ -88,8 +92,9 @@ import media.watchmy.client.model.sceneLessToGoOn
 import media.watchmy.client.model.sceneLimit
 import media.watchmy.client.model.sceneMadeFrom
 import media.watchmy.client.model.sceneOtherQuestions
-import media.watchmy.client.model.scenePersonLines
+import media.watchmy.client.model.scenePersonHow
 import media.watchmy.client.model.scenePersonName
+import media.watchmy.client.model.scenePersonStory
 import media.watchmy.client.model.sceneResume
 import media.watchmy.client.presentation.player.SceneViewModel
 import media.watchmy.client.ui.Inter
@@ -194,27 +199,59 @@ internal class SceneActions(
     val onRetry: () -> Unit,
 )
 
+/** How the answer is laid out: down one column, in two side by side (a phone held sideways), or in the tablet's panel. */
+private enum class SceneLayout { Column, Beside, Side }
+
+/** The lines where an answer will be: two groups beside the frame on a phone, three under it at the side. */
+private val SheetWait = listOf(listOf(0.96f, 0.88f, 0.6f), listOf(0.42f, 0.94f, 0.7f))
+private val SideWait = listOf(listOf(1f, 0.94f, 0.62f), listOf(0.44f, 0.96f, 0.72f), listOf(0.4f, 0.9f, 0.56f))
+
+/** The frame is drawn while a picture may come, and kept only when one did. */
+private fun SceneViewModel.State.frameShown(): Boolean = answer?.let { it.frameUrl != null } ?: (waiting && pictures)
+
 /**
  * The answer on a phone: it rises from the bottom over the paused picture,
- * Resume at its foot ready.
+ * Resume at its foot ready. Held sideways, the frame and how the answer was
+ * made sit at the sheet's left and the answer beside them, so the scene's
+ * words are in sight without scrolling past the picture.
  */
 @Composable
 internal fun SceneSheet(state: SceneViewModel.State, actions: SceneActions, modifier: Modifier = Modifier) {
     val asked = state.asked ?: return
     // Above the keyboard while a question of one's own is typed: the window doesn't make room for it by itself.
     BoxWithConstraints(modifier.imePadding()) {
+        val beside = maxWidth >= 600.dp && maxWidth > maxHeight
+        val size = if (beside) Modifier.fillMaxWidth().height(maxHeight * 0.86f) else Modifier.widthIn(max = 720.dp).fillMaxWidth().heightIn(max = maxHeight * 0.9f)
         Column(
-            Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth().heightIn(max = maxHeight * 0.9f)
+            Modifier.align(Alignment.BottomCenter).then(size)
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(WmmColors.Surface2)
                 .semantics { paneTitle = sceneHeading(asked.question, asked.text) },
         ) {
             Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(WmmColors.Line2))
             }
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SceneBody(state, actions, side = false)
+            val a = state.answer
+            val frame = state.frameShown()
+            if (beside && frame) {
+                Row(Modifier.weight(1f).padding(start = 20.dp, end = 20.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Column(Modifier.width(236.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Frame(a, a?.positionMs ?: asked.positionMs)
+                        if (a != null && !state.failed) MadeBy(a)
+                    }
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(if (state.waiting) 14.dp else 8.dp)) {
+                        SceneBody(state, SceneLayout.Beside)
+                    }
+                }
+            } else {
+                Column(
+                    Modifier.weight(1f, fill = !beside).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (frame) Frame(a, a?.positionMs ?: asked.positionMs)
+                    SceneBody(state, SceneLayout.Column)
+                }
             }
-            SceneButtons(state, actions, side = false, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp, top = 4.dp))
+            SceneButtons(state, actions, side = false, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp, top = 10.dp))
         }
     }
 }
@@ -223,46 +260,60 @@ internal fun SceneSheet(state: SceneViewModel.State, actions: SceneActions, modi
 @Composable
 internal fun SceneSide(state: SceneViewModel.State, actions: SceneActions, modifier: Modifier = Modifier) {
     val asked = state.asked ?: return
+    val a = state.answer
     Column(modifier.width(452.dp).fillMaxHeight().background(WmmColors.Surface2).imePadding().semantics { paneTitle = sceneHeading(asked.question, asked.text) }) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(sceneHeading(asked.question, asked.text), style = Heading, modifier = Modifier.weight(1f).semantics { heading() })
             WithName("Close") { IconButton(onClick = actions.onClose) { Icon(WmmIcons.Close, contentDescription = "Close", tint = WmmColors.TextSoft) } }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SceneBody(state, actions, side = true)
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (state.waiting) 16.dp else 14.dp),
+        ) {
+            if (state.frameShown()) Frame(a, a?.positionMs ?: asked.positionMs)
+            SceneBody(state, SceneLayout.Side)
         }
-        SceneButtons(state, actions, side = true, Modifier.padding(20.dp))
+        // Under a rule at the foot: how it was made, the other questions, and Resume.
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).drawBehind { drawLine(WmmColors.Line2, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
+                .padding(top = 14.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (a != null && !state.failed && !state.waiting) MadeBy(a)
+            SceneButtons(state, actions, side = true)
+        }
     }
 }
 
-/** The answer's middle: waiting, why there is none, or the frame, who is in it and what was sent. */
+/**
+ * The answer's words: waiting, why there is none, or the answer, led by
+ * the scene and then each person's story, with what picks them out after
+ * it. The frame and its made-by line are drawn by the layout around it.
+ */
 @Composable
-private fun SceneBody(state: SceneViewModel.State, actions: SceneActions, side: Boolean) {
+private fun SceneBody(state: SceneViewModel.State, layout: SceneLayout) {
     val asked = state.asked ?: return
     val a = state.answer
     val heading = sceneHeading(asked.question, asked.text)
+    // The tablet's panel has the question in its header.
+    if (layout != SceneLayout.Side) Text(heading, style = Heading, modifier = Modifier.semantics { heading() })
     when {
-        state.waiting -> {
-            if (!side) Text(heading, style = Heading, modifier = Modifier.semantics { heading() })
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-            ) {
-                CircularProgressIndicator(Modifier.size(20.dp), color = WmmColors.Accent, strokeWidth = 2.dp)
-                Text(sceneAsking(asked.positionMs, state.pictures), style = Body)
-            }
-        }
+        state.waiting -> AiWaiting(
+            sceneAsking(asked.positionMs, state.pictures),
+            if (layout == SceneLayout.Side) SideWait else SheetWait,
+            key = asked,
+            gap = if (layout == SceneLayout.Side) 16.dp else 14.dp,
+        )
         state.limit && a?.failure != null -> {
             val (title, body, own) = sceneLimit(a.failure!!, System.currentTimeMillis())
-            if (!side) Text(heading, style = Heading, modifier = Modifier.semantics { heading() })
             Failure(title, "$body $own")
         }
-        state.failed -> {
-            if (!side) Text(heading, style = Heading, modifier = Modifier.semantics { heading() })
-            Failure(SCENE_FAILED_TITLE, sceneFailed(a?.failure, asked.positionMs, state.error))
+        state.failed -> Failure(SCENE_FAILED_TITLE, sceneFailed(a?.failure, asked.positionMs, state.error))
+        a != null -> {
+            Answer(a)
+            // Down one column, and beside no frame, how it was made comes last.
+            if (layout == SceneLayout.Column || (layout == SceneLayout.Beside && !state.frameShown())) MadeBy(a)
         }
-        a != null -> Answer(a, heading, side)
     }
 }
 
@@ -274,30 +325,38 @@ private fun Failure(title: String, body: String) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** "Made by AI from this picture, the subtitles up to 23:40 and the cast…", beside the spark. */
 @Composable
-private fun Answer(a: SceneAnswer, heading: String, side: Boolean) {
-    val madeBy = @Composable {
+private fun MadeBy(a: SceneAnswer) {
+    Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.semantics(mergeDescendants = true) { }) {
+        Icon(WmmIcons.Ai, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.padding(top = 2.dp).size(14.dp))
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = WmmColors.TextSoft)) { append(SCENE_MADE_BY) }
                 append(" ")
                 append(sceneMadeFrom(a))
             },
-            style = TextStyle(fontFamily = Inter, fontSize = 12.sp, lineHeight = 17.sp, color = WmmColors.TextMuted),
+            style = TextStyle(fontFamily = Inter, fontSize = 12.5.sp, lineHeight = 18.sp, color = WmmColors.TextMuted),
         )
     }
-    a.frameUrl?.let { Frame(it, a) }
-    if (!side) madeBy()
+}
+
+/**
+ * The answer itself: the scene first, a sentence or two on what is going on
+ * and why these people are in it; then each person, their story before what
+ * picks them out in the shot; then what the answer had less of, the cast
+ * and where else the actors are.
+ */
+@Composable
+private fun Answer(a: SceneAnswer) {
+    if (a.text.isNotBlank()) Text(a.text.trim(), style = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 21.sp, color = WmmColors.Text))
+    a.people.forEach { Person(it) }
     sceneLessToGoOn(a.madeFrom)?.let { (title, body) ->
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(WmmColors.Surface).padding(10.dp)) {
             Text(title, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = WmmColors.Warn))
             Text(body, style = Body.copy(fontSize = 13.sp, lineHeight = 18.sp))
         }
     }
-    if (!side) Text(heading, style = Heading, modifier = Modifier.semantics { heading() })
-    if (a.text.isNotBlank()) Text(a.text, style = Body.copy(color = WmmColors.Text, fontSize = 15.sp, lineHeight = 22.sp))
-    a.people.forEach { Person(it) }
     if (a.cast.isNotEmpty() && a.people.isEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(SCENE_IN_EPISODE, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = WmmColors.TextMuted))
@@ -311,47 +370,71 @@ private fun Answer(a: SceneAnswer, heading: String, side: Boolean) {
             Text(also.joinToString(" · ") { it.title }, style = Body.copy(fontSize = 13.sp))
         }
     }
-    if (side) madeBy()
 }
 
-/** The frame the answer is about, with a numbered mark on each person it names. */
+/**
+ * The frame the answer is about, with a numbered mark on each person it
+ * names and the moment in its corner. While the answer is awaited it is a
+ * plain frame with the moment, where the picture will be.
+ */
 @Composable
-private fun Frame(url: String, a: SceneAnswer) {
-    val ratio = if ((a.frameWidth ?: 0) > 0 && (a.frameHeight ?: 0) > 0) a.frameWidth!!.toFloat() / a.frameHeight!! else 16f / 9f
-    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(10.dp))) {
-        Artwork(url, seed = "frame", contentDescription = null, modifier = Modifier.matchParentSize())
+private fun Frame(a: SceneAnswer?, positionMs: Long) {
+    val ratio = if ((a?.frameWidth ?: 0) > 0 && (a?.frameHeight ?: 0) > 0) a!!.frameWidth!!.toFloat() / a.frameHeight!! else 16f / 9f
+    val shape = RoundedCornerShape(10.dp)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().aspectRatio(ratio).clip(shape).background(WmmColors.Surface3).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+            .semantics { contentDescription = "The picture at ${formatClock(positionMs)}" },
+    ) {
+        a?.frameUrl?.let { Artwork(it, seed = "frame", contentDescription = null, modifier = Modifier.matchParentSize()) }
         val w = maxWidth
         val h = maxHeight
-        a.people.forEach { p ->
+        a?.people?.forEach { p ->
             val box = p.box ?: return@forEach
             Box(
                 Modifier.offset(x = w * box.x.toFloat(), y = h * box.y.toFloat()).size(w * box.width.toFloat(), h * box.height.toFloat())
                     .border(2.dp, WmmColors.Accent, RoundedCornerShape(4.dp)).clearAndSetSemantics { },
-            ) { Badge(p.number, Modifier.padding(4.dp)) }
+            ) { Badge(p.number, 18.dp, Modifier.padding(4.dp)) }
         }
+        Text(
+            formatClock(positionMs),
+            style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = WmmColors.Text),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(5.dp))
+                .background(WmmColors.Ground.copy(alpha = 0.86f)).padding(horizontal = 7.dp, vertical = 1.dp).clearAndSetSemantics { },
+        )
     }
 }
 
 @Composable
-private fun Badge(n: Int, modifier: Modifier = Modifier) {
-    Box(modifier.size(22.dp).clip(CircleShape).background(WmmColors.Accent), contentAlignment = Alignment.Center) {
-        Text("$n", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = WmmColors.Ground))
+private fun Badge(n: Int, size: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).clip(CircleShape).background(WmmColors.Accent), contentAlignment = Alignment.Center) {
+        Text("$n", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = WmmColors.Ground))
     }
 }
 
+/**
+ * A person in the answer: their number, who they are and who plays them;
+ * under it their story, why they are in the scene now, in the main text's
+ * colour; and last, smaller and grey, what picks them out in the shot and
+ * how the answer knows them.
+ */
 @Composable
 private fun Person(p: ScenePerson) {
+    val story = scenePersonStory(p)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.semantics(mergeDescendants = true) { }) {
-        Badge(p.number, Modifier.padding(top = 1.dp))
+        Badge(p.number, 20.dp, Modifier.padding(top = 1.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 buildAnnotatedString {
                     append(scenePersonName(p))
-                    p.actor?.takeIf { it.isNotBlank() }?.let { withStyle(SpanStyle(color = WmmColors.TextMuted, fontWeight = FontWeight.Normal)) { append(" · $it") } }
+                    p.actor?.takeIf { it.isNotBlank() }?.let { withStyle(SpanStyle(color = WmmColors.TextMuted, fontWeight = FontWeight.Normal, fontSize = 13.sp)) { append(" · $it") } }
                 },
                 style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = WmmColors.Text),
             )
-            Text(scenePersonLines(p), style = Body)
+            if (story != null) Text(story, style = TextStyle(fontFamily = Inter, fontSize = 13.5.sp, lineHeight = 19.5.sp, color = WmmColors.Text))
+            Text(
+                scenePersonHow(p),
+                style = TextStyle(fontFamily = Inter, fontSize = if (story != null) 12.5.sp else 13.5.sp, lineHeight = if (story != null) 18.sp else 19.5.sp, color = WmmColors.TextMuted),
+            )
         }
     }
 }
@@ -359,7 +442,8 @@ private fun Person(p: ScenePerson) {
 /**
  * Resume at the moment asked about, first; then the other questions and
  * Ask…, or Try again when there was no answer. On the phone Resume leads the
- * row; at the side the questions come first and Resume is last.
+ * row; at the side the questions come first and Resume is last. While the
+ * answer is awaited Resume is all there is, in reach the whole time.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -369,17 +453,19 @@ private fun SceneButtons(state: SceneViewModel.State, actions: SceneActions, sid
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (typing) {
             OwnQuestion(onAsk = { actions.onAsk(SceneQuestion.Own, it) }, onClose = { typing = false })
-        } else if (!state.waiting) {
+        } else if (!side || !state.waiting) {
             val others = sceneOtherQuestions(asked.question)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!side) FilledButton(sceneResume(asked.positionMs), actions.onResume, icon = WmmIcons.Play)
-                if (state.failed) TonalButton("Try again", actions.onRetry, compact = side)
-                if (!state.limit) {
-                    others.forEach { (q, words) -> TonalButton(words, { actions.onAsk(q, null) }, compact = true) }
-                    TonalButton(SCENE_TYPE, { typing = true }, compact = true)
+                if (!state.waiting) {
+                    if (state.failed) TonalButton("Try again", actions.onRetry, compact = side)
+                    if (!state.limit) {
+                        others.forEach { (q, words) -> TonalButton(words, { actions.onAsk(q, null) }, compact = true) }
+                        TonalButton(SCENE_TYPE, { typing = true }, compact = true)
+                    }
                 }
             }
         }
-        if (side || state.waiting) FilledButton(sceneResume(asked.positionMs), actions.onResume, Modifier.fillMaxWidth(), icon = WmmIcons.Play)
+        if (side) FilledButton(sceneResume(asked.positionMs), actions.onResume, Modifier.fillMaxWidth(), icon = WmmIcons.Play)
     }
 }

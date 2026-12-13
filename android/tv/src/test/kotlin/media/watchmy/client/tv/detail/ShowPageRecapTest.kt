@@ -77,7 +77,7 @@ class ShowPageRecapTest {
         compose.waitUntil(5_000) { exists("The harbour closed in the first storm", substring = true) }
         assertTrue(exists("The story so far"))
         assertTrue("Resume in the panel: ${focused()}", focused().startsWith("Resume S"))
-        assertTrue(exists("Made by AI from the episode summaries", substring = true))
+        assertTrue(exists("Made by AI from what the server has of the show", substring = true))
 
         backInDialog()
         assertFalse(exists("The story so far"))

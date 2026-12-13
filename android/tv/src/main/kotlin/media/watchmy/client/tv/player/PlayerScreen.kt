@@ -299,7 +299,7 @@ private fun PlayerContent(
         shell.wanted = focus.sceneResume
     }
 
-    /** Resume plays on with the controls away; Back keeps the picture paused and goes back to the questions. */
+    /** Resume plays on with the controls away; Back keeps the picture paused and goes back to the questions, or plays on while the answer is still awaited. */
     fun closeScene(resume: Boolean) {
         sceneModel.close()
         typing = false
@@ -466,7 +466,8 @@ private fun PlayerContent(
             BackAction.StopWatching -> controller.answerStillWatching(false)
             BackAction.ClosePicker -> closePicker()
             BackAction.CloseEpisodes -> closeEpisodes()
-            BackAction.CloseScene -> closeScene(resume = false)
+            // While an answer is awaited, Back stops waiting and plays on, as the panel's hint says; under an answer it keeps the picture paused on the questions.
+            BackAction.CloseScene -> closeScene(resume = !typing && sceneModel.state.value.waiting)
             BackAction.WatchCredits -> controller.watchCredits()
             BackAction.HideControls -> hideControls()
             BackAction.ToScrubber -> toScrubber()
