@@ -5,7 +5,9 @@ import WMMUI
 
 /// The story so far, over a show's page once Recap is pressed: up to the
 /// person's place, what happened last time and what AI made it from; while
-/// it is made, how many summaries are read; failed, why and Try again.
+/// it is made, lines where it will be and what is being read, which says
+/// once it has run long that the model is still working (Resume and Close
+/// stay in reach); failed, why and Try again.
 /// Resume plays the episode on top; Close and Menu go back to Recap on the
 /// page. Closing keeps the recap, so Recap shows it again without asking.
 ///
@@ -34,12 +36,9 @@ struct TVRecapView: View {
             .accessibilityElement(children: .combine)
             switch model.shown {
             case .making(let words)?:
-                HStack(alignment: .top, spacing: 20) {
-                    TVSpinner()
-                    Text(words).font(.tv(.body)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("recap-making")
+                AIWaitingView(groups: AIWaitingView.longAnswer, text: words, font: .tv(.body), metrics: .tv)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("recap-making")
             case .story(let story, let lastTime)?:
                 Text(story)
                     .font(.tv(.body))
@@ -55,7 +54,7 @@ struct TVRecapView: View {
                     .accessibilityElement(children: .combine)
                 }
                 let by = AIWords.recapMadeBy(model.recap?.upTo)
-                Text("\(Text(by.bold).bold()) \(by.rest)")
+                Text("\(Text(Image(systemName: "sparkles")).foregroundStyle(Palette.gold)) \(Text(by.bold).bold()) \(by.rest)")
                     .font(.tv(.caption1))
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)

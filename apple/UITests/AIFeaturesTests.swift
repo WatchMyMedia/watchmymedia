@@ -6,6 +6,9 @@ import UIKit
 /// page, the player's questions and Tonight on Home, each in its states.
 /// A key starting "bad" is refused; any other works (`FakeAIRepository`).
 final class AIFeaturesTests: XCTestCase {
+    /// The words a long wait adds (`AIWords.stillWorking`; UI tests can't import the Kit).
+    private enum AIWait { static let stillWorking = "Still working. Some models take up to a minute." }
+
     override func setUp() async throws { continueAfterFailure = false }
 
     @MainActor
@@ -212,6 +215,22 @@ final class AIFeaturesTests: XCTestCase {
         XCTAssertTrue(resume.exists)
         resume.tap()
         XCTAssertTrue(any(app, "scene-answer").waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testAWaitSaysWhatItReadsThenThatTheModelIsStillWorking() {
+        // Held 20 s, so a slow machine still sees the wait between eight seconds and the answer.
+        let app = launch(["-fakesAI", "own", "-fakesAIWaits", "20", "-open", "watchmymedia://play/9101", "-playerKeepControls"])
+        let who = app.buttons["scene-question-who"]
+        XCTAssertTrue(who.waitForExistence(timeout: 20))
+        who.tap()
+        let asking = any(app, "scene-asking")
+        XCTAssertTrue(asking.waitForExistence(timeout: 5), "lines where the answer will be, and what is being read")
+        XCTAssertTrue(app.buttons["scene-resume"].exists, "Resume is in reach while it waits")
+        XCTAssertFalse(asking.label.contains(AIWait.stillWorking))
+        let slow = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", AIWait.stillWorking), object: asking)
+        XCTAssertEqual(XCTWaiter().wait(for: [slow], timeout: 18), .completed, "after eight seconds it says the model is still working")
+        XCTAssertTrue(any(app, "scene-person-1").waitForExistence(timeout: 20), "then the answer comes")
     }
 
     @MainActor

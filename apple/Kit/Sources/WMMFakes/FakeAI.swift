@@ -7,6 +7,9 @@ import WMMModel
 /// that reaches the provider answer with that failure, drawn in place
 /// (`-fakesAIFails limit|key-refused|provider|declined`); `tonight` is
 /// Home's Tonight row (`-fakesTonight on|offer|stale|off`).
+/// `-fakesAIWaits [seconds]` makes a question (about a moment, or to the
+/// library) wait 12 s, or that many, before its answer, as a slow model
+/// does, so the wait and its "still working" line can be seen.
 ///
 /// A key checks as the boards draw it: one that starts "bad" is refused,
 /// "broke" has no credit and "offline" can't be reached; any other works.
@@ -23,6 +26,10 @@ public final class FakeAIRepository: AIRepository {
     public var tonightState: TonightState
     /// The next recap made stays making until ``finishRecap(showID:)``.
     public var holdsRecap = false
+    /// Questions wait unanswered until ``releaseAnswers()``, as a slow model's do.
+    public var holdsAnswers = false
+    /// How long a question waits before its answer.
+    public var answerDelay: Duration?
     /// The next feature call is refused as no longer there for the person.
     public var refusesNext = false
     /// The next call fails with this, as a server that couldn't be reached or refused would.
@@ -40,6 +47,7 @@ public final class FakeAIRepository: AIRepository {
     private var ownKey: AIOwnKey?
     private var recaps: [Int: ShowRecap] = [:]
     private var listeners: [UUID: AsyncStream<AIChange>.Continuation] = [:]
+    private var held: [CheckedContinuation<Void, Never>] = []
 
     public init(servers: FakeServerRepository? = nil, setup: Setup = .own, failure: AIFailure.Reason? = nil, tonight: TonightState = .on, now: Date = .now) {
         self.servers = servers
@@ -63,7 +71,24 @@ public final class FakeAIRepository: AIRepository {
         let tonight = value("-fakesTonight").map(TonightState.init(server:)) ?? .on
         let fake = FakeAIRepository(servers: servers, setup: setup, failure: fails, tonight: tonight)
         fake.holdsRecap = arguments.contains("-fakesRecapMaking")
+        if arguments.contains("-fakesAIWaits") {
+            fake.answerDelay = .seconds(value("-fakesAIWaits").flatMap(Int.init) ?? 12)
+        }
         return fake
+    }
+
+    /// Answers the questions held so far, and those asked from now on.
+    public func releaseAnswers() {
+        holdsAnswers = false
+        let waiting = held
+        held = []
+        for question in waiting { question.resume() }
+    }
+
+    /// A question waits as ``holdsAnswers`` and ``answerDelay`` say.
+    private func waitAsAModelDoes() async {
+        if holdsAnswers { await withCheckedContinuation { held.append($0) } }
+        if let answerDelay { try? await Task.sleep(for: answerDelay) }
     }
 
     static func key(now: Date, refused: Bool, provider: AIProvider = .anthropic, last4: String = "7Q2f", model: String = "Claude Opus 5.5") -> AIOwnKey {
@@ -350,6 +375,7 @@ public final class FakeAIRepository: AIRepository {
         calls.append("ask:\(question)")
         try refuseIfAsked()
         await FakeLatency.wait()
+        await waitAsAModelDoes()
         let plain = FakeData.movies.filter { movie in question.split(separator: " ").contains { movie.title.localizedCaseInsensitiveContains($0) && $0.count > 3 } }
         if let failed { return AskAnswer(question: question, outcome: .unclear, items: plain, total: plain.count, failure: failed) }
         if question.localizedCaseInsensitiveContains("unclear") { return AskAnswer(question: question, outcome: .unclear, items: plain, total: plain.count) }
@@ -458,6 +484,7 @@ public final class FakeAIRepository: AIRepository {
         calls.append("scene:\(ask.question.rawValue):\(ask.positionMs)")
         try refuseIfAsked()
         await FakeLatency.wait()
+        await waitAsAModelDoes()
         let frame = FakeBackdrops.path(for: "Harbor Lights")
         if let failed { return SceneAnswer(outcome: .failed, question: ask.question, positionMs: ask.positionMs, failure: failed) }
         let cast = [SceneCast(character: "Maren Voss", actor: "Ines Calder"), SceneCast(character: "Tobias Voss", actor: "Okon Bassey")]
@@ -469,13 +496,14 @@ public final class FakeAIRepository: AIRepository {
         case .who:
             return SceneAnswer(
                 outcome: .answer, question: .who, positionMs: ask.positionMs,
-                text: "Two people on the pier at night.",
+                text: "Maren is checking her father’s logbook against the tide tables when Tobias comes in from the quay. They haven’t been alone since she found the markers moved.",
                 people: [
-                    ScenePerson(number: 1, description: "The woman in the yellow coat, holding the lamp", character: "Maren Voss", actor: "Ines Calder",
-                                how: "She is called Maren in the line before.", story: "Back from the mainland, asking who moved the channel markers.",
+                    ScenePerson(number: 1, description: "In the yellow oilskin", character: "Maren Voss", actor: "Ines Calder",
+                                how: "Tobias named her a moment ago.",
+                                story: "The harbour pilot. She found two channel markers moved and hasn’t reported it, and is here to work out who was on the water that night.",
                                 box: SceneBox(x: 0.12, y: 0.2, width: 0.25, height: 0.7)),
-                    ScenePerson(number: 2, description: "The man in the dark jacket by the rope", character: "Tobias Voss", actor: "Okon Bassey",
-                                how: "She calls him her brother.", story: "Keeps the boatyard going on money he won’t explain.",
+                    ScenePerson(number: 2, description: "By the door with the radio", character: "Tobias Voss", actor: "Okon Bassey",
+                                how: "Named at 22:51.", story: "Her brother, who signed for a delivery he won’t explain. He wants answers.",
                                 box: SceneBox(x: 0.58, y: 0.25, width: 0.22, height: 0.65)),
                 ],
                 frame: frame, frameWidth: 1280, frameHeight: 720

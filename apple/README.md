@@ -1065,6 +1065,26 @@ says whose key is used and which of them are on.
   the answer again without asking: an answer costs a call. A call that
   failed is drawn in place, with the server's sentence as it comes. The
   words are `AIWords` and `AISettingsWords` (WMMModel).
+- **A wait on a model** (a question in the player, Ask in search, a recap
+  being made) draws lines where the answer will be, with a light passing
+  along them, and under them what is being read beside a pulsing spark
+  (`AIWaitingView`, WMMUI). After 8 s the line adds that some models take
+  up to a minute (`AIWaiting`, WMMFeatures, owned by the model that waits,
+  so a redraw or a fold keeps the count). Nothing moves under Reduce
+  Motion. In the player Resume stays in reach all along.
+- **Who is in the scene** leads with the answer's own words, what is
+  happening and why these people are in it, then each person: their name
+  and who plays them, who they are in the story, and last and smaller what
+  picks them out in the shot (`AIWords.personLines(_:)`). An answer from a
+  server that writes no story shows what picks them out alone. On a phone
+  turned sideways (the Duo's outer screen too) the picture sits beside the
+  answer, so the words aren't pushed under it; in portrait and at
+  accessibility text sizes it goes above. iPad, and the Duo opened, have it
+  in the panel at the side.
+- **The calls that wait on a model** (a question about a moment, Ask, and
+  making a recap) go on a session of their own that waits 130 s, past the
+  server's two minutes, so its own answer or failure arrives first; every
+  other call keeps the 30 s limit (`ModelCalls`, WMMData).
 - **A key is typed once** (iPhone and iPad only) and sent to the server: it
   is never kept on the device, logged or shown again. An Apple TV says
   whose key is used and where to add one, and takes none. Change model,
@@ -1083,16 +1103,20 @@ says whose key is used and which of them are on.
   player's view pass the press to AVKit whenever its bar is up or focus is
   in one of its info tabs (`SystemPlayer.swift`, `SystemPlayerBehavior.up`).
   `XCUIRemote` has no swipe, so only the click is tested. Asking pauses the
-  picture; Menu on the answer closes it and the picture stays paused under
-  the questions, with Resume or Play/Pause to carry on, as on the other
-  TVs (`TVPlayerModel.back(questions:)`).
+  picture; Menu while the answer is awaited stops waiting and plays on, as
+  the hint beside Resume says; Menu on the answer closes it and the picture
+  stays paused under the questions, with Resume or Play/Pause to carry on,
+  as on the other TVs (`TVPlayerModel.back(questions:)`).
 
 The fakes: `-fakesAI own|server|none|failing|noaccess|off` puts the
 server at level 44 with the person's own key, the server's, no key, a key
 that fails its check, no access, or AI off. `-fakesAIFails
 limit|key-refused|provider|declined` fails every answer that way;
 `-fakesTonight on|offer|stale|off` sets Home's Tonight row (on by default);
-`-fakesRecapMaking` holds a recap at making. A key that starts with "bad"
+`-fakesRecapMaking` holds a recap at making; `-fakesAIWaits [seconds]` makes
+a question in the player or in Ask wait 12 s (or that many) before its
+answer, past the 8 s after which the wait says it is still working. A key
+that starts with "bad"
 is refused, "broke" has no credit and "offline" can't be reached. Ask's
 words with "nothing" find nothing and with "unclear" can't be read; a
 question about the moment with "unsure" in it can't tell who is who.

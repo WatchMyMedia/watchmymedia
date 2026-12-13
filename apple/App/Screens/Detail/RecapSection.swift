@@ -25,10 +25,12 @@ struct RecapButton: View {
 }
 
 /// The story so far, under the buttons once Recap is pressed: up to the
-/// person's place, what happened last time, and that AI made it from the
-/// episode summaries and nothing after their place. While it is made, how
-/// many summaries are read; failed, why and Try again. Closing it keeps the
-/// recap: pressing Recap again shows it without asking.
+/// person's place, what happened last time, and that AI made it from what
+/// the server has of the show and nothing after their place. While it is
+/// made, lines where it will be and what is being read, which says once it
+/// has run long that the model is still working; failed, why and Try
+/// again. Closing it keeps the recap: pressing Recap again shows it
+/// without asking.
 struct RecapSection: View {
     let model: RecapModel
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -62,12 +64,10 @@ struct RecapSection: View {
                 }
                 switch shown {
                 case .making(let words):
-                    HStack(alignment: .top, spacing: 10) {
-                        ProgressView().tint(Palette.gold)
-                        Text(words).scaledFont(15).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("recap-making")
+                    AIWaitingView(groups: AIWaitingView.longAnswer, text: words, font: .subheadline, metrics: .phone)
+                        .padding(.top, 4)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("recap-making")
                 case .story(let story, let lastTime):
                     Text(story)
                         .scaledFont(15)
@@ -89,7 +89,7 @@ struct RecapSection: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     let by = AIWords.recapMadeBy(model.recap?.upTo)
-                    Text("\(Image(systemName: "sparkles")) \(Text(by.bold).bold()) \(by.rest)")
+                    Text("\(Text(Image(systemName: "sparkles")).foregroundStyle(Palette.gold)) \(Text(by.bold).bold()) \(by.rest)")
                         .scaledFont(13)
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)

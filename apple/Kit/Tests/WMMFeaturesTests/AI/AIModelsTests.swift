@@ -394,6 +394,80 @@ import WMMModel
         #expect(declined.outcome == .failed && declined.failure?.reason == .declined)
     }
 
+    // MARK: Waiting on a model
+
+    @Test func aQuestionAboutAMomentSaysItIsStillWorkingAfterEightSeconds() async {
+        let fake = FakeAIRepository(setup: .own)
+        fake.holdsAnswers = true
+        let time = ManualTime()
+        let scene = SceneQuestionsModel(repository: fake, store: await store(fake), sleep: { try await time.sleep($0) })
+        let asking = Task { await scene.ask(SceneAsk(fileID: 5, question: .who, positionMs: 1_420_000)) }
+        await time.settle()
+        let doing = AIWords.asking(positionMs: 1_420_000, pictures: true)
+        #expect(scene.shown?.waits == true && scene.waitingLine == doing)
+        await time.advance(byMs: 7_999)
+        #expect(scene.waitingLine == doing, "not before eight seconds")
+        await time.advance(byMs: 1)
+        #expect(scene.waitingLine == "\(doing) \(AIWords.stillWorking)", "a slow model takes most of a minute: it says it is still working")
+        fake.releaseAnswers()
+        await asking.value
+        guard case .answered = scene.shown else { Issue.record("\(String(describing: scene.shown))"); return }
+        #expect(scene.waitingLine == nil)
+
+        // Another question waits from the start; Resume stops the wait and the late answer stays out of sight.
+        fake.holdsAnswers = true
+        let again = Task { await scene.ask(SceneAsk(fileID: 5, question: .happened, positionMs: 1_420_000)) }
+        await time.settle()
+        #expect(scene.waitingLine == doing, "a new wait starts from nothing")
+        scene.close()
+        #expect(scene.waitingLine == nil)
+        await time.advance(byMs: 8_000)
+        fake.releaseAnswers()
+        await again.value
+        #expect(scene.shown == nil)
+    }
+
+    @Test func askingTheLibrarySaysItIsStillWorkingAfterEightSeconds() async {
+        let fake = FakeAIRepository(setup: .own)
+        fake.holdsAnswers = true
+        let time = ManualTime()
+        let ask = AskModel(repository: fake, store: await store(fake), sleep: { try await time.sleep($0) })
+        let asking = Task { await ask.ask("short comedies from the 90s") }
+        await time.settle()
+        #expect(ask.waitingLine == AIWords.asking)
+        await time.advance(byMs: 7_999)
+        #expect(ask.waitingLine == AIWords.asking)
+        await time.advance(byMs: 1)
+        #expect(ask.waitingLine == "\(AIWords.asking) \(AIWords.stillWorking)")
+        fake.releaseAnswers()
+        await asking.value
+        guard case .answered = ask.phase else { Issue.record("\(ask.phase)"); return }
+        #expect(ask.waitingLine == nil)
+    }
+
+    @Test func aRecapBeingMadeSaysItIsStillWorkingAfterEightSecondsAndKeepsCountingWhileClosed() async {
+        let fake = FakeAIRepository(setup: .own)
+        fake.holdsRecap = true
+        let time = ManualTime()
+        let recap = RecapModel(repository: fake, store: await store(fake), showID: FakeAIRepository.recapShow, sleep: { try await time.sleep($0) })
+        await recap.load()
+        let listening = Task { await recap.listen() }
+        defer { listening.cancel() }
+        await recap.press()
+        let making = AIWords.recapMaking(18)
+        #expect(recap.shown == .making(making))
+        await time.advance(byMs: 5_000)
+        recap.close()
+        await time.advance(byMs: 2_999)
+        await recap.press()
+        #expect(recap.shown == .making(making), "opened again: not yet eight seconds")
+        await time.advance(byMs: 1)
+        #expect(recap.shown == .making("\(making) \(AIWords.stillWorking)"), "eight seconds since it was pressed, closed or not")
+        #expect(fake.calls.filter { $0.hasPrefix("makeRecap") }.count == 1)
+        fake.finishRecap(showID: FakeAIRepository.recapShow)
+        #expect(await eventually(timeout: .seconds(2)) { if case .story = recap.shown { true } else { false } })
+    }
+
     // MARK: Tonight on Home
 
     @Test func tonightIsARowAfterContinueWatchingWithAReasonOnEachCard() async throws {
