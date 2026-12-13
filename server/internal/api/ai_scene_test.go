@@ -497,6 +497,27 @@ func TestSceneSchemaOrder(t *testing.T) {
 	}
 }
 
+// A question about who is there is answered with the story first: why
+// each person is in the scene, ahead of what they look like.
+func TestSceneInstructionsLeadWithStory(t *testing.T) {
+	t.Parallel()
+	in := sceneInstructions(true, "en")
+	for _, part := range []string{
+		"why are they here now",
+		"story: the part that matters most",
+		"begin with the scene and not with a list",
+		"only enough to pick them out in the frame",
+		"Say nothing of what people look like or wear",
+	} {
+		if !strings.Contains(in, part) {
+			t.Errorf("the instructions don't say %q", part)
+		}
+	}
+	if what, how := strings.Index(in, "What they are after."), strings.Index(in, "How to tell who someone is."); what < 0 || what > how {
+		t.Error("what the person is after comes before how to tell who someone is")
+	}
+}
+
 // vttCues reads cues up to the moment as plain lines.
 func TestVTTCues(t *testing.T) {
 	t.Parallel()

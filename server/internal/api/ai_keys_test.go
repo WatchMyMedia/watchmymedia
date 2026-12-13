@@ -280,7 +280,7 @@ func TestAIKeysAndSettings(t *testing.T) {
 		t.Errorf("saving a key sent ai.changed to %v, want its owner alone", got)
 	}
 	var models AIModelList
-	if got := e.do(t, member, "listMyAIKeyModels", "", &models); got.StatusCode != http.StatusOK || len(models.Models) != 4 {
+	if got := e.do(t, member, "listMyAIKeyModels", "", &models); got.StatusCode != http.StatusOK || len(models.Models) != 7 {
 		t.Errorf("listMyAIKeyModels -> %d %+v", got.StatusCode, models)
 	}
 	if got := e.do(t, member, "setMyAIKeyModel", `{"model":"claude-opus-5-5"}`, nil); got.StatusCode != http.StatusUnprocessableEntity {

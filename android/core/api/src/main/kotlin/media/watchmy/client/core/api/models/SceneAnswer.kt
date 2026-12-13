@@ -44,7 +44,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param people The people in the picture, from the left.
  * @param positionMs The moment it answers about: where the frame was taken, which may be a little before the position asked.
  * @param question The question asked.
- * @param text The answer, as plain text. Made by AI; nothing in it goes past positionMs on purpose, though a slip from the model's own knowledge can't be ruled out.
+ * @param text The answer, as plain text. For a question about who is there it is the scene: where the story has got to and why these people are together, to show above people. Made by AI; nothing in it goes past positionMs on purpose, though a slip from the model's own knowledge can't be ruled out.
  * @param failure
  * @param frame The frame the answer is about, to draw the people's numbers on: a JPEG about 1,280 wide, tone-mapped from HDR, at a path a media token opens as it does seek thumbnails. Absent when no picture was used.
  * @param frameHeight
@@ -77,7 +77,7 @@ data class SceneAnswer (
     @SerialName(value = "question")
     val question: SceneAnswer.Question,
 
-    /* The answer, as plain text. Made by AI; nothing in it goes past positionMs on purpose, though a slip from the model's own knowledge can't be ruled out. */
+    /* The answer, as plain text. For a question about who is there it is the scene: where the story has got to and why these people are together, to show above people. Made by AI; nothing in it goes past positionMs on purpose, though a slip from the model's own knowledge can't be ruled out. */
     @SerialName(value = "text")
     val text: kotlin.String,
 

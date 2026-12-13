@@ -313,9 +313,9 @@ func cents(v *float64) *float64 {
 // key in use, and never does, in the person's own terms.
 var aiMySends = map[ai.Feature][2]string{
 	ai.Ask:     {"your question, and this server's genres and ratings", "titles or what you watched"},
-	ai.Recap:   {"that show's episode summaries up to your place", "anything about you"},
+	ai.Recap:   {"that show's description and cast, its episode summaries up to your place and the subtitles of the last episode you finished", "anything about you"},
 	ai.Scene:   {"one frame of the picture, " + sceneSendsText, ""},
-	ai.Tonight: {fmt.Sprintf("about %d titles you could watch and the last %d you finished", tonightShortlist, tonightFinished), "your name"},
+	ai.Tonight: {fmt.Sprintf("about %d titles you could watch, the last %d you watched with how long ago, and which of your last picks you didn't start", tonightShortlist, tonightFinished), "your name"},
 }
 
 // sceneSendsText is what a question while watching sends besides the

@@ -14683,7 +14683,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/SceneAnswer/question`.
             public var question: Components.Schemas.SceneAnswer.QuestionPayload
-            /// The answer, as plain text. Made by AI; nothing in it goes past positionMs on purpose, though a slip from the model's own knowledge can't be ruled out.
+            /// The answer, as plain text. For a question about who is there it is the scene: where the story has got to and why these people are together, to show above people. Made by AI; nothing in it goes past positionMs on purpose, though a slip from the model's own knowledge can't be ruled out.
             ///
             /// - Remark: Generated from `#/components/schemas/SceneAnswer/text`.
             public var text: Swift.String
@@ -14700,7 +14700,7 @@ extension Components {
             ///   - people: The people in the picture, from the left.
             ///   - positionMs: The moment it answers about: where the frame was taken, which may be a little before the position asked.
             ///   - question: The question asked.
-            ///   - text: The answer, as plain text. Made by AI; nothing in it goes past positionMs on purpose, though a slip from the model's own knowledge can't be ruled out.
+            ///   - text: The answer, as plain text. For a question about who is there it is the scene: where the story has got to and why these people are together, to show above people. Made by AI; nothing in it goes past positionMs on purpose, though a slip from the model's own knowledge can't be ruled out.
             public init(
                 cast: [Components.Schemas.SceneCast],
                 failure: Components.Schemas.AIFailure? = nil,
@@ -14938,7 +14938,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ScenePerson/character`.
             public var character: Swift.String?
-            /// Who they are in the shot, by what they wear and do, as plain text. Made by AI from the frame.
+            /// What picks them out in the shot, in a few words, as plain text: to tell which person is meant, and second to story. Made by AI from the frame.
             ///
             /// - Remark: Generated from `#/components/schemas/ScenePerson/description`.
             public var description: Swift.String
@@ -14958,7 +14958,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ScenePerson/profilePath`.
             public var profilePath: Swift.String?
-            /// The character's story so far, from the text up to the moment only, as plain text.
+            /// Who the character is in the story and why they are in this scene now, from what was sent up to the moment only, as plain text. What someone asking who is there most wants: show it ahead of description and how.
             ///
             /// - Remark: Generated from `#/components/schemas/ScenePerson/story`.
             public var story: Swift.String?
@@ -14969,12 +14969,12 @@ extension Components {
             ///   - alsoIn: Also in your library: a few other titles with the actor, from what the person can see. Added by the server, not the model.
             ///   - box: Where they are on the frame, when the model said.
             ///   - character: The character, as the model worked it out from the picture, the dialogue, the story and the cast list. Absent: it can't tell which of the cast this is.
-            ///   - description: Who they are in the shot, by what they wear and do, as plain text. Made by AI from the frame.
+            ///   - description: What picks them out in the shot, in a few words, as plain text: to tell which person is meant, and second to story. Made by AI from the frame.
             ///   - how: How it knows who this is, as plain text.
             ///   - number: 1, 2, 3 from the left: the number to draw on the frame and beside their lines.
             ///   - personId: TMDB's person ID for the actor, as getPerson takes.
             ///   - profilePath: The actor's picture on TMDB, as a cast row's.
-            ///   - story: The character's story so far, from the text up to the moment only, as plain text.
+            ///   - story: Who the character is in the story and why they are in this scene now, from what was sent up to the moment only, as plain text. What someone asking who is there most wants: show it ahead of description and how.
             public init(
                 actor: Swift.String? = nil,
                 alsoIn: [Components.Schemas.BrowseItem],
@@ -16858,7 +16858,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ShowRecap/state`.
             public var state: Components.Schemas.ShowRecap.StatePayload
-            /// ready: the story so far, about 120 words, as plain text. Made by AI from the episode summaries up to upTo, in language.
+            /// ready: the story so far, about 120 words, as plain text. Made by AI from what the server has of the show up to upTo, in language.
             ///
             /// - Remark: Generated from `#/components/schemas/ShowRecap/story`.
             public var story: Swift.String?
@@ -16879,7 +16879,7 @@ extension Components {
             ///   - lastWatchedAt: When the person last watched the show; make the button stand out after two weeks.
             ///   - madeAt:
             ///   - state: none: not made yet for the person's place: offer the button, when upTo is set. making: someone's request is making it now; recap.changed follows. ready: story and lastTime are set. failed: the last try couldn't make it, and failure says why.
-            ///   - story: ready: the story so far, about 120 words, as plain text. Made by AI from the episode summaries up to upTo, in language.
+            ///   - story: ready: the story so far, about 120 words, as plain text. Made by AI from what the server has of the show up to upTo, in language.
             ///   - summaries: How many episode summaries the recap is, or would be, made from: those at or before upTo.
             ///   - upTo: The last episode the person finished, in the order Continue watching uses: the recap goes up to it and no further. Absent when they have finished none, and then there is no recap to offer.
             public init(

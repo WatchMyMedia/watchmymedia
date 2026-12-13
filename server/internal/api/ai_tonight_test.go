@@ -84,6 +84,8 @@ func TestTonight(t *testing.T) {
 	seedExec(t, srv, `INSERT INTO watch_state (user_id, item_type, item_id, completed, updated_at) VALUES (?, 'movie', (SELECT id FROM movies WHERE tmdb_id = 7702), 1, ?)`,
 		m.ID, db0(time.Now().Add(-48*time.Hour)))
 	g.Respond(pickByTitle("Night Ferry", "Copper Fox"))
+	// A pick from the last time that the person never started.
+	seedExec(t, srv, `INSERT INTO ai_tonight_picks (user_id, rank, media_type, tmdb_id, reason) VALUES (?, 1, 'movie', 7703, 'Before.')`, m.ID)
 	sub, stop := srv.bus.Subscribe()
 	defer stop()
 
@@ -97,8 +99,24 @@ func TestTonight(t *testing.T) {
 	}
 	in := calls[0].Request.Input
 	finished, shortlist, _ := strings.Cut(in, "Shortlist:")
-	if !strings.Contains(finished, "Velvet Tide (1995)") || strings.Contains(shortlist, "Velvet Tide") {
+	if !strings.Contains(finished, "- Velvet Tide (1995) · movie · Comedy, Drama · 2 days ago\n") || strings.Contains(shortlist, "Velvet Tide") {
 		t.Errorf("finished titles and the shortlist:\n%s", in)
+	}
+	if !strings.Contains(shortlist, "Brass Comet (2012) · show · Drama, Mystery · 2 seasons · rated 7.8 · TV-14") {
+		t.Errorf("a show's line:\n%s", in)
+	}
+	ferry := ""
+	for _, line := range shortlistLine.FindAllStringSubmatch(in, -1) {
+		if line[2] == "Night Ferry" {
+			ferry = line[1]
+		}
+	}
+	if ferry == "" || !strings.Contains(in, "\nPicked for them last time and not started since: "+ferry+"\n") {
+		t.Errorf("last time's pick, number %s, isn't named as one:\n%s", ferry, in)
+	}
+	if schema := string(calls[0].Request.Schema); ai.CheckSchema(calls[0].Request.Schema) != nil || !strings.Contains(schema, `"required":["taste","picks"`) ||
+		strings.Index(schema, `"taste":{`) > strings.Index(schema, `"picks":{`) {
+		t.Errorf("the form asks for the taste before the picks: %s", schema)
 	}
 	for _, want := range []string{"Copper Fox", "Night Ferry", "Brass Comet"} {
 		if !strings.Contains(shortlist, want) {
@@ -284,4 +302,93 @@ func viewingDeps(srv *testEnv) Deps {
 	d := Deps{Queries: srv.q, Conn: srv.conn, Bus: srv.bus}
 	d.AI.Viewing = AIViewingDeps{state: newViewingState(context.Background())}
 	return d
+}
+
+// The shortlist is mostly what is most like what the person finished
+// lately, and keeps a third for everything else, a kind at a time, their
+// watchlist and what is new first: a run of one kind doesn't leave only
+// that kind to pick from.
+func TestTonightShortlistSpread(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
+	old := now.Add(-400 * 24 * time.Hour)
+	var items []BrowseItem
+	id := int64(0)
+	add := func(n int, kind, title string, rating float64, genres ...string) {
+		for i := range n {
+			id++
+			items = append(items, BrowseItem{Kind: kind, ID: id, TMDBID: id, Title: fmt.Sprintf("%s %d", title, i+1), Genres: genres, Rating: rating, AddedAt: old})
+		}
+	}
+	add(300, "movie", "Stand-up", 8.5, "Comedy")
+	add(20, "movie", "Western", 7.0, "Western")
+	add(20, "show", "Thriller", 6.5, "Thriller", "Drama")
+	add(3, "movie", "Plain", 5.0)
+	wanted := BrowseItem{Kind: "movie", ID: 9001, TMDBID: 9001, Title: "On the watchlist", Genres: []string{"Western"}, Rating: 3.0, AddedAt: old, Watchlisted: true}
+	fresh := BrowseItem{Kind: "show", ID: 9002, TMDBID: 9002, Title: "Just added", Genres: []string{"Thriller"}, Rating: 3.0, AddedAt: now.Add(-24 * time.Hour)}
+	items = append(items, wanted, fresh)
+	finished := []BrowseItem{{Kind: "movie", ID: 8000, TMDBID: 8000, Title: "A special", Genres: []string{"Comedy"}}}
+	got := tonightShortlistOf(items, finished, []time.Time{now.Add(-24 * time.Hour)}, now)
+	if len(got) != tonightShortlist {
+		t.Fatalf("%d on the shortlist, want %d", len(got), tonightShortlist)
+	}
+	count := map[string]int{}
+	for i, it := range got {
+		count[tonightKind(it)]++
+		if i < tonightLike && tonightKind(it) != "movie comedy" {
+			t.Fatalf("number %d is %s, among those most like what they finished", i+1, it.Title)
+		}
+	}
+	if count["movie comedy"] > tonightLike+15 || count["movie western"] < 15 || count["show thriller"] < 15 || count["movie"] != 3 {
+		t.Errorf("the shortlist's kinds: %v", count)
+	}
+	// What the person asked for and what is new come first of their kind,
+	// whatever their score.
+	at := func(title string) int {
+		return slices.IndexFunc(got, func(it BrowseItem) bool { return it.Title == title })
+	}
+	if w, f := at("On the watchlist"), at("Just added"); w < tonightLike || w > tonightLike+4 || f < tonightLike || f > tonightLike+4 {
+		t.Errorf("the watchlist title is number %d and the new one %d, want just after %d", w+1, f+1, tonightLike)
+	}
+	// With nothing finished there is no taste to keep to: the best first.
+	if got := tonightShortlistOf(items, nil, nil, now); len(got) != tonightShortlist || tonightKind(got[0]) != "movie comedy" || tonightKind(got[tonightShortlist-1]) != "movie comedy" {
+		t.Errorf("with nothing finished: %s to %s", got[0].Title, got[len(got)-1].Title)
+	}
+}
+
+// What a day's request says of each title: when it was watched and
+// whether a show is still going, what on the shortlist is new or asked
+// for, and which of last time's picks weren't started.
+func TestTonightInput(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 12, 20, 0, 0, 0, time.Local)
+	one, none := int64(1), int64(0)
+	watched := []tonightWatched{
+		{item: BrowseItem{Kind: "show", Title: "Brass Comet", Year: 2012, Genres: []string{"Drama"}}, at: now.Add(-3 * time.Hour), left: &one},
+		{item: BrowseItem{Kind: "show", Title: "Glass Orchard", Year: 2019}, at: now.Add(-20 * 24 * time.Hour), left: &none},
+		{item: BrowseItem{Kind: "movie", Title: "Velvet Tide", Year: 1995}, at: now.Add(-100 * 24 * time.Hour)},
+	}
+	shortlist := []BrowseItem{
+		{Kind: "movie", Title: "Copper Fox", Year: 2001, Genres: []string{"Comedy"}, RuntimeMin: 95, Rating: 7, ContentRating: "PG", Watchlisted: true, AddedAt: now.Add(-time.Hour), Overview: "A fox."},
+		{Kind: "show", Title: "Night Ferry", SeasonCount: 1, AddedAt: now.Add(-48 * time.Hour)},
+		{Kind: "movie", Title: "Old Film", AddedAt: now.Add(-900 * time.Hour)},
+	}
+	got := tonightInput(now, true, watched, shortlist, []int{2, 3})
+	want := "Today: Saturday 12 December 2026, evening\n\nWatched lately, newest first:\n" +
+		"- Brass Comet (2012) · show · Drama · today · still watching, 1 episode left\n" +
+		"- Glass Orchard (2019) · show · 2 weeks ago · finished all of it\n" +
+		"- Velvet Tide (1995) · movie · 3 months ago\n" +
+		"\nShortlist:\n" +
+		"1. Copper Fox (2001) · movie · Comedy · 95 min · rated 7.0 · PG · on their watchlist · A fox.\n" +
+		"2. Night Ferry · show · 1 season · new in the library\n" +
+		"3. Old Film · movie\n" +
+		"\nPicked for them last time and not started since: 2, 3\n"
+	if got != want {
+		t.Errorf("the request:\n%s\nwant:\n%s", got, want)
+	}
+	for _, part := range []string{"taste", "picks", "reason", "asks", "no more than five picks share their first genre", "never more than twelve", "bring back three of them at most"} {
+		if !strings.Contains(tonightInstructions, part) {
+			t.Errorf("the instructions don't say %q", part)
+		}
+	}
 }

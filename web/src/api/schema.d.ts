@@ -1050,7 +1050,7 @@ export interface paths {
         put?: never;
         /**
          * Explain a play from its log lines (admin)
-         * @description Sends the play's record, the file's format, what the device said it can play and the play's log lines to a model, on the acting admin's own key if they have one, else the server's; addresses become at home or away, tokens and query strings are dropped, paths are cut to file names and the person's name is left out. The answer is kept with the play, so it is made once: asking again returns the one kept. A call that fails is a failure in the reply, not an error. 403 ai-unavailable while the acting admin has no Why a play stuttered; 404 for no such play; 409 for a play with no log lines. From API level 44.
+         * @description Sends the play's record, the file's format, the kind of device and the play's log lines to a model, on the acting admin's own key if they have one, else the server's; addresses become at home or away, tokens and query strings are dropped, paths are cut to file names and the person's name is left out. The answer is kept with the play, so it is made once: asking again returns the one kept. A call that fails is a failure in the reply, not an error. 403 ai-unavailable while the acting admin has no Why a play stuttered; 404 for no such play; 409 for a play with no log lines. From API level 44.
          */
         post: operations["explainPlay"];
         delete?: never;
@@ -4763,7 +4763,7 @@ export interface paths {
         put?: never;
         /**
          * Make a show's recap up to the person's place
-         * @description Returns the one kept for the show, episode and language when there is one; else sends the episode summaries up to the person's place to a model, on the key the person's calls use, and waits for the answer, a few seconds. A call that fails is state failed with the failure, not an error. A person who left the page gets recap.changed when it ends. 403 ai-unavailable while the person has no Recap; 404 for a show they can't see; 409 when they have finished no episode of it. From API level 44.
+         * @description Returns the one kept for the show, episode and language when there is one; else sends what the server has of the show up to the person's place to a model (the show's description and cast, the episode summaries, and the subtitles of the last episode they finished when it can read them), on the key the person's calls use, and waits for the answer, a few seconds. A call that fails is state failed with the failure, not an error. A person who left the page gets recap.changed when it ends. 403 ai-unavailable while the person has no Recap; 404 for a show they can't see; 409 when they have finished no episode of it. From API level 44.
          */
         post: operations["makeShowRecap"];
         delete?: never;
@@ -12455,7 +12455,7 @@ export interface components {
              * @enum {string}
              */
             question: "who" | "happened" | "missed" | "own";
-            /** @description The answer, as plain text. Made by AI; nothing in it goes past positionMs on purpose, though a slip from the model's own knowledge can't be ruled out. */
+            /** @description The answer, as plain text. For a question about who is there it is the scene: where the story has got to and why these people are together, to show above people. Made by AI; nothing in it goes past positionMs on purpose, though a slip from the model's own knowledge can't be ruled out. */
             text: string;
         };
         SceneBox: {
@@ -12510,7 +12510,7 @@ export interface components {
             /** @description The character, as the model worked it out from the picture, the dialogue, the story and the cast list. Absent: it can't tell which of the cast this is. */
             character?: string;
             /**
-             * @description Who they are in the shot, by what they wear and do, as plain text. Made by AI from the frame.
+             * @description What picks them out in the shot, in a few words, as plain text: to tell which person is meant, and second to story. Made by AI from the frame.
              * @example In the grey coat, at the window
              */
             description: string;
@@ -12531,7 +12531,7 @@ export interface components {
             personId?: number;
             /** @description The actor's picture on TMDB, as a cast row's. */
             profilePath?: string;
-            /** @description The character's story so far, from the text up to the moment only, as plain text. */
+            /** @description Who the character is in the story and why they are in this scene now, from what was sent up to the moment only, as plain text. What someone asking who is there most wants: show it ahead of description and how. */
             story?: string;
         };
         ScreenRow: {
@@ -13244,7 +13244,7 @@ export interface components {
              * @enum {string}
              */
             state: "none" | "making" | "ready" | "failed";
-            /** @description ready: the story so far, about 120 words, as plain text. Made by AI from the episode summaries up to upTo, in language. */
+            /** @description ready: the story so far, about 120 words, as plain text. Made by AI from what the server has of the show up to upTo, in language. */
             story?: string;
             /**
              * Format: int64

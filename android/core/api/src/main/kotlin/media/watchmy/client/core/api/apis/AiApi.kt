@@ -1110,7 +1110,7 @@ open class AiApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory
     /**
      * POST /api/shows/{id}/recap
      * Make a show&#39;s recap up to the person&#39;s place
-     * Returns the one kept for the show, episode and language when there is one; else sends the episode summaries up to the person&#39;s place to a model, on the key the person&#39;s calls use, and waits for the answer, a few seconds. A call that fails is state failed with the failure, not an error. A person who left the page gets recap.changed when it ends. 403 ai-unavailable while the person has no Recap; 404 for a show they can&#39;t see; 409 when they have finished no episode of it. From API level 44.
+     * Returns the one kept for the show, episode and language when there is one; else sends what the server has of the show up to the person&#39;s place to a model (the show&#39;s description and cast, the episode summaries, and the subtitles of the last episode they finished when it can read them), on the key the person&#39;s calls use, and waits for the answer, a few seconds. A call that fails is state failed with the failure, not an error. A person who left the page gets recap.changed when it ends. 403 ai-unavailable while the person has no Recap; 404 for a show they can&#39;t see; 409 when they have finished no episode of it. From API level 44.
      * @param id Show ID.
      * @param language The language to read it in, as the app&#39;s (BCP 47). Absent: the server&#39;s. (optional)
      * @return ShowRecap
@@ -1143,7 +1143,7 @@ open class AiApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory
     /**
      * POST /api/shows/{id}/recap
      * Make a show&#39;s recap up to the person&#39;s place
-     * Returns the one kept for the show, episode and language when there is one; else sends the episode summaries up to the person&#39;s place to a model, on the key the person&#39;s calls use, and waits for the answer, a few seconds. A call that fails is state failed with the failure, not an error. A person who left the page gets recap.changed when it ends. 403 ai-unavailable while the person has no Recap; 404 for a show they can&#39;t see; 409 when they have finished no episode of it. From API level 44.
+     * Returns the one kept for the show, episode and language when there is one; else sends what the server has of the show up to the person&#39;s place to a model (the show&#39;s description and cast, the episode summaries, and the subtitles of the last episode they finished when it can read them), on the key the person&#39;s calls use, and waits for the answer, a few seconds. A call that fails is state failed with the failure, not an error. A person who left the page gets recap.changed when it ends. 403 ai-unavailable while the person has no Recap; 404 for a show they can&#39;t see; 409 when they have finished no episode of it. From API level 44.
      * @param id Show ID.
      * @param language The language to read it in, as the app&#39;s (BCP 47). Absent: the server&#39;s. (optional)
      * @return ApiResponse<ShowRecap?>

@@ -67,7 +67,7 @@ func TestPlayLogRoutes(t *testing.T) {
 	}
 	// What Explain would send, and never sends, as phrases a page puts in
 	// its own sentences.
-	if l.Sends != "this play's record, the file's format, what the device said it can play and its 3 log lines" || l.NotSent != "addresses, folder paths or the person's name" {
+	if l.Sends != "this play's record, the file's format, the kind of device and its 3 log lines" || l.NotSent != "addresses, folder paths or the person's name" {
 		t.Errorf("sends %q, never %q", l.Sends, l.NotSent)
 	}
 	if strings.Contains(string(mustJSON(t, l)), "192.168") {

@@ -51,10 +51,14 @@ func TestModels(t *testing.T) {
 		// The server's three first in its order, then the newest; the
 		// deprecated one and the one that takes no effort setting left off.
 		ai.Anthropic: "claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5 claude-words-9",
-		// Only models the server knows: not the speech or embedding ones.
-		ai.OpenAI: "gpt-6.3-astra gpt-6.2-sol gpt-6.1-terra gpt-6-luna",
-		// Not the one that only embeds, nor the unknown picture model.
-		ai.Google: "gemini-4-carbon gemini-4-hydrogen gemini-3.5-flash-lite",
+		// What OpenAI lists for the key: the ones the server has words for
+		// in its order, then the ones newer than it, the newest first. Not
+		// the speech, embedding, realtime, picture or pro ones, the one
+		// from before GPT-5, or a dated copy of a name beside it.
+		ai.OpenAI: "gpt-6.3-astra gpt-6.2-sol gpt-6.1-terra gpt-6-luna gpt-5.4 gpt-7.1-nova gpt-7-nova",
+		// What Google lists: not the one that only embeds, the picture
+		// ones, the one from before Gemini 3, or a numbered copy.
+		ai.Google: "gemini-4-carbon gemini-4-hydrogen gemini-3.5-flash-lite gemini-5-argon",
 		// Whatever the address lists.
 		ai.Compatible: "local-a local-b",
 	}
@@ -81,6 +85,15 @@ func TestModels(t *testing.T) {
 			if p == ai.Compatible && (m.Suggested || m.Pictures || !m.Forms || m.Price != nil) {
 				t.Errorf("an unknown model is taken to fill forms and nothing else: %+v", m)
 			}
+		}
+	}
+	// A model newer than the server is offered as its provider names it,
+	// taken to read pictures and fill forms, with no price and a note.
+	for p, id := range map[ai.Provider]string{ai.OpenAI: "gpt-7-nova", ai.Google: "gemini-5-argon"} {
+		list, _ := c.Models(context.Background(), creds[p])
+		want := map[ai.Provider]string{ai.OpenAI: "gpt-7-nova", ai.Google: "Name of gemini-5-argon"}[p]
+		if m, ok := provider.Find(list, id); !ok || m.Name != want || !m.Pictures || !m.Forms || m.Price != nil || m.Note == "" || m.Suggested {
+			t.Errorf("%s, newer than the server: %+v", id, m)
 		}
 	}
 	anthropic, _ := c.Models(context.Background(), creds[ai.Anthropic])
@@ -168,6 +181,38 @@ func TestAsk(t *testing.T) {
 }
 
 // What each provider is sent, by the names its documentation gives.
+// A form reaches every provider with its parts in the order they were
+// written, since a model fills them in that order: what was seen comes
+// before the verdict only if the form is sent that way.
+func TestFormOrderKept(t *testing.T) {
+	t.Parallel()
+	const ordered = `{"type":"object","additionalProperties":false,"required":["seen","because","verdict"],"properties":{` +
+		`"seen":{"type":"string"},"because":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["why","answer"],` +
+		`"properties":{"why":{"type":"string"},"answer":{"type":"string"}}}},"verdict":{"type":"string"}}}`
+	for p, model := range models {
+		t.Run(string(p), func(t *testing.T) {
+			t.Parallel()
+			s := providertest.New(t)
+			s.Script(providertest.Reply{Text: `{"seen":"a","because":[],"verdict":"b"}`})
+			if _, err := s.Client().Ask(context.Background(), credentials(s)[p], provider.Call{Model: model, Instructions: "Fill the form.", Input: "x",
+				Schema: json.RawMessage(ordered), MaxTokens: 100, Effort: ai.EffortLow}); err != nil {
+				t.Fatal(err)
+			}
+			raw := s.Calls()[0].Raw
+			at := func(name string) int { return strings.Index(raw, `"`+name+`":{`) }
+			if at("seen") < 0 || at("seen") >= at("because") || at("because") >= at("verdict") || strings.Index(raw, `"why":`) >= strings.Index(raw, `"answer":`) {
+				t.Errorf("the form's parts were sent out of the order written: %s", raw)
+			}
+		})
+	}
+	s := providertest.New(t)
+	_, err := s.Client().Ask(context.Background(), credentials(s)[ai.Anthropic],
+		provider.Call{Model: models[ai.Anthropic], Input: "x", Schema: json.RawMessage(`["not","an","object"]`), MaxTokens: 10})
+	if e, ok := errors.AsType[*provider.Error](err); !ok || e.Kind != provider.KindOther {
+		t.Errorf("a form that is no object: %v", err)
+	}
+}
+
 func TestRequestShapes(t *testing.T) {
 	t.Parallel()
 	s := providertest.New(t)
