@@ -141,11 +141,11 @@ func inOrder(found []listed) []Model {
 // sorters let through does.
 func described(p ai.Provider, id, name string, newer int64) listed {
 	if k, i, ok := lookup(p, id); ok {
-		return listed{order: i, Model: Model{ID: k.id, Name: k.name, Suggested: k.suggested,
-			Pictures: k.pictures, Forms: k.forms, Note: k.note, Price: k.price}}
+		return listed{order: i, ID: k.id, Name: k.name, Suggested: k.suggested,
+			Pictures: k.pictures, Forms: k.forms, Note: k.note, Price: k.price}
 	}
 	return listed{order: len(catalog[p]), newer: newer,
-		Model: Model{ID: id, Name: cmp.Or(name, id), Pictures: true, Forms: true, Note: notKnown}}
+		ID: id, Name: cmp.Or(name, id), Pictures: true, Forms: true, Note: notKnown}
 }
 
 var (

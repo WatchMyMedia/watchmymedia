@@ -39,9 +39,9 @@ func (c *Client) anthropicModels(ctx context.Context, cred Credential) ([]Model,
 		if m.Lifecycle == anthropic.ModelInfoLifecycleDeprecated || m.Lifecycle == anthropic.ModelInfoLifecycleRetired || !m.Capabilities.Effort.Supported {
 			continue
 		}
-		l := listed{order: len(catalog[ai.Anthropic]), newer: m.CreatedAt.Unix(), Model: Model{
+		l := listed{order: len(catalog[ai.Anthropic]), newer: m.CreatedAt.Unix(),
 			ID: m.ID, Name: cmp.Or(m.DisplayName, m.ID),
-			Pictures: m.Capabilities.ImageInput.Supported, Forms: m.Capabilities.StructuredOutputs.Supported}}
+			Pictures: m.Capabilities.ImageInput.Supported, Forms: m.Capabilities.StructuredOutputs.Supported}
 		if k, i, ok := lookup(ai.Anthropic, m.ID); ok {
 			l.order, l.Suggested, l.Note, l.Price = i, k.suggested, k.note, k.price
 		}

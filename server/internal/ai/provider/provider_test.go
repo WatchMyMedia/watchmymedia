@@ -200,7 +200,7 @@ func TestFormOrderKept(t *testing.T) {
 			}
 			raw := s.Calls()[0].Raw
 			at := func(name string) int { return strings.Index(raw, `"`+name+`":{`) }
-			if at("seen") < 0 || !(at("seen") < at("because") && at("because") < at("verdict")) || !(strings.Index(raw, `"why":`) < strings.Index(raw, `"answer":`)) {
+			if at("seen") < 0 || at("seen") >= at("because") || at("because") >= at("verdict") || strings.Index(raw, `"why":`) >= strings.Index(raw, `"answer":`) {
 				t.Errorf("the form's parts were sent out of the order written: %s", raw)
 			}
 		})
