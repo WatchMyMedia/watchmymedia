@@ -290,6 +290,25 @@ func TestExplain(t *testing.T) {
 		t.Errorf("input = %s (%v)", sent.Input, err)
 	}
 
+	// A warning is marked as one, and the first line, which is none, isn't.
+	if !strings.Contains(in.Lines[1], "] WARN playback segment not ready") || strings.Contains(in.Lines[0], "WARN") {
+		t.Errorf("lines = %q", in.Lines)
+	}
+	// The form is filled in working order, and the working notes are kept
+	// nowhere.
+	if err := ai.CheckSchema(sent.Schema); err != nil {
+		t.Fatal(err)
+	}
+	schema := string(sent.Schema)
+	if at := func(name string) int { return strings.Index(schema, `"`+name+`": {`) }; at("timeline") < 0 || at("timeline") > at("cause") || at("cause") > at("summary") || at("summary") > at("try") {
+		t.Errorf("the form's order: %s", schema)
+	}
+	for _, part := range []string{"How the server plays a file", "Tell these apart", "Settings › Server › Transcoding › Encoder", "If the lines don't show a cause, say so"} {
+		if !strings.Contains(sent.Instructions, part) {
+			t.Errorf("the instructions don't say %q", part)
+		}
+	}
+
 	// Made once.
 	n := len(tk.ai.CallsFor(ai.Explain))
 	again, err := tk.Explain(ctx, id, p)
@@ -299,5 +318,28 @@ func TestExplain(t *testing.T) {
 	l, _ := tk.Lines(ctx, id, true)
 	if l.Explanation == nil || !l.Lines[0].Marked || !l.Lines[1].Marked || l.Lines[2].Marked {
 		t.Errorf("lines after explaining = %+v", l)
+	}
+}
+
+// What the server kept as JSON text goes as JSON, and what isn't goes as
+// it is.
+func TestExplainRecord(t *testing.T) {
+	t.Parallel()
+	r := record(db.GetPlayForLogRow{Mode: "transcode", Source: `{"video":"hevc"}`, Stream: "not json", Auto: `{"on":true,"switches":[{"reason":"stalled"}]}`, MaxPositionMs: 9000})
+	body, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(body)
+	for _, want := range []string{`"source":{"video":"hevc"}`, `"stream":"not json"`, `"automaticQuality":{"on":true,"switches":[{"reason":"stalled"}]}`, `"furthestPositionMs":9000`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("record lacks %s: %s", want, got)
+		}
+	}
+	if asJSON("") != nil || levelWord(slog.LevelInfo) != "" || levelWord(slog.LevelWarn) != "WARN " || levelWord(slog.LevelError) != "ERROR " {
+		t.Error("an empty value is left out, and only warnings and errors are marked")
+	}
+	if strings.Contains(sends(3), "can play") || !strings.Contains(sends(3), "the kind of device and its 3 log lines") {
+		t.Errorf("sends = %q", sends(3))
 	}
 }

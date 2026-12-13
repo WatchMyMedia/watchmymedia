@@ -8,6 +8,21 @@ export class ConfirmationCancelled extends Error {
   constructor() { super(''); this.name = 'ConfirmationCancelled' }
 }
 
+/**
+ * The password step ended without the action being done, though the person
+ * didn't cancel it. Unlike a cancel it is said in the action's form, with
+ * what to do, so nothing ends in silence.
+ */
+export class ConfirmationInterrupted extends Error {
+  constructor(message: string) { super(message); this.name = 'ConfirmationInterrupted' }
+}
+
+/** The person confirmed, and this page signed in again before the action could be sent again. */
+export const SIGNED_IN_AGAIN = 'Your password was accepted, but this page signed in again before it could be used, so nothing was changed. Try again.'
+
+/** The password step was taken down before the person answered it. */
+export const STEP_CLOSED = 'The password step closed before it finished, so nothing was changed. Try again.'
+
 type Prompt = (action: string) => Promise<void>
 let prompt: Prompt | undefined
 
@@ -28,7 +43,9 @@ export async function withConfirm<T>(call: () => Promise<T>, action: string, ask
     if (!(error instanceof ApiError) || error.status !== 403 || error.type !== CONFIRM_PASSWORD_TYPE) throw error
     if (scope !== authScope()) throw new ConfirmationCancelled()
     await ask(action)
-    if (scope !== authScope()) throw new ConfirmationCancelled()
+    // Confirmed: whatever stops the action from here on is not the person's
+    // cancel, so it must be said rather than hidden like one.
+    if (scope !== authScope()) throw new ConfirmationInterrupted(SIGNED_IN_AGAIN)
     return call()
   }
 }

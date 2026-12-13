@@ -127,7 +127,7 @@ func (s *Service) check(ctx context.Context, cred provider.Credential) Check {
 	case err == nil && len(models) == 0 && cred.Provider == ai.Compatible:
 		c.Problem, c.Detail = "other", "The address answered, and lists no models."
 	case err == nil && len(models) == 0:
-		c.Problem, c.Detail = "other", name+" accepted the key, and it can't use any model this server knows."
+		c.Problem, c.Detail = "other", name+" accepted the key, and it lists no model that can answer for this key. Check which models the key may use where you made it."
 	case err == nil:
 		c.OK, c.Models = true, models
 	case kind == provider.KindRefused && cred.Provider == ai.Compatible:

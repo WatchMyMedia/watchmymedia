@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
-import { ConfirmationCancelled } from '../api/withConfirm'
+import { CONFIRM_PASSWORD_TYPE, ConfirmationCancelled, ConfirmationInterrupted, STEP_CLOSED, visibleConfirmationError, withConfirm } from '../api/withConfirm'
 import { runCeremony, type PasskeyBrowser } from './passkeyCeremony'
-import { confirmationGate, confirmByPasskey, offersPasskey } from './confirmItsYou'
+import { afterCheck, confirmationGate, confirmByPasskey, offersPasskey } from './confirmItsYou'
 
 const ok = { ok: true } as const
 
@@ -102,5 +102,33 @@ describe('the password dialog’s confirmation', () => {
     await expect(first).resolves.toBeUndefined()
     // The next action asks again.
     expect(gate.ask()).not.toBe(first)
+  })
+  it('says so when the dialog is taken down before the person answered, rather than passing it off as Cancel', async () => {
+    const gate = confirmationGate(() => new ConfirmationCancelled(), () => new ConfirmationInterrupted(STEP_CLOSED))
+    const call = vi.fn().mockRejectedValue(new ApiError(new Response(null, { status: 403 }), { type: CONFIRM_PASSWORD_TYPE }))
+    const saving = withConfirm(call, 'replace the server’s key', () => gate.ask()).catch((e: unknown) => e)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(gate.open).toBe(true)
+    // The page signs out while the password is being checked; the check's answer comes after.
+    gate.close()
+    gate.finish(true)
+    const error = await saving
+    expect(visibleConfirmationError(error)).toBe(true)
+    expect((error as Error).message).toBe(STEP_CLOSED)
+    expect(call).toHaveBeenCalledOnce()
+    // Taken down with nothing open: nothing to say.
+    expect(() => gate.close()).not.toThrow()
+  })
+})
+
+describe('when a check of the password or a passkey ends', () => {
+  it('goes on once confirmed, even after the browser closed the dialog', () => {
+    expect(afterCheck(true, false)).toBe('confirmed')
+    expect(afterCheck(true, true)).toBe('confirmed')
+  })
+  it('leaves the dialog open to try again, unless the browser closed it, which ends as Cancel', () => {
+    expect(afterCheck(false, false)).toBe('try again')
+    // A wrong password typed, then Escape twice while it was checked: nothing is left waiting on a dialog nobody sees.
+    expect(afterCheck(false, true)).toBe('cancelled')
   })
 })

@@ -240,6 +240,10 @@ func detail(cred Credential, text string) string {
 func transportError(ctx context.Context, cred Credential, err error) *Error {
 	var netErr net.Error
 	switch {
+	case errors.Is(ctx.Err(), context.Canceled):
+		// Whoever asked went away: an app that stopped waiting, or a
+		// page that was closed. The provider may have been about to answer.
+		return &Error{Kind: KindUnreachable, Detail: "the app stopped waiting before the answer came"}
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &netErr) && netErr.Timeout()):
 		return &Error{Kind: KindUnreachable, Detail: "no answer in time"}
 	case errors.As(err, new(*url.Error)) || errors.As(err, &netErr):
@@ -272,4 +276,18 @@ func (c *Client) wait(ctx context.Context, try int) bool {
 	case <-t.C:
 		return true
 	}
+}
+
+// formAsWritten is a form's schema to send as its own bytes, so its parts
+// reach the provider in the order they were written. A model fills a form
+// in that order: a form that asks for what was seen before the verdict
+// gets an answer that was thought through, and one read into a map first
+// goes out with its parts sorted by name, the verdict wherever its name
+// happens to fall.
+func formAsWritten(schema json.RawMessage) (json.RawMessage, error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(schema, &object); err != nil || object == nil {
+		return nil, &Error{Kind: KindOther, Detail: "the form's schema is not a JSON object"}
+	}
+	return schema, nil
 }

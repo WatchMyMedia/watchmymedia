@@ -24,6 +24,14 @@ An admin turns AI on in **Settings › Server › AI** with a key and a model:
 costs nothing. Every feature fills in a form the server reads, so a model has to be one that
 can; the page says which models can also read pictures, which Questions while watching uses.
 
+The models offered are the ones the provider lists for that key, asked each time: a model a
+provider adds is offered the day it is, with no new server. The server has a name, a note and
+a price for the models it knows, and offers those first. One it doesn't know comes after
+them, under the provider's own name, marked as newer than the server and with no price
+shown. From OpenAI's list the server offers the GPT
+models from GPT-5 on, and from Google's the Gemini models from Gemini 3 on; it leaves out
+the ones for speech, pictures, search and code.
+
 A provider's list is of the models a key may name, not of what its plan pays for. Google's free
 plan answers with only some of the models it lists: on 2026-12-12 it had Gemini 4 Hydrogen and
 the Flash models, and no Gemini 4 Carbon or Gemini 4 Neon. A model the key's plan has none of
@@ -93,9 +101,9 @@ titles outside their limits. Settings shows the same lines beside each switch.
 | Fix matches | Admins | File and folder names, file dates and lengths, TMDB's candidates and episode lists | Watch history, people's names, addresses |
 | Why a play stuttered | Admins | One play's record and log lines, the file's name and format, the device's model | Addresses, tokens, folder paths, the person's name |
 | Ask the library | Everyone with access | The question, and the library's genres and ratings | Titles, watch history |
-| Recap | Everyone with access | One show's episode summaries up to the person's place | Anything about the person |
+| Recap | Everyone with access | One show's description and cast, its episode summaries up to the person's place and the subtitles of the last episode they finished | Anything about the person, anything of a later episode |
 | Questions while watching | Everyone with access | One frame of the picture (to a model that reads pictures), the title and its description, the subtitles up to that moment, the cast with who plays them, earlier episodes' summaries and the question | Anything about the person |
-| Tonight | Each person who turns it on | About 150 titles with a line each, and the last 30 the person finished | The person's name, the rest of the library |
+| Tonight | Each person who turns it on | About 150 titles with a line each, the last 30 the person watched with how long ago, and which of the last picks they didn't start | The person's name, the rest of the library |
 
 What comes back is checked by the server before anyone sees it: a match, a pick or a title
 has to be one the server offered, and text is shown as plain text, marked as made by AI.
@@ -153,6 +161,14 @@ With AI on, **Why did it stall?** on a play sends its record and those lines and
 happened in plain words, marking the lines it is based on. It is made once and kept with the
 play: asking again shows the same answer.
 
+The model is told how the server plays a file, so that it can read the record: what each way
+of serving a play costs, how a conversion runs ahead of the player and what a piece that
+isn't ready means, what a wait is, and what each reason for a change of quality points at.
+It is asked to tell five causes apart: the server converting too slowly, the connection, the
+file or the disk, the device or the app, and nothing wrong. Where there is something to
+change it names the setting as its page does, such as Settings › Server › Transcoding ›
+Encoder. When the lines don't show a cause it is asked to say so.
+
 ## Ask the library
 
 In search, a question in words ("short comedies from the 90s I haven't seen") becomes filters
@@ -161,17 +177,38 @@ only reads the question; the library's titles aren't sent, only its genres and r
 are found by exact name in the cast, and a title named in the question is found in the
 library, or, when requests are on, on TMDB.
 
+A question filters can't say ("something like Arrival", "films about chess", a director's
+work) is answered another way: the model names up to 25 titles it knows that fit, and the
+server shows the ones the library has, up to ten, held to whatever the question also said
+about length, years or having seen it. The model never learns which of them you have. When
+requests are on, up to four it named that you lack are offered to request.
+
 The filters show on the result page and can be changed there without AI. When nothing matches
 it offers to widen the search, and when the question can't be read it shows what plain search
 finds.
 
 ## Recap
 
-On a show's page, **Recap** tells the story so far, made from the episode summaries up to the
-episode you reached and nothing after it. It needs a place in the show and summaries to work
-from. A recap is kept for the show, the episode and the language, and shared by everyone at
-the same place, so it is made once. **Report** throws a recap away and tells the admins, as a
-problem on the episode.
+On a show's page, **Recap** tells the story so far, up to the episode you reached and nothing
+after it. It needs a place in the show and summaries to work from. A recap is kept for the
+show, the episode and the language, and shared by everyone at the same place, so it is made
+once. **Report** throws a recap away and tells the admins, as a problem on the episode.
+
+It is made from what the server has of the show up to your place:
+
+- the show's own description, who made it and its main cast;
+- what the pages of the seasons you finished say;
+- the summaries of the episodes up to your place. These are written to advertise an episode,
+  so they seldom say how it ended;
+- the subtitles of the last episode you finished, when the server has read them, which it
+  does in the background from a file's first play. This is what lets "Last time" say how the
+  episode ended. A file that holds two episodes is left out, and so are subtitles that are
+  pictures.
+
+The model is told that the one mistake that matters is giving away what comes later, and to
+leave out whatever it isn't sure had happened by your place. It may use what it knows of the
+show to read those summaries rightly. Under a recap, the apps name the episode summaries as
+its source; the rest of this list is in Settings beside the feature's switch.
 
 ## Tonight
 
@@ -181,15 +218,30 @@ turns it on for themselves, from the offer on Home or in **Settings › You › 
 same way or from the row.
 
 It is made at most once a day, on a day the person opens Home, from a shortlist of up to 150
-titles they haven't seen or started, with the last 30 they finished. Titles outside their
+titles they haven't seen or started, with the last 30 they watched. Titles outside their
 limits are never sent or shown. When a day's picks can't be made, the row keeps the last ones
 and says why. Turning Tonight off deletes the row and its picks.
+
+- **The shortlist** is two thirds what is most like what the person finished in the last 90
+  days, and one third the best of every other kind in turn, their watchlist and what is new
+  in the library first. So a run of one kind still leaves something else to pick.
+- **Each title's line** has its year, genres, length or seasons, score and age rating, the
+  start of its description, and whether it is new or on their watchlist. A title they
+  watched also says how long ago, and for a show whether they are still in it.
+- **Yesterday's picks** that they didn't start are named, and at most three come back.
+- The model is asked for half the row to fit their taste and half to be a change, no more
+  than five of one genre, and a reason of about ten words tied to something particular.
 
 ## Questions while watching
 
 At the top of the player, a person can ask who is in this scene, what just happened, what they
 missed, or a question of their own. The player pauses while the answer comes, which takes a
-few seconds.
+few seconds on a quick model and can take half a minute or more on a slow one.
+
+Someone who asks who is in a scene can see what the people look like. What they have usually
+lost is the thread, so the answer is asked for story first: where the story has got to, who
+each character is to the others and why they are in this scene now. What picks each person out
+in the frame, and how the model knows who they are, are asked for in a few words.
 
 - With a model that reads pictures, one frame is taken from the file at that moment. It is
   sent, kept 15 minutes for the answer's picture, and never stored. A model that reads none

@@ -73,6 +73,7 @@ type googleModelList struct {
 	Models []struct {
 		Name                       string   `json:"name"`
 		BaseModelID                string   `json:"baseModelId"`
+		DisplayName                string   `json:"displayName"`
 		SupportedGenerationMethods []string `json:"supportedGenerationMethods"`
 	} `json:"models"`
 	NextPageToken string `json:"nextPageToken"`
@@ -196,7 +197,16 @@ func googleError(cred Credential, status int, data []byte) *Error {
 // includes image and speech models, so the models offered are the
 // catalog's that the list has.
 func (c *Client) googleModels(ctx context.Context, cred Credential) ([]Model, error) {
+	// Each id that generates content, with the name Google gives it. A
+	// model is listed by its own name and may name a base model too.
+	names := map[string]string{}
 	var ids []string
+	add := func(id, name string) {
+		if _, seen := names[id]; id != "" && !seen {
+			names[id] = name
+			ids = append(ids, id)
+		}
+	}
 	for token, pages := "", 0; pages < 20; pages++ {
 		q := url.Values{"pageSize": {"1000"}}
 		if token != "" {
@@ -208,21 +218,29 @@ func (c *Client) googleModels(ctx context.Context, cred Credential) ([]Model, er
 		}
 		for _, m := range page.Models {
 			if slices.Contains(m.SupportedGenerationMethods, "generateContent") {
-				ids = append(ids, strings.TrimPrefix(m.Name, "models/"), m.BaseModelID)
+				add(strings.TrimPrefix(m.Name, "models/"), m.DisplayName)
+				add(m.BaseModelID, m.DisplayName)
 			}
 		}
 		if token = page.NextPageToken; token == "" {
 			break
 		}
 	}
-	var models []Model
-	for _, k := range catalog[ai.Google] {
-		if slices.Contains(ids, k.id) {
-			models = append(models, Model{ID: k.id, Name: k.name, Suggested: k.suggested,
-				Pictures: k.pictures, Forms: k.forms, Note: k.note, Price: k.price})
+	// Google's list has no dates, so the models the server has no words
+	// for go by their ids, the higher first, which puts a later number
+	// ahead of an earlier one.
+	slices.Sort(ids)
+	var found []listed
+	for _, id := range ids {
+		// A numbered copy is the same model as the name it is listed beside.
+		if base := numberedCopy.ReplaceAllString(id, ""); base != id && slices.Contains(ids, base) {
+			continue
+		}
+		if _, _, known := lookup(ai.Google, id); known || googleAnswers(id) {
+			found = append(found, described(ai.Google, id, names[id], 0))
 		}
 	}
-	return models, nil
+	return inOrder(found), nil
 }
 
 // googleDeclined are the finish reasons and block reasons that mean Google

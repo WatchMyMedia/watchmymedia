@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -38,39 +37,48 @@ func (c *Client) openAIOptions(cred Credential) []option.RequestOption {
 	return opts
 }
 
-// openAIModels lists what the key can use. OpenAI's list is every model of
-// the account by id alone, speech and image models among them, so the
-// models offered are the catalog's that the list has. An address in
+// openAIModels lists what the key can use, as OpenAI lists it for the key:
+// every GPT model that answers the way the server asks, the ones the
+// server has words for first and then any newer, so a model OpenAI adds is
+// offered without a new server. OpenAI's list is ids alone, speech and
+// picture models among them, which openAIAnswers leaves out. An address in
 // OpenAI's format offers whatever it lists: the server can't tell what
 // those can do, so each is taken to fill forms and not to read pictures.
 func (c *Client) openAIModels(ctx context.Context, cred Credential) ([]Model, error) {
 	service := openai.NewModelService(c.openAIOptions(cred)...)
+	made := map[string]int64{}
 	var ids []string
 	pager := service.ListAutoPaging(ctx)
 	for pager.Next() {
-		if id := pager.Current().ID; id != "" {
-			ids = append(ids, id)
+		if m := pager.Current(); m.ID != "" {
+			ids = append(ids, m.ID)
+			made[m.ID] = m.Created
 		}
 	}
 	if err := pager.Err(); err != nil {
 		return nil, openAIError(ctx, cred, err)
 	}
-	var models []Model
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
 	if cred.Provider == ai.Compatible {
-		slices.Sort(ids)
-		for _, id := range slices.Compact(ids) {
+		var models []Model
+		for _, id := range ids {
 			models = append(models, Model{ID: id, Name: id, Forms: true,
 				Note: "Not checked: the server can't tell what this model can do."})
 		}
 		return models, nil
 	}
-	for _, k := range catalog[ai.OpenAI] {
-		if slices.Contains(ids, k.id) {
-			models = append(models, Model{ID: k.id, Name: k.name, Suggested: k.suggested,
-				Pictures: k.pictures, Forms: k.forms, Note: k.note, Price: k.price})
+	var found []listed
+	for _, id := range ids {
+		// A dated copy is the same model as the name it is listed beside.
+		if base := datedCopy.ReplaceAllString(id, ""); base != id && slices.Contains(ids, base) {
+			continue
+		}
+		if _, _, known := lookup(ai.OpenAI, id); known || openAIAnswers(id) {
+			found = append(found, described(ai.OpenAI, id, "", made[id]))
 		}
 	}
-	return models, nil
+	return inOrder(found), nil
 }
 
 // openAIAsk makes one Chat Completions call: the instructions as the
@@ -116,9 +124,9 @@ func (c *Client) openAIAsk(ctx context.Context, cred Credential, call Call) (Res
 		}
 	}
 	if len(call.Schema) > 0 {
-		var schema map[string]any
-		if err := json.Unmarshal(call.Schema, &schema); err != nil {
-			return Result{}, &Error{Kind: KindOther, Detail: "the form's schema is not a JSON object"}
+		schema, err := formAsWritten(call.Schema)
+		if err != nil {
+			return Result{}, err
 		}
 		params.ResponseFormat = openai.ChatCompletionNewParamsResponseFormatUnion{
 			OfJSONSchema: &shared.ResponseFormatJSONSchemaParam{JSONSchema: shared.ResponseFormatJSONSchemaJSONSchemaParam{
