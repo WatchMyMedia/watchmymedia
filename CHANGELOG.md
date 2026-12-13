@@ -7,22 +7,22 @@ workflow puts the section on the GitHub release. A pre-release such as
 
 ## 3.1.1
 
-"Who is in this scene?" names the people in it far more often, on small and cheap models too.
-The server now tells the model what you are watching as its own page describes it, who plays
-each character, and the earlier lines of dialogue that named them, and a model that isn't
-certain says who it probably is, where it used to say it couldn't tell. A key from Google
-whose plan doesn't include the chosen model now says so, where it said "Google is busy". This
-release changes only the server, so only the server was built: the Android, iPhone, iPad and
-Apple TV apps and the Samsung and LG TV app stay at 3.1.0, and the Cast receiver has no
-changes.
+The AI features answer better and show that they are working. "Who is in this scene?" names the
+people in it far more often, on small and cheap models too, and says why they are in the scene
+before what they look like. Recap, Tonight, Ask the library, Find matches and Explain this play
+are each asked in a way a small model can follow. A key is offered every model its provider
+lists for it, so a new model needs no new server. Every app shows a model working and waits as
+long as the server does, where a slow answer used to be cut off. A key from Google whose plan
+doesn't include the chosen model now says so, where it said "Google is busy". Every app changes
+in this release; the Cast receiver has no changes.
 
-- A question while you watch sends more than it did in 3.1.0, to the provider whose key is in
-  use. "What a question sends" below lists it, and so does Settings.
+- Several features send more than they did in 3.1.0, to the provider whose key is in use. "What
+  each feature sends" below lists it, and so does Settings.
 - This release doesn't change the server's database, so going back to 3.1.0 needs no backup.
 
-**Questions while you watch**
+**What each feature sends**
 
-- What a question sends. A question about a scene now also sends the title's genres, tagline
+- A question while you watch. A question about a scene now also sends the title's genres, tagline
   and description, who directed the film or created the show, and how far through you are. It
   sends who plays each character, where 3.1.0 sent the characters' names alone. And once the
   server has read the whole subtitle track, which it does in the background from a file's
@@ -30,6 +30,25 @@ changes.
   side, up to about 3,000 characters. It still sends nothing after the moment you are at: no
   later subtitle, and not this episode's own summary. It still sends nothing about you. The
   line under the feature in Settings › Server › AI and Settings › You › AI says the same.
+- Recap. A recap is made from the show's own description, who made it and its main cast, what
+  the pages of the seasons you finished say, the summaries of the episodes up to your place,
+  and the subtitles of the last episode you finished, once the server has read them. 3.1.0 sent
+  the episode summaries alone. It still sends nothing of a later episode and nothing about you.
+- Tonight. It now also sends how long ago you watched each of the last 30 titles, and which of
+  the last picks you didn't start. It still sends about 150 titles you could watch, never your
+  name and never the rest of the library.
+- Find matches. Each request also carries the other titles TMDB's search found, by name and
+  year, and each candidate's country, so a model can ask for one of those when none of the
+  candidates sent in full is right.
+- Ask the library sends what it did: your question, and the server's genres and ratings. It
+  never sends your titles or what you watched, and that holds for the new kind of answer below.
+
+**Questions while you watch**
+
+- The story first. Someone who asks who is in a scene can see what the people look like. What
+  they have usually lost is the thread. So an answer now opens with where the story has got to,
+  then says who each person is to the others and why they are in this scene, and gives what
+  picks each one out in the picture, and how it knows, last and smaller.
 - Why it named nobody. People are named when they come into a story and seldom after. 27
   minutes into one film, the four minutes of subtitles 3.1.0 sent named nobody, because the
   film names its two leads at 11 minutes. Nothing told the model what the film is about, and
@@ -46,6 +65,66 @@ changes.
   character from the cast list. Some models won't say who a real person is from a picture,
   whatever they are asked. Those answer from the story and the cast list.
 
+**Recap, Tonight, Ask the library, Find matches and Explain this play**
+
+- Recap can say how the last episode ended. Episode summaries are written to advertise an
+  episode, so they seldom say how it ended; the subtitles of the last episode you finished do.
+  The model is told that the one mistake that matters is giving away what comes later, and to
+  leave out whatever it isn't sure had happened by your place. A file that holds two episodes
+  is left out, and so are subtitles that are pictures.
+- Tonight has a spread to pick from. Two thirds of the shortlist is what is most like what you
+  finished in the last 90 days, and one third is the best of every other kind, your watchlist
+  and what is new first. The model is asked for half the row to fit your taste and half to be a
+  change, no more than five of one genre, and a reason tied to something particular. At most
+  three of the picks you didn't start come back.
+- Ask the library answers what a filter can't say. For "something like Arrival", "films about
+  chess" or a director's work, the model names up to 25 titles it knows that fit, and the
+  server shows the ones your library has, up to ten, held to whatever the question also said
+  about length, years or having seen it. The model never learns which of them you have. When
+  requests are on, up to four it named that you lack are offered to request.
+- Find matches weighs the evidence before it answers. It is taken through it in order: what the
+  folder is, which candidate it is and how to test one, and how to place files whose numbers
+  come from another database (a title in the name decides, a date rules episodes out, the
+  length has to fit, numbers count last). It is told which of the server's suggestions come
+  from an admin's earlier choices and which are guesses.
+- Explain this play is told how the server plays a file: what each way of serving a play costs,
+  how a conversion runs ahead of the player, what a wait is, and what each reason for a change
+  of quality points at. It is asked to tell five causes apart (the server converting too
+  slowly, the connection, the file or the disk, the device or the app, and nothing wrong), to
+  name a setting as its page does, and to say so when the lines don't show a cause.
+- Working first, answer last. Every form a model fills in now asks for its working before its
+  answer, and reaches Anthropic and OpenAI in the order it was written, where its fields used
+  to arrive sorted. A model that doesn't think before it writes has then looked before it
+  answers. The server keeps none of the working.
+
+**Keys and models**
+
+- The models offered are the ones the provider lists for the key, asked each time, so a model a
+  provider adds is offered the day it is. The server has a name, a note and a price for the
+  models it knows and offers those first. One it doesn't know comes after them under the
+  provider's own name, marked as newer than the server, with no price shown. From OpenAI's list
+  it offers the GPT models from GPT-5 on, and from Google's the Gemini models from Gemini 3 on.
+- A key its provider accepted, refused by the server. 3.1.0 offered only models it knew by
+  name, so a key whose list held none of them was refused with "it can't use any model this
+  server knows". One OpenAI key was. It is now offered what OpenAI lists for it.
+
+**While a model works**
+
+- Every app shows it. Where the answer will be there are lines with a light passing along them,
+  and under them what is being read. After eight seconds it adds "Still working. Some models
+  take up to a minute." Nothing moves when reduced motion is on. This is the same for a
+  question while you watch, Ask the library, a recap being made and, on the web, Explain this
+  play.
+- Resume stays in reach while you wait. In the player on a TV it keeps focus, and Back, or Menu
+  on Apple TV, stops waiting and plays on.
+- The apps wait as long as the server. The server gives a model two minutes. The Samsung and LG
+  TV app gave up after 20 seconds and the Android and Apple apps after 30, so a slow model's
+  answer was thrown away: on one real server two answers ended at 29.6 seconds. Those calls now
+  wait 130 seconds.
+- The server's log tells the two apart. A call the app stopped waiting for is logged as "the
+  app stopped waiting before the answer came", where it read like a provider that never
+  answered.
+
 **Fixes**
 
 - A Google key on a plan without the chosen model. On Google's free plan some models have no
@@ -55,23 +134,36 @@ changes.
   Google won't answer with that model on this key's plan, and to choose another model or
   check the plan with Google. Too many requests in a minute still says busy and is tried
   again. The guide lists which models the free plan had when this was written.
+- A save that asked for the password and then did nothing. An admin away from home replaced the
+  server's key, the password was accepted, and the save was never sent; reloading the page got
+  it through. That run could not be made to happen again, so its cause isn't known. Three ways
+  the password step could end in silence are closed: the browser closing the dialog while a
+  password is being checked left Save at "Saving…" for ever, and a page that signed in again or
+  took the dialog down dropped the save as if it had been cancelled. Each now either goes on
+  with the save or says that nothing was changed and to try again.
+- Search in the Android app said "Reading your words…" while it waited. It says "Reading your
+  question…", as the other apps do.
 
 **Versions**
 
 - The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
   Windows app are 3.1.1. The Mac and Windows apps of 3.1.0 offer the update under Check for
   updates.
-- The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app
-  and the Samsung and LG TV app stay at 3.1.0. The Cast receiver has no changes. All of them
-  get these changes from a 3.1.1 server.
-- What was tested. Against a stand-in for the model: what a question sends for a film and
-  for an episode, the earlier lines once a track has been read and none before, a name given
-  as a character, as who plays one and as a line of the cast list, and each shape of Google's
-  refusal. The new request was also built from one real film's subtitles as a server holds
-  them, 27 minutes in: it carried 56 earlier lines, among them the ones that name the film's
-  leads. The words of Google's refusal came from one real server's log, which keeps the first
-  300 characters of it. Not tried: any of this with a real model, so how often a small model
-  now names the right person, and how often "probably" is wrong, is not known.
+- The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app and
+  the Samsung and LG TV app are 3.1.1. The Cast receiver has no changes. An app at 3.1.0 gets
+  the better answers from a 3.1.1 server; the waiting state, the answer's new order and the
+  longer wait need the app's own 3.1.1.
+- What was tested. Against stand-ins for the model, in each part's own tests: what a recap,
+  Tonight, Ask the library, Find matches and Explain this play now send and ask for; the three
+  providers' model lists; and on the web and in each app the waiting state, the order of an
+  answer and the longer wait. Seen running, against stand-in answers held for 12 to 20 seconds:
+  the Samsung build in a browser at 1080p; Android TV, a phone and a tablet size on emulators;
+  and iPhone, iPad, the iPhone Duo's outer screen and Apple TV on simulators. The web's waiting
+  state and answer were seen as a page built from its own stylesheet, not in the running app.
+  Not tried: any of the new requests with a real model, so how much better a small model
+  answers is not known. Nor a real phone, tablet or TV, the LG build in a browser, the Duo's
+  inner screen, reduced motion by eye or a screen reader on the wait in any app, or the save
+  that did nothing on the server where it happened.
 
 ## 3.1.0
 
