@@ -72,7 +72,7 @@ internal class Http(
      * Building the first client sets up TLS, tens of milliseconds, so none is
      * built until it is used.
      */
-    private val plain: OkHttpClient by lazy { base().newBuilder().followSslRedirects(false).addInterceptor(::userAgent).build() }
+    private val plain: OkHttpClient by lazy { base().newBuilder().followSslRedirects(false).addInterceptor(::userAgent).addInterceptor(::modelWait).build() }
 
     /** Public probes and sign-in never inherit the current account's token. */
     val publicClient: OkHttpClient by lazy { plain.newBuilder().addInterceptor(ReplyLimit()).addInterceptor(::reachable).build() }
@@ -404,6 +404,19 @@ internal class Http(
     }
 
     /**
+     * A call that waits on a model ([waitingOnModel]) waits up to
+     * [MODEL_WAIT_MS] for the reply, where every other request keeps the
+     * client's read timeout. The server sends nothing until the model has
+     * answered, and a slow one takes most of a minute: at the 30 s the API
+     * calls have, the app gave up on answers the server was still writing.
+     */
+    private fun modelWait(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        if (request.tag(ModelWait::class.java) == null) return chain.proceed(request)
+        return chain.withReadTimeout(MODEL_WAIT_MS.toInt(), TimeUnit.MILLISECONDS).proceed(request)
+    }
+
+    /**
      * The one place a token is added and a 401 handled. A request tagged with
      * a [Credential] goes as that and nothing else; an untagged one (an image)
      * as the sign-in of the server it is for. Either way only to its server,
@@ -439,6 +452,14 @@ internal class Http(
     companion object {
         const val AUTHORIZATION = "Authorization"
         private const val TAG = "WatchMyMedia"
+
+        /**
+         * How long a call that waits on a model waits for its reply: the
+         * server gives a model two minutes, and this a little more, so the
+         * server's own answer, or its word that the model failed, comes
+         * first.
+         */
+        const val MODEL_WAIT_MS = 130_000L
 
         /** How long a server gets to say which server it is ([askFirst]). */
         const val ASK_MS = 5_000L
@@ -583,3 +604,11 @@ internal class RedirectException(val location: HttpUrl?) : IOException("redirect
 
 /** The server has no such call (it is older than this app): 404 or 405. */
 internal fun ApiException.unknownRoute() = status == 404 || status == 405
+
+/** Marks a request that waits on a model, for [Http]'s longer wait. */
+internal object ModelWait
+
+/** These calls wait on a model: each may wait [Http.MODEL_WAIT_MS] for its reply. */
+internal fun Call.Factory.waitingOnModel(): Call.Factory = Call.Factory { request ->
+    newCall(request.newBuilder().tag(ModelWait::class.java, ModelWait).build())
+}

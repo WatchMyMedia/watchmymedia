@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import media.watchmy.client.mobile.components.AiWaiting
 import media.watchmy.client.mobile.components.BarIconButton
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.model.OnTopReason
@@ -107,14 +108,8 @@ internal fun RecapPanel(recap: RecapPart, modifier: Modifier = Modifier) {
             val error = recap.state.error
             when {
                 error != null -> Failed("Couldn’t make the recap", error, recap.actions::retry)
-                r.state == RecapState.Making -> Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                ) {
-                    CircularProgressIndicator(Modifier.size(18.dp), color = WmmColors.Accent, strokeWidth = 2.dp)
-                    Text(recapMaking(r.summaries), style = Body)
-                }
+                // Lines where the story will be, and what is being read: a slow model takes most of a minute.
+                r.state == RecapState.Making -> AiWaiting(recapMaking(r.summaries), RecapWait, key = r.upTo, modifier = Modifier.padding(top = 4.dp), gap = 12.dp)
                 r.state == RecapState.Failed -> {
                     val (title, body) = recapFailed(r.failure)
                     Failed(title, body, recap.actions::retry)
@@ -126,15 +121,17 @@ internal fun RecapPanel(recap: RecapPart, modifier: Modifier = Modifier) {
                         Text(last, style = Body)
                     }
                     val (made, rest) = recapMadeBy(r.upTo)
-                    Text(
-                        buildAnnotatedString {
-                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = WmmColors.TextSoft)) { append(made) }
-                            append(" ")
-                            append(rest)
-                        },
-                        style = TextStyle(fontFamily = Inter, fontSize = 12.sp, lineHeight = 17.sp, color = WmmColors.TextMuted),
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
+                    Row(Modifier.padding(top = 4.dp).semantics(mergeDescendants = true) { }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(WmmIcons.Ai, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+                        Text(
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = WmmColors.TextSoft)) { append(made) }
+                                append(" ")
+                                append(rest)
+                            },
+                            style = TextStyle(fontFamily = Inter, fontSize = 12.5.sp, lineHeight = 18.sp, color = WmmColors.TextMuted),
+                        )
+                    }
                 }
             }
         }
@@ -142,6 +139,9 @@ internal fun RecapPanel(recap: RecapPart, modifier: Modifier = Modifier) {
 }
 
 private val Body = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 21.sp, color = WmmColors.TextSoft)
+
+/** The lines where the story will be while it is made. */
+private val RecapWait = listOf(listOf(0.96f, 0.88f, 0.92f, 0.6f))
 
 @Composable
 private fun Failed(title: String, body: String, onRetry: () -> Unit) {

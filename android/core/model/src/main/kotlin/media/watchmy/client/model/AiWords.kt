@@ -465,6 +465,9 @@ fun askUnclear(failure: AiFailure?): Pair<String, String> {
 
 const val ASK_AGAIN = "Ask again"
 
+/** While the words are read as a search, as every app says it. */
+const val ASK_READING = "Reading your question…"
+
 // --- Recap ---
 
 /** Two weeks since the person last watched: the button stands out, and the page says how long it has been. */
@@ -497,14 +500,19 @@ fun recapUpTo(upTo: RecapEpisode?): String = upTo?.let { "up to Season ${it.seas
 /** "Last time · Slack Water". */
 fun recapLastTimeHeading(upTo: RecapEpisode?): String = upTo?.title?.takeIf { it.isNotBlank() }?.let { "Last time · $it" } ?: "Last time"
 
-/** The line under a recap: the bold part, and the rest. */
+/**
+ * The line under a recap: the bold part, and the rest. A server may make a
+ * recap from more than the episode summaries (the show's own page, the last
+ * episode's subtitles), and an older one from the summaries alone, so the
+ * words name neither.
+ */
 fun recapMadeBy(upTo: RecapEpisode?): Pair<String, String> =
-    "Made by AI from the episode summaries up to ${upTo?.let { "S${it.season} E${it.episode}" } ?: "your place"}." to
-        "Nothing after your place was sent. It could still be wrong."
+    "Made by AI from what the server has of the show up to ${upTo?.let { "S${it.season} E${it.episode}" } ?: "your place"}." to
+        "Nothing after your place was sent. It can be wrong."
 
-/** While it is made. */
+/** While it is made. A slow model can take most of a minute, so it promises no time. */
 fun recapMaking(summaries: Int): String =
-    "Reading ${formatCount(summaries)} episode summar${if (summaries == 1) "y" else "ies"}. A few seconds, the first time anyone asks at this episode."
+    "Reading ${formatCount(summaries)} episode summar${if (summaries == 1) "y" else "ies"}. Made once, the first time anyone asks at this episode."
 
 /** It couldn't be made: why, and that nothing changed. */
 fun recapFailed(failure: AiFailure?): Pair<String, String> {
@@ -537,6 +545,15 @@ const val SCENE_ASK_SOMETHING_ELSE = "Ask something else"
 fun sceneHeading(question: SceneQuestion, text: String?): String =
     if (question == SceneQuestion.Own) text?.trim()?.takeIf { it.isNotEmpty() } ?: "Your question"
     else SCENE_QUESTIONS.first { it.first == question }.second
+
+/** How long a wait on a model runs before it says it is still working. */
+const val AI_SLOW_AFTER_MS = 8_000L
+
+/** Added to what is being read once a wait has run long: a small or busy model can take most of a minute. */
+const val AI_STILL_WORKING = "Still working. Some models take up to a minute."
+
+/** What a wait says: what is being read, and once it has run [AI_SLOW_AFTER_MS], that it is still working. */
+fun aiWaitingLine(line: String, slow: Boolean): String = if (slow) "$line $AI_STILL_WORKING" else line
 
 /** While it waits; a model that reads no pictures isn't sent the frame. */
 fun sceneAsking(positionMs: Long, pictures: Boolean = true): String =
@@ -573,12 +590,21 @@ const val SCENE_ALSO_IN_LIBRARY = "Also in your library"
 /** "Ines Calder as Maren Voss · Okon Bassey as Tobias Voss". */
 fun sceneCastLine(cast: List<SceneCast>): String = cast.joinToString(" · ") { "${it.actor} as ${it.character}" }
 
-/** A person's lines: who they are in the shot, how it knows, and their story so far. */
-fun scenePersonLines(p: ScenePerson): String {
+/**
+ * A person's story: who they are and why they are in the scene now, drawn
+ * first under their name. Someone who asks who is in a scene can see what
+ * the people look like; what they have lost is why this one is here.
+ */
+fun scenePersonStory(p: ScenePerson): String? = p.story?.trim()?.takeIf { it.isNotEmpty() }?.let(::aiSentence)
+
+/**
+ * What picks a person out in the shot, and how the answer knows who they
+ * are: drawn after their story, smaller and grey.
+ */
+fun scenePersonHow(p: ScenePerson): String {
     val d = p.description.trim().removeSuffix(".")
-    val how = p.how?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.last() in ".!?") it else "$it." }
-    val story = p.story?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.last() in ".!?") it else "$it." }
-    return listOfNotNull("$d.", how, story).joinToString(" ")
+    val how = p.how?.trim()?.takeIf { it.isNotEmpty() }?.let(::aiSentence)
+    return listOfNotNull(d.takeIf { it.isNotEmpty() }?.let(::aiSentence), how).joinToString(" ")
 }
 
 /** A person's name line: the character, else who they are in the shot; the actor beside it. */

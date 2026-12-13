@@ -143,12 +143,13 @@ internal class RealAiRepository(
     /**
      * [block] on the server in use. A refusal of problem type ai-unavailable
      * is [AiUnavailableException], with [status] read again so entry points
-     * leave.
+     * leave. A call whose reply a model writes ([model]) waits longer for it
+     * than other calls do ([Http.MODEL_WAIT_MS]).
      */
-    private suspend fun <T> ai(block: suspend (AiApi) -> T): T {
+    private suspend fun <T> ai(model: Boolean = false, block: suspend (AiApi) -> T): T {
         if (!supported) throw AiUnavailableException(AI_OFF)
         try {
-            return http.signedIn { base, client -> block(AiApi(base, client)) }
+            return http.signedIn { base, client -> block(AiApi(base, if (model) client.waitingOnModel() else client)) }
         } catch (e: ApiException) {
             if (e.status == 403 && unavailable(e)) {
                 scope.launch { runCatching { refreshStatus() } }
@@ -197,7 +198,7 @@ internal class RealAiRepository(
     override suspend fun ask(question: String, language: String?): AskAnswer {
         val key = "${language.orEmpty()}\n$question"
         synchronized(asked) { asked[key] }?.let { return it }
-        val answer = ai { it.askLibrary(AskLibraryInputBody(question = question, language = language)) }.toModel()
+        val answer = ai(model = true) { it.askLibrary(AskLibraryInputBody(question = question, language = language)) }.toModel()
         // A failed call is shown, and asked again only when the person asks again.
         if (answer.failure == null) synchronized(asked) { asked[key] = answer }
         return answer
@@ -208,7 +209,7 @@ internal class RealAiRepository(
 
     override suspend fun recap(showId: Long, language: String?): ShowRecap = ai { it.getShowRecap(showId, language) }.toModel()
 
-    override suspend fun makeRecap(showId: Long, language: String?): ShowRecap = ai { it.makeShowRecap(showId, language) }.toModel()
+    override suspend fun makeRecap(showId: Long, language: String?): ShowRecap = ai(model = true) { it.makeShowRecap(showId, language) }.toModel()
 
     override suspend fun askAboutScene(ask: SceneAsk, language: String?): SceneAnswer {
         val base = store.session()?.server?.baseUrl
@@ -220,7 +221,7 @@ internal class RealAiRepository(
             subtitleLanguage = ask.subtitleLanguage?.takeIf { it.isNotBlank() },
             text = ask.text?.trim()?.takeIf { ask.question == SceneQuestion.Own && it.isNotEmpty() },
         )
-        return ai { it.askAboutScene(ask.fileId, body) }.toModel(base)
+        return ai(model = true) { it.askAboutScene(ask.fileId, body) }.toModel(base)
     }
 
     override suspend fun tonight(): Tonight = ai { it.getTonight() }.toModel()

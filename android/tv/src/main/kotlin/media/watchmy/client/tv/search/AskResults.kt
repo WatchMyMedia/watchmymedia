@@ -40,6 +40,7 @@ import media.watchmy.client.model.ASK_MADE_BY
 import media.watchmy.client.model.ASK_MADE_BY_TV
 import media.watchmy.client.model.ASK_NOT_IN_LIBRARY
 import media.watchmy.client.model.ASK_NOT_IN_LIBRARY_NOTE
+import media.watchmy.client.model.ASK_READING
 import media.watchmy.client.model.ASK_READ_AS
 import media.watchmy.client.model.ASK_SEARCH_TITLES
 import media.watchmy.client.model.ASK_TYPING_SENDS_NOTHING
@@ -68,6 +69,7 @@ import media.watchmy.client.tv.components.PanelRow
 import media.watchmy.client.tv.components.SafeY
 import media.watchmy.client.tv.components.SectionHeader
 import media.watchmy.client.tv.components.TitleMarks
+import media.watchmy.client.tv.components.TvAiWaiting
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvChip
 import media.watchmy.client.tv.components.TvPalette
@@ -106,6 +108,9 @@ internal fun AskOffer(typed: String, provider: String?, calls: AskCalls, onSearc
     }
 }
 
+/** Two short lines where the titles will be while the words are read. */
+private val AskWait = listOf(listOf(0.46f, 0.38f))
+
 /**
  * An answer, in the results' place: the filters the words were read as,
  * each taken off with OK, then the titles in the library that fit, and
@@ -136,7 +141,7 @@ internal fun AskAnswerResults(
     ) {
         when (answer) {
             Load.Loading -> item("asking") {
-                Text("Reading your words…", style = TvType.Body, color = WmmColors.TextSoft, modifier = Modifier.padding(start = inset).semantics { liveRegion = LiveRegionMode.Polite })
+                TvAiWaiting(ASK_READING, AskWait, key = state.question, modifier = Modifier.padding(start = inset, end = ContentEnd).widthIn(max = 900.dp))
             }
             is Load.Failed -> item("failed") {
                 Column(Modifier.padding(start = inset, end = ContentEnd).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

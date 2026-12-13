@@ -9,13 +9,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +47,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
 import media.watchmy.client.model.SCENE_ALSO_IN_LIBRARY
@@ -62,8 +65,10 @@ import media.watchmy.client.model.SCENE_IN_EPISODE
 import media.watchmy.client.model.SCENE_MADE_BY
 import media.watchmy.client.model.SCENE_QUESTIONS
 import media.watchmy.client.model.SceneAnswer
+import media.watchmy.client.model.SceneAsk
 import media.watchmy.client.model.ScenePerson
 import media.watchmy.client.model.SceneQuestion
+import media.watchmy.client.model.formatClock
 import media.watchmy.client.model.sceneAsking
 import media.watchmy.client.model.sceneCastLine
 import media.watchmy.client.model.sceneFailed
@@ -72,8 +77,9 @@ import media.watchmy.client.model.sceneLessToGoOn
 import media.watchmy.client.model.sceneLimit
 import media.watchmy.client.model.sceneMadeFrom
 import media.watchmy.client.model.sceneOtherQuestions
-import media.watchmy.client.model.scenePersonLines
+import media.watchmy.client.model.scenePersonHow
 import media.watchmy.client.model.scenePersonName
+import media.watchmy.client.model.scenePersonStory
 import media.watchmy.client.presentation.player.SceneViewModel
 import media.watchmy.client.tv.components.HintBar
 import media.watchmy.client.tv.components.KeyHint
@@ -86,9 +92,12 @@ import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvSidePanel
 import media.watchmy.client.tv.components.TvType
+import media.watchmy.client.tv.components.TvWaitDoing
+import media.watchmy.client.tv.components.TvWaitLines
 import media.watchmy.client.tv.components.WidePanelWidth
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.Artwork
+import media.watchmy.client.ui.components.rememberAiWaitMotion
 import media.watchmy.client.ui.components.WmmIcons
 
 /** The TV's dim beside the answer: lighter than a panel's, so the paused picture can be seen. */
@@ -155,11 +164,14 @@ internal interface SceneCalls {
 
 /**
  * The answer at the side, over the paused picture: the question as its
- * heading, the frame with each person it names numbered, the words, who
- * each person is, and how it was made. Resume is first and takes focus;
- * the next question beside it. While it waits it says what it is reading,
- * and a failure says why in place, with Try again. Long answers scroll
- * with ▲ ▼ once focus moves up off the buttons.
+ * heading, then the scene, the frame small beside a sentence or two on what
+ * is going on; each person, their story first and what picks them out in
+ * the shot after it, smaller; and how it was made. Resume is first and
+ * takes focus, with the next question beside it. While it waits there are
+ * lines where the answer will be and what it is reading, Resume keeps
+ * focus, and the hint says Back stops waiting and plays on. A failure says
+ * why in place, with Try again. Long answers scroll with ▲ ▼ once focus
+ * moves up off the buttons.
  */
 @Composable
 internal fun SceneAnswerPanel(state: SceneViewModel.State, resumeFocus: FocusRequester, calls: SceneCalls) {
@@ -170,7 +182,7 @@ internal fun SceneAnswerPanel(state: SceneViewModel.State, resumeFocus: FocusReq
         val scope = rememberCoroutineScope()
         Column(
             Modifier
-                .weight(1f, fill = false)
+                .weight(1f)
                 .verticalScroll(scroll)
                 // Reached with ▲ from the buttons only when there is more than fits; ▲ ▼ then move the words.
                 .focusProperties { canFocus = scroll.maxValue > 0 }
@@ -184,19 +196,22 @@ internal fun SceneAnswerPanel(state: SceneViewModel.State, resumeFocus: FocusReq
                     }
                 }
                 .focusable(),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             when {
-                state.waiting -> Text(sceneAsking(asked.positionMs, state.pictures), style = TvType.Body, color = WmmColors.TextSoft, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                state.waiting -> Waiting(asked, state.pictures)
                 state.limit && a?.failure != null -> sceneLimit(a.failure!!, System.currentTimeMillis()).let { (t, b, own) -> Failure(t, "$b $own") }
                 state.failed -> Failure(SCENE_FAILED_TITLE, sceneFailed(a?.failure, asked.positionMs, state.error))
                 a != null -> Answer(a)
             }
         }
-        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
             TvButton("Resume", calls::resume, Modifier.focusRequester(resumeFocus), style = TvButtonStyle.Primary, icon = WmmIcons.Play, growFrom = TransformOrigin(0f, 0.5f))
             when {
-                state.waiting -> Unit
+                state.waiting -> {
+                    Spacer(Modifier.weight(1f))
+                    HintBar(listOf(KeyHint(RemoteKey.Back, SCENE_BACK_PLAYS_ON)))
+                }
                 state.failed && !state.limit -> TvButton("Try again", calls::retry)
                 else -> sceneOtherQuestions(asked.question).firstOrNull()?.let { (q, words) -> TvButton(words, { calls.ask(q) }) }
             }
@@ -204,8 +219,31 @@ internal fun SceneAnswerPanel(state: SceneViewModel.State, resumeFocus: FocusReq
     }
 }
 
+/** What Back does while an answer is awaited. */
+internal const val SCENE_BACK_PLAYS_ON = "Stops waiting and plays on"
+
+/** The lines where the answer will be: one group beside the frame, two under it. */
+private val BesideFrameWait = listOf(1f, 0.92f, 0.64f)
+private val UnderFrameWait = listOf(listOf(0.46f, 0.96f, 0.88f), listOf(0.4f, 0.94f, 0.58f))
+
 private suspend fun androidx.compose.foundation.ScrollState.animateScrollBy(by: Float) {
     animateScrollTo((value + by.toInt()).coerceIn(0, maxValue))
+}
+
+/** While it waits: the frame to come, with lines beside it and under it, and what it is reading. */
+@Composable
+private fun Waiting(asked: SceneAsk, pictures: Boolean) {
+    val motion = rememberAiWaitMotion()
+    if (pictures) {
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Frame(null, asked.positionMs)
+            TvWaitLines(BesideFrameWait, motion, Modifier.weight(1f).padding(top = 8.dp))
+        }
+    } else {
+        TvWaitLines(BesideFrameWait, motion)
+    }
+    UnderFrameWait.forEach { TvWaitLines(it, motion) }
+    TvWaitDoing(sceneAsking(asked.positionMs, pictures), asked, motion)
 }
 
 @Composable
@@ -216,17 +254,30 @@ private fun Failure(title: String, body: String) {
     }
 }
 
+/**
+ * The answer itself. The scene comes first: someone who asks who is in it
+ * can see what the people look like, and wants to know why they are there.
+ * The frame sits small beside its words, so the people and how it was made
+ * fit on the screen at the TV's sizes.
+ */
 @Composable
 private fun Answer(a: SceneAnswer) {
-    a.frameUrl?.let { Frame(it, a) }
+    val text = a.text.trim()
+    when {
+        a.frameUrl != null && text.isNotEmpty() -> Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Frame(a, a.positionMs)
+            Text(text, style = TvType.Body, color = WmmColors.Text, modifier = Modifier.weight(1f))
+        }
+        a.frameUrl != null -> Frame(a, a.positionMs)
+        text.isNotEmpty() -> Text(text, style = TvType.Body, color = WmmColors.Text)
+    }
+    a.people.forEach { Person(it) }
     sceneLessToGoOn(a.madeFrom)?.let { (title, body) ->
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(WmmColors.Surface2).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = TvType.Second.copy(fontWeight = FontWeight.SemiBold), color = WmmColors.Warn)
             Text(body, style = TvType.Caption, color = WmmColors.TextSoft)
         }
     }
-    if (a.text.isNotBlank()) Text(a.text, style = TvType.Body, color = WmmColors.Text)
-    a.people.forEach { Person(it) }
     if (a.cast.isNotEmpty() && a.people.isEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(SCENE_IN_EPISODE.uppercase(), style = TvType.Group, color = TvPalette.Muted)
@@ -240,32 +291,51 @@ private fun Answer(a: SceneAnswer) {
             Text(also.joinToString(" · ") { it.title }, style = TvType.Second, color = WmmColors.TextSoft)
         }
     }
-    Text(
-        buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = WmmColors.TextSoft)) { append(SCENE_MADE_BY) }
-            append(" ")
-            append(sceneMadeFrom(a))
-        },
-        style = TvType.Caption,
-        color = TvPalette.Muted,
-    )
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.semantics(mergeDescendants = true) { }) {
+        Icon(WmmIcons.Ai, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.padding(top = 3.dp).size(24.dp))
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = WmmColors.TextSoft)) { append(SCENE_MADE_BY) }
+                append(" ")
+                append(sceneMadeFrom(a))
+            },
+            style = TvType.Caption,
+            color = TvPalette.Muted,
+        )
+    }
 }
 
-/** The frame the answer is about, at most 320 tall, with a numbered mark on each person it names. */
+/**
+ * The frame the answer is about, 300 wide, with a numbered mark on each
+ * person it names and the moment in its corner; while the answer is
+ * awaited ([a] null), a plain frame with the moment, where the picture
+ * will be.
+ */
 @Composable
-private fun Frame(url: String, a: SceneAnswer) {
-    val ratio = if ((a.frameWidth ?: 0) > 0 && (a.frameHeight ?: 0) > 0) a.frameWidth!!.toFloat() / a.frameHeight!! else 16f / 9f
-    BoxWithConstraints(Modifier.widthIn(max = (320 * ratio).dp).fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(12.dp))) {
-        Artwork(url, seed = "frame", contentDescription = null, modifier = Modifier.matchParentSize())
+private fun Frame(a: SceneAnswer?, positionMs: Long) {
+    val ratio = if ((a?.frameWidth ?: 0) > 0 && (a?.frameHeight ?: 0) > 0) a!!.frameWidth!!.toFloat() / a.frameHeight!! else 16f / 9f
+    val shape = RoundedCornerShape(14.dp)
+    BoxWithConstraints(
+        Modifier.width(300.dp).aspectRatio(ratio).clip(shape).background(WmmColors.Surface3).border(2.dp, Color.White.copy(alpha = 0.14f), shape)
+            .semantics { contentDescription = "The picture at ${formatClock(positionMs)}" },
+    ) {
+        a?.frameUrl?.let { Artwork(it, seed = "frame", contentDescription = null, modifier = Modifier.matchParentSize()) }
         val w = maxWidth
         val h = maxHeight
-        a.people.forEach { p ->
+        a?.people?.forEach { p ->
             val box = p.box ?: return@forEach
             Box(
                 Modifier.offset(x = w * box.x.toFloat(), y = h * box.y.toFloat()).size(w * box.width.toFloat(), h * box.height.toFloat())
-                    .border(3.dp, WmmColors.Accent, RoundedCornerShape(6.dp)).clearAndSetSemantics { },
-            ) { Badge(p.number, Modifier.padding(6.dp)) }
+                    .border(3.dp, WmmColors.Accent, RoundedCornerShape(8.dp)).clearAndSetSemantics { },
+            ) { Badge(p.number, Modifier.padding(4.dp)) }
         }
+        Text(
+            formatClock(positionMs),
+            style = TvType.Caption.copy(fontWeight = FontWeight.SemiBold),
+            color = WmmColors.Text,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).clip(RoundedCornerShape(8.dp))
+                .background(WmmColors.Ground.copy(alpha = 0.86f)).padding(horizontal = 10.dp, vertical = 2.dp).clearAndSetSemantics { },
+        )
     }
 }
 
@@ -276,20 +346,30 @@ private fun Badge(n: Int, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * A person: their number, who they are and who plays them; under it their
+ * story, why they are in the scene now, in the main text's colour; and
+ * last, smaller and grey, what picks them out in the shot and how the
+ * answer knows them.
+ */
 @Composable
 private fun Person(p: ScenePerson) {
+    val story = scenePersonStory(p)
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.semantics(mergeDescendants = true) { }) {
         Badge(p.number)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 buildAnnotatedString {
                     append(scenePersonName(p))
-                    p.actor?.takeIf { it.isNotBlank() }?.let { withStyle(SpanStyle(color = TvPalette.Muted, fontWeight = FontWeight.Normal)) { append(" · $it") } }
+                    p.actor?.takeIf { it.isNotBlank() }?.let {
+                        withStyle(SpanStyle(color = TvPalette.Muted, fontWeight = FontWeight.Normal, fontSize = TvType.Second.fontSize)) { append(" · $it") }
+                    }
                 },
-                style = TvType.BodyStrong,
+                style = TvType.CardTitle,
                 color = WmmColors.Text,
             )
-            Text(scenePersonLines(p), style = TvType.Second, color = WmmColors.TextSoft)
+            if (story != null) Text(story, style = TvType.Second, color = WmmColors.Text)
+            Text(scenePersonHow(p), style = if (story != null) TvType.Caption else TvType.Second, color = TvPalette.Muted)
         }
     }
 }

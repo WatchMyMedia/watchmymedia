@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import media.watchmy.client.mobile.components.AiWaiting
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.model.ASK_AGAIN
 import media.watchmy.client.model.ASK_IN_LIBRARY
@@ -49,6 +51,7 @@ import media.watchmy.client.model.ASK_MADE_BY
 import media.watchmy.client.model.ASK_MADE_BY_PHONE
 import media.watchmy.client.model.ASK_NOT_IN_LIBRARY
 import media.watchmy.client.model.ASK_NOT_IN_LIBRARY_NOTE
+import media.watchmy.client.model.ASK_READING
 import media.watchmy.client.model.ASK_READ_AS
 import media.watchmy.client.model.ASK_TYPING_SENDS_NOTHING
 import media.watchmy.client.model.AskAnswer
@@ -71,6 +74,9 @@ import media.watchmy.client.ui.components.WmmIcons
 private val Title = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = WmmColors.Text)
 private val Body = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 20.sp, color = WmmColors.TextSoft)
 private val Note = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 18.sp, color = WmmColors.TextMuted)
+
+/** Two short lines where the titles will be while the words are read. */
+private val AskWait = listOf(listOf(0.46f, 0.38f))
 
 /**
  * Ask, over the title results, once the words typed read as a question:
@@ -124,10 +130,7 @@ internal fun AskAnswerContent(
     when (answer) {
         Load.Loading -> Column(modifier.fillMaxSize().padding(horizontal = side, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("“$question”", style = Title)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-                CircularProgressIndicator(Modifier.size(18.dp), color = WmmColors.Accent, strokeWidth = 2.dp)
-                Text("Reading your words…", style = Body)
-            }
+            AiWaiting(ASK_READING, AskWait, key = question, modifier = Modifier.widthIn(max = 520.dp).padding(top = 4.dp))
         }
         is Load.Failed -> Column(modifier.fillMaxSize().padding(horizontal = side, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("“$question”", style = Title)

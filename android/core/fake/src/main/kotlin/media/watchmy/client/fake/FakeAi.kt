@@ -419,11 +419,19 @@ class FakeAiRepository(
             )
         }
         val people = listOf(
-            ScenePerson(1, "On the left, at the wheel", "Maren Holt", "Ines Varga", how = "Named in the subtitles a minute before", story = "She took the ferry out against orders", personId = FakeData.INES_VARGA, box = SceneBox(.12, .2, .3, .7)),
-            ScenePerson(2, "On the right, in the oilskin", "Harbourmaster", "Tomas Reyes", how = "Matches the cast list and his coat", personId = FakeData.TOMAS_REYES, box = SceneBox(.58, .18, .28, .72)),
+            ScenePerson(
+                1, "On the left, at the wheel", "Maren Holt", "Ines Varga", how = "Named in the subtitles a minute before",
+                story = "The ferry’s skipper. She took it out in the storm against orders, and has come up to say where she went",
+                personId = FakeData.INES_VARGA, box = SceneBox(.12, .2, .3, .7),
+            ),
+            ScenePerson(
+                2, "On the right, in the oilskin", "Harbourmaster", "Tomas Reyes", how = "Matches the cast list and his coat",
+                story = "He closed the harbour for the storm, and wants to know who moved the channel markers",
+                personId = FakeData.TOMAS_REYES, box = SceneBox(.58, .18, .28, .72),
+            ),
         )
         val text = when (ask.question) {
-            SceneQuestion.Who -> "Maren and the harbourmaster, on the ferry's bridge."
+            SceneQuestion.Who -> "Maren and the harbourmaster, on the ferry’s bridge the morning after the storm. She has come to tell him where the ferry went that night, and he has just found the markers moved."
             SceneQuestion.Happened -> "The harbourmaster told Maren the markers were moved last night, and that he knows who did it."
             SceneQuestion.Missed -> "Since the storm: the logbook was found with a page cut out, and Wren saw a light on the north buoy."
             SceneQuestion.Own -> "He means the north buoy: it has been dark since the storm, and he thinks someone put it out."
