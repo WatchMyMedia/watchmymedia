@@ -161,6 +161,14 @@ With AI on, **Why did it stall?** on a play sends its record and those lines and
 happened in plain words, marking the lines it is based on. It is made once and kept with the
 play: asking again shows the same answer.
 
+The model is told how the server plays a file, so that it can read the record: what each way
+of serving a play costs, how a conversion runs ahead of the player and what a piece that
+isn't ready means, what a wait is, and what each reason for a change of quality points at.
+It is asked to tell five causes apart: the server converting too slowly, the connection, the
+file or the disk, the device or the app, and nothing wrong. Where there is something to
+change it names the setting as its page does, such as Settings › Server › Transcoding ›
+Encoder. When the lines don't show a cause it is asked to say so.
+
 ## Ask the library
 
 In search, a question in words ("short comedies from the 90s I haven't seen") becomes filters
