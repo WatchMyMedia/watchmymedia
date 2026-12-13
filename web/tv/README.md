@@ -17,7 +17,7 @@ what) or added by [`fills.ts`](fills.ts), which `main.tsx` imports first. It mat
 included.
 It needs a server at API level 32 or newer (WatchMyMedia 1.8.0). It has
 been signed with a Samsung certificate and run on that TV (below). Its first
-version, 1.0.0, went to Samsung's review on 2026-11-20. This code is 3.1.0
+version, 1.0.0, went to Samsung's review on 2026-11-20. This code is 3.1.1
 (`platform/samsung/public/config.xml`): 2.0.0 added several servers, 2.1.0 added watchlists,
 which need a server at API level 33 (WatchMyMedia 2.1.0), 2.2.0 redraws
 the app for the couch, with people, Remove from Continue watching and one card
@@ -45,7 +45,9 @@ from API level 34 (WatchMyMedia 2.2.0), and 3.0.1 runs on 2022 and 2023 TVs as w
 server. 3.0.0 replaced 1.0.0 and 2.1.0 in Samsung's review on 2026-12-09, for 2024 to 2026
 TVs, and 3.0.1 replaces it there for 2022 to 2026 TVs. 3.1.0 adds the AI features a server
 at API level 44 (WatchMyMedia 3.1.0) offers once an admin turns them on, and is the same app
-on older servers.
+on older servers. 3.1.1 shows that a model is working while an answer is awaited, puts each
+person's story first in an answer about who is in a scene, and waits as long as the server
+does for a model's answer.
 
 ### Where it stands
 
@@ -122,7 +124,7 @@ certificate.
 The LG TV app: a packaged webOS web app for 2024 and later LG TVs (webOS 24,
 whose web engine is Chromium 108), the same app as Samsung's with LG's
 half. It needs the same servers. Its store identity is `appinfo.json`'s id,
-`media.watchmy.client` (`platform/lg/public/appinfo.json`), at 3.1.0 with
+`media.watchmy.client` (`platform/lg/public/appinfo.json`), at 3.1.1 with
 the Samsung app.
 
 ### Where it stands
@@ -218,7 +220,9 @@ rows. `?fakes=ratings` is a server at level 43 with review scores on:
 movie and show pages carry RT, RT Audience, IMDb, Metacritic and, for some
 films, Letterboxd, with titles that have only IMDb's and none (Glass
 Orchard and Lantern Street, Copperline and Northfield Precinct), and
-Home's titles lead with their first score. `?fakes=soundfail` refuses a sound setting's change and
+Home's titles lead with their first score. `?fakes=ai` is a server at level 44 with the AI
+features on: a question in the player, Ask in Search and a show's Recap answer after 12 s, so
+each wait shows, and past eight seconds says the model is still working. `?fakes=soundfail` refuses a sound setting's change and
 `?fakes=timingfail` a subtitle timing's. Nothing on the network is asked: every
 other address fails as an unreachable server would. There is no media to play,
 so the player shows its screens over a simulated stream.
