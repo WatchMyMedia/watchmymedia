@@ -290,7 +290,7 @@ func TestSceneSendsFollowTheKey(t *testing.T) {
 	}
 
 	my, sends := mine()
-	if want := "the subtitles up to that moment, the cast, earlier episodes' summaries and your question"; my.Key == nil || my.Key.Pictures || sends["scene"] != want || sends["ask"] != aiMySends[ai.Ask][0] {
+	if want := "the title and its description, the subtitles up to that moment, the cast, earlier episodes' summaries and your question"; my.Key == nil || my.Key.Pictures || sends["scene"] != want || sends["ask"] != aiMySends[ai.Ask][0] {
 		t.Errorf("on a model that reads no pictures (%+v): scene sends %q, ask %q", my.Key, sends["scene"], sends["ask"])
 	}
 
@@ -299,7 +299,7 @@ func TestSceneSendsFollowTheKey(t *testing.T) {
 		t.Fatalf("saveMyAIKey -> %d %s", r.StatusCode, r.Body)
 	}
 	my, sends = mine()
-	if want := "one frame of the picture, the subtitles up to that moment, the cast, earlier episodes' summaries and your question"; my.State != ai.StateOwn || my.Key == nil || !my.Key.Pictures || sends["scene"] != want {
+	if want := "one frame of the picture, the title and its description, the subtitles up to that moment, the cast, earlier episodes' summaries and your question"; my.State != ai.StateOwn || my.Key == nil || !my.Key.Pictures || sends["scene"] != want {
 		t.Errorf("on their own key (%+v): scene sends %q", my.Key, sends["scene"])
 	}
 }
