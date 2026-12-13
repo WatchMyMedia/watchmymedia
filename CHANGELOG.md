@@ -5,6 +5,74 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.1.1
+
+"Who is in this scene?" names the people in it far more often, on small and cheap models too.
+The server now tells the model what you are watching as its own page describes it, who plays
+each character, and the earlier lines of dialogue that named them, and a model that isn't
+certain says who it probably is, where it used to say it couldn't tell. A key from Google
+whose plan doesn't include the chosen model now says so, where it said "Google is busy". This
+release changes only the server, so only the server was built: the Android, iPhone, iPad and
+Apple TV apps and the Samsung and LG TV app stay at 3.1.0, and the Cast receiver has no
+changes.
+
+- A question while you watch sends more than it did in 3.1.0, to the provider whose key is in
+  use. "What a question sends" below lists it, and so does Settings.
+- This release doesn't change the server's database, so going back to 3.1.0 needs no backup.
+
+**Questions while you watch**
+
+- What a question sends. A question about a scene now also sends the title's genres, tagline
+  and description, who directed the film or created the show, and how far through you are. It
+  sends who plays each character, where 3.1.0 sent the characters' names alone. And once the
+  server has read the whole subtitle track, which it does in the background from a file's
+  first play, it sends the earlier lines that name a character, each with the line either
+  side, up to about 3,000 characters. It still sends nothing after the moment you are at: no
+  later subtitle, and not this episode's own summary. It still sends nothing about you. The
+  line under the feature in Settings › Server › AI and Settings › You › AI says the same.
+- Why it named nobody. People are named when they come into a story and seldom after. 27
+  minutes into one film, the four minutes of subtitles 3.1.0 sent named nobody, because the
+  film names its two leads at 11 minutes. Nothing told the model what the film is about, and
+  it was told to name only someone the dialogue named. A small model answered with what two
+  people were wearing and that it could not tell which characters they were.
+- Instructions a small model can follow. The model is taken through it in order: the picture,
+  the lines just before, the earlier lines and the description, the cast and what it knows
+  of the title, then the character who fits. Where the story points to one character without
+  naming them, it gives that name and says "probably". The form it fills in follows the same
+  order, so it has looked before it answers. An answer that only describes people is ruled
+  out.
+- Faces. 3.1.0 told the model not to go by a face, and threw away an actor's name when a
+  model gave one. Both are gone: a model that says who plays someone now gets that actor's
+  character from the cast list. Some models won't say who a real person is from a picture,
+  whatever they are asked. Those answer from the story and the cast list.
+
+**Fixes**
+
+- A Google key on a plan without the chosen model. On Google's free plan some models have no
+  quota at all, among them the one the server suggests, and Google refuses each request with
+  a quota error. The server took that for too many requests, tried again and said "Google is
+  busy. Try again in a moment.", which waiting never fixed. It now asks once and says that
+  Google won't answer with that model on this key's plan, and to choose another model or
+  check the plan with Google. Too many requests in a minute still says busy and is tried
+  again. The guide lists which models the free plan had when this was written.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.1.1. The Mac and Windows apps of 3.1.0 offer the update under Check for
+  updates.
+- The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app
+  and the Samsung and LG TV app stay at 3.1.0. The Cast receiver has no changes. All of them
+  get these changes from a 3.1.1 server.
+- What was tested. Against a stand-in for the model: what a question sends for a film and
+  for an episode, the earlier lines once a track has been read and none before, a name given
+  as a character, as who plays one and as a line of the cast list, and each shape of Google's
+  refusal. The new request was also built from one real film's subtitles as a server holds
+  them, 27 minutes in: it carried 56 earlier lines, among them the ones that name the film's
+  leads. The words of Google's refusal came from one real server's log, which keeps the first
+  300 characters of it. Not tried: any of this with a real model, so how often a small model
+  now names the right person, and how often "probably" is wrong, is not known.
+
 ## 3.1.0
 
 WatchMyMedia can ask an AI model for help, on a key you bring. An admin turns it on in
