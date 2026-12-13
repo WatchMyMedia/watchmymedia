@@ -13,6 +13,7 @@ import { errorText } from '../settings/hooks'
 import { Icon, IconButton } from '../Icon'
 import { useNow } from '../useNow'
 import { AISpark, MadeByAI } from './MadeBy'
+import { Waiting } from './Waiting'
 
 const pill = (on: boolean) =>
   `inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13.5px] font-medium ring-1 ring-inset backdrop-blur ${
@@ -111,17 +112,14 @@ export function SceneAnswerBody({ fileId, ask, episodeId, subtitleLanguage, onAs
   return (
     <>
       {frame && <Frame answer={a} positionMs={position} />}
-      {reply.isPending && (
-        <div aria-busy="true" className="flex flex-col gap-2">
-          {[100, 92, 96, 60].map((w) => (
-            <span key={w} className="block h-3 animate-pulse rounded bg-surface-2" style={{ width: `${w}%` }} />
-          ))}
-          <p className="mt-1 text-[13px] text-neutral-400">{askingLine(ask.positionMs, pictures)}</p>
-        </div>
-      )}
+      {reply.isPending && <Waiting line={askingLine(ask.positionMs, pictures)} />}
 
       {a?.outcome === 'answer' && ask.question === 'who' && a.people.length > 0 && (
         <>
+          {/* The story first: someone who asks who is there can see what they
+              look like, and wants to know why they are in the scene. What picks
+              each person out, and how the model knows them, come after and smaller. */}
+          {a.text.trim() && <p className="whitespace-pre-line text-[14px] leading-[1.6] text-neutral-200">{a.text}</p>}
           {a.people.map((p) => (
             <div key={p.number} className="flex gap-3">
               <b aria-hidden="true" className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-accent text-[12px] font-bold text-ground">{p.number}</b>
@@ -130,8 +128,8 @@ export function SceneAnswerBody({ fileId, ask, episodeId, subtitleLanguage, onAs
                   {p.character ?? `Person ${p.number}`}
                   {p.actor && <small className="text-[13px] font-normal text-neutral-400"> · played by {p.actor}</small>}
                 </h4>
-                <p className="mt-0.5 text-neutral-400">{personHow(p)}</p>
-                {p.story && <p className="mt-1 text-neutral-200">{p.story}</p>}
+                {p.story && <p className="mt-0.5 text-[14px] text-neutral-200">{p.story}</p>}
+                <p className={p.story ? 'mt-1 text-[12.5px] text-neutral-400' : 'mt-0.5 text-neutral-400'}>{personHow(p)}</p>
               </div>
             </div>
           ))}
