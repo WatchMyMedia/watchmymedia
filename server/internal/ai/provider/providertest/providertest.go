@@ -261,9 +261,13 @@ func (s *Server) models(p ai.Provider) http.HandlerFunc {
 				model("claude-old-1", "Claude Old 1", "2024-01-01T00:00:00Z", "deprecated", true, true),
 			}})
 		case ai.OpenAI:
+			// Out of order, as OpenAI's is: models that aren't for text,
+			// one too old to ask the server's way, two newer than the
+			// server, and a dated copy of one of them.
 			var data []any
-			for _, id := range []string{"speech-1", "gpt-6-luna", "gpt-6.3-astra", "embedding-1", "gpt-6.2-sol", "gpt-6.1-terra"} {
-				data = append(data, map[string]any{"id": id, "object": "model", "created": 1, "owned_by": "stand-in"})
+			for i, id := range []string{"speech-1", "gpt-6-luna", "gpt-6.3-astra", "embedding-1", "gpt-6.2-sol", "gpt-6.1-terra",
+				"gpt-4o", "gpt-7-nova-2027-01-05", "gpt-6.3-astra-realtime", "gpt-7-image", "gpt-7-nova", "gpt-7-pro", "gpt-5.4", "gpt-7.1-nova"} {
+				data = append(data, map[string]any{"id": id, "object": "model", "created": 100 + i, "owned_by": "stand-in"})
 			}
 			write(w, map[string]any{"object": "list", "data": data})
 		case ai.Compatible:
@@ -273,12 +277,17 @@ func (s *Server) models(p ai.Provider) http.HandlerFunc {
 			}})
 		case ai.Google:
 			model := func(id string, methods ...string) map[string]any {
-				return map[string]any{"name": "models/" + id, "baseModelId": id, "displayName": id, "supportedGenerationMethods": methods}
+				return map[string]any{"name": "models/" + id, "baseModelId": id, "displayName": "Name of " + id, "supportedGenerationMethods": methods}
 			}
+			// With one that only embeds, ones that make pictures, one too
+			// old to ask the server's way, and one newer than the server
+			// with a numbered copy.
 			write(w, map[string]any{"models": []any{
 				model("gemini-3.5-flash-lite", "generateContent"), model("gemini-picture-1", "generateContent"),
 				model("gemini-4-carbon", "generateContent", "countTokens"), model("gemini-4-hydrogen", "generateContent"),
-				model("gemini-4-neon", "embedContent"),
+				model("gemini-4-neon", "embedContent"), model("gemini-5-argon-001", "generateContent"),
+				model("gemini-5-argon", "generateContent"), model("gemini-5-argon-image", "generateContent"),
+				model("gemini-2.5-flash", "generateContent"),
 			}})
 		}
 	}

@@ -5,9 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"slices"
 	"strings"
-	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
@@ -34,11 +32,6 @@ func (c *Client) anthropicClient(cred Credential) anthropic.Client {
 // setting, which every call sends.
 func (c *Client) anthropicModels(ctx context.Context, cred Credential) ([]Model, error) {
 	client := c.anthropicClient(cred)
-	type listed struct {
-		Model
-		order   int
-		created time.Time
-	}
 	var found []listed
 	pager := client.Models.ListAutoPaging(ctx, anthropic.ModelListParams{Limit: anthropic.Int(1000)})
 	for pager.Next() {
@@ -46,9 +39,9 @@ func (c *Client) anthropicModels(ctx context.Context, cred Credential) ([]Model,
 		if m.Lifecycle == anthropic.ModelInfoLifecycleDeprecated || m.Lifecycle == anthropic.ModelInfoLifecycleRetired || !m.Capabilities.Effort.Supported {
 			continue
 		}
-		l := listed{order: len(catalog[ai.Anthropic]), created: m.CreatedAt,
+		l := listed{order: len(catalog[ai.Anthropic]), newer: m.CreatedAt.Unix(), Model: Model{
 			ID: m.ID, Name: cmp.Or(m.DisplayName, m.ID),
-			Pictures: m.Capabilities.ImageInput.Supported, Forms: m.Capabilities.StructuredOutputs.Supported}
+			Pictures: m.Capabilities.ImageInput.Supported, Forms: m.Capabilities.StructuredOutputs.Supported}}
 		if k, i, ok := lookup(ai.Anthropic, m.ID); ok {
 			l.order, l.Suggested, l.Note, l.Price = i, k.suggested, k.note, k.price
 		}
@@ -57,16 +50,7 @@ func (c *Client) anthropicModels(ctx context.Context, cred Credential) ([]Model,
 	if err := pager.Err(); err != nil {
 		return nil, anthropicError(ctx, cred, err)
 	}
-	// The ones the server has words for first, in its order; then the
-	// rest, the newest first.
-	slices.SortStableFunc(found, func(a, b listed) int {
-		return cmp.Or(cmp.Compare(a.order, b.order), b.created.Compare(a.created), cmp.Compare(a.ID, b.ID))
-	})
-	models := make([]Model, len(found))
-	for i, l := range found {
-		models[i] = l.Model
-	}
-	return models, nil
+	return inOrder(found), nil
 }
 
 // anthropicAsk makes one Messages call. The instructions are the system

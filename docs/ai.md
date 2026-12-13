@@ -24,6 +24,14 @@ An admin turns AI on in **Settings › Server › AI** with a key and a model:
 costs nothing. Every feature fills in a form the server reads, so a model has to be one that
 can; the page says which models can also read pictures, which Questions while watching uses.
 
+The models offered are the ones the provider lists for that key, asked each time: a model a
+provider adds is offered the day it is, with no new server. The server has a name, a note and
+a price for the models it knows, and offers those first. One it doesn't know comes after
+them, under the provider's own name, marked as newer than the server and with no price
+shown. From OpenAI's list the server offers the GPT
+models from GPT-5 on, and from Google's the Gemini models from Gemini 3 on; it leaves out
+the ones for speech, pictures, search and code.
+
 A provider's list is of the models a key may name, not of what its plan pays for. Google's free
 plan answers with only some of the models it lists: on 2026-12-12 it had Gemini 4 Hydrogen and
 the Flash models, and no Gemini 4 Carbon or Gemini 4 Neon. A model the key's plan has none of

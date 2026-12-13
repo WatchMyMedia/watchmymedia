@@ -873,7 +873,7 @@ func TestKeys(t *testing.T) {
 
 	// A check keeps nothing, and words a refusal without the key.
 	check, err := e.svc.CheckKey(ctx, openAI(), false)
-	if err != nil || !check.OK || len(check.Models) != 4 || !check.Models[0].Suggested || check.Models[0].ID != "gpt-6.3-astra" {
+	if err != nil || !check.OK || len(check.Models) != 7 || !check.Models[0].Suggested || check.Models[0].ID != "gpt-6.3-astra" {
 		t.Errorf("a good key's check = %+v, %v", check, err)
 	}
 	bad := core.KeyInput{Provider: ai.OpenAI, Key: keystore.NewSecret("stand-in-unknown-key-9999-zzzz")}

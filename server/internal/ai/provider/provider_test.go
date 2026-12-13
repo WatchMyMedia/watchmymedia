@@ -51,10 +51,14 @@ func TestModels(t *testing.T) {
 		// The server's three first in its order, then the newest; the
 		// deprecated one and the one that takes no effort setting left off.
 		ai.Anthropic: "claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5 claude-words-9",
-		// Only models the server knows: not the speech or embedding ones.
-		ai.OpenAI: "gpt-6.3-astra gpt-6.2-sol gpt-6.1-terra gpt-6-luna",
-		// Not the one that only embeds, nor the unknown picture model.
-		ai.Google: "gemini-4-carbon gemini-4-hydrogen gemini-3.5-flash-lite",
+		// What OpenAI lists for the key: the ones the server has words for
+		// in its order, then the ones newer than it, the newest first. Not
+		// the speech, embedding, realtime, picture or pro ones, the one
+		// from before GPT-5, or a dated copy of a name beside it.
+		ai.OpenAI: "gpt-6.3-astra gpt-6.2-sol gpt-6.1-terra gpt-6-luna gpt-5.4 gpt-7.1-nova gpt-7-nova",
+		// What Google lists: not the one that only embeds, the picture
+		// ones, the one from before Gemini 3, or a numbered copy.
+		ai.Google: "gemini-4-carbon gemini-4-hydrogen gemini-3.5-flash-lite gemini-5-argon",
 		// Whatever the address lists.
 		ai.Compatible: "local-a local-b",
 	}
@@ -81,6 +85,15 @@ func TestModels(t *testing.T) {
 			if p == ai.Compatible && (m.Suggested || m.Pictures || !m.Forms || m.Price != nil) {
 				t.Errorf("an unknown model is taken to fill forms and nothing else: %+v", m)
 			}
+		}
+	}
+	// A model newer than the server is offered as its provider names it,
+	// taken to read pictures and fill forms, with no price and a note.
+	for p, id := range map[ai.Provider]string{ai.OpenAI: "gpt-7-nova", ai.Google: "gemini-5-argon"} {
+		list, _ := c.Models(context.Background(), creds[p])
+		want := map[ai.Provider]string{ai.OpenAI: "gpt-7-nova", ai.Google: "Name of gemini-5-argon"}[p]
+		if m, ok := provider.Find(list, id); !ok || m.Name != want || !m.Pictures || !m.Forms || m.Price != nil || m.Note == "" || m.Suggested {
+			t.Errorf("%s, newer than the server: %+v", id, m)
 		}
 	}
 	anthropic, _ := c.Models(context.Background(), creds[ai.Anthropic])
