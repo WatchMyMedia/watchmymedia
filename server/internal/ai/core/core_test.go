@@ -820,6 +820,37 @@ func TestAsk(t *testing.T) {
 }
 
 // Saving, replacing, changing and removing keys, and what is left on disk.
+// A key whose plan has none of its model is not a busy provider and not a
+// refused key: the words name the model and what to do, the call is made
+// once, and the key stays in use for when the model or the plan changes.
+func TestNoQuota(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	google := core.KeyInput{Provider: ai.Google, Key: keystore.NewSecret(providertest.GoogleKey)}
+	e.turnOn(func(in *core.TurnOnInput) { in.Key, in.Model = &google, "gemini-4-carbon" })
+
+	e.stand.Script(providertest.Reply{Status: 429, Body: `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED",` +
+		`"message":"You exceeded your current quota, please check your plan and billing details.\n* Quota exceeded for metric: ` +
+		`generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-carbon"}}`})
+	before := len(e.stand.Calls())
+	_, err := e.ask(e.admin, ai.Recap)
+	failure, ok := errors.AsType[*ai.Error](err)
+	const want = "Google won't answer with Gemini 4 Carbon on this key's plan. Choose another model, or check the plan with Google."
+	if !ok || failure.Reason != ai.ReasonProvider || failure.Detail != want {
+		t.Fatalf("a key with no quota for its model = %v, want %q", err, want)
+	}
+	if n := len(e.stand.Calls()) - before; n != 1 {
+		t.Errorf("asked %d times, want once", n)
+	}
+	if got := e.told(); len(got) != 0 {
+		t.Errorf("told %v that a key changed, and none did", got)
+	}
+	// The key is still the one in use: the next call reaches Google.
+	if reply, err := e.ask(e.admin, ai.Recap); err != nil || reply.Text == "" || e.lastKey() != providertest.GoogleKey {
+		t.Errorf("the call after = %q, %v", reply.Text, err)
+	}
+}
+
 func TestKeys(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

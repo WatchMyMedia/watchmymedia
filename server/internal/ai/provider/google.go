@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -86,8 +87,37 @@ type googleFailure struct {
 		Status  string          `json:"status"`
 		Details []struct {
 			Reason string `json:"reason"`
+			// Violations are the quotas a request ran into.
+			Violations []struct {
+				QuotaID string `json:"quotaId"`
+			} `json:"violations"`
 		} `json:"details"`
 	} `json:"error"`
+}
+
+// googleNoLimit is a quota of none in a quota error's message, as in
+// "limit: 0, model: gemini-4-carbon".
+var googleNoLimit = regexp.MustCompile(`\blimit: 0(?:[^0-9.]|$)`)
+
+// googleNoQuota says whether a 429 is a quota that asking again in a
+// moment won't get past, and not a limit on requests a minute. Google
+// answers 429 with the same first sentence for all of them: a model the
+// key's plan gives none of (the free plan has no Gemini 4 Carbon), a day's
+// quota used up, and too many requests this minute. What tells them apart
+// is the code in the newer replies, the limit the message names, and the
+// quota a detail names.
+func googleNoQuota(f googleFailure, code string) bool {
+	if code == "quota_exceeded" || googleNoLimit.MatchString(f.Error.Message) {
+		return true
+	}
+	for _, d := range f.Error.Details {
+		for _, v := range d.Violations {
+			if strings.Contains(v.QuotaID, "PerDay") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // googleDo makes one request and reads its reply into out, trying again
@@ -149,6 +179,8 @@ func googleError(cred Credential, status int, data []byte) *Error {
 	case code == "payment_required" || code == "failed_precondition" || f.Error.Status == "FAILED_PRECONDITION":
 		// Prepaid credit used up, or a project that needs billing turned on.
 		e.Kind = KindNoCredit
+	case status == http.StatusTooManyRequests && googleNoQuota(f, code):
+		e.Kind = KindNoQuota
 	}
 	for _, d := range f.Error.Details {
 		// An unknown key has also been a 400 with this reason.

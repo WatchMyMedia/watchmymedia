@@ -82,6 +82,15 @@ func lookup(p ai.Provider, id string) (known, int, bool) {
 	return catalog[p][i], i, true
 }
 
+// NameOf is a model's name as its provider writes it, or its id for a
+// model the server has no name for.
+func NameOf(p ai.Provider, model string) string {
+	if k, _, ok := lookup(p, model); ok {
+		return k.name
+	}
+	return model
+}
+
 // PriceOf is a model's listed price, or nil when the server knows none: a
 // model newer than this server, or one an admin runs.
 func PriceOf(p ai.Provider, model string) *ai.Price {

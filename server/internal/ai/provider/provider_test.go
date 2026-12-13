@@ -332,6 +332,66 @@ func TestFailures(t *testing.T) {
 	}
 }
 
+// Google answers 429 for a quota that a moment's wait won't get past and
+// for too many requests this minute, with the same first sentence. The
+// first is its own kind and is asked once; the second is busy and is
+// asked again.
+func TestGoogleQuota(t *testing.T) {
+	t.Parallel()
+	const first = "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. "
+	body := func(code, message, quotaID string) string {
+		e := map[string]any{"code": 429, "message": message, "status": "RESOURCE_EXHAUSTED"}
+		if code != "" {
+			e = map[string]any{"code": code, "message": message}
+		}
+		if quotaID != "" {
+			e["details"] = []any{
+				map[string]any{"@type": "type.googleapis.com/google.rpc.Help"},
+				map[string]any{"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": []any{map[string]any{"quotaId": quotaID}}},
+			}
+		}
+		raw, err := json.Marshal(map[string]any{"error": e})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	for _, tc := range []struct {
+		name, body string
+		kind       provider.Kind
+		requests   int
+	}{
+		{"a model the plan gives none of",
+			body("", first+"\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-carbon\nPlease retry in 31.5s.", ""),
+			provider.KindNoQuota, 1},
+		{"a day's quota used up",
+			body("", first+"\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 250, model: gemini-4-hydrogen", "GenerateRequestsPerDayPerProjectPerModel-FreeTier"),
+			provider.KindNoQuota, 1},
+		{"the newer replies' code", body("quota_exceeded", first, ""), provider.KindNoQuota, 1},
+		{"too many requests this minute",
+			body("", first+"\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 10, model: gemini-4-hydrogen\nPlease retry in 12s.", "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"),
+			provider.KindBusy, 2},
+		{"a limit that only starts with 0", body("", first+"\n* Quota exceeded for metric: spend, limit: 0.5, model: gemini-4-carbon", ""), provider.KindBusy, 2},
+		{"the newer replies' rate limit", body("rate_limit_exceeded", "Too many requests.", ""), provider.KindBusy, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := providertest.New(t)
+			c := s.Client()
+			c.Retries, c.Pause = 1, time.Millisecond
+			s.Script(providertest.Reply{Status: http.StatusTooManyRequests, Body: tc.body}, providertest.Reply{Status: http.StatusTooManyRequests, Body: tc.body})
+			_, err := c.Ask(context.Background(), cred(ai.Google, providertest.GoogleKey),
+				provider.Call{Model: "gemini-4-carbon", Instructions: "Answer.", Input: "Who?", MaxTokens: 100})
+			if got := provider.KindOf(err); got != tc.kind {
+				t.Errorf("kind = %q, want %q: %v", got, tc.kind, err)
+			}
+			if n := len(s.Calls()); n != tc.requests {
+				t.Errorf("%d requests, want %d", n, tc.requests)
+			}
+		})
+	}
+}
+
 // A request Google was too busy for is tried again.
 func TestGoogleTriesAgain(t *testing.T) {
 	t.Parallel()
