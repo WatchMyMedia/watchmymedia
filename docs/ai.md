@@ -228,7 +228,12 @@ and says why. Turning Tonight off deletes the row and its picks.
 
 At the top of the player, a person can ask who is in this scene, what just happened, what they
 missed, or a question of their own. The player pauses while the answer comes, which takes a
-few seconds.
+few seconds on a quick model and can take half a minute or more on a slow one.
+
+Someone who asks who is in a scene can see what the people look like. What they have usually
+lost is the thread, so the answer is asked for story first: where the story has got to, who
+each character is to the others and why they are in this scene now. What picks each person out
+in the frame, and how the model knows who they are, are asked for in a few words.
 
 - With a model that reads pictures, one frame is taken from the file at that moment. It is
   sent, kept 15 minutes for the answer's picture, and never stored. A model that reads none
