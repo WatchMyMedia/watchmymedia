@@ -25,21 +25,25 @@ what was.
 
 **What each feature sends**
 
-- A question while you watch. A question about a scene now also sends the title's genres, tagline
-  and description, who directed the film or created the show, and how far through you are. It
-  sends who plays each character, where 3.1.0 sent the characters' names alone. And once the
-  server has read the whole subtitle track, which it does in the background from a file's
-  first play, it sends the earlier lines that name a character, each with the line either
-  side, up to about 3,000 characters. It still sends nothing after the moment you are at: no
-  later subtitle, and not this episode's own summary. It still sends nothing about you. The
-  line under the feature in Settings › Server › AI and Settings › You › AI says the same.
+- A question while you watch. A question about a scene now also sends the title's genres,
+  tagline and description, its original title where that differs, who directed the film or
+  created the show, the collection a film is part of, when an episode first aired, and how far
+  through you are. It sends who plays each character, where 3.1.0 sent the characters' names
+  alone. And once the server has read the whole subtitle track, which it does in the background
+  from a file's first play, it sends the earlier lines that name a character, each with the
+  line either side, up to about 3,000 characters. It still sends nothing after the moment you
+  are at: no later subtitle, and not this episode's own summary. It still sends nothing about
+  you. The line under the feature in Settings › Server › AI and Settings › You › AI says the
+  same.
 - Recap. A recap is made from the show's own description, who made it and its main cast, what
   the pages of the seasons you finished say, the summaries of the episodes up to your place,
   and the subtitles of the last episode you finished, once the server has read them. 3.1.0 sent
   the episode summaries alone. It still sends nothing of a later episode and nothing about you.
-- Tonight. It now also sends how long ago you watched each of the last 30 titles, and which of
-  the last picks you didn't start. It still sends about 150 titles you could watch, never your
-  name and never the rest of the library.
+- Tonight. It now also sends how long ago you watched each of the last 30 titles and, for a
+  show you are still watching, how many episodes you have left; whether each title you could
+  watch is new in the library or on your watchlist, and a show's number of seasons; and which
+  of the last picks you didn't start. It still sends about 150 titles you could watch, never
+  your name and never the rest of the library.
 - Find matches. Each request also carries the other titles TMDB's search found, by name and
   year, and each candidate's country, so a model can ask for one of those when none of the
   candidates sent in full is right.
