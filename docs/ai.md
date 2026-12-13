@@ -161,6 +161,12 @@ only reads the question; the library's titles aren't sent, only its genres and r
 are found by exact name in the cast, and a title named in the question is found in the
 library, or, when requests are on, on TMDB.
 
+A question filters can't say ("something like Arrival", "films about chess", a director's
+work) is answered another way: the model names up to 25 titles it knows that fit, and the
+server shows the ones the library has, up to ten, held to whatever the question also said
+about length, years or having seen it. The model never learns which of them you have. When
+requests are on, up to four it named that you lack are offered to request.
+
 The filters show on the result page and can be changed there without AI. When nothing matches
 it offers to widen the search, and when the question can't be read it shows what plain search
 finds.

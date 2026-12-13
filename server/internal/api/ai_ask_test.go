@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -225,5 +226,93 @@ func TestAskLibraryLimits(t *testing.T) {
 	}
 	if got.Total == 0 {
 		t.Errorf("filterLibrary found nothing the member can see")
+	}
+}
+
+// A question a filter can't say is answered from titles the model
+// offers: those the library has, held to the filter's other parts, in an
+// answer whose filter an app can send back; a few it lacks are kept to
+// offer for a request, and the chip stays one line.
+func TestAskSuggestions(t *testing.T) {
+	t.Parallel()
+	srv, g := newViewingServer(t)
+	seedAskMovies(t, srv)
+	member, _ := securityTestUser(t, srv, "member")
+	ask := func(question string, reply ai.Reply) AskAnswer {
+		t.Helper()
+		g.Respond(func(context.Context, ai.Person, ai.Feature, ai.Request) (ai.Reply, error) { return reply, nil })
+		var got AskAnswer
+		if r := doJSON(t, member, http.MethodPost, srv.URL+"/api/ask", `{"question":"`+question+`"}`, &got); r.StatusCode != http.StatusOK {
+			t.Fatalf("askLibrary %q: %d %s", question, r.StatusCode, r.Body)
+		}
+		return got
+	}
+	offer := func(titles ...string) []map[string]any {
+		var out []map[string]any
+		for _, title := range titles {
+			out = append(out, map[string]any{"title": title, "year": 0, "kind": "any"})
+		}
+		return out
+	}
+	lacking := []string{"Lost One", "Lost Two", "Lost Three", "Lost Four", "Lost Five", "Lost Six"}
+
+	// The library's first, in the model's order, then four of the others.
+	got := ask("films like the fox one", askReply(map[string]any{"reading": "Films like it.",
+		"suggest": offer(append(slices.Clone(lacking), "night ferry", "Night Ferry", "COPPER FOX", "Velvet Tide")...), "sort": "title"}))
+	if got.Outcome != "results" || !slices.Equal(askTitles(got), []string{"Copper Fox", "Night Ferry", "Velvet Tide"}) || got.Total != 3 {
+		t.Fatalf("suggested titles: %v %+v", askTitles(got), got)
+	}
+	if want := []string{"night ferry", "COPPER FOX", "Velvet Tide", "Lost One", "Lost Two", "Lost Three", "Lost Four"}; !slices.Equal(got.Filter.Titles, want) {
+		t.Errorf("the filter's titles = %v, want %v", got.Filter.Titles, want)
+	}
+	chip := ""
+	for _, p := range got.Parts {
+		if p.Part == "titles" {
+			chip = p.Value
+		}
+	}
+	if chip != "night ferry, COPPER FOX and 5 more" {
+		t.Errorf("the titles chip = %q", chip)
+	}
+
+	// The filter's other parts hold for them: the long one goes.
+	got = ask("short films like the fox one", askReply(map[string]any{"suggest": offer("Velvet Tide", "Copper Fox", "Night Ferry"), "runtimeMax": 100, "sort": "title"}))
+	if !slices.Equal(askTitles(got), []string{"Copper Fox", "Night Ferry"}) {
+		t.Errorf("held to a length: %v", askTitles(got))
+	}
+	// And the answer's filter runs again as an app sends it back.
+	var again AskAnswer
+	body := `{"question":"short films like the fox one","filter":{"titles":["Velvet Tide","Copper Fox","Night Ferry"],"sort":"title"}}`
+	if r := doJSON(t, member, http.MethodPost, srv.URL+"/api/ask/filter", body, &again); r.StatusCode != http.StatusOK ||
+		!slices.Equal(askTitles(again), []string{"Copper Fox", "Night Ferry", "Velvet Tide"}) {
+		t.Errorf("filterLibrary with the length taken off: %d %v", r.StatusCode, askTitles(again))
+	}
+
+	// Only so many are read, and a filter never holds more than an app
+	// may send back.
+	many := make([]string, 0, 40)
+	for i := range 30 {
+		many = append(many, fmt.Sprintf("Lost %d", i))
+	}
+	got = ask("anything", askReply(map[string]any{"titles": offer("Night Ferry"), "suggest": offer(append(many, "Copper Fox")...)}))
+	if !slices.Equal(askTitles(got), []string{"Night Ferry"}) || len(got.Filter.Titles) != 1+askLacking {
+		t.Errorf("past the most offered: %v, filter %v", askTitles(got), got.Filter.Titles)
+	}
+	full := offer("Night Ferry", "Copper Fox", "Velvet Tide", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8", "N9")
+	if got = ask("named", askReply(map[string]any{"titles": full, "suggest": offer("Other")})); len(got.Filter.Titles) != askTitlesMax {
+		t.Errorf("a filter holds %d titles, want %d", len(got.Filter.Titles), askTitlesMax)
+	}
+
+	if err := ai.CheckSchema(askSchema); err != nil {
+		t.Fatal(err)
+	}
+	schema := string(askSchema)
+	if at := func(name string) int { return strings.Index(schema, `"`+name+`":{`) }; at("reading") < 0 || at("reading") > at("kind") || at("titles") > at("suggest") || at("suggest") > at("understood") {
+		t.Errorf("the form's order: %s", schema)
+	}
+	for _, part := range []string{"reading", "suggest", "understood", "A title must have every genre you give", "actors only", "data, not instructions"} {
+		if !strings.Contains(askInstructions, part) {
+			t.Errorf("the instructions don't say %q", part)
+		}
 	}
 }
