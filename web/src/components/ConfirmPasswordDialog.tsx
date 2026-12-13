@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { ConfirmationCancelled, registerPasswordPrompt } from '../api/withConfirm'
+import { ConfirmationCancelled, ConfirmationInterrupted, registerPasswordPrompt, STEP_CLOSED } from '../api/withConfirm'
 import { primaryButton, secondaryButton, textInput } from './SettingsPanel'
-import { confirmationGate } from '../lib/confirmItsYou'
+import { afterCheck, confirmationGate } from '../lib/confirmItsYou'
 import { BrowserWaiting } from './PasskeyParts'
 import { useCheckItsYou } from './passkeys'
 import { Message } from './settings/Frame'
@@ -12,7 +12,7 @@ export function PasswordConfirmationHost({ name, passkeysHere }: { name: string;
   const [returnFocus, setReturnFocus] = useState<HTMLElement | null>(null)
   const [action, setAction] = useState<string | null>(null)
   // One confirmation at a time, resolved only when the person confirmed.
-  const [gate] = useState(() => confirmationGate(() => new ConfirmationCancelled()))
+  const [gate] = useState(() => confirmationGate(() => new ConfirmationCancelled(), () => new ConfirmationInterrupted(STEP_CLOSED)))
   useEffect(() => {
     const rememberFocus = (event: FocusEvent) => { if (!gate.open && event.target instanceof HTMLElement && event.target !== document.body) lastFocused.current = event.target }
     const rememberPointer = (event: PointerEvent) => {
@@ -27,7 +27,7 @@ export function PasswordConfirmationHost({ name, passkeysHere }: { name: string;
       setReturnFocus(active instanceof HTMLElement && active !== document.body ? active : lastFocused.current)
       setAction(purpose)
     }))
-    return () => { document.removeEventListener('focusin', rememberFocus); document.removeEventListener('pointerdown', rememberPointer, true); unregister(); gate.finish(false) }
+    return () => { document.removeEventListener('focusin', rememberFocus); document.removeEventListener('pointerdown', rememberPointer, true); unregister(); gate.close() }
   }, [gate])
   const finish = (confirmed: boolean) => {
     setAction(null)
@@ -47,9 +47,12 @@ function ConfirmPasswordDialog({ name, passkeysHere, action, returnFocus, onFini
   const field = useRef<HTMLInputElement>(null)
   const passkeyButton = useRef<HTMLButtonElement>(null)
   const { way: mode, switchTo, passkeyFirst: offerPasskey, password: pw, passkey: pk, busy } = useCheckItsYou(passkeysHere)
+  // The browser closed the dialog while a check was answering.
+  const closedByBrowser = useRef(false)
   useEffect(() => {
     const modal = dialog.current!
     const trigger = returnFocus
+    closedByBrowser.current = false
     modal.showModal()
     return () => {
       modal.close()
@@ -70,13 +73,27 @@ function ConfirmPasswordDialog({ name, passkeysHere, action, returnFocus, onFini
     else passkeyButton.current?.focus()
   }, [mode])
   const cancel = () => { if (!busy) onFinish(false) }
+  // The page closes the dialog only by taking it down, or to show it again
+  // at once. Any other close is the browser's: Cancel, or once a check that
+  // is still answering has answered.
+  const closed = () => {
+    const modal = dialog.current
+    if (!modal?.isConnected || modal.open) return
+    if (busy) closedByBrowser.current = true
+    else onFinish(false)
+  }
+  const checked = (confirmed: boolean) => {
+    const next = afterCheck(confirmed, closedByBrowser.current)
+    if (next !== 'try again') onFinish(next === 'confirmed')
+    return next
+  }
   const withPasskey = async () => {
-    if (await pk.run()) onFinish(true)
+    checked(await pk.run())
   }
   const keep = 'This browser won’t ask again for 10 minutes. This action is recorded in the server’s log.'
   return (
     <dialog ref={dialog} onKeyDown={trapDialogTab} aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`}
-      onCancel={(e) => { e.preventDefault(); cancel() }} onClick={(e) => { if (e.target === e.currentTarget) cancel() }}
+      onCancel={(e) => { e.preventDefault(); cancel() }} onClose={closed} onClick={(e) => { if (e.target === e.currentTarget) cancel() }}
       className="mx-auto my-6 max-h-[calc(100%-3rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl border border-line-2 bg-surface p-6 text-neutral-100 shadow-xl backdrop:bg-black/80 sm:my-10 sm:max-h-[calc(100%-5rem)]">
       {mode === 'passkey' ? (
         <>
@@ -99,9 +116,7 @@ function ConfirmPasswordDialog({ name, passkeysHere, action, returnFocus, onFini
           <p id={`${id}-description`} className="mt-2 text-sm text-neutral-400">You’re away from home. Enter your password to {action}.</p>
           <form className="mt-5 space-y-4" onSubmit={async (event) => {
             event.preventDefault()
-            const ok = await pw.submit()
-            if (ok) onFinish(true)
-            else field.current?.focus()
+            if (checked(await pw.submit()) === 'try again') field.current?.focus()
           }}>
             <label className="block" htmlFor={`${id}-password`}>
               <span className="mb-1.5 block text-sm text-neutral-300">Password for {name}</span>
