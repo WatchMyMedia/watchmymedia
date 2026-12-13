@@ -95,6 +95,10 @@ const (
 	KindUnreachable Kind = "unreachable"
 	// KindBusy: the provider is limiting requests or overloaded.
 	KindBusy Kind = "busy"
+	// KindNoQuota: the key is known, and its plan has no use left for this
+	// model: none at all, or none until a quota resets. Another model or a
+	// change of plan may answer; asking again in a moment won't.
+	KindNoQuota Kind = "no-quota"
 	// KindDeclined: the provider declined to answer this request.
 	KindDeclined Kind = "declined"
 	// KindOther: anything else, such as a model the key can't use.

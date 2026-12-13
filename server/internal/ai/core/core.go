@@ -442,6 +442,11 @@ func (s *Service) Ask(ctx context.Context, p ai.Person, f ai.Feature, r ai.Reque
 		outcome, failure = "provider", fail(ai.ReasonProvider, name+" didn't answer in time.")
 	case kind == provider.KindUnreachable:
 		outcome, failure = "provider", fail(ai.ReasonProvider, "The server couldn't reach "+name+".")
+	case kind == provider.KindNoQuota:
+		// Not the key's fault and not a moment's wait: the key stays in
+		// use, and the words say what would get an answer.
+		outcome, failure = "provider", fail(ai.ReasonProvider, name+" won't answer with "+provider.NameOf(key.Provider, k.Model)+
+			" on this key's plan. Choose another model, or check the plan with "+name+".")
 	case kind == provider.KindBusy:
 		outcome, failure = "provider", fail(ai.ReasonProvider, name+" is busy. Try again in a moment.")
 	default:

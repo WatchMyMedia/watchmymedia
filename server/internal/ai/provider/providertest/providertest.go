@@ -39,6 +39,9 @@ type Reply struct {
 	// provider words that failure; Code is OpenAI's error code.
 	Status int
 	Code   string
+	// Body, when set with Status, is the failure's body as given: a
+	// provider's exact words, in place of the stand-in's.
+	Body string
 	// Hold keeps the reply until the caller gives up.
 	Hold bool
 	// Usage is what the call is said to have used; zero is 100 in, 20 out.
@@ -321,6 +324,11 @@ func (s *Server) ask(p ai.Provider) http.HandlerFunc {
 			return
 		case reply.Hold:
 			<-r.Context().Done()
+			return
+		case reply.Status != 0 && reply.Body != "":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(reply.Status)
+			_, _ = io.WriteString(w, reply.Body)
 			return
 		case reply.Status != 0:
 			fail(w, p, reply.Status, reply.Code, key)

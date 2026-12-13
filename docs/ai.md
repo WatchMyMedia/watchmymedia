@@ -24,6 +24,14 @@ An admin turns AI on in **Settings › Server › AI** with a key and a model:
 costs nothing. Every feature fills in a form the server reads, so a model has to be one that
 can; the page says which models can also read pictures, which Questions while watching uses.
 
+A provider's list is of the models a key may name, not of what its plan pays for. Google's free
+plan answers with only some of the models it lists: on 2026-12-12 it had Gemini 4 Hydrogen and
+the Flash models, and no Gemini 4 Carbon or Gemini 4 Neon. A model the key's plan has none of
+fails when it is first asked, with "Google won't answer with Gemini 4 Carbon on this key's
+plan": choose another model on the same page, or set up billing in
+[Google AI Studio](https://aistudio.google.com/). The same words show when a plan's quota for
+the day is used up; Google starts a new day at midnight Pacific time.
+
 Then choose the features to turn on, who may use the server's key, whether people may add
 their own, and the monthly limit. Away from home, turning AI on and saving or removing the
 server's key ask for the admin's password again, as other sensitive settings do
