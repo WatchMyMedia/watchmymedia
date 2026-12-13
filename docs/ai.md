@@ -95,7 +95,7 @@ titles outside their limits. Settings shows the same lines beside each switch.
 | Ask the library | Everyone with access | The question, and the library's genres and ratings | Titles, watch history |
 | Recap | Everyone with access | One show's description and cast, its episode summaries up to the person's place and the subtitles of the last episode they finished | Anything about the person, anything of a later episode |
 | Questions while watching | Everyone with access | One frame of the picture (to a model that reads pictures), the title and its description, the subtitles up to that moment, the cast with who plays them, earlier episodes' summaries and the question | Anything about the person |
-| Tonight | Each person who turns it on | About 150 titles with a line each, and the last 30 the person finished | The person's name, the rest of the library |
+| Tonight | Each person who turns it on | About 150 titles with a line each, the last 30 the person watched with how long ago, and which of the last picks they didn't start | The person's name, the rest of the library |
 
 What comes back is checked by the server before anyone sees it: a match, a pick or a title
 has to be one the server offered, and text is shown as plain text, marked as made by AI.
@@ -196,9 +196,19 @@ turns it on for themselves, from the offer on Home or in **Settings › You › 
 same way or from the row.
 
 It is made at most once a day, on a day the person opens Home, from a shortlist of up to 150
-titles they haven't seen or started, with the last 30 they finished. Titles outside their
+titles they haven't seen or started, with the last 30 they watched. Titles outside their
 limits are never sent or shown. When a day's picks can't be made, the row keeps the last ones
 and says why. Turning Tonight off deletes the row and its picks.
+
+- **The shortlist** is two thirds what is most like what the person finished in the last 90
+  days, and one third the best of every other kind in turn, their watchlist and what is new
+  in the library first. So a run of one kind still leaves something else to pick.
+- **Each title's line** has its year, genres, length or seasons, score and age rating, the
+  start of its description, and whether it is new or on their watchlist. A title they
+  watched also says how long ago, and for a show whether they are still in it.
+- **Yesterday's picks** that they didn't start are named, and at most three come back.
+- The model is asked for half the row to fit their taste and half to be a change, no more
+  than five of one genre, and a reason of about ten words tied to something particular.
 
 ## Questions while watching
 
