@@ -722,7 +722,8 @@ public final class RealPlaybackController: PlaybackController {
             subtitle: shownSubtitle(v.request),
             audio: audioStart(d, v.selectedAudio),
             details: details(v.request),
-            generatedSubtitles: v.generatedOn
+            generatedSubtitles: v.generatedOn,
+            chapters: chapterMarkers(d.chapters, durationMs: duration(v, d), clock: streamClock)
         ))
         refresh(0)
     }
