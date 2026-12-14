@@ -278,7 +278,11 @@ server, and on iPad in both a regular and a compact width.
   menu chips put the chevron in the text (`ChipMenuLabel`). A `Menu` also
   made room for its whole label and then laid the label out 20 pt narrower,
   so a short one lost its chevron to an ellipsis ("Sort: Title…"): the
-  label's text keeps its own size (`.fixedSize()`). The
+  label's text keeps its own size (`.fixedSize()`). On iPhone a `Menu`
+  that opens upward from a bottom row lists its items in reverse (the line
+  under the list came first, Off last), so give it `.menuOrder(.fixed)`, and
+  a `Text` line in a menu stops at three rows with an ellipsis, so a longer
+  note is one `Text` a sentence (Live TV's Subtitles, iOS 27.2 simulator). The
   library grid's focus section is the grid's own width: stretched under the
   letter index, Left from a letter level with the 100 pt gap between two
   rows found nothing. On iPad a `.presentationSizing(.fitted)`
