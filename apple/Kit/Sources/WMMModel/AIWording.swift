@@ -375,15 +375,17 @@ extension AIWords {
         }
     }
 
-    /// The row's name, for VoiceOver.
+    /// The questions' name: beside their sparkle while they are pulled out
+    /// (Apple TV), the sparkle's own on iPhone and iPad, where it heads its
+    /// menu, and the row's name for VoiceOver.
     public static let sceneRowLabel = "Ask about this moment"
-    /// The field's button on iPhone and iPad.
-    public static let typeQuestion = "Ask…"
+    /// The field for a question of one's own, for VoiceOver (iPhone and iPad).
     public static let typeQuestionLabel = "Type a question"
-    /// Apple TV's fourth choice, dictated.
-    public static let askSomethingElse = "Ask something else"
-    /// Apple TV's line under the questions.
-    public static let tvQuestionsHint = "Swipe up while watching to show these. Swipe down to hide them."
+    /// The question typed or dictated, after the others: one name on every
+    /// player, for the pill, the menu item and the field's placeholder. On
+    /// Apple TV it opens tvOS's keyboard screen, where the Siri Remote's
+    /// microphone dictates.
+    public static let askSomethingElse = "Ask something else…"
 
     /// While it waits: a model that reads no pictures isn't sent the frame.
     public static func asking(positionMs: Int, pictures: Bool) -> String {

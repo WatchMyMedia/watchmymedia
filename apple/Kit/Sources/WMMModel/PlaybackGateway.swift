@@ -167,6 +167,9 @@ public struct PlaybackDecision: Hashable, Sendable {
     /// The subtitle being burned in, if any.
     public var burnInSubtitleID: String?
     public var segments: [Segment]
+    /// The file's chapters, in order of start; none from servers before API
+    /// level 45, and none for a file with fewer than two.
+    public var chapters: [Chapter]
     /// Where the final credits start; 0 when unknown.
     public var creditsMs: Int
     /// Past this position the item counts as watched.
@@ -190,7 +193,7 @@ public struct PlaybackDecision: Hashable, Sendable {
     /// the player then fetches none of its own.
     public var mediaToken: MediaToken?
 
-    public init(mode: PlaybackMode, reasons: [String] = [], protocol: StreamProtocol, vod: Bool, url: URL, mimeType: String? = nil, playID: String, sessionID: String? = nil, durationMs: Int, startMs: Int = 0, resumeMs: Int = 0, audio: [AudioOption] = [], selectedAudio: Int? = nil, subtitles: [DecisionSubtitle] = [], selectedSubtitleID: String? = nil, burnInSubtitleID: String? = nil, segments: [Segment] = [], creditsMs: Int = 0, watchedAtMs: Int = 0, upNextMs: Int = 0, next: UpNext? = nil, video: StreamVideo? = nil, autoStep: StreamQuality? = nil, trickplay: Trickplay? = nil, growing: GrowingRecording? = nil, copiedVideoCodec: String? = nil, mediaToken: MediaToken? = nil) {
+    public init(mode: PlaybackMode, reasons: [String] = [], protocol: StreamProtocol, vod: Bool, url: URL, mimeType: String? = nil, playID: String, sessionID: String? = nil, durationMs: Int, startMs: Int = 0, resumeMs: Int = 0, audio: [AudioOption] = [], selectedAudio: Int? = nil, subtitles: [DecisionSubtitle] = [], selectedSubtitleID: String? = nil, burnInSubtitleID: String? = nil, segments: [Segment] = [], chapters: [Chapter] = [], creditsMs: Int = 0, watchedAtMs: Int = 0, upNextMs: Int = 0, next: UpNext? = nil, video: StreamVideo? = nil, autoStep: StreamQuality? = nil, trickplay: Trickplay? = nil, growing: GrowingRecording? = nil, copiedVideoCodec: String? = nil, mediaToken: MediaToken? = nil) {
         self.growing = growing
         self.mode = mode
         self.reasons = reasons
@@ -209,6 +212,7 @@ public struct PlaybackDecision: Hashable, Sendable {
         self.selectedSubtitleID = selectedSubtitleID
         self.burnInSubtitleID = burnInSubtitleID
         self.segments = segments
+        self.chapters = chapters
         self.creditsMs = creditsMs
         self.watchedAtMs = watchedAtMs
         self.upNextMs = upNextMs

@@ -247,6 +247,13 @@ them and Enter asks. On a phone, press the sparkle, slide to a question and let 
 one touch, or tap it and then tap the question. Recordings and trailer files have no
 questions, and the sparkle isn't there for them.
 
+On iPhone and iPad the questions fold into the same gold sparkle, under Close. The tap that
+brings up the player's controls also brings the questions out beside it, so one more tap
+asks, as before. They fold away after 3 seconds untouched, or as soon as you touch another
+control. When they are folded, press the sparkle, slide to a question and let go, or tap it
+and then the question. On iPad, resting the pointer on the sparkle brings them out. With
+VoiceOver on they stay out. Ask something else… opens a field for a question of your own.
+
 In the Android app on a phone or tablet the sparkle sits under Back. The tap that shows the
 controls pulls the questions out beside it, with Ask something else… for a question of your
 own. They fold back after three seconds untouched, at a touch on another control, or when the

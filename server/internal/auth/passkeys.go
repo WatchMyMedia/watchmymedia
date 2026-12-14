@@ -81,6 +81,10 @@ const (
 	ceremonySignIn ceremonyKind = iota + 1
 	ceremonyAdd
 	ceremonyConfirm
+	// A restore key's enrolment and sign-in (restorekeys.go) wait in the
+	// same pools: their challenge is in restore, and their site is none.
+	ceremonyRestoreEnrol
+	ceremonyRestoreSignIn
 )
 
 // ceremony is a set of options waiting for the browser's reply. Each works
@@ -92,6 +96,7 @@ type ceremony struct {
 	userID   int64
 	signInID string
 	data     passkey.Ceremony
+	restore  []byte
 	expires  time.Time
 	seq      uint64 // order of putting, as the clock can't tell on Windows
 }

@@ -185,6 +185,12 @@ final class FakeMediaPlayer: MediaPlayer {
     var transfer: MediaTransfer?
     var autoFrame = true
     var released = false
+    /// What a load offers of the subtitles the device writes from the speech.
+    var offersGenerated = GeneratedSubtitleOffer.none
+    private(set) var generatedSubtitles = GeneratedSubtitleOffer.none
+    /// Whether they are shown, as ``showGeneratedSubtitles(_:)`` and the loads asked.
+    private(set) var showsGenerated = false
+    private(set) var generatedCue: SubtitleCue?
     private(set) var externalPlaybackActive = false
     private(set) var phase = PlayerPhase.idle
     private(set) var playWhenReady = false
@@ -221,6 +227,9 @@ final class FakeMediaPlayer: MediaPlayer {
 
     func load(_ source: PlayerSource) {
         loads.append(source)
+        generatedSubtitles = offersGenerated
+        showsGenerated = source.generatedSubtitles
+        generatedCue = nil
         change {
             anchorPos = source.startPositionMs
             playWhenReady = source.playWhenReady
@@ -293,6 +302,24 @@ final class FakeMediaPlayer: MediaPlayer {
 
     /// The 10 Hz time callback.
     func tick() { listener?.time() }
+
+    func showGeneratedSubtitles(_ on: Bool) {
+        showsGenerated = on
+        if !on { generatedCue = nil }
+    }
+
+    /// The system's answer about the generated subtitles changes for the item playing.
+    func offer(_ offer: GeneratedSubtitleOffer) {
+        generatedSubtitles = offer
+        listener?.changed()
+    }
+
+    /// The system writes `text` at the player's position, as the legible output hands it over.
+    func write(_ text: String?) {
+        guard showsGenerated else { return }
+        generatedCue = text.map { SubtitleCue(startMs: positionMs, endMs: positionMs, text: $0) }
+        listener?.time()
+    }
 }
 
 @MainActor
@@ -481,6 +508,7 @@ func decision(
     durationMs: Int = 50 * minute,
     resumeMs: Int = 0,
     segments: [Segment] = [],
+    chapters: [Chapter] = [],
     creditsMs: Int = 0,
     watchedAtMs: Int = 46 * minute,
     upNextMs: Int = 0,
@@ -512,6 +540,7 @@ func decision(
         subtitles: subtitles,
         burnInSubtitleID: burnInSubtitleID,
         segments: segments,
+        chapters: chapters,
         creditsMs: creditsMs,
         watchedAtMs: watchedAtMs,
         upNextMs: upNextMs,

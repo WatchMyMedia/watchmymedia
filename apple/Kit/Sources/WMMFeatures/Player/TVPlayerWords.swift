@@ -142,13 +142,16 @@ public func tvSubtitleRow(_ option: SubtitleOption, selected: Bool) -> TVSubtitl
         forced ? "Only for speech in another language" : nil,
         extras.isEmpty ? nil : extras.joined(separator: " · "),
         option.source == .online ? "Found online" : nil,
+        option.source == .generated ? GeneratedSubtitles.detail : nil,
         option.burnInOnly ? "Restarts the video to turn on" : nil,
     ].compactMap { $0 }.joined(separator: " · ")
     return TVSubtitleRow(kind: .track(option.id), label: OptionLabel(name, detail: detail), selected: selected)
 }
 
-/// The Subtitles list: Off, the file's own and any found online before,
-/// then Find more subtitles where the server can look online.
+/// The Subtitles list: Off, the subtitles this Apple TV writes from the
+/// speech where offered (the player lists them first), the file's own and
+/// any found online before, then Find more subtitles where the server can
+/// look online.
 public func tvSubtitleRows(_ state: PlayerState) -> [TVSubtitleRow] {
     var rows = [TVSubtitleRow(kind: .track(nil), label: OptionLabel("Off"), selected: state.selectedSubtitle == nil)]
     rows += state.subtitles.map { tvSubtitleRow($0, selected: $0.id == state.selectedSubtitle) }

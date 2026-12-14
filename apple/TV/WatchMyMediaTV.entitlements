@@ -2,9 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- The Apple TV app: the App Group it shares with its Top Shelf extension
      (apple/TopShelf), where it writes the shelf's snapshot and pictures
-     (Kit/Sources/WMMTopShelf). The sign-in stays in the app's own Keychain. -->
+     (Kit/Sources/WMMTopShelf), and User Management, so the app runs as the
+     profile using the Apple TV, with that profile's UserDefaults and
+     Keychain, and the user-independent Keychain every profile shares, where
+     the box's sign-ins and device ID are kept (Kit's ProfileStorage). The
+     capability is the App ID's, turned on in the developer account. -->
 <plist version="1.0">
 <dict>
+	<key>com.apple.developer.user-management</key>
+	<array>
+		<string>runs-as-current-user-with-user-independent-keychain</string>
+	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.media.watchmy.client</string>

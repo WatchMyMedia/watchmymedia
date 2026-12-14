@@ -52,6 +52,8 @@ public final class DataServices {
     public let watchlists: any WatchlistsRepository
     /// The AI features (API level 44).
     public let ai: any AIRepository
+    /// The accounts kept for an Apple TV's profiles; nil without profiles (iPhone and iPad).
+    public let profiles: (any ProfilesRepository)?
 
     let store: LocalStore
     let serverRepository: RealServerRepository
@@ -116,6 +118,7 @@ public final class DataServices {
         follows = RealFollowsRepository(store: store, events: events)
         watchlists = RealWatchlistsRepository(store: store, events: events)
         ai = RealAIRepository(store: store, events: events)
+        profiles = store.profiles.map { [authRepository] in RealProfilesRepository(store: store, keeping: $0, auth: authRepository, now: tuning.now) }
         images = CachedImageLoader(
             session: imageSession ?? session,
             signIn: { [weak store] url in store?.signedIn(for: url) }
@@ -177,7 +180,11 @@ public final class DataServices {
 
     /// The device's storage, the system's sessions and Bonjour.
     public static func live() -> DataServices {
+        #if os(tvOS)
+        let storage = ProfileStorage.live()
+        #else
         let storage = DeviceStorage()
+        #endif
         let cache = apiCache()
         let session = URLSession(configuration: apiConfiguration(cache: cache, timeLimit: ModelCalls.usualLimit))
         // The calls that wait on a model get longer: see ModelCalls.
@@ -290,7 +297,9 @@ public final class DataServices {
 
     /// The services for the screens, with `playback` from WMMPlayback and `downloads` from WMMDownloads.
     public func makeAppServices(playback: any PlaybackControllerFactory, livePlayback: (any LivePlaybackControllerFactory)? = nil, downloads: any DownloadRepository = UnavailableDownloads()) -> AppServices {
-        AppServices(servers: servers, auth: auth, library: library, requests: requests, preferences: preferences, playback: playback, images: images, client: client, liveTV: liveTV, livePlayback: livePlayback, downloads: downloads, casting: casting, rows: rows, follows: follows, watchlists: watchlists, ai: ai)
+        let services = AppServices(servers: servers, auth: auth, library: library, requests: requests, preferences: preferences, playback: playback, images: images, client: client, liveTV: liveTV, livePlayback: livePlayback, downloads: downloads, casting: casting, rows: rows, follows: follows, watchlists: watchlists, ai: ai)
+        services.profiles = profiles
+        return services
     }
 
     /// What the person may watch, as their apps hold it: their account (its

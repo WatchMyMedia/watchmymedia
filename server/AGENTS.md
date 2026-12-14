@@ -52,6 +52,7 @@ Under `internal/`:
 | `activity` | Plays now, history and statistics, with hand-written SQL tuned by `make bench` |
 | `auth`, `challenge`, `turnstile`, `recaptcha`, `netguard` | Accounts, device sessions and pairing; sign-in protection, the bot check before a password is tried: `challenge` holds the `Provider` interface, the shared errors, the siteverify client both providers embed (`Verifier`: what is sent, how a reply decides a token, no redirects), and `Gate`, the one place that knows which check is on (at most one: saving one's keys clears the other's in one write), with Google's monthly count (`Meter`); `turnstile` (Cloudflare) and `recaptcha` (Google's v2 checkbox, whose "Over free quota" reply is refused though it says the token passed) configure it with their endpoint, words and codes; the real client address behind trusted proxies (`netguard.ClientIP`), and where admin and setup work; and whether an address the server connects out to is on the internet (`netguard.Public`, `DialPublic`), which artwork links and Web Push use |
 | `passkey`, `internal/passkey/passkeytest` | Passkeys: the only package that imports go-webauthn (the site a ceremony belongs to, read from the browser's Origin; the options; the checks on a reply), and a software authenticator for tests. The ceremonies, the "has passkeys" answer per site and the passkey routes are in `auth` (`passkeys.go`) and `api` (`passkeys.go`) |
+| `restorekey`, `internal/restorekey/restorekeytest` | Restore keys, the Android app's key that signs it in again on a new phone: the checks on a key's reply with the standard library alone (`Assertion.Verify`: the challenge, the label, the app's origin, the signature), since go-webauthn refuses a label that is not a domain name and the server's ID is the label; and a key for tests that answers as Android's does. The ceremonies, the keys' records and lifetime are in `auth` (`restorekeys.go`), the routes in `api` (`restore_keys.go`) |
 | `segments`, `subtitles`, `opensubtitles` | Intro and credits detection; subtitles from files and OpenSubtitles |
 | `sidecars` | The subtitle files beside each video, folder by folder, as the scanner and the folder watcher last saw them; a play start reads them here (`playback.SidecarsFor`) instead of listing the folder |
 | `trickplay` | Seek thumbnails: the background job that makes the JPEG sheets under `<data_dir>/trickplay`, their versions and the sweep, and the I-frame track VOD master playlists offer Apple TV, made from the sheets on first request |
@@ -199,6 +200,20 @@ the server logs through, for a play's lines).
   switch whichever was used (`TestTonightSwitch`).
 - The model gets no tools, and nothing a play waits on calls the Gateway:
   a call can take two minutes (`core.Options.Timeout`).
+
+**Restore keys.** A restore key signs a person in with no password and no
+sign-in protection, so it lives no longer than the device sign-ins that held
+it: `restore_key_sessions` links a key to the one that enrolled it and to
+each it signed in, and deleting any of those links deletes the key (a
+trigger in `00065_restore_keys.sql`), so signing out, revoking, a password
+reset, expiry and a deleted account all end it; a sign-in only looks up a
+key with a live sign-in behind it (`GetLiveRestoreKey`). It is no passkey:
+keep it out of passkey lists, counts and ceremonies, and out of backups
+(`internal/backup`). The label it signs for is the server's ID
+(`settings.ServerID`), recorded at enrolment with the app's origin; a
+sign-in must match both. Its two routes that need no sign-in are in
+`exemptPath` and skip the bot check; they count failures per address
+(`Service.failed`) and per key (`keyLimit`).
 
 **Cross-origin requests.** `sameOrigin` (`internal/api/api.go`) refuses
 writes a browser makes for another site, which the session cookie would
@@ -634,10 +649,16 @@ profile's name (`ios`, `tvos`; `appleProfile`), a Live TV start by the user
 agent the apps send on every API call (`withAppleApp`), since a live
 profile has no name and a cast runs on its sender's sign-in. Only a
 master changes, never the segments, so these fields stay out of the
-rendition contract. A live output that is converted has had its CEA-608
-captions taken out and says `NONE`; one that is copied may carry them and
-says nothing; an adaptive one's playlist is a master already and is left
-alone. On macOS 27.2 the player offers the transcribed option for these
+rendition contract. A Live TV master names the language the broadcast gives
+the sound (`playback.AudioLanguage`, `und` when it gives none) and, when the
+channel's inspection found captions that reach the player, a
+`CLOSED-CAPTIONS` rendition with `INSTREAM-ID="CC1"`; `NONE` when it found
+none or the encoder drops them, and nothing when it couldn't tell. An
+adaptive family serves the Apple apps a master of its own beside the one
+other players read (`liveFamily.masterText`). On macOS 27.2 the player
+offers a channel's CC1 as "Spanish CC" from such a master and shows its
+lines; from a master that says nothing it offers "CC" with no language
+beside the transcribed option. On macOS 27.2 the player offers the transcribed option for these
 masters and for French audio offers none; for an event master it gave
 one cue at the start and no more while the picture went on (8 in 30 s
 from the VOD master of the same file, 2026-12-14). It isn't the
@@ -647,6 +668,32 @@ prepares more whenever the player fetches near the end of what is made, and
 Nor is it the discontinuity that begins the playlist (ffmpeg's appending
 runs write one) alone: a VOD playlist with one added kept transcribing.
 Check it on a device, with the app reporting its position.
+
+**Live TV captions.** ATSC 1.0 channels carry their CEA-608/708 captions
+as A/53 user data in the picture, which a copied picture keeps and a
+converted one keeps only through some encoders: libx264 and NVENC write
+them back as SEI (`a53cc`, on by default), AMF has no A/53 and drops them
+without a word, and on macOS 27.2 VideoToolbox's own SEI at each keyframe
+makes ffmpeg fail the whole encode ("Error copying packet data") once
+captions are passed in. So `liveKeepsCaptions` removes them before any other
+encoder (`dropCaptions`) and the master says `NONE`. bwdif and yadif re-time
+the captions to the rate they say they put out, which for a progressive
+29.97 source run at the broadcast's field rate (59.94) put each line about
+4 s late and lost some, so a progressive channel with captions is
+deinterlaced frame for frame (`frameDeinterlace`, which
+`LivePlan.frameDeinterlace` asks for). An interlaced 29.97 source at 59.94
+keeps them in step; a 25 or 50 Hz source isn't in the filters' table and is passed
+through, which hasn't been checked. ffprobe says `closed_captions` only
+after decoding frames (`-analyze_frames`, FFmpeg 8.0 and later), and an
+older ffprobe refuses the option: `InspectSample` asks again without it and
+leaves the captions unknown. `hdhrtest.CaptionedBroadcast` writes an
+MPEG-2 broadcast with captions and a language for tests, and
+`hdhrtest.ReadCaptions` reads back what a player would show
+(`TestLiveBroadcastCaptions`). FFmpeg's decoder there ignores "erase
+non-displayed memory" outside real-time mode, so the broadcast also erases
+what is shown before each caption; without that, a fragment read from the
+middle of a caption (where a live window starts) came back on another row
+two captions later.
 
 **Where VOD runs meet.** A seekable session's ffmpeg run pauses once it is
 far enough ahead of the player and a new run goes on from there, about
@@ -743,6 +790,13 @@ On Windows, mutable event and VOD run playlists are renamed to private snapshots
 before opening; share-delete alone does not allow FFmpeg to replace an open
 destination. Event sessions retain the last immutable bytes for repeated HTTP
 reads. Immutable init/media pieces continue to use `OpenShared`.
+An event run that goes on from the last one appends to the playlist at its
+name, which its ffmpeg reads back as it starts; one that finds none starts
+again from `seg00000`, over the first segments, and the session took the
+short playlist for the file's end. So until that run's ffmpeg has written its
+own playlist, reads serve the session's copy and leave the file in place
+(`eventState.appendUnread`); a busy Windows runner, where ffmpeg was slow to
+start, ended a play there (2026-12-14).
 After a successful FFmpeg exit, publish any complete leftover `.tmp` playlist
 before closing the writer's done channel, excluding snapshot readers during
 that final rename. FFmpeg can exit zero after its final Windows rename fails;

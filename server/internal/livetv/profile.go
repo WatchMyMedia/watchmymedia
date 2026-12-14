@@ -38,6 +38,13 @@ type SourceInfo struct {
 	HDRType       string
 	Generation    int64
 	SquarePixels  bool
+	// AudioLanguage is the first sound's ISO 639 code as the broadcast's
+	// PMT names it, "" when it names none.
+	AudioLanguage string
+	// Captions says the video carries A/53 caption data (CEA-608 and 708
+	// in its pictures' user data), when CaptionsKnown: an ffprobe too old to
+	// read the frames leaves it unknown.
+	Captions, CaptionsKnown bool
 }
 
 type LivePlan struct {
@@ -46,6 +53,9 @@ type LivePlan struct {
 	SegmentFormat string // mpegts or fmp4
 	sourceAudio   string
 	hdrType       string
+	// frameDeinterlace deinterlaces frame for frame rather than field for
+	// field, for a progressive source with captions (hlsVideoArgs).
+	frameDeinterlace bool
 	// copyAudio is video mode's choice to write the broadcast's audio as it
 	// is, as original and remux always do and audio mode never does.
 	copyAudio bool
@@ -139,6 +149,7 @@ func chooseLivePlan(profile *LiveProfile, source SourceInfo, quality string) Liv
 	// reasons below keeps the broadcast's audio when the device takes it, so
 	// an ATSC 1.0 channel's MPEG-2 doesn't cost an app its AC-3 5.1.
 	fallback.sourceAudio = source.AudioCodec
+	fallback.frameDeinterlace = source.Captions && !source.Interlaced
 	fallback.copyAudio = liveAudioFits(profile, source, fallback.SegmentFormat)
 	if !fallback.copyAudio {
 		fallback.audioChannels = liveAudioChannels(profile, source)

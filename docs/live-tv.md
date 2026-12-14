@@ -90,6 +90,15 @@ change shows the new channel's banner with Tuning over the old picture; from
 API level 42 the old channel keeps playing there until the new one starts, and
 if the new one fails, Back to the old channel is the first choice.
 
+The iPhone and iPad player has a Subtitles button beside Guide. Its list holds
+Off, Captions from the broadcast where the server lists the channel's captions,
+and on iOS 27 English (Generated), which the device writes from the speech,
+where the channel speaks English or doesn't say. Subtitles start on when
+Starting subtitles is On (Settings › Playback) or the device's Closed Captions +
+SDH is, and stay on across changes of channel until you leave Live TV: each
+channel shows the best it has, captions first, and the banner after a change
+says when that is another kind or nothing. They are drawn at your Subtitle size.
+
 API-level-24 clients may send a live HLS profile at session start. The server
 inspects bounded bytes from that same tuner source and copies compatible
 MPEG-TS video and audio, remuxes into fMP4, or converts only audio when that is
@@ -121,8 +130,12 @@ receiver also requires its transfer
 measurement capability before it opts in.
 
 Live TV appears separately in **Activity → Now playing**. It does not create
-watch history or resume progress. Broadcast captions and alternate audio
-selection remain deferred. Casting Live TV is available on supported senders.
+watch history or resume progress. The iPhone, iPad and Apple TV apps are
+told a channel's sound language and whether it carries closed captions
+([playback.md](playback.md)), and the iPhone and iPad player's Subtitles button
+offers them. Broadcast captions on the web, Android and Apple TV, and alternate
+audio selection, remain deferred. Casting Live TV is available on supported
+senders.
 The HDHR4-2US on firmware `20170815` has been checked with representative
 MPEG-2/AC-3 and H.264/AC-3 broadcasts, Chrome, and macOS VideoToolbox, including
 1080p output, quality/channel changes, pause/Go live and tuner release. This

@@ -1,12 +1,15 @@
 import AVFoundation
 import Foundation
+import WMMModel
 #if os(tvOS)
 import AVKit
 #endif
 
 /// ``MediaPlayer`` on AVPlayer, the one the app plays with. AirPlay is on
 /// (`allowsExternalPlayback`), and the item's subtitle renditions stay off,
-/// since the app draws its own cues. An event playlist, which AVPlayer would
+/// since the app draws its own cues. The one it selects is the system's
+/// generated option (iOS and tvOS 27), read through a legible output that
+/// keeps the system from drawing it, so its cues are drawn as the app's. An event playlist, which AVPlayer would
 /// start at its live edge, and a resumed play start with a seek to their
 /// position before playing. A pause the system makes (a call, a lost route,
 /// the app in the background) shows as ``playWhenReady`` turning false.
@@ -46,6 +49,16 @@ public final class AVMediaPlayer: MediaPlayer {
     private var loadedAtPositionMs = 0
     /// What the system shows about the item, kept so a new name or picture replaces only its part.
     private var named: (title: String, subtitle: String?, details: ItemDetails) = ("", nil, ItemDetails())
+    public private(set) var generatedSubtitles = GeneratedSubtitleOffer.none
+    public private(set) var generatedCue: SubtitleCue?
+    /// The generated subtitles are wanted for this item: shown once offered.
+    private var showsGenerated = false
+    private var legibleGroup: AVMediaSelectionGroup?
+    /// The item's selection groups have loaded (``legibleGroup`` is nil when it has none).
+    private var tracksKnown = false
+    private var generatedOption: AVMediaSelectionOption?
+    private var legibleOutput: AVPlayerItemLegibleOutput?
+    private let legibleReader = LegibleReader()
 
     /// - Parameter userAgent: the app's, for the media requests; nil leaves AVFoundation's.
     public init(userAgent: String? = nil) {
@@ -121,7 +134,10 @@ public final class AVMediaPlayer: MediaPlayer {
     public func load(_ source: PlayerSource) {
         clearItem()
         named = (source.title, source.subtitle, source.details)
-        let item = core.makeItem(url: source.url, mimeType: source.mimeType, metadata: PlayerMetadata.items(title: source.title, subtitle: source.subtitle, details: source.details))
+        generatedSubtitles = .unknown
+        showsGenerated = source.generatedSubtitles
+        let item = core.makeItem(url: source.url, mimeType: source.mimeType, metadata: PlayerMetadata.items(title: source.title, subtitle: source.subtitle, details: source.details),
+                                 chapters: source.chapters)
         let asset = item.asset
         loadedAtPositionMs = source.startPositionMs
         hls = source.hls
@@ -129,6 +145,10 @@ public final class AVMediaPlayer: MediaPlayer {
         playWhenReady = source.playWhenReady
         pendingStartMs = source.startPositionMs > 0 || source.live ? source.startPositionMs : nil
         awaitingAudio = source.audio != nil
+        legibleReader.heard = { [weak self] strings, time in
+            guard let self, self.loads == load else { return }
+            self.heard(strings, at: time)
+        }
         itemObservations.append(item.observe(\.status) { [weak self] _, _ in
             onMain { if self?.loads == load { self?.statusChanged() } }
         })
@@ -160,8 +180,11 @@ public final class AVMediaPlayer: MediaPlayer {
             guard let self, loads == load, let item = self.item else { return }
             // The playlist's subtitle renditions stay off: the app draws the selected track itself.
             if let legible { item.select(nil, in: legible) }
+            legibleGroup = legible
+            tracksKnown = true
             audioGroup = audible
             if let start = source.audio { startAudio(start, in: audible, of: item) }
+            findGenerated()
         }
         listener?.changed()
     }
@@ -192,7 +215,77 @@ public final class AVMediaPlayer: MediaPlayer {
     public func selectAudio(ordinal: Int, of count: Int) -> Bool {
         guard let item, let group = audioGroup, group.options.count == count, group.options.indices.contains(ordinal) else { return false }
         item.select(group.options[ordinal], in: group)
+        // What the system can write subtitles from may have changed with it.
+        findGenerated()
         return true
+    }
+
+    public func showGeneratedSubtitles(_ on: Bool) {
+        showsGenerated = on
+        applyGenerated()
+    }
+
+    /// Looks for the system's generated option among those the item can
+    /// select now (iOS and tvOS 27 ask for its audio to be playing first),
+    /// says when the answer changes and selects it if wanted. Asked once the
+    /// item has its tracks, again when it is ready and after an audio change.
+    private func findGenerated() {
+        guard let item, tracksKnown else { return }
+        let option = legibleGroup.flatMap { Self.generatedOption(in: $0, of: item) }
+        generatedOption = option
+        let offer = option.map { GeneratedSubtitleOffer.offered(language: $0.extendedLanguageTag ?? $0.locale?.identifier) } ?? .none
+        applyGenerated()
+        if offer != generatedSubtitles {
+            generatedSubtitles = offer
+            listener?.changed()
+        }
+    }
+
+    /// Selects the generated option, with an output that hands its cues to
+    /// the app and keeps the system from drawing them, or neither.
+    private func applyGenerated() {
+        guard let item, let group = legibleGroup else { return }
+        if showsGenerated, let option = generatedOption {
+            if legibleOutput == nil {
+                let output = AVPlayerItemLegibleOutput(mediaSubtypesForNativeRepresentation: [])
+                output.suppressesPlayerRendering = true
+                output.setDelegate(legibleReader, queue: .main)
+                item.add(output)
+                legibleOutput = output
+            }
+            if item.currentMediaSelection.selectedMediaOption(in: group) != option { item.select(option, in: group) }
+        } else {
+            if item.currentMediaSelection.selectedMediaOption(in: group) != nil { item.select(nil, in: group) }
+            if let output = legibleOutput {
+                item.remove(output)
+                legibleOutput = nil
+            }
+            showCue(nil)
+        }
+    }
+
+    private func heard(_ strings: [String], at time: CMTime) {
+        guard showsGenerated, legibleOutput != nil else { return }
+        let lines = GeneratedSubtitles.lines(strings)
+        let ms = time.isNumeric ? Int((time.seconds * 1000).rounded()) : positionMs
+        showCue(lines.isEmpty ? nil : SubtitleCue(startMs: ms, endMs: ms, text: lines.joined(separator: "\n")))
+    }
+
+    private func showCue(_ cue: SubtitleCue?) {
+        guard cue != generatedCue else { return }
+        generatedCue = cue
+        listener?.time()
+    }
+
+    /// The legible option the system writes from the speech: its media
+    /// characteristic `public.machine-generated` (`.machineGenerated` from
+    /// iOS and tvOS 26), among the options the item can select now.
+    static func generatedOption(in group: AVMediaSelectionGroup, of item: AVPlayerItem) -> AVMediaSelectionOption? {
+        var options = group.options
+        #if compiler(>=6.4)
+        if #available(iOS 27, tvOS 27, macOS 27, *) { options = item.selectableMediaSelectionOptions(in: group) }
+        #endif
+        return options.first { $0.hasMediaCharacteristic(AVMediaCharacteristic(rawValue: "public.machine-generated")) }
     }
 
     public func retitle(_ title: String, subtitle: String?) {
@@ -231,6 +324,14 @@ public final class AVMediaPlayer: MediaPlayer {
         itemNotifications = []
         core.clear()
         audioGroup = nil
+        legibleGroup = nil
+        tracksKnown = false
+        generatedOption = nil
+        legibleOutput = nil
+        generatedCue = nil
+        // Known again once the next item has loaded its tracks.
+        generatedSubtitles = .unknown
+        legibleReader.heard = nil
         pendingStartMs = nil
         awaitingAudio = false
         ended = false
@@ -245,6 +346,7 @@ public final class AVMediaPlayer: MediaPlayer {
         switch item.status {
         case .readyToPlay:
             startAtPending()
+            findGenerated()
             listener?.changed()
         case .failed:
             fail(item.error as NSError?)
@@ -344,4 +446,16 @@ public final class AVMediaPlayer: MediaPlayer {
     }
 
     nonisolated static func time(_ ms: Int) -> CMTime { CMTime(value: CMTimeValue(ms), timescale: 1000) }
+}
+
+/// Hands the generated subtitles' cues to the player, on the main queue
+/// the output was given. Live TV's player reads its captions with it too.
+final class LegibleReader: NSObject, AVPlayerItemLegibleOutputPushDelegate {
+    nonisolated(unsafe) var heard: (@MainActor ([String], CMTime) -> Void)?
+
+    func legibleOutput(_ output: AVPlayerItemLegibleOutput, didOutputAttributedStrings strings: [NSAttributedString],
+                       nativeSampleBuffers nativeSamples: [Any], forItemTime itemTime: CMTime) {
+        let texts = strings.map(\.string)
+        MainActor.assumeIsolated { heard?(texts, itemTime) }
+    }
 }

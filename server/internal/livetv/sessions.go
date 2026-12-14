@@ -113,6 +113,7 @@ type session struct {
 	profile                           *LiveProfile
 	effects                           playback.AudioEffects // the viewer's sound settings
 	sourceInfo                        SourceInfo
+	captions                          outputCaptions
 	parentID                          string
 	auto                              *liveAuto
 	outputAt                          atomic.Int64
@@ -604,16 +605,48 @@ func (m *Sessions) Activity(owner Owner, admin bool) []SessionView {
 // session may read it.
 const MasterName = "master.m3u8"
 
-// liveMaster is the master for an output. A broadcast names no language the
-// server reads, so the audio is undetermined. Converted video has had its
-// CEA-608 captions taken out (hlsVideoArgs), so it says there are none;
-// copied video may carry the broadcast's, which the player then finds.
-func liveMaster(v SessionView) []byte {
+// liveMaster is the master for an output: its audio in the language the
+// broadcast names (undetermined where it names none), and the captions its
+// video carries.
+func liveMaster(v SessionView, source SourceInfo, captions outputCaptions) []byte {
 	bw := v.RenditionBitrate
 	if bw <= 0 {
 		bw = liveMasterBandwidth
 	}
-	return playback.OneVariant{Media: "live.m3u8", Bandwidth: bw, Audio: true, NoClosedCaptions: v.Mode == "video"}.Playlist()
+	language := playback.AudioLanguage(source.AudioLanguage)
+	return playback.OneVariant{Media: "live.m3u8", Bandwidth: bw, Audio: true, AudioLanguage: language,
+		CC1: captions == captionsCC1, CaptionsLanguage: language, NoClosedCaptions: captions == captionsNone}.Playlist()
+}
+
+// outputCaptions is what an output's video carries of the broadcast's
+// captions, which the Apple apps' master declares.
+type outputCaptions uint8
+
+const (
+	// captionsUnknown is a source whose inspection couldn't tell: the master
+	// says nothing, and the player looks in the video.
+	captionsUnknown outputCaptions = iota
+	captionsNone
+	// captionsCC1 is CEA-608 captions on CC1, the channel a station's main
+	// captions are on, taken to be in the sound's language. ATSC can name
+	// each caption service's language, in a descriptor ffprobe doesn't read.
+	captionsCC1
+)
+
+// captionsOut is what video from the source carries: the source's captions
+// when the video is copied, or converted by an encoder that keeps them.
+// CEA-708 rides beside CEA-608 in the same data; Apple's players read only
+// the 608.
+func captionsOut(source SourceInfo, converted bool, encoder string) outputCaptions {
+	switch {
+	case converted && !liveKeepsCaptions(encoder):
+		return captionsNone
+	case !source.CaptionsKnown:
+		return captionsUnknown
+	case source.Captions:
+		return captionsCC1
+	}
+	return captionsNone
 }
 
 // liveMasterBandwidth stands in for an output whose rate is not known: a
@@ -667,12 +700,17 @@ func (m *Sessions) Media(ctx context.Context, owner Owner, id, name string) (io.
 		return playlistReader{bytes.NewReader(output.playlist)}, nil
 	}
 	if name == MasterName {
-		// An adaptive output's live.m3u8 is a master already.
+		// An adaptive output's live.m3u8 is a master already; the Apple
+		// apps get it with what it declares added.
 		if output.family != nil {
-			return nil, ErrOwner
+			if output.family.apple == nil {
+				return nil, ErrOwner
+			}
+			s.view.LastSeenAt = time.Now()
+			return playlistReader{bytes.NewReader(output.family.apple)}, nil
 		}
 		s.view.LastSeenAt = time.Now()
-		return playlistReader{bytes.NewReader(liveMaster(output.view))}, nil
+		return playlistReader{bytes.NewReader(liveMaster(output.view, output.sourceInfo, output.captions))}, nil
 	}
 	dir := filepath.Join(m.opts.Dir, output.view.ID)
 	f, err := playback.OpenShared(filepath.Join(dir, name))
@@ -1025,6 +1063,16 @@ func (m *Sessions) run(s *session) {
 			step.MaxBitrate = min(step.MaxBitrate, s.profile.MaxBitrate)
 		}
 	}
+	used := encoder
+	if family != nil {
+		used = "libx264" // family.args
+	}
+	m.mu.Lock()
+	s.captions = captionsOut(inspected, plan.Mode == "video" || family != nil, used)
+	m.mu.Unlock()
+	if family != nil {
+		family.language, family.captions = playback.AudioLanguage(inspected.AudioLanguage), s.captions
+	}
 	deviceIndex := caps.Device
 	if encoder != caps.Encoder {
 		deviceIndex = nil
@@ -1125,6 +1173,7 @@ func (m *Sessions) run(s *session) {
 				s.playlist = b
 				if family != nil {
 					family.playlists = family.next
+					family.apple = family.appleNext
 				}
 				ready := s.view.State == "starting" && (family != nil || liveStartupReady(b))
 				if ready {

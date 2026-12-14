@@ -140,6 +140,60 @@ func TestEventPlaylistPrunesOnlyServedHistory(t *testing.T) {
 	}
 }
 
+// A run that goes on from the last one reads its playlist back as its
+// ffmpeg starts. Until that ffmpeg writes its own, reads are served the
+// session's copy and leave the file at its name: on Windows a read claims
+// the playlist by renaming it away, and one that did so first made the run
+// number its segments from seg00000 again, over the first ones, and end
+// the play there (TestEventPlayGoesOnForAPlayerThatOnlyFetches in
+// internal/api, on a busy Windows runner).
+func TestEventAppendSourceStaysForTheStartingRun(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s := &Session{Dir: dir}
+	e := &eventState{s: s}
+	s.event = e
+	path := filepath.Join(dir, PlaylistName)
+	source := "#EXTM3U\n#EXTINF:10,\nseg00000.m4s\n#EXTINF:10,\nseg00001.m4s\n"
+	s.playlist = []byte(source)
+	if err := e.ensureAppendSource(); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		b, err := s.ReadPlaylist()
+		if err != nil || string(b) != source {
+			t.Fatalf("read while the run starts: %q, %v", b, err)
+		}
+		if on, err := os.ReadFile(path); err != nil || string(on) != source {
+			t.Fatalf("a read moved the append source: %q, %v", on, err)
+		}
+	}
+	// The run's ffmpeg publishes its first segment as ffmpeg does, by
+	// renaming its temporary playlist over the source.
+	next := source + "#EXT-X-DISCONTINUITY\n#EXTINF:10,\nseg00002.m4s\n"
+	if err := os.WriteFile(path+".tmp", []byte(next), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".tmp", path); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := s.ReadPlaylist(); err != nil || string(b) != next {
+		t.Fatalf("read after the run's first segment: %q, %v", b, err)
+	}
+	if e.appendSource != nil {
+		t.Fatal("still holding the playlist for a run that has written its own")
+	}
+	// A run that ends before writing any lets reads go back to the file.
+	e.appendSource = nil
+	if err := e.ensureAppendSource(); err != nil {
+		t.Fatal(err)
+	}
+	e.appendDone()
+	if b, err := s.ReadPlaylist(); err != nil || string(b) != next {
+		t.Fatalf("read after the run ended: %q, %v", b, err)
+	}
+}
+
 func TestEventAppendSourceSurvivesPlaylistClaim(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

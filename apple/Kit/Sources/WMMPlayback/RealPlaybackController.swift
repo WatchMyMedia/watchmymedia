@@ -347,6 +347,12 @@ public final class RealPlaybackController: PlaybackController {
         /// The decoder failure that asked again; its message stands if that fails too.
         var codecFailure: PlayerFailure?
         var selectedSubtitle: String?
+        /// The subtitles this device writes from the speech are on
+        /// (``GeneratedSubtitles``): `selectedSubtitle` is nil meanwhile,
+        /// so the server is asked for none.
+        var generatedOn = false
+        /// The language the player last named them in, for their row while a new stream loads.
+        var generatedLanguage: String?
         var subtitleManuallyChosen = false
         var subtitleRevision = 0
         var attemptedAutomaticSubtitle = false
@@ -715,7 +721,9 @@ public final class RealPlaybackController: PlaybackController {
             title: v.request.title,
             subtitle: shownSubtitle(v.request),
             audio: audioStart(d, v.selectedAudio),
-            details: details(v.request)
+            details: details(v.request),
+            generatedSubtitles: v.generatedOn,
+            chapters: chapterMarkers(d.chapters, durationMs: duration(v, d), clock: streamClock)
         ))
         refresh(0)
     }
@@ -1041,14 +1049,15 @@ public final class RealPlaybackController: PlaybackController {
         s.growing = stillGrowing(v, d)
         s.bufferedMs = buffered
         s.segments = d.segments
+        s.chapters = d.chapters
         s.skip = skip
         s.nextEpisode = next
         s.upNext = showNext ? next.map { UpNextPrompt(next: $0, countdownMs: v.countdownMs) } : nil
         s.askStillWatching = v.askStill
         s.audio = d.audio
         s.selectedAudio = v.selectedAudio
-        s.subtitles = d.subtitles.map(\.option)
-        s.selectedSubtitle = v.selectedSubtitle
+        s.subtitles = (generatedRow(v, d, p).map { [$0] } ?? []) + d.subtitles.map(\.option)
+        s.selectedSubtitle = v.generatedOn ? GeneratedSubtitles.id : v.selectedSubtitle
         settleSound(v, ready: !v.loading && v.loadReady)
         s.sound = playerSound(v, d)
         s.timing = timingState(v, d)

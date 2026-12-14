@@ -3,6 +3,7 @@ import AVFoundation
 import AVKit
 #endif
 import Foundation
+import WMMModel
 
 /// Only the transport live playback needs; no file position or event-HLS start offset.
 @MainActor
@@ -30,6 +31,15 @@ public protocol LiveMediaPlayer: AnyObject {
     func setMuted(_ muted: Bool)
     /// It plays on another screen (AirPlay), where a second player can't take over.
     var externalPlayback: Bool { get }
+    /// The item's captions and generated subtitles, and which shows.
+    var subtitles: LiveSubtitleTracks { get }
+    /// The lines on screen now, while one shows.
+    var subtitleLines: [String] { get }
+    /// What to show, on this item and those loaded after (``LiveSubtitleChoice/best``
+    /// picks again on each), once their tracks are read.
+    func showSubtitles(_ choice: LiveSubtitleChoice)
+    /// Called when ``subtitles`` or ``subtitleLines`` change.
+    func onSubtitles(_ changed: @escaping @MainActor () -> Void)
 }
 
 extension LiveMediaPlayer {
@@ -41,6 +51,10 @@ extension LiveMediaPlayer {
     public var bufferedMs: Int? { nil }
     public var transfer: MediaTransfer? { nil }
     public var stalls: Int { 0 }
+    public var subtitles: LiveSubtitleTracks { LiveSubtitleTracks() }
+    public var subtitleLines: [String] { [] }
+    public func showSubtitles(_ choice: LiveSubtitleChoice) {}
+    public func onSubtitles(_ changed: @escaping @MainActor () -> Void) {}
 }
 
 /// A live stream's stalls, counted as they happen
@@ -81,6 +95,25 @@ public final class AVLiveMediaPlayer: LiveMediaPlayer {
     private var statusObservation: NSKeyValueObservation?
     private var stallNotice: NSObjectProtocol?
     private var externalProgressStart: Double?
+    public private(set) var subtitles = LiveSubtitleTracks()
+    public private(set) var subtitleLines: [String] = []
+    /// Kept across loads: a new item (a quality switch, a new token) shows
+    /// it again. Nil until asked: the item's subtitles are then the system's
+    /// (Apple TV's player, which has no list of the app's yet).
+    private var subtitleChoice: LiveSubtitleChoice?
+    private var subtitlesChanged: (@MainActor () -> Void)?
+    /// Counts loads, so what an older item answers late is dropped.
+    private var loads = 0
+    private var itemStatus: NSKeyValueObservation?
+    private var selectionTask: Task<Void, Never>?
+    private var legibleGroup: AVMediaSelectionGroup?
+    private var audibleGroup: AVMediaSelectionGroup?
+    /// The item's selection groups have loaded (each nil when it has none).
+    private var tracksLoaded = false
+    private var captionOptions: [AVMediaSelectionOption] = []
+    private var generatedOption: AVMediaSelectionOption?
+    private var legibleOutput: AVPlayerItemLegibleOutput?
+    private let legibleReader = LegibleReader()
     /// - Parameter userAgent: the app's, for the media requests; nil leaves AVFoundation's.
     public init(userAgent: String? = nil) {
         core = PlayerCore(userAgent: userAgent)
@@ -129,7 +162,10 @@ public final class AVLiveMediaPlayer: LiveMediaPlayer {
     private func statusChanged() {
         guard let player else { return }
         switch player.timeControlStatus {
-        case .playing: stallCounter.playing()
+        case .playing:
+            stallCounter.playing()
+            // iOS and tvOS 27 offer the generated option once the sound plays.
+            findSubtitles()
         case .waitingToPlayAtSpecifiedRate where ready: stallCounter.waiting()
         case .paused: stallCounter.excuse()
         default: break
@@ -155,6 +191,7 @@ public final class AVLiveMediaPlayer: LiveMediaPlayer {
         // must never be used here, even on the first playlist load.
         player?.replaceCurrentItem(with: item)
         if play { player?.play() }
+        readTracks(of: item)
     }
     public func play() { player?.play() }
     public func pause() { player?.pause() }
@@ -174,9 +211,125 @@ public final class AVLiveMediaPlayer: LiveMediaPlayer {
         // only needs to resume; seeking would rewind the picture.
         return position.isFinite && position >= target ? nil : target
     }
-    public func stop() { player?.pause(); player?.replaceCurrentItem(with: nil); core.clear(); forgetStalls() }
+    public func stop() { player?.pause(); player?.replaceCurrentItem(with: nil); core.clear(); forgetStalls(); forgetTracks() }
     private func forgetStalls() {
         if let stallNotice { NotificationCenter.default.removeObserver(stallNotice) }
         stallNotice = nil
+    }
+
+    public func showSubtitles(_ choice: LiveSubtitleChoice) {
+        subtitleChoice = choice
+        applySubtitles()
+    }
+
+    public func onSubtitles(_ changed: @escaping @MainActor () -> Void) { subtitlesChanged = changed }
+
+    /// Reads the new item's captions, generated option and sound. Once the
+    /// app has asked for any (``showSubtitles(_:)``), the system draws none:
+    /// what shows is drawn by the app, through a legible output that keeps
+    /// the system from drawing it.
+    private func readTracks(of item: AVPlayerItem) {
+        forgetTracks()
+        let load = loads
+        let asset = item.asset
+        legibleReader.heard = { [weak self] strings, _ in
+            guard let self, self.loads == load else { return }
+            self.heard(strings)
+        }
+        itemStatus = item.observe(\.status) { [weak self] _, _ in
+            Task { @MainActor in if self?.loads == load { self?.findSubtitles() } }
+        }
+        selectionTask = Task { [weak self] in
+            let legible = try? await asset.loadMediaSelectionGroup(for: .legible)
+            let audible = try? await asset.loadMediaSelectionGroup(for: .audible)
+            guard let self, self.loads == load, self.player?.currentItem != nil else { return }
+            self.legibleGroup = legible
+            self.audibleGroup = audible
+            self.tracksLoaded = true
+            self.findSubtitles()
+        }
+    }
+
+    /// Drops the last item's tracks, output and lines.
+    private func forgetTracks() {
+        loads += 1
+        selectionTask?.cancel(); selectionTask = nil
+        itemStatus = nil
+        legibleReader.heard = nil
+        if let output = legibleOutput { output.setDelegate(nil, queue: nil); legibleOutput = nil }
+        legibleGroup = nil; audibleGroup = nil; tracksLoaded = false
+        captionOptions = []; generatedOption = nil
+        let changed = subtitles != LiveSubtitleTracks() || !subtitleLines.isEmpty
+        subtitles = LiveSubtitleTracks(); subtitleLines = []
+        if changed { subtitlesChanged?() }
+    }
+
+    /// What the item offers now: its closed-caption options, the system's
+    /// generated one (``AVMediaPlayer/generatedOption(in:of:)``) and the
+    /// sound's declared language. Known once the item is ready.
+    private func findSubtitles() {
+        guard tracksLoaded, let item = player?.currentItem else { return }
+        let generated = legibleGroup.flatMap { AVMediaPlayer.generatedOption(in: $0, of: item) }
+        generatedOption = generated
+        captionOptions = legibleGroup?.options.filter { $0.mediaType == .closedCaption && $0 != generated } ?? []
+        let sound = audibleGroup.flatMap { item.currentMediaSelection.selectedMediaOption(in: $0) }
+        var found = LiveSubtitleTracks(
+            known: item.status == .readyToPlay,
+            captions: captionOptions.enumerated().map { LiveCaptionTrack(id: "cc\($0.offset + 1)", language: $0.element.extendedLanguageTag ?? $0.element.locale?.identifier) },
+            generated: generated != nil,
+            audioLanguage: sound?.extendedLanguageTag ?? sound?.locale?.identifier)
+        found.shown = subtitles.shown
+        if found != subtitles {
+            subtitles = found
+            subtitlesChanged?()
+        }
+        applySubtitles()
+    }
+
+    /// Selects what ``subtitleChoice`` shows on the item, with the output
+    /// that hands its lines to the app, or nothing and no output.
+    private func applySubtitles() {
+        guard let choice = subtitleChoice, tracksLoaded, let item = player?.currentItem, let group = legibleGroup else { return }
+        let shown = subtitles.resolve(choice)
+        let option: AVMediaSelectionOption? = switch shown {
+        case .captions(let id)?: captionOptions.indices.first { "cc\($0 + 1)" == id }.map { captionOptions[$0] }
+        case .generated?: generatedOption
+        case nil: nil
+        }
+        if let option {
+            if legibleOutput == nil {
+                let output = AVPlayerItemLegibleOutput(mediaSubtypesForNativeRepresentation: [])
+                output.suppressesPlayerRendering = true
+                output.setDelegate(legibleReader, queue: .main)
+                item.add(output)
+                legibleOutput = output
+            }
+            if item.currentMediaSelection.selectedMediaOption(in: group) != option {
+                item.select(option, in: group)
+                setLines([])
+            }
+        } else {
+            if item.currentMediaSelection.selectedMediaOption(in: group) != nil { item.select(nil, in: group) }
+            if let output = legibleOutput {
+                item.remove(output)
+                legibleOutput = nil
+            }
+            setLines([])
+        }
+        if subtitles.shown != shown {
+            subtitles.shown = shown
+            subtitlesChanged?()
+        }
+    }
+
+    private func heard(_ strings: [String]) {
+        guard legibleOutput != nil, let shown = subtitles.shown else { return }
+        setLines(LiveSubtitles.lines(strings, shown: shown))
+    }
+
+    private func setLines(_ lines: [String]) {
+        guard lines != subtitleLines else { return }
+        subtitleLines = lines
+        subtitlesChanged?()
     }
 }

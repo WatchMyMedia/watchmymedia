@@ -57,6 +57,7 @@ describe('decisions in words', () => {
   it('words the server’s reasons', () => {
     expect(reasonWords('client cannot decode hevc video')).toBe('this device can’t play HEVC video')
     expect(reasonWords('client cannot decode hevc10 video')).toBe('this device can’t play 10-bit HEVC video')
+    expect(reasonWords('client cannot decode h264high10 video', 'the TV')).toBe('the TV can’t play 10-bit H.264 video')
     expect(reasonWords('client cannot decode eac3 audio', 'the TV')).toBe('the TV can’t play E-AC-3 sound')
     expect(reasonWords('3840x2160 exceeds the client\'s 1920x1080')).toBe('the picture is bigger than this device shows')
     expect(reasonWords('subtitle burn-in requested')).toBe('the subtitles are drawn into the picture')

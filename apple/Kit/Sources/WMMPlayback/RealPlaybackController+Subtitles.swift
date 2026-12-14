@@ -11,12 +11,17 @@ extension RealPlaybackController {
     public func selectSubtitle(_ id: String?) {
         stillWatching.noteInput()
         guard let v = active(), let d = v.decision else { return }
+        if id == GeneratedSubtitles.id { return selectGenerated(v, d) }
         let track = id.flatMap { s in d.subtitles.first { $0.option.id == s } }
         if id != nil && track == nil { return }
         // Even Off while no track is selected is a manual choice: a delayed
         // automatic download must not turn it back on.
         manualSubtitleChoice(v)
-        if id == v.selectedSubtitle { return }
+        let leftGenerated = endGenerated(v)
+        if id == v.selectedSubtitle {
+            if leftGenerated { refresh(0) }
+            return
+        }
         v.selectedSubtitle = id
         if let track, isImage(track) {
             // Image subtitles are burned in by the server, which restarts the stream here.
@@ -62,6 +67,7 @@ extension RealPlaybackController {
                 }
                 // The new track comes in the next decision.
                 guard v.subtitleRevision == revision else { refresh(0); return }
+                endGenerated(v)
                 v.selectedSubtitle = trackID
                 reload(v, at: position(v), subtitleID: trackID, burnIn: false)
             } catch is CancellationError {
@@ -143,9 +149,16 @@ extension RealPlaybackController {
     /// The cues on screen now, in file time. The track's own times are player
     /// time: the server shifts an event playlist's cues to its start. The
     /// track's timing moves them: a cue at *t* shows at *t* + timing, so the
-    /// cues are looked up at the position less the timing.
+    /// cues are looked up at the position less the timing. The subtitles
+    /// this device writes are the player's cue as it comes.
     func cues(_ v: Viewing, _ d: PlaybackDecision, _ p: any MediaPlayer) -> [SubtitleCue] {
-        guard !v.loading || (playsOn(v) && v.pendingPositionMs == nil), let url = cueURL(v, d) else { return [] }
+        guard !v.loading || (playsOn(v) && v.pendingPositionMs == nil) else { return [] }
+        if v.generatedOn {
+            guard let cue = p.generatedCue else { return [] }
+            let at = cue.startMs + v.streamClock.offsetMs
+            return [SubtitleCue(startMs: at, endMs: at, text: cue.text)]
+        }
+        guard let url = cueURL(v, d) else { return [] }
         guard let track = cueTracks[url] else {
             fetchCues(url, for: v)
             return []
@@ -175,6 +188,62 @@ extension RealPlaybackController {
             cueFetches.remove(url)
             updateCues()
         }
+    }
+
+    // MARK: Written by this device
+
+    /// Turns on the subtitles this device writes from the speech, where the
+    /// player offers them for the audio playing. Nothing is asked of the
+    /// server, except a stream without the subtitle it burned in.
+    func selectGenerated(_ v: Viewing, _ d: PlaybackDecision) {
+        guard let p = media, case .offered = p.generatedSubtitles,
+              generatedFollowsAudio(v, d) else { return }
+        manualSubtitleChoice(v)
+        guard !v.generatedOn else { return }
+        v.generatedOn = true
+        let burned = d.burnInSubtitleID != nil
+        v.selectedSubtitle = nil
+        p.showGeneratedSubtitles(true)
+        if burned {
+            reload(v, at: position(v), subtitleID: nil, burnIn: false)
+        } else {
+            refresh(0)
+        }
+    }
+
+    /// Turns them off; true when they were on.
+    @discardableResult
+    func endGenerated(_ v: Viewing) -> Bool {
+        guard v.generatedOn else { return false }
+        v.generatedOn = false
+        media?.showGeneratedSubtitles(false)
+        return true
+    }
+
+    /// Their row in the Subtitles list: where the player offers them and the
+    /// audio playing is English or undetermined. While on, they keep their
+    /// row as a new stream loads; audio in another language, or a stream
+    /// that turns out not to offer them, turns them off.
+    func generatedRow(_ v: Viewing, _ d: PlaybackDecision, _ p: any MediaPlayer) -> SubtitleOption? {
+        guard generatedFollowsAudio(v, d) else {
+            endGenerated(v)
+            return nil
+        }
+        switch p.generatedSubtitles {
+        case .offered(let language):
+            v.generatedLanguage = language
+            return GeneratedSubtitles.option(language: language)
+        case .unknown:
+            return v.generatedOn ? GeneratedSubtitles.option(language: v.generatedLanguage) : nil
+        case .none:
+            endGenerated(v)
+            return nil
+        }
+    }
+
+    func generatedFollowsAudio(_ v: Viewing, _ d: PlaybackDecision) -> Bool {
+        let audio = d.audio.first { $0.index == (v.selectedAudio ?? d.selectedAudio) }
+        return GeneratedSubtitles.follow(audioLanguage: audio?.language)
     }
 
     func burnsIn(_ v: Viewing, _ subtitleID: String?) -> Bool {
