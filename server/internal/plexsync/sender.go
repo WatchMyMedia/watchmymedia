@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"math/rand/v2"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,8 +25,11 @@ import (
 // is leased before its requests, and a row whose earlier try may have
 // reached Plex is checked first against the item's view count, kept from
 // just before that try, and its last viewed time.
-// Requests go one at a time, at most five a second, and no database
-// transaction is open while one is.
+// Every request the worker makes, to the Plex server and to plex.tv, goes
+// one at a time, at most five a second (pace): the marks and the reads
+// before them, and reading a library again to index it, page by page and
+// show by show. An import, which an admin starts, reads at full speed. No
+// database transaction is open while a request is.
 
 const (
 	sendBatch      = 100
@@ -74,6 +78,7 @@ func (s *Service) signalSend() {
 // sendDue settles rows that waited seven days, then sends everyone's due
 // rows, a batch of one person's at a time.
 func (s *Service) sendDue(ctx context.Context) error {
+	ctx = sendWorkerContext(ctx)
 	if err := s.expireSends(ctx); err != nil {
 		return err
 	}
@@ -154,27 +159,82 @@ func finishSend(ctx context.Context, q *db.Queries, r db.PlexSendQueue, outcome 
 	return q.AddPlexSendCount(ctx, db.AddPlexSendCountParams{ConnectionID: r.ConnectionID, UserID: r.UserID, Outcome: outcome, N: int64(1)})
 }
 
-// pace keeps the worker's requests to Plex at least sendSpacing apart.
+// sendWorker marks a context as the send worker's: every request to Plex
+// made under it waits its turn (pacedTransport).
+type sendWorker struct{}
+
+func sendWorkerContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, sendWorker{}, true)
+}
+
+// pacedClient is c with the send worker's requests held to its pace. A nil
+// c is what the Plex client would use without one.
+func (s *Service) pacedClient(c *http.Client) *http.Client {
+	paced := http.Client{}
+	if c != nil {
+		paced = *c
+	}
+	base := paced.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	paced.Transport = &pacedTransport{s: s, base: base}
+	return &paced
+}
+
+// pacedTransport holds each request made under the send worker's context
+// until its turn (pace), and sends everything else at once. Holding it here
+// paces every request the worker makes, whichever code reads, however many
+// pages a read takes, and a request sent again.
+type pacedTransport struct {
+	s    *Service
+	base http.RoundTripper
+}
+
+func (t *pacedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Context().Value(sendWorker{}) != nil {
+		if err := t.s.pace(r.Context()); err != nil {
+			if r.Body != nil {
+				_ = r.Body.Close()
+			}
+			return nil, err
+		}
+	}
+	return t.base.RoundTrip(r)
+}
+
+func (t *pacedTransport) CloseIdleConnections() {
+	if c, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
+
+// pace keeps the worker's requests to Plex at least sendSpacing apart,
+// counted from when the last one went rather than from when it was due. A
+// wake-up that comes late, on a busy machine or with Windows' coarser
+// timers, would otherwise let the next request follow it sooner, and one
+// later than the spacing let two go together. A request whose context has
+// ended takes no turn.
 func (s *Service) pace(ctx context.Context) error {
-	s.mu.Lock()
-	now := time.Now()
-	at := s.sendNext
-	if at.Before(now) {
-		at = now
-	}
-	s.sendNext = at.Add(s.sendSpacing)
-	s.mu.Unlock()
-	wait := time.Until(at)
-	if wait <= 0 {
-		return ctx.Err()
-	}
-	t := time.NewTimer(wait)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
+	for {
+		s.paceMu.Lock()
+		wait := time.Until(s.sendLast.Add(s.sendSpacing))
+		if wait <= 0 {
+			err := ctx.Err()
+			if err == nil {
+				s.sendLast = time.Now()
+			}
+			s.paceMu.Unlock()
+			return err
+		}
+		s.paceMu.Unlock()
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
+		}
 	}
 }
 
@@ -350,11 +410,11 @@ func (b *batch) open(ctx context.Context) *hold {
 			}
 		}
 	} else {
-		if err := b.s.pace(ctx); err != nil {
-			return holdFor(err, holdReach)
-		}
 		secs, err := client.Libraries(ctx)
 		if err != nil {
+			if ctx.Err() != nil {
+				return holdFor(err, holdReach)
+			}
 			return holdFor(err, holdRefused)
 		}
 		for _, sec := range secs {
@@ -579,9 +639,6 @@ func (b *batch) readAgain(ctx context.Context, sections []int64) (again, wait bo
 // already or gone.
 func (b *batch) markOne(ctx context.Context, r *db.PlexSendQueue, t watchstate.Target, e db.ListPlexIndexForItemRow) (string, *hold, error) {
 	key := strconv.FormatInt(e.RatingKey, 10)
-	if err := b.s.pace(ctx); err != nil {
-		return "", nil, err
-	}
 	item, err := b.client.Metadata(ctx, key)
 	if err != nil {
 		return b.failed(ctx, err)
@@ -625,9 +682,6 @@ func (b *batch) markOne(ctx context.Context, r *db.PlexSendQueue, t watchstate.T
 	}
 	if r.AttemptedAt == "" {
 		r.AttemptedAt = now
-	}
-	if err := b.s.pace(ctx); err != nil {
-		return "", nil, err
 	}
 	if err := b.client.MarkWatched(ctx, key); err != nil {
 		return b.failed(ctx, err)

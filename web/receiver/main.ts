@@ -20,6 +20,7 @@ import { publicCastMessage } from './security'
 import { castClient, castServerKey, type CastCredential } from './server'
 import { manualSubtitleSelection, nextEpisodeSubtitles, startingSubtitle, subtitleRequest } from './subtitles'
 import { ReceiverCues, cueSource, loadSize, trackTiming } from './cues'
+import { editedAudio, editedSubtitle, statusTrackIds } from './tracks'
 import { BANNER_MS, HEARTBEAT_MS, LIVE_CAST_LEVEL, LiveRefused, START_TIMEOUT_MS, castLiveTransport, liveInfo, nowEnds, receiverFailure, refusedLiveInfo, withCurrentToken, type ReceiverFailure } from './live'
 import { nowAndNext } from '../src/lib/liveGuide'
 import type { LiveScreen } from './ui'
@@ -86,6 +87,10 @@ type Play = {
   quality: string
   audioIndex?: number
   subtitleId?: string
+  /** The last subtitle shown in this play, which "turn captions on" brings back. */
+  lastSubtitleId?: string
+  /** Moving on to the next episode has begun: a second Next does nothing. */
+  advanced: boolean
   /** Text subtitle ID → the player's track ID. */
   trackIds: Map<string, number>
   /** Subtitle timings a sender moved tracks to in this play, by track ID: they win over the decision's until it has them. */
@@ -374,6 +379,8 @@ async function prepare(req: framework.messages.LoadRequestData, sequence: number
     quality: qualityById(load.quality, levels.get(load.server.id)).id,
     audioIndex: load.audioIndex ?? d.audio.index,
     subtitleId: sub,
+    lastSubtitleId: sub ?? (cont && prev ? prev.lastSubtitleId : undefined),
+    advanced: false,
     trackIds,
     movedTimings: cont && prev ? prev.movedTimings : new Map(),
     meter,
@@ -599,7 +606,9 @@ function endPlay(p: Play, state: 'stopped' | 'closed') {
       })
       .catch(() => undefined)
   }
-  if (p.decision.sessionId) void p.api.DELETE('/api/playback/{session}', { params: { path: { session: p.decision.sessionId } } }).catch(() => undefined)
+  // keepalive: a page going away still lets the conversion go.
+  if (p.decision.sessionId) void p.api.DELETE('/api/playback/{session}', { params: { path: { session: p.decision.sessionId } }, keepalive: true }).catch(() => undefined)
+  if (p === play) clearQueue()
 }
 
 function stopByAdmin(message?: string) {
@@ -622,7 +631,7 @@ function finish(p: Play) {
 function advance(byItself: boolean) {
   const p = play
   const n = p?.decision.nextEpisode
-  if (!p || !n) return
+  if (!p || !n || p.advanced) return
   if (byItself && shouldAskStillWatching()) {
     p.askingStill = true
     p.nextDueAt = undefined
@@ -632,6 +641,7 @@ function advance(byItself: boolean) {
   }
   if (byItself) noteAutoAdvance()
   else noteInput()
+  p.advanced = true
   finish(p)
   playFile(n.fileId, n.showTitle, episodeLine(n.seasonNumber, n.episodeNumber, n.title))
 }
@@ -725,6 +735,91 @@ window.setInterval(() => {
   beat(state === M.PlayerState.PLAYING ? 'playing' : state === M.PlayerState.BUFFERING ? 'buffering' : 'paused')
   broadcast()
 }, 500)
+
+// ---------------------------------------------------------------- Cast's queue
+
+/**
+ * Cast's own queue holds the next episode, so Google Home, Nest Hubs and
+ * phones' Cast notifications offer Next and say what comes next. It is a
+ * list to show, never something Cast plays: the item carries no token or
+ * custom data, the LOAD and PRELOAD interceptors refuse Cast's own load of
+ * it, and Next comes back here to advance(). So the Next Episode
+ * countdown, Autoplay next episode and Still watching stay in charge.
+ */
+function queueManager(): framework.QueueManager | undefined {
+  try {
+    return pm.getQueueManager() ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** What Cast has queued after the item playing. */
+function queuedAfter(q: framework.QueueManager): framework.messages.QueueItem[] {
+  const current = q.getCurrentItem()?.itemId
+  return q.getItems().filter((i) => i.itemId !== undefined && i.itemId !== current)
+}
+
+/**
+ * The next episode as Cast shows it. No picture: the server's pictures need
+ * the cast token, which never goes into Cast's status, so Google Home or a
+ * phone could not load one.
+ */
+function nextQueueItem(n: NonNullable<Decision['nextEpisode']>): framework.messages.QueueItem {
+  const item = new M.QueueItem()
+  item.autoplay = false
+  const media = new M.MediaInformation()
+  media.contentId = contentId(n.fileId)
+  media.contentType = 'video/mp4'
+  media.streamType = M.StreamType.BUFFERED
+  const meta = new M.GenericMediaMetadata()
+  meta.title = n.showTitle
+  meta.subtitle = episodeLine(n.seasonNumber, n.episodeNumber, n.title)
+  media.metadata = meta
+  item.media = media
+  return item
+}
+
+/** Queues the play's next episode once its stream has loaded, and nothing else. */
+function syncQueue() {
+  const q = queueManager()
+  if (!q) return
+  const p = play
+  const n = p && !live && !p.over && !p.ended && !p.advanced ? p.decision.nextEpisode : undefined
+  try {
+    const queued = queuedAfter(q)
+    if (n && queued.length === 1 && queued[0].media?.contentId === contentId(n.fileId)) return
+    const ids = queued.map((i) => i.itemId).filter((id): id is number => id !== undefined)
+    if (ids.length) q.removeItems(ids)
+    if (n) q.insertItems([nextQueueItem(n)])
+  } catch {
+    // Cast refused the change: the Next button stays as it was.
+  }
+}
+
+/** Empties the queue after the item playing: the play ended, or Live TV started. */
+function clearQueue() {
+  const q = queueManager()
+  if (!q) return
+  try {
+    const ids = queuedAfter(q).map((i) => i.itemId).filter((id): id is number => id !== undefined)
+    if (ids.length) q.removeItems(ids)
+  } catch {
+    // Nothing queued that Cast would let go of.
+  }
+}
+
+/** A load that is Cast moving to the queued next episode by itself: it carries no LoadData. */
+function castsQueuedEpisode(req: framework.messages.LoadRequestData): boolean {
+  const n = play?.decision.nextEpisode
+  return !!n && req.media?.contentId === contentId(n.fileId)
+}
+
+/** A sender picked the queued next episode from Cast's queue list. */
+function queuedItemId(itemId: number | undefined): boolean {
+  const q = itemId === undefined ? undefined : queueManager()
+  return !!q && queuedAfter(q).some((i) => i.itemId === itemId)
+}
 
 // ---------------------------------------------------------------- Live TV
 
@@ -878,6 +973,8 @@ async function prepareLive(req: framework.messages.LoadRequestData, load: LoadDa
     endPlay(play, 'stopped')
     play = null
   }
+  // Nothing comes after a channel in Cast's queue.
+  clearQueue()
   phase = 'loading'
   errorText = stopMessage = liveShown = undefined
   const base = await pickServer(load.server)
@@ -1116,6 +1213,9 @@ function broadcast(force = false, to?: string) {
 
 pm.setMessageInterceptor(M.MessageType.LOAD, async (req) => {
   const load = (req.media?.customData ?? req.customData) as LiveOutputLoad | undefined
+  // Cast moving to the queued next episode by itself, at this one's end:
+  // refused before it counts as a load, so the play and its countdown go on.
+  if (!load && castsQueuedEpisode(req)) return drop<typeof req>()
   const sequence = ++loadSequence
   try {
     if (load?.liveOutput) return prepareLiveOutput(req, load.liveOutput)
@@ -1149,7 +1249,28 @@ pm.setMessageInterceptor(M.MessageType.LOAD, async (req) => {
 
 // CAF includes media URLs, subtitle tracks and queued LOAD data in status.
 // Copy before redacting so the private player still has its authenticated URLs.
-pm.setMessageInterceptor(M.MessageType.MEDIA_STATUS, (status) => publicCastMessage(status))
+pm.setMessageInterceptor(M.MessageType.MEDIA_STATUS, (status) => {
+  const out = publicCastMessage(status)
+  const p = play
+  // CAF draws no text track, the receiver does: the one on screen is
+  // reported active, so Google Home's captions switch agrees with the TV.
+  if (p && !live && !p.over) {
+    out.activeTrackIds = statusTrackIds(out.activeTrackIds, castTextTrackIds(p), p.subtitleId === undefined ? undefined : p.trackIds.get(p.subtitleId))
+  }
+  return out
+})
+
+// The items senders fetch from Cast's queue: the one playing has its
+// authenticated address, as in status. Cast may not offer this type.
+try {
+  pm.setMessageInterceptor(M.MessageType.QUEUE_ITEMS, (items) => publicCastMessage(items))
+} catch {
+  // Not offered: status, redacted above, is what senders read.
+}
+
+// Nothing is fetched ahead: a queued item carries no token, and a play
+// needs the server's decision first.
+pm.setMessageInterceptor(M.MessageType.PRELOAD, () => drop<framework.messages.PreloadRequestData>())
 
 // Standard seeks (system controls, Google Home) are in player time.
 pm.setMessageInterceptor(M.MessageType.SEEK, (req) => {
@@ -1167,13 +1288,73 @@ pm.setMessageInterceptor(M.MessageType.SEEK, (req) => {
   return drop<typeof req>()
 })
 
-// The standard Next button.
+// The standard Next button, and the queued next episode picked from Cast's
+// queue: the receiver moves on itself, never Cast.
 pm.setMessageInterceptor(M.MessageType.QUEUE_UPDATE, (req) => {
-  if ((req.jump ?? 0) > 0 && play?.decision.nextEpisode) {
+  if (play?.decision.nextEpisode && ((req.jump ?? 0) > 0 || queuedItemId(req.currentItemId))) {
     advance(false)
     return drop<typeof req>()
   }
   return req
+})
+
+// Google's documents say a QUEUE_NEXT reaches receivers as the QUEUE_UPDATE
+// above, with jump 1; one that arrives as itself goes the same way.
+try {
+  pm.setMessageInterceptor(M.MessageType.QUEUE_NEXT, (req) => {
+    if (!play?.decision.nextEpisode) return req
+    advance(false)
+    return drop<typeof req>()
+  })
+} catch {
+  // Not offered: QUEUE_UPDATE carries it.
+}
+
+/** Every text track Cast knows for the play's media. */
+function castTextTrackIds(p: Play): Set<number> {
+  const ids = new Set(p.trackIds.values())
+  try {
+    for (const t of pm.getTextTracksManager().getTracks()) ids.add(t.trackId)
+  } catch {
+    // No text tracks loaded.
+  }
+  return ids
+}
+
+// Captions from Google Home, a Nest Hub, the Cast SDK's own controls or
+// voice. The receiver draws subtitles itself, so Cast must never turn on a
+// track of its own: the request becomes the same choice as a sender's
+// subtitle command, and Cast's handling is dropped. Live TV draws no
+// subtitles of its own and keeps Cast's handling, as before.
+pm.setMessageInterceptor(M.MessageType.EDIT_TRACKS_INFO, (req) => {
+  const p = play
+  if (live || !p) return req
+  if (p.over) return drop<typeof req>()
+  const id = editedSubtitle(req, {
+    subtitles: p.decision.subtitles, trackIds: p.trackIds, castTextTrackIds: castTextTrackIds(p),
+    current: p.subtitleId, last: p.lastSubtitleId, starting: p.decision.subtitleId, preferred: prefs?.subtitles?.languages,
+  })
+  if (id !== undefined && id !== (p.subtitleId ?? null)) {
+    noteInput()
+    chooseSubtitle(p, id)
+    broadcast()
+  }
+  return drop<typeof req>()
+})
+
+// A sound track by language, from the same places: the server is asked
+// again, as for a sender's audio command.
+pm.setMessageInterceptor(M.MessageType.EDIT_AUDIO_TRACKS, (req) => {
+  const p = play
+  if (live || !p) return req
+  if (p.over) return drop<typeof req>()
+  const index = editedAudio(req, { tracks: p.decision.audioTracks, current: p.audioIndex, preferred: prefs?.audio?.languages })
+  if (index !== undefined) {
+    noteInput()
+    chooseAudio(p, index)
+    broadcast()
+  }
+  return drop<typeof req>()
 })
 
 pm.setMessageInterceptor(M.MessageType.PLAY, (req) => {
@@ -1200,6 +1381,8 @@ pm.addEventListener(cast.framework.events.EventType.PLAYER_LOAD_COMPLETE, () => 
     })
     showSubtitle(p.subtitleId)
   }
+  // Cast's queue can change once the media has loaded.
+  syncQueue()
   beat('buffering', true)
   broadcast()
 })
@@ -1329,6 +1512,8 @@ pm.addEventListener(cast.framework.events.EventType.MEDIA_FINISHED, (e) => {
     return
   }
   if (reason === 'END_OF_STREAM') {
+    // Cast would move to a queued item now: the countdown decides instead.
+    clearQueue()
     finish(p)
     if (p.decision.nextEpisode) {
       phase = 'playing' // the Next Episode card keeps counting at the end
@@ -1381,8 +1566,10 @@ ctx.addEventListener(cast.framework.system.EventType.SHUTDOWN, () => {
   if (live) stopLive(live)
 })
 
-// A TV may close the page without SHUTDOWN: the tuner goes back anyway.
+// A TV may close the page without SHUTDOWN: the play is reported closed
+// and the tuner goes back anyway.
 window.addEventListener('pagehide', () => {
+  if (play) endPlay(play, 'closed')
   if (live) stopLive(live)
 })
 
@@ -1401,6 +1588,23 @@ function showSubtitle(id: string | undefined) {
   p.subtitleId = id
   try { pm.getTextTracksManager().setActiveByIds([]) } catch { /* No text tracks loaded. */ }
   drawCues()
+}
+
+/** A subtitle choice, from a sender or Cast's own controls: image subtitles need a burn-in session; text ones switch in place. */
+function chooseSubtitle(p: Play, id: string | null) {
+  const prev = p.decision.subtitles.find((s) => s.id === p.subtitleId)
+  const next = p.decision.subtitles.find((s) => s.id === id)
+  p.subtitleId = id ?? undefined
+  if (id) p.lastSubtitleId = id
+  p.load = manualSubtitleSelection(p.load, id)
+  if (next?.burnInOnly || prev?.burnInOnly || p.decision.burnIn) reload({ subtitleId: id, audioIndex: p.audioIndex ?? null })
+  else showSubtitle(p.subtitleId)
+}
+
+/** A sound track choice: the server decides again with it. */
+function chooseAudio(p: Play, index: number) {
+  p.audioIndex = index
+  reload({ audioIndex: index })
 }
 
 const cues = new ReceiverCues(document.getElementById('cues') as HTMLElement, async (url) => {
@@ -1485,19 +1689,11 @@ ctx.addCustomMessageListener(NAMESPACE, (event) => {
       else pm.stop()
       break
     case 'audio':
-      p.audioIndex = msg.index
-      reload({ audioIndex: msg.index })
+      chooseAudio(p, msg.index)
       break
-    case 'subtitle': {
-      const prev = p.decision.subtitles.find((s) => s.id === p.subtitleId)
-      const next = p.decision.subtitles.find((s) => s.id === msg.id)
-      p.subtitleId = msg.id ?? undefined
-      p.load = manualSubtitleSelection(p.load, msg.id)
-      // Image subtitles need a burn-in session; text ones switch in place.
-      if (next?.burnInOnly || prev?.burnInOnly || p.decision.burnIn) reload({ subtitleId: msg.id, audioIndex: p.audioIndex ?? null })
-      else showSubtitle(p.subtitleId)
+    case 'subtitle':
+      chooseSubtitle(p, msg.id)
       break
-    }
     case 'quality':
       p.quality = qualityById(msg.id, levels.get(p.load.server.id)).id
       note = undefined

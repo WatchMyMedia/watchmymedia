@@ -477,6 +477,22 @@ the user asks in this conversation; see Authority in the root file.
   and keeps CAF's text tracks off, so a sender's `subtitleTiming` moves
   them at once and LOAD's `subtitleSize` sizes them; a `sound` command
   decides again at the position, as a quality change does.
+- Cast's own controls (Google Home, a Nest Hub, the Cast SDK's, voice) reach
+  the receiver as CAF messages, not ours. `EDIT_TRACKS_INFO` and
+  `EDIT_AUDIO_TRACKS` are read into the same choices as a sender's
+  `subtitle` and `audio` commands (`receiver/tracks.ts`) and never reach
+  CAF's handling, and media status reports the drawn subtitle as the active
+  track. Cast's queue holds the next episode as a list to show, with no
+  token or `customData`: the LOAD and PRELOAD interceptors refuse Cast's own
+  load of it, and Next (`QUEUE_UPDATE` with a jump, which Google's documents
+  say `QUEUE_NEXT` arrives as) goes to `advance`, so the countdown, Autoplay
+  next episode and Still watching decide.
+- `main.ts` runs at module load. `receiver/main.test.ts` loads it fresh for
+  each test against `receiver/fakeCast.ts`, a stand-in for CAF written from
+  Google's documents, with a stand-in server behind `fetch`: send messages
+  through its interceptors, fire its events, end the media and read the
+  queue. Extend the fake for a new interceptor rather than restructuring
+  `main.ts`; what the fake does is not proof of what a device does.
 - CAF keeps one Shaka player across loads, so Shaka settings carry over:
   the playback-info handler sets `abr` and `restrictions` on every load (a
   family's caps left behind made the next single output fail with Shaka

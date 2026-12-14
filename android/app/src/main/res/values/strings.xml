@@ -5,4 +5,7 @@
     <string name="shortcut_search">Search</string>
     <string name="shortcut_live_tv">Live TV</string>
     <string name="shortcut_downloads">Downloads</string>
+    <!-- The Continue watching widget (xml/continue_widget_info.xml), in the launcher's widget list. -->
+    <string name="widget_continue_label">Continue watching</string>
+    <string name="widget_continue_description">Pick up what you were watching. A tap resumes.</string>
 </resources>
