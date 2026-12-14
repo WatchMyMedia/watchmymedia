@@ -143,6 +143,8 @@ struct RootView: View {
         .environment(flow)
         // The library's titles in the system's search, kept to the accounts signed in.
         .keepsSpotlightToTheAccounts()
+        // The widgets and the Resume control, kept to the account in use.
+        .keepsWidgetsForTheAccount()
         .groundBackground()
         .inAppSafari(url: signInPage)
         .animation(.default, value: services.auth.user)

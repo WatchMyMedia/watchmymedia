@@ -181,8 +181,14 @@ public enum TopShelfRules {
 
     /// The name a picture was saved under, when it is in `store` already.
     public static func savedPictureName(path: String, size: String, in store: TopShelfStore) -> String? {
+        savedPictureName(path: path, size: size) { store.pictureURL($0) != nil }
+    }
+
+    /// The name a picture was saved under, when `exists` finds a file of it
+    /// (the iPhone's widgets keep their pictures by the same names).
+    public static func savedPictureName(path: String, size: String, exists: (String) -> Bool) -> String? {
         let stem = pictureStem(path: path, size: size)
-        return [".jpg", ".png"].map { stem + $0 }.first { store.pictureURL($0) != nil }
+        return [".jpg", ".png"].map { stem + $0 }.first(where: exists)
     }
 
     static func pictureStem(path: String, size: String) -> String { fnv1a("\(size)|\(path)") }

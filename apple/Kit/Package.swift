@@ -14,6 +14,10 @@
 //   WMMTopShelf  the Apple TV Top Shelf's snapshot in the App Group: its format,
 //                what it may hold, when it is stale. Foundation only, so the
 //                Top Shelf extension links nothing else
+//   WMMWidgets   the iPhone's and iPad's widgets and Resume control: their
+//                snapshot in the same App Group and what each shows.
+//                Foundation and WMMTopShelf only, so the widget extension
+//                links nothing else
 //
 // Everything but WMMUI's UIKit bits builds for macOS too, so `swift test`
 // runs the unit tests on the Mac without a simulator.
@@ -33,6 +37,7 @@ let package = Package(
         .library(name: "WMMFeatures", targets: ["WMMFeatures"]),
         .library(name: "WMMCast", targets: ["WMMCast"]),
         .library(name: "WMMTopShelf", targets: ["WMMTopShelf"]),
+        .library(name: "WMMWidgets", targets: ["WMMWidgets"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-openapi-runtime", from: "1.7.0"),
@@ -64,9 +69,10 @@ let package = Package(
         .target(name: "WMMDownloads", dependencies: ["WMMModel"]),
         .target(name: "WMMFakes", dependencies: ["WMMModel"]),
         .target(name: "WMMUI", dependencies: ["WMMModel"]),
-        .target(name: "WMMFeatures", dependencies: ["WMMModel", "WMMTopShelf"]),
+        .target(name: "WMMFeatures", dependencies: ["WMMModel", "WMMTopShelf", "WMMWidgets"]),
         .target(name: "WMMCast", dependencies: ["WMMModel"]),
         .target(name: "WMMTopShelf"),
+        .target(name: "WMMWidgets", dependencies: ["WMMTopShelf"]),
         .testTarget(name: "WMMModelTests", dependencies: ["WMMModel"]),
         .testTarget(
             name: "WMMDataTests",
@@ -77,8 +83,9 @@ let package = Package(
         .testTarget(name: "WMMDownloadsTests", dependencies: ["WMMDownloads", "WMMModel"]),
         .testTarget(name: "WMMFakesTests", dependencies: ["WMMFakes", "WMMModel"]),
         .testTarget(name: "WMMUITests", dependencies: ["WMMUI", "WMMModel", "WMMFeatures"]),
-        .testTarget(name: "WMMFeaturesTests", dependencies: ["WMMFeatures", "WMMFakes", "WMMModel", "WMMTopShelf"]),
+        .testTarget(name: "WMMFeaturesTests", dependencies: ["WMMFeatures", "WMMFakes", "WMMModel", "WMMTopShelf", "WMMWidgets"]),
         .testTarget(name: "WMMCastTests", dependencies: ["WMMCast", "WMMModel", "WMMFakes"]),
         .testTarget(name: "WMMTopShelfTests", dependencies: ["WMMTopShelf"]),
+        .testTarget(name: "WMMWidgetsTests", dependencies: ["WMMWidgets", "WMMTopShelf"]),
     ]
 )
