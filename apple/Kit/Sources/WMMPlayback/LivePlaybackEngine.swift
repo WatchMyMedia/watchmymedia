@@ -80,7 +80,11 @@ private struct Leaving {
 @MainActor @Observable
 public final class RealLivePlaybackController: LivePlaybackController {
     public private(set) var state = LivePlayerState()
+    public private(set) var subtitleLines: [String] = []
     public var player: AVPlayer? { released ? nil : media.player }
+    /// What to show, given to each channel's player as it is made; nil
+    /// until asked, which leaves the players' subtitles to the system.
+    @ObservationIgnored private var subtitleChoice: LiveSubtitleChoice?
     @ObservationIgnored private let repository: any LiveTVRepository
     @ObservationIgnored private let contextID: String?
     @ObservationIgnored private let gateway: Result<any LiveSessionGateway, Error>
@@ -163,6 +167,29 @@ public final class RealLivePlaybackController: LivePlaybackController {
         ticker = Ticker(clock: clock, everyMs: 500)
         beats = HeartbeatPump(owner: self, coalesce: { beat, waiting, _ in waiting = [beat] },
                               deliver: { [weak self] _ in await self?.beat() })
+        follow(media)
+    }
+
+    public func showSubtitles(_ choice: LiveSubtitleChoice) {
+        subtitleChoice = choice
+        incoming?.showSubtitles(choice)
+        // During a change the old channel keeps what it shows: Stay goes back to it as it was.
+        if leaving == nil { media.showSubtitles(choice) }
+    }
+
+    /// Hears `player`'s subtitles change, and reads them while it is the
+    /// one on screen and no change is under way.
+    private func follow(_ player: any LiveMediaPlayer) {
+        player.onSubtitles { [weak self, weak player] in
+            guard let self, let player, player === self.media, self.leaving == nil else { return }
+            self.readSubtitles()
+        }
+    }
+
+    /// The tracks and lines of the player on screen.
+    private func readSubtitles() {
+        if state.subtitles != media.subtitles { state.subtitles = media.subtitles }
+        if subtitleLines != media.subtitleLines { subtitleLines = media.subtitleLines }
     }
 
     public func start(_ request: LivePlayRequest) {
@@ -195,6 +222,9 @@ public final class RealLivePlaybackController: LivePlaybackController {
         state = LivePlayerState(); state.channel = request.channel; state.quality = request.quality
         state.status = .tuning
         state.changingFrom = from?.request.channel
+        // The old channel's last line goes with its picture's turn on screen.
+        subtitleLines = []
+        if from == nil, let subtitleChoice { media.showSubtitles(subtitleChoice) }
         updateNetworkState()
         openSystemSession()
         updateNowPlaying()
@@ -256,6 +286,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
         leaving = nil; shown = nil; dropIncoming()
         ticker.stop(); media.stop()
         state.status = .stopped; state.askStillWatching = false; state.changingFrom = nil
+        subtitleLines = []
         updateNowPlaying()
         runSwitches()
     }
@@ -469,6 +500,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
         if wantsPlay && !media.playing { media.play(); lastNativePlaying = true }
         state = leaving.state
         state.status = wantsPlay ? (media.buffering ? .buffering : .playing) : .paused
+        readSubtitles()
         updateNowPlaying()
         scheduleTick()
         sendHeartbeat(force: true)
@@ -519,6 +551,8 @@ public final class RealLivePlaybackController: LivePlaybackController {
     private func changed() {
         leaving = nil; kept = nil
         state.changingFrom = nil
+        if let subtitleChoice { media.showSubtitles(subtitleChoice) }
+        readSubtitles()
     }
 
     private func dropIncoming() {
@@ -588,6 +622,8 @@ public final class RealLivePlaybackController: LivePlaybackController {
             if leaving != nil, let makeMedia, !media.externalPlayback {
                 // Behind the old picture, silent, until its first frame (tick).
                 let next = makeMedia()
+                follow(next)
+                if let subtitleChoice { next.showSubtitles(subtitleChoice) }
                 next.setMuted(true)
                 next.load(url: token.apply(to: url), title: session.channel.title, play: true)
                 incoming = next

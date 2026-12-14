@@ -269,8 +269,10 @@ public final class FakeLivePlaybackFactory: LivePlaybackControllerFactory {
 /// No media or network: renders the same live states for previews, accessibility and navigation tests.
 @MainActor @Observable
 public final class FakeLivePlaybackController: LivePlaybackController {
-    public private(set) var state = LivePlayerState()
+    public private(set) var state = LivePlayerState() { didSet { showFakeLines() } }
+    public private(set) var subtitleLines: [String] = []
     public var player: AVPlayer? { nil }
+    private var subtitleChoice = LiveSubtitleChoice.off
     private let automatic: Bool
     /// `-liveChanging`: a change of channel stays Tuning over the old
     /// channel until ``finishChange()``, ``failChange(reason:backPlaying:)``
@@ -291,7 +293,26 @@ public final class FakeLivePlaybackController: LivePlaybackController {
             state.status = .tuning; state.changingFrom = previous.channel
         } else {
             before = nil
+            readFakeTracks()
         }
+    }
+    public func showSubtitles(_ choice: LiveSubtitleChoice) {
+        subtitleChoice = choice
+        // During a held change the old channel keeps what it shows.
+        guard state.changingFrom == nil else { return }
+        state.subtitles.shown = state.subtitles.resolve(choice)
+    }
+    /// The channel's tracks as ``FakeLiveSubtitles`` has them, showing what's asked for.
+    private func readFakeTracks() {
+        guard let channel = state.channel else { return }
+        var tracks = FakeLiveSubtitles.tracks(number: channel.number)
+        tracks.shown = tracks.resolve(subtitleChoice)
+        state.subtitles = tracks
+    }
+    private func showFakeLines() {
+        let lines = state.changingFrom == nil && state.status != .stopped && state.status != .error
+            ? FakeLiveSubtitles.lines(state.subtitles.shown) : []
+        if lines != subtitleLines { subtitleLines = lines }
     }
     public func stay() {
         guard let before else { return }
@@ -302,6 +323,7 @@ public final class FakeLivePlaybackController: LivePlaybackController {
     public func finishChange() {
         guard before != nil else { return }
         before = nil; state.changingFrom = nil; state.status = .playing
+        readFakeTracks()
     }
     /// The held change fails: the old channel plays on, or it ended with the change.
     public func failChange(reason: String = "no_signal", backPlaying: Bool = true) {
@@ -345,4 +367,27 @@ public final class FakeLivePlaybackController: LivePlaybackController {
         state.takeover = .init(recordingID: "dvr-upcoming", title: "Station 9", at: .now.addingTimeInterval(120), canCancel: canCancel)
     }
     public func showError(reason: String) { state.status = .error; state.error = LiveTVError.message(reason); state.stopReason = reason }
+}
+
+/// What the fake channels carry to read along, as the server declares it
+/// for the Apple apps: most send captions and speak English; 7.1 sends no
+/// captions, so the device writes English from its speech; 14.1 speaks
+/// Spanish and sends none, so nothing is offered. The lines are a fixed
+/// sample of each kind.
+public enum FakeLiveSubtitles {
+    public static func tracks(number: String) -> LiveSubtitleTracks {
+        switch number {
+        case "7.1": LiveSubtitleTracks(known: true, generated: true, audioLanguage: "en")
+        case "14.1": LiveSubtitleTracks(known: true, generated: false, audioLanguage: "es")
+        default: LiveSubtitleTracks(known: true, captions: [LiveCaptionTrack(id: "cc1", language: "en")], generated: true, audioLanguage: "en")
+        }
+    }
+
+    public static func lines(_ shown: LiveSubtitleShown?) -> [String] {
+        switch shown {
+        case .captions?: ["[KETTLE WHISTLES]", "Five minutes left on the clock."]
+        case .generated?: ["And that's the end of the first half."]
+        case nil: []
+        }
+    }
 }

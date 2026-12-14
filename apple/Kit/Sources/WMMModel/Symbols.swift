@@ -23,6 +23,8 @@ public enum Symbol: String, CaseIterable, Sendable {
     case previous
     case fromTheStart
     case volume, muted, subtitles, audio, episodes
+    /// Subtitles showing: the Subtitles button filled in.
+    case subtitlesShowing
     case fullScreen, leaveFullScreen, pictureInPicture
     /// A trailer: its own picture, since the film means Movies.
     case trailer
@@ -118,6 +120,7 @@ public enum Symbol: String, CaseIterable, Sendable {
         case .volume: "speaker.wave.2.fill"
         case .muted: "speaker.slash.fill"
         case .subtitles: "captions.bubble"
+        case .subtitlesShowing: "captions.bubble.fill"
         case .audio: "waveform"
         case .episodes: "rectangle.stack"
         case .fullScreen: "arrow.up.left.and.arrow.down.right"
@@ -201,7 +204,7 @@ public enum Symbol: String, CaseIterable, Sendable {
     /// already know. Every other picture sits beside its word.
     public var standsAlone: Bool {
         switch self {
-        case .play, .pause, .back10, .forward10, .nextEpisode, .previous, .volume, .muted, .subtitles,
+        case .play, .pause, .back10, .forward10, .nextEpisode, .previous, .volume, .muted, .subtitles, .subtitlesShowing,
              .fullScreen, .leaveFullScreen, .pictureInPicture,
              .search, .settings, .back, .close, .more, .opensPage, .opensList, .closesList, .channelDown, .channelUp, .earlier, .later, .opensOutside,
              .watched, .chosen, .favourite, .favourited, .rating, .info,

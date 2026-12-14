@@ -448,8 +448,8 @@ public final class AVMediaPlayer: MediaPlayer {
 }
 
 /// Hands the generated subtitles' cues to the player, on the main queue
-/// the output was given.
-private final class LegibleReader: NSObject, AVPlayerItemLegibleOutputPushDelegate {
+/// the output was given. Live TV's player reads its captions with it too.
+final class LegibleReader: NSObject, AVPlayerItemLegibleOutputPushDelegate {
     nonisolated(unsafe) var heard: (@MainActor ([String], CMTime) -> Void)?
 
     func legibleOutput(_ output: AVPlayerItemLegibleOutput, didOutputAttributedStrings strings: [NSAttributedString],

@@ -30,6 +30,9 @@ public final class LivePlayerModel {
     public var lowerPanel: LiveLowerPanel = .channels
     /// The Quality menu is open: the controls stay, or the menu would lose its button.
     public var qualityMenuOpen = false { didSet { if qualityMenuOpen != oldValue { controls.refresh() } } }
+    /// The broadcast's captions and the generated subtitles: on until the
+    /// person leaves Live TV, which is this model's life.
+    public let subtitles: LiveSubtitlesModel
     public private(set) var pictureInPictureActive = false
 
     /// Whether the controls may hide by themselves: while the channel plays
@@ -60,10 +63,13 @@ public final class LivePlayerModel {
     @ObservationIgnored private var lastStillWatching = false
 
     /// `now` is a monotonic clock in ms and `sleep` waits; tests pass their own.
-    /// `lastChannels` keeps Last channel on the device.
+    /// `lastChannels` keeps Last channel on the device. `subtitlesOn`: how
+    /// subtitles start (``LiveSubtitles/startOn(_:closedCaptioning:)``); nil
+    /// leaves them to the system's player.
     public init(
         request: LivePlayRequest, repository: any LiveTVRepository, controller: any LivePlaybackController,
         lastChannels: LastChannelStore = .inMemory(),
+        subtitlesOn: Bool? = nil,
         onExit: (@MainActor () -> Void)? = nil,
         now: @escaping @MainActor () -> Int = { Int(ProcessInfo.processInfo.systemUptime * 1000) },
         sleep: (@MainActor (Duration) async throws -> Void)? = nil
@@ -73,16 +79,22 @@ public final class LivePlayerModel {
         let sleep = sleep ?? { try await Task.sleep(for: $0) }
         self.sleep = sleep
         controls = ControlsAutoHide(now: now, sleep: sleep)
+        subtitles = LiveSubtitlesModel(controller: controller, on: subtitlesOn, sleep: sleep)
         controls.allows = { [weak self] in
             guard let self else { return false }
             let s = self.controller.state
-            return Self.autoHides(status: s.status, stillWatching: s.askStillWatching, channelsOpen: self.channelsOpen, menuOpen: self.qualityMenuOpen,
+            return Self.autoHides(status: s.status, stillWatching: s.askStillWatching, channelsOpen: self.channelsOpen,
+                                  menuOpen: self.qualityMenuOpen || self.subtitles.menuOpen,
                                   pictureInPicture: self.pictureInPictureActive, guideOpen: self.guideOpen)
         }
+        // The Subtitles menu keeps the controls up while open.
+        subtitles.changed = { [weak self] in self?.controls.refresh() }
     }
     public func start() {
         guard !started, !disposed else { return }
-        started = true; controller.start(request)
+        started = true
+        subtitles.starting()
+        controller.start(request)
         lastChannels.watched(request.channel)
         controls.noteInput()
         observeState()
@@ -167,6 +179,7 @@ public final class LivePlayerModel {
     }
 
     private func stateChanged() {
+        subtitles.stateChanged()
         let s = controller.state
         guard s.status != lastStatus || s.askStillWatching != lastStillWatching else { return }
         let stopped = s.status == .stopped || s.status == .error
@@ -190,7 +203,8 @@ public final class LivePlayerModel {
         if s.changingFrom?.id == channel.id { stay(); return }
         request = LivePlayRequest(channel: channel, quality: s.quality)
         lastChannels.watched(channel)
-        controller.start(request)
+        let request = request
+        subtitles.changingChannel { controller.start(request) }
     }
     /// The channel watched before this one, kept on the device: first in
     /// Channels and a remote's Last key. Nil when there is none.
@@ -259,6 +273,7 @@ public final class LivePlayerModel {
         guard !disposed else { return }
         disposed = true; backgroundTask?.cancel(); backgroundTask = nil
         controls.cancel()
+        subtitles.dispose()
         controller.release()
     }
     /// The app went to the background. AirPlay and Picture in Picture keep
