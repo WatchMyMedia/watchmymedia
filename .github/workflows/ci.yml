@@ -1315,7 +1315,8 @@ jobs:
         shell: pwsh
         run: windows/installer-smoke.ps1 -CIHost
       # The server as a Windows service under a virtual account of its own:
-      # a development prototype, not yet offered by the installer or the tray.
+      # the installer's /SERVICE, moving the data, folders, NAS sign-ins,
+      # switching back and again, an update and uninstalling.
       - name: Run the server as a Windows service
         shell: pwsh
         run: windows/service-smoke.ps1 -CIHost

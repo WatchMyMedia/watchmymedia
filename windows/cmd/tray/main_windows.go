@@ -222,9 +222,6 @@ func serviceCommand(action, data string, port int, o service.Options) error {
 			return e
 		}
 	}
-	if port == 0 && action == "install" {
-		port = 27587
-	}
 	o.Server = filepath.Join(filepath.Dir(exe), "watchmymedia-server.exe")
 	o.DataDir, o.Port = data, port
 	return service.Run(action, o)

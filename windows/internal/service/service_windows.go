@@ -48,11 +48,20 @@ func Run(action string, o Options) error {
 		return switchBack(o)
 	case "cleanup":
 		return Cleanup(o.DataDir)
+	case "other-port":
+		return UseOtherPort()
 	}
-	return fmt.Errorf("unknown -service action %q (install, start, stop, status, grant, remove, prep, switch, switch-back or cleanup)", action)
+	return fmt.Errorf("unknown -service action %q (install, start, stop, status, grant, remove, prep, switch, switch-back, cleanup or other-port)", action)
 }
 
 func install(o Options) error {
+	// An update keeps the port the service has.
+	if o.Port == 0 {
+		o.Port = 27587
+		if st, err := Query(); err == nil && st.Installed && st.Port != 0 {
+			o.Port = st.Port
+		}
+	}
 	if err := makeService(o.Server, o.DataDir, o.Port); err != nil {
 		return err
 	}
