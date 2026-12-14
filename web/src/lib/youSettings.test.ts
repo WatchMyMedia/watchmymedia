@@ -5,7 +5,7 @@ import {
   accountLede, accountLine, andList, approveError, automaticReason, cancelError, cancelLine, changePasswordLabel, choiceSaveError, codeHint,
   downloadsLine, fallbackCodes, fallbackRefusal, fallbackTags, languageLede, languageSaveError, linkHref, linkRedirect, linkStep, lookupError,
   openSubtitlesError, passwordChangeError, passwordChangedBanner, passwordFieldErrors, playbackLede, requestsOff, requestsSummary, serviceLede,
-  serviceState, sessionLine, signOutError, signOutTitle, skipModeOf, skipSavedLine, versionChanged, addOff, canRename, cantUseHere,
+  serviceState, sessionLine, signOutError, signOutTitle, restoreKeyError, restoreKeyTitle, skipModeOf, skipSavedLine, versionChanged, addOff, canRename, cantUseHere,
   passkeyLine, passkeyPill, removeWords, resolveAddPasskeyStep, addConfirmed, createAgain, removeTellsBrowser, changeViaPasskey,
 } from './youSettings'
 
@@ -120,6 +120,16 @@ describe('Account & devices', () => {
   it('treats a device already signed out as gone, and anything else as still signed in', () => {
     expect(signOutError(refused(404))).toEqual({ gone: true })
     expect(signOutError(offline)).toEqual({ gone: false, text: 'Couldn’t sign it out, so it’s still signed in. Check your connection and try again.' })
+  })
+  it('names the phone whose restore key goes, and the person when it is someone else’s', () => {
+    expect(restoreKeyTitle(session({ name: 'Pixel 9' }), 1)).toBe('Remove the restore key on Pixel 9?')
+    expect(restoreKeyTitle(session({ userId: 2, userName: 'Alex', name: 'Pixel 9' }), 1)).toBe('Remove Alex’s restore key on Pixel 9?')
+    expect(restoreKeyTitle(session({ name: '' }), 1)).toBe('Remove the restore key on Unknown device?')
+  })
+  it('treats a phone signed out meanwhile as gone, its key with it, and anything else as still holding the key', () => {
+    expect(restoreKeyError(refused(404))).toEqual({ gone: true })
+    expect(restoreKeyError(offline)).toEqual({ gone: false, text: 'Couldn’t remove its restore key, so a new phone can still sign in with it. Check your connection and try again.' })
+    expect(restoreKeyError(refused(500))).toMatchObject({ gone: false })
   })
   it('puts the count of devices it signs out on the button', () => {
     expect(changePasswordLabel(3)).toBe('Change password and sign out 3 devices')

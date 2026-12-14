@@ -251,6 +251,18 @@ export function signOutError(error: unknown): { gone: true } | { gone: false; te
   return { gone: false, text: 'Couldn’t sign it out, so it’s still signed in. Check your connection and try again.' }
 }
 
+/** "Remove the restore key on Pixel 9?", or someone else's: "Remove Alex's restore key on Pixel 9?". */
+export function restoreKeyTitle(s: Session, myId: number | undefined): string {
+  return s.userId !== myId ? `Remove ${s.userName}’s restore key on ${deviceName(s)}?` : `Remove the restore key on ${deviceName(s)}?`
+}
+
+/** A restore key's removal that failed. A device signed out meanwhile took
+ * its key with it (404): the list refreshes and says it was signed out. */
+export function restoreKeyError(error: unknown): { gone: true } | { gone: false; text: string } {
+  if (status(error) === 404) return { gone: true }
+  return { gone: false, text: 'Couldn’t remove its restore key, so a new phone can still sign in with it. Check your connection and try again.' }
+}
+
 /** The Change password button, with what it costs on it. */
 export function changePasswordLabel(others: number): string {
   if (others === 0) return 'Change password'

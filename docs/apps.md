@@ -112,8 +112,11 @@ The native apps all use the same server:
   the TV's QR code), check the device name and approve; the TV signs in as you. TVs and phones
   stay signed in for a year of disuse (`auth.device_session_ttl`).
 - **Signed-in devices.** Settings lists every browser and app signed in to your account, with
-  Sign out for each. Admins can see everyone's. Changing your password signs out everything
-  except the browser you changed it from.
+  Sign out for each. In the web app, an Android phone or tablet that keeps a restore key also
+  has Remove restore key
+  ([signing in again on a new phone](accounts-and-security.md#signing-in-again-on-a-new-phone)).
+  Admins can see everyone's. Changing your password signs out everything except the browser
+  you changed it from.
 - **Several servers.** The Android, Apple and Samsung TV apps stay signed in to as many as 12
   servers, each with its own sign-in. Servers, from the account button (the last tab on Apple
   TV), switches between them without a password, and Add a server signs in to another. Search
