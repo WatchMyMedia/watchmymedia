@@ -258,7 +258,9 @@ type Decision struct {
 	SubtitleID  string          `json:"subtitleId,omitempty" required:"false" doc:"The initial subtitle track selected from the request or the person's preferences (API level 18); absent means Off."`
 	BurnIn      *SubtitleTrack  `json:"burnIn,omitempty"`
 	// Segments are the skippable parts of the file: intro, recap, credits, preview, commercial.
-	Segments    []Segment `json:"segments" nullable:"false"`
+	Segments []Segment `json:"segments" nullable:"false"`
+	// Chapters are where the file's chapters start, for marks on the scrubber.
+	Chapters    []Chapter `json:"chapters,omitempty" required:"false" doc:"API level 45: where the file's chapters start, earliest first, at most 500, for marks on the scrubber and a name beside the seek thumbnail. Absent when the file has fewer than two chapters, for Live TV and recordings still being written, for files whose stored probe predates chapters being kept, and from older servers."`
 	CreditsMs   int64     `json:"creditsMs" doc:"Where the final end credits start; 0 when unknown."`
 	WatchedAtMs int64     `json:"watchedAtMs" doc:"Position past which the item counts as watched: the final credits, else 92%."`
 	UpNextMs    int64     `json:"upNextMs" doc:"When to offer the next episode: the credits, else shortly before the end; 0 means do not offer it."`

@@ -1014,6 +1014,20 @@ type Problem struct {
 	CreatedAt   string  `json:"created_at"`
 }
 
+type PushSubscription struct {
+	ID           int64   `json:"id"`
+	PublicID     string  `json:"public_id"`
+	UserID       int64   `json:"user_id"`
+	SessionHash  string  `json:"session_hash"`
+	Endpoint     string  `json:"endpoint"`
+	P256dh       string  `json:"p256dh"`
+	Auth         string  `json:"auth"`
+	Label        string  `json:"label"`
+	AfterArrival int64   `json:"after_arrival"`
+	CreatedAt    string  `json:"created_at"`
+	LastUsedAt   *string `json:"last_used_at"`
+}
+
 type Request struct {
 	ID            int64   `json:"id"`
 	UserID        int64   `json:"user_id"`

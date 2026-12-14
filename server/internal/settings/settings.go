@@ -21,6 +21,11 @@ const (
 	KeyScanInterval = "scan.interval_minutes"
 	// KeyMediaTokenKey signs media tokens, so they survive restarts.
 	KeyMediaTokenKey = "auth.media_token_key" //nolint:gosec // G101: a setting's name, not its value
+	// KeyWebPushKey is the private half of the server's VAPID key pair,
+	// which signs its Web Push requests; made on first use. Browsers
+	// subscribe with its public half, so a new key needs every browser to
+	// subscribe again.
+	KeyWebPushKey = "push.vapid_key" //nolint:gosec // G101: a setting's name, not its value
 	// Activity: plays shorter than this many seconds are not kept; resumed
 	// plays are grouped ("1"/"0"); days of history to keep (0 = forever);
 	// whether trimming also drops the daily totals; whether everyone may

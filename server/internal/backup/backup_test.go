@@ -313,9 +313,11 @@ func TestArchiveHoldsNoPlexGrant(t *testing.T) {
 }
 
 // An archive keeps no signed-in session and no media token key: with both,
-// its holder could sign media and cast tokens for every live session. The
-// accounts and their password hashes stay, so people can sign in again
-// after a restore, and the live database keeps its sessions and key.
+// its holder could sign media and cast tokens for every live session. Nor
+// does it keep the Web Push key or browsers' subscriptions, with which its
+// holder could send to those browsers. The accounts and their password
+// hashes stay, so people can sign in again after a restore, and the live
+// database keeps its sessions, keys and subscriptions.
 func TestArchiveHoldsNoSessionsOrMediaKey(t *testing.T) {
 	dir := t.TempDir()
 	conn, q := dbtest.Open(t)
@@ -335,6 +337,17 @@ func TestArchiveHoldsNoSessionsOrMediaKey(t *testing.T) {
 	key := auth.NewMediaKey()
 	store := settings.New(q)
 	if err := store.Set(ctx, settings.KeyMediaTokenKey, key); err != nil {
+		t.Fatal(err)
+	}
+	pushKey := "fictional-web-push-key-0123456789abcdef"
+	if err := store.Set(ctx, settings.KeyWebPushKey, pushKey); err != nil {
+		t.Fatal(err)
+	}
+	browserSession := sha256.Sum256([]byte(tokens[0]))
+	endpoint, p256dh, pushAuth := "https://push.example.test/fictional-endpoint-4f1c", "fictional-p256dh-9a7e", "fictional-auth-3b2d"
+	if _, err := conn.ExecContext(ctx, `INSERT INTO push_subscriptions (public_id, user_id, session_hash, endpoint, p256dh, auth, label, after_arrival, created_at)
+		SELECT 'sub1', id, ?, ?, ?, ?, 'Laptop', 0, '2026-12-01T00:00:00.000Z' FROM users WHERE name = 'Robin'`,
+		hex.EncodeToString(browserSession[:]), endpoint, p256dh, pushAuth); err != nil {
 		t.Fatal(err)
 	}
 
@@ -366,7 +379,7 @@ func TestArchiveHoldsNoSessionsOrMediaKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Not even in the file's free pages.
-		secrets := []string{key}
+		secrets := []string{key, pushKey, endpoint, p256dh, pushAuth}
 		for _, tok := range tokens {
 			sum := sha256.Sum256([]byte(tok))
 			secrets = append(secrets, hex.EncodeToString(sum[:]))
@@ -387,13 +400,14 @@ func TestArchiveHoldsNoSessionsOrMediaKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = rconn.Close() }()
-	var sessions, keys, users int
-	if err := rconn.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM sessions), (SELECT count(*) FROM settings WHERE key = ?),
-		(SELECT count(*) FROM users WHERE name = 'Robin' AND password_hash <> '')`, settings.KeyMediaTokenKey).Scan(&sessions, &keys, &users); err != nil {
+	var sessions, keys, subscriptions, users int
+	if err := rconn.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM sessions), (SELECT count(*) FROM settings WHERE key IN (?, ?)),
+		(SELECT count(*) FROM push_subscriptions), (SELECT count(*) FROM users WHERE name = 'Robin' AND password_hash <> '')`,
+		settings.KeyMediaTokenKey, settings.KeyWebPushKey).Scan(&sessions, &keys, &subscriptions, &users); err != nil {
 		t.Fatal(err)
 	}
-	if sessions != 0 || keys != 0 || users != 1 {
-		t.Errorf("archive has %d sessions, %d media keys, %d of the account; want 0, 0, 1", sessions, keys, users)
+	if sessions != 0 || keys != 0 || subscriptions != 0 || users != 1 {
+		t.Errorf("archive has %d sessions, %d keys, %d push subscriptions, %d of the account; want 0, 0, 0, 1", sessions, keys, subscriptions, users)
 	}
 	for _, tok := range tokens {
 		if _, err := a.Authenticate(ctx, tok); err != nil {
@@ -402,5 +416,12 @@ func TestArchiveHoldsNoSessionsOrMediaKey(t *testing.T) {
 	}
 	if live, _ := store.Get(ctx, settings.KeyMediaTokenKey, ""); live != key {
 		t.Error("the live media token key changed")
+	}
+	if live, _ := store.Get(ctx, settings.KeyWebPushKey, ""); live != pushKey {
+		t.Error("the live Web Push key changed")
+	}
+	var live int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM push_subscriptions`).Scan(&live); err != nil || live != 1 {
+		t.Errorf("the live subscriptions: %d, %v", live, err)
 	}
 }

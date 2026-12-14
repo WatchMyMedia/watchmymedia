@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"watchmymedia/server/internal/ai/provider/providertest"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/webpush/webpushtest"
 )
 
 // Each refusal of a passkey or the sign-in check carries its problem type,
@@ -155,8 +157,25 @@ func TestRefusalsCarryTheirProblemType(t *testing.T) {
 		}
 	})
 
+	t.Run("web push", func(t *testing.T) {
+		srv := newTestServer(t)
+		b := webpushtest.NewBrowser()
+		_, r := subscribe(t, srv.client, srv.URL, "https://10.0.0.8/send/a", b, "")
+		check(t, "a push service in the home network", r, http.StatusUnprocessableEntity, pushEndpointType)
+		_, r = subscribe(t, srv.client, srv.URL, "http://93.184.215.14/send/a", b, "")
+		check(t, "a push service over plain http", r, http.StatusUnprocessableEntity, pushEndpointType)
+		for i := range maxPushSubscriptions {
+			if _, r := subscribe(t, srv.client, srv.URL, fmt.Sprintf("https://93.184.215.14/send/%d", i), b, ""); r.StatusCode != http.StatusCreated {
+				t.Fatalf("subscription %d = %d %s", i, r.StatusCode, r.Body)
+			}
+		}
+		_, r = subscribe(t, srv.client, srv.URL, "https://93.184.215.14/send/over", b, "")
+		check(t, "one browser past the cap", r, http.StatusConflict, pushLimitType)
+	})
+
 	for _, typ := range []string{aiUnavailableType, confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
-		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType, limitsChangedType} {
+		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType, limitsChangedType,
+		pushEndpointType, pushLimitType} {
 		if !seen[typ] {
 			t.Errorf("no refusal checked for %s", typ)
 		}

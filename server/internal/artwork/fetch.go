@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"syscall"
 	"time"
@@ -22,19 +21,9 @@ var errBlocked = errors.New("address not allowed")
 
 // publicAddr reports whether a dialled address ("ip:port") is on the
 // internet: not this machine, the home network, a tailnet or any other
-// range that is not routed globally.
+// range that is not routed globally (netguard.Public).
 func publicAddr(address string) bool {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return false
-	}
-	a, err := netip.ParseAddr(host)
-	if err != nil {
-		return false
-	}
-	a = a.Unmap()
-	return a.IsGlobalUnicast() && !a.IsPrivate() && !a.IsLoopback() && !a.IsLinkLocalUnicast() &&
-		netguard.Classify(a) == netguard.NetRemote
+	return netguard.PublicAddress(address)
 }
 
 // get opens the picture at rawURL. Each connection's address is checked
