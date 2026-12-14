@@ -296,6 +296,11 @@ the bar, the chapter's name between the seek thumbnail and the time. A screen re
 name with the time. Unnamed chapters get their notches alone. Browsers that list chapters in
 their own media controls, as Chrome does, are given the named ones.
 
+The iPhone and iPad apps show them the same way while the seek bar's thumb is dragged: the
+notches, and the chapter's name between the seek thumbnail and the time, or over the time where
+there is no thumbnail, as for a download. VoiceOver hears the name with the time. A download
+keeps its file's chapters.
+
 ## Trailers
 
 The server keeps up to three trailers for each movie from TMDB, which lists YouTube videos, not files: they come with a movie's details

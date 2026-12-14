@@ -416,6 +416,12 @@ public final class PlayerChromeModel {
     }
 
     public var bands: [ScrubberBand] { scrubberBands(state.segments, durationMs: state.timelineDurationMs) }
+    /// Where the file's chapters put their notches on the scrubber.
+    public var notches: [Double] { chapterNotches(state.chapters, durationMs: state.timelineDurationMs) }
+
+    /// The name of the chapter at `ms`, for the seek preview and VoiceOver;
+    /// nil before the first chapter and where the file names none.
+    public func chapterName(atMs ms: Int) -> String? { state.chapters.chapter(atMs: ms)?.name }
 
     /// When the controls hide by themselves (monotonic ms), or nil while they stay.
     public var hideAtMs: Int? { controls.hideAtMs }
