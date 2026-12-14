@@ -15,6 +15,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -32,10 +35,23 @@ import media.watchmy.client.ui.components.WmmIcons
  * bands on it, and a gold thumb at [progress]. While a seek has a target
  * ahead of or behind what has [played], the stretch between is a paler gold.
  * Focused, the thumb grows and takes the gold ring and a shadow, as
- * everything focused does.
+ * everything focused does. A file's chapters start at [marks], black notches
+ * across the track; while seeking, the [chapter] the target is in stands
+ * out, gold as far as what has played, and a held key's stop at a chapter
+ * start ([stop]) is a taller gold mark.
  */
 @Composable
-internal fun ScrubberTrack(progress: Float, buffered: Float, bands: List<ScrubberBand>, focused: Boolean, modifier: Modifier = Modifier, played: Float = progress) {
+internal fun ScrubberTrack(
+    progress: Float,
+    buffered: Float,
+    bands: List<ScrubberBand>,
+    focused: Boolean,
+    modifier: Modifier = Modifier,
+    played: Float = progress,
+    marks: List<Float> = emptyList(),
+    chapter: ClosedFloatingPointRange<Float>? = null,
+    stop: Float? = null,
+) {
     Canvas(modifier.height(34.dp)) {
         val trackH = 10.dp.toPx()
         val top = size.height / 2 - trackH / 2
@@ -49,6 +65,14 @@ internal fun ScrubberTrack(progress: Float, buffered: Float, bands: List<Scrubbe
             val from = size.width * minOf(played, progress)
             drawRect(WmmColors.Accent.copy(alpha = 0.45f), Offset(from, top), Size(size.width * kotlin.math.abs(progress - played), trackH))
         }
+        val raised = 18.dp.toPx()
+        val raisedTop = size.height / 2 - raised / 2
+        chapter?.let { drawChapter(it, played, raisedTop, raised) }
+        for (mark in marks) {
+            if (mark == stop) continue
+            drawRect(Color.Black, Offset(size.width * mark - 2.5.dp.toPx(), raisedTop), Size(5.dp.toPx(), raised))
+        }
+        stop?.let { drawStop(it) }
         val x = size.width * progress
         val cy = size.height / 2
         if (focused) {
@@ -63,6 +87,29 @@ internal fun ScrubberTrack(progress: Float, buffered: Float, bands: List<Scrubbe
     }
 }
 
+/** The chapter a seek is in, [span] of the track: pale, and gold up to what has [played]. */
+private fun DrawScope.drawChapter(span: ClosedFloatingPointRange<Float>, played: Float, top: Float, height: Float) {
+    val round = CornerRadius(4.dp.toPx())
+    val left = size.width * span.start
+    drawRoundRect(Color.White.copy(alpha = 0.34f), Offset(left, top), Size(size.width * (span.endInclusive - span.start), height), round)
+    val gold = size.width * (played.coerceIn(span.start, span.endInclusive) - span.start)
+    if (gold > 0f) {
+        val path = Path().apply { addRoundRect(RoundRect(Rect(Offset(left, top), Size(gold, height)), topLeft = round, bottomLeft = round)) }
+        drawPath(path, WmmColors.Accent)
+    }
+}
+
+/** A held seek's stop at a chapter's start: a 30 dp gold mark in a black ring. */
+private fun DrawScope.drawStop(at: Float) {
+    val w = 6.dp.toPx()
+    val h = 30.dp.toPx()
+    val ring = 3.dp.toPx()
+    val x = size.width * at - w / 2
+    val y = size.height / 2 - h / 2
+    drawRoundRect(Color.Black, Offset(x - ring, y - ring), Size(w + 2 * ring, h + 2 * ring), CornerRadius(3.dp.toPx() + ring))
+    drawRoundRect(WmmColors.Accent, Offset(x, y), Size(w, h), CornerRadius(3.dp.toPx()))
+}
+
 /** An intro or credits band: white over the track, as long as the part is. */
 private fun DrawScope.drawBand(band: ScrubberBand, top: Float, height: Float) {
     val left = size.width * band.start
@@ -72,11 +119,13 @@ private fun DrawScope.drawBand(band: ScrubberBand, top: Float, height: Float) {
 
 /**
  * The seek thumbnail's chip beside the time: how far each press or step of
- * a held key moves the target ("+10 s", "+2 min"), in gold (PlayerScrub).
+ * a held key moves the target ("+10 s", "+2 min"), in gold, or "Chapter
+ * start" while a held key has stopped there ([atChapter]).
  */
 @Composable
-internal fun SeekStepChip(stepMs: () -> Long, modifier: Modifier = Modifier) {
+internal fun SeekStepChip(stepMs: () -> Long, modifier: Modifier = Modifier, atChapter: () -> Boolean = { false }) {
     val step = stepMs()
+    val chapter = atChapter()
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier
@@ -86,12 +135,14 @@ internal fun SeekStepChip(stepMs: () -> Long, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            WmmIcons.Skip,
-            contentDescription = null,
-            tint = WmmColors.Accent,
-            modifier = Modifier.size(22.dp).graphicsLayer { scaleX = if (step < 0) -1f else 1f },
-        )
-        Text(seekStepLabel(step), style = playerText(22, FontWeight.Bold, color = WmmColors.Accent, tabular = true), maxLines = 1)
+        if (!chapter) {
+            Icon(
+                WmmIcons.Skip,
+                contentDescription = null,
+                tint = WmmColors.Accent,
+                modifier = Modifier.size(22.dp).graphicsLayer { scaleX = if (step < 0) -1f else 1f },
+            )
+        }
+        Text(if (chapter) "Chapter start" else seekStepLabel(step), style = playerText(22, FontWeight.Bold, color = WmmColors.Accent, tabular = true), maxLines = 1)
     }
 }

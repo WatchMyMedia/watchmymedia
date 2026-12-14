@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -36,6 +38,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -170,6 +173,60 @@ private fun SeekTime(text: () -> String, style: SeekThumbnailStyle) {
     )
 }
 
+/**
+ * A chapter name's chip while seeking: at most [maxWidth] wide, cut off
+ * with an ellipsis, on a dark [shade].
+ */
+@Immutable
+class ChapterNameStyle(
+    val maxWidth: Dp,
+    val padding: PaddingValues,
+    val corner: Dp,
+    val shade: Float,
+    val text: TextStyle,
+    /** Between the chip and the seek thumbnail under it. */
+    val gap: Dp,
+) {
+    companion object {
+        val Phone = ChapterNameStyle(240.dp, PaddingValues(horizontal = 10.dp, vertical = 4.dp), 6.dp, 0.72f, name(13), gap = 6.dp)
+
+        val Tablet = ChapterNameStyle(320.dp, PaddingValues(horizontal = 12.dp, vertical = 4.dp), 7.dp, 0.72f, name(14), gap = 8.dp)
+
+        /** On the TV, in its 1920-dp-wide window: the size of a card's title. */
+        val Tv = ChapterNameStyle(480.dp, PaddingValues(horizontal = 16.dp, vertical = 6.dp), 10.dp, 0.78f, name(28), gap = 12.dp)
+
+        private fun name(size: Int) = TextStyle(
+            fontFamily = Inter,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = size.sp,
+            lineHeight = (size * 1.3).sp,
+            color = WmmColors.Text,
+        )
+    }
+}
+
+/**
+ * The name of the chapter a scrub or seek is in, over the seek thumbnail (or
+ * the thumb, without one). Decorative: the scrubber says the chapter too.
+ */
+@Composable
+fun ChapterName(name: String, style: ChapterNameStyle, modifier: Modifier = Modifier) {
+    BasicText(
+        name,
+        modifier
+            .clearAndSetSemantics { testTag = CHAPTER_NAME_TAG }
+            .widthIn(max = style.maxWidth)
+            .background(Color.Black.copy(alpha = style.shade), RoundedCornerShape(style.corner))
+            .padding(style.padding),
+        style = style.text,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** What tests find a chapter's name by. */
+const val CHAPTER_NAME_TAG = "ChapterName"
+
 /** What tests find a seek thumbnail by; it says nothing to TalkBack. */
 const val SEEK_THUMBNAIL_TAG = "SeekThumbnail"
 
@@ -180,9 +237,12 @@ private val Edge = Color(0xFFF5F5F5).copy(alpha = 0.92f)
  * A scrubber's row: [elapsed], the [track] across what is left, and
  * [remaining], [gap] apart and centred on one line; and [preview], when
  * there is one, above the thumb at [fraction] of the track, its bottom
- * [previewLift] above the track's middle and kept within the row. The
- * preview takes no room, and [fraction] is read only to place it, so it
- * follows the thumb without recomposing the row.
+ * [previewLift] above the track's middle and kept within the row. [label]
+ * (a chapter's name) goes over the thumb too, [labelGap] above the preview,
+ * or where the preview would be without one; each is kept within the row on
+ * its own, so a wide name doesn't push the preview from the thumb. Neither
+ * takes room, and [fraction] is read only to place them, so they follow the
+ * thumb without recomposing the row.
  */
 @Composable
 fun ScrubberLayout(
@@ -194,8 +254,10 @@ fun ScrubberLayout(
     remaining: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     preview: (@Composable () -> Unit)? = null,
+    label: (@Composable () -> Unit)? = null,
+    labelGap: Dp = 0.dp,
 ) {
-    Layout(contents = listOf(elapsed, track, remaining, preview ?: {}), modifier) { (start, middle, end, above), constraints ->
+    Layout(contents = listOf(elapsed, track, remaining, preview ?: {}, label ?: {}), modifier) { (start, middle, end, above, name), constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val left = start.first().measure(loose)
         val right = end.first().measure(loose)
@@ -205,15 +267,19 @@ fun ScrubberLayout(
         val bar = middle.first().measure(loose.copy(minWidth = trackWidth, maxWidth = trackWidth))
         val height = maxOf(left.height, bar.height, right.height, constraints.minHeight)
         val shown = above.firstOrNull()?.measure(Constraints())
+        val named = name.firstOrNull()?.measure(Constraints(maxWidth = width))
         layout(width, height) {
             val trackX = left.width + space
             left.place(0, (height - left.height) / 2)
             bar.place(trackX, (height - bar.height) / 2)
             right.place(width - right.width, (height - right.height) / 2)
-            shown?.let {
-                val thumb = trackX + fraction().coerceIn(0f, 1f) * trackWidth
-                val x = (thumb - it.width / 2f).roundToInt().coerceIn(0, (width - it.width).coerceAtLeast(0))
-                it.place(x, height / 2 - previewLift.roundToPx() - it.height)
+            val thumb = trackX + fraction().coerceIn(0f, 1f) * trackWidth
+            fun xFor(w: Int) = (thumb - w / 2f).roundToInt().coerceIn(0, (width - w).coerceAtLeast(0))
+            val previewTop = height / 2 - previewLift.roundToPx() - (shown?.height ?: 0)
+            shown?.let { it.place(xFor(it.width), previewTop) }
+            named?.let {
+                val bottom = if (shown != null) previewTop - labelGap.roundToPx() else previewTop
+                it.place(xFor(it.width), bottom - it.height)
             }
         }
     }

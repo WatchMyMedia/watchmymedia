@@ -68,6 +68,8 @@ class FakeAppServices(
     override val playback = object : PlaybackControllerFactory {
         override fun create(): PlaybackController = FakePlaybackController(
             trickplay = FakeData.trickplay.takeIf { level() >= TRICKPLAY_API_LEVEL },
+            // Chapters at any level: the fake servers stand for an older release than the one that sends them, and the fakes builds should show them.
+            chapters = FakeData.chapters,
             preferences = preferences,
             soundAndTiming = level() >= media.watchmy.client.model.SOUND_API_LEVEL,
         )

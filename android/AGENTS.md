@@ -468,6 +468,14 @@ didn't start.
   accelerated, so read where the cursor went from the last `HOVER_MOVE` in
   `dumpsys input` and correct from there. `adb shell input mouse scroll x
   y --axis VSCROLL,-1` sends a wheel notch alone.
+- Hold a remote's key the same way: `register` a keyboard (types 100 and
+  101 with KEY_LEFT 105, KEY_RIGHT 106 and KEY_LEFTSHIFT 42), and Android
+  makes the key's repeats. A keyboard arriving changes the configuration,
+  which hid the TV player's controls, so `delay` a few seconds before the
+  keys. Then send a throwaway Shift first: the tool stamps its first event
+  with the time it registered, and a ▶ sent first looked held for seconds,
+  so the held seek took its 2-minute steps at once. `adb emu event send`
+  reaches no key on the TV image.
 - Foldables: `-d pixel_9_pro_fold` (a book) and `-d "6.7in Foldable"` (a
   flip) on the `android-35` image. Fold, unfold and turn from the emulator
   console (`adb -s emulator-56NN emu fold`, `unfold`, `rotate`) and half

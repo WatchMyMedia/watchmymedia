@@ -167,6 +167,8 @@ data class PlaybackDecision(
     val bitrate: Long = 0,
     /** The file's seek thumbnails; null until the server has made them, and from servers before [TRICKPLAY_API_LEVEL]. */
     val trickplay: Trickplay? = null,
+    /** Where the file's chapters start ([chaptersOf]); empty for a file without, Live TV, and servers before [CHAPTERS_API_LEVEL]. */
+    val chapters: List<Chapter> = emptyList(),
     /** The selected local default, only from API 18; distinct from burn-in. */
     val subtitleId: String? = null,
     val isOffline: Boolean = false,
