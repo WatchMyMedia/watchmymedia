@@ -18,6 +18,7 @@ import media.watchmy.client.core.api.models.OfflineSyncInputBody
 import media.watchmy.client.core.api.models.OfflineSyncProgress
 import media.watchmy.client.core.data.RealPlaybackGateway.Companion.absolute
 import media.watchmy.client.core.data.RealPlaybackGateway.Companion.toApi
+import media.watchmy.client.core.data.RealPlaybackGateway.Companion.chapterModels
 import media.watchmy.client.core.data.RealPlaybackGateway.Companion.toModel
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.ClientInfo
@@ -238,8 +239,9 @@ internal class RealOfflineGateway(
             item = item.toModel(),
             // The offline routes play from the start; a decision's play and session are not this download's.
             // A copy plays from the device, so its stored decision carries no seek thumbnails (they live on
-            // the server, under URLs that change with the file's version).
-            decision = decision?.toModel(base, ServerFeatures(0)),
+            // the server, under URLs that change with the file's version). Its chapters are in the decision
+            // itself, so it keeps them, and they show offline too.
+            decision = decision?.let { it.toModel(base, ServerFeatures(0)).copy(chapters = it.chapterModels()) },
         )
 
         fun ApiOfflineItem.toModel() = OfflineItem(

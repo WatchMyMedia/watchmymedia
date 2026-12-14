@@ -44,6 +44,16 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import media.watchmy.client.model.Chapter
+import media.watchmy.client.model.chapterDescription
+import media.watchmy.client.model.endOf
+import media.watchmy.client.model.indexAt
+import media.watchmy.client.model.markStarts
+import media.watchmy.client.ui.components.ChapterName
+import media.watchmy.client.ui.components.ChapterNameStyle
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
 import media.watchmy.client.model.PlaybackProgress
 import media.watchmy.client.model.ScrubberBand
 import media.watchmy.client.model.Segment
@@ -61,8 +71,10 @@ import kotlin.math.abs
 /**
  * The elapsed time, the scrubber and the time left. Dragging the scrubber
  * previews the position in the elapsed time, and with [trickplay] in a seek
- * thumbnail above the thumb (PlayerScrub, TabPlayerScrub), and seeks on
- * release; a tap seeks at once. [onScrubbing] reports drags so the controls
+ * thumbnail above the thumb, and seeks on release; a tap seeks at once. A
+ * file's [chapters] are marks on the track; while dragging, the chapter under
+ * the thumb stands out and its name, when it has one, shows over the
+ * thumbnail. [onScrubbing] reports drags so the controls
  * stay up. While the drag is held, [onScrub] hears each position, so the
  * picture can follow where the player can seek quickly; a drag that ends
  * without a release (cancelled, or the row gone with it held) calls
@@ -77,6 +89,7 @@ internal fun ScrubberRow(
     onScrubbing: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     trickplay: Trickplay? = null,
+    chapters: List<Chapter> = emptyList(),
     onScrub: (Long) -> Unit = {},
     onScrubCancel: () -> Unit = {},
 ) {
@@ -101,6 +114,9 @@ internal fun ScrubberRow(
         onSeek(it)
     }
     val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
+    val nameStyle = if (tablet) ChapterNameStyle.Tablet else ChapterNameStyle.Phone
+    // The name changes only when the drag crosses into another chapter.
+    val chapterName = dragMs?.let { chapters.getOrNull(chapters.indexAt(it))?.name }
     ScrubberLayout(
         fraction = { fractionOf(dragMs ?: 0, durationMs) },
         gap = 12.dp,
@@ -112,6 +128,8 @@ internal fun ScrubberRow(
                 durationMs = durationMs,
                 bufferedEndMs = positionMs + bufferedMs,
                 segments = segments,
+                chapters = chapters,
+                tablet = tablet,
                 dragging = dragMs != null,
                 onDrag = {
                     if ((dragMs == null) != (it == null)) onScrubbing(it != null)
@@ -130,6 +148,8 @@ internal fun ScrubberRow(
         } else {
             null
         },
+        label = chapterName?.let { name -> { ChapterName(name, nameStyle) } },
+        labelGap = nameStyle.gap,
     )
 }
 
@@ -139,6 +159,8 @@ private fun Scrubber(
     durationMs: Long,
     bufferedEndMs: Long,
     segments: List<Segment>,
+    chapters: List<Chapter>,
+    tablet: Boolean,
     dragging: Boolean,
     onDrag: (Long?) -> Unit,
     onSeek: (Long) -> Unit,
@@ -146,6 +168,7 @@ private fun Scrubber(
     modifier: Modifier,
 ) {
     val bands = remember(segments, durationMs) { scrubberBands(segments, durationMs) }
+    val marks = remember(chapters, durationMs) { chapters.markStarts().map { fractionOf(it, durationMs) } }
     val currentDrag by rememberUpdatedState(onDrag)
     val currentSeek by rememberUpdatedState(onSeek)
     val currentCancel by rememberUpdatedState(onCancel)
@@ -157,7 +180,7 @@ private fun Scrubber(
         modifier
             .semantics {
                 contentDescription = "Seek"
-                stateDescription = "${formatClock(shownMs)} of ${formatClock(durationMs)}"
+                stateDescription = "${formatClock(shownMs)} of ${formatClock(durationMs)}${chapterDescription(chapters, shownMs)}"
                 progressBarRangeInfo = ProgressBarRangeInfo(fractionOf(shownMs, durationMs), 0f..1f)
                 setProgress { v ->
                     currentSeek((v * durationMs).toLong())
@@ -202,11 +225,37 @@ private fun Scrubber(
         bar(fractionOf(bufferedEndMs, durationMs), PlayerColors.Buffer)
         val played = fractionOf(shownMs, durationMs)
         bar(played, WmmColors.Accent)
+        // While dragging, the chapter under the thumb stands out, gold as far as the thumb.
+        val raised = track + 4.dp.toPx()
+        if (dragging) {
+            val i = chapters.indexAt(shownMs)
+            if (i >= 0) {
+                val from = fractionOf(chapters[i].startMs, durationMs)
+                val to = fractionOf(chapters.endOf(i, durationMs), durationMs)
+                drawChapter(from, to, played, raised, cy, tablet)
+            }
+        }
         for (band in bands) drawBand(band, cy)
+        for (mark in marks) drawRect(PlayerColors.ChapterMark, Offset(size.width * mark - 1.5.dp.toPx(), cy - raised / 2), Size(3.dp.toPx(), raised))
         val x = size.width * played
         val radius = (if (dragging) 10.dp else 8.dp).toPx()
         drawCircle(PlayerColors.ThumbHalo, radius + 3.dp.toPx(), Offset(x, cy))
         drawCircle(WmmColors.Accent, radius, Offset(x, cy))
+    }
+}
+
+/** The chapter being dragged through, [from] to [to] of the track, [height] tall: pale, and gold up to [played]. */
+private fun DrawScope.drawChapter(from: Float, to: Float, played: Float, height: Float, cy: Float, tablet: Boolean) {
+    val round = CornerRadius((if (tablet) 3 else 2).dp.toPx())
+    val top = cy - height / 2
+    val left = size.width * from
+    drawRoundRect(Color.White.copy(alpha = if (tablet) 0.40f else 0.34f), Offset(left, top), Size(size.width * (to - from), height), round)
+    val gold = size.width * (played.coerceIn(from, to) - from)
+    if (gold > 0f) {
+        val path = Path().apply {
+            addRoundRect(RoundRect(Rect(Offset(left, top), Size(gold, height)), topLeft = round, bottomLeft = round))
+        }
+        drawPath(path, WmmColors.Accent)
     }
 }
 

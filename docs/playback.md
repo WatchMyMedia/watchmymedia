@@ -296,6 +296,12 @@ the bar, the chapter's name between the seek thumbnail and the time. A screen re
 name with the time. Unnamed chapters get their notches alone. Browsers that list chapters in
 their own media controls, as Chrome does, are given the named ones.
 
+The Android app shows them from its next release, on phones, tablets and Android TV: the same
+notches, and while a finger drags the seek bar or the remote seeks, the chapter's name over the
+seek thumbnail. On a TV, holding ◀ or ▶ stops for half a second at the start of each chapter it
+comes to, and letting go there plays from that chapter's start; a single press still moves 10
+seconds. A download keeps its chapters, so they show offline too.
+
 ## Trailers
 
 The server keeps up to three trailers for each movie from TMDB, which lists YouTube videos, not files: they come with a movie's details

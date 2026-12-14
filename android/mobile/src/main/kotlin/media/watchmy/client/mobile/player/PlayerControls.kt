@@ -115,6 +115,7 @@ internal fun PlayerControls(
                 progress = progress,
                 segments = state.segments,
                 trickplay = state.trickplay,
+                chapters = state.chapters,
                 onSeek = actions.onSeekTo,
                 onScrubbing = {
                     scrubbing = it
