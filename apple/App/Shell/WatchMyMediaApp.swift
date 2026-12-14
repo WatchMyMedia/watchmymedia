@@ -118,6 +118,11 @@ struct WatchMyMediaApp: App {
                 .task { await follows.listen() }
                 .task { await watchlists.listen() }
                 .task { await recordings.follow() }
+                // A recording set or stopped here starts or ends its Live Activity.
+                .task {
+                    let services = services
+                    recordings.onChange = { change in RecordingActivities.changed(change, services: services) }
+                }
                 .task { await ai.listen() }
                 // Once at launch and on each return to the app.
                 .task(id: scenePhase) { if scenePhase == .active { await cast.refresh() } }
