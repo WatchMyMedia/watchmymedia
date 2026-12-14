@@ -66,6 +66,11 @@ type eventState struct {
 	// Before the first report today's rule applies.
 	viewerMs   atomic.Int64
 	viewerSeen atomic.Bool
+	// appendSource is the playlist a run going on from the last one
+	// appends to, as it stood when the run started, until the run's ffmpeg
+	// replaces it (s.playlistMu). ffmpeg reads it back as it starts; one
+	// that finds none starts the playlist again from seg00000.
+	appendSource os.FileInfo
 }
 
 // viewerKeep is how much just behind the viewer an event session keeps
@@ -219,6 +224,8 @@ func (e *eventState) startRun(caller context.Context) error {
 	}
 	args := e.m.args(spec, e.s.Dir)
 	if startMs > 0 {
+		// Readers leave the playlist at its name from here until ffmpeg
+		// has written its own (appendUnread).
 		if err := e.ensureAppendSource(); err != nil {
 			if input != nil {
 				_ = input.Close()
@@ -236,6 +243,7 @@ func (e *eventState) startRun(caller context.Context) error {
 		pipe, err = cmd.StdinPipe()
 		if err != nil {
 			_ = input.Close()
+			e.appendDone()
 			release()
 			cancel()
 			return err
@@ -249,6 +257,7 @@ func (e *eventState) startRun(caller context.Context) error {
 			_ = input.Close()
 			_ = pipe.Close()
 		}
+		e.appendDone()
 		release()
 		cancel()
 		return e.stoppedOr(fmt.Errorf("start ffmpeg: %w", err))
@@ -308,6 +317,7 @@ func (e *eventState) wait(runCtx context.Context, cmd *ffexec.Cmd, input io.Read
 		<-copied
 	}
 	release()
+	e.appendDone()
 	// FFmpeg can leave a complete .tmp playlist on Windows even after a
 	// successful exit. Readers are excluded during that last publication.
 	if err == nil && runCtx.Err() == nil {
@@ -418,7 +428,8 @@ func (e *eventState) ensureAppendSource() error {
 	e.s.playlistMu.Lock()
 	defer e.s.playlistMu.Unlock()
 	path := filepath.Join(e.s.Dir, PlaylistName)
-	if _, err := os.Stat(path); err == nil {
+	if info, err := os.Stat(path); err == nil {
+		e.appendSource = info
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -434,7 +445,40 @@ func (e *eventState) ensureAppendSource() error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	e.appendSource = info
 	return nil
+}
+
+// appendUnread says the append source a starting run's ffmpeg reads back
+// is still the file at path, which the run hasn't replaced yet: a read
+// then serves the copy the session holds, which has the same lines. On
+// Windows a read claims the playlist, renaming it away, so ffmpeg can
+// publish at its name; one that did so before ffmpeg read it back made
+// the run start the playlist again from seg00000, over the first
+// segments, and the session took the short playlist for the end of the
+// file (on a busy Windows runner, where ffmpeg was slow to start). Each
+// playlist ffmpeg writes lists one segment more, so a new one never has
+// the source's size. Called with s.playlistMu held.
+func (e *eventState) appendUnread(path string) bool {
+	if e.appendSource == nil {
+		return false
+	}
+	if info, err := os.Stat(path); err == nil && info.Size() == e.appendSource.Size() && info.ModTime().Equal(e.appendSource.ModTime()) {
+		return true
+	}
+	e.appendSource = nil
+	return false
+}
+
+// appendDone ends appendUnread's wait once the run is over.
+func (e *eventState) appendDone() {
+	e.s.playlistMu.Lock()
+	e.appendSource = nil
+	e.s.playlistMu.Unlock()
 }
 
 func (e *eventState) observePlaylist(b []byte) {
