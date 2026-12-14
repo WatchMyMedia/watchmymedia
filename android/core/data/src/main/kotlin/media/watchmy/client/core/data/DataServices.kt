@@ -74,10 +74,14 @@ class DataServices internal constructor(
     inFront: Boolean = true,
     /** What storage holds, when the caller has just read it; null reads it here. */
     stored: Stored? = null,
+    /** This install's restore key on a phone or tablet; null on a TV, which has none. */
+    restoreKeyHolder: RestoreKeyHolder? = null,
+    /** The servers that hold it, in a file the backups carry. */
+    restoreList: File? = null,
 ) {
-    constructor(context: Context, client: ClientInfo) : this(context, client, stored = null)
+    constructor(context: Context, client: ClientInfo) : this(context, client, stored = null, tv = client.platform == TV_PLATFORM)
 
-    private constructor(context: Context, client: ClientInfo, stored: Stored?, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) : this(
+    private constructor(context: Context, client: ClientInfo, stored: Stored?, tv: Boolean, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) : this(
         baseClient = client,
         dataStore = dataStore(context),
         httpClient = { sharedHttpClient },
@@ -89,6 +93,9 @@ class DataServices internal constructor(
         clock = System::currentTimeMillis,
         inFront = false,
         stored = stored,
+        // Android carries a restore key between phones and tablets only, so a TV makes none.
+        restoreKeyHolder = if (tv) null else CredentialRestoreKeys(context),
+        restoreList = File(context.filesDir, RESTORE_LIST),
     )
 
     private val store = LocalStore(dataStore, scope, sealer, stored)
@@ -136,7 +143,15 @@ class DataServices internal constructor(
         scope.launch { runCatching { serverRepository.refreshCurrent() } }
         accountChanged.trySend(Unit)
     }
-    private val authRepository = RealAuthRepository(store, http, serverRepository, { client }, clock, scope)
+    private val authRepository = RealAuthRepository(store, http, serverRepository, { client }, clock, scope, signedIn = { id, token -> restoreKeys?.signedIn(id, token) })
+
+    private val restoreKeys: RestoreKeys? = restoreKeyHolder?.let { holder ->
+        RestoreKeys(holder, RestoreListFile(restoreList ?: error("a restore key needs its list's file")), store, http, authRepository, { client }, scope, inFront = { events.awaitInFront() })
+    }
+
+    init {
+        restoreKeys?.start()
+    }
 
     /**
      * The person's account is read again (their highest quality) when an
@@ -302,6 +317,7 @@ class DataServices internal constructor(
      */
     internal suspend fun awaitIdle() {
         synchronized(sessionLoadLock) { sessionLoad }?.join()
+        restoreKeys?.awaitIdle()
         store.awaitWrites()
     }
 
@@ -350,8 +366,17 @@ class DataServices internal constructor(
          */
         fun create(context: Context, tv: Boolean, version: String): DataServices {
             val (client, stored) = readClientInfo(context, tv, version)
-            return DataServices(context, client, stored)
+            return DataServices(context, client, stored, tv)
         }
+
+        /**
+         * The servers that hold the restore key, under the files folder the
+         * backups carry (data_extraction_rules.xml keeps the DataStore, with
+         * the sign-ins, out of them).
+         */
+        private const val RESTORE_LIST = "restore-key/servers.json"
+
+        private const val TV_PLATFORM = "androidtv"
 
         /**
          * This device's [ClientInfo]: the device ID (made on first run and kept)
@@ -375,7 +400,7 @@ class DataServices internal constructor(
                 deviceId = deviceId,
                 name = name,
                 product = if (tv) "WatchMyMedia for Android TV" else "WatchMyMedia for Android",
-                platform = if (tv) "androidtv" else "android",
+                platform = if (tv) TV_PLATFORM else "android",
                 version = version,
                 model = Build.MODEL?.trim().orEmpty(),
             )
