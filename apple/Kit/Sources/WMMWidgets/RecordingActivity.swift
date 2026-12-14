@@ -56,7 +56,9 @@ public struct RecordingActivity: Codable, Hashable, Sendable {
             case failed
         }
         public var phase: Phase
-        /// Why it didn't record, worded by the app ("The signal dropped"); nil when the server didn't say.
+        /// Worded by the app: why it didn't record ("The signal dropped"), or
+        /// what a partly recorded one is missing ("Missing 9:00–9:28 PM:
+        /// started late"); nil when the server didn't say.
         public var reason: String?
         public init(phase: Phase, reason: String? = nil) { self.phase = phase; self.reason = reason }
         public static let recording = ContentState(phase: .recording)
@@ -126,10 +128,14 @@ public struct RecordingActivityContent: Hashable, Sendable {
             look = .recorded
             let partly = state.phase == .partial
             head = partly ? RecordingActivityWords.partlyRecorded : RecordingActivityWords.recorded
-            line = RecordingActivityWords.ready(a.range)
+            // A part missing is said in place of the programme's times,
+            // which would read as though all of it was recorded.
+            let missing = partly ? state.reason : nil
+            line = missing.map(RecordingActivityWords.inRecordings) ?? RecordingActivityWords.ready(a.range)
             islandHead = head
             islandLine = line
-            label = RecordingActivityWords.recordedLabel(a.title, range: a.range, partly: partly)
+            label = missing.map { RecordingActivityWords.partlyLabel(a.title, missing: $0) }
+                ?? RecordingActivityWords.recordedLabel(a.title, range: a.range, partly: partly)
         }
     }
 }
@@ -150,6 +156,7 @@ public enum RecordingActivityWords {
     static func ends(_ time: String) -> String { "Ends \(time)" }
     static func shouldHaveFinished(_ time: String) -> String { "Should have finished at \(time)" }
     static func ready(_ range: String) -> String { "\(range) · in Recordings, ready to watch" }
+    static func inRecordings(_ missing: String) -> String { "\(missing) · in Recordings" }
 
     static func recordingLabel(_ title: String, channel: String, end: String) -> String {
         "Recording now: \(title) on \(channel), ends at \(end)"
@@ -160,6 +167,9 @@ public enum RecordingActivityWords {
     static func failedLabel(_ title: String, reason: String?) -> String {
         guard let reason, let first = reason.first else { return "\(title) didn’t record" }
         return "\(title) didn’t record: \(first.lowercased())\(reason.dropFirst())"
+    }
+    static func partlyLabel(_ title: String, missing: String) -> String {
+        "\(title) partly recorded. \(missing). Ready to watch in Recordings"
     }
     static func recordedLabel(_ title: String, range: String, partly: Bool) -> String {
         "\(title) \(partly ? "partly recorded" : "recorded"), \(range), ready to watch in Recordings"

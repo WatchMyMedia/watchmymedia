@@ -53,13 +53,21 @@ public enum RecordingActivityOutcome: Hashable, Sendable {
     /// Cancelled, deleted, a clash or skipped: take it away at once.
     case gone
 
-    /// The outcome for a recording as the server lists it.
-    public init(_ recording: LiveRecording) {
+    /// The outcome for a recording as the server lists it. A partly
+    /// recorded one names what is missing, as Recordings does: "Missing
+    /// 9:00–9:28 PM: started late", or how many parts when there are several.
+    public init(_ recording: LiveRecording, clock: LiveClock = .device) {
         switch recording.state {
         // A state this app doesn't know yet may still be recording.
         case .recording, .scheduled, .unknown: self = .going
         case .done: self = .finished(.init(phase: .recorded))
-        case .partial: self = .finished(.init(phase: .partial))
+        case .partial:
+            let missing: String? = switch recording.gaps.count {
+            case 0: nil
+            case 1: liveRecordingGapLine(recording.gaps[0], clock: clock)
+            case let n: "Missing \(n) parts"
+            }
+            self = .finished(.init(phase: .partial, reason: missing))
         case .failed: self = .finished(.init(phase: .failed, reason: liveRecordingReason(recording.reason, finished: true)))
         case .conflict, .skipped, .cancelled, .gone, .deleted: self = .gone
         }
@@ -77,7 +85,8 @@ public enum RecordingActivityCheck {
     /// server lists nowhere, when every list was read to its end, is gone
     /// (cancelled, deleted or skipped); none is said for one that may be on
     /// a page not read, or when a list couldn't be had.
-    public static func outcomes(for ids: Set<String>, repository: any LiveTVRepository) async -> [String: RecordingActivityOutcome] {
+    public static func outcomes(for ids: Set<String>, repository: any LiveTVRepository,
+                                clock: LiveClock = .device) async -> [String: RecordingActivityOutcome] {
         guard !ids.isEmpty else { return [:] }
         var found: [String: RecordingActivityOutcome] = [:]
         var complete = true
@@ -89,7 +98,7 @@ public enum RecordingActivityCheck {
                     complete = false
                     break
                 }
-                for recording in page.items where ids.contains(recording.id) { found[recording.id] = RecordingActivityOutcome(recording) }
+                for recording in page.items where ids.contains(recording.id) { found[recording.id] = RecordingActivityOutcome(recording, clock: clock) }
                 cursor = page.nextCursor
                 pages += 1
             } while cursor != nil && pages < pageLimit && found.count < ids.count

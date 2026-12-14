@@ -76,6 +76,12 @@ import WMMWidgets
         #expect(RecordingActivityOutcome(recording(state: .unknown)) == .going)
         #expect(RecordingActivityOutcome(recording(state: .done)) == .finished(.init(phase: .recorded)))
         #expect(RecordingActivityOutcome(recording(state: .partial)) == .finished(.init(phase: .partial)))
+        // A partly recorded one names what is missing, as Recordings does.
+        var late = recording(state: .partial)
+        late.gaps = [LiveRecordingGap(start: late.start, end: late.start.addingTimeInterval(28 * 60), reason: "started_late")]
+        #expect(RecordingActivityOutcome(late, clock: clock) == .finished(.init(phase: .partial, reason: "Missing 3:00–3:28\u{202F}AM: started late")))
+        late.gaps.append(LiveRecordingGap(start: late.end.addingTimeInterval(-60), end: late.end, reason: "signal_lost"))
+        #expect(RecordingActivityOutcome(late, clock: clock) == .finished(.init(phase: .partial, reason: "Missing 2 parts")))
         #expect(RecordingActivityOutcome(recording(state: .failed, reason: "signal_lost")) == .finished(.init(phase: .failed, reason: "The signal dropped")))
         #expect(RecordingActivityOutcome(recording(state: .failed, reason: "tuners_busy")) == .finished(.init(phase: .failed, reason: "The tuners were busy")))
         // A reason this app doesn't know is left out, as everywhere else.

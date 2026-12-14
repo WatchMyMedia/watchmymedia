@@ -49,6 +49,11 @@ import WMMWidgets
         let partly = RecordingActivityContent(activity, .init(phase: .partial), isStale: false)
         #expect(partly.head == "Partly recorded")
         #expect(partly.label == "The Night Market partly recorded, 8:00 to 9:00 PM, ready to watch in Recordings")
+        // With the part missing named, the programme's times would claim too much.
+        let late = RecordingActivityContent(activity, .init(phase: .partial, reason: "Missing 8:00–8:28 PM: started late"), isStale: false)
+        #expect(late.line == "Missing 8:00–8:28 PM: started late · in Recordings")
+        #expect(late.islandLine == late.line)
+        #expect(late.label == "The Night Market partly recorded. Missing 8:00–8:28 PM: started late. Ready to watch in Recordings")
     }
 
     @Test func anEndedActivityIsNeverStale() {
