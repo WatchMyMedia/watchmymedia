@@ -3,7 +3,10 @@ import { AVPlayPlayer, type SamsungWindow } from './avplay'
 import { IME_CANCEL, IME_DONE, REGISTERED_KEYS, RETURN, SAMSUNG_KEY_CODES } from './keys'
 import { samsungProfiles } from './profile'
 import { exitApp, holdScreenSaver, loadWebApis, onTV, refreshScreenSaver, registerKeys, tizenVersion, tvModel, tvTakesHdr10 } from './tizen'
+import { TvCaptions } from './captions'
 import { listenForVoice } from './voice'
+
+const captions = new TvCaptions()
 
 /**
  * The Samsung TV: Tizen's web APIs, AVPlay and the Samsung remote. Its ids,
@@ -38,6 +41,7 @@ export const platform: TvPlatform = {
     // Samsung's webapis.js (AVPlay, the screensaver, the model) comes with the packaged app only.
     if (!import.meta.env.DEV || onTV()) await loadWebApis().catch(() => undefined)
     registerKeys(REGISTERED_KEYS)
+    captions.start()
   },
   exit: exitApp,
   // Samsung's certification asks for the app's own Leave question.
@@ -58,5 +62,6 @@ export const platform: TvPlatform = {
     return new AVPlayPlayer(avplay)
   },
   profiles: samsungProfiles,
+  captionsOn: () => captions.on,
   listenForVoice(commands) { listenForVoice(commands) },
 }

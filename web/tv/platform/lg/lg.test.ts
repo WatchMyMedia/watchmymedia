@@ -5,7 +5,7 @@ import { platform as samsung } from '../samsung'
 import { platform } from '.'
 import { LG_KEY_CODES } from './keys'
 import { lgFallbackProfile, lgLiveProfile, lgProfile } from './profile'
-import { lunaCall, platformBack, readDevice, ScreenSaver, webOSName, type WebOSWindow } from './webos'
+import { Captions, lunaCall, platformBack, readDevice, ScreenSaver, webOSName, type WebOSWindow } from './webos'
 import { compatibleLiveProfile } from '../../../src/lib/liveTV'
 
 type Call = { uri: string; params: Record<string, unknown>; bridge: FakeBridge }
@@ -146,5 +146,39 @@ describe('webOS calls', () => {
       { clientName: 'media.watchmy.client', ack: false, timestamp: 2 },
       { clientName: 'media.watchmy.client', ack: true, timestamp: 3 },
     ])
+  })
+
+  it('reads the TV’s Closed Captions setting and follows its changes, only ever asking', () => {
+    const { w, calls } = tv(() => undefined)
+    const captions = new Captions(w)
+    expect(captions.on).toBeUndefined()
+    captions.start()
+    captions.start()
+    expect(calls).toHaveLength(1)
+    expect(calls[0].uri).toBe('luna://com.webos.settingsservice/getSystemSettings')
+    expect(calls[0].params).toEqual({ category: 'caption', keys: ['captionEnable'], subscribe: true })
+    const reply = (settings: unknown) => calls[0].bridge.reply({ returnValue: true, subscribed: true, settings })
+    reply({ captionEnable: 'on' })
+    expect(captions.on).toBe(true)
+    reply({ captionEnable: 'off' })
+    expect(captions.on).toBe(false)
+    // A reply without the key, or with a value it doesn't know, changes nothing.
+    calls[0].bridge.reply({ returnValue: true, subscribed: true })
+    reply({ captionEnable: 'maybe' })
+    expect(captions.on).toBe(false)
+    expect(calls.some((c) => c.uri.includes('setSystemSettings'))).toBe(false)
+  })
+
+  it('has no say when the settings service refuses or isn’t there', () => {
+    const refused = tv(() => ({ returnValue: false, errorText: 'Denied method call' }))
+    const captions = new Captions(refused.w)
+    captions.start()
+    return Promise.resolve().then(() => {
+      expect(captions.on).toBeUndefined()
+      expect(refused.calls[0].bridge.cancelled).toBe(true)
+      const none = new Captions({})
+      none.start()
+      expect(none.on).toBeUndefined()
+    })
   })
 })

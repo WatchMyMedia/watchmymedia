@@ -521,8 +521,35 @@ showing where keys go (`FocusEngine.cardsShown`), by its place in the
 focused row or by its title, then pressed as OK presses it. Every command
 the app can't take now answers false, so the TV does its own (for play,
 pause and the seek keys it sends the remote's key). Subtitles turned on by
-voice are picked as the server's Always picks them
+voice are picked as Start subtitles' On picks them
 (`player/subtitlePick.ts`), and count as the person's own choice.
+
+### The TV's captions
+
+`platform.captionsOn()` is the TV's own caption setting: Samsung's Caption
+through TvInfo (`platform/samsung/captions.ts`, read again when its change
+listener fires), LG's Closed Captions through the settings service
+(`Captions` in `platform/lg/webos.ts`, `captionEnable`, subscribed);
+undefined in the preview and wherever the TV refuses. The app only reads
+it: never TvInfo's `setMenuValue` or the settings service's
+`setSystemSettings`. While it is on, a play starts with subtitles on, for a
+person whose Start subtitles is the server's default (Forced only, with or
+without foreign audio) and who hasn't chosen on this TV
+(`session/captions.ts`): the server can't tell a chosen Forced only from
+its default, so turning subtitles off in the player, by remote or voice, or
+any choice of Start subtitles in Settings is remembered on the TV per person
+and server (`subtitlesChosen` in `app/localSettings.ts`), and from then on
+the person's settings decide. Picking another track keeps subtitles on, so
+it doesn't count. The engine takes it as the settings' `captions` (the
+languages to pick in): at a play's first decision it turns a track on where
+the server left none or only a forced one (`captionSubtitle`), asks for it
+again on every reload while the person hasn't picked, and burns an image
+track in as it would the server's. The server's own rules are untouched: a
+person's Start subtitles On or Off, a track handed over with the play, and
+a pick in the player all come first. A show's tracks chosen on another
+device aren't visible to the TV: a decision with no subtitle doesn't say
+why, so the TV's captions can turn one on where that show was turned off
+elsewhere, until the person turns it off here.
 
 ### AI features
 

@@ -14,6 +14,8 @@
   <tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>
   <!-- Bixby's commands (webapis.voiceinteraction): the player's transport, subtitles, and choosing a card by name or place. -->
   <tizen:privilege name="http://developer.samsung.com/privilege/voicecontrol"/>
+  <!-- Reading the TV's own Caption setting (webapis.tvinfo), so subtitles can start on; never written. -->
+  <tizen:privilege name="http://developer.samsung.com/privilege/tvinfo"/>
   <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
   <tizen:metadata key="http://samsung.com/tv/metadata/use.network" value="true"/>
   <access origin="*" subdomains="true"/>

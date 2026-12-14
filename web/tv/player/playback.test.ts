@@ -678,6 +678,74 @@ describe('subtitles', () => {
   })
 })
 
+describe('subtitles the TV’s captions start', () => {
+  const spanish: SubtitleTrack = { ...textTrack, id: 's5', language: 'es', url: '/api/files/1/subtitles/s5.vtt' }
+  const forcedEn: SubtitleTrack = { ...textTrack, id: 's6', forced: true, url: '/api/files/1/subtitles/s6.vtt' }
+  // The server answers with the asked-for track, else its own pick.
+  const server = (tracks: SubtitleTrack[], own?: string) => (body?: Record<string, unknown>) =>
+    decision({ subtitles: tracks, subtitleId: (body?.subtitleId as string | undefined) ?? own, burnIn: body?.burnIn ? tracks.find((t) => t.id === body.subtitleId) : undefined, mode: body?.burnIn ? 'transcode' : 'direct' })
+
+  it('turn a track on in the first language that has one where the server left none, and ask for it again on a reload', async () => {
+    const h = harness({ settings: { captions: ['fr', 'es', 'en'] }, decide: server([textTrack, spanish]) })
+    await started(h)
+    expect(h.decisions()).toHaveLength(1)
+    expect(h.decisions()[0].body).toMatchObject({ subtitleMode: 'auto' })
+    expect(h.decisions()[0].body).not.toHaveProperty('subtitleId')
+    expect(h.c.snapshot().subtitles).toMatchObject({ selected: 's5', automatic: true })
+    h.c.setQuality('720'); await h.settle()
+    expect(h.decisions().at(-1)?.body).toMatchObject({ subtitleId: 's5', subtitleMode: 'auto' })
+    expect(h.c.snapshot().subtitles.selected).toBe('s5')
+  })
+
+  it('leave the server’s pick when it is a full track, or when there is none in the languages', async () => {
+    const kept = harness({ settings: { captions: ['es'] }, decide: server([textTrack, spanish], 's3') })
+    await started(kept)
+    expect(kept.c.snapshot().subtitles.selected).toBe('s3')
+    vi.useRealTimers()
+    const none = harness({ settings: { captions: ['de'] }, decide: server([textTrack, spanish]) })
+    await started(none)
+    expect(none.c.snapshot().subtitles.selected).toBeUndefined()
+  })
+
+  it('put a full track in place of the server’s forced one', async () => {
+    const h = harness({ settings: { captions: ['en'] }, decide: server([forcedEn, textTrack], 's6') })
+    await started(h)
+    expect(h.c.snapshot().subtitles.selected).toBe('s3')
+  })
+
+  it('burn an image track in, with the stream that burns it', async () => {
+    const h = harness({ settings: { captions: ['en'] }, decide: server([imageTrack]) })
+    await started(h)
+    expect(h.decisions().at(-1)?.body).toMatchObject({ subtitleId: 's4', burnIn: true })
+    expect(h.c.snapshot().subtitles.selected).toBe('s4')
+  })
+
+  it('do nothing without the setting: the server’s pick plays', async () => {
+    const h = harness({ decide: server([textTrack, spanish]) })
+    await started(h)
+    expect(h.c.snapshot().subtitles.selected).toBeUndefined()
+  })
+
+  it('give way to the person’s choice in the player, which the app hears of', async () => {
+    const choices: boolean[] = []
+    const h = harness({ settings: { captions: ['es'] }, decide: server([textTrack, spanish]), ctx: { onSubtitleChoice: (on) => choices.push(on) } })
+    await started(h)
+    h.c.selectSubtitle(undefined); await h.settle()
+    expect(h.c.snapshot().subtitles).toMatchObject({ selected: undefined, automatic: false })
+    h.c.setQuality('720'); await h.settle()
+    expect(h.decisions().at(-1)?.body).toMatchObject({ subtitleMode: 'off' })
+    expect(h.decisions().at(-1)?.body).not.toHaveProperty('subtitleId')
+    h.c.selectSubtitle('s3'); await h.settle()
+    expect(choices).toEqual([false, true])
+  })
+
+  it('leave a play handed over with its own subtitle as it is', async () => {
+    const h = harness({ settings: { captions: ['es'] }, decide: server([textTrack, spanish]) })
+    await started(h, { kind: 'file', fileId: 1, subtitleId: null })
+    expect(h.c.snapshot().subtitles.selected).toBeUndefined()
+  })
+})
+
 describe('a stuck play', () => {
   it('is got going: a seek where it is, then the stream again there, then a message that Play retries', async () => {
     const h = harness({ decide: () => hls() })

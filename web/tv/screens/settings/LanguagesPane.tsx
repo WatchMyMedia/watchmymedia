@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useFocus, useSession } from '../../app/hooks'
 import { from35 } from '../../session/features'
+import { choiceKey, markSubtitlesChosen } from '../../session/captions'
 import { SizeSection, SoundSection } from './SoundAndSize'
 import { preferencesQuery } from '../../../src/api/queries'
 import { languageName } from '../../../src/lib/format'
@@ -78,7 +79,7 @@ export function LanguagesPane({ first }: PaneProps) {
 
     {panel?.kind === 'start' && <ChoicePanel idPrefix="choice/start" title="Start subtitles" context="Audio & subtitles · your account" onClose={close}
       choices={subtitleChoices.map((c) => ({ value: c.id, label: c.label, detail: c.line }))} value={saved.choice}
-      onChoose={(v) => commit('start', { ...saved, choice: v }, choice.short)} note="A track you choose in the player always wins."/>}
+      onChoose={(v) => { markSubtitlesChosen(choiceKey(session.server.id, session.account.userId)); commit('start', { ...saved, choice: v }, choice.short) }} note="A track you choose in the player always wins."/>}
     {panel?.kind === 'language' && (() => {
       const index = panelList.indexOf(panel.tag)
       if (index < 0) return null

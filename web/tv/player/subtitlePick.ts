@@ -2,7 +2,7 @@ import { sameLanguage } from '../../src/lib/showTracks'
 
 // Which subtitle track to turn on, where the player turns them on itself
 // (a voice command, the TV's own captions) rather than the person picking
-// one: the server's order for Start subtitles' "Always", so the player
+// one: the server's order for Start subtitles' "On", so the player
 // picks what the server would. A full track before a forced one, the
 // person's languages in order, text before one the server burns in, and
 // the file's default breaking a tie.
@@ -42,6 +42,20 @@ export function pickSubtitle<T extends Pickable>(tracks: readonly T[], languages
     }
   }
   return undefined
+}
+
+/**
+ * The track the TV's captions turn on at a play's start, as Start
+ * subtitles' "On" would pick it in these languages; undefined keeps the
+ * server's own pick. A full track the server chose stays, and so does a
+ * forced one when only forced tracks are in the languages.
+ */
+export function captionSubtitle<T extends Pickable & { id: string }>(tracks: readonly T[], serverPick: string | undefined, languages: readonly string[], burns: (t: T) => boolean): string | undefined {
+  const server = serverPick === undefined ? undefined : tracks.find((t) => t.id === serverPick)
+  if (server && !server.forced) return undefined
+  const picked = pickSubtitle(tracks, languages, burns)
+  if (!picked || picked.id === serverPick || (server && picked.forced)) return undefined
+  return picked.id
 }
 
 /**

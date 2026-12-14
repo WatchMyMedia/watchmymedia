@@ -2,10 +2,11 @@ import type { TvPlatform } from '../platform'
 import { BACK_KEY, LG_KEY_CODES, REPEAT_MS } from './keys'
 import { WebOSPlayer } from './player'
 import { lgProfiles } from './profile'
-import { bringForward, onTV, platformBack, readDevice, ScreenSaver, webOSName, type DeviceFacts } from './webos'
+import { bringForward, Captions, onTV, platformBack, readDevice, ScreenSaver, webOSName, type DeviceFacts } from './webos'
 
 let device: DeviceFacts = { hdr10: false }
 const screenSaver = new ScreenSaver()
+const captions = new Captions()
 
 /** How long start waits for the TV to say what it is before the app goes on without it. */
 const DEVICE_WAIT_MS = 1500
@@ -44,6 +45,7 @@ export const platform: TvPlatform = {
     // Opened again while it runs (appinfo.json's handlesRelaunch): come forward where it was.
     document.addEventListener('webOSRelaunch', () => bringForward(), true)
     screenSaver.start()
+    captions.start()
     // What the TV is, for the profile and About: waited on a moment, and kept whenever it comes.
     const read = readDevice().then((facts) => { device = facts })
     await Promise.race([read, new Promise((resolve) => setTimeout(resolve, DEVICE_WAIT_MS))])
@@ -71,6 +73,7 @@ export const platform: TvPlatform = {
     return video ? new WebOSPlayer(video) : undefined
   },
   profiles: lgProfiles,
+  captionsOn: () => captions.on,
   // No voice API of LG's is used: the TV's voice commands do what they do in any app.
   listenForVoice() {},
 }

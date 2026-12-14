@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pickLanguages, pickSubtitle, type Pickable } from './subtitlePick'
+import { captionSubtitle, pickLanguages, pickSubtitle, type Pickable } from './subtitlePick'
 
 type Track = Pickable & { id: string; image?: boolean }
 const t = (id: string, language: string | undefined, more: Partial<Track> = {}): Track => ({ id, language, ...more })
@@ -36,5 +36,30 @@ describe('the subtitle the player turns on itself', () => {
     expect(pickLanguages(['en-GB'], ['en-GB', 'fr'], undefined, ['fr', 'de'])).toEqual(['en-GB', 'fr', 'de'])
     expect(pickLanguages(['eng'], ['en'])).toEqual(['eng'])
     expect(pickLanguages([], undefined)).toEqual([])
+  })
+})
+
+describe('the subtitle the TV’s captions turn on', () => {
+  const tracks = [t('s1', 'en', { forced: true }), t('s2', 'fr'), t('s3', 'en')]
+
+  it('turns one on where the server left none, as Start subtitles’ On would pick it', () => {
+    expect(captionSubtitle(tracks, undefined, ['en', 'fr'], burns)).toBe('s3')
+    expect(captionSubtitle(tracks, undefined, ['fr'], burns)).toBe('s2')
+    expect(captionSubtitle([t('s1', 'en', { forced: true })], undefined, ['en'], burns)).toBe('s1')
+  })
+
+  it('puts a full track in place of the server’s forced one', () => {
+    expect(captionSubtitle(tracks, 's1', ['en'], burns)).toBe('s3')
+  })
+
+  it('keeps the server’s pick when it is full, or when only forced ones are in the languages', () => {
+    expect(captionSubtitle(tracks, 's2', ['en'], burns)).toBeUndefined()
+    expect(captionSubtitle([t('s1', 'en', { forced: true }), t('s4', 'en', { forced: true, default: true })], 's1', ['en'], burns)).toBeUndefined()
+  })
+
+  it('leaves it be with no track in the languages', () => {
+    expect(captionSubtitle(tracks, undefined, ['de'], burns)).toBeUndefined()
+    expect(captionSubtitle([], undefined, ['en'], burns)).toBeUndefined()
+    expect(captionSubtitle(tracks, undefined, [], burns)).toBeUndefined()
   })
 })

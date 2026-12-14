@@ -9,6 +9,7 @@ import type { Source } from '../../session/peerRegistry'
 import type { PlaybackMedia } from '../../app/playbackErrors'
 import { episodeLine, type PlayerKind } from './labels'
 import { playerSubtitleSize } from '../../session/subtitleSizeMove'
+import { captionLanguages, choiceKey, endsCaptionDefault, markSubtitlesChosen, subtitlesChosen } from '../../session/captions'
 
 /** What the player route asks for, as the engine's request; undefined for what this player can't play (a trailer with no file). */
 export function fileRequest(play: PlayRequest): FileRequest | undefined {
@@ -79,7 +80,9 @@ export class PlayerSession {
   private quality: string
   /** The current server's level, whose preferences hold the person's subtitle size. */
   private readonly sizeLevel: number | undefined
-  private settingsMemo?: { preferences?: Preferences; size: string; quality: string; maxQuality?: string; value: PlaybackSettings }
+  /** Who a subtitle choice on this TV is remembered for (session/captions.ts). */
+  private readonly choiceKey: string
+  private settingsMemo?: { preferences?: Preferences; size: string; quality: string; maxQuality?: string; captionsOn?: boolean; chosen: boolean; value: PlaybackSettings }
   private headings = new Map<string, Heading>()
   private unsubscribe: () => void
 
@@ -93,6 +96,7 @@ export class PlayerSession {
     const level = peer ? peer.apiLevel ?? session.server.apiLevel : session.server.apiLevel
     this.quality = savedQuality(level).id
     this.sizeLevel = session.server.apiLevel
+    this.choiceKey = choiceKey(session.server.id, session.account.userId)
     this.controller = new FilePlayback({
       api: peer ? peer.api : session.api,
       player,
@@ -107,6 +111,7 @@ export class PlayerSession {
       admin: !peer && session.isAdmin,
       // A sound setting changed in the player: the current server's preferences, as Settings shows them.
       onPreferences: (p) => { if (!peer) session.queryClient.setQueryData(preferencesQuery.queryKey, p) },
+      onSubtitleChoice: (on) => { if (endsCaptionDefault(on)) markSubtitlesChosen(this.choiceKey) },
     })
     // The next episode's words, kept before it plays, for when it does.
     this.unsubscribe = this.controller.subscribe(() => {
@@ -119,14 +124,18 @@ export class PlayerSession {
   /**
    * Read at each play and as it goes: the account's skip, autoplay and
    * subtitle settings and size (the TV's own below API level 35), the TV's
-   * quality, and the highest the person may play.
+   * quality, the highest the person may play, and whether the TV's own
+   * captions start subtitles.
    */
   private settings(): PlaybackSettings {
     const size = playerSubtitleSize(this.sizeLevel, this.preferences, localSettings().subtitleSize)
+    const captionsOn = platform.captionsOn()
+    const chosen = subtitlesChosen(this.choiceKey)
     const m = this.settingsMemo
-    if (m && m.preferences === this.preferences && m.size === size && m.quality === this.quality && m.maxQuality === this.maxQuality) return m.value
-    const value = playbackSettings(this.preferences, { quality: this.quality, subtitleSize: size, hdr10: platform.takesHdr10(), qualityCap: qualityCap(this.maxQuality) })
-    this.settingsMemo = { preferences: this.preferences, size, quality: this.quality, maxQuality: this.maxQuality, value }
+    if (m && m.preferences === this.preferences && m.size === size && m.quality === this.quality && m.maxQuality === this.maxQuality && m.captionsOn === captionsOn && m.chosen === chosen) return m.value
+    const captions = captionLanguages(captionsOn, this.preferences, chosen, tvLanguages())
+    const value = playbackSettings(this.preferences, { quality: this.quality, subtitleSize: size, hdr10: platform.takesHdr10(), qualityCap: qualityCap(this.maxQuality), captions })
+    this.settingsMemo = { preferences: this.preferences, size, quality: this.quality, maxQuality: this.maxQuality, captionsOn, chosen, value }
     return value
   }
 

@@ -63,6 +63,13 @@ export type TvPlatform = {
   /** What this TV plays, for the server's playback requests. */
   profiles: DeviceProfiles
   /**
+   * Whether the TV's own captions are switched on, as the TV says: read
+   * when the app starts and kept current as they change. Undefined where
+   * the TV can't say (the preview, a TV that refuses or lacks the call).
+   * The app only reads it, never writes it.
+   */
+  captionsOn(): boolean | undefined
+  /**
    * Answers the TV's voice commands (Samsung's Bixby) through `commands`,
    * from now on. A no-op on a TV without them and in the preview.
    */
