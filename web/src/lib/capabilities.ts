@@ -76,6 +76,11 @@ export async function detectProfile(): Promise<Profile> {
     videoCodecs.push(name)
     if (!(await decodable(`video/mp4; codecs="${uhdCodec}"`, UHD))) uhd = false
   }
+  // 10-bit H.264 (High 10), which h264 does not cover: few hardware decoders
+  // take it, but Chrome decodes it in software. Asked at the size the codecs
+  // above set, so a browser that takes it only at 1080p doesn't lower a 4K
+  // limit; it is converted to 8-bit where the browser says no.
+  if (await decodable(`video/mp4; codecs="${uhd ? 'avc1.6E0033' : 'avc1.6E0028'}"`, uhd ? UHD : HD)) videoCodecs.push('h264high10')
   if (mse('video/webm; codecs="vp9"') || mse('video/mp4; codecs="vp09.00.10.08"')) videoCodecs.push('vp9')
 
   // HDR: the kinds the screen shows, and a

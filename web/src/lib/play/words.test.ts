@@ -55,6 +55,9 @@ describe('the stream’s story', () => {
     expect(streamStory({ mode: 'transcode', reasons: ['client cannot decode hevc10 video', 'client cannot decode dts audio'], video: { ...video, copy: false }, audio: { ...audio, copy: false } })).toBe(
       'Converting the video for this browser, because this browser can’t play 10-bit HEVC video and this browser can’t play DTS sound. Sound is converted to AAC stereo.',
     )
+    expect(streamStory({ mode: 'transcode', reasons: ['client cannot decode h264high10 video'], video: { ...video, copy: false }, audio })).toBe(
+      'Converting the video for this browser, because this browser can’t play 10-bit H.264 video. Sound is untouched.',
+    )
   })
 
   it('words a repackage and a sound-only conversion', () => {
@@ -81,6 +84,7 @@ describe('Playback info’s numbers', () => {
     expect(videoLine({ video: { ...video, copy: true, hdr: 'hdr10', codec: 'hevc', height: 2160, width: 3840 } })).toBe('4K HEVC, HDR10 · as it is')
     expect(videoLine({ video: { ...video, copy: false, toneMap: true } }, { codec: 'hevc', bitDepth: 10, width: 3840, height: 2160, hdr: 'hdr10' })).toBe('4K 10-bit HEVC, HDR10 → 1080p H.264, tone-mapped')
     expect(videoLine({ video: { ...video, copy: false } })).toBe('1080p H.264')
+    expect(videoLine({ video: { ...video, copy: false } }, { codec: 'h264', bitDepth: 10, width: 1920, height: 1080 })).toBe('1080p 10-bit H.264 → 1080p H.264')
   })
 
   it('says the sound', () => {
