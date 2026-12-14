@@ -743,6 +743,13 @@ On Windows, mutable event and VOD run playlists are renamed to private snapshots
 before opening; share-delete alone does not allow FFmpeg to replace an open
 destination. Event sessions retain the last immutable bytes for repeated HTTP
 reads. Immutable init/media pieces continue to use `OpenShared`.
+An event run that goes on from the last one appends to the playlist at its
+name, which its ffmpeg reads back as it starts; one that finds none starts
+again from `seg00000`, over the first segments, and the session took the
+short playlist for the file's end. So until that run's ffmpeg has written its
+own playlist, reads serve the session's copy and leave the file in place
+(`eventState.appendUnread`); a busy Windows runner, where ffmpeg was slow to
+start, ended a play there (2026-12-14).
 After a successful FFmpeg exit, publish any complete leftover `.tmp` playlist
 before closing the writer's done channel, excluding snapshot readers during
 that final rename. FFmpeg can exit zero after its final Windows rename fails;

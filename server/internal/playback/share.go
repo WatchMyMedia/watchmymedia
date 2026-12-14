@@ -55,7 +55,12 @@ func finishPlaylist(path string) error {
 func (s *Session) ReadPlaylist() ([]byte, error) {
 	s.playlistMu.Lock()
 	defer s.playlistMu.Unlock()
-	f, err := openPlaylist(filepath.Join(s.Dir, PlaylistName))
+	path := filepath.Join(s.Dir, PlaylistName)
+	if s.event != nil && s.playlist != nil && s.event.appendUnread(path) {
+		s.event.observePlaylist(s.playlist)
+		return s.playlist, nil
+	}
+	f, err := openPlaylist(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) && s.playlist != nil {
 			if s.event != nil {
