@@ -5,7 +5,7 @@ import { platform as samsung } from '../samsung'
 import { platform } from '.'
 import { LG_KEY_CODES } from './keys'
 import { lgFallbackProfile, lgLiveProfile, lgProfile } from './profile'
-import { Captions, lunaCall, platformBack, readDevice, ScreenSaver, webOSName, type WebOSWindow } from './webos'
+import { Captions, captionScale, lunaCall, platformBack, readDevice, ScreenSaver, webOSName, type WebOSWindow } from './webos'
 import { compatibleLiveProfile } from '../../../src/lib/liveTV'
 
 type Call = { uri: string; params: Record<string, unknown>; bridge: FakeBridge }
@@ -42,6 +42,16 @@ describe('the LG TV', () => {
     expect(appinfo.version).toBe(TV_APP_VERSION)
     expect(appinfo).toMatchObject({ id: 'media.watchmy.client', type: 'web', main: 'index.html', icon: 'icon.png', largeIcon: 'largeIcon.png', disableBackHistoryAPI: true, handlesRelaunch: true })
     expect(appinfo.appDescription.length).toBeLessThanOrEqual(60)
+  })
+
+  it('follows the TV’s caption size for Normal, which Samsung’s doesn’t, at the app’s own size until the TV says', () => {
+    expect(platform.followsCaptionSize).toBe(true)
+    expect(platform.captionScale()).toBe(1)
+    expect(samsung.followsCaptionSize).toBe(false)
+    expect(samsung.captionScale()).toBe(1)
+    const stop = samsung.onCaptionScaleChange(() => undefined)
+    expect(stop).toBeTypeOf('function')
+    stop()
   })
 
   it('names itself and keeps its own storage, apart from Samsung’s', () => {
@@ -148,25 +158,68 @@ describe('webOS calls', () => {
     ])
   })
 
-  it('reads the TV’s Closed Captions setting and follows its changes, only ever asking', () => {
+  it('reads the TV’s Closed Captions setting and caption size, each in its own subscription, and follows their changes, only ever asking', () => {
     const { w, calls } = tv(() => undefined)
     const captions = new Captions(w)
     expect(captions.on).toBeUndefined()
+    expect(captions.size).toBeUndefined()
     captions.start()
     captions.start()
-    expect(calls).toHaveLength(1)
-    expect(calls[0].uri).toBe('luna://com.webos.settingsservice/getSystemSettings')
-    expect(calls[0].params).toEqual({ category: 'caption', keys: ['captionEnable'], subscribe: true })
-    const reply = (settings: unknown) => calls[0].bridge.reply({ returnValue: true, subscribed: true, settings })
-    reply({ captionEnable: 'on' })
+    expect(calls.map((c) => [c.uri, c.params])).toEqual([
+      ['luna://com.webos.settingsservice/getSystemSettings', { category: 'caption', keys: ['captionEnable'], subscribe: true }],
+      ['luna://com.webos.settingsservice/getSystemSettings', { category: 'caption', keys: ['captionSize'], subscribe: true }],
+    ])
+    const changes = vi.fn()
+    captions.onSizeChange(changes)
+    const reply = (at: number, settings: unknown) => calls[at].bridge.reply({ returnValue: true, subscribed: true, settings })
+    reply(0, { captionEnable: 'on' })
     expect(captions.on).toBe(true)
-    reply({ captionEnable: 'off' })
+    reply(0, { captionEnable: 'off' })
     expect(captions.on).toBe(false)
+    expect(changes).not.toHaveBeenCalled()
+    reply(1, { captionSize: 'large' })
+    expect(captions.size).toBe('large')
+    expect(changes).toHaveBeenCalledTimes(1)
+    reply(1, { captionSize: 'large' })
+    expect(changes).toHaveBeenCalledTimes(1)
+    reply(1, { captionSize: 'small' })
+    expect(captions.size).toBe('small')
+    expect(changes).toHaveBeenCalledTimes(2)
     // A reply without the key, or with a value it doesn't know, changes nothing.
     calls[0].bridge.reply({ returnValue: true, subscribed: true })
-    reply({ captionEnable: 'maybe' })
-    expect(captions.on).toBe(false)
+    reply(0, { captionEnable: 'maybe' })
+    reply(1, { captionSize: 'huge' })
+    expect([captions.on, captions.size]).toEqual([false, 'small'])
     expect(calls.some((c) => c.uri.includes('setSystemSettings'))).toBe(false)
+  })
+
+  it('keeps the size when only the on and off is refused, and the reverse', async () => {
+    const { w, calls } = tv((_uri, params) => (params.keys as string[])[0] === 'captionSize'
+      ? { returnValue: false, errorText: 'There is no matched result from DB' }
+      : { returnValue: true, subscribed: true, settings: { captionEnable: 'on' } })
+    const captions = new Captions(w)
+    const changes = vi.fn()
+    captions.onSizeChange(changes)
+    captions.start()
+    await Promise.resolve()
+    expect([captions.on, captions.size]).toEqual([true, undefined])
+    expect(calls[1].bridge.cancelled).toBe(true)
+    expect(changes).not.toHaveBeenCalled()
+  })
+
+  it('reads a subscription only for its own key, as LG’s Simulator answers captionEnable whatever is asked', () => {
+    const { w, calls } = tv(() => undefined)
+    const captions = new Captions(w)
+    captions.start()
+    calls[1].bridge.reply({ returnValue: true, subscribed: true, settings: { captionEnable: 'on' } })
+    expect([captions.on, captions.size]).toEqual([undefined, undefined])
+  })
+
+  it('makes LG’s caption sizes the app’s own steps either side of Normal', () => {
+    expect(captionScale('standard')).toBe(1)
+    expect(captionScale(undefined)).toBe(1)
+    expect(captionScale('small')).toBe(0.79)
+    expect(captionScale('large')).toBe(1.21)
   })
 
   it('has no say when the settings service refuses or isn’t there', () => {

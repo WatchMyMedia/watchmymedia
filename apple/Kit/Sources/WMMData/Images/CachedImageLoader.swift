@@ -47,4 +47,13 @@ final class CachedImageLoader: ImageLoader {
         }
         return data
     }
+
+    /// The picture as the disk cache holds it, keyed by its address alone,
+    /// with no request made: nil when it was never loaded or has been let go.
+    func cachedData(for url: URL) async -> Data? {
+        guard let cached = session.configuration.urlCache?.cachedResponse(for: URLRequest(url: url)),
+              (cached.response as? HTTPURLResponse).map({ $0.statusCode < 400 }) ?? true,
+              !cached.data.isEmpty else { return nil }
+        return cached.data
+    }
 }
