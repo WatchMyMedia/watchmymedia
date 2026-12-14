@@ -136,7 +136,8 @@ public final class AVMediaPlayer: MediaPlayer {
         named = (source.title, source.subtitle, source.details)
         generatedSubtitles = .unknown
         showsGenerated = source.generatedSubtitles
-        let item = core.makeItem(url: source.url, mimeType: source.mimeType, metadata: PlayerMetadata.items(title: source.title, subtitle: source.subtitle, details: source.details))
+        let item = core.makeItem(url: source.url, mimeType: source.mimeType, metadata: PlayerMetadata.items(title: source.title, subtitle: source.subtitle, details: source.details),
+                                 chapters: source.chapters)
         let asset = item.asset
         loadedAtPositionMs = source.startPositionMs
         hls = source.hls

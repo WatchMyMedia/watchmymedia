@@ -95,6 +95,24 @@ extension Segment {
     func end(or durationMs: Int) -> Int { endMs ?? durationMs }
 }
 
+/// The file's chapters as the system player lists them (tvOS's Chapters
+/// tab), on the player's clock. Each runs to where the next starts, the last
+/// to the file's end. A chapter without a name is listed by where it starts
+/// in the file ("12:30"). In an event session, which starts part way into
+/// the file, a chapter that ended before the session's start is left out and
+/// one running across it starts with the session. No chapters, no markers:
+/// the system then shows no Chapters tab.
+func chapterMarkers(_ chapters: [Chapter], durationMs: Int, clock: StreamClock) -> [ChapterMarker] {
+    chapters.indices.compactMap { i in
+        let chapter = chapters[i]
+        let fileEnd = i + 1 < chapters.count ? chapters[i + 1].startMs : max(durationMs, chapter.startMs)
+        guard chapter.startMs >= clock.offsetMs || fileEnd > clock.offsetMs else { return nil }
+        let start = clock.playerPosition(chapter.startMs)
+        let title = chapter.name.flatMap { $0.isEmpty ? nil : $0 } ?? formatClock(ms: chapter.startMs)
+        return ChapterMarker(title: title, startMs: start, durationMs: max(fileEnd - clock.offsetMs - start, 0))
+    }
+}
+
 /// The segment playing at `positionMs`: at least 1 s long, not in its last
 /// half second, and not the final credits (the server's `final`, or the
 /// credits at `creditsMs`) when the Next Episode card takes their place.

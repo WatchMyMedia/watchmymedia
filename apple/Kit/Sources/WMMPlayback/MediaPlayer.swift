@@ -15,6 +15,20 @@ public enum PlayerPhase: Hashable, Sendable {
 }
 
 /// What to load.
+/// A chapter as the system player lists it: its title, and where it runs
+/// on the player's clock (``PlayerSource/chapters``).
+public struct ChapterMarker: Hashable, Sendable {
+    public var title: String
+    public var startMs: Int
+    public var durationMs: Int
+
+    public init(title: String, startMs: Int, durationMs: Int) {
+        self.title = title
+        self.startMs = startMs
+        self.durationMs = durationMs
+    }
+}
+
 public struct PlayerSource: Hashable, Sendable {
     /// With the media token.
     public var url: URL
@@ -35,8 +49,11 @@ public struct PlayerSource: Hashable, Sendable {
     /// Show the subtitles the device writes from the speech
     /// (``GeneratedSubtitles``), where the item offers them.
     public var generatedSubtitles: Bool
+    /// The file's chapters on the player's clock, for the system player's
+    /// Chapters tab (tvOS). None leaves the tab out.
+    public var chapters: [ChapterMarker]
 
-    public init(url: URL, mimeType: String? = nil, hls: Bool, live: Bool, startPositionMs: Int, playWhenReady: Bool, title: String, subtitle: String? = nil, audio: AudioStart? = nil, details: ItemDetails = ItemDetails(), generatedSubtitles: Bool = false) {
+    public init(url: URL, mimeType: String? = nil, hls: Bool, live: Bool, startPositionMs: Int, playWhenReady: Bool, title: String, subtitle: String? = nil, audio: AudioStart? = nil, details: ItemDetails = ItemDetails(), generatedSubtitles: Bool = false, chapters: [ChapterMarker] = []) {
         self.url = url
         self.mimeType = mimeType
         self.hls = hls
@@ -48,6 +65,7 @@ public struct PlayerSource: Hashable, Sendable {
         self.audio = audio
         self.details = details
         self.generatedSubtitles = generatedSubtitles
+        self.chapters = chapters
     }
 }
 
