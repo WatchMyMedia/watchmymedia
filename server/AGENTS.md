@@ -649,10 +649,16 @@ profile's name (`ios`, `tvos`; `appleProfile`), a Live TV start by the user
 agent the apps send on every API call (`withAppleApp`), since a live
 profile has no name and a cast runs on its sender's sign-in. Only a
 master changes, never the segments, so these fields stay out of the
-rendition contract. A live output that is converted has had its CEA-608
-captions taken out and says `NONE`; one that is copied may carry them and
-says nothing; an adaptive one's playlist is a master already and is left
-alone. On macOS 27.2 the player offers the transcribed option for these
+rendition contract. A Live TV master names the language the broadcast gives
+the sound (`playback.AudioLanguage`, `und` when it gives none) and, when the
+channel's inspection found captions that reach the player, a
+`CLOSED-CAPTIONS` rendition with `INSTREAM-ID="CC1"`; `NONE` when it found
+none or the encoder drops them, and nothing when it couldn't tell. An
+adaptive family serves the Apple apps a master of its own beside the one
+other players read (`liveFamily.masterText`). On macOS 27.2 the player
+offers a channel's CC1 as "Spanish CC" from such a master and shows its
+lines; from a master that says nothing it offers "CC" with no language
+beside the transcribed option. On macOS 27.2 the player offers the transcribed option for these
 masters and for French audio offers none; for an event master it gave
 one cue at the start and no more while the picture went on (8 in 30 s
 from the VOD master of the same file, 2026-12-14). It isn't the
@@ -662,6 +668,32 @@ prepares more whenever the player fetches near the end of what is made, and
 Nor is it the discontinuity that begins the playlist (ffmpeg's appending
 runs write one) alone: a VOD playlist with one added kept transcribing.
 Check it on a device, with the app reporting its position.
+
+**Live TV captions.** ATSC 1.0 channels carry their CEA-608/708 captions
+as A/53 user data in the picture, which a copied picture keeps and a
+converted one keeps only through some encoders: libx264 and NVENC write
+them back as SEI (`a53cc`, on by default), AMF has no A/53 and drops them
+without a word, and on macOS 27.2 VideoToolbox's own SEI at each keyframe
+makes ffmpeg fail the whole encode ("Error copying packet data") once
+captions are passed in. So `liveKeepsCaptions` removes them before any other
+encoder (`dropCaptions`) and the master says `NONE`. bwdif and yadif re-time
+the captions to the rate they say they put out, which for a progressive
+29.97 source run at the broadcast's field rate (59.94) put each line about
+4 s late and lost some, so a progressive channel with captions is
+deinterlaced frame for frame (`frameDeinterlace`, which
+`LivePlan.frameDeinterlace` asks for). An interlaced 29.97 source at 59.94
+keeps them in step; a 25 or 50 Hz source isn't in the filters' table and is passed
+through, which hasn't been checked. ffprobe says `closed_captions` only
+after decoding frames (`-analyze_frames`, FFmpeg 8.0 and later), and an
+older ffprobe refuses the option: `InspectSample` asks again without it and
+leaves the captions unknown. `hdhrtest.CaptionedBroadcast` writes an
+MPEG-2 broadcast with captions and a language for tests, and
+`hdhrtest.ReadCaptions` reads back what a player would show
+(`TestLiveBroadcastCaptions`). FFmpeg's decoder there ignores "erase
+non-displayed memory" outside real-time mode, so the broadcast also erases
+what is shown before each caption; without that, a fragment read from the
+middle of a caption (where a live window starts) came back on another row
+two captions later.
 
 **Where VOD runs meet.** A seekable session's ffmpeg run pauses once it is
 far enough ahead of the player and a new run goes on from there, about
