@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
@@ -89,6 +90,14 @@ private val FocusShadow = 24.dp
  * [growFrom] keeps something at the safe area's edge growing away from it.
  * Under an open panel (a window of its own) nothing is drawn focused.
  *
+ * A pointer (Google TV's pointer remotes, a mouse) gets the same
+ * treatment and no look of its own: while it is in use ([LocalPointerUse])
+ * the ring is on what it hovers, and its click is OK's. Hovering doesn't
+ * move focus, so a pointer passing over a row neither scrolls it nor
+ * changes the page; a click moves focus to what it clicked, where it can,
+ * so Back and the next D-pad key go on from there. With no pointer in use
+ * everything is drawn and works as it always has.
+ *
  * Not [enabled], it stays focusable and its clicks do nothing, and TalkBack
  * says it is disabled. A disabled clickable can't take focus, so a button
  * that disabled itself while it worked (Sign in, Connect, Mark season
@@ -123,7 +132,12 @@ fun FocusableBox(
     // A panel opens in a window of its own; what had focus under it keeps it there, but only one thing on the screen
     // may look focused, so focus is drawn only in the window that has it.
     val windowFocused = LocalWindowInfo.current.isWindowFocused
-    val focused = hasFocus && windowFocused
+    val hovered by interaction.collectIsHoveredAsState()
+    // One ring on the screen: the pointer's while it is in use, focus's otherwise.
+    val pointer = LocalPointerUse.current
+    val shown = if (pointer?.active == true) hovered else hasFocus
+    val focused = shown && windowFocused
+    val own = remember { FocusRequester() }
     val pressed by interaction.collectIsPressedAsState()
     val target = when {
         !focused -> 1f
@@ -134,13 +148,23 @@ fun FocusableBox(
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     Box(
         modifier
-            .zIndex(if (hasFocus) 1f else 0f)
+            .zIndex(if (shown) 1f else 0f)
+            .focusRequester(own)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
                 role = role,
-                onLongClick = onLongClick?.let { long -> { if (enabled) long() } },
-                onClick = { if (enabled) onClick() },
+                onLongClick = onLongClick?.let { long ->
+                    {
+                        if (pointer?.active == true) own.tryFocus()
+                        if (enabled) long()
+                    }
+                },
+                onClick = {
+                    // A key cleared [PointerUse.active] before its click, so this was the pointer's.
+                    if (pointer?.active == true) own.tryFocus()
+                    if (enabled) onClick()
+                },
             )
             .then(if (enabled) Modifier else Modifier.semantics { disabled() })
             .graphicsLayer {

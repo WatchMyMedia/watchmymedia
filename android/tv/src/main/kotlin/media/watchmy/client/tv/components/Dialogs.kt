@@ -52,16 +52,21 @@ import media.watchmy.client.ui.components.WmmIcons
 /**
  * An overlay above the screen, full screen and without the platform dim,
  * that takes focus while it is open. Back calls [onDismiss], so overlays
- * close before the screen behind them goes back.
+ * close before the screen behind them goes back. [modifier] goes on what
+ * holds [content].
  */
 @Composable
-fun TvDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+fun TvDialog(onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     // A dialog's window starts from the system density; keep the TV theme's (see TvTheme).
     val density = LocalDensity.current
+    val pointer = LocalPointerUse.current
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setDimAmount(0f) }
-        CompositionLocalProvider(LocalDensity provides density, content = content)
+        CompositionLocalProvider(LocalDensity provides density) {
+            // The panel's keys and pointer are its window's own: follow them here as the app's root does.
+            Box(modifier.followPointerUse(pointer), propagateMinConstraints = true) { content() }
+        }
     }
 }
 

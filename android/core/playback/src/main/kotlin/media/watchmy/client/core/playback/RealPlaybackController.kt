@@ -275,6 +275,9 @@ class RealPlaybackController(
 
         /** A seek has landed since the last report: the next tick sends one. */
         var seekLanded = false
+
+        /** The scrubber is held and the picture follows it ([scrub]): the file position the scrub began at. */
+        var scrubFromMs: Long? = null
         var recoveries = 0
         var recoveredAt = 0L
 
@@ -356,12 +359,57 @@ class RealPlaybackController(
     override fun seekTo(positionMs: Long) {
         stillWatching.noteInput()
         val v = active() ?: return
+        // A seek ends a scrub where it lands: the scrubber's release.
+        val scrubbed = v.scrubFromMs != null
+        v.scrubFromMs = null
+        val d = v.decision
+        if (d != null) {
+            val target = positionMs.coerceIn(0, d.growing?.seekLimitAt(clock.elapsedMs()) ?: duration(d))
+            // Back before the credits: offer the Next Episode card again.
+            if (d.upNextMs > 0 && target < d.upNextMs) v.creditsDismissed = false
+            d.segments.filterTo(v.seekedInto) { target >= it.startMs && target < it.endOr(duration(d)) }
+            seekWithin(v, target)
+        }
+        // After the seek, made exactly in scrubbing mode: the sound comes back and the play goes on from there.
+        if (scrubbed) media?.setScrubbing(false)
+    }
+
+    /**
+     * The picture follows a held scrubber where seeks are quick: a file the
+     * player reads itself, or a download, once the stream is playing. A
+     * server's HLS stream would make each seek a segment, or a transcode,
+     * on the server, so there the scrubber only shows where it will go.
+     */
+    override fun scrub(positionMs: Long) {
+        stillWatching.noteInput()
+        val v = active() ?: return
         val d = v.decision ?: return
-        val target = positionMs.coerceIn(0, d.growing?.seekLimitAt(clock.elapsedMs()) ?: duration(d))
-        // Back before the credits: offer the Next Episode card again.
-        if (d.upNextMs > 0 && target < d.upNextMs) v.creditsDismissed = false
-        d.segments.filterTo(v.seekedInto) { target >= it.startMs && target < it.endOr(duration(d)) }
-        seekWithin(v, target)
+        val p = media ?: return
+        if (v.scrubFromMs == null) {
+            val quick = d.protocol == StreamProtocol.File || d.isOffline
+            if (!quick || !p.canScrub || v.loading || v.error != null || d.growing != null || v.parkedAtMs != null) return
+            v.scrubFromMs = position(v)
+            p.setScrubbing(true)
+        }
+        p.seekTo(v.streamClock.playerPosition(positionMs.coerceIn(0, duration(d))))
+    }
+
+    override fun cancelScrub() {
+        val v = active() ?: return
+        val from = v.scrubFromMs ?: return
+        v.scrubFromMs = null
+        media?.let {
+            it.seekTo(v.streamClock.playerPosition(from))
+            it.setScrubbing(false)
+        }
+        refresh(0)
+    }
+
+    /** Ends a scrub without a seek of its own: the play stops, fails or loads again from here on. */
+    private fun dropScrub(v: Viewing) {
+        if (v.scrubFromMs == null) return
+        v.scrubFromMs = null
+        media?.setScrubbing(false)
     }
 
     override fun seekBy(deltaMs: Long) = seekTo(_progress.value.positionMs + deltaMs)
@@ -1215,6 +1263,8 @@ class RealPlaybackController(
         if (backgrounded) return
         backgrounded = true
         val v = active() ?: return
+        // Away with the scrubber held: as a drag cancelled, back to where it began.
+        if (v.scrubFromMs != null) cancelScrub()
         val d = v.decision ?: return
         media?.pause()
         val pos = position(v)
@@ -1286,6 +1336,8 @@ class RealPlaybackController(
             return
         }
         Log.w(TAG, "Player error: ${failure.detail}")
+        // A failure ends a scrub: what follows (a new load, the error) acts from where the player got to.
+        dropScrub(v)
         if (restorePrevious(v)) return
         // A switch with nothing to go back to: it failed, and the error is handled as any other.
         if (v.switch.awaitingFrame) {
@@ -1403,6 +1455,8 @@ class RealPlaybackController(
         val v = viewing ?: return
         // Parked, nothing runs: no countdown, no skip, no token renewal until the app is back.
         if (v.stopped || v.adminStopped || v.parkedAtMs != null) return
+        // The scrubber is held and the picture follows it: the play holds what it shows and does until it is let go.
+        if (v.scrubFromMs != null) return
         val initial = v.decision
         val p = media
         if (initial == null || p == null) {
@@ -1767,7 +1821,8 @@ class RealPlaybackController(
     /** The file position now: where a load will start, else the player's time mapped to the file. */
     private fun position(v: Viewing): Long {
         val d = v.decision ?: return v.pendingPositionMs ?: v.request.startMs ?: 0
-        val raw = v.pendingPositionMs ?: media?.let { v.streamClock.filePosition(it.positionMs) } ?: 0
+        // While the scrubber is held, the play is still where the scrub began.
+        val raw = v.scrubFromMs ?: v.pendingPositionMs ?: media?.let { v.streamClock.filePosition(it.positionMs) } ?: 0
         return raw.coerceIn(0, duration(d))
     }
 

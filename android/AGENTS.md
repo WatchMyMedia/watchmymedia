@@ -302,6 +302,14 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   `DownloadService` calls `startForeground` unguarded once a download runs,
   which Android refuses from the background. `DownloadRestarts` runs the
   `DownloadManager` itself from its WorkManager job instead.
+- **Live Updates.** A download's notification on Android 16 and later is
+  rebuilt from Media3's with `NotificationCompat`: the platform builder of
+  API 36 has `ProgressStyle` and `setShortCriticalText` but no
+  `setRequestPromotedOngoing`, which Compat sets through its extra. Media3
+  1.12 marks a download's progress indeterminate only once bytes have come
+  and no percentage is known, so a test of the indeterminate bar gives it
+  both (`LiveDownloadNotificationTest`), and Robolectric reads the style back
+  through `Notification.Builder.recoverBuilder`.
 - **Start-up work.** `WatchMyMediaApp.onCreate` runs for every process
   start: a reminder's alarm, the download service and WorkManager jobs
   start the process too. Work only someone using the app needs waits for
@@ -366,6 +374,18 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   row with an `enter` card (`CardRow`) takes the remembered card as its way
   in when it is composed again
   (`tv/src/main/kotlin/media/watchmy/client/tv/detail/RelatedRows.kt`).
+- **Pointer remotes on the TV.** Hover is drawn by `FocusableBox` alone,
+  through `PointerUse` (README, "Pointer remotes"); a focus look drawn any
+  other way stays on while the pointer is in use. Something composed but
+  not shown still takes the pointer's hover and click, unlike the D-pad's
+  focus: give it a `PointerShield`, or `unreachable()` in its layer once it
+  has faded out (Home's rows under the words, Home's end). Three things the
+  emulator and Robolectric showed: Compose gives a hovering pointer's change
+  no position before it (`previousPosition` is the same), so keep the last
+  one yourself; Compose sends the last hover again when what is under a
+  still pointer moves, so a slide after a key must not count as the
+  pointer's; and a mouse click puts the window in touch mode, which the next
+  D-pad key leaves.
 - **TV sizes and focus.** Text on the TV uses `TvType`'s seven sizes and
   nothing under 22 outside Settings; focus is `FocusableBox`'s one treatment
   and "chosen" is a gold tick or underline (README, "TV focus" and "TV
@@ -408,6 +428,14 @@ didn't start.
   is no TV system image; `-PforceTv=true -Pfakes=true` shows the TV UI with
   the sample library, and the fake pairing signs in by itself after a few
   seconds.
+- Drive a mouse (a pointer remote's stand-in) through the device's
+  `uinput` tool: `adb shell uinput -` reads JSON commands on its input,
+  `register` a USB mouse (`configuration` types 100, 101 and 102 for
+  EV_KEY and EV_REL, BTN_LEFT 272, REL_X 0, REL_Y 1, REL_HWHEEL 6,
+  REL_WHEEL 8), then `inject` events and `delay`. Its moves are
+  accelerated, so read where the cursor went from the last `HOVER_MOVE` in
+  `dumpsys input` and correct from there. `adb shell input mouse scroll x
+  y --axis VSCROLL,-1` sends a wheel notch alone.
 - Answer system dialogs (a permission) with the D-pad on a TV emulator: a
   tap puts it in touch mode, and the screen under the dialog then shows no
   focus until the next D-pad key.

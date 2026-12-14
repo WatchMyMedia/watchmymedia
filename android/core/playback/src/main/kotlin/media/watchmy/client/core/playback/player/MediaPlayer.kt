@@ -169,6 +169,16 @@ interface MediaPlayer {
 
     fun seekTo(positionMs: Long)
 
+    /** Whether [setScrubbing] can make seeks quick enough for the picture to follow a held scrubber. */
+    val canScrub: Boolean get() = false
+
+    /**
+     * Media3's scrubbing mode, for the many quick seeks of a held scrubber:
+     * each seek shows its frame as soon as it can, without sound, and
+     * playback waits until it is turned off again. A [load] turns it off.
+     */
+    fun setScrubbing(on: Boolean) = Unit
+
     fun selectText(selection: TextSelection)
 
     /**

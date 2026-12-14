@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 16 and later: a download the person has just started shows as a Live Update,
+         in the status bar and on the lock screen (LiveUpdates). Not a runtime permission; the
+         person can turn Live Updates off for the app in its notification settings. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <application>
         <!-- Not exported: only the app and Media3's scheduler start it. Below Android 12
@@ -24,5 +28,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </service>
+        <!-- Hears that a download's Live Update was swiped away, so it isn't asked for again. -->
+        <receiver
+            android:name="media.watchmy.client.core.downloads.LiveUpdateDismissed"
+            android:exported="false" />
     </application>
 </manifest>

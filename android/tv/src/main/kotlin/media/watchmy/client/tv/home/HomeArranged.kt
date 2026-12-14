@@ -70,11 +70,14 @@ import media.watchmy.client.model.totalsLine
 import media.watchmy.client.tv.components.ContentEnd
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.FocusMemory
+import media.watchmy.client.tv.components.PointerShield
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.focusMemory
+import media.watchmy.client.tv.components.pageByPointer
+import media.watchmy.client.tv.components.unreachable
 import media.watchmy.client.tv.components.stopBringIntoView
 import media.watchmy.client.tv.rows.ElsewhereEnd
 import media.watchmy.client.tv.rows.NoLift
@@ -300,6 +303,12 @@ internal fun ArrangedHomeContent(
     }
     val atEnd = pages[current] == HomePage.End
     val endShown by animateFloatAsState(if (atEnd) 1f else 0f, tween(SLIDE_MS), label = "homeEnd")
+    // A pointer remote's wheel or touchpad moves between rows as ▲ and ▼ do: the rows are a page each, never scrolled.
+    val pageBy by rememberUpdatedState { step: Int ->
+        touched = true
+        goTo(shown.value + step)
+    }
+    val onPage = remember { { step: Int -> pageBy(step) } }
     // The rows composed: the focused one and those either side, and while sliding, the ones it is sliding from.
     val window = (minOf(current, settled) - 1).coerceAtLeast(0)..(maxOf(current, settled) + 1).coerceAtMost(pages.lastIndex)
 
@@ -309,6 +318,7 @@ internal fun ArrangedHomeContent(
             .clipToBounds()
             .testTag(TestTags.HOME)
             .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }
+            .pageByPointer(onPage)
             .onBack(enabled = awayFromFirst) { toFirstCard() }
             // Moving between rows is this screen's to do, never a scroll to bring a card into view.
             .stopBringIntoView()
@@ -321,8 +331,8 @@ internal fun ArrangedHomeContent(
         val under = pages.under(current)
         val index = row?.let { focusedAt[it.id] } ?: 0
         val focus = row?.let { r -> remember(r, index, available, now) { r.homeFocusAt(index, available, now, format, home.seeAllType(r)) } }
-        // The picture, the rows and the words make way for the end, which fades in over them.
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - endShown }) {
+        // The picture, the rows and the words make way for the end, which fades in over them; gone, they take no pointer.
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - endShown; if (endShown == 1f) unreachable() }) {
             RowBackdrop(focus?.pictureUrl(library, liveRepository, ImageSize.W1280), focus?.seed ?: row?.title.orEmpty())
             if (row != null) PrefetchNeighbours(row, index, available, library, liveRepository, now, format)
             // A keyed group for every row, drawn only within the window, so a row is moved, never made again, when the
@@ -376,6 +386,8 @@ internal fun ArrangedHomeContent(
                                 },
                                 modifier = Modifier.pageKeys(up = { goTo(i - 1) }, down = { goTo(i + 1) }),
                             )
+                            // A row moved up under the words, or gone below, is not there to point at.
+                            if (role == BlockRole.Away) PointerShield(Modifier.matchParentSize())
                         }
                     }
                 }
@@ -400,7 +412,8 @@ internal fun ArrangedHomeContent(
                 onEditRows = onEditRows,
                 onTop = ::toFirstCard,
                 modifier = Modifier
-                    .graphicsLayer { alpha = endShown }
+                    // Composed under the last row, not shown: it takes no pointer until it is.
+                    .graphicsLayer { alpha = endShown; if (endShown == 0f) unreachable() }
                     .then(if (atEnd) Modifier else Modifier.clearAndSetSemantics { })
                     .onFocusChanged {
                         if (it.hasFocus) {

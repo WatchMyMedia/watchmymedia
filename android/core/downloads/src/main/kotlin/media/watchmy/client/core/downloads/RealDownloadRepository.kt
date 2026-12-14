@@ -90,6 +90,8 @@ internal class RealDownloadRepository(
     private val plans = HashMap<Long, DownloadPlan>()
     private val syncs = Mutex()
     private var ticker: Job? = null
+    /** When the person last resumed or retried each download, in this process ([startedByPerson]). */
+    private val setGoing = HashMap<String, Long>()
 
     override val downloads: StateFlow<List<OfflineDownload>> =
         combine(store.state, owner, preparing, engineChanges) { s, o, p, _ -> held(s, o, p) }
@@ -428,12 +430,27 @@ internal class RealDownloadRepository(
 
     override fun pause(id: String) = engine.setPaused(id, true)
 
-    override fun resume(id: String) = engine.setPaused(id, false)
+    override fun resume(id: String) {
+        setGoing[id] = now()
+        engine.setPaused(id, false)
+    }
 
     override fun retry(id: String) {
         val rec = store.record(id) ?: return
         val record = parse(rec) ?: return
+        setGoing[id] = now()
         enqueue(record, rec.json)
+    }
+
+    /**
+     * When the person last set [id] going themselves: made it, resumed it or
+     * tried it again; null for a download this device doesn't hold. The
+     * download notification asks to be a Live Update only for one just set
+     * going ([LiveUpdates]).
+     */
+    fun startedByPerson(id: String): Long? {
+        val rec = store.record(id) ?: return null
+        return maxOf(rec.createdAtMs, setGoing[id] ?: 0L)
     }
 
     override fun remove(id: String) {

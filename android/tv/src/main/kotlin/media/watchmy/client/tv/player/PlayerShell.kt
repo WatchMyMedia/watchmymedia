@@ -21,9 +21,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.delay
 import media.watchmy.client.ui.onBack
@@ -98,7 +102,8 @@ internal fun rememberPlayerShellState(): PlayerShellState = remember { PlayerShe
  *   (a dialog of the player's own is open), nothing moves and the request
  *   waits;
  * - the controls hide by [onHide] after [hideAfterMs] without a press
- *   while [autoHide];
+ *   while [autoHide]; a pointer remote's pointer moving or clicking counts
+ *   as a press, so the controls stay up while it is aimed at them;
  * - the screen stays on while [keepScreenOn].
  */
 @Composable
@@ -136,6 +141,7 @@ internal fun PlayerShell(
             .background(Color.Black)
             .onBack(enabled = !shell.leaving, onBack = onBack)
             .onPreviewKeyEvent { !shell.leaving && onKey(it) }
+            .notePointer(shell)
             .onFocusChanged {
                 shell.focusChanged(it)
                 onFocusChanged(it)
@@ -145,6 +151,35 @@ internal fun PlayerShell(
         content = content,
     )
 }
+
+/**
+ * Counts a pointer that moved, pressed or scrolled as the viewer's input, at most once every
+ * [POINTER_NOTE_MS]: each one draws the player again. A hover Compose sends again because what is under a
+ * still pointer moved (the controls coming up) is not the viewer's.
+ */
+private fun Modifier.notePointer(shell: PlayerShellState): Modifier = pointerInput(shell) {
+    var last: Long? = null
+    // Where the pointer was last seen: a hovering pointer's change has no position before this one.
+    var at: Offset? = null
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull() ?: continue
+            val moved = when (event.type) {
+                PointerEventType.Press, PointerEventType.Scroll -> true
+                PointerEventType.Move -> change.position != at
+                else -> false
+            }
+            at = change.position
+            if (!moved || last?.let { change.uptimeMillis - it < POINTER_NOTE_MS } == true) continue
+            last = change.uptimeMillis
+            shell.noteInput()
+        }
+    }
+}
+
+/** How often a moving pointer counts as a press. */
+private const val POINTER_NOTE_MS = 500L
 
 /** Focuses [target] as soon as it is composed: a control that is coming into view may be a frame or two behind. */
 private suspend fun settleFocus(target: FocusRequester) {

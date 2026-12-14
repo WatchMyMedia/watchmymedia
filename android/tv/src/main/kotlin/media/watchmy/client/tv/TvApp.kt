@@ -16,6 +16,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import media.watchmy.client.model.AddServerStep
@@ -23,6 +25,8 @@ import media.watchmy.client.presentation.servers.ServerSwitchViewModel
 import media.watchmy.client.tv.servers.SwitchBanner
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import media.watchmy.client.tv.components.PointerUse
+import media.watchmy.client.tv.components.followPointerUse
 import media.watchmy.client.tv.live.CastLivePlayer
 import media.watchmy.client.tv.navigation.TvNavHost
 import media.watchmy.client.tv.servers.ServerPickerScreen
@@ -63,8 +67,14 @@ fun TvApp(deepLink: String? = null, deepLinkKey: Any? = deepLink) {
     val cast by services.castReceiver.incoming.collectAsStateWithLifecycle()
     val castLive by services.castReceiver.incomingLive.collectAsStateWithLifecycle()
 
-    TvTheme {
-        Box(Modifier.fillMaxSize().background(WmmColors.Ground).testTag(TestTags.TV)) {
+    // Whether a pointer remote is in use, for drawing focus on what it hovers. Leaving touch mode (the first key after
+    // a pointer's click) ends it too: with nothing focused, that key reaches no key handler of the screen's.
+    val pointer = remember { PointerUse() }
+    val inputMode = LocalInputModeManager.current.inputMode
+    LaunchedEffect(inputMode) { if (inputMode == InputMode.Keyboard) pointer.active = false }
+
+    TvTheme(pointer) {
+        Box(Modifier.fillMaxSize().background(WmmColors.Ground).testTag(TestTags.TV).followPointerUse(pointer)) {
             // A play cast to this TV (Cast Connect) takes the screen, signed in or not: it plays as whoever cast it.
             cast?.let { play ->
                 key(play.id) {

@@ -233,6 +233,15 @@ alone. Sheets come through the image loader (`CoilSeekThumbnails`), which
 signs in only to the current server, and each tile is cut out of its sheet
 with `BitmapRegionDecoder`. On the fakes every play has them, drawn in code.
 
+While a finger holds the scrubber on a phone or tablet, the picture follows
+it for a file playing directly or a download: the controller seeks as it
+moves (`PlaybackController.scrub`) with Media3's scrubbing mode on, which
+seeks to exact frames and keeps the sound and playback off until the finger
+lets go, and the release lands where the scrubber showed. A server's stream
+seeks once, on release, as before: a seek a move would restart its
+transcode over and over. Live TV and casting are unchanged. Neither is the
+TV, below: it seeks once the remote is quiet, on purpose.
+
 On a TV, ◀ and ▶ (and Rewind and Fast-forward, and the ⟲ and ⟳ buttons)
 move the scrubber's target, and the seek goes once the key is up and the
 remote has been quiet for 400 ms (`SeekState`), so a run of quick presses
@@ -774,6 +783,14 @@ How it works (`core:downloads`):
   that never evicts. Wi-Fi only and enough storage are requirements. A
   download that would leave under 1 GB free is refused. The resulting
   prepared copy's size is checked again before queuing its media bytes.
+- **Live Updates** (Android 16 and later, `LiveUpdates.kt`): the progress
+  notification is redrawn in Android's progress style. A download the person
+  started, resumed or tried again within the last minute also asks to be
+  promoted to a Live Update, with its percentage as the status bar chip,
+  when Android allows the app to post them
+  (`POST_PROMOTED_NOTIFICATIONS`); one swiped away isn't asked for again
+  until it finishes. Below Android 16 the notification is Media3's as
+  before.
 - **After the app's process ends** (`DownloadRestarts`): the manager starts
   paused, so the app resumes it as soon as it is made, and starts the service
   on its first time in the foreground when a download is unfinished. Below
@@ -1462,6 +1479,22 @@ minutes of playing a file, before and after a change.
   floats over every screen, like the reminder banner, passes
   `overlay = true`, so it also comes before a page opened after it. A
   `TvDialog` gets Back from its own window.
+- **Pointer remotes** (Google TV's, or a mouse): the app declares
+  `android.software.leanback.supports_touch` (a `<property>` in `app`'s
+  manifest), which tells Google TV it handles a pointer's moves, clicks and
+  scrolling. `FocusableBox` draws the one focus treatment on what the
+  pointer hovers, and a click is OK there; while the pointer is in use
+  (`PointerUse`, followed on the app's root and in every `TvDialog`) the
+  ring is on the pointer's target only, and the next key puts it back on
+  focus. Hovering never moves focus, so a pointer passing over a row
+  doesn't scroll it or slide Home; a click moves focus to what it clicked
+  where that may take focus. Rows and grids scroll with the wheel and the
+  touchpad as any list does; Home, which moves a row at a time, takes a
+  wheel notch or a stroke as ▼ or ▲ (`pageByPointer`). What is composed but
+  not shown (Home's rows under the words, the end before it is reached)
+  takes no pointer (`PointerShield`, `unreachable`). In the player a
+  moving pointer keeps the controls up as a press does; it doesn't bring
+  them up.
 - **TV sizes**: a 1080p Google TV is 960×540 dp, so `TvTheme` sets the
   density to make the window 1920 dp wide. Inside it, a 1080p pixel is a dp
   on every TV and on the tablet emulator. Text uses `TvType`'s seven sizes

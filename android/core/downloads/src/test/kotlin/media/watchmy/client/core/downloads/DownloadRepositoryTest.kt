@@ -149,6 +149,23 @@ class DownloadRepositoryTest {
     }
 
     @Test
+    fun `a download is set going by the person when it is made, resumed or tried again`() = runTest {
+        val r = repo()
+        assertNull("Not held here", r.startedByPerson(RECORD_ID))
+        val made = now
+        r.download(DownloadChoice(42, DownloadQuality.Original))
+        assertEquals(made, r.startedByPerson(RECORD_ID))
+        now += 600_000
+        r.pause(RECORD_ID)
+        assertEquals("Pausing sets nothing going", made, r.startedByPerson(RECORD_ID))
+        r.resume(RECORD_ID)
+        assertEquals(now, r.startedByPerson(RECORD_ID))
+        now += 600_000
+        r.retry(RECORD_ID)
+        assertEquals(now, r.startedByPerson(RECORD_ID))
+    }
+
+    @Test
     fun `a download that finished as the process ended is done at the next start, with its notice, and the old copy goes`() = runTest {
         val r = repo()
         r.download(DownloadChoice(42, DownloadQuality.Original))

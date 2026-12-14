@@ -488,6 +488,8 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                                 onPlayNext = { act { playNext() } },
                                 onEpisodes = if (tablet && (episodes.season is Load.Ready || episodes.season is Load.Failed)) { { input(); showEpisodes = true } } else null,
                                 onToggleFill = { setFill(!fill) }.takeIf { fillOffered },
+                                onScrub = controller::scrub,
+                                onScrubCancel = controller::cancelScrub,
                             ),
                         )
                     }

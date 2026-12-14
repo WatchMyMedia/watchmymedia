@@ -46,6 +46,13 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.WatchMyMedia">
 
+        <!-- Google TV's pointer remotes: tells the TV that the TV UI handles their hover, clicks
+             and touchpad scrolling itself (FocusableBox draws what the pointer is over as focus).
+             Phones and tablets ignore it. -->
+        <property
+            android:name="android.software.leanback.supports_touch"
+            android:value="true" />
+
         <!-- Listed in both launchers; at launch it shows the TV or the phone UI. Compose takes
              these changes in place (LocalConfiguration, LocalDensity, the layout direction), so the
              activity is not recreated for them: a recreated activity ended the play and started

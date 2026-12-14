@@ -3,6 +3,7 @@ package media.watchmy.client.core.playback.player
 import android.os.Looper
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.test.utils.WebServerDispatcher
 import java.time.Duration
 import java.util.Locale
@@ -17,6 +18,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -135,6 +137,23 @@ class ExoMediaPlayerLoadTest {
         append(String.format(Locale.ROOT, "#EXT-X-START:TIME-OFFSET=%.3f,PRECISE=YES\n", 6.0 - first * 4.0))
         append("#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:$first\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"init.mp4\"\n")
         for (i in first until first + 8) append(String.format(Locale.ROOT, "#EXTINF:4.000000,\nseg%05d.m4s\n", i))
+    }
+
+    @Test
+    fun `scrubbing mode goes on and off as the controller asks, and a load turns it off`() {
+        val base = server.url("/").toString().trimEnd('/')
+        player.load(source("$base/api/files/1/stream?play=a1", playWhenReady = false))
+        val exo = player.media3 as ExoPlayer
+        assertTrue(player.canScrub)
+        player.setScrubbing(true)
+        assertTrue(exo.isScrubbingModeEnabled)
+        player.seekTo(1_000)
+        assertTrue("Seeks don't end it", exo.isScrubbingModeEnabled)
+        player.setScrubbing(false)
+        assertFalse(exo.isScrubbingModeEnabled)
+        player.setScrubbing(true)
+        player.load(source("$base/api/files/1/stream?play=a2", playWhenReady = false))
+        assertFalse("A new stream plays", exo.isScrubbingModeEnabled)
     }
 
     private fun source(url: String, hls: Boolean = false, live: Boolean = false, playWhenReady: Boolean = true, startPositionMs: Long = 0) = PlayerSource(
