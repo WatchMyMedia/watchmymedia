@@ -2912,6 +2912,10 @@
             "description": "Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off.",
             "type": "boolean"
           },
+          "restoreKeys": {
+            "description": "The Android app may enrol its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46.",
+            "type": "boolean"
+          },
           "setupRequired": {
             "description": "True until the first admin account is created.",
             "type": "boolean"
@@ -4571,6 +4575,38 @@
         },
         "required": [
           "resultId"
+        ],
+        "type": "object"
+      },
+      "EnrolRestoreKeyInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ceremony": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "credential": {
+            "additionalProperties": {},
+            "description": "The key's reply to startRestoreKeyEnrolment's options, as Credential Manager gives it: an assertion in WebAuthn's JSON form. It proves the app holds the key.",
+            "type": "object"
+          },
+          "publicKey": {
+            "description": "The key's public key, as the reply to making it gave it (response.publicKey): SubjectPublicKeyInfo, base64url. Keep it with the key, to enrol it with the next server.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "publicKeyAlgorithm": {
+            "description": "Its COSE algorithm (response.publicKeyAlgorithm): -7 (ES256), -8 (EdDSA) or -257 (RS256).",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ceremony",
+          "publicKey",
+          "publicKeyAlgorithm",
+          "credential"
         ],
         "type": "object"
       },
@@ -16942,6 +16978,49 @@
         ],
         "type": "object"
       },
+      "RestoreKeyOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "ceremony": {
+            "description": "Send back with the key's reply. It works once, for five minutes.",
+            "type": "string"
+          },
+          "publicKey": {
+            "additionalProperties": {},
+            "description": "WebAuthn's request options as JSON (challenge, rpId, timeout, userVerification, allowCredentials), as GetRestoreCredentialOption takes them. rpId is this server's ID, a label rather than an address: sign for it as given.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "ceremony",
+          "publicKey"
+        ],
+        "type": "object"
+      },
+      "RestoreKeySignInInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ceremony": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "client": {
+            "$ref": "#/components/schemas/Client",
+            "description": "The new phone, as login's client: it signs in as this device."
+          },
+          "credential": {
+            "additionalProperties": {},
+            "description": "The key's reply to startRestoreKeySignIn's options, as Credential Manager gives it.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "ceremony",
+          "credential",
+          "client"
+        ],
+        "type": "object"
+      },
       "RowLayout": {
         "additionalProperties": false,
         "properties": {
@@ -18440,6 +18519,10 @@
             "description": "Server operating system, such as windows, darwin or linux. Used for server-side folder path examples; absent on older servers.",
             "type": "string"
           },
+          "restoreKeys": {
+            "description": "A new phone whose app came back from a backup with its restore key may sign in with it (startRestoreKeySignIn, restoreKeySignIn): an admin's switch, on by default. Absent while it is off, and on servers below API level 46.",
+            "type": "boolean"
+          },
           "setupRequired": {
             "description": "No account exists yet; finish setup in a browser.",
             "type": "boolean"
@@ -18512,6 +18595,10 @@
           },
           "product": {
             "type": "string"
+          },
+          "restoreKey": {
+            "description": "This device holds a restore key here: a new phone it moves to can sign in again without the password (enrolRestoreKey). removeRestoreKey removes it, keeping the sign-in. Absent when it holds none, and on servers below API level 46.",
+            "type": "boolean"
           },
           "userAgent": {
             "type": "string"
@@ -18707,6 +18794,10 @@
           },
           "remoteAdmin": {
             "$ref": "#/components/schemas/RemoteAdminSettings"
+          },
+          "restoreKeys": {
+            "description": "The Android app may enrol a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46.",
+            "type": "boolean"
           },
           "scanIntervalMinutes": {
             "description": "Minutes between scheduled scans of every library, which find what the filesystem watcher misses.",
@@ -21146,6 +21237,10 @@
           "remoteAdmin": {
             "type": "boolean"
           },
+          "restoreKeys": {
+            "description": "Let the Android app sign in again on a new phone with its restore key (on by default). API level 46.",
+            "type": "boolean"
+          },
           "scanIntervalMinutes": {
             "format": "int64",
             "maximum": 1440,
@@ -23123,6 +23218,163 @@
         ]
       }
     },
+    "/api/auth/restore-key/login": {
+      "post": {
+        "description": "Signs the new phone in as a device, as login does with client: the token is in the reply. The key must be one enrolled here, from the same app (its origin), for this server, and its reply must answer the options just given; the person isn't asked anything. 401 restore-key-unknown when no one here enrolled the key (sign in another way, and enrol it again), 401 restore-key-refused for a reply that doesn't check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. Sign-in protection's check is for passwords only. API level 46.",
+        "operationId": "restoreKeySignIn",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "User-Agent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreKeySignInInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignIn"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sign in with a restore key",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/restore-key/options": {
+      "post": {
+        "description": "No sign-in needed: for a new phone whose app came back from a backup with its restore key. The same for every caller: they name no key and no person. 404 restore-keys-off while an admin has them off (getServer and getAuthStatus leave restoreKeys out then). API level 46.",
+        "operationId": "startRestoreKeySignIn",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreKeyOptions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Options for signing in with a restore key",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/restore-keys": {
+      "post": {
+        "description": "Keeps the restore key for the signed-in person, tied to this device sign-in: a new phone that gets the key from this phone's backup can then sign in with it (restoreKeySignIn). Signing this device out, revoking it, a password reset or deleting the account deletes the key, as does removeRestoreKey. Enrolling the same key again is harmless; enrolling a new one from this sign-in replaces the one it had. 422 restore-key-invalid when the key or its reply doesn't check out, 409 restore-key-taken when another account here has the key, 409 restore-key-ceremony-gone when the options ran out or were used. API level 46.",
+        "operationId": "enrolRestoreKey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrolRestoreKeyInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Enrol the app's restore key",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/restore-keys/options": {
+      "post": {
+        "description": "For the Android app's device sign-in (403 restore-key-device-only from a browser): sign them with the restore key and send the reply to enrolRestoreKey. 404 restore-keys-off while an admin has them off. API level 46.",
+        "operationId": "startRestoreKeyEnrolment",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreKeyOptions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Options for enrolling the app's restore key",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/sessions": {
       "get": {
         "description": "Your sessions, newest activity first; admins may ask for everyone's with all=true.",
@@ -23198,6 +23450,42 @@
           }
         },
         "summary": "Sign out a browser or device",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/sessions/{id}/restore-key": {
+      "delete": {
+        "description": "Your own devices, or anyone's for admins, from the list of devices (listSessions' restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrols one again. 204 whether or not it held one. API level 46.",
+        "operationId": "removeRestoreKey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{16}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a device's restore key",
         "tags": [
           "auth"
         ]

@@ -190,6 +190,10 @@ public final class TVPlayerModel {
     /// The questions, or an answer, are drawn: up, and no prompt has come over them.
     public var showsQuestions: Bool { questionsUp && overlay == nil }
 
+    /// The system's transport bar and info panel are kept away while the
+    /// questions or an answer show: nothing of AVKit's sits under them.
+    public var systemControlsHidden: Bool { showsQuestions }
+
     /// The system's contextual actions: the Skip button while a segment
     /// plays. tvOS shows them while the transport bar is hidden, with focus,
     /// so Select skips.
@@ -211,12 +215,18 @@ public final class TVPlayerModel {
     // MARK: - The system's controls
 
     /// The transport bar came up or went away. Coming up means a press on the remote.
+    ///
+    /// While the system's controls are kept away the bar doesn't show,
+    /// whatever AVKit says: it hears the Up that brings the questions and
+    /// reports its bar coming up, and hiding its controls then takes the bar
+    /// away without a report, so the next Up after the questions folded went
+    /// to the bar (tvOS 27.2 simulator).
     public func transportBarChanged(visible: Bool) {
         if visible {
             controller.noteUserInput()
             refreshEndsAt()
         }
-        transportBarVisible = visible
+        transportBarVisible = visible && !systemControlsHidden
     }
 
     /// When the play would end, from where it is now: "Ends at 9:41 PM". Nil
@@ -379,11 +389,18 @@ public final class TVPlayerModel {
 // MARK: - Questions about the moment
 
 extension TVPlayerModel {
+    /// A movie's trailer file is asked about on Apple TV, as any film's file
+    /// is. The iPhone's player asks nothing about one
+    /// (``PlayerChromeModel/asksAboutTrailers``); each app decides here.
+    public static let asksAboutTrailers = true
+
     /// The play can be asked about: a file of the server in use with a
     /// length, not a recording (Live TV's, or one still being made) or a
-    /// play on another server.
+    /// play on another server. Where it can't, nothing of the questions
+    /// shows and Up is the system's.
     public var asksAboutScenes: Bool {
-        request.recordingID == nil && request.serverID == nil && !state.isOffline && state.durationMs > 0 && state.growing == nil
+        request.recordingID == nil && request.serverID == nil && (Self.asksAboutTrailers || !request.isTrailer)
+            && !state.isOffline && state.durationMs > 0 && state.growing == nil
     }
 
     /// Up while watching shows the questions: only with nothing of the
@@ -398,6 +415,8 @@ extension TVPlayerModel {
         guard asksAboutScenes, overlay == nil else { return }
         controller.noteUserInput()
         questionsUp = true
+        // A bar the same Up began to bring goes with the system's controls.
+        transportBarVisible = false
     }
 
     /// Down or Menu: the questions go and the picture stays as it is; one

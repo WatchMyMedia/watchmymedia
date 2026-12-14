@@ -2372,6 +2372,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/AuthStatus/passkeysOn`.
             public var passkeysOn: Swift.Bool?
+            /// The Android app may enrol its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AuthStatus/restoreKeys`.
+            public var restoreKeys: Swift.Bool?
             /// True until the first admin account is created.
             ///
             /// - Remark: Generated from `#/components/schemas/AuthStatus/setupRequired`.
@@ -2397,6 +2401,7 @@ extension Components {
             ///   - passkeys: Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off.
             ///   - passkeysHere: For a signed-in person: how many of their passkeys work at this address. Absent when none.
             ///   - passkeysOn: Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off.
+            ///   - restoreKeys: The Android app may enrol its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46.
             ///   - setupRequired: True until the first admin account is created.
             ///   - turnstileSiteKey: Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge.
             ///   - user: The signed-in user, if any.
@@ -2411,6 +2416,7 @@ extension Components {
                 passkeys: Swift.Bool? = nil,
                 passkeysHere: Swift.Int64? = nil,
                 passkeysOn: Swift.Bool? = nil,
+                restoreKeys: Swift.Bool? = nil,
                 setupRequired: Swift.Bool,
                 turnstileSiteKey: Swift.String? = nil,
                 user: Components.Schemas.User? = nil
@@ -2425,6 +2431,7 @@ extension Components {
                 self.passkeys = passkeys
                 self.passkeysHere = passkeysHere
                 self.passkeysOn = passkeysOn
+                self.restoreKeys = restoreKeys
                 self.setupRequired = setupRequired
                 self.turnstileSiteKey = turnstileSiteKey
                 self.user = user
@@ -2440,6 +2447,7 @@ extension Components {
                 case passkeys
                 case passkeysHere
                 case passkeysOn
+                case restoreKeys
                 case setupRequired
                 case turnstileSiteKey
                 case user
@@ -15925,6 +15933,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ServerInfo/platform`.
             public var platform: Swift.String?
+            /// A new phone whose app came back from a backup with its restore key may sign in with it (startRestoreKeySignIn, restoreKeySignIn): an admin's switch, on by default. Absent while it is off, and on servers below API level 46.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ServerInfo/restoreKeys`.
+            public var restoreKeys: Swift.Bool?
             /// No account exists yet; finish setup in a browser.
             ///
             /// - Remark: Generated from `#/components/schemas/ServerInfo/setupRequired`.
@@ -15948,6 +15960,7 @@ extension Components {
             ///   - name: Shown in apps' server lists; set under Settings.
             ///   - passkeys: Someone has a passkey for the address this request came to. Passkeys work in a browser only, so apps offer to sign in through the server's own page (/auth/pair, opening linkPath), where a passkey or the password works. Absent on older servers and while passkeys are off.
             ///   - platform: Server operating system, such as windows, darwin or linux. Used for server-side folder path examples; absent on older servers.
+            ///   - restoreKeys: A new phone whose app came back from a backup with its restore key may sign in with it (startRestoreKeySignIn, restoreKeySignIn): an admin's switch, on by default. Absent while it is off, and on servers below API level 46.
             ///   - setupRequired: No account exists yet; finish setup in a browser.
             ///   - turnstile: Password sign-in needs a check that only the web page can show (sign-in protection: Cloudflare Turnstile or Google reCAPTCHA, whichever is on): sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone).
             ///   - version:
@@ -15962,6 +15975,7 @@ extension Components {
                 name: Swift.String,
                 passkeys: Swift.Bool? = nil,
                 platform: Swift.String? = nil,
+                restoreKeys: Swift.Bool? = nil,
                 setupRequired: Swift.Bool,
                 turnstile: Swift.Bool,
                 version: Swift.String
@@ -15976,6 +15990,7 @@ extension Components {
                 self.name = name
                 self.passkeys = passkeys
                 self.platform = platform
+                self.restoreKeys = restoreKeys
                 self.setupRequired = setupRequired
                 self.turnstile = turnstile
                 self.version = version
@@ -15991,6 +16006,7 @@ extension Components {
                 case name
                 case passkeys
                 case platform
+                case restoreKeys
                 case setupRequired
                 case turnstile
                 case version
@@ -16068,6 +16084,10 @@ extension Components {
             public var platform: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Session/product`.
             public var product: Swift.String?
+            /// This device holds a restore key here: a new phone it moves to can sign in again without the password (enrolRestoreKey). removeRestoreKey removes it, keeping the sign-in. Absent when it holds none, and on servers below API level 46.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Session/restoreKey`.
+            public var restoreKey: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/Session/userAgent`.
             public var userAgent: Swift.String?
             /// - Remark: Generated from `#/components/schemas/Session/userId`.
@@ -16091,6 +16111,7 @@ extension Components {
             ///   - name:
             ///   - platform:
             ///   - product:
+            ///   - restoreKey: This device holds a restore key here: a new phone it moves to can sign in again without the password (enrolRestoreKey). removeRestoreKey removes it, keeping the sign-in. Absent when it holds none, and on servers below API level 46.
             ///   - userAgent:
             ///   - userId:
             ///   - userName:
@@ -16108,6 +16129,7 @@ extension Components {
                 name: Swift.String,
                 platform: Swift.String? = nil,
                 product: Swift.String? = nil,
+                restoreKey: Swift.Bool? = nil,
                 userAgent: Swift.String? = nil,
                 userId: Swift.Int64,
                 userName: Swift.String,
@@ -16125,6 +16147,7 @@ extension Components {
                 self.name = name
                 self.platform = platform
                 self.product = product
+                self.restoreKey = restoreKey
                 self.userAgent = userAgent
                 self.userId = userId
                 self.userName = userName
@@ -16143,6 +16166,7 @@ extension Components {
                 case name
                 case platform
                 case product
+                case restoreKey
                 case userAgent
                 case userId
                 case userName

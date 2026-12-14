@@ -3,9 +3,81 @@ import WMMFeatures
 import WMMModel
 import WMMUI
 
-/// The questions about this moment, along the top whenever the controls
-/// show: three asked with a tap, and Ask… to type one. A question pauses
-/// the picture (the player does that); the answer opens over it.
+/// The questions about this moment behind one sparkle under Close: out
+/// beside it while ``SceneQuestionsFold/isOut`` (the tap that shows the
+/// controls pulls them out), folded into it otherwise. The sparkle is always
+/// a menu of the same questions, so a finger can press it, slide to a
+/// question and lift to ask. On iPad the pointer resting on it brings the
+/// questions out. The rules are the Kit's (`SceneQuestionsFold`).
+struct SceneQuestionsSparkle: View {
+    let model: PlayerChromeModel
+    let ask: (SceneQuestion, String?) -> Void
+    var metrics: PlayerMetrics = .phone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var large: Bool { metrics.sidePanelPicker }
+
+    var body: some View {
+        let fold = model.questionsFold
+        HStack(spacing: large ? 10 : 8) {
+            sparkle(out: fold.isOut)
+            if fold.isOut {
+                SceneQuestionRow(
+                    ask: ask,
+                    typing: { model.holdQuestions("typing", $0) },
+                    large: large,
+                    editing: Binding(get: { fold.typing }, set: { $0 ? model.askSomethingElse() : model.stopTyping() }),
+                    fieldAlone: true,
+                    scrolling: { model.holdQuestions("scrolling", $0) }
+                )
+                .onHover { model.holdQuestions("pointerOnQuestions", $0) }
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .leading)))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: fold.isOut)
+        .animation(.easeOut(duration: 0.2), value: fold.typing)
+    }
+
+    /// The sparkle, gold, on the player's round dark button; edged in gold while the questions are out.
+    private func sparkle(out: Bool) -> some View {
+        Menu {
+            Section(AIWords.sceneRowLabel) {
+                ForEach(SceneQuestion.offered, id: \.self) { question in
+                    Button(AIWords.question(question)) { ask(question, nil) }
+                        .accessibilityIdentifier("scene-menu-\(question.rawValue)")
+                }
+            }
+            Section {
+                Button(AIWords.askSomethingElse) { model.askSomethingElse() }
+                    .accessibilityIdentifier("scene-menu-type")
+            }
+            // Open: the questions fold into it, and the controls stay so the menu keeps its button.
+            Color.clear.frame(width: 0, height: 0)
+                .onAppear { model.questionsMenu(open: true) }
+                .onDisappear { model.questionsMenu(open: false) }
+        } label: {
+            Image(systemName: "sparkles")
+                .font(.system(size: metrics.buttonIcon + 4, weight: .semibold))
+                .foregroundStyle(Palette.gold)
+                .frame(width: metrics.button, height: metrics.button)
+                .background(out ? Palette.gold.opacity(0.2) : PlayerStyle.scrim, in: Circle())
+                .overlay(Circle().strokeBorder(Palette.gold.opacity(out ? 0.55 : 0)))
+                .contentShape(Circle())
+        }
+        .menuOrder(.fixed)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .hoverEffect(.lift)
+        .onHover { model.holdQuestions("pointer", $0) }
+        .iconOnly(AIWords.sceneRowLabel, systemImage: "sparkles")
+        .accessibilityIdentifier("scene-questions")
+    }
+}
+
+/// The questions as chips that scroll sideways: the three, or under an
+/// answer the other two, then Ask something else…, which opens a field that
+/// asks on Return. A question pauses the picture (the player does that);
+/// the answer opens over it.
 struct SceneQuestionRow: View {
     let ask: (SceneQuestion, String?) -> Void
     /// The field has the keyboard: the controls stay up while it does.
@@ -13,17 +85,32 @@ struct SceneQuestionRow: View {
     /// The three, or under an answer the other two.
     var questions: [SceneQuestion] = SceneQuestion.offered
     var large = false
+    /// Whether the field is open, where someone else keeps it (the sparkle's
+    /// fold, which the menu also opens it from); nil keeps it the row's own.
+    var editing: Binding<Bool>?
+    /// The field stands alone while open, the questions making way for it.
+    var fieldAlone = false
+    /// The row is being scrolled: it stays out meanwhile.
+    var scrolling: ((Bool) -> Void)?
     @State private var text = ""
-    @State private var editing = false
+    @State private var ownEditing = false
     @FocusState private var focused: Bool
+
+    private var isEditing: Bool { editing?.wrappedValue ?? ownEditing }
+
+    private func setEditing(_ on: Bool) {
+        if let editing { editing.wrappedValue = on } else { ownEditing = on }
+    }
 
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                ForEach(questions, id: \.self) { question in
-                    Button { ask(question, nil) } label: { chip(AIWords.question(question)) }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("scene-question-\(question.rawValue)")
+                if !(fieldAlone && isEditing) {
+                    ForEach(questions, id: \.self) { question in
+                        Button { ask(question, nil) } label: { chip(AIWords.question(question)) }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("scene-question-\(question.rawValue)")
+                    }
                 }
                 field
             }
@@ -31,18 +118,19 @@ struct SceneQuestionRow: View {
         }
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
+        .onScrollPhaseChange { _, phase in scrolling?(phase.isScrolling) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(AIWords.sceneRowLabel)
         .onChange(of: focused) { _, on in
             typing(on)
-            if !on && text.isEmpty { editing = false }
+            if !on && text.isEmpty { setEditing(false) }
         }
     }
 
-    /// Ask… until tapped, then a field that asks on Return.
+    /// Ask something else… until tapped, then a field that asks on Return.
     @ViewBuilder private var field: some View {
-        if editing {
-            TextField(AIWords.typeQuestion, text: $text)
+        if isEditing {
+            TextField(AIWords.askSomethingElse, text: $text)
                 .focused($focused)
                 .submitLabel(.send)
                 .onSubmit(send)
@@ -50,18 +138,17 @@ struct SceneQuestionRow: View {
                 .foregroundStyle(.white)
                 .tint(Palette.gold)
                 .padding(.horizontal, 14)
-                .frame(width: large ? 280 : 220, height: large ? 40 : 36)
+                .frame(width: large ? 320 : 280, height: large ? 40 : 36)
                 .background(.black.opacity(0.55), in: Capsule())
                 .overlay(Capsule().strokeBorder(Palette.gold))
                 .accessibilityLabel(AIWords.typeQuestionLabel)
                 .accessibilityIdentifier("scene-question-field")
                 .onAppear { focused = true }
         } else {
-            Button { editing = true } label: {
-                chip("\(AIWords.typeQuestion)", icon: "keyboard")
+            Button { setEditing(true) } label: {
+                chip(AIWords.askSomethingElse, icon: "keyboard")
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(AIWords.typeQuestionLabel)
             .accessibilityIdentifier("scene-question-type")
         }
     }
@@ -69,10 +156,11 @@ struct SceneQuestionRow: View {
     private func send() {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
-        focused = false
-        editing = false
+        // Asking folds the questions and closes the field; the keyboard goes after.
         text = ""
         ask(.own, words)
+        setEditing(false)
+        focused = false
     }
 
     private func chip(_ title: String, icon: String? = nil) -> some View {

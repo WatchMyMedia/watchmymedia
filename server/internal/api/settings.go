@@ -67,6 +67,7 @@ type Settings struct {
 	Upload            *upload.Snapshot         `json:"upload,omitempty" required:"false" doc:"Remote media ceiling and live delivery accounting. The configured, reserved and delivered rates have different meanings."`
 	Storage           *PlaybackCacheLoad       `json:"storage,omitempty" required:"false" doc:"Owned temporary playback storage usage and configured limits. Library files and recordings are excluded."`
 	TrailersYouTube   bool                     `json:"trailersYouTube" required:"false" doc:"Movie pages offer TMDB's trailers, which play from YouTube (on by default). Absent on older servers."`
+	RestoreKeys       bool                     `json:"restoreKeys" required:"false" doc:"The Android app may enrol a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46."`
 	SortSkipArticles  bool                     `json:"sortSkipArticles" required:"false" doc:"Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39."`
 	// RatingsEnabled and RatingsSources are from API level 43.
 	RatingsEnabled bool     `json:"ratingsEnabled" required:"false" doc:"Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43."`
@@ -175,6 +176,7 @@ type UpdateSettingsInput struct {
 		// Trailer files in the library are not affected.
 		TrailersYouTube *bool `json:"trailersYouTube,omitempty" doc:"List movies' TMDB trailers, which play from YouTube, and let the web app show YouTube's player (on by default)."`
 		// SortSkipArticles takes effect at once: every sort by name reads it.
+		RestoreKeys      *bool `json:"restoreKeys,omitempty" required:"false" doc:"Let the Android app sign in again on a new phone with its restore key (on by default). API level 46."`
 		SortSkipArticles *bool `json:"sortSkipArticles,omitempty" required:"false" doc:"Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39)."`
 		// RatingsEnabled and RatingsSources are from API level 43.
 		RatingsEnabled *bool    `json:"ratingsEnabled,omitempty" required:"false" doc:"Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43)."`
@@ -467,6 +469,11 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 		}
 		if in.Body.TrailersYouTube != nil {
 			if err := saveTrailersYouTube(ctx, deps, *in.Body.TrailersYouTube); err != nil {
+				return nil, err
+			}
+		}
+		if in.Body.RestoreKeys != nil {
+			if err := saveRestoreKeys(ctx, deps, *in.Body.RestoreKeys); err != nil {
 				return nil, err
 			}
 		}
@@ -780,6 +787,7 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 	s.Activity = activitySettings(ActivityConfig(ctx, deps.Settings))
 	s.TrailersYouTube = deps.Trailers.YouTube()
 	s.SortSkipArticles = deps.Articles.Skip()
+	s.RestoreKeys = deps.Auth != nil && deps.Auth.RestoreKeysOn()
 	s.RatingsEnabled = deps.Ratings.Enabled()
 	s.RatingsSources = deps.Ratings.Sources()
 	if deps.Lists != nil {

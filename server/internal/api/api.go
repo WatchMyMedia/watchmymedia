@@ -293,6 +293,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	registerAuth(h, deps)
 	registerLimits(h, deps)
 	registerPasskeys(h, deps)
+	registerRestoreKeys(h, deps)
 	registerCast(h, deps)
 	registerPairing(h, deps)
 	registerWatch(h, deps)

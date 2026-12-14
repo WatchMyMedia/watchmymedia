@@ -247,6 +247,21 @@ them and Enter asks. On a phone, press the sparkle, slide to a question and let 
 one touch, or tap it and then tap the question. Recordings and trailer files have no
 questions, and the sparkle isn't there for them.
 
+On iPhone and iPad the questions fold into the same gold sparkle, under Close. The tap that
+brings up the player's controls also brings the questions out beside it, so one more tap
+asks, as before. They fold away after 3 seconds untouched, or as soon as you touch another
+control. When they are folded, press the sparkle, slide to a question and let go, or tap it
+and then the question. On iPad, resting the pointer on the sparkle brings them out. With
+VoiceOver on they stay out. Ask something else… opens a field for a question of your own.
+
+In the Android app on a phone or tablet the sparkle sits under Back. The tap that shows the
+controls pulls the questions out beside it, with Ask something else… for a question of your
+own. They fold back after three seconds untouched, at a touch on another control, or when the
+controls hide; then a tap on the sparkle opens a menu of the same questions. On Android TV
+the sparkle sits under the title and is never focused: Up from the controls opens it with the
+first question chosen, and Down or Back folds it and goes back where you were. After an
+answer the questions stay folded. Trailer files have no questions there either.
+
 Someone who asks who is in a scene can see what the people look like. What they have usually
 lost is the thread, so the answer is asked for story first: where the story has got to, who
 each character is to the others and why they are in this scene now. What picks each person out

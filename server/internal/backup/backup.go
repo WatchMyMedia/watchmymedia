@@ -135,10 +135,16 @@ func Write(ctx context.Context, conn *sql.DB, dataDir, configFile string, w io.W
 //     no longer has (the copy is changed without foreign keys on, so they
 //     are deleted here, not by the sessions'). A restored server makes a
 //     new key, and people turn notifications on again in each browser.
+//   - Restore keys. Each ends with the device sign-ins that held it, which
+//     the copy no longer has; without them a restored server would still
+//     let a phone holding one sign in. The apps enrol their keys again
+//     once people have signed in.
 var scrubbed = []string{
 	`UPDATE plex_connections SET credential_ref = NULL, sync_enabled = 0, problem = 'restored_from_backup'`,
 	`DELETE FROM ai_keys`,
 	`DELETE FROM push_subscriptions`,
+	`DELETE FROM restore_key_sessions`,
+	`DELETE FROM restore_keys`,
 	`DELETE FROM sessions`,
 	`DELETE FROM settings WHERE key IN ('` + settings.KeyMediaTokenKey + `', '` + settings.KeyWebPushKey + `')`,
 }

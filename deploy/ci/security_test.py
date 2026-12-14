@@ -876,7 +876,8 @@ esac
         # holds them.
         archives = recipe('apple-archive') + recipe('apple-tv-archive')
         files = re.findall(r'(?m)^\s+CODE_SIGN_ENTITLEMENTS: (\S+)$', (ROOT / 'apple/project.yml').read_text())
-        self.assertLessEqual({'TV/WatchMyMediaTV.entitlements', 'TopShelf/TopShelf.entitlements'}, set(files))
+        self.assertLessEqual({'TV/WatchMyMediaTV.entitlements', 'TopShelf/TopShelf.entitlements',
+                              'App/WatchMyMedia.entitlements', 'Widgets/Widgets.entitlements'}, set(files))
         for name in files:
             with self.subTest(entitlements=name):
                 self.assertTrue((ROOT / 'apple' / name).is_file())
@@ -885,6 +886,9 @@ esac
         tv = recipe('apple-tv-archive')
         self.assertLess(tv.index('TopShelf.entitlements'), tv.index('WatchMyMediaTV.entitlements'))
         self.assertLess(tv.index(' archive\n'), tv.index('codesign'))
+        phone = recipe('apple-archive')
+        self.assertLess(phone.index('Widgets.entitlements'), phone.index('WatchMyMedia.entitlements'))
+        self.assertLess(phone.index(' archive\n'), phone.index('codesign'))
         workflow = (ROOT / '.github/workflows/release.yml').read_text()
         ios = re.search(r'(?ms)^  ios:\n(.*?)(?=^  [\w-]+:\n)', workflow).group(1)
         self.assertIn('make apple-upload VERSION=${GITHUB_REF_NAME}', ios)

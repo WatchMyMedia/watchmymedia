@@ -73,6 +73,7 @@ private struct PlayerContent: View {
     @Environment(\.foldPosture) private var posture
     @Environment(AppServices.self) private var services
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.horizontalSizeClass) private var horizontal
     @Environment(\.verticalSizeClass) private var vertical
 
@@ -106,6 +107,8 @@ private struct PlayerContent: View {
         .onChange(of: model.request.fileID) { _, _ in
             if questions.shown != nil { questions.close() }
         }
+        // With VoiceOver the questions stay out beside their sparkle.
+        .onChange(of: voiceOver, initial: true) { _, on in model.questionsFold.voiceOver = on }
         #if DEBUG
         .onAppear { if let panel = PlayerLaunchArguments.panel { panels.open(panel) } }
         #endif
@@ -208,8 +211,8 @@ private struct PlayerContent: View {
     /// The person has the questions, and this play can be asked about.
     private var asksQuestions: Bool { questions.offered && model.asksAboutScenes }
 
-    private func questionRow(large: Bool, questions offered: [SceneQuestion] = SceneQuestion.offered) -> SceneQuestionRow {
-        SceneQuestionRow(ask: ask, typing: { model.hold("typing", $0) }, questions: offered, large: large)
+    private func questionsSparkle(_ metrics: PlayerMetrics) -> SceneQuestionsSparkle {
+        SceneQuestionsSparkle(model: model, ask: ask, metrics: metrics)
     }
 
     /// Asking pauses the picture; an answer already had at this moment shows without a call.
@@ -325,7 +328,7 @@ private struct PlayerContent: View {
                                            metrics: metrics, portrait: portrait, options: options,
                                            onEpisodes: episodes.season == nil && episodes.error == nil ? nil : { showsEpisodes = true },
                                            fitButton: VideoFitButton(frame: frame, area: frame.size, metrics: metrics) { model.showControls() },
-                                           questions: asksQuestions ? questionRow(large: metrics.sidePanelPicker) : nil)
+                                           questions: asksQuestions ? questionsSparkle(metrics) : nil)
                             .transition(.opacity)
                     } else if model.isWaiting, model.overlay == nil {
                         SpinnerRing()

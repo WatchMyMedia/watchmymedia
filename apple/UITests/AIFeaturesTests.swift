@@ -203,27 +203,89 @@ final class AIFeaturesTests: XCTestCase {
 
     // MARK: The player
 
+    /// The sparkle under Close: the questions fold into it, and it is their menu.
+    @MainActor
+    private func sparkle(_ app: XCUIApplication) -> XCUIElement { any(app, "scene-questions") }
+
+    /// Asks `question` from the sparkle's menu ("Who is in this scene?").
+    @MainActor
+    private func askFromTheMenu(_ question: String, in app: XCUIApplication) {
+        let sparkle = sparkle(app)
+        XCTAssertTrue(sparkle.waitForExistence(timeout: 20), "the sparkle is under Close")
+        sparkle.tap()
+        let item = app.buttons[question].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "the menu lists the questions")
+        item.tap()
+    }
+
     @MainActor
     func testAQuestionPausesAndTheAnswerHasResume() {
         let app = launch(["-fakesAI", "own", "-open", "watchmymedia://play/9101", "-playerKeepControls"])
-        let who = app.buttons["scene-question-who"]
-        XCTAssertTrue(who.waitForExistence(timeout: 20), "the questions are along the top with the controls")
-        who.tap()
+        askFromTheMenu("Who is in this scene?", in: app)
         XCTAssertTrue(any(app, "scene-person-1").waitForExistence(timeout: 10), "who is in the scene, numbered")
         XCTAssertTrue(any(app, "scene-made-by").exists)
         let resume = app.buttons["scene-resume"]
         XCTAssertTrue(resume.exists)
         resume.tap()
         XCTAssertTrue(any(app, "scene-answer").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sparkle(app).waitForExistence(timeout: 5), "the controls come back")
+        XCTAssertFalse(app.buttons["scene-question-who"].exists, "with the questions folded")
+    }
+
+    @MainActor
+    func testThePlayerOpensFoldedAndTheTapThatShowsTheControlsPullsTheQuestionsOut() {
+        let app = launch(["-fakesAI", "own", "-open", "watchmymedia://play/9101", "-playerKeepControls"])
+        XCTAssertTrue(sparkle(app).waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["scene-question-who"].exists, "folded into the sparkle")
+        let picture = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        picture.tap()
+        XCTAssertTrue(sparkle(app).waitForNonExistence(timeout: 5), "a tap hides the controls")
+        picture.tap()
+        XCTAssertTrue(app.buttons["scene-question-who"].waitForExistence(timeout: 3), "the tap that shows them pulls the questions out")
+        XCTAssertTrue(app.buttons["scene-question-type"].exists)
+        XCTAssertEqual(app.buttons["scene-question-type"].label, "Ask something else…")
+        XCTAssertTrue(app.buttons["scene-question-who"].waitForNonExistence(timeout: 10), "they fold again by themselves")
+        XCTAssertTrue(sparkle(app).exists, "into the sparkle, with the controls still up")
+    }
+
+    @MainActor
+    func testPressingTheSparkleAndSlidingToAQuestionAsksIt() {
+        let app = launch(["-fakesAI", "own", "-open", "watchmymedia://play/9101", "-playerKeepControls"])
+        let sparkle = sparkle(app)
+        XCTAssertTrue(sparkle.waitForExistence(timeout: 20))
+        // Where the menu puts the question, read from the menu opened by a tap and put away.
+        sparkle.tap()
+        let item = app.buttons["What just happened?"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        let at = item.frame
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
+        XCTAssertTrue(item.waitForNonExistence(timeout: 5), "the menu put away")
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        sparkle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.6, thenDragTo: origin.withOffset(CGVector(dx: at.midX, dy: at.midY)))
+        XCTAssertTrue(any(app, "scene-answer").waitForExistence(timeout: 10), "one touch asks")
+        XCTAssertTrue(app.staticTexts["What just happened?"].exists)
+    }
+
+    @MainActor
+    func testAskSomethingElseInTheMenuOpensTheFieldBesideTheSparkle() {
+        let app = launch(["-fakesAI", "own", "-open", "watchmymedia://play/9101", "-playerKeepControls"])
+        askFromTheMenu("Ask something else…", in: app)
+        let field = app.textFields["scene-question-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the field opens beside the sparkle")
+        XCTAssertFalse(app.buttons["scene-question-who"].exists, "on its own")
+        type("Whose boat is it?\n", into: field)
+        XCTAssertTrue(any(app, "scene-answer").waitForExistence(timeout: 10), "Return asks")
+        app.buttons["scene-resume"].tap()
+        XCTAssertTrue(sparkle(app).waitForExistence(timeout: 5))
+        XCTAssertFalse(field.exists, "the field went with the question")
     }
 
     @MainActor
     func testAWaitSaysWhatItReadsThenThatTheModelIsStillWorking() {
         // Held 20 s, so a slow machine still sees the wait between eight seconds and the answer.
         let app = launch(["-fakesAI", "own", "-fakesAIWaits", "20", "-open", "watchmymedia://play/9101", "-playerKeepControls"])
-        let who = app.buttons["scene-question-who"]
-        XCTAssertTrue(who.waitForExistence(timeout: 20))
-        who.tap()
+        askFromTheMenu("Who is in this scene?", in: app)
         let asking = any(app, "scene-asking")
         XCTAssertTrue(asking.waitForExistence(timeout: 5), "lines where the answer will be, and what is being read")
         XCTAssertTrue(app.buttons["scene-resume"].exists, "Resume is in reach while it waits")
@@ -236,9 +298,7 @@ final class AIFeaturesTests: XCTestCase {
     @MainActor
     func testAnAnswerThatCouldntBeMadeSaysWhyInPlace() {
         let app = launch(["-fakesAI", "own", "-fakesAIFails", "limit", "-open", "watchmymedia://play/9101", "-playerKeepControls"])
-        let who = app.buttons["scene-question-who"]
-        XCTAssertTrue(who.waitForExistence(timeout: 20))
-        who.tap()
+        askFromTheMenu("Who is in this scene?", in: app)
         XCTAssertTrue(any(app, "scene-failed").waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["scene-resume"].exists, "Resume is still there")
     }
@@ -247,7 +307,8 @@ final class AIFeaturesTests: XCTestCase {
     func testWithoutQuestionsThePlayerIsAsItWas() {
         let app = launch(["-fakesAI", "off", "-open", "watchmymedia://play/9101", "-playerKeepControls"])
         XCTAssertTrue(app.buttons["player-play-pause"].firstMatch.waitForExistence(timeout: 20), "the controls are up")
-        XCTAssertFalse(app.buttons["scene-question-who"].waitForExistence(timeout: 3))
+        XCTAssertFalse(sparkle(app).waitForExistence(timeout: 3), "no sparkle, nothing greyed")
+        XCTAssertFalse(app.buttons["scene-question-who"].exists)
     }
 
     // MARK: Tonight on Home

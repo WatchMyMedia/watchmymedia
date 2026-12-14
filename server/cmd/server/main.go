@@ -405,6 +405,14 @@ func serve(parent context.Context) error {
 	authSvc := auth.New(queries, cfg.Auth.SessionTTL, cfg.Auth.SecureCookies)
 	authSvc.SetDeviceTTL(cfg.Auth.DeviceSessionTTL)
 	authSvc.SetPasskeysOff(cfg.Auth.Passkeys.Disabled)
+	// Restore keys sign in past sign-in protection, so an admin's "off"
+	// that can't be read counts as off until the switch is saved again.
+	if v, err := store.Get(ctx, settings.KeyRestoreKeys, "1"); err != nil || v == "0" {
+		if err != nil {
+			log.Warn("could not read whether restore keys are on; they are off until Settings saves the switch", "err", err)
+		}
+		authSvc.SetRestoreKeysOff(true)
+	}
 	// Sign-in protection: Cloudflare Turnstile or Google reCAPTCHA, one at a
 	// time. Keys in config or env win over the ones saved in Settings.
 	googleChecks := challenge.NewMeter(recaptcha.FreeChecks, settings.KeyRecaptchaChecks, store)

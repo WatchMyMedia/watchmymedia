@@ -101,37 +101,197 @@ import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.Artwork
 import media.watchmy.client.ui.components.WmmIcons
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.DpOffset
+import media.watchmy.client.model.SCENE_ASK_ELSE
 
 private val Chip = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = Color.White)
 private val Body = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 21.sp, color = WmmColors.TextSoft)
 private val Heading = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp, color = WmmColors.Text)
 
+/** What the icon of questions about this moment calls. */
+internal class SceneIconCalls(
+    /** One of the three, or a question of one's own with its words. */
+    val onAsk: (SceneQuestion, String?) -> Unit,
+    /** The field for a question of one's own opened (true), or its × closed it. */
+    val onTyping: (Boolean) -> Unit,
+    /** A tap on the icon while the questions are out beside it: they fold back into it. */
+    val onFold: () -> Unit,
+    /** The icon's menu opened (true) or closed. */
+    val onMenu: (Boolean) -> Unit,
+    /** A touch on the questions while they are out: they stay out a while longer. */
+    val onTouched: () -> Unit,
+)
+
+/** The icon's dark disc, and the strip the questions come out on. */
+private val IconGround = Color(0xFF0F0F10)
+private val MenuGround = Color(0xFF202024)
+private val MenuRule = Color(0xFF3A3A3F)
+private val MenuHead = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Color(0xFFA3A3A3))
+private val MenuItem = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.Text)
+
 /**
- * The row of questions at the top of the player, under its title, whenever
- * the controls show: the three questions and Ask…, which becomes a field to
- * type one. [onTyping] tells the screen the field is open, so the controls
- * stay up and the picture waits while it is, and that × closed it; Ask
- * goes to [onAsk] alone, which keeps the picture paused for the answer.
+ * The questions about this moment, folded into one icon at the top of the
+ * player, under Back: the gold sparkle, named Ask about this moment (on a
+ * long press, or while a mouse rests on it). The screen pulls the questions
+ * out beside it with the tap that shows the controls ([SceneIconState.Out]):
+ * the three, then Ask something else…, which becomes a field to type one.
+ * Folded, a tap on the icon opens its menu of the same four; open, a tap
+ * folds them. Asking goes to [SceneIconCalls.onAsk], which keeps the picture
+ * paused for the answer.
  */
 @Composable
-internal fun SceneRow(onAsk: (SceneQuestion, String?) -> Unit, onTyping: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    var typing by remember { mutableStateOf(false) }
-    val set = { on: Boolean ->
-        typing = on
-        onTyping(on)
-    }
-    Box(modifier.semantics { paneTitle = SCENE_ROW_LABEL }) {
-        if (typing) {
-            // Asking keeps the picture paused for the answer; only × lets it play on.
-            OwnQuestion(onAsk = { text -> typing = false; onAsk(SceneQuestion.Own, text) }, onClose = { set(false) })
-        } else {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(WmmIcons.Ai, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(18.dp))
-                SCENE_QUESTIONS.forEach { (q, words) -> QuestionChip(words, onClick = { onAsk(q, null) }) }
-                QuestionChip(SCENE_TYPE, onClick = { set(true) }, description = SCENE_TYPE_LABEL)
+internal fun SceneIcon(state: SceneIconState, calls: SceneIconCalls, modifier: Modifier = Modifier) {
+    val out = state == SceneIconState.Out
+    val touched by rememberUpdatedState(calls.onTouched)
+    Row(
+        modifier
+            .then(if (out) Modifier.clip(CircleShape).background(IconGround.copy(alpha = 0.42f)).padding(end = 4.dp) else Modifier)
+            // Any touch on them while they are out, a scroll along them included, keeps them out.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        touched()
+                    }
+                }
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box {
+            SceneIconButton(open = state != SceneIconState.Folded) {
+                when (state) {
+                    SceneIconState.Folded -> calls.onMenu(true)
+                    SceneIconState.Out -> calls.onFold()
+                    SceneIconState.Menu -> calls.onMenu(false)
+                    SceneIconState.Typing -> calls.onTyping(false)
+                }
             }
+            SceneMenu(open = state == SceneIconState.Menu, calls)
+        }
+        when (state) {
+            SceneIconState.Out -> {
+                val scroll = rememberScrollState()
+                Row(
+                    Modifier.weight(1f, fill = false).fadeAtEnd { scroll.canScrollForward }.horizontalScroll(scroll),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SCENE_QUESTIONS.forEach { (q, words) -> QuestionChip(words, onClick = { calls.onAsk(q, null) }) }
+                    QuestionChip(SCENE_ASK_ELSE, onClick = { calls.onTyping(true) })
+                }
+            }
+            // Asking keeps the picture paused for the answer; only × lets it play on.
+            SceneIconState.Typing -> OwnQuestion(onAsk = { text -> calls.onAsk(SceneQuestion.Own, text) }, onClose = { calls.onTyping(false) }, Modifier.weight(1f, fill = false))
+            else -> Unit
         }
     }
+}
+
+/** The sparkle on its 48 dp disc: gold-ringed while the questions are out of it. */
+@Composable
+private fun SceneIconButton(open: Boolean, onClick: () -> Unit) {
+    WithName(SCENE_ROW_LABEL) {
+        Box(
+            Modifier.size(48.dp).clip(CircleShape)
+                .background(if (open) WmmColors.Accent.copy(alpha = 0.16f) else IconGround.copy(alpha = 0.55f))
+                .border(if (open) 1.5.dp else 1.dp, if (open) WmmColors.Accent else Color.White.copy(alpha = 0.28f), CircleShape)
+                .clickable(role = Role.Button, onClickLabel = if (open) "Fold the questions" else "Show the questions", onClick = onClick)
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(WmmIcons.Ai, contentDescription = SCENE_ROW_LABEL, tint = WmmColors.Accent, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+/** Material's menu under the folded icon: its name, the three questions, and Ask something else… under a rule. */
+@Composable
+private fun SceneMenu(open: Boolean, calls: SceneIconCalls) {
+    DropdownMenu(
+        expanded = open,
+        onDismissRequest = { calls.onMenu(false) },
+        offset = DpOffset(0.dp, 4.dp),
+        shape = RoundedCornerShape(4.dp),
+        containerColor = MenuGround,
+        modifier = Modifier.widthIn(min = 112.dp, max = 280.dp).width(232.dp),
+    ) {
+        Row(
+            Modifier.height(36.dp).padding(horizontal = 12.dp).clearAndSetSemantics {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(WmmIcons.Ai, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(16.dp))
+            Text(SCENE_ROW_LABEL, style = MenuHead, maxLines = 1)
+        }
+        SCENE_QUESTIONS.forEach { (q, words) ->
+            DropdownMenuItem(text = { Text(words, style = MenuItem, maxLines = 1) }, onClick = {
+                calls.onMenu(false)
+                calls.onAsk(q, null)
+            })
+        }
+        HorizontalDivider(color = MenuRule)
+        DropdownMenuItem(text = { Text(SCENE_ASK_ELSE, style = MenuItem, maxLines = 1) }, onClick = {
+            calls.onMenu(false)
+            calls.onTyping(true)
+        })
+    }
+}
+
+/** Fades the last 96 dp to nothing while [more] says there is more to scroll to. */
+private fun Modifier.fadeAtEnd(more: () -> Boolean): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        if (more()) {
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - 96.dp.toPx(), endX = size.width),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }
+
+/**
+ * Where the questions sit within the controls around them, so that a press
+ * on them can be told from a press on another control, which folds them.
+ */
+@Stable
+internal class QuestionsArea {
+    internal var around: LayoutCoordinates? = null
+    internal var rect: Rect = Rect.Zero
+}
+
+/** On the controls around the questions: [onElsewhere] at each press that starts outside them. */
+internal fun Modifier.pressesAround(area: QuestionsArea, onElsewhere: () -> Unit): Modifier =
+    onPlaced { area.around = it }.pointerInput(area) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (!area.rect.contains(down.position)) onElsewhere()
+        }
+    }
+
+/** On the questions: where they are within the controls that [pressesAround] watches. */
+internal fun Modifier.questionsIn(area: QuestionsArea): Modifier = onGloballyPositioned { placed ->
+    val around = area.around
+    area.rect = if (around != null && around.isAttached && placed.isAttached) around.localBoundingBoxOf(placed) else Rect.Zero
 }
 
 @Composable

@@ -108,6 +108,6 @@ extension MovieDetail {
 
     /// Plays a trailer file from its start, named "<movie> · Trailer" in the player.
     public func trailerRequest(fileID: Int, name: String) -> PlayRequest {
-        PlayRequest(fileID: fileID, startMs: 0, title: title, subtitle: name, backdropPath: backdropPath, posterPath: posterPath)
+        PlayRequest(fileID: fileID, startMs: 0, title: title, subtitle: name, backdropPath: backdropPath, posterPath: posterPath, isTrailer: true)
     }
 }

@@ -202,6 +202,28 @@ import WMMModel
         ])
     }
 
+    @Test func theSubtitlesThisDeviceWritesComeRightAfterOffOutsideTheGroups() {
+        var s = PlayerState()
+        s.subtitles = [GeneratedSubtitles.option(language: "en-US"), SubtitleOption(id: "s2", label: "English", language: "en", format: "SRT")]
+        s.selectedSubtitle = GeneratedSubtitles.id
+        let generated = SubtitleEntry.track(id: GeneratedSubtitles.id, label: OptionLabel("English (Generated)", detail: "Written from the speech"), selected: true)
+        #expect(subtitleEntries(s) == [
+            .track(id: nil, label: OptionLabel("Off"), selected: false),
+            generated,
+            .track(id: "s2", label: OptionLabel("English", detail: "SRT"), selected: false),
+        ])
+        s.online = OnlineSubtitles(results: [], remaining: 4)
+        #expect(Array(subtitleEntries(s).prefix(4)) == [
+            .track(id: nil, label: OptionLabel("Off"), selected: false),
+            generated,
+            .heading("In this file"),
+            .track(id: "s2", label: OptionLabel("English", detail: "SRT"), selected: false),
+        ])
+        s.subtitles.removeLast()
+        #expect(Array(subtitleEntries(s).prefix(3)) == [.track(id: nil, label: OptionLabel("Off"), selected: false), generated, .heading("OpenSubtitles")],
+                "no In this file without the file's own")
+    }
+
     @Test func pickerTabsAreNamed() {
         #expect(PickerTab.allCases.map(\.title) == ["Audio", "Subtitles", "Quality"])
     }

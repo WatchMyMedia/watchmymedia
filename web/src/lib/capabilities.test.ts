@@ -4,14 +4,14 @@ import { detectNativeProfile, detectProfile } from './capabilities'
 // A browser as detectProfile sees it: whether the screen is HDR, the codecs
 // Media Source Extensions and <video> take, and what MediaCapabilities says
 // of a transfer function.
-function browser(o: { hdrScreen: boolean; takes: (type: string) => boolean; transfers?: string[] }) {
+function browser(o: { hdrScreen: boolean; takes: (type: string, width?: number) => boolean; transfers?: string[] }) {
   vi.stubGlobal('window', { matchMedia: (q: string) => ({ matches: o.hdrScreen && q.includes('dynamic-range: high') }) })
   vi.stubGlobal('document', { createElement: () => ({ canPlayType: (type: string) => (o.takes(type) ? 'probably' : '') }) })
   vi.stubGlobal('MediaSource', { isTypeSupported: o.takes })
   vi.stubGlobal('navigator', {
     mediaCapabilities: {
-      decodingInfo: async (c: { video: { contentType: string; transferFunction?: string } }) => ({
-        supported: o.takes(c.video.contentType) && (!c.video.transferFunction || (o.transfers ?? ['pq', 'hlg']).includes(c.video.transferFunction)),
+      decodingInfo: async (c: { video: { contentType: string; width: number; transferFunction?: string } }) => ({
+        supported: o.takes(c.video.contentType, c.video.width) && (!c.video.transferFunction || (o.transfers ?? ['pq', 'hlg']).includes(c.video.transferFunction)),
       }),
     },
   })
@@ -57,6 +57,37 @@ describe('detectProfile HDR', () => {
     expect((await detectProfile()).hdrTypes).toEqual([])
     browser({ hdrScreen: true, takes: chrome, transfers: ['pq'] })
     expect((await detectProfile()).hdrTypes).toEqual(['hdr10'])
+  })
+})
+
+describe('detectProfile 10-bit H.264', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('lists h264high10 where the browser decodes High 10, as Chrome does in software', async () => {
+    browser({ hdrScreen: false, takes: chrome })
+    const p = await detectProfile()
+    expect(p.videoCodecs).toEqual(expect.arrayContaining(['h264', 'h264high10']))
+    expect(p.maxHeight).toBe(2160)
+  })
+
+  it('leaves it out where the browser says no, so the server converts it', async () => {
+    browser({ hdrScreen: false, takes: (type) => chrome(type) && !type.includes('avc1.6E') })
+    const p = await detectProfile()
+    expect(p.videoCodecs).toContain('h264')
+    expect(p.videoCodecs).not.toContain('h264high10')
+  })
+
+  it('asks at the size the other codecs set, and never lowers it', async () => {
+    const hdOnly = (type: string, width?: number) => chrome(type) && !(type.includes('avc1.6E') && (width ?? 0) > 1920)
+    browser({ hdrScreen: false, takes: hdOnly })
+    const p = await detectProfile()
+    expect(p.maxHeight).toBe(2160)
+    expect(p.videoCodecs).not.toContain('h264high10')
+    // A browser held to 1080p anyway takes it there.
+    browser({ hdrScreen: false, takes: (type, width) => hdOnly(type, width) && (width ?? 0) <= 1920 })
+    const hd = await detectProfile()
+    expect(hd.maxHeight).toBe(1080)
+    expect(hd.videoCodecs).toContain('h264high10')
   })
 })
 

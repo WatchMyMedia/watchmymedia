@@ -216,11 +216,14 @@ private fun PlayerContent(
     questions: Boolean = false,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
-    // Questions about the scene: on this server's files, never a recording or another server's copy.
+    // Questions about the scene: on this server's files, never a recording, another server's copy or a trailer.
     val ai = LocalAppServices.current.ai
     val sceneModel = viewModel(key = "tv-scene") { SceneViewModel(ai) }
     val scene by sceneModel.state.collectAsStateWithLifecycle()
-    val sceneOffered = questions && scene.available && request.recordingId == null && request.serverId == null && state.growing == null
+    val sceneOffered = questions && scene.available && request.recordingId == null && request.serverId == null && state.growing == null && !request.trailer
+    // Folded into their icon until focus goes up to them; where it came from, for Down and Back.
+    var questionsOpen by remember { mutableStateOf(false) }
+    var questionsFrom by remember { mutableStateOf(FocusArea.Scrubber) }
     // Ask something else: on the keyboard (a TV without speech for apps, or the microphone refused).
     var typing by remember { mutableStateOf(false) }
     val typed = remember { TextFieldState() }
@@ -266,7 +269,11 @@ private fun PlayerContent(
     // Skip makes way for a seek thumbnail while the remote seeks.
     val seeking by remember { derivedStateOf { seek.targetMs != null } }
     val skipShown = state.skip != null && overlay == Overlay.None && !(seeking && state.trickplay != null)
+    // For the keys and the questions' fold, which run in callbacks made by an earlier composition.
+    val skipShownNow by rememberUpdatedState(skipShown)
     val chromeVisible = controlsVisible && overlay == Overlay.None
+    // The questions fold with the controls, whatever took them away: an answer, a panel, the controls hiding.
+    LaunchedEffect(chromeVisible) { if (!chromeVisible) questionsOpen = false }
 
     fun hideControls() {
         if (area != FocusArea.Skip && area != FocusArea.Root) focus.root.requestFocus()
@@ -276,6 +283,21 @@ private fun PlayerContent(
     fun toScrubber() {
         controlsVisible = true
         shell.wanted = focus.scrubber
+    }
+
+    /** Up to the questions: their icon opens, with focus on the first. */
+    fun openQuestions(from: FocusArea) {
+        controlsVisible = true
+        questionsFrom = from
+        questionsOpen = true
+        shell.wanted = focus.questions
+    }
+
+    /** Down or Back from the questions: they fold, and focus goes back to the control it came from. */
+    fun foldQuestions() {
+        questionsOpen = false
+        controlsVisible = true
+        shell.wanted = if (questionsFrom == FocusArea.Skip && skipShownNow) focus.skip else focus.scrubber
     }
 
     /**
@@ -307,9 +329,10 @@ private fun PlayerContent(
             controller.play()
             controlsVisible = false
             shell.wanted = focus.root
+        } else if (sceneOffered) {
+            openQuestions(FocusArea.Scrubber)
         } else {
-            controlsVisible = true
-            shell.wanted = if (sceneOffered) focus.questions else focus.scrubber
+            toScrubber()
         }
     }
 
@@ -421,10 +444,8 @@ private fun PlayerContent(
         when (action) {
             KeyAction.ShowControls -> controlsVisible = true
             KeyAction.ToScrubber -> toScrubber()
-            KeyAction.ToQuestions -> {
-                controlsVisible = true
-                shell.wanted = focus.questions
-            }
+            KeyAction.ToQuestions -> openQuestions(if (area == FocusArea.Skip) FocusArea.Skip else FocusArea.Scrubber)
+            KeyAction.FoldQuestions -> foldQuestions()
             is KeyAction.Seek -> {
                 seekStep(action.forward, nowMs, repeat)
                 // Under Up next the controls show once a seek back takes the card away.
@@ -471,6 +492,7 @@ private fun PlayerContent(
             BackAction.WatchCredits -> controller.watchCredits()
             BackAction.HideControls -> hideControls()
             BackAction.ToScrubber -> toScrubber()
+            BackAction.FoldQuestions -> foldQuestions()
         }
     }
 
@@ -501,7 +523,7 @@ private fun PlayerContent(
         shell.noteInput()
         val action = routeKey(
             key, overlayOf(controller.state.value, picker, episodesOpen, scene = sceneModel.state.value.open || typing), controlsVisible, area,
-            hasNext = controller.state.value.nextEpisode != null, questions = sceneOffered,
+            hasNext = controller.state.value.nextEpisode != null, questions = sceneOffered, skip = skipShownNow,
         )
         if (action == KeyAction.PassThrough) return false
         consumedKeys += native.keyCode
@@ -583,14 +605,15 @@ private fun PlayerContent(
     }
     val questionsRow: (@Composable () -> Unit)? = if (sceneOffered) {
         {
-            SceneQuestionsRow(
+            SceneQuestions(
+                open = questionsOpen,
                 first = focus.questions,
-                down = if (skipShown) focus.skip else focus.scrubber,
                 listening = listening,
                 heard = heard,
                 onAsk = { askScene(it) },
                 onSomethingElse = ::askSomethingElse,
                 onFocused = { area = FocusArea.Questions },
+                onLeft = { questionsOpen = false },
             )
         }
     } else {

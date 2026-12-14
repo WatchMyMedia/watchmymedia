@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import WMMModel
 
 /// Where the player is, as ExoPlayer's playback states (the Android player's words).
 public enum PlayerPhase: Hashable, Sendable {
@@ -14,6 +15,20 @@ public enum PlayerPhase: Hashable, Sendable {
 }
 
 /// What to load.
+/// A chapter as the system player lists it: its title, and where it runs
+/// on the player's clock (``PlayerSource/chapters``).
+public struct ChapterMarker: Hashable, Sendable {
+    public var title: String
+    public var startMs: Int
+    public var durationMs: Int
+
+    public init(title: String, startMs: Int, durationMs: Int) {
+        self.title = title
+        self.startMs = startMs
+        self.durationMs = durationMs
+    }
+}
+
 public struct PlayerSource: Hashable, Sendable {
     /// With the media token.
     public var url: URL
@@ -31,8 +46,14 @@ public struct PlayerSource: Hashable, Sendable {
     public var audio: AudioStart?
     /// What else the system's player shows about it (tvOS's Info panel).
     public var details: ItemDetails
+    /// Show the subtitles the device writes from the speech
+    /// (``GeneratedSubtitles``), where the item offers them.
+    public var generatedSubtitles: Bool
+    /// The file's chapters on the player's clock, for the system player's
+    /// Chapters tab (tvOS). None leaves the tab out.
+    public var chapters: [ChapterMarker]
 
-    public init(url: URL, mimeType: String? = nil, hls: Bool, live: Bool, startPositionMs: Int, playWhenReady: Bool, title: String, subtitle: String? = nil, audio: AudioStart? = nil, details: ItemDetails = ItemDetails()) {
+    public init(url: URL, mimeType: String? = nil, hls: Bool, live: Bool, startPositionMs: Int, playWhenReady: Bool, title: String, subtitle: String? = nil, audio: AudioStart? = nil, details: ItemDetails = ItemDetails(), generatedSubtitles: Bool = false, chapters: [ChapterMarker] = []) {
         self.url = url
         self.mimeType = mimeType
         self.hls = hls
@@ -43,7 +64,21 @@ public struct PlayerSource: Hashable, Sendable {
         self.subtitle = subtitle
         self.audio = audio
         self.details = details
+        self.generatedSubtitles = generatedSubtitles
+        self.chapters = chapters
     }
+}
+
+/// Whether the system's player offers the subtitles it writes from the
+/// speech (``GeneratedSubtitles``) for the item playing.
+public enum GeneratedSubtitleOffer: Hashable, Sendable {
+    /// Not known yet: the item is still loading its tracks.
+    case unknown
+    /// None for this item (a bare media playlist, audio in another language,
+    /// a system before 27, a simulator).
+    case none
+    /// Offered, in the language the system's option names (a BCP 47 tag, "en-US").
+    case offered(language: String?)
 }
 
 /// What the Apple TV player's Info panel shows about the item beside its
@@ -169,6 +204,17 @@ public protocol MediaPlayer: AnyObject {
     /// play link named): what the system shows beside its title.
     func describe(_ details: ItemDetails)
 
+    /// What the system offers of the subtitles it writes from the speech for
+    /// the item; a change calls ``MediaPlayerListener/changed``.
+    var generatedSubtitles: GeneratedSubtitleOffer { get }
+
+    /// Shows or hides them for the item playing, where offered.
+    func showGeneratedSubtitles(_ on: Bool)
+
+    /// Their text on screen now, while shown: `startMs` and `endMs` are the
+    /// player time it came at. A change calls ``MediaPlayerListener/time``.
+    var generatedCue: SubtitleCue? { get }
+
     /// Stops loading and playing; ``load(_:)`` starts again.
     func stop()
 
@@ -179,6 +225,12 @@ extension MediaPlayer {
     public func retitle(_ title: String, subtitle: String?) {}
 
     public func describe(_ details: ItemDetails) {}
+
+    public var generatedSubtitles: GeneratedSubtitleOffer { .none }
+
+    public func showGeneratedSubtitles(_ on: Bool) {}
+
+    public var generatedCue: SubtitleCue? { nil }
 }
 
 public struct MediaTransfer: Hashable, Sendable {

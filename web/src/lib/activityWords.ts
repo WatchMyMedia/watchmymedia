@@ -93,7 +93,7 @@ export function bandwidthLine(bw: { local: number; tailnet: number; remote: numb
 /** A play's decision: the chip, whether it costs the server, and why, in a sentence. */
 export type Decision = { chip: string; warn: boolean; why: string }
 
-const CODEC: Record<string, string> = { hevc: 'HEVC', hevc10: '10-bit HEVC', h265: 'HEVC', h264: 'H.264', avc: 'H.264', av1: 'AV1', vp9: 'VP9', mpeg2video: 'MPEG-2', eac3: 'E-AC-3', ac3: 'AC-3', dts: 'DTS', truehd: 'TrueHD', aac: 'AAC', flac: 'FLAC', opus: 'Opus' }
+const CODEC: Record<string, string> = { hevc: 'HEVC', hevc10: '10-bit HEVC', h265: 'HEVC', h264: 'H.264', h264high10: '10-bit H.264', avc: 'H.264', av1: 'AV1', vp9: 'VP9', mpeg2video: 'MPEG-2', eac3: 'E-AC-3', ac3: 'AC-3', dts: 'DTS', truehd: 'TrueHD', aac: 'AAC', flac: 'FLAC', opus: 'Opus' }
 
 /** One of the server's reasons in plain words, or the reason as it is. */
 export function reasonWords(reason: string, device = 'this device'): string {

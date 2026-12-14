@@ -15,6 +15,12 @@ import WMMModel
 /// episodes) rather than when the guide's listings are half an hour old. A
 /// cancelled mark is kept as a tombstone, so the guide's older copy can't bring
 /// the dot back, and a reply asked for before a change never overwrites it.
+/// A recording this device set or stopped, which the iPhone's Live Activity follows.
+public enum LiveRecordingChange: Hashable, Sendable {
+    case set(LiveRecording)
+    case cancelled(id: String)
+}
+
 @MainActor @Observable
 public final class LiveRecordingsStore {
     public private(set) var pages: [LiveRecordingSection: LiveRecordingPage] = [:]
@@ -41,6 +47,9 @@ public final class LiveRecordingsStore {
     @ObservationIgnored private var leased: Set<LiveRecordingSection> = []
     @ObservationIgnored private var echoes = LiveEchoes()
     @ObservationIgnored private let now: @MainActor () -> Date
+    /// Told of each recording set here (Record, a recording by time, Record
+    /// this instead) and each stopped here, once the server has agreed.
+    @ObservationIgnored public var onChange: (@MainActor (LiveRecordingChange) -> Void)?
 
     public init(repository: any LiveTVRepository, now: @escaping @MainActor () -> Date = { Date() }) {
         self.repository = repository
@@ -123,16 +132,20 @@ public final class LiveRecordingsStore {
         guard available else { return nil }
         var options = options
         if programme.seriesKey == nil { options.series = false }
-        return await change(programme.id) {
+        let result = await change(programme.id) {
             let result = try await repository.record(programmeID: programme.id, options: options)
             put(result.mark, for: programme.id)
             return result
         }
+        if let result { onChange?(.set(result)) }
+        return result
     }
     @discardableResult public func manual(_ request: LiveManualRecording) async -> LiveRecording? {
         if let validation = request.validationMessage { message = validation; return nil }
         guard available else { return nil }
-        return await change("manual") { try await repository.recordManual(request) }
+        let result = await change("manual") { try await repository.recordManual(request) }
+        if let result { onChange?(.set(result)) }
+        return result
     }
     /// Don't record, or Stop recording. `programmeID` is the programme it was on, when known.
     /// Don't record it, from the live player's warning: for whoever set it and admins.
@@ -143,24 +156,28 @@ public final class LiveRecordingsStore {
     }
     @discardableResult public func cancel(_ mark: LiveRecordingMark, programmeID: String? = nil) async -> Bool {
         guard mark.canCancel, mark.state.mayCancel else { return false }
-        return await change(mark.id) {
+        let cancelled = await change(mark.id) {
             try await repository.cancelRecording(id: mark.id)
             let tombstone = LiveRecordingMark(id: mark.id, state: .cancelled, series: mark.series)
             for (id, known) in marks where known.mark?.id == mark.id { put(tombstone, for: id) }
             if let programmeID { put(tombstone, for: programmeID) }
             return true
         } ?? false
+        if cancelled { onChange?(.cancelled(id: mark.id)) }
+        return cancelled
     }
     /// Record this instead, from a clash: `holder` (not recording yet) gives way and
     /// the others keep their tuners; without one, this goes ahead of every recording
     /// not yet recording. The reply may still be a clash, when the plan changed meanwhile.
     @discardableResult public func prefer(_ recording: LiveRecording, over holder: LiveRecordingHolder? = nil) async -> LiveRecording? {
         guard recording.canCancel, recording.state == .conflict, holder?.running != true else { return nil }
-        return await change(recording.id) {
+        let updated = await change(recording.id) {
             let updated = try await repository.preferRecording(id: recording.id, over: holder?.id)
             if let id = updated.programmeID ?? recording.programmeID { put(updated.mark, for: id) }
             return updated
         }
+        if let updated { onChange?(.set(updated)) }
+        return updated
     }
     public func edit(_ recording: LiveRecording, options: LiveRecordingOptions) async {
         guard recording.canCancel else { return }

@@ -112,13 +112,31 @@ final class DeviceStorage: LocalStorage {
         }
     }
 
+    // MARK: Items
+
+    /// One item's data, by its account name, for storage built on this one (``ProfileStorage``).
+    func item(_ account: String) -> ItemRead { read(account: account) }
+
+    /// Keeps `data` as the item `account`, or with nil deletes it; the
+    /// status of the write, for a caller that checks the Keychain takes it.
+    @discardableResult
+    func setItem(_ data: Data?, account: String) -> OSStatus {
+        guard let data else {
+            delete(account: account)
+            return errSecSuccess
+        }
+        return write(data, account: account)
+    }
+
     // MARK: Keychain
 
-    private enum ReadResult {
+    enum ItemRead: Equatable {
         case found(Data)
         case missing
         case unavailable
     }
+
+    private typealias ReadResult = ItemRead
 
     private static func account(_ serverID: String) -> String { "server:\(serverID)" }
 
@@ -157,7 +175,8 @@ final class DeviceStorage: LocalStorage {
         if status != errSecSuccess { Self.log.error("Keychain move to this device failed (\(status))") }
     }
 
-    private func write(_ data: Data, account: String) {
+    @discardableResult
+    private func write(_ data: Data, account: String) -> OSStatus {
         let attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: Self.accessible,
@@ -167,6 +186,7 @@ final class DeviceStorage: LocalStorage {
             status = keychain.add(Self.query(account).merging(attributes) { $1 })
         }
         if status != errSecSuccess { Self.log.error("Keychain write failed (\(status))") }
+        return status
     }
 
     private func delete(account: String) {
@@ -174,3 +194,28 @@ final class DeviceStorage: LocalStorage {
         if status != errSecSuccess && status != errSecItemNotFound { Self.log.error("Keychain delete failed (\(status))") }
     }
 }
+
+#if os(tvOS)
+/// The Keychain every profile of an Apple TV shares: each item asked for,
+/// written and deleted with `kSecUseUserIndependentKeychain`, which the
+/// `runs-as-current-user-with-user-independent-keychain` form of the
+/// user-management entitlement allows (tvOS 16 and later). Without the
+/// entitlement the system refuses the key.
+@MainActor
+final class UserIndependentKeychain: KeychainItems {
+    private let base: any KeychainItems
+
+    init(_ base: any KeychainItems = SystemKeychain()) {
+        self.base = base
+    }
+
+    private func shared(_ query: [String: Any]) -> [String: Any] {
+        query.merging([kSecUseUserIndependentKeychain as String: true]) { $1 }
+    }
+
+    func copy(_ query: [String: Any]) -> (status: OSStatus, item: [String: Any]?) { base.copy(shared(query)) }
+    func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus { base.update(shared(query), attributes) }
+    func add(_ attributes: [String: Any]) -> OSStatus { base.add(shared(attributes)) }
+    func delete(_ query: [String: Any]) -> OSStatus { base.delete(shared(query)) }
+}
+#endif

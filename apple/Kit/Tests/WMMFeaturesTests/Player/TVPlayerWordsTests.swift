@@ -28,6 +28,16 @@ import WMMModel
         #expect(soundLayoutWords(channels: nil) == nil)
     }
 
+    @Test func theSubtitlesThisAppleTVWritesSaySo() {
+        var state = PlayerState()
+        state.subtitles = [GeneratedSubtitles.option(language: "en-US"), SubtitleOption(id: "s4", label: "English", language: "en", format: "SRT")]
+        state.selectedSubtitle = GeneratedSubtitles.id
+        let rows = tvSubtitleRows(state)
+        #expect(rows.map(\.label) == [OptionLabel("Off"), OptionLabel("English (Generated)", detail: "Written from the speech"), OptionLabel("English")])
+        #expect(rows.map(\.selected) == [false, true, false])
+        #expect(rows[1].kind == .track(GeneratedSubtitles.id))
+    }
+
     @Test func subtitlesSayWhoTheyAreFor() {
         var state = PlayerState()
         state.subtitles = [

@@ -491,6 +491,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/restore-key/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with a restore key
+         * @description Signs the new phone in as a device, as login does with client: the token is in the reply. The key must be one enrolled here, from the same app (its origin), for this server, and its reply must answer the options just given; the person isn't asked anything. 401 restore-key-unknown when no one here enrolled the key (sign in another way, and enrol it again), 401 restore-key-refused for a reply that doesn't check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. Sign-in protection's check is for passwords only. API level 46.
+         */
+        post: operations["restoreKeySignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/restore-key/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Options for signing in with a restore key
+         * @description No sign-in needed: for a new phone whose app came back from a backup with its restore key. The same for every caller: they name no key and no person. 404 restore-keys-off while an admin has them off (getServer and getAuthStatus leave restoreKeys out then). API level 46.
+         */
+        post: operations["startRestoreKeySignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/restore-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enrol the app's restore key
+         * @description Keeps the restore key for the signed-in person, tied to this device sign-in: a new phone that gets the key from this phone's backup can then sign in with it (restoreKeySignIn). Signing this device out, revoking it, a password reset or deleting the account deletes the key, as does removeRestoreKey. Enrolling the same key again is harmless; enrolling a new one from this sign-in replaces the one it had. 422 restore-key-invalid when the key or its reply doesn't check out, 409 restore-key-taken when another account here has the key, 409 restore-key-ceremony-gone when the options ran out or were used. API level 46.
+         */
+        post: operations["enrolRestoreKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/restore-keys/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Options for enrolling the app's restore key
+         * @description For the Android app's device sign-in (403 restore-key-device-only from a browser): sign them with the restore key and send the reply to enrolRestoreKey. 404 restore-keys-off while an admin has them off. API level 46.
+         */
+        post: operations["startRestoreKeyEnrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/sessions": {
         parameters: {
             query?: never;
@@ -526,6 +606,26 @@ export interface paths {
          * @description Your own sessions, or anyone's for admins. Media tokens made from the session stop working too.
          */
         delete: operations["revokeSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/sessions/{id}/restore-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a device's restore key
+         * @description Your own devices, or anyone's for admins, from the list of devices (listSessions' restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrols one again. 204 whether or not it held one. API level 46.
+         */
+        delete: operations["removeRestoreKey"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6659,6 +6759,8 @@ export interface components {
             passkeysHere?: number;
             /** @description Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off. */
             passkeysOn?: boolean;
+            /** @description The Android app may enrol its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46. */
+            restoreKeys?: boolean;
             /** @description True until the first admin account is created. */
             setupRequired: boolean;
             /** @description Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge. */
@@ -7323,6 +7425,20 @@ export interface components {
         DownloadSubtitleInputBody: {
             /** @description A search result's id. */
             resultId: string;
+        };
+        EnrolRestoreKeyInputBody: {
+            ceremony: string;
+            /** @description The key's reply to startRestoreKeyEnrolment's options, as Credential Manager gives it: an assertion in WebAuthn's JSON form. It proves the app holds the key. */
+            credential: {
+                [key: string]: unknown;
+            };
+            /** @description The key's public key, as the reply to making it gave it (response.publicKey): SubjectPublicKeyInfo, base64url. Keep it with the key, to enrol it with the next server. */
+            publicKey: string;
+            /**
+             * Format: int64
+             * @description Its COSE algorithm (response.publicKeyAlgorithm): -7 (ES256), -8 (EdDSA) or -257 (RS256).
+             */
+            publicKeyAlgorithm: number;
         };
         EnumerationDiagnostic: {
             detail?: string;
@@ -12436,6 +12552,23 @@ export interface components {
             /** @description Also remove the account's passkeys, for an account someone else may have got into. Absent keeps them. */
             removePasskeys?: boolean;
         };
+        RestoreKeyOptions: {
+            /** @description Send back with the key's reply. It works once, for five minutes. */
+            ceremony: string;
+            /** @description WebAuthn's request options as JSON (challenge, rpId, timeout, userVerification, allowCredentials), as GetRestoreCredentialOption takes them. rpId is this server's ID, a label rather than an address: sign for it as given. */
+            publicKey: {
+                [key: string]: unknown;
+            };
+        };
+        RestoreKeySignInInputBody: {
+            ceremony: string;
+            /** @description The new phone, as login's client: it signs in as this device. */
+            client: components["schemas"]["Client"];
+            /** @description The key's reply to startRestoreKeySignIn's options, as Credential Manager gives it. */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
         RowLayout: {
             /** @description Saved by this person (or, for the household default, by an admin); false means it follows the default. */
             customized: boolean;
@@ -13071,6 +13204,8 @@ export interface components {
             passkeys?: boolean;
             /** @description Server operating system, such as windows, darwin or linux. Used for server-side folder path examples; absent on older servers. */
             platform?: string;
+            /** @description A new phone whose app came back from a backup with its restore key may sign in with it (startRestoreKeySignIn, restoreKeySignIn): an admin's switch, on by default. Absent while it is off, and on servers below API level 46. */
+            restoreKeys?: boolean;
             /** @description No account exists yet; finish setup in a browser. */
             setupRequired: boolean;
             /** @description Password sign-in needs a check that only the web page can show (sign-in protection: Cloudflare Turnstile or Google reCAPTCHA, whichever is on): sign in by pairing instead (/auth/pair, opening linkPath in a browser on a phone). */
@@ -13103,6 +13238,8 @@ export interface components {
             name: string;
             platform?: string;
             product?: string;
+            /** @description This device holds a restore key here: a new phone it moves to can sign in again without the password (enrolRestoreKey). removeRestoreKey removes it, keeping the sign-in. Absent when it holds none, and on servers below API level 46. */
+            restoreKey?: boolean;
             userAgent?: string;
             /** Format: int64 */
             userId: number;
@@ -13172,6 +13309,8 @@ export interface components {
             /** @description The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43. */
             ratingsSources?: string[];
             remoteAdmin?: components["schemas"]["RemoteAdminSettings"];
+            /** @description The Android app may enrol a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46. */
+            restoreKeys?: boolean;
             /**
              * Format: int64
              * @description Minutes between scheduled scans of every library, which find what the filesystem watcher misses.
@@ -14184,6 +14323,8 @@ export interface components {
             /** @description The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43). */
             ratingsSources?: string[] | null;
             remoteAdmin?: boolean;
+            /** @description Let the Android app sign in again on a new phone with its restore key (on by default). API level 46. */
+            restoreKeys?: boolean;
             /** Format: int64 */
             scanIntervalMinutes?: number;
             /** @description Empty string goes back to the host name. */
@@ -15428,6 +15569,131 @@ export interface operations {
             };
         };
     };
+    restoreKeySignIn: {
+        parameters: {
+            query?: never;
+            header?: {
+                "User-Agent"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreKeySignInInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignIn"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    startRestoreKeySignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreKeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    enrolRestoreKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnrolRestoreKeyInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    startRestoreKeyEnrolment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreKeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     listSessions: {
         parameters: {
             query?: {
@@ -15461,6 +15727,35 @@ export interface operations {
         };
     };
     revokeSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeRestoreKey: {
         parameters: {
             query?: never;
             header?: never;

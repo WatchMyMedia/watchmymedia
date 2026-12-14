@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -116,6 +117,8 @@ type Session struct {
 	LastSeenAt time.Time `json:"lastSeenAt" doc:"Updated at most once an hour."`
 	ExpiresAt  time.Time `json:"expiresAt"`
 	Current    bool      `json:"current" doc:"The session this request was made with."`
+	// RestoreKey is from API level 46.
+	RestoreKey bool `json:"restoreKey,omitempty" required:"false" doc:"This device holds a restore key here: a new phone it moves to can sign in again without the password (enrolRestoreKey). removeRestoreKey removes it, keeping the sign-in. Absent when it holds none, and on servers below API level 46."`
 }
 
 type User struct {
@@ -155,9 +158,13 @@ type Service struct {
 	// setupMu makes checking for and creating the first account one step.
 	setupMu sync.Mutex
 	// grantMu orders session/grant issuance against revocation and deletion.
-	grantMu    sync.Mutex
-	confirmed  map[string]confirmation
-	pk         passkeys
+	grantMu   sync.Mutex
+	confirmed map[string]confirmation
+	pk        passkeys
+	// restoreOff is the admin's switch for restore keys (restorekeys.go),
+	// and keyLimit counts failed sign-ins per restore key.
+	restoreOff atomic.Bool
+	keyLimit   *limiter
 	passwords  passwordAdmission
 	challenges challengeAdmission
 	// mediaKey signs media tokens (see mediatoken.go).
@@ -172,7 +179,8 @@ func New(q *db.Queries, ttl time.Duration, secure bool) *Service {
 	}
 	s := &Service{q: q, ttl: ttl, deviceTTL: DefaultDeviceTTL, secure: secure, pair: newPairings(),
 		limit: newLimiter(pairPolicy), addrLimit: newClientLimit(addrPolicy), nameLimit: newLimiter(namePolicy),
-		checkLimit: newClientLimit(checkPolicy), rejected: newLimiter(rejectedPolicy), pk: newPasskeys()}
+		checkLimit: newClientLimit(checkPolicy), rejected: newLimiter(rejectedPolicy), pk: newPasskeys(),
+		keyLimit: newLimiter(restoreKeyPolicy)}
 	_ = s.SetMediaKey(NewMediaKey())
 	return s
 }
@@ -539,6 +547,11 @@ func (s *Service) Setup(ctx context.Context, cr Credentials, c Client) (User, Gr
 // CreateSession signs the user in on a client without a password, for
 // callers that have already established who it is (device pairing).
 func (s *Service) CreateSession(ctx context.Context, userID int64, c Client) (Grant, error) {
+	return s.createSession(ctx, s.q, userID, c)
+}
+
+// createSession is CreateSession through q, which may be a transaction's.
+func (s *Service) createSession(ctx context.Context, q *db.Queries, userID int64, c Client) (Grant, error) {
 	if c.Kind != KindDevice {
 		c.Kind = KindBrowser
 	}
@@ -551,7 +564,7 @@ func (s *Service) CreateSession(ctx context.Context, userID int64, c Client) (Gr
 		return Grant{}, err
 	}
 	exp := time.Now().Add(s.ttlFor(c.Kind))
-	if err := s.q.CreateSession(ctx, db.CreateSessionParams{
+	if err := q.CreateSession(ctx, db.CreateSessionParams{
 		TokenHash: hashToken(token), PublicID: id, UserID: userID, UserAgent: clip(c.UserAgent, 200),
 		ExpiresAt: db.FormatTime(exp), Kind: c.Kind, DeviceKey: clip(c.DeviceKey, 64), Name: clip(c.Name, 64),
 		Product: clip(c.Product, 64), Platform: clip(c.Platform, 32), Version: clip(c.Version, 32), LastIp: clientIP(ctx),
@@ -612,13 +625,17 @@ func (s *Service) Sessions(ctx context.Context, userID int64, current string) ([
 	if current != "" {
 		cur = hashToken(current)
 	}
+	keys, err := s.restoreKeySessions(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Session, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, Session{
 			ID: r.PublicID, UserID: r.UserID, UserName: r.UserName, Kind: r.Kind, Name: r.Name, Product: r.Product,
 			Platform: r.Platform, Version: r.Version, Model: r.Model, DeviceID: r.DeviceKey, UserAgent: r.UserAgent, LastIP: r.LastIp,
 			CreatedAt: db.ParseTime(r.CreatedAt), LastSeenAt: db.ParseTime(r.LastSeenAt), ExpiresAt: db.ParseTime(r.ExpiresAt),
-			Current: cur != "" && r.TokenHash == cur,
+			Current: cur != "" && r.TokenHash == cur, RestoreKey: keys[r.TokenHash],
 		})
 	}
 	return out, nil

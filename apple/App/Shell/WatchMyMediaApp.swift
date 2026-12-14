@@ -7,6 +7,7 @@ import WMMData
 import WMMFeatures
 import WMMModel
 import WMMUI
+import WMMWidgets
 
 @main
 struct WatchMyMediaApp: App {
@@ -61,8 +62,16 @@ struct WatchMyMediaApp: App {
         // The root sets whether its guide keeps the channel playing, by the window's width.
         let arguments = ProcessInfo.processInfo.arguments
         // On the fakes Last channel lasts the launch, so each UI test starts with none.
+        // Live TV's subtitles start on with the person's Starting subtitles On or the device's
+        // Closed Captions + SDH, which `-liveSubtitlesOn` stands in for in a debug build.
+        #if DEBUG
+        let captionsAtLaunch = arguments.contains("-liveSubtitlesOn")
+        #else
+        let captionsAtLaunch = false
+        #endif
         let live = LiveWatch(services: services, navigator: navigator, keepsPlayingInGuide: false,
-                             lastChannelOnDevice: !arguments.contains("-fakes") || arguments.contains("-fakesKeepLastChannel"))
+                             lastChannelOnDevice: !arguments.contains("-fakes") || arguments.contains("-fakesKeepLastChannel"),
+                             closedCaptioning: { UIAccessibility.isClosedCaptioningEnabled || captionsAtLaunch })
         // A channel asked for while casting plays on the TV; the full picture can still start it here.
         live.playsElsewhere = { cast.connected }
         _live = State(initialValue: live)
@@ -108,11 +117,20 @@ struct WatchMyMediaApp: App {
                 .task {
                     QuickActions.shared.open = { url in open(url) }
                 }
+                // The Resume control, pressed: it opened the app to play.
+                .task {
+                    WidgetHandoff.shared.open = { url in open(url) }
+                }
                 // The person's other devices change favourites, reminders and follows too.
                 .task { await extras.follow() }
                 .task { await follows.listen() }
                 .task { await watchlists.listen() }
                 .task { await recordings.follow() }
+                // A recording set or stopped here starts or ends its Live Activity.
+                .task {
+                    let services = services
+                    recordings.onChange = { change in RecordingActivities.changed(change, services: services) }
+                }
                 .task { await ai.listen() }
                 // Once at launch and on each return to the app.
                 .task(id: scenePhase) { if scenePhase == .active { await cast.refresh() } }

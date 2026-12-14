@@ -56,9 +56,10 @@ type Profile struct {
 	Name string `json:"name,omitempty" example:"web"`
 	// Containers the client can play directly: mp4, webm, mkv, mpegts.
 	Containers []string `json:"containers" nullable:"false" required:"false"`
-	// VideoCodecs: h264, hevc, hevc10 (10-bit HEVC), av1, vp9, mpeg4,
-	// mpeg2video, and dovi5, dovi7, dovi8 (Dolby Vision profiles the device
-	// decodes and its display shows; from apiLevel 8).
+	// VideoCodecs: h264, h264high10 (10-bit H.264, which h264 does not
+	// cover), hevc, hevc10 (10-bit HEVC), av1, vp9, mpeg4, mpeg2video, and
+	// dovi5, dovi7, dovi8 (Dolby Vision profiles the device decodes and its
+	// display shows; from apiLevel 8).
 	VideoCodecs []string `json:"videoCodecs" nullable:"false" required:"false"`
 	// AudioCodecs: aac, opus, mp3, ac3, eac3, flac, vorbis, dts, truehd, pcm.
 	// pcm is copied only in direct play: in HLS ffmpeg writes it as ipcm,
@@ -409,17 +410,25 @@ func MimeType(ext string) string {
 	return "application/octet-stream"
 }
 
-// videoKey maps a probed stream to the profile's codec vocabulary.
+// videoKey maps a probed stream to the profile's codec vocabulary. 10-bit
+// HEVC and 10-bit H.264 have keys of their own: a decoder of the 8-bit
+// format may not decode them. For H.264 that is the rule: Cast devices,
+// Apple's decoders and most TVs decode High but not High 10, and every
+// profile lists h264. A stream that names High 10 counts as 10-bit even
+// when the probe read no bit depth.
 func videoKey(v probe.VideoStream) string {
-	if v.Codec == "hevc" && v.BitDepth > 8 {
+	switch {
+	case v.Codec == "hevc" && v.BitDepth > 8:
 		return "hevc10"
+	case v.Codec == "h264" && (v.BitDepth > 8 || strings.HasPrefix(v.Profile, "High 10")):
+		return "h264high10"
 	}
 	return v.Codec
 }
 
 // sentVideo is how a video stream goes to a profile when it is copied.
 type sentVideo struct {
-	Key     string // the profile key it needs: h264, hevc10, dovi5…
+	Key     string // the profile key it needs: h264, h264high10, hevc10, dovi5…
 	HDR     string // what the screen gets: "", hdr10, hlg or dolbyvision
 	KeepDV  bool   // copied with its Dolby Vision configuration and RPU
 	StripDV bool   // copied as its base layer, Dolby Vision removed

@@ -50,6 +50,12 @@ struct PlayerMetrics: Equatable {
     var tileWidth: CGFloat = 200
     var tileRadius: CGFloat = 8
     var tileGap: CGFloat = 6
+    /// The pills under the seek thumbnail, the chapter's name and the time:
+    /// their height, corners and side padding, and the name's type.
+    var pillHeight: CGFloat = 24
+    var pillRadius: CGFloat = 6
+    var pillPadding: CGFloat = 8
+    var chapterName: Font = .system(size: 13, weight: .semibold)
 
     static let phone = PlayerMetrics(
         button: 44, buttonIcon: 20, seekButton: 52, seekIcon: 30, playButton: 72, playIcon: 44, transportSpacing: 56,
@@ -63,7 +69,8 @@ struct PlayerMetrics: Equatable {
         title: .system(size: 16, weight: .semibold), time: .system(size: 14, weight: .semibold).monospacedDigit(),
         skipFont: .system(size: 16, weight: .semibold), skipHeight: 48,
         edge: 24, topGap: 24, bottomGap: 20, skipLift: 112, streamChip: true, sidePanelPicker: true,
-        tileWidth: 256, tileRadius: 10, tileGap: 8
+        tileWidth: 256, tileRadius: 10, tileGap: 8,
+        pillHeight: 26, pillRadius: 7, pillPadding: 9, chapterName: .system(size: 14, weight: .semibold)
     )
 
     /// The iPad's on a screen regular both ways, the iPhone's otherwise.

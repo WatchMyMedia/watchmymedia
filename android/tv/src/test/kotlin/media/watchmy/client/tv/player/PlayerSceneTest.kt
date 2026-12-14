@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -40,13 +41,15 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Questions about the scene on the TV's player, on the fakes at a 1080p TV's
- * size. The focus map: ▲ from the scrubber (or from Skip) reaches the first
- * question; ◀ ▶ run along the three and Ask something else; ▼ and Back go
- * back to the scrubber. OK asks: the picture pauses and the answer opens at
- * the side on Resume, with the next question beside it. Back closes it with
- * the picture still paused and focus on the questions; Resume, or Play,
- * plays on with the controls away. While the answer is awaited Resume keeps
- * focus and Back stops waiting and plays on.
+ * size. They are folded into an icon that is never focused. The focus map:
+ * ▲ from the scrubber (or from Skip) opens the icon and reaches the first
+ * question; ◀ ▶ run along the three and Ask something else; ▼ and Back fold
+ * them and go back to where focus came from. OK asks: the picture pauses
+ * and the answer opens at the side on Resume, with the next question beside
+ * it. Back closes it with the picture still paused and focus on the
+ * questions; Resume, or Play, plays on with the controls away and the
+ * questions folded. While the answer is awaited Resume keeps focus and Back
+ * stops waiting and plays on. A trailer file has none.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -68,8 +71,8 @@ class PlayerSceneTest {
     /** The player the screen made, to read whether it plays. */
     private var player: PlaybackController? = null
 
-    /** Harbor Lights at 10:00, past its intro, playing, with the controls up. */
-    private fun play(services: FakeAppServices = FakeAppServices(tv = true, ai = AiState.Own)): FakeAppServices {
+    /** Harbor Lights at [atMs] (10:00, past its intro, unless said), playing, with the controls up; or [trailer], its trailer file. */
+    private fun play(services: FakeAppServices = FakeAppServices(tv = true, ai = AiState.Own), atMs: Long = 600_000, trailer: Boolean = false): FakeAppServices {
         services.ai.modelMs = 0
         val counted = object : AppServices by services {
             override val playback = object : PlaybackControllerFactory by services.playback {
@@ -78,12 +81,12 @@ class PlayerSceneTest {
                 override fun createOn(serverId: String?): PlaybackController = create()
             }
         }
-        compose.setContent { ProvideAppServices(counted) { TvTheme { PlayerScreen(PlayRequest(9101, startMs = 600_000, title = ""), onExit = {}) } } }
+        compose.setContent { ProvideAppServices(counted) { TvTheme { PlayerScreen(PlayRequest(9101, startMs = atMs, title = "", trailer = trailer), onExit = {}) } } }
         compose.waitUntil(5_000) { player != null }
         // The fake plays when told, as in the other player tests, so nothing ticks.
         compose.runOnIdle {
             player!!.play()
-            player!!.seekTo(600_000)
+            player!!.seekTo(atMs)
         }
         compose.waitForIdle()
         return services
@@ -112,11 +115,16 @@ class PlayerSceneTest {
 
     private val scrubber get() = compose.onNodeWithContentDescription("Position", substring = true)
 
-    @Test fun `up from the scrubber reaches the questions, which run along one row`() {
+    /** The icon, folded: read by its name. Open, its name is drawn beside it. */
+    private fun folded() = compose.onAllNodes(hasContentDescription("Ask about this moment")).fetchSemanticsNodes().isNotEmpty() && !shows("Who is in this scene?")
+
+    @Test fun `up from the scrubber opens the icon on the first question, and down or Back fold it`() {
         play()
         scrubber.assertIsFocused()
+        assertTrue("folded at first", folded())
         press(Key.DirectionUp)
         assertEquals("Who is in this scene?", focused())
+        assertTrue("its name beside it while open", shows("Ask about this moment"))
         press(Key.DirectionRight)
         assertEquals("What just happened?", focused())
         press(Key.DirectionRight)
@@ -127,9 +135,31 @@ class PlayerSceneTest {
         assertTrue("its keys say what OK and Back do", shows("The picture pauses while you read", substring = true))
         press(Key.DirectionDown)
         scrubber.assertIsFocused()
+        assertTrue("▼ folds it", folded())
         press(Key.DirectionUp)
         back()
         scrubber.assertIsFocused()
+        assertTrue("Back folds it", folded())
+    }
+
+    @Test fun `from Skip the questions open above it, and down or Back go back to Skip`() {
+        // The fakes' intro runs from 1:00 to 1:45. Skip takes focus as it shows, and ▲ from the scrubber goes to it first.
+        play(atMs = 70_000)
+        compose.waitUntil(5_000) { shows("Skip intro") }
+        assertTrue(focused(), focused().startsWith("Skip", ignoreCase = true))
+        press(Key.DirectionDown)
+        scrubber.assertIsFocused()
+        press(Key.DirectionUp)
+        assertTrue(focused(), focused().startsWith("Skip", ignoreCase = true))
+        press(Key.DirectionUp)
+        assertEquals("Who is in this scene?", focused())
+        press(Key.DirectionDown)
+        assertTrue(focused(), focused().startsWith("Skip", ignoreCase = true))
+        assertTrue(folded())
+        press(Key.DirectionUp)
+        back()
+        assertTrue(focused(), focused().startsWith("Skip", ignoreCase = true))
+        assertTrue(folded())
     }
 
     @Test fun `asking pauses and opens the answer on Resume, and Back keeps it paused on the questions`() {
@@ -161,6 +191,10 @@ class PlayerSceneTest {
         assertTrue(!shows("Maren and the harbourmaster", substring = true))
         assertTrue("the controls went with it", !shows("Who is in this scene?"))
         assertEquals(PlayerStatus.Playing, status())
+        // The controls come back with the questions folded.
+        press(Key.DirectionDown)
+        scrubber.assertIsFocused()
+        assertTrue(folded())
     }
 
     @Test fun `while the answer is awaited Resume keeps focus, it says when it is still working, and Back plays on`() {
@@ -243,6 +277,14 @@ class PlayerSceneTest {
         assertTrue("the keyboard is still open", shows("About this moment. The picture stays paused until you ask."))
         assertEquals(PlayerStatus.Paused, status())
         assertTrue("the field has what was typed", shows("k jl"))
+    }
+
+    @Test fun `a trailer file has no questions`() {
+        play(trailer = true)
+        press(Key.DirectionUp)
+        scrubber.assertIsFocused()
+        assertTrue(!shows("Who is in this scene?"))
+        assertTrue(compose.onAllNodes(hasContentDescription("Ask about this moment")).fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun `without AI the player is as it was`() {

@@ -68,7 +68,10 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   no `Authorization` header at all for a stranger at the address. A test
   whose server stops being the one in use now needs that server to answer
   `GET /api/server` with its id, and should let the sign-in's own checks
-  finish (`awaitIdle`) before it counts requests. The fakes are
+  finish (`awaitIdle`) before it counts requests, and before the switch:
+  the switch cancels them, which ends their jobs at once (`awaitIdle` no
+  longer sees them), while a call OkHttp had already sent still reaches the
+  server. `OfflineGatewayTest` counted two such requests on CI. The fakes are
   signed in to several too, so signing out there moves to the next server:
   a test of what a device with one server does makes them with
   `several = false` (`quietTvFakes(several = false)` on the TV).
@@ -309,7 +312,10 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   1.12 marks a download's progress indeterminate only once bytes have come
   and no percentage is known, so a test of the indeterminate bar gives it
   both (`LiveDownloadNotificationTest`), and Robolectric reads the style back
-  through `Notification.Builder.recoverBuilder`.
+  through `Notification.Builder.recoverBuilder`. Only the promoted, running
+  download goes on the `download-running` channel (default importance, for
+  the lock screen); anything else posted there would show on the lock
+  screen too, so other download notices stay on `downloads`.
 - **The home screen widget.** The Continue watching widget's state
   (`app/src/main/kotlin/media/watchmy/client/widget/`) holds what it draws
   and nothing else: no token, no server's address, and nothing outside the

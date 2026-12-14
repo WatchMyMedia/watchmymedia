@@ -59,10 +59,33 @@ final class TrailerTests: XCTestCase {
         XCTAssertFalse(app.buttons["trailer-code-done"].exists)
     }
 
+    /// A trailer file is asked about as a film's file is: with questions
+    /// while watching on, Up pulls them out over the trailer.
     @MainActor
-    private func launch(movie: Int) -> XCUIApplication {
+    func testATrailerFileHasTheQuestions() {
+        let app = launch(movie: 501, ["-fakesAI", "own"])
+        let trailer = app.buttons["movie-trailer"]
+        XCTAssertTrue(trailer.waitUntilExists(timeout: 20))
+        XCTAssertTrue(focus(trailer), "Right from Resume and From the start reaches Trailers")
+        remote.press(.select)
+        let file = app.buttons["movie-trailer-0"]
+        XCTAssertTrue(file.waitForFocus(timeout: 10), "the list opens on the trailer file")
+        remote.press(.select)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Trailer")).firstMatch.waitUntilExists(timeout: 20), "the player names it")
+        // The transport bar may be up as the trailer starts; Up is the system's until it goes.
+        let questions = app.descendants(matching: .any)["scene-questions"]
+        XCTAssertTrue(eventually(timeout: 30) {
+            if questions.exists { return true }
+            remote.press(.up)
+            return questions.waitUntilExists(timeout: 2)
+        }, "Up shows the questions over a trailer")
+        XCTAssertTrue(app.buttons["scene-question-who"].waitForFocus(timeout: 5))
+    }
+
+    @MainActor
+    private func launch(movie: Int, _ arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-fakes", "-open", "watchmymedia://movies/\(movie)"]
+        app.launchArguments = ["-fakes"] + arguments + ["-open", "watchmymedia://movies/\(movie)"]
         app.launch()
         return app
     }
