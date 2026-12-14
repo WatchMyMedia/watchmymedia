@@ -150,6 +150,22 @@ the user asks in this conversation; see Authority in the root file.
   change is one request that names the session left (`replaces`), and the
   channel left plays until the new one's first frame. The TV app does the
   same, on its one video (`web/tv/AGENTS.md`).
+- **The system's media controls** (a Mac's Now Playing, Windows' media
+  overlay, Chrome's media hub, a phone's lock screen, media keys and
+  headphone buttons) read the browser's media session, which both players
+  feed through `useMediaSession` (`src/components/useMediaSession.ts`); the
+  words, the pictures, when the position is told again and the calls are
+  `src/lib/mediaSession.ts`. Every handler goes through the player's own
+  control (`togglePlay`, `seekTo`, Previous and Next episode, `togglePip`),
+  never the `<video>`, so still watching, seeks into a segment and progress
+  reports hold for media keys too. Each call is tried on its own: a browser
+  throws for an action it doesn't know. Live TV offers play, pause and
+  picture in picture only: the picture can't be sought and a channel
+  changes only when one is picked. Pictures are server routes on the
+  page's own origin, as `/api/images` needs the session's cookie. Casting
+  shows the remote and leaves the session empty; AirPlay keeps it, since
+  the page's own video still plays there. The session is emptied when the
+  play ends or the player goes, unless a newer player has written to it.
 - **Rows**: Home and each library's Overview draw the
   server's `rows` (`arranged=true`) by `style`, skipping styles they don't
   know and `live`; `src/lib/screenRows.ts`, `src/lib/rowLayout.ts` and `src/lib/mediaLists.ts`

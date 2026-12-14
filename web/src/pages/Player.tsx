@@ -7,7 +7,7 @@ import { authScope } from '../lib/authScope'
 import type { SubtitleSelection } from '../lib/subtitleIntent'
 import { languageName, seCode } from '../lib/format'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { fileQuery, preferencesQuery, seasonQuery, serverQuery, showQuery } from '../api/queries'
+import { fileQuery, movieQuery, preferencesQuery, seasonQuery, serverQuery, showQuery } from '../api/queries'
 import { requestOptionsQuery } from '../api/requests'
 import { noteAutoAdvance, noteInput, shouldAskStillWatching } from '../lib/stillWatching'
 import { StillWatchingCard } from '../components/StillWatchingCard'
@@ -36,6 +36,8 @@ import { InfoPanel, PlayerMoreMenu, PlayerSheet, SoundSection, TimingSection, Tr
 import { CueLayer } from '../components/PlayerCues'
 import { useCues, usePictureBox, useSubtitleTiming } from '../components/usePlayerCues'
 import { useSoundChange } from '../components/useSoundChange'
+import { useMediaSession } from '../components/useMediaSession'
+import { SEEK_STEP, filmNowPlaying } from '../lib/mediaSession'
 import { subtitleTimingSaver } from '../api/subtitleTiming'
 import { soundAndSubtitlesOn } from '../lib/sound'
 import { subtitleSizeOf } from '../lib/subtitleSize'
@@ -87,6 +89,8 @@ function usePreviousEpisode(fileId: number, enabled: boolean) {
     file: file.data,
     isEpisode,
     showTitle: current.data?.show?.title,
+    // The season's poster, else the show's: the picture for the system's media controls.
+    posters: [current.data?.posterPath, current.data?.show?.posterPath],
     previous:
       ep && ep.files[0] && showId != null && seasonOf != null
         ? { fileId: ep.files[0].id, showId, seasonNumber: seasonOf, episodeNumber: ep.number, episodeId: ep.id, title: ep.title }
@@ -1038,6 +1042,29 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       search: { title: `${neighbours.showTitle ?? heading.kicker ?? ''} · ${seCode(previous.seasonNumber, previous.episodeNumber)} ${previous.title}`, back: backAfterNext(back, previous) },
     })
   }
+
+  // The system's media controls (Now Playing, a lock screen, media keys,
+  // headphones) name the play as the bar does and work the player's own
+  // controls. They stay while AirPlay plays this video, which they still
+  // drive; casting shows the remote instead, which leaves them empty.
+  const movie = useQuery({ ...movieQuery(file?.movieId ?? 0), enabled: file?.movieId != null, staleTime: Number.POSITIVE_INFINITY })
+  useMediaSession({
+    on: !!decision && !ended && !error && stopMessage === null,
+    nowPlaying: filmNowPlaying({ heading: heading.heading, kicker: heading.kicker, posters: [movie.data?.posterPath, ...neighbours.posters] }),
+    playing: !paused,
+    position: { duration: plannedDuration, position: time },
+    handlers: {
+      play: () => { if (paused) { noteInput(); togglePlay() } },
+      pause: () => { if (!paused) { noteInput(); togglePlay() } },
+      seekbackward: (d) => seekTo(time - (d.seekOffset || SEEK_STEP)),
+      seekforward: (d) => seekTo(time + (d.seekOffset || SEEK_STEP)),
+      seekto: (d) => { if (d.seekTime !== undefined && Number.isFinite(d.seekTime)) seekTo(d.seekTime) },
+      ...(previous ? { previoustrack: playPrevious } : {}),
+      ...(next ? { nexttrack: playNextNow } : {}),
+      // Chrome calls this when the tab is left while the video plays, to open picture in picture by itself.
+      ...(pipSupported && !airplay.active ? { enterpictureinpicture: () => { if (!pip) togglePip() } } : {}),
+    },
+  })
 
   return (
     <div
