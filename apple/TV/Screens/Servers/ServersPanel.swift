@@ -320,10 +320,11 @@ extension View {
     }
 }
 
-private struct ServerNote: ViewModifier {
+struct ServerNote: ViewModifier {
     let servers: ServersModel
 
-    private static var duration: Duration {
+    /// How long a note stays up; the profile's note stays as long.
+    static var duration: Duration {
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         if let i = arguments.firstIndex(of: "-serverNoteSeconds"), arguments.indices.contains(i + 1),

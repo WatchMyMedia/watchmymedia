@@ -910,25 +910,47 @@ private struct HomeStatePage<Buttons: View>: View {
 }
 
 /// Home when the server didn't answer: which server, why in words, Try again
-/// and Switch server.
+/// and Switch server. On an Apple TV with profiles and other accounts to
+/// choose, it says whose account is on the server and offers Choose another
+/// account, which opens Settings' Account on this profile.
 private struct HomeProblem: View {
     let message: String
     let retry: () async -> Void
     @Environment(ServersModel.self) private var servers
     @Environment(AppServices.self) private var services
+    @Environment(AppFlow.self) private var flow
+    @Environment(Navigator.self) private var navigator
+
+    /// The profile's words, when there are other accounts to choose and the server doesn't answer.
+    private var profileDown: (title: String, message: String)? {
+        guard let profiles = services.profiles, TVHomeWords.unreachable(message), profiles.accounts().count > 1,
+              let user = services.auth.user, let server = services.servers.current?.server else { return nil }
+        return (ProfileWords.downTitle(server.name), ProfileWords.downBody(name: user.name, server: server.name))
+    }
 
     var body: some View {
+        let profile = profileDown
         HomeStatePage(
             systemImage: Symbol.offline.name,
-            title: TVHomeWords.failedTitle(serverName: services.servers.current?.server.name, message: message),
-            message: TVHomeWords.failedMessage(message)
+            title: profile?.title ?? TVHomeWords.failedTitle(serverName: services.servers.current?.server.name, message: message),
+            message: profile?.message ?? TVHomeWords.failedMessage(message),
+            note: profile == nil ? nil : ProfileWords.choosingChanges
         ) {
             Button(TVHomeWords.tryAgain) { Task { await retry() } }
                 .buttonStyle(TVButtonStyle(kind: .primary))
                 .accessibilityIdentifier("homeTryAgain")
-            Button(TVHomeWords.switchServer) { servers.presented = true }
+            if profile != nil {
+                Button(ProfileWords.chooseAnother) {
+                    flow.opensProfileAccount = true
+                    navigator.select(.settings)
+                }
                 .buttonStyle(TVButtonStyle())
-                .accessibilityIdentifier("homeSwitchServer")
+                .accessibilityIdentifier("homeChooseAccount")
+            } else {
+                Button(TVHomeWords.switchServer) { servers.presented = true }
+                    .buttonStyle(TVButtonStyle())
+                    .accessibilityIdentifier("homeSwitchServer")
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeProblem")
