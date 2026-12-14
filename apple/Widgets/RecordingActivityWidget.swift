@@ -47,8 +47,9 @@ struct RecordingActivityWidget: Widget {
             } compactTrailing: {
                 Group {
                     if content.countsDown {
+                        // Wide enough for the countdown's longest form: 1:29:59 or 59:59.
                         TimeLeft(activity: activity)
-                            .frame(width: 52, alignment: .trailing)
+                            .frame(width: activity.endsAt.timeIntervalSince(activity.startsAt) >= 3600 ? 66 : 46, alignment: .trailing)
                     } else {
                         Text(RecordingActivityWords.ended)
                     }
