@@ -2,7 +2,7 @@ import type { TvPlatform } from '../platform'
 import { BACK_KEY, LG_KEY_CODES, REPEAT_MS } from './keys'
 import { WebOSPlayer } from './player'
 import { lgProfiles } from './profile'
-import { bringForward, Captions, onTV, platformBack, readDevice, ScreenSaver, webOSName, type DeviceFacts } from './webos'
+import { bringForward, Captions, captionScale, onTV, platformBack, readDevice, ScreenSaver, webOSName, type DeviceFacts } from './webos'
 
 let device: DeviceFacts = { hdr10: false }
 const screenSaver = new ScreenSaver()
@@ -74,6 +74,9 @@ export const platform: TvPlatform = {
   },
   profiles: lgProfiles,
   captionsOn: () => captions.on,
+  captionScale: () => captionScale(captions.size),
+  onCaptionScaleChange: (listener) => captions.onSizeChange(listener),
+  followsCaptionSize: true,
   // No voice API of LG's is used: the TV's voice commands do what they do in any app.
   listenForVoice() {},
 }

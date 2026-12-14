@@ -141,6 +141,8 @@ struct RootView: View {
             }
         }
         .environment(flow)
+        // The library's titles in the system's search, kept to the accounts signed in.
+        .keepsSpotlightToTheAccounts()
         .groundBackground()
         .inAppSafari(url: signInPage)
         .animation(.default, value: services.auth.user)
