@@ -166,6 +166,12 @@ the user asks in this conversation; see Authority in the root file.
   shows the remote and leaves the session empty; AirPlay keeps it, since
   the page's own video still plays there. The session is emptied when the
   play ends or the player goes, unless a newer player has written to it.
+  A page can't read position state or handlers back: to check them, wrap
+  `navigator.mediaSession.setPositionState` and `setActionHandler` in the
+  page, then open the player through the app's links (a reload loses the
+  wrapper) and call the recorded handlers as the system would. The Live TV
+  fixture (`cmd/livetvfixture`) serves no `/api/images`, so posters need a
+  throwaway server.
 - **Rows**: Home and each library's Overview draw the
   server's `rows` (`arranged=true`) by `style`, skipping styles they don't
   know and `live`; `src/lib/screenRows.ts`, `src/lib/rowLayout.ts` and `src/lib/mediaLists.ts`

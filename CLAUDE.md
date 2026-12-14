@@ -31,6 +31,10 @@ Don't loosen these to get a task done; ask the user. Per-person settings go in
 - The built-in browser can't pass the hosted instance's Turnstile check. For
   that instance use Claude in Chrome. Check it is signed in with one `fetch`
   first, and ask the user to sign in rather than signing in yourself.
+- The built-in browser has picture in picture turned off
+  (`document.pictureInPictureEnabled` is false), so the web players offer
+  none there. Check picture in picture in Claude in Chrome, or stand in for
+  it on the page before opening the player.
 - In the iOS Simulator tool, create and `attach` your own simulator before
   `launch`; other sessions keep theirs booted. Its taps need a `duration` of
   about 0.2 s to flip a SwiftUI switch, and the first tap after a launch is
