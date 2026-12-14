@@ -7,6 +7,7 @@ import WMMData
 import WMMFeatures
 import WMMModel
 import WMMUI
+import WMMWidgets
 
 @main
 struct WatchMyMediaApp: App {
@@ -107,6 +108,10 @@ struct WatchMyMediaApp: App {
                 // A quick action on the app's icon, or an App Shortcut.
                 .task {
                     QuickActions.shared.open = { url in open(url) }
+                }
+                // The Resume control, pressed: it opened the app to play.
+                .task {
+                    WidgetHandoff.shared.open = { url in open(url) }
                 }
                 // The person's other devices change favourites, reminders and follows too.
                 .task { await extras.follow() }
