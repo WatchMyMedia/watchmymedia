@@ -74,7 +74,7 @@ object MobileRoutes {
     @Serializable data class MediaList(val id: Long, val type: String? = null)
     /** The person's watchlists, from Servers and a row's See all. */
     @Serializable data object Watchlists
-    @Serializable data class Player(val fileId: Long, val startMs: Long? = null, val title: String, val subtitle: String? = null, val backdropPath: String? = null, val recordingId: String? = null, val serverId: String? = null)
+    @Serializable data class Player(val fileId: Long, val startMs: Long? = null, val title: String, val subtitle: String? = null, val backdropPath: String? = null, val recordingId: String? = null, val serverId: String? = null, val trailer: Boolean = false)
 }
 
 /**

@@ -46,6 +46,7 @@ import androidx.tv.material3.Text
 import media.watchmy.client.model.PlaybackProgress
 import media.watchmy.client.model.PlayerStatus
 import media.watchmy.client.model.PlayerUiState
+import media.watchmy.client.model.SCENE_ROW_LABEL
 import media.watchmy.client.model.behindRecording
 import media.watchmy.client.model.episodeCode
 import media.watchmy.client.model.formatClock
@@ -84,7 +85,7 @@ internal class ChromeFocus(
     val openers: Map<PickerSection, FocusRequester>,
     /** The Episodes button's, for an episode. */
     val episodes: FocusRequester? = null,
-    /** The first question about the scene, where ▲ from the scrubber goes when there is no Skip; null without them. */
+    /** The first question about the scene, where ▲ from the scrubber goes when there is no Skip (the player opens their icon first); null without them. */
     val questions: FocusRequester? = null,
 )
 
@@ -129,7 +130,7 @@ internal fun BoxScope.PlayerChrome(
     seek: SeekState? = null,
     /** "S03 E07" for an episode with a list to open; null hides Episodes. */
     episodes: String? = null,
-    /** The questions about the scene, under what is playing; null where they aren't offered. */
+    /** The questions about the scene in their icon, under what is playing; null where they aren't offered. */
     questions: (@Composable () -> Unit)? = null,
 ) {
     ChromeShades()
@@ -234,7 +235,8 @@ private fun ScrubberRow(
                     modifier = Modifier
                         .focusRequester(focus.scrubber)
                         .focusProperties {
-                            up = focus.skip ?: focus.questions ?: FocusRequester.Cancel
+                            // Up to the questions is the player's own key: they are folded into their icon until then.
+                            up = focus.skip ?: FocusRequester.Cancel
                             down = focus.playPause
                         }
                         .onFocusChanged {
@@ -284,14 +286,14 @@ private fun TimeLeft(state: PlayerUiState, positionMs: Long) {
     Text(line, style = Tabular, maxLines = 1)
 }
 
-/** Left and Right for 10 seconds, and OK for Pause, with the keys in their caps; Up for the questions about the scene. */
+/** Left and Right for 10 seconds, and OK for Pause, with the keys in their caps; Up to ask about this moment. */
 @Composable
 private fun ScrubberKeys(paused: Boolean, questions: Boolean) {
     HintBar(
         listOfNotNull(
             KeyHint(RemoteKey.LeftRight, "10 seconds, hold to go faster"),
             KeyHint(RemoteKey.Ok, if (paused) "Play" else "Pause"),
-            KeyHint(RemoteKey.Up, "Questions about this scene").takeIf { questions },
+            KeyHint(RemoteKey.Up, SCENE_ROW_LABEL).takeIf { questions },
         ),
         Modifier.clearAndSetSemantics {},
     )

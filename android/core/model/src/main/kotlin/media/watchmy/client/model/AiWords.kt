@@ -535,8 +535,14 @@ val SCENE_QUESTIONS: List<Pair<SceneQuestion, String>> = listOf(
     SceneQuestion.Missed to "What have I missed?",
 )
 
+/** The questions' name, and the name of the icon they fold into. */
 const val SCENE_ROW_LABEL = "Ask about this moment"
+
+/** The answer's button for a question of one's own. */
 const val SCENE_TYPE = "Ask…"
+
+/** The phone's and tablet's way to a question of one's own, beside the three and in the icon's menu. */
+const val SCENE_ASK_ELSE = "Ask something else…"
 const val SCENE_TYPE_LABEL = "Type a question"
 const val SCENE_TYPE_PLACEHOLDER = "Ask something else…"
 const val SCENE_ASK_SOMETHING_ELSE = "Ask something else"

@@ -127,7 +127,7 @@ import media.watchmy.client.ui.LocalLiveChannelsShown
 import media.watchmy.client.mobile.components.WithName
 
 fun NavHostController.play(request: PlayRequest) =
-    navigate(MobileRoutes.Player(request.fileId, request.startMs, request.title, request.subtitle, request.backdropPath, request.recordingId, request.serverId))
+    navigate(MobileRoutes.Player(request.fileId, request.startMs, request.title, request.subtitle, request.backdropPath, request.recordingId, request.serverId, request.trailer))
 
 /** Another server's title, opened in place without switching: Back returns to where the person was. */
 fun NavHostController.openInPlace(serverId: String, page: DeepLink) {
@@ -662,7 +662,7 @@ fun MobileNavHost(
                         }
                         composable<MobileRoutes.Player> {
                             val r = it.toRoute<MobileRoutes.Player>()
-                            PlayerScreen(request = PlayRequest(r.fileId, r.startMs, r.title, r.subtitle, r.backdropPath, recordingId = r.recordingId, serverId = r.serverId), onExit = { nav.popBackStack() })
+                            PlayerScreen(request = PlayRequest(r.fileId, r.startMs, r.title, r.subtitle, r.backdropPath, recordingId = r.recordingId, serverId = r.serverId, trailer = r.trailer), onExit = { nav.popBackStack() })
                         }
                         composable<MobileRoutes.Watchlists> {
                             WatchlistsScreen(onBack = { nav.popBackStack() }, onOpenList = { id -> nav.navigate(MobileRoutes.MediaList(id)) })

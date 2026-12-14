@@ -64,6 +64,7 @@ import media.watchmy.client.model.SCENE_FAILED_TITLE
 import media.watchmy.client.model.SCENE_IN_EPISODE
 import media.watchmy.client.model.SCENE_MADE_BY
 import media.watchmy.client.model.SCENE_QUESTIONS
+import media.watchmy.client.model.SCENE_ROW_LABEL
 import media.watchmy.client.model.SceneAnswer
 import media.watchmy.client.model.SceneAsk
 import media.watchmy.client.model.ScenePerson
@@ -104,46 +105,57 @@ import media.watchmy.client.ui.components.WmmIcons
 private val SceneDim = Color.Black.copy(alpha = 0.45f)
 
 /**
- * The questions over the controls, under what is playing: the three, then
- * Ask something else, which listens through the remote's microphone where
- * the TV offers speech and else opens a keyboard. ◀ ▶ move along them and
- * stop at the ends; ▼ goes back to the controls ([down]); ▲ stops. While
- * focused, the keys' hints say OK asks and Back goes back to the controls.
+ * The questions over the controls, under what is playing, folded into one
+ * icon: the gold sparkle on a round button the questions' height, never
+ * focused. Going up to them ([open]) opens it: its name shows beside it,
+ * then the three questions and Ask something else, which listens through the
+ * remote's microphone where the TV offers speech and else opens a keyboard,
+ * with focus on the first ([first]). ◀ ▶ move along them and stop at the
+ * ends. Focus leaving them by any way ([onLeft]: Down, Back, an answer, the
+ * controls hiding) folds them again. While focused, the keys' hints say OK
+ * asks and Back goes back to the controls.
  */
 @Composable
-internal fun SceneQuestionsRow(
+internal fun SceneQuestions(
+    open: Boolean,
     first: FocusRequester,
-    down: FocusRequester,
     listening: Boolean,
     heard: String,
     onAsk: (SceneQuestion) -> Unit,
     onSomethingElse: () -> Unit,
     onFocused: () -> Unit,
+    onLeft: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(
-            Modifier
-                .focusProperties {
-                    up = FocusRequester.Cancel
-                    this.down = down
-                    onExit = { if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange() }
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            SceneIconMark(open)
+            if (open) {
+                Text(SCENE_ROW_LABEL, style = TvType.Second.copy(fontWeight = FontWeight.SemiBold), color = WmmColors.Accent, maxLines = 1, modifier = Modifier.padding(start = 4.dp, end = 8.dp))
+                Row(
+                    Modifier
+                        // On the group itself, which keeps focus while ◀ ▶ move between its buttons: after it, the
+                        // buttons' own changes passed through a moment with none focused, and the row folded mid-move.
+                        .onFocusChanged {
+                            if (focused && !it.hasFocus) onLeft()
+                            focused = it.hasFocus
+                            if (it.hasFocus) onFocused()
+                        }
+                        .focusProperties { onExit = { if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange() } }
+                        .focusGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SCENE_QUESTIONS.forEachIndexed { i, (q, words) ->
+                        TvButton(words, { onAsk(q) }, if (i == 0) Modifier.focusRequester(first) else Modifier, size = TvButtonSize.Small, growFrom = if (i == 0) TransformOrigin(0f, 0.5f) else TransformOrigin.Center)
+                    }
+                    TvButton(if (listening) "Listening…" else SCENE_ASK_SOMETHING_ELSE, onSomethingElse, size = TvButtonSize.Small, icon = WmmIcons.Speak)
                 }
-                .focusGroup()
-                .onFocusChanged {
-                    focused = it.hasFocus
-                    if (it.hasFocus) onFocused()
-                },
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SCENE_QUESTIONS.forEachIndexed { i, (q, words) ->
-                TvButton(words, { onAsk(q) }, if (i == 0) Modifier.focusRequester(first) else Modifier, size = TvButtonSize.Small, growFrom = if (i == 0) TransformOrigin(0f, 0.5f) else TransformOrigin.Center)
             }
-            TvButton(if (listening) "Listening…" else SCENE_ASK_SOMETHING_ELSE, onSomethingElse, size = TvButtonSize.Small, icon = WmmIcons.Speak)
         }
         when {
+            !open -> Unit
             listening || heard.isNotBlank() -> Text(
                 heard.ifBlank { "Say your question. It is asked when you stop talking; Back stops listening." },
                 style = TvType.Second,
@@ -152,6 +164,23 @@ internal fun SceneQuestionsRow(
             )
             focused -> HintBar(listOf(KeyHint(RemoteKey.Ok, "Ask. The picture pauses while you read."), KeyHint(RemoteKey.Back, "Back to the controls")))
         }
+    }
+}
+
+/** The questions' icon: tinted gold while they are out of it. A tint, not a ring: on the TV a ring is only ever focus. */
+@Composable
+private fun SceneIconMark(open: Boolean) {
+    Box(
+        Modifier
+            .size(64.dp)
+            .clip(CircleShape)
+            .background(if (open) WmmColors.Accent.copy(alpha = 0.16f) else TvPalette.ButtonFill)
+            .border(2.dp, if (open) WmmColors.Accent.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.2f), CircleShape)
+            // Read as its name; the name is drawn beside it only while it is open.
+            .clearAndSetSemantics { if (!open) contentDescription = SCENE_ROW_LABEL },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(WmmIcons.Ai, contentDescription = null, tint = WmmColors.Accent, modifier = Modifier.size(34.dp))
     }
 }
 
