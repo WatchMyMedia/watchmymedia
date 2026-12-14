@@ -1613,7 +1613,9 @@ Picture in Picture or real-broadcast ad detection.
 On iPhone a recording set from the phone (Record, a recording by time, Record
 this instead) is a Live Activity on the Lock Screen and in the Dynamic Island:
 "Recording now", the title and channel, the time left and a bar between the
-programme's start and end. A tap opens Recordings.
+programme's start and end. A tap opens Recordings (and closes the guide's
+programme sheet, which is often still up from setting it, so the page isn't
+hidden under it).
 
 - **It moves by itself.** The countdown (`Text(timerInterval:)`) and the bar
   (`ProgressView(timerInterval:)`) need no updates, and nothing pushes to it.
@@ -1629,8 +1631,9 @@ programme's start and end. A tap opens Recordings.
   (`RecordingActivities.check` in `App/Shell/RecordingActivities.swift`, from
   the root's refresh) the server in use is asked how each of the account's is
   going, by reading its recordings lists (`RecordingActivityCheck`). A
-  finished one is ended as Recorded, Partly recorded or Didn't record with
-  the reason, which stays on the Lock Screen a while; one that won't happen
+  finished one is ended as Recorded, Partly recorded (with what is missing,
+  as Recordings words it) or Didn't record with the reason, which stays on
+  the Lock Screen a while; one that won't happen
   (cancelled, deleted, a clash, skipped) is taken away at once; one listed
   nowhere is taken away only when every list was read to its end. Stopping a
   recording here takes its activity away at once
